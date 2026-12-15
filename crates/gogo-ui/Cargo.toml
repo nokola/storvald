@@ -58,6 +58,11 @@ path = "tests/press_allocations.rs"
 name = "rich_allocations"
 path = "tests/rich_allocations.rs"
 
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "row_allocations"
+path = "tests/row_allocations.rs"
+
 # Alone: reads `docs/` and stays out of the package (`exclude` above).
 [[test]]
 name = "docs_examples"

@@ -32,12 +32,12 @@ sub-line.
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| TR1: A List makes, measures and places a row for every item | P1 | <span style='color:red'>TODO</span> | MEASURE | a folder of 10,000 files opens slowly and scrolls slowly, as a List and as any tree built on it |
+| TR1: A List makes, measures and places a row for every item | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15: `row_height=` | MEASURE | a folder of 10,000 files opens slowly and scrolls slowly, as a List and as any tree built on it |
 | TR2: Which shape the tree takes in a `.gogo` file | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, design B, DECIDED by Claude for the user's review | DESIGN | no tree: every app writes its own from a List |
 | TR3: Who keeps which rows are open | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the Tree, by key | DESIGN | open folders close at a re-sort or a hot reload, or every app keeps the set by hand |
 | TR4: A row's key is its path | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the key is what `by` names; `by` is required | DESIGN | two files named `mod.rs` in two folders are refused as one key (G9103) |
 | TR5: Selecting many rows with Shift and Ctrl | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | `select=many` flips one row a tap; no range |
-| TR6: Rows of different looks in one tree | P2 | <span style='color:red'>PENDING - a second template a row kind; built: `when opened`, `when leaf`, and one template whose parts follow the row's fields</span> | DESIGN | a folder, a file and a heading under a file all look the same |
+| TR6: Rows of different looks in one tree | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: `for_type=` and `type=` | DESIGN | a folder, a file and a heading under a file all look the same |
 | TR7: A row's children are read when it first opens | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | opening a project reads every folder under it before the first row shows |
 | TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>PENDING - typed letters; built: Up, Down, Left, Right, Enter, Space, Home, End, Page Up, Page Down</span> | DESIGN | the tree works with a mouse only |
 | TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
@@ -52,6 +52,8 @@ sub-line.
 | TR18: A `Tree` in a widget's body | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so (G9021) |
 | TR19: Storvald's tree lit a row from its indent on, and pressed it in two colors | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | FOUND by the user | hover and pick covered the name's part of the row; a press showed a grey strip at its left; the tree's left edge took no mouse |
 | TR20: A bare word in a `template`'s `when` is written on the body, not on the row | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the row's | DESIGN | a writer lights a Tree's row and gets TR19 |
+| TR21: A widget with `code` in a row of a List with `row_height=` | P3 | <span style='color:orange'>LATER</span> | DESIGN | a build error that says so (G9022) |
+| TR22: The row with the keyboard's cursor is taken out of the items | P4 | <span style='color:orange'>LATER</span> | DESIGN | no row has the cursor until Tab puts it on the first one |
 
 ## What gogo has today
 
@@ -233,7 +235,7 @@ Item::Record(vec![
 
 ## The points
 
-- P1 · <span style='color:red'>TODO</span> · **TR1: A List makes, measures and places a row for every item.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR1: A List makes, measures and places a row for every item.**
   `Runtime::set_items` binds a row for each item (`bind_slot`, and
   `grow_pool` clones the template when the pool is short); the layout
   measures every row (`Lay::stack_min`) and places every row
@@ -253,6 +255,20 @@ Item::Record(vec![
      `String`s a row), or code hands a source the List asks for row
      `i` (new API). Measure the first before designing the second.
   MEASURE, confidence high for today's numbers, medium for the plan.
+  - BUILT 2026-12-15 (Storvald, `Make rows in view only with
+    row_height`): `row_height=` on the List, the Tree or a `template`
+    line; rows of mixed heights too, each type's written, so none is
+    guessed. `set_items` keeps its shape. Measured with the build's own
+    checks on, so slower than a release: a scroll step takes 0.13 ms
+    with 1,000, 10,000 and 100,000 items alike; `set_items` of 10,000
+    new items 6 ms, of the same ones again 2 ms, of 100,000 the same
+    ones again 44 ms; a folder opened among 100,000 rows 0.5 ms.
+    Checks: `ten_thousand_items_make_the_rows_in_view` (28 rows for a
+    view of 25; one row on, 4 nodes are placed),
+    `a_scroll_through_ten_thousand_rows_allocates_nothing`, and
+    `a_list_of_rows_in_view_does_what_a_list_of_all_rows_does` (the two
+    Lists side by side through random scrolls, taps, keys and item
+    changes; 400 seeds of 220 steps run once by hand, 2 in the suite).
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **TR2: Which shape the tree takes in a `.gogo` file.**
   The three designs above.
@@ -339,7 +355,7 @@ Item::Record(vec![
     `a_range_in_a_tree_opens_no_row_and_skips_the_rows_folded_away`,
     `select_one_takes_no_range`; red with `pick_range` turned off.
 
-- P2 · <span style='color:red'>PENDING - a second template a row kind</span> · **TR6: Rows of different looks in one tree.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TR6: Rows of different looks in one tree.**
   A folder, a file and a heading under a file want different looks,
   and a `repeat` has one template.
   PROPOSED: one template whose parts follow the row's fields, which
@@ -354,6 +370,10 @@ Item::Record(vec![
     value an item writes is over every `when`, so a part a state must
     change is written in the file, not handed by the item. A second
     template a row kind is not built.
+  - BUILT 2026-12-15 (Storvald, `Make rows in view only with
+    row_height`): the second template: `template TreeItem for_type=note`
+    and `TreeItem type=$item.type`, in a List as well. Checks:
+    `an_items_type_picks_its_body`, `a_written_row_names_its_type`.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **TR7: A row's children are read when it first opens.**
   PROPOSED: a row with `expands=true` and no deeper row after it has
@@ -889,6 +909,83 @@ carry the key; a bare word in a template's `when` is the row's, TR20):
 DECIDED, and is being built in this order: TR20, the List's handlers
 (todo-tabcontrol.md, TB5), the row types (TR6), the rows in view (TR1).
 
+PLAN of the rows in view, by Claude (2026-12-15, being built):
+
+- **Which Lists**: one whose every row type has a height (`row_height=`
+  on the List or the Tree, or on each `template`), whose rows lie top to
+  bottom, and whose `repeat` has `by`. `row_height=` on a List with
+  `layout Row`, `Flow` or `Tiles`, or with no `by`, is a build error.
+- **The bodies of a row's types**: a row holds each type's body and shows
+  one, as it does with a template a layout, so any row can show any item
+  and a scroll step never makes a row. (The proposal said "rows are
+  reused within their type": this replaces it. The price: a List with
+  types and NO heights holds every body for every row.) A row whose file
+  writes the type as a word (`type=folder`) holds that one body.
+- **Items**: the runtime keeps the items, each with its type, its picked
+  and open sides, and a running sum of the heights of the items that
+  show. Rows in view: a binary search in the sum.
+- **Rows**: as many as fit in the view and a few more. A scroll gives a
+  row that left the view another item, in place: the page's tree of
+  nodes stays as it is, the layout places that one row.
+- **When**: before the frame's resolve, by the view's size of the last
+  frame; after the layout once more when that size was new (first
+  frame, resize), in the same frame. So no row is ever a frame late.
+- **A row is kept while out of view** when the keyboard's cursor or a
+  press is in it.
+- **A row given another item starts fresh**: no hover, press, text half
+  typed, or running transition of the item it showed before.
+- **The keys walk the items**, not the boxes: Down, Up, Tab, Home, End,
+  the page keys, Left and Right in a Tree, ranges, Ctrl+A.
+- **For code**: `row_for_key(list, key)` (none out of view) and
+  `scroll_to_key(list, key)`.
+
+BUILT 2026-12-15 as planned. What the build decided beyond the plan
+(Claude's, for the user's review):
+
+- **The rows do not widen their List**: a row out of view has no width
+  that is known. Such a List has a `width=`.
+- **A control whose value no field of the item gives** (a `Check` with no
+  `selected=$item.…`) is a build WARNING in such a row: what a person
+  sets there is lost out of view.
+- **A widget with `code`** in such a row is a build ERROR (TR21).
+- **`type=` takes a text field or a word.** An item is asked only for the
+  fields its own body reads.
+- **Hot reload**: heights and templates may change while the program
+  runs; a List that gains or loses `row_height=` needs a rebuild, and the
+  reload says so.
+
+FOUND while the two Lists were compared, in every List, and fixed:
+
+- A List scrolled to its end that lost rows stayed scrolled past its new
+  end, blank, until a person touched it. It now ends at its last row in
+  the same frame.
+- A List with `layout Column`, `Flow` or `Tiles` and no height of its own
+  was as tall as all its rows, so it never scrolled. Rows never size a
+  List, as REFERENCE says.
+- Up at the first row could move the cursor to a row with no item (left
+  over from a longer list), and the cursor was seen nowhere.
+- An item added after the one with the cursor, or under a finger, was
+  taken out could take over that cursor or press.
+- The wheel scrolled a List under a still mouse, and the hovered look rode
+  away with its row. The row under the mouse is the hovered one now, one
+  frame after the scroll.
+
+- P3 · <span style='color:orange'>LATER</span> · **TR21: A widget with `code` in a row of a List with `row_height=`.**
+  The code keeps values for one item, and its row is used again for
+  another. It needs a word to the code, "your row shows another item",
+  with a place to keep and take back its values by key.
+  USER SEES: build error G9022, which names the two ways out.
+  Check: a stepper in such a row keeps its count by item through a
+  scroll away and back. DESIGN, confidence high.
+
+- P4 · <span style='color:orange'>LATER</span> · **TR22: The row with the keyboard's cursor is taken out of the items.**
+  The cursor is then on no row. An editor moves it to the row that took
+  its place.
+  USER SEES: after Delete on a file, Down does nothing until Tab puts
+  the cursor on the first row.
+  Check: an item with the cursor taken out; the cursor is on the next
+  one. DESIGN, confidence medium.
+
 ### The forks of what is built now, DECIDED by Claude for the user's review
 
 - **Keys (TR8)**: Home and End go to the first and the last row that
@@ -941,8 +1038,10 @@ user's to change:
   opens only when it says so) reads `opens=$item.is_folder`, but then
   the state a `when` answers has another name than the word.
 - A tap anywhere on a folder's row opens it (TR14).
-- A Tree's handlers carry the row's key; a List's still carry the row's
-  number (todo-tabcontrol.md, TB5).
+- A Tree's handlers carry the row's key, and a List's do as well since
+  the third build (todo-tabcontrol.md, TB5).
+- The words of the third build: `row_height=`, `for_type=`, `type=`, and
+  `row_for_key` and `scroll_to_key` for code.
 
 The older questions:
 
@@ -950,7 +1049,8 @@ The older questions:
 2. Is design B the one, built after a plain `List` for the flat list
    (TR12)?
 3. May the first Tree have rows of one height (TR1)? It is the simple
-   and fast way, and what VS Code's tree does.
+   and fast way, and what VS Code's tree does. (Answered: a height a
+   type of row.)
 4. Does the first Tree need many rows selected at once (TR5), or one?
 5. Should Storvald remember each project's open folders between runs
    (TR3)?

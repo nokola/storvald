@@ -248,6 +248,10 @@ pub enum ShapeChange {
     /// `repeat` keys its rows another way than the rows on screen were
     /// keyed (another `by` field, or `by` added or removed).
     RowKey { repeat: String },
+    /// The List of `repeat` gained or lost its rows' heights
+    /// (`row_height=`): it makes rows for the items in view with them, and
+    /// a row for each item without.
+    RowHeight { repeat: String },
     /// The file names a handler the built page did not have, or one that
     /// carries another value, or wires a signal of a widget with code
     /// another way (`what` says which).
@@ -290,6 +294,7 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Choice { radio } => write!(f, "Radio `{radio}` moved to another choice or place, or its choice was renamed: the program's code reads a pick as the enum it was built with, so this needs a rebuild"),
             ShapeChange::Row { repeat } => write!(f, "the row of repeat `{repeat}` holds other nodes than the rows on screen: a changed node list needs a rebuild"),
             ShapeChange::RowKey { repeat } => write!(f, "repeat `{repeat}` keys its rows another way than the rows on screen: a changed `by` needs a rebuild"),
+            ShapeChange::RowHeight { repeat } => write!(f, "the rows of repeat `{repeat}` gained or lost their `row_height=`: the List makes its rows another way with it, so this needs a rebuild"),
             ShapeChange::Handler { what } => write!(f, "{what}: the program's code matches the handlers it was built with, so this needs a rebuild"),
             ShapeChange::Backdrop { has_now: true } => write!(f, "the file gained a `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
             ShapeChange::Backdrop { has_now: false } => write!(f, "the file lost its `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
@@ -816,10 +821,13 @@ mod live {
     /// compiled in.
     const WATCH_THREAD: &str = "gogo-reload-watch";
 
+    /// Reads a file by its name; `None` when there is none.
+    type ReadFile = dyn Fn(&str) -> Option<String> + Send + Sync;
+
     #[derive(Clone)]
     pub(super) enum Kind {
         Dir(PathBuf),
-        Read(Arc<dyn Fn(&str) -> Option<String> + Send + Sync>),
+        Read(Arc<ReadFile>),
     }
 
     impl Sources {
@@ -1025,10 +1033,8 @@ mod live {
         /// (`now`). Returns the stamp the compile stands for: `now`, or
         /// another number when the file's `uses` lines changed.
         fn compile(&mut self, at: usize, now: u64) -> u64 {
-            if let Some((stamp, _)) = &self.files[at].latest {
-                if *stamp == now {
-                    return now;
-                }
+            if let Some((stamp, _)) = &self.files[at].latest && *stamp == now {
+                return now;
             }
             let name: String = self.files[at].name.clone();
             let Some(text) = self.sources.read(&name) else { return now };
@@ -1074,12 +1080,10 @@ mod live {
                 return page;
             }
             let stamp: u64 = self.compile(at, now);
-            if let Some((_, Ok(fresh))) = &self.files[at].latest {
-                if same_shape(&page, fresh).is_ok() {
-                    let mut fresh: Page = fresh.clone();
-                    fresh.follows = Follows { file, text: stamp, seen: count, ..page.follows };
-                    return fresh;
-                }
+            if let Some((_, Ok(fresh))) = &self.files[at].latest && same_shape(&page, fresh).is_ok() {
+                let mut fresh: Page = fresh.clone();
+                fresh.follows = Follows { file, text: stamp, seen: count, ..page.follows };
+                return fresh;
             }
             // The file cannot be shown: the page as built, and its next
             // `refresh` says why.

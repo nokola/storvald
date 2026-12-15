@@ -707,3 +707,58 @@ fn the_builds_number_of_a_widgets_anim_names_the_same_one_after_a_reload() {
     runtime.play_in(&page, &a, LampAnim::Dim, gogo_ui::Finish::Nothing);
     assert!(!runtime.is_playing_in(&page, &a, LampAnim::Glow), "a play of the dropped anim plays nothing");
 }
+
+/// A List with `row_height=` reloads like any: its rows, its picked row
+/// and its offset stay, an edit of a row shows on every row in view, and
+/// so does another height. A List that gets or loses its `row_height=`
+/// makes its rows another way: the program is started again.
+#[test]
+fn a_list_of_rows_in_view_carries_over_a_reload() {
+    const LIST: &str = "View root {
+    List picker width=300, height=200, row_height=20, select=one {
+        template ListItem for_type=big, row_height=40, $title=\"\" { Label title text=$title }
+        template ListItem $title=\"\" { Label title text=$title }
+        empty { }
+        repeat tasks by $item.id { ListItem type=$item.note, title=$item.title }
+    }
+}
+";
+    let kit = build(&[("page.gogo", LIST)], &[], &[]);
+    let mut page: Page = kit.page("page.gogo");
+    let mut rt = Runtime::new(&page);
+    let mut kept = gogo_ui::KeptFrame::default();
+    let (picker, tasks) = (page.find("picker").unwrap(), page.find("tasks").unwrap());
+    let items: Vec<Item> = (0..1000).map(|i| task(i, &format!("task {i}"), if i % 4 == 0 { "big" } else { "small" })).collect();
+    rt.set_items(&mut page, tasks, &items).unwrap();
+    rt.set_selected(&page, picker, &[ItemKey::Int(400)]).unwrap();
+    let shown = |page: &mut Page, rt: &mut Runtime, kept: &mut gogo_ui::KeptFrame| -> Vec<(ItemKey, f32, f32, bool)> {
+        for _ in 0..2 {
+            kept.frame_retained(rt, page, gogo_ui::RectEpx::new(0.0, 0.0, 400.0, 800.0), &gogo_ui::layout::FixedAdvance, &mut Vec::new(), None);
+        }
+        let mut rows: Vec<(ItemKey, f32, f32, bool)> = rt.list_rows(page, picker).into_iter().map(|row| (rt.item_key(page, row).unwrap().clone(), kept.rects()[row.index()].y.0, kept.rects()[row.index()].h.0, rt.has(row, SELECTED))).filter(|(_, y, h, _)| y + h > 0.0 && *y < 200.0).collect();
+        rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+        rows
+    };
+    // Four rows are 100 tall: row 400 is at 10,000.
+    rt.set_scroll(picker, PointEpx::new(0.0, 10_000.0));
+    let before = shown(&mut page, &mut rt, &mut kept);
+    assert_eq!((before.len(), &before[0], &before[1]), (8, &(ItemKey::Int(400), 0.0, 40.0, true), &(ItemKey::Int(401), 40.0, 20.0, false)));
+
+    kit.edit("page.gogo", "template ListItem $title=\"\" { Label title text=$title }", "template ListItem $title=\"\" { Label title text=$title, font_size=9 }");
+    swap(&mut page, &mut rt, kit.recompile("page.gogo").unwrap()).unwrap();
+    assert_eq!(shown(&mut page, &mut rt, &mut kept), before, "every row is where it was");
+    let row: NodeId = rt.row_for_key(&page, picker, &ItemKey::Int(401)).unwrap();
+    let look = resolve(&page, &rt);
+    let sizes: Vec<Option<Value>> = page.descendants(row).filter(|node| page.nodes[*node].kind == Kind::Label && !look.gone(&page, *node) && !look.gone(&page, page.declared_parent(*node))).map(|node| look.prop(&page, node, PropKey::FontSize)).collect();
+    assert_eq!(sizes, [Some(Value::VLen(Epx(9.0)))], "the edit shows");
+
+    kit.edit("page.gogo", "for_type=big, row_height=40", "for_type=big, row_height=60");
+    swap(&mut page, &mut rt, kit.recompile("page.gogo").unwrap()).unwrap();
+    let after = shown(&mut page, &mut rt, &mut kept);
+    assert!(after.iter().any(|(_, _, h, _)| *h == 60.0) && after.iter().all(|(_, _, h, _)| *h != 40.0), "the new height shows: {after:?}");
+
+    kit.edit("page.gogo", ", row_height=60", "");
+    kit.edit("page.gogo", ", row_height=20", "");
+    let Err(Why::Shape(why)) = swap(&mut page, &mut rt, kit.recompile("page.gogo").unwrap()) else { panic!("the rows are made another way") };
+    assert!(why.to_string().contains("row_height"), "{why}");
+}

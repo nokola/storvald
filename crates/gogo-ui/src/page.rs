@@ -1318,6 +1318,10 @@ pub enum PropKey {
     /// well, as `selected=` is: `when leaf` answers it. Named apart from
     /// `State::Leaf`: the codegen glob-imports both enums.
     LeafProp,
+    /// `type=folder` or `type=$item.type` on a row: which of its List's
+    /// templates is its body (`template TreeItem for_type=folder`), and
+    /// so how tall it is when the types have heights.
+    RowType,
     Other(StrId),
 }
 
@@ -1455,6 +1459,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("layout", PropKey::Layout),
     ("level", PropKey::Level),
     ("leaf", PropKey::LeafProp),
+    ("type", PropKey::RowType),
 ];
 
 impl PropKey {
@@ -1785,18 +1790,18 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Check | Kind::Radio => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp]],
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
-        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
+        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
         Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme]],
-        Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
+        Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
         Kind::Tab => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         // A List's words, and how far a level moves a row's content in.
         // Its rows lie top to bottom: no `layout`.
-        Kind::Tree => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Indent]],
-        Kind::TreeItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::Level, PropKey::LeafProp]],
+        Kind::Tree => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Indent, PropKey::RowHeight]],
+        Kind::TreeItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::Level, PropKey::LeafProp, PropKey::RowType]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],
         // A Popup has no look of its own: what it holds has. Its size
@@ -2536,6 +2541,11 @@ impl SubtreeEnd {
     pub const fn new(raw: u32) -> SubtreeEnd {
         SubtreeEnd(raw)
     }
+
+    /// The place in `Page::nodes` one past the last node of the subtree.
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 /// Prints as the constructor call: the emitted page literal (`emit.rs`)
@@ -2678,6 +2688,34 @@ pub struct RepeatInfo {
     /// (first, count) — recorded once so a reused slot can be re-bound
     /// in place with no `VItem` marker left on it.
     pub sites: (u32, u32),
+    /// The bodies a row holds, one a type of row (`Page::row_types`:
+    /// first, count). None for a row that writes its own body and for a
+    /// List with no `for_type=` and no height of a template's.
+    pub types: (u32, u32),
+    /// The item's field that says which type a row is
+    /// (`type=$item.type`); `NO_STR` when the row's line reads none.
+    pub type_by: StrId,
+    /// How tall each row is with no height of its type's
+    /// (`row_height=` on the List or the Tree); 0 = nothing written.
+    pub row_height: Epx,
+    /// Every row's height is written, so the List makes rows only for
+    /// the items in view (`Runtime`'s `RowWindow`).
+    pub is_windowed: bool,
+}
+
+/// One body of a repeat's row: a `template` of its List, for one type of
+/// row or for the types the others leave.
+///
+/// Needed so a row shows the body its item's type asks for, and so its
+/// height is known with no row made.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowTypeInfo {
+    /// The word `for_type=` says; `NO_STR` = every other type.
+    pub name: StrId,
+    /// The body's root, as an offset from the row's root.
+    pub body: u32,
+    /// How tall a row of this type is; 0 = nothing written.
+    pub height: Epx,
 }
 
 /// One `$item.<field>` site inside a repeat template, template-relative
@@ -2689,6 +2727,15 @@ pub struct BindSite {
     pub node_off: u32,
     pub prop_off: u32,
     pub field: StrId,
+    /// The body the site is in, its place among the repeat's `types`;
+    /// `BindSite::ROW` = the row's own line, or a row with one body.
+    /// Needed so an item is written only into the body its type shows.
+    pub of_type: u32,
+}
+
+impl BindSite {
+    /// `of_type` of a site every item writes.
+    pub const ROW: u32 = u32::MAX;
 }
 
 /// A `choice { Radio … }` group: the one-of-N set every Radio inside
@@ -2850,6 +2897,7 @@ pub struct StaticPage {
     pub anim_heads: &'static [AnimHead],
     pub choices: &'static [ChoiceGroup],
     pub repeats: &'static [RepeatInfo],
+    pub row_types: &'static [RowTypeInfo],
     pub bind_sites: &'static [BindSite],
     /// Control instance roots and the states their `state` lines declare
     /// — the `Runtime::set_custom` gate (GPAR116).
@@ -2947,6 +2995,8 @@ pub struct Page {
     pub anim_heads: Vec<AnimHead>,
     pub choices: Vec<ChoiceGroup>,
     pub repeats: Vec<RepeatInfo>,
+    /// The bodies of the rows of `repeats` (`RepeatInfo::types`).
+    pub row_types: Vec<RowTypeInfo>,
     pub bind_sites: Vec<BindSite>,
     /// See `StaticPage::custom_states`.
     pub custom_states: Vec<(NodeId, StrId)>,
@@ -3348,6 +3398,7 @@ impl Page {
             anim_heads: s.anim_heads.to_vec(),
             choices: s.choices.to_vec(),
             repeats: s.repeats.to_vec(),
+            row_types: s.row_types.to_vec(),
             bind_sites: s.bind_sites.to_vec(),
             custom_states: s.custom_states.to_vec(),
             key_claims: s.key_claims.to_vec(),

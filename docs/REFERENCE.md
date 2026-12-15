@@ -2795,6 +2795,100 @@ List picker select=many, spacing=4 {
     not drawn, no touch). A change of layout allocates nothing, and
     what a body holds (a text half typed) is there when its layout
     comes back. A List with one template pays nothing for it.
+  - **One template a type of row**, with `for_type=` first on the line,
+    and `type=` on the row: an item's field says which body its row
+    shows. A template with no `for_type=` serves every type the others
+    leave.
+
+    ```kdl
+    List mail width=fill, height=fill {
+        template ListItem for_type=day, $title="" {
+            Label text=$title, font_size=12
+        }
+        template ListItem $title="", $from="" {
+            Column {
+                Label text=$title
+                Label text=$from, font_size=12
+            }
+        }
+        empty { Label text="No mail" }
+        repeat letters by $item.id {
+            ListItem type=$item.type, title=$item.title, from=$item.from
+        }
+    }
+    ```
+
+    The type is a text field of the item (`day` here), or a word when
+    the file writes the row out (`TreeItem fonts type=group`). An item is
+    asked only for the fields its own body reads: a `day` above needs no
+    `from`. Items with a type no template is for are refused by
+    `set_items` (G9101), and the message names the types there are. One
+    List has templates for layouts or for types, not both (G9019). A
+    `when` writes no `type=`: hand the item again with another one.
+- **`row_height=` makes rows for the items in view only.** Without it
+  every item gets a row, which is right for some hundred rows. With it a
+  List of 10,000 items makes the thirty rows that fit in its box and a
+  few more; as the List scrolls, a row that leaves the view shows the
+  item that comes into it.
+
+  ```kdl
+  List log width=fill, height=fill, row_height=24 {
+      empty { Label text="Nothing yet" }
+      repeat lines by $item.id {
+          ListItem { Label text=$item.text }
+      }
+  }
+  ```
+
+  Every row of a List with `row_height=` is that tall. **Rows of several
+  heights** have a type each, and the type's template says how tall its
+  rows are; a template that does not say takes the List's:
+
+  ```kdl
+  Tree files width=fill, height=fill, row_height=24 {
+      template TreeItem for_type=markdown, row_height=40, $title="", $note="" {
+          Column {
+              Label text=$title
+              Label text=$note, font_size=12
+          }
+      }
+      template TreeItem $title="" {
+          Label text=$title
+      }
+      empty { }
+      repeat rows by $item.path {
+          TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.title, note=$item.note
+      }
+  }
+  ```
+
+  - **What stays the same**: the scroll bar, the offset and every key go
+    by all the items. Down at the last row in view goes to the next
+    item, End to the last one, Shift+End picks all between. The picked
+    rows, and a Tree's open ones, are kept by key, in view or not. The
+    row with the keyboard's cursor, and one under a finger, keep their
+    item while they are scrolled out of view.
+  - **What a row does not keep once it is out of view**: everything the
+    item does not say. A `Check` a person ticked, the text in an
+    `Input`, what code wrote on a node of the row (`rt.set_prop`), a
+    running animation. Keep such a value in the item
+    (`selected=$item.is_done`) and hand the items again when it changes;
+    a control in such a row with no field of the item for its value is a
+    build warning (G9022).
+  - **A row out of view has no node.** `rt.row_for_key(&page, NAMES.log,
+    &key)` gives a row's node while it has one, else `None`;
+    `rt.scroll_to_key(&page, NAMES.log, &key)` brings the item into view
+    in the next frame, in a List of either kind. On TurboDot:
+    `host.ui.row_for_key(NAMES.log, &key)` and
+    `host.ui.scroll_to_key(NAMES.log, &key)`.
+  - **The rules**, each a build error (G9022): every type has a height,
+    its own or the List's, or none has; the `repeat` has `by`; the rows
+    lie top to bottom (no `layout` but `Column`); no row writes a height
+    of its own; no `when` writes `row_height=`; and no row holds a widget
+    with a `code` line, as that code would keep one item's values and
+    then meet another item.
+  - **The rows do not widen the List**: the ones out of view have no
+    width that is known. Give the List one (`width=fill`, `width=240`).
 - **`ListItem` is the row root, always** (G9011; anywhere else: G9013).
   It is the unit selection (`selected`), the focus cursor and taps attach
   to, and a drawn box like `Panel` (`background=`/`padding=`/`corner_radius=`
@@ -3188,9 +3282,12 @@ with every folder open, and hears each tap with the row's key:
   `TreeItem` is `Handler::CopiesChanged(ItemKey, i32)`. Each row has a
   widget of its own. The tour's page is
   `examples/tour/ui/tree_counts_page.gogo`.
-- **Not built yet**: every row the code hands is made, also the ones
-  out of view (a tree of many thousand rows costs their layout); typed
-  letters that find a row; a `Tree` in a repeat's row (G9021).
+- **A tree of thousands of files**: write `row_height=` on the Tree,
+  and rows are made for the items in view only, as in a List (see
+  [List](#list-selection-over-items), with an example of rows of two
+  heights). A row the file writes out is as tall as its type says.
+- **Not built yet**: typed letters that find a row; a `Tree` in a
+  repeat's row (G9021).
 
 ## States
 

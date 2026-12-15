@@ -41,6 +41,7 @@ mod placement;
 pub mod reload;
 pub mod repeat;
 pub mod rich;
+mod row_window;
 pub mod runtime;
 pub mod sentence;
 pub mod surface;

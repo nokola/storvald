@@ -197,6 +197,30 @@ fn a_row_takes_a_press_at_the_windows_left_edge() {
     assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
 }
 
+/// A folder of many files opens with a row for each file in view and no
+/// more, and the End key goes to its last file.
+///
+/// Red when the tree makes a row for every file of the folder.
+#[test]
+fn a_folder_of_many_files_makes_the_rows_in_view() {
+    let folder: PathBuf = project("many");
+    let mut program: Program<AppState> = opened(&folder);
+    std::fs::create_dir(folder.join("src/many")).expect("a folder in the test's own folder");
+    for number in 0..600 {
+        std::fs::write(folder.join(format!("src/many/{number:03}.rs")), "").expect("a file in the test's own folder");
+    }
+    tap_file(&mut program, "src", 2.0);
+    tap_file(&mut program, "src/many", 3.0);
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 606, "every file is in the tree's items");
+    assert!(content(&program).rows(PROJECT.rows).len() < 60, "{} rows", content(&program).rows(PROJECT.rows).len());
+    let at_end: String = {
+        program.key(Key::End, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+        shown_files(&program).pop().expect("a last row")
+    };
+    assert_eq!(at_end, "readme.md");
+}
+
 /// A row is lit on all of its width, the room before its name too:
 /// under the mouse, while it is pressed, and when it is picked.
 ///

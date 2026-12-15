@@ -16,7 +16,9 @@ View projectPage background=$back {
             // A row's arrow is its own text: `when opened` turns it and
             // `when leaf` (a file) takes it away, its room kept so the
             // names of a folder and a file start in one line.
-            Tree files width=fill, height=fill, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
+            // `row_height=`: rows are made for the files in view only, so a
+            // folder of thousands opens as fast as a small one.
+            Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
                 template TreeItem $title="" {
                     Row spacing=4, padding=4, padding_left=10 {
                         Label arrow text=">", width=12, font_size=12, font_color=$dim

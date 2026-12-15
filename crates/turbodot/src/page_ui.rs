@@ -528,6 +528,25 @@ impl PageUi {
         self.runtime.item_key(&self.page, node)
     }
 
+    /// Row of `list` (a List or a Tree) that shows the item `key`.
+    ///
+    /// `None`: no such item, or, in a List with `row_height=`, item is
+    /// out of view and has no row now. `scroll_to_key` brings it in.
+    #[inline]
+    pub fn row_for_key(&self, list: impl NodeName, key: &ItemKey) -> Option<NodeId> {
+        self.runtime.row_for_key(&self.page, list, key)
+    }
+
+    /// Scrolls `list` (a List or a Tree) just enough to show the item
+    /// `key`, in the next frame.
+    ///
+    /// Returns false, and scrolls nothing, when no item has the key or a
+    /// closed row of its Tree folds it away.
+    #[inline]
+    pub fn scroll_to_key(&mut self, list: impl NodeName, key: &ItemKey) -> bool {
+        self.runtime.scroll_to_key(&self.page, list, key)
+    }
+
     /// Writes which rows of a List are selected.
     ///
     /// Returns true when selection changed, or gogo's refusal: List with

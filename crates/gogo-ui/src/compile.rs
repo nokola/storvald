@@ -236,6 +236,19 @@ struct TemplateShow {
     /// A template with no `for_layout=`, beside templates that have one:
     /// the layouts those cover, for which this body is gone.
     hidden_for: Vec<String>,
+    /// The type of row the body is for (`TmpNode::row_body`).
+    body: Option<RowBody>,
+    /// The List has a template a type: it shows and hides the bodies.
+    is_typed: bool,
+}
+
+/// The type of row a template's body is for, and that type's height.
+#[derive(Clone, Copy)]
+struct RowBody {
+    /// `for_type=folder`; `NO_STR` = every other type.
+    for_type: StrId,
+    /// `row_height=` on the `template` line; 0 = not written.
+    height: Epx,
 }
 
 /// One `template` of a List, as its rows are rewritten by.
@@ -243,6 +256,8 @@ struct RowTemplate {
     /// The name of the widget the template was made into.
     widget: String,
     for_layout: Option<String>,
+    for_type: Option<String>,
+    row_height: Option<(Epx, u32)>,
     /// The `$params` it declares.
     params: Vec<String>,
 }
@@ -364,6 +379,10 @@ struct TmpNode {
     /// the arena id exists (`each .Style` fan-outs and self-anim binding
     /// need the wearer list, GP40).
     wearing: Vec<String>,
+    /// Set on the root of a `template`'s body, in a List with no
+    /// template a layout: the type of row it is for and how tall that
+    /// type is — recorded into `row_bodies` once the arena id exists.
+    row_body: Option<RowBody>,
     /// An `automatic=` coupling's driver half (GP33): the control root's
     /// PATH plus min/max (value couplings) or the state word (presence),
     /// resolved to `Page::drivers` once the arena ids exist.
@@ -1008,7 +1027,9 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Allow if kind == Kind::List => "a List picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow if kind == Kind::Tabs => "a Tabs picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow | PropKey::Bars => format!("`{word}=` picks a Scroll's pan axes — a {name} does not scroll"),
-        PropKey::Cols | PropKey::RowHeight => format!("`{word}=` lays out a Grid or Tiles — a {name} has no tracks"),
+        PropKey::RowHeight => format!("`row_height=` is how tall the rows of a Grid, a List or a Tree are — a {name} has no such rows"),
+        PropKey::RowType => format!("`type=` is a word of a List's or a Tree's row (`ListItem`, `TreeItem`): it picks the template for that type of row — a {name} is no such row"),
+        PropKey::Cols => format!("`{word}=` lays out a Grid or Tiles — a {name} has no tracks"),
         PropKey::Spacing => format!("`spacing=` separates a stack's children (Column, Row, Flow, Grid, Tiles, List) — a {name} stacks nothing"),
         PropKey::Text | PropKey::FontSize | PropKey::FontColor | PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign => {
             // The text kinds that take THIS word: `clip_text=` is a
@@ -1304,6 +1325,8 @@ pub struct Compiler<'a> {
     /// the key field — `NO_STR` = the item is its own key, `capacity=`,
     /// keyed?). `finish` resolves them to `Page::repeats` once ids exist.
     pending_repeats: Vec<(StrId, StrId, StrId, u32, bool)>,
+    /// The bodies `template` lines made, by their roots.
+    row_bodies: Vec<(NodeId, RowBody)>,
     /// Arrangement names of the built page this compile keeps the
     /// numbers of (`compile_keeping_numbers`), in the build's order: name
     /// `k` is declared into place `k` of `Page::arrangements`. Empty for
@@ -1536,6 +1559,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         entry_styles: HashMap::new(),
         palette_links: std::collections::HashMap::new(),
         pending_repeats: Vec::new(),
+        row_bodies: Vec::new(),
         built_arrangements: Vec::new(),
         built_widget_arrangements: Vec::new(),
         built_widget_anims: Vec::new(),
@@ -5971,6 +5995,14 @@ impl<'a> Compiler<'a> {
             self.error("G0054", line, "`leaf=` in a `when` — a `when` answers a state, it sets none; a row is a leaf by its own line (`leaf=$item.is_file`), or by code");
             return false;
         }
+        if in_when && key == PropKey::RowHeight && kind.selects_rows() {
+            self.error("G9022", line, "`row_height=` in a `when` — how tall a List's rows are is fixed, so it knows which are in view with no row made; a row that gets taller is a row of another type (`type=$item.type`)");
+            return false;
+        }
+        if in_when && key == PropKey::RowType && legal(kind, key) {
+            self.error("G9019", line, "`type=` in a `when` — a row's type is its item's: hand the item again with another type");
+            return false;
+        }
         if !in_when && key == PropKey::Layout && kind.holds_rows() && kind != Kind::Tree {
             self.error("G9017", line, format!("`layout=` on a {}'s line — it says how its rows lie with a block that holds them: `layout Row {{ … }}`; a `when` or code changes it later (`picker.layout = Column`)", kind.word()));
             return false;
@@ -6917,7 +6949,7 @@ impl<'a> Compiler<'a> {
             if self.widget_stack.iter().any(|w| w == &n.type_word) {
                 let path = self.widget_stack.join(" -> ");
                 self.error("G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
-                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
+                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
@@ -7056,6 +7088,7 @@ impl<'a> Compiler<'a> {
             let mut t = self.node(body, parent_kind, Some(n));
             if let Some(show) = &def.template {
                 self.show_template_by_layout(&mut t, show, n.line);
+                t.row_body = show.body;
             }
             if let Some(root) = value_from {
                 t.follows.push((PropKey::Value, root, 0.0));
@@ -7289,7 +7322,7 @@ impl<'a> Compiler<'a> {
         }
         if n.type_word == "template" {
             self.error("G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
-            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), driver: None, follows: Vec::new(), origin: self.origin };
+            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
         // by the word after `layout`. Its rules (G9017, the addon's):
@@ -7451,7 +7484,7 @@ impl<'a> Compiler<'a> {
             self.names.insert(name.clone());
             node.name = self.intern(name);
         }
-        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), driver: None, follows: Vec::new(), origin: self.origin };
+        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
 
         if kind == Kind::Gap {
             self.gap(&mut tmp.node, n, parent_kind);
@@ -9078,8 +9111,12 @@ impl<'a> Compiler<'a> {
         let mut slots: Vec<(NodeId, Vec<TmpNode>)> = Vec::new();
         for child in children {
             let origin: u16 = child.origin;
+            let row_body: Option<RowBody> = child.row_body;
             let cid = self.push_slot(child.node, child.props, child.handlers, child.whens, child.transitions, child.custom_states, child.arrangements, child.anims, child.key_claim, child.wearing, child.driver, child.follows, id);
             self.note_origin(cid, origin);
+            if let Some(body) = row_body {
+                self.row_bodies.push((cid, body));
+            }
             slots.push((cid, child.children));
         }
         self.page.nodes[id].children = (first, count);
@@ -9640,11 +9677,17 @@ impl<'a> Compiler<'a> {
         let (is_width_unwritten, is_height_unwritten): (bool, bool) = self.list_sizes_unwritten.iter().find(|(l, n, _, _)| *l == line && *n == name).map_or((false, false), |(_, _, w, h)| (*w, *h));
         let mut errors: Vec<(u32, String)> = Vec::new();
         let mut uncovered: Vec<(u32, String)> = Vec::new();
+        let is_windowed: bool = self.page.repeats.iter().any(|r| r.is_windowed && crate::runtime::row_holder_above(&self.page, r.node) == Some(list));
+        let mut turned: Option<u32> = None;
         let cover: Option<&TemplateCover> = self.list_covers.iter().find(|(l, n, _)| *l == line && *n == name).map(|(_, _, cover)| cover);
         let whens: &[When] = &self.page.whens[first as usize..(first + count) as usize];
         for w in whens {
             let props: &[Prop] = &self.page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize];
             let Some(to) = props.iter().find(|p| p.key == PropKey::Layout).and_then(|p| p.value.word(&self.page, PropKey::Layout)) else { continue };
+            if is_windowed && to != "Column" {
+                turned = Some(w.line);
+                continue;
+            }
             if rows.is_none() {
                 errors.push((w.line, format!("`layout = {to}` on a List with no `layout` block — write the block, it says how the rows lie at the start and holds them: `layout Column {{ repeat … }}`")));
                 continue;
@@ -9665,6 +9708,9 @@ impl<'a> Compiler<'a> {
                 let (was, now): (&str, &str) = if to_strip { ("down", "sideways") } else { ("sideways", "down") };
                 errors.push((w.line, format!("`layout = {to}` turns the List from scrolling {was} to scrolling {now}, and no `{word}` is written for it — write `{word} = fill` (or a size) beside it; a List takes the room of its scroll axis by itself only for the layout its `layout` block writes")));
             }
+        }
+        if let Some(line) = turned {
+            self.error_at(list.index(), "G9022", line, "a `when` lays out a List with `row_height=` another way — its rows lie one above the other, always; take the `row_height=` off, or the `when`");
         }
         for (line, message) in errors {
             self.error_at(list.index(), "G9017", line, message);
@@ -9699,8 +9745,13 @@ impl<'a> Compiler<'a> {
         }
         // When each body shows.
         let layouts: Vec<String> = made.iter().filter_map(|m| m.for_layout.clone()).collect();
+        let is_typed: bool = made.iter().any(|m| m.for_type.is_some());
+        if is_typed && !layouts.is_empty() {
+            self.error("G9019", n.line, "templates for a layout (`for_layout=`) and templates for a type of row (`for_type=`) in one List — a row would need a body for each layout of each type; keep one of the two, and let a body's parts follow the other with `when`");
+        }
         for m in &made {
-            let show = TemplateShow { shown_for: m.for_layout.clone(), hidden_for: if m.for_layout.is_none() { layouts.clone() } else { Vec::new() } };
+            let body: Option<RowBody> = layouts.is_empty().then(|| RowBody { for_type: m.for_type.as_deref().map_or(NO_STR, |word| self.intern(word)), height: m.row_height.map_or(Epx::ZERO, |(height, _)| height) });
+            let show = TemplateShow { shown_for: m.for_layout.clone(), hidden_for: if m.for_layout.is_none() { layouts.clone() } else { Vec::new() }, body, is_typed };
             if let Some(def) = self.widgets.get_mut(&m.widget) {
                 def.template = Some(show);
             }
@@ -9708,7 +9759,11 @@ impl<'a> Compiler<'a> {
         let mut out: AstNode = n.clone();
         out.children.retain(|c| !matches!(c, AstItem::Node(k) if k.type_word == "template"));
         let mut has_row_without_body: bool = false;
-        Self::give_rows_templates(&mut out.children, row_word, &made, &mut has_row_without_body);
+        let mut wrong: Vec<(u32, String)> = Vec::new();
+        Self::give_rows_templates(&mut out.children, row_word, &made, &mut has_row_without_body, &mut wrong);
+        for (line, message) in wrong {
+            self.error("G9019", line, message);
+        }
         let has_fallback: bool = made.iter().any(|m| m.for_layout.is_none());
         // The layout the List starts in must have a template, when a row
         // leans on one.
@@ -9732,30 +9787,53 @@ impl<'a> Compiler<'a> {
             return None;
         }
         let mut for_layout: Option<String> = None;
-        for (at, p) in t.props.iter().enumerate() {
-            if p.key != "for_layout" {
-                self.error("G9019", p.line, format!("`{}=` on a `template` line — the line names the row's kind, the layout it is for (`for_layout=`) and its `$params`; a look goes on the node inside", p.key));
-                return None;
-            }
-            if at != 0 {
-                self.error("G9019", p.line, "`for_layout=` comes first on a `template` line — the reader knows the layout before the `$params`");
-            }
-            match p.value.as_ident().filter(|w| LAYOUT_WORDS.contains(w)) {
-                Some(word) => for_layout = Some(word.to_string()),
-                None => {
-                    self.error("G9019", p.line, "`for_layout=` takes a word a `layout` block takes: Row, Column, Flow or Tiles");
+        let mut for_type: Option<String> = None;
+        let mut row_height: Option<(Epx, u32)> = None;
+        for p in &t.props {
+            match p.key.as_str() {
+                "for_layout" => match p.value.as_ident().filter(|w| LAYOUT_WORDS.contains(w)) {
+                    Some(word) => for_layout = Some(word.to_string()),
+                    None => {
+                        self.error("G9019", p.line, "`for_layout=` takes a word a `layout` block takes: Row, Column, Flow or Tiles");
+                        return None;
+                    }
+                },
+                "for_type" => match p.value.as_ident() {
+                    Some(word) if row_kind != Kind::Tab => for_type = Some(word.to_string()),
+                    Some(_) => {
+                        self.error("G9019", p.line, "`for_type=` on a Tabs' template — a List's and a Tree's rows have types; a tab with another body writes it on its own `Tab` line");
+                        return None;
+                    }
+                    None => {
+                        self.error("G9019", p.line, format!("`for_type=` takes one word, the type of the rows this body is for: `template {row_word} for_type=folder`; a row says its type with `type=$item.type`"));
+                        return None;
+                    }
+                },
+                "row_height" if row_kind != Kind::Tab => {
+                    let height: Option<Epx> = self.row_height_value(&p.value, p.line);
+                    row_height = Some((height?, p.line));
+                }
+                _ => {
+                    self.error("G9019", p.line, format!("`{}=` on a `template` line — the line names the row's kind, what rows it is for (`for_type=`, or `for_layout=`), how tall they are (`row_height=`) and its `$params`; a look goes on the node inside", p.key));
                     return None;
                 }
             }
+        }
+        // The reader knows which rows a line is about before its
+        // `$params`, which the parser keeps apart from the words.
+        let rank = |key: &str| -> u8 { if key == "row_height" { 1 } else { 0 } };
+        if t.props.windows(2).any(|pair| rank(&pair[0].key) > rank(&pair[1].key)) {
+            self.error("G9019", t.line, "`for_type=` and `for_layout=` come first on a `template` line, then `row_height=`, then the `$params`");
         }
         if let Some(style) = t.styles.first() {
             self.error("G9019", t.line, format!("`.{style}` on a `template` line is worn by nothing — put it on the node inside"));
             return None;
         }
-        if made.iter().any(|m| m.for_layout == for_layout) {
+        if made.iter().any(|m| m.for_layout == for_layout && m.for_type == for_type) {
             match &for_layout {
+                _ if let Some(word) = &for_type => self.error("G9019", t.line, format!("a second `template {row_word} for_type={word}` — one template a type")),
                 Some(layout) => self.error("G9019", t.line, format!("a second `template {row_word} for_layout={layout}` — one template a layout")),
-                None => self.error("G9019", t.line, format!("a second `template {row_word}` with no `for_layout=` — one template serves every layout the others leave; say which layout this one is for (`for_layout=Row`)")),
+                None => self.error("G9019", t.line, format!("a second `template {row_word}` with no `for_layout=` — one template serves the rows the others leave; say which rows this one is for (`for_type=folder`), or which layout (`for_layout=Row`)")),
             }
             return None;
         }
@@ -9781,27 +9859,183 @@ impl<'a> Compiler<'a> {
         if !self.widgets.contains_key(&widget) {
             return None;
         }
-        Some(RowTemplate { widget, for_layout, params: t.params.iter().map(|p| p.key.clone()).collect() })
+        Some(RowTemplate { widget, for_layout, for_type, row_height, params: t.params.iter().map(|p| p.key.clone()).collect() })
     }
 
-    /// Gives each row under `items` that writes no body an instance of
-    /// every template, and moves the row's words a template declares
-    /// onto the instances. Rows are looked for in a `layout` block and in
-    /// a `repeat`, where a List's rows are.
-    fn give_rows_templates(items: &mut [AstItem], row_word: &str, made: &[RowTemplate], has_row_without_body: &mut bool) {
+    /// The height a `row_height=` of a List, a Tree or one of their
+    /// templates says: a length above 0, as a number or a theme value.
+    ///
+    /// Needed as one number at build: which rows are in view is worked
+    /// out from the heights with no row made.
+    ///
+    /// Returns `None` after the error when it says anything else.
+    fn row_height_value(&mut self, value: &AstValue, line: u32) -> Option<Epx> {
+        let compiled: Value = self.value(value, line, Some(PropKey::RowHeight)).for_key(PropKey::RowHeight);
+        self.row_height_of(compiled, line)
+    }
+
+    /// `row_height_value` for a value the page holds already.
+    fn row_height_of(&mut self, value: Value, line: u32) -> Option<Epx> {
+        match crate::runtime::deref(&self.page, NO_STR, value) {
+            Value::VLen(height) if height > Epx::ZERO => Some(height),
+            Value::VNum(height) if height > 0.0 => Some(Epx(height)),
+            _ => {
+                self.error("G9022", line, "`row_height=` of a List's or a Tree's rows is one height above 0, in epx (`row_height=24`) — rows as tall as what they hold are what a List has with no `row_height=`");
+                None
+            }
+        }
+    }
+
+    /// How tall the rows of `repeat` are by what the file writes:
+    /// `row_height=` of its List or Tree (0 when not written), and whether
+    /// every type of row has a height, so that the List makes rows only
+    /// for the items in view. `bodies`: the rows' templates.
+    ///
+    /// Refuses heights that name no height for some type, and those on a
+    /// List whose rows are not one above the other or have no keys.
+    fn row_heights(&mut self, repeat: NodeId, template: NodeId, keyed: bool, bodies: &[(NodeId, RowBody)]) -> (Epx, bool) {
+        let Some(holder) = crate::runtime::row_holder_above(&self.page, repeat).filter(|holder| self.page.nodes[*holder].kind.selects_rows()) else { return (Epx::ZERO, false) };
+        let line: u32 = self.page.nodes[holder].line;
+        let word: &str = self.page.nodes[holder].kind.word();
+        let of_holder: Epx = match self.page.prop(holder, PropKey::RowHeight) {
+            Some(value) => match self.row_height_of(value, line) {
+                Some(height) => height,
+                None => return (Epx::ZERO, false),
+            },
+            None => Epx::ZERO,
+        };
+        let has_height = |body: &RowBody| -> bool { body.height > Epx::ZERO || of_holder > Epx::ZERO };
+        let is_every: bool = if bodies.is_empty() { of_holder > Epx::ZERO } else { bodies.iter().all(|(_, body)| has_height(body)) };
+        let is_any: bool = of_holder > Epx::ZERO || bodies.iter().any(|(_, body)| body.height > Epx::ZERO);
+        if !is_any {
+            return (Epx::ZERO, false);
+        }
+        if !is_every {
+            let without: Vec<String> = bodies.iter().filter(|(_, body)| !has_height(body)).map(|(_, body)| if body.for_type == NO_STR { "the template with no `for_type=`".to_string() } else { format!("`for_type={}`", self.page.str(body.for_type)) }).collect();
+            self.error_at(holder.index(), "G9022", line, format!("some of this {word}'s templates write `row_height=` and some do not ({}) — a {word} knows the height of every row or of none: write it on those templates too, or once on the `{word}` line for every type with none of its own", without.join(", ")));
+            return (of_holder, false);
+        }
+        if let Some(rows) = crate::layout::rows_box(&self.page, holder).filter(|rows| self.page.nodes[*rows].kind != Kind::Column) {
+            let layout: &str = self.page.nodes[rows].kind.word();
+            self.error_at(holder.index(), "G9022", line, format!("`row_height=` on a List with `layout {layout}` — it is for rows that lie one above the other: a List with no `layout` block, or with `layout Column`"));
+            return (of_holder, false);
+        }
+        if !keyed {
+            self.error_at(repeat.index(), "G9022", self.page.nodes[repeat].line, format!("the `repeat` of a {word} with `row_height=` needs `by` — the {word} makes rows only for the items in view, and a row is known by its item's key: `repeat rows by $item.id`"));
+            return (of_holder, false);
+        }
+        self.check_row_height_is_the_types(template);
+        self.warn_values_of_rows(word, template);
+        // A Tree's rows written out in the file have the height of their
+        // type as well.
+        for row in self.page.children(holder).filter(|c| self.page.nodes[*c].kind == Kind::TreeItem).collect::<Vec<NodeId>>() {
+            self.check_row_height_is_the_types(row);
+            let body: Option<RowBody> = self.page.children(row).find_map(|c| self.row_bodies.iter().find(|(root, _)| *root == c).map(|(_, body)| *body));
+            let height: Epx = body.map(|body| body.height).filter(|height| *height > Epx::ZERO).unwrap_or(of_holder);
+            if height > Epx::ZERO {
+                self.page.nodes[row].placement.height = Len::Exact(height);
+            }
+        }
+        (of_holder, true)
+    }
+
+    /// Warns of a control in `template`, a row of a List with
+    /// `row_height=`, whose value comes from no field of the item.
+    ///
+    /// Needed because a row out of view is given another item: what a
+    /// person ticked, dragged or typed there is kept nowhere, and is gone
+    /// as the row comes back.
+    fn warn_values_of_rows(&mut self, holder: &str, template: NodeId) {
+        let nodes: Vec<NodeId> = self.page.descendants(template).collect();
+        for node in nodes {
+            let kind: Kind = self.page.nodes[node].kind;
+            let (keys, word): (&[PropKey], &str) = match kind {
+                Kind::Check | Kind::Radio => (&[PropKey::SelectedProp], "selected"),
+                Kind::Toggle => (&[PropKey::SelectedProp, PropKey::Value], "selected"),
+                Kind::Slider => (&[PropKey::Value], "value"),
+                Kind::Input => (&[PropKey::Text], "text"),
+                _ => continue,
+            };
+            if keys.iter().any(|key| matches!(self.page.prop(node, *key), Some(Value::VItem(_)))) {
+                continue;
+            }
+            let line: u32 = self.page.nodes[node].line;
+            self.warning_at(node.index(), "G9022", line, format!("this {} is in a row of a {holder} with `row_height=`, and no field of the item gives it its value — a row scrolled out of view is used for another item, so what a person sets here is lost. Keep it in the item: `{word}=$item.…`, written anew when `on:change=` is heard", kind.word()));
+        }
+    }
+
+    /// Refuses a height on the line of `row`, a row of a List that says
+    /// how tall its rows are (`row_height=`).
+    fn check_row_height_is_the_types(&mut self, row: NodeId) {
+        let p: &Placement = &self.page.nodes[row].placement;
+        if p.height != Len::Unset || p.min_height > Epx::ZERO || p.max_height.is_some() || p.max_height_fill {
+            let line: u32 = self.page.nodes[row].line;
+            self.error_at(row.index(), "G9022", line, "a height on a row of a List with `row_height=` — every row of one type is as tall as its type says: give this row a type of its own (`template … for_type=tall, row_height=44`)");
+        }
+    }
+
+    /// Refuses a `type=` that picks nothing: a row with a body of its
+    /// own, or a List with no `for_type=` template.
+    fn check_row_types(&mut self) {
+        for i in 0..self.page.nodes.len() {
+            let row: NodeId = NodeId::from_index(i);
+            if !self.page.nodes[row].kind.is_row() || self.page.prop(row, PropKey::RowType).is_none() {
+                continue;
+            }
+            let is_typed: bool = self.page.children(row).any(|c| self.row_bodies.iter().any(|(root, body)| *root == c && body.for_type != NO_STR));
+            if !is_typed {
+                self.error_at(i, "G9019", self.page.nodes[row].line, "`type=` on a row picks the template for that type, and no template here is for one — write `template … for_type=folder { … }` in the List's body, or take the `type=` off");
+            }
+        }
+    }
+
+    /// Gives each row under `items` that writes no body its templates:
+    /// the one its `type=` names when the file writes the type as a word,
+    /// else every one; and moves the row's words a template declares onto
+    /// the instances. Rows are looked for in a `layout` block and in a
+    /// `repeat`, where a List's rows are. What is wrong with a row's
+    /// type goes into `wrong` (its line, the message).
+    fn give_rows_templates(items: &mut [AstItem], row_word: &str, made: &[RowTemplate], has_row_without_body: &mut bool, wrong: &mut Vec<(u32, String)>) {
+        let is_typed: bool = made.iter().any(|m| m.for_type.is_some());
+        let names = || made.iter().filter_map(|m| m.for_type.as_deref()).map(|word| format!("`{word}`")).collect::<Vec<_>>().join(", ");
         for item in items {
             let AstItem::Node(k) = item else { continue };
             if matches!(k.type_word.as_str(), "layout" | "repeat") {
-                Self::give_rows_templates(&mut k.children, row_word, made, has_row_without_body);
+                Self::give_rows_templates(&mut k.children, row_word, made, has_row_without_body, wrong);
                 continue;
             }
             if k.type_word != row_word || row_has_body(k) {
                 continue;
             }
             *has_row_without_body = true;
-            let (given, own): (Vec<AstProp>, Vec<AstProp>) = std::mem::take(&mut k.props).into_iter().partition(|p| made.iter().any(|m| m.params.contains(&p.key)));
+            let (given, mut own): (Vec<AstProp>, Vec<AstProp>) = std::mem::take(&mut k.props).into_iter().partition(|p| made.iter().any(|m| m.params.contains(&p.key)));
+            // Which templates this row can show.
+            let mut takes: Vec<&RowTemplate> = made.iter().collect();
+            if is_typed {
+                let fallback: Option<&RowTemplate> = made.iter().find(|m| m.for_type.is_none());
+                match own.iter().position(|p| p.key == "type") {
+                    None => {
+                        takes = fallback.into_iter().collect();
+                        if fallback.is_none() {
+                            wrong.push((k.line, format!("a `{row_word}` with no `type=`, and every template is for one type ({}) — write `type=$item.type` on the row, or a `template {row_word}` with no `for_type=`", names())));
+                        }
+                    }
+                    Some(at) => match &own[at].value {
+                        AstValue::Ident { word, .. } => {
+                            let found: Option<&RowTemplate> = made.iter().find(|m| m.for_type.as_ref() == Some(word)).or(fallback);
+                            if found.is_none() {
+                                wrong.push((own[at].line, format!("`type={word}`: no template is for that type ({}) — write `template {row_word} for_type={word}`, or one with no `for_type=` for every other type", names())));
+                            }
+                            takes = found.into_iter().collect();
+                            own.remove(at);
+                        }
+                        AstValue::Ref { .. } => {}
+                        _ => wrong.push((own[at].line, format!("`type=` takes a word (`type=folder`) or a field of the row's item (`type=$item.type`), the type one of the templates is for ({})", names()))),
+                    },
+                }
+            }
             k.props = own;
-            for m in made {
+            for m in takes {
                 let props: Vec<AstProp> = given.iter().filter(|p| m.params.contains(&p.key)).cloned().collect();
                 k.children.push(AstItem::Node(AstNode { type_word: m.widget.clone(), props, line: k.line, origin: k.origin, ..AstNode::default() }));
             }
@@ -9841,12 +10075,12 @@ impl<'a> Compiler<'a> {
     /// templates' is (`hidden_for`). The List raises the state
     /// (`Runtime::follow_layouts`).
     fn show_template_by_layout(&mut self, t: &mut TmpNode, show: &TemplateShow, line: u32) {
-        if show.shown_for.is_none() && show.hidden_for.is_empty() {
+        if show.shown_for.is_none() && show.hidden_for.is_empty() && !show.is_typed {
             return;
         }
         let writes_visibility = |props: &[Prop]| props.iter().any(|p| p.key == PropKey::Visibility);
         if writes_visibility(&t.props) || t.whens.iter().any(|w| writes_visibility(&w.props)) {
-            self.error("G9019", line, "the node of a `template` takes no `visibility=` in a List with a template a layout: the List shows the template of its layout and hides the others — put `visibility=` on a node inside");
+            self.error("G9019", line, "the node of a `template` takes no `visibility=` in a List with a template a layout or a type of row: the List shows the one a row asks for and hides the others — put `visibility=` on a node inside");
             return;
         }
         let word = |visibility: Visibility| Prop { key: PropKey::Visibility, value: Value::VWord(visibility as u8) };
@@ -10198,19 +10432,38 @@ impl<'a> Compiler<'a> {
             let template = self.page.children(node).find(|c| self.page.nodes[*c].kind != Kind::Empty);
             if let Some(template) = template {
                 let first = self.page.bind_sites.len() as u32;
+                let bodies: Vec<(NodeId, RowBody)> = self.page.children(template).filter_map(|c| self.row_bodies.iter().find(|(root, _)| *root == c).copied()).collect();
+                let mut type_by: StrId = NO_STR;
                 let sites: Vec<NodeId> = std::iter::once(template).chain(self.page.descendants(template)).collect();
                 for ni in sites {
                     let (p0, pc) = self.page.nodes[ni].props;
+                    // Which of the row's bodies the node is in.
+                    let mut body: NodeId = ni;
+                    while body != template && self.page.nodes[body].parent != template {
+                        body = self.page.nodes[body].parent;
+                    }
+                    let of_type: u32 = bodies.iter().position(|(root, _)| *root == body).map_or(BindSite::ROW, |at| at as u32);
                     for k in 0..pc {
-                        if let Value::VItem(f) = self.page.props[(p0 + k) as usize].value {
-                            self.page.bind_sites.push(BindSite { node_off: ni.index() as u32 - template.index() as u32, prop_off: k, field: f });
+                        let prop: Prop = self.page.props[(p0 + k) as usize];
+                        if let Value::VItem(f) = prop.value {
+                            // The row's type is read by the runtime, which
+                            // shows the body for it: no property shows it.
+                            if prop.key == PropKey::RowType {
+                                type_by = f;
+                                continue;
+                            }
+                            self.page.bind_sites.push(BindSite { node_off: ni.index() as u32 - template.index() as u32, prop_off: k, field: f, of_type });
                         }
                     }
                 }
                 let count = self.page.bind_sites.len() as u32 - first;
-                self.page.repeats.push(RepeatInfo { node, binding, by, template, capacity, keyed, sites: (first, count) });
+                let types: (u32, u32) = (self.page.row_types.len() as u32, bodies.len() as u32);
+                self.page.row_types.extend(bodies.iter().map(|(root, body)| crate::page::RowTypeInfo { name: body.for_type, body: root.index() as u32 - template.index() as u32, height: body.height }));
+                let (row_height, is_windowed): (Epx, bool) = self.row_heights(node, template, keyed, &bodies);
+                self.page.repeats.push(RepeatInfo { node, binding, by, template, capacity, keyed, sites: (first, count), types, type_by, row_height, is_windowed });
             }
         }
+        self.check_row_types();
         // `backdrop in=<box>`: the box's node, now that every node has
         // its place and the repeats their rows.
         if let Some((name, line, written)) = self.backdrop_in.take() {

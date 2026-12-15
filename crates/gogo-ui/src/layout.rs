@@ -48,7 +48,7 @@ use crate::prop::{self, Allow, Bars, Cells, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
 use crate::rich::{FormatId, LineBox, RichStr};
-use crate::runtime::{ResolveChanges, Resolved};
+use crate::runtime::{ResolveChanges, Resolved, RowWindowLook, WindowRowLook};
 use crate::tree::Children;
 
 pub use crate::units::RectEpx;
@@ -633,6 +633,14 @@ impl Iterator for VisibleChildren<'_> {
             }
             if self.page.nodes[child].kind != Kind::Repeat {
                 return Some(child);
+            }
+            // The rows of a List with `row_height=` are one child of it:
+            // their length is known, and few of them are made.
+            if let Some(window) = self.res.row_window(child) {
+                if window.count > 0 {
+                    return Some(child);
+                }
+                continue;
             }
             self.repeated = Some(self.res.children(self.page, child));
         }
@@ -1675,6 +1683,9 @@ impl<'a> Lay<'a> {
             Kind::Row => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
+            // All its rows, made or not. They give the List no width: the
+            // ones out of view have none that is known.
+            Kind::Repeat if let Some(window) = self.res.row_window(id) => (Epx::ZERO, crate::row_window::rows_length(window.heights, window.count, rows_spacing(self.page, self.res, id))),
             Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
@@ -2183,6 +2194,13 @@ impl<'a> Lay<'a> {
     /// others (`places_each_child_alone`), into the box's `inner` room. The
     /// retained road calls it for the one child a change sits under.
     fn place_alone(&mut self, id: NodeId, inner: RectEpx, c: NodeId) {
+        if let Some(window) = self.res.row_window(id) {
+            let (first, count): (u32, u32) = window.rows;
+            if let Some(at) = (first..first + count).find(|at| self.res.window_rows[*at as usize].node == c) {
+                self.place_window_row(id, inner, at);
+            }
+            return;
+        }
         if self.node(id).kind == Kind::Seat {
             // The occupant takes the socket's whole rect: its own alignment
             // and margins never bind here.
@@ -2238,6 +2256,15 @@ impl<'a> Lay<'a> {
                 cursor += size + spacing;
                 continue;
             }
+            // The rows of a List with `row_height=`: their length is the
+            // slot, and they lie across the whole width.
+            if node.kind == Kind::Repeat {
+                let rect: RectEpx = RectEpx { x: inner.x, y: cursor, w: inner.w, h: size };
+                self.put(*c, rect);
+                self.place_window(*c, rect);
+                cursor += size + spacing;
+                continue;
+            }
             let mut p = *self.placement(*c);
             image_center_default(self.laying_kind(id), node.kind, &mut p);
             // The cross axis is a free axis; the main axis is the slot. The
@@ -2274,6 +2301,29 @@ impl<'a> Lay<'a> {
             cursor += size + spacing;
         }
         self.spare_stack_lists.get_mut().push(lists);
+    }
+
+    /// Places the rows made for the items in view, `repeat`'s of a List
+    /// with `row_height=`, in `rect`, the room all its rows take: each
+    /// where its item lies.
+    fn place_window(&mut self, repeat: NodeId, rect: RectEpx) {
+        let Some(window) = self.res.row_window(repeat) else { return };
+        for at in window.rows.0..window.rows.0 + window.rows.1 {
+            self.place_window_row(repeat, rect, at);
+        }
+    }
+
+    /// Places row `at` of `Resolved::window_rows`, one of `repeat`'s.
+    fn place_window_row(&mut self, repeat: NodeId, rect: RectEpx, at: u32) {
+        let row: WindowRowLook = self.res.window_rows[at as usize];
+        let spacing: Epx = rows_spacing(self.page, self.res, repeat);
+        let p: Placement = *self.placement(row.node);
+        // Only a row that does not fill the List's width asks how wide it
+        // is.
+        let min_w: Epx = if matches!(p.width, Len::Unset | Len::Fill(_)) && p.halign == Align::AlignUnset { Epx::ZERO } else { self.size_at(row.node, Some(rect.w)).0 };
+        let (x, w): (Epx, Epx) = free_axis(rect.x, rect.w, p.width, p.halign, None, None, min_w, p.min_width, p.max_width, p.max_width_fill, self.written[repeat][0]);
+        let placed: RectEpx = self.put_fitted(row.node, RectEpx { x, y: rect.y + row.before + spacing * row.place as f32, w, h: row.height });
+        self.place_children(row.node, placed);
     }
 
     fn place_flow(&mut self, id: NodeId, inner: RectEpx) {
@@ -2547,10 +2597,12 @@ impl<'a> Lay<'a> {
         let (mut w, mut h, mut count) = (Epx::ZERO, Epx::ZERO, 0u32);
         for c in self.sizing_children(id) {
             let n = self.node(c);
-            if n.kind.is_row() {
+            // The `repeat` is here only when the List has `row_height=`: it
+            // then stands for all its rows.
+            if n.kind.is_row() || n.kind == Kind::Repeat {
                 continue;
             }
-            if self.laying_kind(c) == Kind::Row && rows_box(self.page, id) == Some(c) {
+            if rows_box(self.page, id) == Some(c) {
                 continue;
             }
             let (cw, ch) = self.child_extent(c, inner_w);
@@ -2993,6 +3045,11 @@ fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> PointEpx {
 
 fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {
     let node = &page.nodes[id];
+    // The rows of a List with `row_height=` take the room their heights
+    // say, whatever is in them.
+    if node.kind == Kind::Repeat && res.row_window(id).is_some() {
+        return true;
+    }
     if matches!(node.kind, Kind::Repeat | Kind::GridRow) {
         return false;
     }
@@ -3447,6 +3504,7 @@ pub struct LayoutCache {
     hiding: Vec<NodeId>,
     presence: Vec<(NodeId, bool)>,
     auto: Vec<(NodeId, f32)>,
+    windows: WindowsSeen,
     look: LookCopy,
     /// Per node: the rect as placed (`Lay::rects`), `written`, the
     /// measures and `is_placed`. A node's memo holds every size question
@@ -3482,6 +3540,42 @@ struct Restart {
     child: NodeId,
 }
 
+/// The rows of the Lists with `row_height=`, as the last run placed them.
+#[derive(Default)]
+struct WindowsSeen {
+    windows: Vec<RowWindowLook>,
+    rows: Vec<WindowRowLook>,
+}
+
+impl WindowsSeen {
+    fn take(&mut self, res: &Resolved) {
+        self.windows.clone_from(&res.row_windows);
+        self.rows.clone_from(&res.window_rows);
+    }
+
+    /// Adds to `out` what `res` places another way: each row that lies
+    /// elsewhere, and the `repeat` whose rows take another length.
+    ///
+    /// The rows are the same ones in the same order: other rows are a
+    /// change of the tree, and the whole page is laid out for that.
+    fn diff(&self, res: &Resolved, out: &mut Vec<NodeId>) {
+        for (was, now) in self.windows.iter().zip(&res.row_windows) {
+            if (was.heights, was.count) != (now.heights, now.count) {
+                out.push(now.repeat);
+            }
+        }
+        for (was, now) in self.rows.iter().zip(&res.window_rows) {
+            if was != now {
+                out.push(now.node);
+            }
+        }
+    }
+
+    fn fits(&self, res: &Resolved) -> bool {
+        self.windows.iter().map(|window| (window.repeat, window.rows)).eq(res.row_windows.iter().map(|window| (window.repeat, window.rows))) && self.rows.iter().map(|row| row.node).eq(res.window_rows.iter().map(|row| row.node))
+    }
+}
+
 impl Default for LayoutCache {
     fn default() -> LayoutCache {
         LayoutCache {
@@ -3498,6 +3592,7 @@ impl Default for LayoutCache {
             hiding: Vec::new(),
             presence: Vec::new(),
             auto: Vec::new(),
+            windows: WindowsSeen::default(),
             look: LookCopy::default(),
             tables: Tables::default(),
             pans: Vec::new(),
@@ -3551,6 +3646,7 @@ impl LayoutCache {
             || changes.full
             || !seen_resolve
             || !self.look.fits(n)
+            || !self.windows.fits(res)
             || res.placement.len() != n
             || res.scroll.len() != n
             || self.scroll.len() != n
@@ -3611,6 +3707,7 @@ impl LayoutCache {
         self.hiding.clone_from(&res.hiding);
         self.presence.clone_from(&res.presence);
         self.auto.clone_from(&res.auto);
+        self.windows.take(res);
         self.look.take(res);
     }
 
@@ -3632,6 +3729,7 @@ impl LayoutCache {
         self.hiding.clone_from(&res.hiding);
         self.presence.clone_from(&res.presence);
         self.auto.clone_from(&res.auto);
+        self.windows.take(res);
         self.look.follow(res, changes);
     }
 
@@ -3648,6 +3746,7 @@ impl LayoutCache {
         sym_diff_nodes(&self.hiding, &res.hiding, &mut changed);
         diff_pairs(&self.presence, &res.presence, &mut changed);
         diff_pairs(&self.auto, &res.auto, &mut changed);
+        self.windows.diff(res, &mut changed);
         if changes.serial == self.seen_serial + 1 {
             retexted.extend_from_slice(&changes.rewritten);
         }
@@ -3915,6 +4014,12 @@ fn list_is_row(page: &Page, res: &Resolved, id: NodeId) -> bool {
 pub(crate) fn rows_box(page: &Page, list: NodeId) -> Option<NodeId> {
     let is_tabs: bool = page.nodes[list].kind == Kind::Tabs;
     page.children(list).find(|c| matches!(page.nodes[*c].kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) && (is_tabs || page.children(*c).any(|g| page.nodes[g].kind == Kind::Repeat)))
+}
+
+/// The `spacing=` between the rows of `repeat`: of the box that holds it,
+/// a List, a Tree or a List's `layout Column`.
+pub(crate) fn rows_spacing(page: &Page, res: &Resolved, repeat: NodeId) -> Epx {
+    res.length(page, page.declared_parent(repeat), PropKey::Spacing).unwrap_or(Epx::ZERO)
 }
 
 /// The kind a box lays out what it holds as: its own, for every box but

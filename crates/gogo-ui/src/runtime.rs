@@ -20,6 +20,7 @@ use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
+use crate::row_window::{NONE, RowWindow, WindowItem, WindowRow, WindowView};
 use crate::rich::{FormatId, LinkId, NO_RICH, RichStr, RichText, Tap, TextFormat};
 use crate::tree::{Children, PlacedTree, TextPlaced};
 use crate::units::*;
@@ -504,6 +505,109 @@ struct Pool {
     /// The repeat's `empty { }` children (found once — the per-call scan
     /// would allocate).
     empties: Vec<NodeId>,
+    /// A List with `row_height=`: its items, and which row shows which
+    /// (`RepeatInfo::is_windowed`). `keyed` then holds what each row was
+    /// last written with. `None` for any other repeat: a row an item.
+    window: Option<Box<RowWindow>>,
+}
+
+/// One row of a List as the keyboard walks them: a row that is made, or
+/// an item of a List that makes rows only for the items in view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RowAt {
+    Made(NodeId),
+    Item { pool: u32, item: u32 },
+}
+
+/// The value `item` has in its field `field`, or the plain value itself
+/// for no field.
+fn field_of<'a>(page: &Page, item: &'a Item, field: StrId) -> Option<&'a ItemValue> {
+    match item {
+        Item::Record(r) if field != NO_STR => {
+            let name: &str = page.str(field);
+            r.iter().find(|(k, _)| *k == name).map(|(_, v)| v)
+        }
+        Item::Record(_) => None,
+        Item::Value(v) => (field == NO_STR).then_some(v),
+    }
+}
+
+/// Which of the bodies of `info`'s rows shows `item`: its place among the
+/// repeat's `types`, 0 for rows with one body.
+///
+/// Returns why not, for an item with no type or with one no template is
+/// for.
+fn type_of_item(page: &Page, info: &RepeatInfo, item: &Item) -> Result<u32, String> {
+    let (first, count): (u32, u32) = info.types;
+    if count == 0 || info.type_by == NO_STR {
+        return Ok(0);
+    }
+    let types: &[crate::page::RowTypeInfo] = &page.row_types[first as usize..(first + count) as usize];
+    let word: &str = match field_of(page, item, info.type_by) {
+        Some(ItemValue::Str(word)) => word,
+        Some(_) => return Err(format!("field `{}` is no text where `type=` takes the name of a type", page.str(info.type_by))),
+        None => return Err(format!("no field `{}`", page.str(info.type_by))),
+    };
+    let found: Option<usize> = types.iter().position(|of| of.name != NO_STR && page.str(of.name) == word).or_else(|| types.iter().position(|of| of.name == NO_STR));
+    found.map(|at| at as u32).ok_or_else(|| {
+        let names: Vec<String> = types.iter().map(|of| format!("`{}`", page.str(of.name))).collect();
+        format!("its type is `{word}`, and no template is for it ({}) — write one with `for_type={word}`, or one with no `for_type=` for every other type", names.join(", "))
+    })
+}
+
+/// The fields a windowed List reads of each item to lay out rows it has
+/// not made: the ones the row's line gives `level=`, `leaf=` and
+/// `disabled=`, or what the line writes for every row.
+struct RowFacts {
+    level: (Option<StrId>, u16),
+    leaf: (Option<StrId>, bool),
+    disabled: (Option<StrId>, bool),
+}
+
+impl RowFacts {
+    fn of(page: &Page, info: &RepeatInfo) -> RowFacts {
+        let root: &Node = &page.nodes[info.template];
+        let field = |key: PropKey| -> Option<StrId> {
+            let (first, count): (u32, u32) = info.sites;
+            page.bind_sites[first as usize..(first + count) as usize].iter().find(|site| site.node_off == 0 && page.props[(root.props.0 + site.prop_off) as usize].key == key).map(|site| site.field)
+        };
+        RowFacts {
+            level: (field(PropKey::Level), level_of(page.prop(info.template, PropKey::Level))),
+            leaf: (field(PropKey::LeafProp), root.initial_states & LEAF != 0),
+            disabled: (field(PropKey::Disabled), root.initial_states & DISABLED != 0),
+        }
+    }
+
+    /// The level and the state bits `item`'s row has from its line.
+    fn read(&self, page: &Page, item: &Item) -> (u16, u16) {
+        let is_on = |(field, of_line): (Option<StrId>, bool)| -> bool {
+            match field {
+                Some(field) => matches!(field_of(page, item, field), Some(ItemValue::Bool(true))),
+                None => of_line,
+            }
+        };
+        let level: u16 = match self.level.0.and_then(|field| field_of(page, item, field)) {
+            Some(ItemValue::Int(v)) => (*v).clamp(0, i64::from(u16::MAX)) as u16,
+            Some(ItemValue::Num(v)) => v.max(0.0).round() as u16,
+            Some(_) => 0,
+            None => self.level.1,
+        };
+        (level, if is_on(self.leaf) { LEAF } else { 0 } | if is_on(self.disabled) { DISABLED } else { 0 })
+    }
+}
+
+impl Pool {
+    /// The roots of the rows that show, first to last. (`live` of a
+    /// windowed repeat is in the order the rows were made.)
+    fn rows_shown(&self) -> Vec<NodeId> {
+        let mut live: Vec<u32> = self.live.clone();
+        if let Some(window) = &self.window {
+            let place = |row: &u32| -> u32 { window.items.get(window.rows[*row as usize].item as usize).map_or(NONE, |item| item.place) };
+            live.retain(|row| place(row) != NONE);
+            live.sort_unstable_by_key(place);
+        }
+        live.into_iter().map(|row| self.slots[row as usize]).collect()
+    }
 }
 
 /// One row of a Tree, in the order the rows lie (`Runtime::tree_rows`):
@@ -581,7 +685,22 @@ fn new_pool(page: &Page, repeat: NodeId) -> Pool {
         }
         a = page.declared_parent(a);
     }
-    Pool { repeat, slots: Vec::new(), live: Vec::new(), keyed: Vec::new(), scratch: Vec::new(), taken: Vec::new(), by_key: Vec::new(), empties }
+    Pool { repeat, slots: Vec::new(), live: Vec::new(), keyed: Vec::new(), scratch: Vec::new(), taken: Vec::new(), by_key: Vec::new(), empties, window: None }
+}
+
+/// The nodes of the row rooted at `root`, as places in `Page::nodes`: a
+/// row is a copy of its template's nodes, one run of them.
+fn row_nodes(page: &Page, root: NodeId) -> std::ops::Range<usize> {
+    root.index()..page.nodes[root].subtree_end.index()
+}
+
+/// A key leaf `set_items` has checked, as a key.
+fn key_of_leaf(leaf: &ItemValue) -> ItemKey {
+    match leaf {
+        ItemValue::Str(s) => ItemKey::Str(s.clone()),
+        ItemValue::Int(v) => ItemKey::Int(*v),
+        _ => unreachable!("set_items validated the key type"),
+    }
 }
 
 /// In `Pool::by_key`'s high half: an item with no key field.
@@ -598,7 +717,7 @@ fn key_leaf<'a>(page: &'a Page, by: StrId, item: &'a Item) -> &'a ItemValue {
 /// An order over row keys: whole numbers before strings, each by its own
 /// value. Any total order would do; it lets `set_items` find a key's row
 /// by a search and not by reading every row.
-fn key_order(a: &ItemKey, b: &ItemKey) -> std::cmp::Ordering {
+pub(crate) fn key_order(a: &ItemKey, b: &ItemKey) -> std::cmp::Ordering {
     match (a, b) {
         (ItemKey::Int(x), ItemKey::Int(y)) => x.cmp(y),
         (ItemKey::Str(x), ItemKey::Str(y)) => x.cmp(y),
@@ -702,9 +821,17 @@ fn item_fits(key: PropKey, field: &str, v: &ItemValue) -> Result<(), String> {
 ///
 /// Returns the reason, naming the field and the property.
 fn item_refusal(page: &Page, info: &RepeatInfo, item: &Item) -> Option<String> {
+    let of_type: u32 = match type_of_item(page, info, item) {
+        Ok(of_type) => of_type,
+        Err(why) => return Some(why),
+    };
     let (s0, sc) = info.sites;
     for si in s0..s0 + sc {
         let site: BindSite = page.bind_sites[si as usize];
+        // Another type's body: the item is not shown in it.
+        if site.of_type != BindSite::ROW && site.of_type != of_type {
+            continue;
+        }
         let fname: &str = page.str(site.field);
         let value: Option<&ItemValue> = match item {
             Item::Record(r) if !fname.is_empty() => r.iter().find(|(k, _)| *k == fname).map(|(_, v)| v),
@@ -822,6 +949,16 @@ pub struct Runtime {
     /// layout — and never at layout, which holds a copy of this runtime
     /// and cannot write back (B31).
     pub(crate) scroll_clamp_pending: Vec<NodeId>,
+    /// The Lists whose rows changed since the last layout: their offset
+    /// is brought into its range right after the next one, in the same
+    /// frame (`bring_offsets_into_range`).
+    ///
+    /// Needed because a List with fewer rows than before would stay
+    /// scrolled past its end, showing nothing there.
+    pub(crate) rows_changed: Vec<NodeId>,
+    /// The boxes a finger pans or a glide moves now. Written by `Input`
+    /// (`Input::tell_kept`): their offset is the gesture's.
+    pub(crate) moving_scrolls: Vec<NodeId>,
     /// `reset_view_state` asked the input machine to forget its focus
     /// owner; `Input::tick` reads and clears it. The owner lives on
     /// `Input`, the focus bits and caret here — so the reset has two
@@ -952,6 +1089,31 @@ pub struct Runtime {
     /// A row's `level=` or `leaf=` was written since the Trees' rows
     /// were last folded: `tick` folds them again.
     is_tree_stale: bool,
+    /// Some List has `row_height=` and its items (`Pool::window`). False
+    /// on most pages: they pay one check a frame.
+    has_windows: bool,
+    /// The nodes whose row keeps its item out of view: the one with the
+    /// keyboard's cursor and each one under a press. Written by `Input`
+    /// (`Input::tell_kept`).
+    pub(crate) kept_nodes: Vec<NodeId>,
+    /// The node with the keyboard's cursor. Written by `Input`
+    /// (`Input::tell_kept`).
+    pub(crate) keyboard_node: Option<NodeId>,
+    /// Nodes a finger pressed in a row whose item is gone. `Input` takes
+    /// the press off them at its next call (`Input::follow_runtime`).
+    pub(crate) lost_presses: Vec<NodeId>,
+    /// The mouse is over this page. Written by `Input`.
+    pub(crate) is_mouse_over: bool,
+    /// The last frame moved boxes under a mouse that stands still: it
+    /// scrolled, or rows took other items. The input tick looks again
+    /// what the mouse is over.
+    pub(crate) is_hover_owed: bool,
+    /// The rows code asked to scroll to (`scroll_to_key`), for the next
+    /// frame.
+    row_reveals: Vec<(NodeId, ItemKey)>,
+    /// `settle_window`'s list of the rows that got another item, kept for
+    /// its storage.
+    rows_given: Vec<(u32, u32)>,
     /// Scratch of `read_tree_rows`, by node: a Tree's row's level.
     /// Kept for its room.
     tree_levels: Vec<u16>,
@@ -1267,6 +1429,8 @@ impl Runtime {
             states: page.nodes.iter().map(|n| n.initial_states).collect(),
             scroll: vec![PointEpx::ZERO; page.nodes.len()],
             scroll_clamp_pending: Vec::new(),
+            rows_changed: Vec::new(),
+            moving_scrolls: Vec::new(),
             focus_reset_pending: false,
             last_seat: Vec::new(),
             // GP33: each driven slot's fraction at rest starts at the
@@ -1323,6 +1487,14 @@ impl Runtime {
             list_sel: Vec::new(),
             tree_open: Vec::new(),
             is_tree_stale: false,
+            has_windows: false,
+            kept_nodes: Vec::new(),
+            keyboard_node: None,
+            lost_presses: Vec::new(),
+            is_mouse_over: false,
+            is_hover_owed: false,
+            row_reveals: Vec::new(),
+            rows_given: Vec::new(),
             tree_levels: Vec::new(),
             tree_rows: Vec::new(),
             tree_written: page
@@ -1473,6 +1645,14 @@ impl Runtime {
             tree_open,
             // Reset: the rows are folded again below.
             is_tree_stale: _,
+            has_windows: _,
+            kept_nodes: _,
+            keyboard_node: _,
+            lost_presses: _,
+            is_mouse_over: _,
+            is_hover_owed: _,
+            row_reveals: _,
+            rows_given: _,
             tree_levels: _,
             tree_rows: _,
             tree_written: _,
@@ -1576,6 +1756,8 @@ impl Runtime {
             settles_owed: _,
             pending_settle: _,
             scroll_clamp_pending: _,
+            rows_changed: _,
+            moving_scrolls: _,
             focus_reset_pending: _,
             auto_glides: _,
             raised: _,
@@ -1664,6 +1846,17 @@ impl Runtime {
         // them (the states above hold each row's side already).
         rt.tree_open = tree_open.clone();
         rt.is_tree_stale = true;
+        // A List that makes rows for the items in view keeps the picked
+        // side of each item beside it: read from the keys again.
+        for at in 0..rt.list_sel.len() {
+            let list: NodeId = rt.list_sel[at].0;
+            if rt.window_pool(new_page, list).is_some() {
+                rt.apply_selected(new_page, list);
+            }
+        }
+        if rt.has_windows {
+            rt.fold_trees(new_page);
+        }
         // A Tabs keeps its pick, and the picked tab its place on top:
         // rows keep their numbers, and the states above hold the pick.
         rt.tab_picks = tab_picks.clone();
@@ -1698,6 +1891,9 @@ impl Runtime {
             };
             if was.keyed != is.keyed || by(old_page, was) != by(new_page, is) {
                 return Err(Why::Shape(ShapeChange::RowKey { repeat: name_of(pool.repeat) }));
+            }
+            if was.is_windowed != is.is_windowed {
+                return Err(Why::Shape(ShapeChange::RowHeight { repeat: name_of(pool.repeat) }));
             }
             // The same order of repeats as before: the rows of a List
             // with several repeats are listed in it (`list_rows`).
@@ -1735,6 +1931,7 @@ impl Runtime {
     fn refill_rows(&mut self, new_page: &mut Page, pools: &[Pool]) -> Result<(), Why> {
         for (pi, pool) in pools.iter().enumerate() {
             self.pools[pi].live.clone_from(&pool.live);
+            self.pools[pi].window.clone_from(&pool.window);
             let info: RepeatInfo = *new_page.repeats.iter().find(|r| r.node == pool.repeat).expect("found by `remake_rows`");
             for (slot, kept) in pool.keyed.iter().enumerate() {
                 let Some((_, item)) = kept else { continue };
@@ -1744,6 +1941,7 @@ impl Runtime {
                 }
                 self.bind_slot(new_page, pi, slot as u32, &info, item);
             }
+            self.read_window_again(new_page, pi, &info)?;
         }
         // What the items wrote lands at once, like the code's own writes
         // (`set_prop_instant`): a reload slides nothing.
@@ -1751,6 +1949,26 @@ impl Runtime {
             let (node, prop) = self.writes[i];
             self.instant_props.push((node, prop.key, prop.value));
         }
+        Ok(())
+    }
+
+    /// Reads the items of a windowed repeat again, through `page`'s row: a
+    /// saved file may say other heights, or other templates.
+    ///
+    /// Needed after a hot reload. Returns `Err` with the message
+    /// `set_items` gives when an item fits the new file no more.
+    fn read_window_again(&mut self, page: &Page, pi: usize, info: &RepeatInfo) -> Result<(), Why> {
+        let Some(window) = &self.pools[pi].window else { return Ok(()) };
+        let items: Vec<Item> = window.items.iter().map(|item| item.item.clone()).collect();
+        for (at, item) in items.iter().enumerate() {
+            if let Some(why) = item_refusal(page, info, item) {
+                return Err(Why::Items(format!("G9101: repeat `{}` cannot show its rows through the file's new row — the item template failed for item {at}: {why}", page.str(page.nodes[info.node].name))));
+            }
+        }
+        let mut order: Vec<u64> = (0..items.len() as u64).collect();
+        order.sort_unstable_by(|a, b| key_order(&window.items[*a as usize].key, &window.items[*b as usize].key));
+        self.pools[pi].by_key = order;
+        self.take_window_items(page, pi, info, &items);
         Ok(())
     }
 
@@ -2291,7 +2509,8 @@ impl Runtime {
     }
 
     /// A repeat's live rows, in display order (its `empty { }` child is
-    /// not one). Rows exist once `set_count`/`set_items`/`reserve` built
+    /// not one). A List with `row_height=` has rows for the items in view
+    /// only, and a few past them, from its first frame on. Rows exist once `set_count`/`set_items`/`reserve` built
     /// them — slots cloned from the hidden template, reused ever after.
     #[inline]
     pub fn items(&self, page: &Page, repeat: impl RepeatName) -> Vec<NodeId> {
@@ -2301,7 +2520,7 @@ impl Runtime {
     /// What `items` does, by the id of the repeat.
     fn items_by_id(&self, page: &Page, repeat: NodeId) -> Vec<NodeId> {
         let _ = page;
-        self.pools.iter().find(|p| p.repeat == repeat).map(|p| p.live.iter().map(|s| p.slots[*s as usize]).collect()).unwrap_or_default()
+        self.pools.iter().find(|p| p.repeat == repeat).map(Pool::rows_shown).unwrap_or_default()
     }
 
     /// The place among its repeat's rows of the innermost row `node` sits
@@ -2337,16 +2556,31 @@ impl Runtime {
 
     /// What `item_key` does, by the id of the node.
     fn item_key_by_id(&self, page: &Page, node: NodeId) -> Option<&ItemKey> {
-        for p in &self.pools {
-            for s in &p.live {
-                let root = p.slots[*s as usize];
-                if page.is_under(node, root) { // declared on purpose: a row's key is what the template WROTE under it, seats aside
-                    return p.keyed[*s as usize].as_ref().map(|(k, _)| k);
-                }
+        // Declared on purpose: a row's key is what the template WROTE
+        // under it, seats aside.
+        let mut at: NodeId = node;
+        while at != NO_NODE && at.index() < page.nodes.len() {
+            if let Some((pool, slot)) = self.row_made_at(at) {
+                let pool: &Pool = &self.pools[pool];
+                return match &pool.window {
+                    Some(window) => window.items.get(window.rows[slot as usize].item as usize).map(|item| &item.key),
+                    None => pool.keyed[slot as usize].as_ref().map(|(key, _)| key),
+                };
             }
+            // A row a Tree's file writes out: its name is its key.
+            if page.nodes[at].kind == Kind::TreeItem && let Some((.., key)) = self.tree_written.iter().find(|(row, ..)| *row == at) {
+                return Some(key);
+            }
+            at = page.declared_parent(at);
         }
-        // A row a Tree's file writes out: its name is its key.
-        self.tree_written.iter().find(|(row, ..)| page.is_under(node, *row)).map(|(.., key)| key) // declared on purpose: as above
+        None
+    }
+
+    /// The pool and the place in it of the row whose root is `node`.
+    fn row_made_at(&self, node: NodeId) -> Option<(usize, u32)> {
+        // A row's root is copied onto the end of the arena: each pool's
+        // slots rise.
+        self.pools.iter().enumerate().find_map(|(pi, pool)| pool.slots.binary_search(&node).ok().map(|slot| (pi, slot as u32)))
     }
 
     /// Sizes every per-node table to the arena — the arena grows when
@@ -2409,7 +2643,31 @@ impl Runtime {
     }
 
     /// What `set_items` does, by the id of the repeat.
+    ///
+    /// The keyboard's cursor and a press are on an item: when that item is
+    /// gone, so are they. Its row is free then, and the next item to take
+    /// it would show a cursor nobody put there, or look pressed and be
+    /// tapped as the finger lifts.
     fn set_items_by_id(&mut self, page: &mut Page, repeat: NodeId, items: &[Item]) -> Result<(), String> {
+        let is_in = |node: &&NodeId| -> bool { page.is_under(**node, repeat) }; // declared on purpose: the repeat's own rows
+        // Empty, and no allocation, while nothing is on these rows.
+        let were_on: Vec<(NodeId, ItemKey)> = self.kept_nodes.iter().filter(is_in).filter_map(|node| Some((*node, self.item_key_by_id(page, *node)?.clone()))).collect();
+        self.take_items(page, repeat, items)?;
+        for (node, key) in were_on {
+            if self.item_key_by_id(page, node) == Some(&key) {
+                continue;
+            }
+            if self.keyboard_node == Some(node) {
+                self.drop_keyboard_cursor();
+            }
+            self.write_state(node, HELD, false, false);
+            self.lost_presses.push(node);
+        }
+        Ok(())
+    }
+
+    /// `set_items_by_id` for the rows themselves.
+    fn take_items(&mut self, page: &mut Page, repeat: NodeId, items: &[Item]) -> Result<(), String> {
         let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else {
             return Err(format!("G9101: `{}` is not a repeat with a template", page.str(page.nodes[repeat].name)));
         };
@@ -2514,6 +2772,19 @@ impl Runtime {
                 return Err(format!("G9101: repeat `{}` refused items — the item template failed for item {i}: {why}", page.str(page.nodes[repeat].name)));
             }
         }
+        if info.is_windowed {
+            self.take_window_items(page, pi, &info, items);
+            self.show_empties(page, pi, items.is_empty());
+            let holder: NodeId = row_holder_above(page, repeat).expect("a windowed repeat is a List's or a Tree's");
+            self.note_rows_changed(holder);
+            self.apply_selected(page, holder);
+            if page.nodes[holder].kind == Kind::Tree {
+                self.fold_tree(page, holder, true);
+                self.is_tree_stale = was_tree_stale;
+            }
+            self.dirty = true;
+            return Ok(());
+        }
         // Commit — cannot fail. A row follows its KEY: an item whose key
         // is on a row keeps that row, bound again when its data changed,
         // so what is on the row (a pressed, selected or focused look)
@@ -2566,6 +2837,11 @@ impl Runtime {
                     free += 1;
                 }
                 let s: u32 = if free < taken.len() {
+                    // The mouse or a finger may be on the item that had
+                    // this row: the new one is not lit by them.
+                    for node in row_nodes(page, self.pools[pi].slots[free]) {
+                        self.states[NodeId::from_index(node)] &= !(HELD | HOVERED);
+                    }
                     free as u32
                 } else {
                     let s: u32 = self.grow_pool(page, pi, &info);
@@ -2591,6 +2867,9 @@ impl Runtime {
         let prev = std::mem::replace(&mut self.pools[pi].live, next);
         self.pools[pi].scratch = prev;
         self.show_empties(page, pi, zero);
+        if let Some(holder) = row_holder_above(page, repeat) {
+            self.note_rows_changed(holder);
+        }
         // The selection is kept BY KEY across reconciles (list.reorder-keeps):
         // re-assert it over the fresh rows; absent keys stay INERT in the
         // List's memory and re-attach when their item returns. Declared
@@ -2621,6 +2900,576 @@ impl Runtime {
         Ok(())
     }
 
+    /// Takes `items` (checked by `set_items`) as the items of a windowed
+    /// repeat: each with its type, its height and its level. The rows
+    /// made so far keep the item with their key, wherever it lies now;
+    /// one whose item is gone shows none.
+    ///
+    /// No row is written here: which items are in view is known when the
+    /// page is laid out (`settle_windows`).
+    ///
+    /// Items of the same shape as the ones before allocate nothing.
+    fn take_window_items(&mut self, page: &Page, pi: usize, info: &RepeatInfo, items: &[Item]) {
+        let mut window: Box<RowWindow> = self.pools[pi].window.take().unwrap_or_default();
+        // A row that was given an item and not written yet is known by
+        // the item alone: its key is kept before the items change.
+        let asked: Vec<(usize, ItemKey)> = window.rows.iter().enumerate().filter(|(_, row)| row.is_stale && row.item != NONE).map(|(row, shows)| (row, window.items[shows.item as usize].key.clone())).collect();
+        let types: &[crate::page::RowTypeInfo] = &page.row_types[info.types.0 as usize..(info.types.0 + info.types.1) as usize];
+        let height_of = |of_type: u32| -> Epx { types.get(of_type as usize).map(|of| of.height).filter(|height| *height > Epx::ZERO).unwrap_or(info.row_height) };
+        window.least_height = (0..info.types.1.max(1)).map(height_of).fold(Epx(f32::MAX), Epx::min);
+        let facts: RowFacts = RowFacts::of(page, info);
+        window.items.truncate(items.len());
+        for (at, item) in items.iter().enumerate() {
+            let leaf: &ItemValue = key_leaf(page, info.by, item);
+            let of_type: u32 = type_of_item(page, info, item).expect("validated by set_items");
+            let (level, states): (u16, u16) = facts.read(page, item);
+            let height: Epx = height_of(of_type);
+            match window.items.get_mut(at) {
+                Some(have) => {
+                    if !key_matches(&have.key, leaf) {
+                        assign_key(&mut have.key, leaf);
+                    }
+                    if have.item != *item {
+                        assign_item(&mut have.item, item);
+                    }
+                    (have.height, have.level, have.states) = (height, level, states);
+                }
+                None => window.items.push(WindowItem { key: key_of_leaf(leaf), item: item.clone(), height, level, states, place: NONE }),
+            }
+        }
+        window.set_key_order(self.pools[pi].by_key.iter().map(|entry| *entry as u32));
+        for row in 0..window.rows.len() {
+            let found: Option<u32> = match asked.iter().find(|(of, _)| *of == row) {
+                Some((_, key)) => window.find(key),
+                None => self.pools[pi].keyed[row].as_ref().and_then(|(key, _)| window.find(key)),
+            };
+            let is_same: bool = found.is_some_and(|at| self.pools[pi].keyed[row].as_ref().is_some_and(|(_, shown)| *shown == window.items[at as usize].item));
+            window.rows[row] = WindowRow { item: found.unwrap_or(NONE), is_stale: found.is_some() && !is_same };
+            if found.is_none() {
+                self.pools[pi].keyed[row] = None;
+            }
+        }
+        // Every item of a List shows. A Tree's are folded by the caller.
+        window.start_shown();
+        for at in 0..window.items.len() as u32 {
+            window.show(at, true);
+        }
+        self.pools[pi].window = Some(window);
+        self.has_windows = true;
+    }
+
+    /// Notes that `list`'s rows changed (`Runtime::rows_changed`).
+    fn note_rows_changed(&mut self, list: NodeId) {
+        if !self.rows_changed.contains(&list) {
+            self.rows_changed.push(list);
+        }
+    }
+
+    /// Brings the offset of each List whose rows changed into its range,
+    /// by `rects`, the layout of its rows as they are now.
+    ///
+    /// An offset a finger or a glide moves is left to it, and is looked
+    /// at again when it has come to rest.
+    ///
+    /// Returns whether one moved: the frame is then resolved and laid out
+    /// once more.
+    fn bring_offsets_into_range(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
+        let mut is_moved: bool = false;
+        let mut at: usize = 0;
+        while at < self.rows_changed.len() {
+            let list: NodeId = self.rows_changed[at];
+            if self.moving_scrolls.contains(&list) {
+                at += 1;
+                continue;
+            }
+            self.rows_changed.swap_remove(at);
+            let offset: PointEpx = self.scroll[list];
+            if offset == PointEpx::ZERO {
+                continue;
+            }
+            let range: [Epx; 2] = crate::input::scroll_range(page, &self.resolved, rects, list);
+            let inside: PointEpx = PointEpx { x: offset.x.clamp(Epx::ZERO, range[0]), y: offset.y.clamp(Epx::ZERO, range[1]) };
+            if inside != offset {
+                self.scroll[list] = inside;
+                self.dirty = true;
+                is_moved = true;
+            }
+        }
+        is_moved
+    }
+
+    /// Gives the items in view their rows, in every List with
+    /// `row_height=`: a row that left the view takes an item that came
+    /// into it, and is written with its values. Makes rows only when the
+    /// view, the items or the open rows grew.
+    ///
+    /// Needed before a frame's resolve, so a scroll shows in the frame
+    /// it happens in; and after its layout when the List's box was not
+    /// known before (`read_window_views`).
+    ///
+    /// A scroll step allocates nothing, and leaves the page's tree as it
+    /// is: the rows stay in one order, and only where each lies changes.
+    ///
+    /// Returns whether any row changed.
+    fn settle_windows(&mut self, page: &mut Page) -> bool {
+        let mut is_changed: bool = false;
+        for pi in 0..self.pools.len() {
+            let Some(mut window) = self.pools[pi].window.take() else { continue };
+            is_changed |= self.settle_window(page, pi, &mut window);
+            self.pools[pi].window = Some(window);
+        }
+        is_changed
+    }
+
+    /// `settle_windows` for the repeat of pool `pi`, whose window is out
+    /// of the pool for the call.
+    fn settle_window(&mut self, page: &mut Page, pi: usize, window: &mut RowWindow) -> bool {
+        let repeat: NodeId = self.pools[pi].repeat;
+        let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else { return false };
+        let Some(holder) = row_holder_above(page, repeat) else { return false };
+        let mut is_changed: bool = false;
+        let (first, end): (u32, u32) = window.places_in_view(self.scroll[holder].y);
+        if window.is_dirty || (first, end) != window.given {
+            let mut given: Vec<(u32, u32)> = std::mem::take(&mut self.rows_given);
+            given.clear();
+            {
+                let (slots, kept): (&[NodeId], &[NodeId]) = (&self.pools[pi].slots, &self.kept_nodes);
+                let is_kept = |row: u32| -> bool { kept.iter().any(|node| page.is_under(*node, slots[row as usize])) }; // declared on purpose: what the row's file wrote in it
+                window.give_rows(first, end, is_kept, |window, row, item| {
+                    let shows: WindowRow = WindowRow { item, is_stale: true };
+                    match window.rows.get_mut(row as usize) {
+                        Some(have) => *have = shows,
+                        None => window.rows.push(shows),
+                    }
+                    given.push((row, item));
+                });
+            }
+            while self.pools[pi].slots.len() < window.rows.len() {
+                self.grow_pool(page, pi, &info);
+            }
+            for &(row, item) in &given {
+                self.start_row(page, self.pools[pi].slots[row as usize], window.items[item as usize].states);
+            }
+            is_changed = !given.is_empty();
+            self.rows_given = given;
+            // The rows that show an item, in the order they were made: one
+            // order whatever they show, so a scroll changes no tree.
+            let is_shown = |row: &WindowRow| -> bool { row.item != NONE && window.items[row.item as usize].place != NONE };
+            let live = || window.rows.iter().enumerate().filter(|(_, row)| is_shown(row)).map(|(row, _)| row as u32);
+            if !live().eq(self.pools[pi].live.iter().copied()) {
+                self.pools[pi].live.clear();
+                self.pools[pi].live.extend(live());
+                is_changed = true;
+            }
+        }
+        // A row's `level=` is written from its item: the Tree has folded
+        // its items by it already.
+        let was_tree_stale: bool = self.is_tree_stale;
+        for row in 0..window.rows.len() {
+            let shows: WindowRow = window.rows[row];
+            if !shows.is_stale || shows.item == NONE || window.items[shows.item as usize].place == NONE {
+                continue;
+            }
+            let item: &WindowItem = &window.items[shows.item as usize];
+            let is_another: bool = self.pools[pi].keyed[row].as_ref().is_none_or(|(key, _)| *key != item.key);
+            if is_another {
+                self.forget_rows_writes(page, self.pools[pi].slots[row], &info);
+            }
+            let changes: usize = self.changes.len();
+            self.bind_slot(page, pi, row as u32, &info, &item.item);
+            if is_another {
+                // What the item says is how its row starts: no state of
+                // it slides in from the item the row showed before.
+                self.changes.truncate(changes);
+                let root: NodeId = self.pools[pi].slots[row];
+                self.states[root] |= item.states;
+                if !page.prop_transitions.is_empty() {
+                    let nodes: std::ops::Range<usize> = row_nodes(page, root);
+                    self.instant_props.extend(self.writes.iter().filter(|(node, _)| nodes.contains(&node.index())).map(|(node, prop)| (*node, prop.key, prop.value)));
+                }
+            }
+            window.rows[row].is_stale = false;
+            is_changed = true;
+        }
+        self.is_tree_stale = was_tree_stale;
+        is_changed
+    }
+
+    /// Starts the row rooted at `root` again, for another item: every
+    /// node in it in the states the file starts it in, nothing scrolled,
+    /// nothing moving. `states`: what the item says of the row itself.
+    ///
+    /// Needed because a row is used again as its List scrolls: without
+    /// it the item that comes in would look pressed, hovered or picked as
+    /// the one that left.
+    fn start_row(&mut self, page: &Page, root: NodeId, states: u16) {
+        let nodes: std::ops::Range<usize> = row_nodes(page, root);
+        for at in nodes.clone().map(NodeId::from_index) {
+            self.states[at] = page.nodes[at].initial_states;
+            self.scroll[at] = PointEpx::ZERO;
+        }
+        self.states[root] |= states;
+        let is_in = |node: &NodeId| nodes.contains(&node.index());
+        self.changes.retain(|(node, ..)| !is_in(node));
+        self.tweens.retain(|t| !is_in(&t.node));
+        self.pulses.retain(|p| !is_in(&p.node));
+        self.auto_glides.retain(|g| !is_in(&g.node));
+        self.customs.retain(|(node, _)| !is_in(node));
+        for at in 0..self.widget_poses.len() {
+            let (pose, now): (NodeId, ArrangementId) = (self.widget_poses[at].root, self.widget_poses[at].arrangement);
+            if is_in(&pose) && let Some(start) = page.widget_arrangements_of(pose).map(|c| c.start).filter(|start| *start != now) {
+                self.go_in_instant_id(pose, start);
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Takes back every value in the row rooted at `root` that no item
+    /// wrote: what a person typed into a field or moved in it, and what
+    /// code wrote.
+    fn forget_rows_writes(&mut self, page: &mut Page, root: NodeId, info: &RepeatInfo) {
+        let nodes: std::ops::Range<usize> = row_nodes(page, root);
+        let from: usize = self.retained.write_flips.len();
+        {
+            let sites: &[BindSite] = &page.bind_sites[info.sites.0 as usize..(info.sites.0 + info.sites.1) as usize];
+            let is_items = |node: NodeId, key: PropKey| -> bool {
+                let off: u32 = (node.index() - root.index()) as u32;
+                let is_body = |at: u32| page.row_types[(info.types.0 + at) as usize].body == off;
+                (key == PropKey::Visibility && (0..info.types.1).any(is_body)) || sites.iter().any(|site| site.node_off == off && page.props[(page.nodes[node].props.0 + site.prop_off) as usize].key == key)
+            };
+            let Runtime { writes, retained, .. } = self;
+            writes.retain(|(node, prop)| {
+                let is_kept: bool = !nodes.contains(&node.index()) || is_items(*node, prop.key);
+                if !is_kept {
+                    retained.write_flips.push(*node);
+                }
+                is_kept
+            });
+        }
+        for at in from..self.retained.write_flips.len() {
+            let node: NodeId = self.retained.write_flips[at];
+            self.written[node] = self.writes.iter().any(|(n, _)| *n == node);
+            // The text code wrote there stays the node's own string: no
+            // text is equal to this one, so the next `set_text` writes.
+            let owned: StrId = self.owned_text[node];
+            if owned != NO_STR && !self.writes.iter().any(|(n, p)| *n == node && p.key == PropKey::Text) {
+                let text: &mut String = page.strings[owned].to_mut();
+                text.clear();
+                text.push('\0');
+            }
+        }
+    }
+
+    /// Reads from the layout how much of each List with `row_height=` is
+    /// in view: `rects`, as laid out. A List that is not shown keeps what
+    /// it had.
+    fn read_window_views(&mut self, page: &Page, rects: &[RectEpx]) {
+        let Runtime { pools, resolved, .. } = self;
+        for pool in pools {
+            let Some(window) = &mut pool.window else { continue };
+            let Some(holder) = row_holder_above(page, pool.repeat) else { continue };
+            let (list, rows): (RectEpx, RectEpx) = (rects[holder], rects[pool.repeat]);
+            if list.h <= Epx::ZERO || window.shown.is_empty() {
+                continue;
+            }
+            let scrolled: Epx = resolved.scroll.get(holder.index()).map_or(Epx::ZERO, |offset| offset.y);
+            window.view = Some(WindowView { length: list.h, rows_start: rows.y + scrolled - list.y, spacing: crate::layout::rows_spacing(page, resolved, pool.repeat) });
+        }
+    }
+
+    /// Copies which row lies where, in every List with `row_height=`,
+    /// into the look `r`: the layout reads it there.
+    fn show_windows(&self, r: &mut Resolved) {
+        r.row_windows.clear();
+        r.window_rows.clear();
+        if !self.has_windows {
+            return;
+        }
+        for pool in &self.pools {
+            let Some(window) = &pool.window else { continue };
+            let first: u32 = r.window_rows.len() as u32;
+            for slot in &pool.live {
+                let Some(item) = window.items.get(window.rows[*slot as usize].item as usize).filter(|item| item.place != NONE) else { continue };
+                r.window_rows.push(WindowRowLook { node: pool.slots[*slot as usize], place: item.place, before: window.sum_before(item.place), height: item.height });
+            }
+            r.row_windows.push(RowWindowLook { repeat: pool.repeat, count: window.shown.len() as u32, heights: window.heights(), rows: (first, r.window_rows.len() as u32 - first) });
+        }
+    }
+
+    /// The row with the key `key` in `list` (a List or a Tree): its root.
+    ///
+    /// Returns `None` when no item has the key, and, in a List with
+    /// `row_height=`, when the item is out of view and has no row now:
+    /// `scroll_to_key` brings it in.
+    pub fn row_for_key(&self, page: &Page, list: impl NodeName, key: &ItemKey) -> Option<NodeId> {
+        self.list_rows(page, list.node()).into_iter().find(|row| self.item_key_by_id(page, *row) == Some(key))
+    }
+
+    /// Scrolls `list` (a List or a Tree) in the next frame just enough
+    /// that the row with the key `key` is in view.
+    ///
+    /// Needed by code that picks a row: `set_selected` scrolls nothing,
+    /// and a row out of view of a List with `row_height=` has no node to
+    /// scroll to.
+    ///
+    /// Returns whether the list has a row with that key that shows: a
+    /// Tree's row under a closed one does not.
+    pub fn scroll_to_key(&mut self, page: &Page, list: impl NodeName, key: &ItemKey) -> bool {
+        let list: NodeId = list.node();
+        let is_there: bool = self.rows_in_order(page, list).iter().any(|row| self.key_at(page, *row) == Some(key));
+        if is_there {
+            self.row_reveals.retain(|(of, _)| *of != list);
+            self.row_reveals.push((list, key.clone()));
+            self.dirty = true;
+        }
+        is_there
+    }
+
+    /// Scrolls to the rows code asked for (`scroll_to_key`), by this
+    /// frame's `rects`. Returns whether anything scrolled.
+    fn reveal_rows(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
+        let mut is_panned: bool = false;
+        for (list, key) in std::mem::take(&mut self.row_reveals) {
+            let Some(row) = self.rows_in_order(page, list).into_iter().find(|row| self.key_at(page, *row) == Some(&key)) else { continue };
+            let is_sideways: bool = crate::layout::scroll_axes_of(page, &self.resolved, list).0;
+            let (start, end): (Epx, Epx) = self.span_at(page, row, rects, is_sideways);
+            let view: RectEpx = rects[list];
+            let (view_start, view_end): (Epx, Epx) = if is_sideways { (view.x, view.right()) } else { (view.y, view.bottom()) };
+            let by: Epx = if start < view_start { start - view_start } else { (end - view_end).max(Epx::ZERO).min(start - view_start) };
+            if by != Epx::ZERO {
+                let offset: &mut PointEpx = &mut self.scroll[list];
+                if is_sideways {
+                    offset.x += by;
+                } else {
+                    offset.y += by;
+                }
+                self.dirty = true;
+                is_panned = true;
+            }
+        }
+        is_panned
+    }
+
+    /// The row `node` is or sits in, as the keyboard walks them: an item
+    /// of a List with `row_height=`, else `node` itself.
+    pub(crate) fn row_at(&self, page: &Page, node: NodeId) -> RowAt {
+        self.window_row_around(page, node).map_or(RowAt::Made(node), |(_, item, _)| item)
+    }
+
+    /// The window item a `RowAt::Item` names.
+    fn window_item(&self, pool: u32, item: u32) -> Option<&WindowItem> {
+        self.pools.get(pool as usize)?.window.as_ref()?.items.get(item as usize)
+    }
+
+    /// The key of the row `row`.
+    pub(crate) fn key_at(&self, page: &Page, row: RowAt) -> Option<&ItemKey> {
+        match row {
+            RowAt::Made(node) => self.item_key_by_id(page, node),
+            RowAt::Item { pool, item } => self.window_item(pool, item).map(|item| &item.key),
+        }
+    }
+
+    /// Whether the keyboard passes the row `row` by what its item says
+    /// (`disabled=$item.is_off`); `None` for a row that is made, whose
+    /// node says it.
+    pub(crate) fn is_item_disabled(&self, row: RowAt) -> Option<bool> {
+        match row {
+            RowAt::Made(_) => None,
+            RowAt::Item { pool, item } => self.window_item(pool, item).map(|item| item.states & DISABLED != 0),
+        }
+    }
+
+    /// Where the row `row` starts and ends on screen by `rects`, along
+    /// the way its List scrolls.
+    pub(crate) fn span_at(&self, page: &Page, row: RowAt, rects: &[RectEpx], is_sideways: bool) -> (Epx, Epx) {
+        match row {
+            RowAt::Made(node) => {
+                let rect: RectEpx = rects.get(node.index()).copied().unwrap_or(RectEpx::ZERO);
+                if is_sideways { (rect.x, rect.right()) } else { (rect.y, rect.bottom()) }
+            }
+            RowAt::Item { pool, item } => {
+                let pool: &Pool = &self.pools[pool as usize];
+                let Some(window) = &pool.window else { return (Epx::ZERO, Epx::ZERO) };
+                let place: u32 = window.items[item as usize].place;
+                if place == NONE {
+                    return (Epx::ZERO, Epx::ZERO);
+                }
+                let (start, end): (Epx, Epx) = window.span(place, crate::layout::rows_spacing(page, &self.resolved, pool.repeat));
+                let top: Epx = rects[pool.repeat].y;
+                (top + start, top + end)
+            }
+        }
+    }
+
+    /// The box of `node` as the items are now: `rects[node]`, moved by as
+    /// much as its row has moved since that layout.
+    ///
+    /// Needed in a List with `row_height=`: a row lies where its item
+    /// does, and the keyboard has just given it another one.
+    pub(crate) fn rect_now(&self, page: &Page, node: NodeId, rects: &[RectEpx]) -> RectEpx {
+        let was: RectEpx = rects[node];
+        let Some((row, item, repeat)) = self.window_row_around(page, node) else { return was };
+        let (top, bottom): (Epx, Epx) = self.span_at(page, item, rects, false);
+        // The row itself, and a node the last layout gave no box.
+        if node == row || was.h <= Epx::ZERO {
+            return RectEpx { x: rects[repeat].x, y: top, w: rects[repeat].w, h: bottom - top };
+        }
+        RectEpx { y: was.y + (top - rects[row].y), ..was }
+    }
+
+    /// The row `node` is or sits in, in a List with `row_height=`: its
+    /// root, the item it shows, and the `repeat` it came from.
+    pub(crate) fn window_row_around(&self, page: &Page, node: NodeId) -> Option<(NodeId, RowAt, NodeId)> {
+        if !self.has_windows {
+            return None;
+        }
+        let mut at: NodeId = node;
+        while at != NO_NODE && at.index() < page.nodes.len() {
+            if let Some((pool, slot)) = self.row_made_at(at) {
+                let window: &RowWindow = self.pools[pool].window.as_ref()?;
+                let item: u32 = window.rows[slot as usize].item;
+                return (item != NONE).then(|| (at, RowAt::Item { pool: pool as u32, item }, self.pools[pool].repeat));
+            }
+            at = page.declared_parent(at);
+        }
+        None
+    }
+
+    /// The items of the windowed `repeat` that show, first to last.
+    pub(crate) fn items_shown(&self, repeat: NodeId) -> impl DoubleEndedIterator<Item = RowAt> + '_ {
+        let pool: usize = self.pools.iter().position(|pool| pool.repeat == repeat).unwrap_or(0);
+        self.items_at(pool, 0, u32::MAX)
+    }
+
+    /// The items that show after the item `row`, first to last. `row`
+    /// itself may be under a closed row.
+    pub(crate) fn items_after(&self, row: RowAt) -> impl DoubleEndedIterator<Item = RowAt> + '_ {
+        let (pool, from): (usize, u32) = self.place_from(row, true);
+        self.items_at(pool, from, u32::MAX)
+    }
+
+    /// The items that show before the item `row`, first to last. `row`
+    /// itself may be under a closed row.
+    pub(crate) fn items_before(&self, row: RowAt) -> impl DoubleEndedIterator<Item = RowAt> + '_ {
+        let (pool, to): (usize, u32) = self.place_from(row, false);
+        self.items_at(pool, 0, to)
+    }
+
+    /// The pool of the item `row`, and how many items that show come
+    /// before it, itself counted too with `is_itself`.
+    fn place_from(&self, row: RowAt, is_itself: bool) -> (usize, u32) {
+        let RowAt::Item { pool, item } = row else { return (0, 0) };
+        let shown: &[u32] = self.pools[pool as usize].window.as_ref().map_or(&[], |window| &window.shown);
+        (pool as usize, shown.partition_point(|at| *at < item || (is_itself && *at == item)) as u32)
+    }
+
+    /// The items at the places `from..to` of pool `pool`.
+    fn items_at(&self, pool: usize, from: u32, to: u32) -> impl DoubleEndedIterator<Item = RowAt> + '_ {
+        let shown: &[u32] = self.pools.get(pool).and_then(|pool| pool.window.as_ref()).map_or(&[], |window| &window.shown);
+        let to: usize = (to as usize).min(shown.len());
+        shown[(from as usize).min(to)..to].iter().map(move |item| RowAt::Item { pool: pool as u32, item: *item })
+    }
+
+    /// A row with the nodes the row of the item `row` has: the one that
+    /// shows it, else one that shows an item of the same type that is not
+    /// disabled.
+    ///
+    /// Returns `None` when no such row is made.
+    pub(crate) fn row_like(&self, page: &Page, row: RowAt) -> Option<NodeId> {
+        let RowAt::Item { pool, item } = row else { return None };
+        let of: &Pool = &self.pools[pool as usize];
+        let window: &RowWindow = of.window.as_ref()?;
+        let is_written = |row: u32| -> bool { !window.rows[row as usize].is_stale && of.live.contains(&row) };
+        if let Some(row) = window.row_of_item(item).filter(|row| is_written(*row)) {
+            return Some(of.slots[row as usize]);
+        }
+        let info: &RepeatInfo = page.repeats.iter().find(|r| r.node == of.repeat)?;
+        let type_of = |at: u32| -> Option<u32> { type_of_item(page, info, &window.items[at as usize].item).ok() };
+        let wanted: u32 = type_of(item)?;
+        let found: u32 = of.live.iter().copied().find(|row| {
+            let shows: u32 = window.rows[*row as usize].item;
+            is_written(*row) && window.items[shows as usize].states & DISABLED == 0 && type_of(shows) == Some(wanted)
+        })?;
+        Some(of.slots[found as usize])
+    }
+
+    /// Whether the rows of the List of the item `row` take the keyboard's
+    /// cursor.
+    pub(crate) fn takes_item_keys(&self, page: &Page, row: RowAt) -> bool {
+        let RowAt::Item { pool, .. } = row else { return false };
+        self.pools[pool as usize].slots.first().is_some_and(|row| page.nodes[*row].focusable)
+    }
+
+    /// How much longer the rows of `list` are now than the last layout
+    /// (`rects`) placed them; 0 for a List that makes every row.
+    ///
+    /// Needed where an offset is kept in its range between two layouts:
+    /// a folder that opened has made the range longer already.
+    pub(crate) fn rows_growth(&self, page: &Page, list: NodeId, rects: &[RectEpx]) -> Epx {
+        let Some(pool) = self.window_pool(page, list).map(|pi| &self.pools[pi]) else { return Epx::ZERO };
+        let Some(window) = &pool.window else { return Epx::ZERO };
+        window.length(crate::layout::rows_spacing(page, &self.resolved, pool.repeat)) - rects[pool.repeat].h
+    }
+
+    /// The node of the row `row`. An item with no row gets one now: a row
+    /// out of view, which the frame writes with the item's values before
+    /// it shows.
+    ///
+    /// Needed by the keyboard, whose cursor sits on a node: the row it
+    /// moves to may be far out of view.
+    ///
+    /// Returns `None` when no row can be given (every row is under a
+    /// press).
+    pub(crate) fn row_node(&mut self, page: &Page, row: RowAt) -> Option<NodeId> {
+        let (pi, item): (usize, u32) = match row {
+            RowAt::Made(node) => return Some(node),
+            RowAt::Item { pool, item } => (pool as usize, item),
+        };
+        let mut window: Box<RowWindow> = self.pools[pi].window.take()?;
+        let (first, end): (u32, u32) = window.given;
+        let is_kept = |row: usize| -> bool { self.kept_nodes.iter().any(|node| page.is_under(*node, self.pools[pi].slots[row])) }; // declared on purpose: what the row's file wrote in it
+        // The row farthest from the ones in view goes first.
+        let found: Option<u32> = window.row_of_item(item).or_else(|| {
+            let middle: u32 = first + (end - first) / 2;
+            let distance = |row: &WindowRow| -> u32 { window.items.get(row.item as usize).map_or(u32::MAX, |item| item.place.abs_diff(middle)) };
+            (0..window.rows.len()).filter(|row| !is_kept(*row)).max_by_key(|row| distance(&window.rows[*row])).map(|row| row as u32)
+        });
+        if let Some(row) = found && window.rows[row as usize].item != item {
+            window.rows[row as usize] = WindowRow { item, is_stale: true };
+            window.is_dirty = true;
+            self.start_row(page, self.pools[pi].slots[row as usize], window.items[item as usize].states);
+        }
+        self.pools[pi].window = Some(window);
+        found.map(|row| self.pools[pi].slots[row as usize])
+    }
+
+    /// Writes the states a List keeps by key (`SELECTED`, `OPENED`) from
+    /// its items onto the rows that show them.
+    fn show_window_states(&mut self, pi: usize) {
+        let Some(window) = self.pools[pi].window.take() else { return };
+        for (row, shows) in window.rows.iter().enumerate() {
+            let Some(item) = window.items.get(shows.item as usize) else { continue };
+            let root: NodeId = self.pools[pi].slots[row];
+            self.write_state(root, SELECTED, item.states & SELECTED != 0, false);
+            self.write_state(root, OPENED, item.states & OPENED != 0, false);
+        }
+        self.pools[pi].window = Some(window);
+    }
+
+    /// Whether `list` makes rows only for the items in view.
+    pub(crate) fn has_windowed_rows(&self, page: &Page, list: NodeId) -> bool {
+        self.window_pool(page, list).is_some()
+    }
+
+    /// The pool of `list`'s rows when it makes rows only for the items in
+    /// view.
+    fn window_pool(&self, page: &Page, list: NodeId) -> Option<usize> {
+        if !self.has_windows {
+            return None;
+        }
+        self.pools.iter().position(|pool| pool.window.is_some() && row_holder_above(page, pool.repeat) == Some(list))
+    }
+
     /// The pool of the `repeat` a Tree's rows come from.
     fn tree_pool(&self, page: &Page, tree: NodeId) -> Option<usize> {
         self.pools.iter().position(|p| p.repeat != tree && page.is_under(p.repeat, tree)) // declared on purpose: a repeat belongs to the Tree that wrote it
@@ -2648,7 +3497,9 @@ impl Runtime {
                     }
                 }
                 Kind::Repeat => {
-                    if let Some(pi) = self.pools.iter().position(|p| p.repeat == child) {
+                    // A windowed repeat's rows are its items, read where
+                    // they are folded.
+                    if let Some(pi) = self.pools.iter().position(|p| p.repeat == child && p.window.is_none()) {
                         let pool: &Pool = &self.pools[pi];
                         rows.extend(pool.live.iter().map(|slot| TreeRow { node: pool.slots[*slot as usize], pool: pi as u32, at: *slot }));
                     }
@@ -2689,7 +3540,11 @@ impl Runtime {
     /// Allocates nothing once `tree_rows` and `tree_levels` have their
     /// room.
     fn fold_tree(&mut self, page: &Page, tree: NodeId, from_keys: bool) {
+        self.note_rows_changed(tree);
         self.read_tree_rows(page, tree);
+        if let Some(pi) = self.window_pool(page, tree) {
+            return self.fold_windowed_tree(page, tree, pi, from_keys);
+        }
         if self.tree_rows.is_empty() {
             return;
         }
@@ -2722,6 +3577,66 @@ impl Runtime {
         if let Some(at) = at {
             self.tree_open[at].1 = open;
         }
+    }
+
+    /// `fold_tree` for a Tree that makes rows only for the items in view
+    /// (`row_height=`): the rows its file writes out fold as any, and the
+    /// items that show are listed anew, each where it lies.
+    ///
+    /// One pass over the items, with no node of theirs read: 10,000 files
+    /// in closed folders cost a few compares each.
+    fn fold_windowed_tree(&mut self, page: &Page, tree: NodeId, pi: usize, from_keys: bool) {
+        let mut window: Box<RowWindow> = self.pools[pi].window.take().expect("asked by the caller");
+        let at: Option<usize> = self.tree_open.iter().position(|(n, _)| *n == tree);
+        let open: Vec<ItemKey> = at.map(|at| std::mem::take(&mut self.tree_open[at].1)).unwrap_or_default();
+        if from_keys {
+            window.set_bit_by_keys(OPENED, &open);
+        }
+        window.start_shown();
+        let mut closed_level: Option<u16> = None;
+        // Whether a row at `level` is folded away, and what a row that is
+        // not means for the rows after it.
+        let mut fold = |level: u16, is_open: bool, opens: bool| -> bool {
+            let is_folded: bool = closed_level.is_some_and(|closed| level > closed);
+            if !is_folded {
+                closed_level = (opens && !is_open).then_some(level);
+            }
+            is_folded
+        };
+        let mut written: usize = 0;
+        for child in page.children(tree) {
+            match page.nodes[child].kind {
+                Kind::TreeItem => {
+                    let Some(TreeRow { node: row, at: kept, .. }) = self.tree_rows.get(written).copied() else { continue };
+                    written += 1;
+                    let opens: bool = !self.has(row, LEAF);
+                    let is_open: bool = opens && if from_keys { open.contains(&self.tree_written[kept as usize].2) } else { self.has(row, OPENED) };
+                    let is_folded: bool = fold(self.tree_levels[row.index()], is_open, opens);
+                    self.write_state(row, OPENED, is_open, false);
+                    self.write_state(row, FOLDED, is_folded, false);
+                }
+                Kind::Repeat => {
+                    for at in 0..window.items.len() as u32 {
+                        let item: &mut WindowItem = &mut window.items[at as usize];
+                        let opens: bool = item.states & LEAF == 0;
+                        // Its key may be among the open ones: code, or an
+                        // item that was a folder before.
+                        if !opens {
+                            item.states &= !OPENED;
+                        }
+                        let is_folded: bool = fold(item.level, item.states & OPENED != 0, opens);
+                        window.show(at, !is_folded);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(at) = at {
+            self.tree_open[at].1 = open;
+        }
+        self.pools[pi].window = Some(window);
+        self.show_window_states(pi);
+        self.dirty = true;
     }
 
     /// `fold_tree` for every Tree of the page that has rows: each Tree
@@ -2843,6 +3758,10 @@ impl Runtime {
             keys.retain(|k| k != &key);
         }
         self.write_state(row, OPENED, on, false);
+        if let RowAt::Item { pool, item } = self.row_at(page, row) && let Some(window) = &mut self.pools[pool as usize].window {
+            let states: &mut u16 = &mut window.items[item as usize].states;
+            *states = if on { *states | OPENED } else { *states & !OPENED };
+        }
         // The rows' own states say what is open: no key is compared.
         self.fold_tree(page, tree, false);
         true
@@ -2857,16 +3776,23 @@ impl Runtime {
     ///
     /// Returns `None` for a row of the Tree's first level (no row it
     /// belongs to), and for a row with no row inside.
-    pub(crate) fn tree_row_beside(&mut self, page: &Page, row: NodeId, inside: bool) -> Option<NodeId> {
+    pub(crate) fn tree_row_beside(&mut self, page: &Page, row: NodeId, inside: bool) -> Option<RowAt> {
         let tree: NodeId = tree_above(page, row)?;
         self.read_tree_rows(page, tree);
-        let place: usize = self.tree_rows.iter().position(|other| other.node == row)?;
-        let level: u16 = self.tree_levels[row.index()];
+        let level_at = |row: RowAt| -> u16 {
+            match row {
+                RowAt::Made(node) => self.tree_levels[node.index()],
+                RowAt::Item { pool, item } => self.window_item(pool, item).map_or(0, |item| item.level),
+            }
+        };
+        let rows: Vec<RowAt> = self.rows_in_order(page, tree);
+        let from: RowAt = self.row_at(page, row);
+        let place: usize = rows.iter().position(|other| *other == from)?;
+        let level: u16 = level_at(from);
         if inside {
-            let next: NodeId = self.tree_rows.get(place + 1)?.node;
-            return (self.tree_levels[next.index()] > level).then_some(next);
+            return rows.get(place + 1).copied().filter(|next| level_at(*next) > level);
         }
-        self.tree_rows[..place].iter().rev().map(|other| other.node).find(|above| self.tree_levels[above.index()] < level)
+        rows[..place].iter().rev().copied().find(|above| level_at(*above) < level)
     }
 
     /// The tabs of `tabs` as they lie, first to last: each `Tab` its
@@ -3060,7 +3986,7 @@ impl Runtime {
                     Kind::TreeItem => out.push(child),
                     Kind::Repeat => {
                         if let Some(pool) = self.pools.iter().find(|p| p.repeat == child) {
-                            out.extend(pool.live.iter().map(|s| pool.slots[*s as usize]));
+                            out.extend(pool.rows_shown());
                         }
                     }
                     _ => {}
@@ -3070,7 +3996,7 @@ impl Runtime {
         }
         for p in &self.pools {
             if p.repeat != list && page.is_under(p.repeat, list) { // declared on purpose: a repeat belongs to the List that wrote it
-                out.extend(p.live.iter().map(|s| p.slots[*s as usize]));
+                out.extend(p.rows_shown());
             }
         }
         out
@@ -3081,9 +4007,25 @@ impl Runtime {
     /// out.
     ///
     /// Allocates the list: for a key or a click, never each frame.
-    pub(crate) fn rows_in_order(&self, page: &Page, holder: NodeId) -> Vec<NodeId> {
-        let mut rows: Vec<NodeId> = if page.nodes[holder].kind == Kind::Tabs { self.tab_rows(page, holder) } else { self.list_rows(page, holder) };
-        rows.retain(|row| !self.has(*row, FOLDED));
+    pub(crate) fn rows_in_order(&self, page: &Page, holder: NodeId) -> Vec<RowAt> {
+        let Some(pi) = self.window_pool(page, holder) else {
+            let rows: Vec<NodeId> = if page.nodes[holder].kind == Kind::Tabs { self.tab_rows(page, holder) } else { self.list_rows(page, holder) };
+            return rows.into_iter().filter(|row| !self.has(*row, FOLDED)).map(RowAt::Made).collect();
+        };
+        let Some(window) = &self.pools[pi].window else { return Vec::new() };
+        let items = window.shown.iter().map(|item| RowAt::Item { pool: pi as u32, item: *item });
+        if page.nodes[holder].kind != Kind::Tree {
+            return items.collect();
+        }
+        // A Tree's own lines lie among its items.
+        let mut rows: Vec<RowAt> = Vec::with_capacity(window.shown.len());
+        for child in page.children(holder) {
+            match page.nodes[child].kind {
+                Kind::TreeItem if !self.has(child, FOLDED) => rows.push(RowAt::Made(child)),
+                Kind::Repeat => rows.extend(items.clone()),
+                _ => {}
+            }
+        }
         rows
     }
 
@@ -3131,15 +4073,16 @@ impl Runtime {
     ///
     /// Returns whether the selection changed.
     pub(crate) fn pick_range(&mut self, page: &Page, list: NodeId, from: &ItemKey, to: NodeId, is_added: bool) -> bool {
-        let rows: Vec<NodeId> = self.rows_in_order(page, list);
+        let rows: Vec<RowAt> = self.rows_in_order(page, list);
+        let to: RowAt = self.row_at(page, to);
         let Some(end) = rows.iter().position(|row| *row == to) else { return false };
-        let start: usize = rows.iter().position(|row| self.item_key_by_id(page, *row) == Some(from)).unwrap_or(end);
+        let start: usize = rows.iter().position(|row| self.key_at(page, *row) == Some(from)).unwrap_or(end);
         let mut keys: Vec<ItemKey> = if is_added { self.list_sel.iter().find(|(n, _)| *n == list).map(|(_, kept)| kept.clone()).unwrap_or_default() } else { Vec::new() };
         // The keys of a range are each once already: only the rows
         // picked before can hold one of them.
         let kept: usize = keys.len();
         for row in &rows[start.min(end)..=start.max(end)] {
-            if let Some(key) = self.item_key_by_id(page, *row) && !keys[..kept].contains(key) {
+            if let Some(key) = self.key_at(page, *row) && !keys[..kept].contains(key) {
                 keys.push(key.clone());
             }
         }
@@ -3150,7 +4093,7 @@ impl Runtime {
     ///
     /// Returns whether the selection changed.
     pub(crate) fn pick_all(&mut self, page: &Page, list: NodeId) -> bool {
-        let keys: Vec<ItemKey> = self.rows_in_order(page, list).into_iter().filter_map(|row| self.item_key_by_id(page, row).cloned()).collect();
+        let keys: Vec<ItemKey> = self.rows_in_order(page, list).into_iter().filter_map(|row| self.key_at(page, row).cloned()).collect();
         self.write_selection(page, list, keys)
     }
 
@@ -3227,6 +4170,13 @@ impl Runtime {
     pub fn selected_keys(&self, page: &Page, list: NodeId) -> Vec<ItemKey> {
         let Some((_, sel)) = self.list_sel.iter().find(|(n, _)| *n == list) else { return Vec::new() };
         let mut out: Vec<ItemKey> = Vec::new();
+        // The items, made rows or not, each with its picked side.
+        if let Some(window) = self.window_pool(page, list).and_then(|pi| self.pools[pi].window.as_ref()) {
+            out.extend(self.tree_written.iter().filter(|(row, tree, _)| *tree == list && self.has(*row, SELECTED)).map(|(.., key)| key.clone()));
+            out.extend(window.items.iter().filter(|item| item.states & SELECTED != 0).map(|item| item.key.clone()));
+            out.extend(sel.iter().filter(|key| window.find(key).is_none() && !self.tree_written.iter().any(|(_, tree, written)| *tree == list && written == *key)).cloned());
+            return out;
+        }
         for row in self.list_rows(page, list) {
             if let Some(k) = self.item_key(page, row) && sel.contains(k) && !out.contains(k) {
                 out.push(k.clone());
@@ -3275,6 +4225,10 @@ impl Runtime {
                 e.1.retain(|x| x != &k);
             }
         }
+        if self.window_pool(page, list).is_some() {
+            self.apply_selected(page, list);
+            return true;
+        }
         if mode == "one" {
             for r in self.list_rows(page, list) {
                 if r != row {
@@ -3295,6 +4249,19 @@ impl Runtime {
         // Sorted once, so each row is one search: a range of a thousand
         // rows is no million compares.
         let mut keys: Vec<ItemKey> = self.list_sel.iter().find(|(n, _)| *n == list).map(|(_, k)| k.clone()).unwrap_or_default();
+        if let Some(pi) = self.window_pool(page, list) {
+            if let Some(window) = &mut self.pools[pi].window {
+                window.set_bit_by_keys(SELECTED, &keys);
+            }
+            for at in 0..self.tree_written.len() {
+                let (row, tree, key): &(NodeId, NodeId, ItemKey) = &self.tree_written[at];
+                if *tree == list {
+                    let (row, is_picked): (NodeId, bool) = (*row, keys.contains(key));
+                    self.set_state(row, SELECTED, is_picked);
+                }
+            }
+            return self.show_window_states(pi);
+        }
         keys.sort_unstable_by(key_order);
         for row in self.list_rows(page, list) {
             let on = self.item_key(page, row).is_some_and(|k| keys.binary_search_by(|have| key_order(have, k)).is_ok());
@@ -3308,9 +4275,22 @@ impl Runtime {
     /// item for the next diff.
     fn bind_slot(&mut self, page: &mut Page, pi: usize, slot: u32, info: &RepeatInfo, item: &Item) {
         let root = self.pools[pi].slots[slot as usize];
+        let of_type: u32 = type_of_item(page, info, item).expect("validated by set_items");
+        // A row holds a body a type: its item's shows, the others are
+        // gone (no room, not drawn, no touch).
+        if info.types.1 > 1 {
+            for at in 0..info.types.1 {
+                let body: NodeId = root.offset(page.row_types[(info.types.0 + at) as usize].body);
+                let word = if at == of_type { Visibility::Visible } else { Visibility::Gone };
+                self.set_prop_by_id(body, PropKey::Visibility, crate::prop::PropValue::into_value(word));
+            }
+        }
         let (s0, sc) = info.sites;
         for si in s0..s0 + sc {
             let site = page.bind_sites[si as usize];
+            if site.of_type != BindSite::ROW && site.of_type != of_type {
+                continue;
+            }
             let node = root.offset(site.node_off);
             let key = page.props[(page.nodes[node.index()].props.0 + site.prop_off) as usize].key;
             let lv_idx = match item {
@@ -3364,14 +4344,7 @@ impl Runtime {
                 assign_key(k, lv);
                 assign_item(d, item);
             }
-            e => {
-                let k = match lv {
-                    ItemValue::Str(s) => ItemKey::Str(s.clone()),
-                    ItemValue::Int(v) => ItemKey::Int(*v),
-                    _ => unreachable!("set_items validated the key type"),
-                };
-                *e = Some((k, item.clone()));
-            }
+            e => *e = Some((key_of_leaf(lv), item.clone())),
         }
     }
 
@@ -3395,6 +4368,9 @@ impl Runtime {
         self.pools[pi].live.clear();
         self.pools[pi].live.extend(0..n as u32);
         self.show_empties(page, pi, n == 0);
+        if let Some(holder) = row_holder_above(page, repeat) {
+            self.note_rows_changed(holder);
+        }
         self.dirty = true;
     }
 
@@ -3699,7 +4675,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -5707,10 +6683,18 @@ impl Runtime {
                 self.set_scroll(NodeId::from_index(i), PointEpx::ZERO);
             }
         }
+        self.drop_keyboard_cursor();
+    }
+
+    /// Takes the keyboard's cursor off the page: its ring, its caret and
+    /// what it has selected. The input machine, which holds the node it
+    /// is on, forgets it at its next call (`focus_reset_pending`).
+    fn drop_keyboard_cursor(&mut self) {
         for s in &mut self.states {
             *s &= !(FOCUSED | FOCUS_WITHIN);
         }
         self.focus_reset_pending = true;
+        self.keyboard_node = None;
         self.caret = None;
         self.selection = None;
         self.sel_handles = false;
@@ -6645,6 +7629,12 @@ impl Runtime {
         if !self.tasks_owed.is_empty() {
             self.prepare_task_checks(page);
         }
+        let mut are_rows_changed: bool = !self.rows_changed.is_empty();
+        // The rows of the items in view, before the resolve: a scroll shows
+        // in this frame.
+        if self.has_windows {
+            are_rows_changed |= self.settle_windows(page);
+        }
         self.resolve_retained(page);
         let pictures_serial: u64 = text.pictures_serial();
         if pictures_serial != self.pictures_serial {
@@ -6661,12 +7651,32 @@ impl Runtime {
         }
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
+        let is_scrolled: bool = self.debug_layout_stats().moved > 0;
         // A Tabs whose pick changed pans to its picked tab in this frame:
         // the pan is a change of the look, so the frame is resolved and
         // laid out once more, and drawn whole (the draw that follows the
         // changes of one resolve would miss the first one's).
-        if !self.tab_reveal.is_empty() && self.reveal_picked_tabs(page, rects) {
+        //
+        // The same for a row code scrolls to, for a List that has fewer
+        // rows and was scrolled past its new end, and for a List with
+        // `row_height=` whose box the layout found another size than
+        // before (its first frame): its rows are made now and shown in
+        // this frame.
+        let mut is_again: bool = !self.tab_reveal.is_empty() && self.reveal_picked_tabs(page, rects);
+        is_again |= !self.row_reveals.is_empty() && self.reveal_rows(page, rects);
+        is_again |= !self.rows_changed.is_empty() && self.bring_offsets_into_range(page, rects);
+        if self.has_windows {
+            self.read_window_views(page, rects);
+            is_again |= self.settle_windows(page);
+        }
+        self.is_hover_owed |= self.is_mouse_over && (is_scrolled || are_rows_changed || is_again);
+        if is_again {
             self.resolve_retained(page);
+            self.build_sentences(page, text);
+            #[cfg(feature = "markdown")]
+            if !self.markdown_sources.is_empty() {
+                self.write_markdowns(page, text);
+            }
             rects.clear();
             rects.extend_from_slice(self.layout_retained(page, viewport, text));
             self.retained_draw.forget();
@@ -7304,6 +8314,40 @@ pub(crate) enum PopupHold {
 /// (`Resolved::seat`, or the Runtime's copy of it): the seat host while
 /// a `when … n.seat = name` holds, else the parent that wrote `n`. A
 /// table shorter than the arena (rows cloned since) means "at home".
+/// One List that makes rows only for the items in view, as the layout
+/// reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowWindowLook {
+    pub repeat: NodeId,
+    /// How many items show.
+    pub count: u32,
+    /// The heights of all of them, summed.
+    pub heights: Epx,
+    /// Its rows in `Resolved::window_rows` (first, count), in the order
+    /// they were made.
+    pub rows: (u32, u32),
+}
+
+/// One made row of such a List: where it lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WindowRowLook {
+    pub node: NodeId,
+    /// Its item's place among the items that show.
+    pub place: u32,
+    /// The heights of the items before it, summed.
+    pub before: Epx,
+    pub height: Epx,
+}
+
+impl Resolved {
+    /// The window of the rows of `repeat`, when its List makes rows only
+    /// for the items in view.
+    #[inline]
+    pub(crate) fn row_window(&self, repeat: NodeId) -> Option<&RowWindowLook> {
+        self.row_windows.iter().find(|window| window.repeat == repeat)
+    }
+}
+
 /// Copies a resolve's repeat rows into `to`, into the memory `to` holds.
 ///
 /// Needed because `Vec::clone_from` on this table makes every inner row
@@ -7452,6 +8496,11 @@ pub struct Resolved {
     /// Keyed repeats' live row roots, in shown order (copied from the
     /// Runtime) — `children` hands them to layout, draw and hit.
     pub repeat_rows: Vec<(NodeId, Vec<NodeId>)>,
+    /// The Lists that make rows only for the items in view
+    /// (`row_height=`): how long all their rows are.
+    pub(crate) row_windows: Vec<RowWindowLook>,
+    /// Where the rows of `row_windows` lie (`RowWindowLook::rows`).
+    pub(crate) window_rows: Vec<WindowRowLook>,
     /// The placed tree as tables (`PlacedTree`): every walk's children,
     /// parents and subtrees — built once per resolve that moved a seat,
     /// changed a repeat's rows or a raise, or grew the page.
@@ -7665,6 +8714,8 @@ impl Clone for Resolved {
         self.states.clone_from(&from.states);
         self.raised.clone_from(&from.raised);
         copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
+        self.row_windows.clone_from(&from.row_windows);
+        self.window_rows.clone_from(&from.window_rows);
         self.tree.clone_from(&from.tree);
         self.hiding.clone_from(&from.hiding);
         self.auto.clone_from(&from.auto);
@@ -7731,6 +8782,8 @@ impl Resolved {
         if changes.has_changed_rows {
             copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
         }
+        self.row_windows.clone_from(&from.row_windows);
+        self.window_rows.clone_from(&from.window_rows);
         if changes.has_rebuilt_tree {
             self.tree.clone_from(&from.tree);
         }
@@ -7781,6 +8834,8 @@ impl Resolved {
             && self.states == from.states
             && self.raised == from.raised
             && self.repeat_rows == from.repeat_rows
+            && self.row_windows == from.row_windows
+            && self.window_rows == from.window_rows
             && self.tree == from.tree
             && self.tree.paint_order() == from.tree.paint_order()
             && self.hiding == from.hiding
@@ -8335,6 +9390,7 @@ pub fn resolve(page: &Page, rt: &Runtime) -> Resolved {
     let mut r = resolve_ladder(page, rt);
     let mut touched: Vec<NodeId> = Vec::new();
     compose_anim(page, rt, &mut r, &mut touched);
+    rt.show_windows(&mut r);
     r.tree.build(page, &r.seat, &r.repeat_rows, &rt.text_placed, &r.raised);
     r
 }
@@ -8479,7 +9535,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -9242,6 +10298,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     r.caret = rt.caret;
     r.selection = rt.selection;
     r.sel_handles = rt.sel_handles;
+    rt.show_windows(r);
     let mut rows_changed: bool = r.repeat_rows.len() != rt.pools.len();
     r.repeat_rows.truncate(rt.pools.len());
     for (k, p) in rt.pools.iter().enumerate() {

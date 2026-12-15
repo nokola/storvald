@@ -34,7 +34,7 @@ use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
 use crate::page::Behavior as Behavior_;
-use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, ItemKey, OPENED, Resolved, Runtime, SELECTED};
+use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, ItemKey, OPENED, Resolved, RowAt, Runtime, SELECTED};
 use crate::units::*;
 
 /// Release-velocity amplifier (spec `fling_boost=2`).
@@ -1193,6 +1193,9 @@ pub struct Input {
     hover_action: Option<Action>,
     /// Where pointer was at its last hover sample, page's space.
     hover_last: PointEpx,
+    /// Boxes moved under the mouse while something pressed
+    /// (`look_under_mouse`).
+    is_hover_late: bool,
     /// The cursor the mouse shows where it hovers (`mouse_cursor`).
     mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
@@ -1357,6 +1360,93 @@ fn reachable(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId) -> bool {
     rt.takes_keys(page, node) && !rt.disabled(page, node) && !is_out_of_sight(page, res, node)
 }
 
+/// The first Tab stop among `nodes`, a walk of the placed tree, with the
+/// nodes under `past` left out (`Input::tab_target`).
+fn first_stop(page: &Page, rt: &Runtime, res: &Resolved, nodes: impl Iterator<Item = NodeId>, mut past: Option<NodeId>) -> Option<(RowAt, u32)> {
+    for node in nodes {
+        if past.is_some_and(|box_left| res.tree.is_under(node, box_left)) {
+            continue;
+        }
+        past = None;
+        if res.row_window(node).is_some() {
+            if let Some(stop) = rt.items_shown(node).find_map(|item| stop_in_item(page, rt, res, item, false)) {
+                return Some(stop);
+            }
+            past = Some(node);
+        } else if reachable(page, rt, res, node) {
+            return Some((RowAt::Made(node), 0));
+        }
+    }
+    None
+}
+
+/// The last Tab stop under `root` before the node `until`; the last of
+/// all with no `until`.
+fn last_stop(page: &Page, rt: &Runtime, res: &Resolved, root: NodeId, until: Option<NodeId>) -> Option<(RowAt, u32)> {
+    let mut last: Option<(RowAt, u32)> = None;
+    let mut past: Option<NodeId> = None;
+    for node in res.tree.subtree(root) {
+        if Some(node) == until {
+            break;
+        }
+        if past.is_some_and(|box_left| res.tree.is_under(node, box_left)) {
+            continue;
+        }
+        past = None;
+        if res.row_window(node).is_some() {
+            last = rt.items_shown(node).rev().find_map(|item| stop_in_item(page, rt, res, item, true)).or(last);
+            past = Some(node);
+        } else if reachable(page, rt, res, node) {
+            last = Some((RowAt::Made(node), 0));
+        }
+    }
+    last
+}
+
+/// The first Tab stop in the row of `item`, or its last (`is_last`).
+///
+/// An item out of view has no row to look in. The answer is then read
+/// off a row of the same type, which has the same nodes.
+fn stop_in_item(page: &Page, rt: &Runtime, res: &Resolved, item: RowAt, is_last: bool) -> Option<(RowAt, u32)> {
+    if rt.is_item_disabled(item) == Some(true) {
+        return None;
+    }
+    let Some(row) = rt.row_like(page, item) else { return is_row_reachable(page, rt, res, item).then_some((item, 0)) };
+    let mut stops = res.tree.subtree(row).filter(|node| reachable(page, rt, res, *node));
+    let found: NodeId = if is_last { stops.last()? } else { stops.next()? };
+    // The nodes of a row lie one after the other, its own first.
+    Some((item, (found.index() - row.index()) as u32))
+}
+
+/// `reachable` for a row of a List, made or not: one that is not made is
+/// passed when its item says it is disabled.
+fn is_row_reachable(page: &Page, rt: &Runtime, res: &Resolved, row: RowAt) -> bool {
+    match row {
+        RowAt::Made(node) => reachable(page, rt, res, node),
+        RowAt::Item { .. } => rt.is_item_disabled(row) == Some(false) && rt.takes_item_keys(page, row),
+    }
+}
+
+/// The row the Down key (`is_down`) or the Up key goes to from `node`, a
+/// row of a List with `row_height=`: the next one the keyboard reaches
+/// by the order of the items.
+///
+/// Needed because such a List has no row for an item out of view, so a
+/// search among the boxes ends at the view's edge.
+///
+/// Returns `None` for a row of any other List, and at the last row that
+/// way: the search among the boxes goes on from there, to what lies
+/// outside the List.
+fn row_beside(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId, is_down: bool) -> Option<RowAt> {
+    let from: RowAt = rt.row_at(page, node);
+    if !page.nodes[node].kind.is_row() || !rt.has_windowed_rows(page, list_ancestor(page, node)?) {
+        return None;
+    }
+    let rows: Vec<RowAt> = rt.rows_in_order(page, list_ancestor(page, node)?);
+    let at: usize = rows.iter().position(|row| *row == from)?;
+    if is_down { rows[at + 1..].iter().copied().find(|row| is_row_reachable(page, rt, res, *row)) } else { rows[..at].iter().rev().copied().find(|row| is_row_reachable(page, rt, res, *row)) }
+}
+
 /// Whether `node` is not shown: gone or hidden by its own line, or
 /// inside a box that is.
 ///
@@ -1372,7 +1462,8 @@ fn is_out_of_sight(page: &Page, res: &Resolved, node: NodeId) -> bool {
     // room of its own.
     let mut n: NodeId = if page.nodes[node].kind == Kind::Run { page.declared_parent(node) } else { node };
     loop {
-        if res.gone(page, n) || res.hidden(page, n) {
+        // `is_off`: a row a List made for an item it has no more.
+        if res.gone(page, n) || res.hidden(page, n) || res.tree.is_off(n) {
             return true;
         }
         let p: NodeId = res.placed_parent(page, n);
@@ -1484,7 +1575,18 @@ fn scroll_taker(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, ve
 /// content is the UNION of the children's rects — a Scroll's one content
 /// box, or a List's whole stacked body (a `repeat` stands for its rows;
 /// statics move with them, one doctrine both ways).
-fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) -> [Epx; 2] {
+pub(crate) fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) -> [Epx; 2] {
+    scroll_range_grown(page, res, rects, scroll, Epx::ZERO)
+}
+
+/// `scroll_range` with the rows a List with `row_height=` has now, and
+/// not the ones the last layout placed.
+fn scroll_range_now(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], scroll: NodeId) -> [Epx; 2] {
+    scroll_range_grown(page, res, rects, scroll, rt.rows_growth(page, scroll, rects))
+}
+
+/// `scroll_range` of content that is `growth` longer than `rects` says.
+fn scroll_range_grown(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId, growth: Epx) -> [Epx; 2] {
     // A Document's text is no node: its lay-out knows how far it goes.
     if page.nodes[scroll].kind == Kind::Document {
         return [Epx::ZERO, page.documents.iter().find(|view| view.node == scroll).map_or(Epx::ZERO, |view| view.scroll_range)];
@@ -1504,7 +1606,9 @@ fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) 
         hi[1] = hi[1].max(r.bottom());
     };
     for c in res.children(page, scroll) {
-        if page.nodes[c].kind == Kind::Repeat {
+        // The box of a List's `repeat` is all its rows, made or not, when
+        // the List has `row_height=`; any other `repeat` has no box.
+        if page.nodes[c].kind == Kind::Repeat && res.row_window(c).is_none() {
             res.children(page, c).for_each(&mut fold);
         } else {
             fold(c);
@@ -1513,7 +1617,7 @@ fn scroll_range(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId) 
     if !any {
         return [Epx::ZERO; 2];
     }
-    [(hi[0] - lo[0] - viewport.w).max(Epx::ZERO), (hi[1] - lo[1] - viewport.h).max(Epx::ZERO)]
+    [(hi[0] - lo[0] - viewport.w).max(Epx::ZERO), (hi[1] - lo[1] + growth - viewport.h).max(Epx::ZERO)]
 }
 
 /// Which axes a Scroll pans: `allow=` when present, else the triad reading
@@ -2312,6 +2416,7 @@ impl Input {
             set_chain(page, rt, h, HOVERED, false);
         }
         self.hover_action = None;
+        rt.is_mouse_over = false;
         self.focus_visible = false;
         rt.caret = None;
         rt.selection = None;
@@ -2333,6 +2438,7 @@ impl Input {
     pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> EventList {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
+        self.follow_runtime(page, rt);
         // D129 modality edge: ANY key press means keyboard driving — a
         // parked (ringless) owner gets its ring and its chain lights, in
         // place, even when the key itself does nothing.
@@ -2383,7 +2489,7 @@ impl Input {
         }
         match k {
             Key::Tab | Key::TabBack => {
-                let target = self.tab_target(page, rt, res, k == Key::TabBack);
+                let target: Option<NodeId> = self.tab_target(page, rt, res, k == Key::TabBack).and_then(|(row, offset)| rt.row_node(page, row).map(|row| NodeId::from_index(row.index() + offset as usize)));
                 self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
                 return events;
             }
@@ -2422,7 +2528,7 @@ impl Input {
                 }
                 let is_right: bool = k == Key::Right;
                 let is_open: bool = rt.has(f, OPENED);
-                let target: Option<NodeId> = if is_right != is_open {
+                let target: Option<RowAt> = if is_right != is_open {
                     if rt.write_opened(page, f, is_right) {
                         self.push_event(page, rt, &mut events, f, EventKind::Open(is_right), event_action(page, f, "open"));
                     }
@@ -2430,6 +2536,7 @@ impl Input {
                 } else {
                     rt.tree_row_beside(page, f, is_right)
                 };
+                let target: Option<NodeId> = target.and_then(|row| rt.row_node(page, row));
                 // No row that way keeps focus put — the ring still
                 // upgrades in place, as an arrow's does.
                 self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
@@ -2445,7 +2552,7 @@ impl Input {
                 }
                 // No row that way keeps focus put — the ring still
                 // upgrades in place, as an arrow's does.
-                let target: Option<NodeId> = self.row_key_target(page, rt, res, rects, f, k).or(self.focus);
+                let target: Option<NodeId> = self.row_key_target(page, rt, res, rects, f, k).and_then(|row| rt.row_node(page, row)).or(self.focus);
                 self.grant(page, rt, res, rects, target, true, &mut events);
                 if mods.shift && let Some(to) = target {
                     self.pick_range_by_key(page, rt, f, to, &mut events);
@@ -2473,7 +2580,11 @@ impl Input {
                 // No box that way keeps focus put — the ring still
                 // upgrades in place (D129: a key press shows focus).
                 let from: Option<NodeId> = self.focus;
-                let target = self.arrow_target(page, rt, res, rects, dx, dy).or(self.focus);
+                // A List with `row_height=` goes by its items: the next one
+                // may have no row yet.
+                let beside: Option<RowAt> = if dy == 0.0 { None } else { from.and_then(|f| row_beside(page, rt, res, f, dy > 0.0)) };
+                let beside: Option<NodeId> = beside.and_then(|row| rt.row_node(page, row));
+                let target = beside.or_else(|| self.arrow_target(page, rt, res, rects, dx, dy)).or(self.focus);
                 self.grant(page, rt, res, rects, target, true, &mut events);
                 if mods.shift && let (Some(from), Some(to)) = (from, target) {
                     self.pick_range_by_key(page, rt, from, to, &mut events);
@@ -2635,8 +2746,10 @@ impl Input {
         if moved {
             self.blur(page, rt, events);
         }
+        self.tell_kept(rt);
         let Some(n) = node else { return };
         self.focus = Some(n);
+        self.tell_kept(rt);
         // D129 modality: a key grant shows the ring, a pointer press
         // turns it off — re-tapping an already-focused box clears a
         // ring earlier keys put there.
@@ -2667,9 +2780,10 @@ impl Input {
     /// overscroll; a glide on that Scroll stands down.
     fn scroll_into_view(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], node: NodeId) {
         let mut s = scroll_ancestor(page, res, node);
+        let at: RectEpx = rt.rect_now(page, node, rects);
         while let Some(sc) = s {
             let v = rects[sc];
-            let r = rects[node];
+            let r = at;
             let mut accum: PointEpx = rt.scroll[sc];
             let before: PointEpx = accum;
             if r.bottom() > v.bottom() {
@@ -2685,7 +2799,7 @@ impl Input {
                 accum.x -= v.x - r.x;
             }
             if accum != before {
-                let range: [Epx; 2] = scroll_range(page, res, rects, sc);
+                let range: [Epx; 2] = scroll_range_now(page, rt, res, rects, sc);
                 accum.x = accum.x.clamp(Epx::ZERO, range[0]);
                 accum.y = accum.y.clamp(Epx::ZERO, range[1]);
                 self.flings.take(|fl| fl.scroll == sc);
@@ -2878,30 +2992,28 @@ impl Input {
     ///
     /// Returns `None` when no row lies that way, and for a page key on
     /// a `Tabs`.
-    fn row_key_target(&self, page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], row: NodeId, k: Key) -> Option<NodeId> {
+    fn row_key_target(&self, page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], row: NodeId, k: Key) -> Option<RowAt> {
         let holder: NodeId = list_ancestor(page, row)?;
-        let mut rows: Vec<NodeId> = rt.rows_in_order(page, holder);
-        rows.retain(|other| *other == row || reachable(page, rt, res, *other));
+        let mut rows: Vec<RowAt> = rt.rows_in_order(page, holder);
+        let row: RowAt = rt.row_at(page, row);
+        rows.retain(|other| *other == row || is_row_reachable(page, rt, res, *other));
         let at: usize = rows.iter().position(|other| *other == row)?;
         let is_sideways: bool = crate::layout::scroll_axes_of(page, res, holder).0;
-        let span = |of: NodeId| -> (Epx, Epx) {
-            let rect: RectEpx = rects[of];
-            if is_sideways { (rect.x, rect.right()) } else { (rect.y, rect.bottom()) }
-        };
-        let (view_start, view_end): (Epx, Epx) = span(holder);
-        let target: NodeId = match k {
+        let span = |of: RowAt| -> (Epx, Epx) { rt.span_at(page, of, rects, is_sideways) };
+        let (view_start, view_end): (Epx, Epx) = span(RowAt::Made(holder));
+        let target: RowAt = match k {
             Key::Home => *rows.first()?,
             Key::End => *rows.last()?,
             _ if page.nodes[holder].kind == Kind::Tabs => return None,
             Key::PageDown => {
-                let after: &[NodeId] = &rows[at + 1..];
-                let next: NodeId = *after.first()?;
+                let after: &[RowAt] = &rows[at + 1..];
+                let next: RowAt = *after.first()?;
                 let limit: Epx = if span(next).1 <= view_end { view_end } else { span(row).1 + (view_end - view_start) };
                 after.iter().rev().copied().find(|other| span(*other).1 <= limit).unwrap_or(next)
             }
             _ => {
-                let before: &[NodeId] = &rows[..at];
-                let next: NodeId = *before.last()?;
+                let before: &[RowAt] = &rows[..at];
+                let next: RowAt = *before.last()?;
                 let limit: Epx = if span(next).0 >= view_start { view_start } else { span(row).0 - (view_end - view_start) };
                 before.iter().copied().find(|other| span(*other).0 >= limit).unwrap_or(next)
             }
@@ -3271,6 +3383,8 @@ impl Input {
         if !self.presses.is_empty() {
             return events;
         }
+        rt.is_mouse_over = true;
+        rt.is_hover_owed = false;
         let rects: &[RectEpx] = f.rects();
         let new: Option<NodeId> = hit(page, f, t.at, false);
         let is_same_box: bool = self.hover == new;
@@ -3290,6 +3404,7 @@ impl Input {
     /// event is (0, 0): page's rects are not at hand here.
     pub fn unhover(&mut self, page: &Page, rt: &mut Runtime) -> EventList {
         let mut events: EventList = EventList::new();
+        rt.is_mouse_over = false;
         let gone: Touch = Touch::mouse(Phase::Move, self.hover_last, 0.0, Buttons::NONE);
         self.apply_hover(page, rt, None, &[], &gone, &mut events);
         self.mouse_cursor = MouseCursor::Arrow;
@@ -3306,9 +3421,36 @@ impl Input {
         self.mouse_cursor
     }
 
+    /// Looks again what a mouse that stands still is over, after a frame
+    /// that moved boxes under it (`Runtime::is_hover_owed`).
+    ///
+    /// Needed because only the mouse's own moves are heard: the wheel
+    /// scrolls a List under it, and the row that was lit is then
+    /// somewhere else.
+    ///
+    /// A box with `on:hover=` is left to the next move: its event says
+    /// the mouse moved.
+    fn look_under_mouse(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>) {
+        // Hover stands still while something presses: the look waits for
+        // the lift.
+        self.is_hover_late = !self.presses.is_empty();
+        if self.is_hover_late || !rt.is_mouse_over || self.hover_action.is_some() {
+            return;
+        }
+        let new: Option<NodeId> = hit(page, f, self.hover_last, false);
+        if new.is_some_and(|node| event_action(page, node, "hover").is_some()) {
+            return;
+        }
+        let still: Touch = Touch::mouse(Phase::Move, self.hover_last, 0.0, Buttons::NONE);
+        // Nothing is said: neither box hears the mouse.
+        self.apply_hover(page, rt, new, f.rects(), &still, &mut EventList::new());
+        self.mouse_cursor = cursor_over(page, rt, f, new, self.hover_last);
+    }
+
     /// Moves `hovered` to `new`, and tells the box it leaves.
     fn apply_hover(&mut self, page: &Page, rt: &mut Runtime, new: Option<NodeId>, rects: &[RectEpx], t: &Touch, events: &mut EventList) {
-        if self.hover == new {
+        // A row that was given another item started fresh: it is lit again.
+        if self.hover == new && new.is_none_or(|node| rt.has(node, HOVERED)) {
             return;
         }
         if let Some(old) = self.hover {
@@ -3341,30 +3483,46 @@ impl Input {
     /// Tab steps from the focused box to its next stop; Shift-Tab walks
     /// from the top once and keeps the last stop before the focused box.
     /// Neither makes a list.
-    fn tab_target(&self, page: &Page, rt: &Runtime, res: &Resolved, back: bool) -> Option<NodeId> {
+    ///
+    /// The rows of a List with `row_height=` go by its items, the ones out
+    /// of view with them: the rows there are stand in no order.
+    ///
+    /// Returns the row that holds the stop and which of its nodes the stop
+    /// is, counted from the row's first (0: the row itself), as an item
+    /// out of view has no node yet. A stop in no such row is its own
+    /// "row".
+    fn tab_target(&self, page: &Page, rt: &Runtime, res: &Resolved, back: bool) -> Option<(RowAt, u32)> {
         if page.nodes.is_empty() {
             return None;
         }
         let root = NodeId::new(0);
-        let stops = |n: &NodeId| reachable(page, rt, res, *n);
         // The focused box, when the walk shows it (a repeat row that is
-        // not shown has no place in the walk).
-        let from: Option<NodeId> = self.focus.filter(|f| !res.tree.is_off(*f) && res.tree.is_under(*f, root));
-        if !back {
-            let after: Option<NodeId> = from.and_then(|f| res.tree.subtree_from(root, f).skip(1).find(stops));
-            return after.or_else(|| res.tree.subtree(root).find(stops));
+        // not shown has no place in the walk, but an item does that a
+        // closed row of its Tree folds away).
+        let of_row: Option<(NodeId, RowAt, NodeId)> = self.focus.and_then(|from| rt.window_row_around(page, from));
+        let Some(from) = self.focus.filter(|f| of_row.is_some() || (!res.tree.is_off(*f) && res.tree.is_under(*f, root))) else {
+            return if back { last_stop(page, rt, res, root, None) } else { first_stop(page, rt, res, res.tree.subtree(root), None) };
+        };
+        // In a row of a windowed List: first what is in the row itself,
+        // then the items that way, then what lies outside the List's rows.
+        if let Some((row, of_item, repeat)) = of_row {
+            return if back {
+                last_stop(page, rt, res, row, Some(from))
+                    .or_else(|| rt.items_before(of_item).rev().find_map(|item| stop_in_item(page, rt, res, item, true)))
+                    .or_else(|| last_stop(page, rt, res, root, Some(repeat)))
+                    .or_else(|| last_stop(page, rt, res, root, None))
+            } else {
+                first_stop(page, rt, res, res.tree.subtree_from(row, from).skip(1), None)
+                    .or_else(|| rt.items_after(of_item).find_map(|item| stop_in_item(page, rt, res, item, false)))
+                    .or_else(|| first_stop(page, rt, res, res.tree.subtree_from(root, repeat), Some(repeat)))
+                    .or_else(|| first_stop(page, rt, res, res.tree.subtree(root), None))
+            };
         }
-        let mut before: Option<NodeId> = None;
-        let mut last: Option<NodeId> = None;
-        for n in res.tree.subtree(root) {
-            if Some(n) == from {
-                before = last;
-            }
-            if stops(&n) {
-                last = Some(n);
-            }
+        if back {
+            last_stop(page, rt, res, root, Some(from)).or_else(|| last_stop(page, rt, res, root, None))
+        } else {
+            first_stop(page, rt, res, res.tree.subtree_from(root, from).skip(1), None).or_else(|| first_stop(page, rt, res, res.tree.subtree(root), None))
         }
-        before.or(last)
     }
 
     /// An arrow's next stop: the nearest reachable box whose center lies
@@ -3418,6 +3576,7 @@ impl Input {
         if !rt.scroll_shifts.is_empty() {
             self.follow_scroll_shifts(rt);
         }
+        self.follow_runtime(page, rt);
         let rects: &[RectEpx] = f.rects();
         // The frame must be THIS page's layout: every arm below indexes
         // `rects` by node. A host that forgot the rects (a hidden child
@@ -3441,7 +3600,55 @@ impl Input {
         if let Some(p) = press {
             self.presses.put(p);
         }
+        self.tell_kept(rt);
         events
+    }
+
+    /// Forgets the node the keyboard's cursor is on when the runtime took
+    /// the cursor off the page (`Runtime::focus_reset_pending`): the page
+    /// starts over, or the cursor's row lost its item. No `change` is
+    /// sent for a field that had it: there is nobody to send it to.
+    ///
+    /// Takes a press off a row whose item is gone the same way
+    /// (`Runtime::lost_presses`): the finger still scrolls the List, and
+    /// its lift taps nothing.
+    fn follow_runtime(&mut self, page: &Page, rt: &mut Runtime) {
+        for node in rt.lost_presses.drain(..) {
+            self.autorepeats.retain(|repeat| repeat.node != node);
+            let Some(list) = list_ancestor(page, node) else { continue };
+            for press in self.presses.iter_mut().filter(|press| press.node == node) {
+                // `caught_fling`: the press activates nothing.
+                *press = Press { node: list, kind: page.nodes[list].kind, caught_fling: true, behavior: None, toggle_moved: false, release_owed: false, raw: None, tap: None, ..*press };
+            }
+        }
+        if rt.focus_reset_pending {
+            rt.focus_reset_pending = false;
+            self.focus = None;
+            self.focus_visible = false;
+            self.anchor = None;
+            self.committed.clear();
+        }
+    }
+
+    /// Tells the runtime which nodes the keyboard's cursor and the
+    /// presses are on (`Runtime::kept_nodes`), and which boxes a gesture
+    /// scrolls (`Runtime::moving_scrolls`).
+    ///
+    /// Needed by a List with `row_height=`: a row out of view is given
+    /// another item, and the cursor or the finger would then be on that
+    /// one.
+    fn tell_kept(&self, rt: &mut Runtime) {
+        rt.keyboard_node = self.focus;
+        rt.kept_nodes.clear();
+        rt.kept_nodes.extend(self.focus);
+        rt.kept_nodes.extend(self.presses.iter().map(|press| press.node));
+        // Hover stands still while something presses: so does its row.
+        if !self.presses.is_empty() {
+            rt.kept_nodes.extend(self.hover);
+        }
+        rt.moving_scrolls.clear();
+        rt.moving_scrolls.extend(self.presses.iter().filter(|press| press.panning).filter_map(|press| press.scroll));
+        rt.moving_scrolls.extend(self.flings.iter().map(|fling| fling.scroll));
     }
 
     /// One sample of one pointer against its own press (`press`: `None`
@@ -3721,7 +3928,7 @@ impl Input {
                 //
                 // So a press under a Panel that hides goes on until the
                 // finger lifts, and that lift is no tap.
-                let dead = |n: NodeId| rt.disabled(page, n) || res.gone(page, n) || res.hidden(page, n);
+                let dead = |n: NodeId| rt.disabled(page, n) || res.gone(page, n) || res.hidden(page, n) || res.tree.is_off(n);
                 if p.panning {
                     // The Scroll owns the gesture now: only ITS death ends it;
                     // the child the finger landed on may hide under the pan.
@@ -4173,6 +4380,11 @@ impl Input {
     /// write is adopted: the glide stands down rather than fight it.
     pub fn tick(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, dt: f32) -> bool {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+        self.follow_runtime(page, rt);
+        self.tell_kept(rt);
+        if std::mem::take(&mut rt.is_hover_owed) || (self.is_hover_late && self.presses.is_empty()) {
+            self.look_under_mouse(page, rt, f);
+        }
         let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
         // The long-press door — a FINGER only (the mouse has drag-select
         // and Ctrl): a field press held still for LONG_PRESS_S selects
@@ -4200,16 +4412,6 @@ impl Input {
                 rt.dirty = true;
             }
         }
-        // A page reuse forgot the focus owner on the Runtime's side
-        // (`reset_view_state`); this side drops it too, without a commit
-        // — the page is starting over, nobody is there to report to.
-        if rt.focus_reset_pending {
-            rt.focus_reset_pending = false;
-            self.focus = None;
-            self.focus_visible = false;
-            self.anchor = None;
-            self.committed.clear();
-        }
         // Code-set offsets (`Runtime::set_scroll`) clamp to the content
         // range here, once the node is idle: a pan or glide on it owns
         // the offset until it settles, and stores an out-of-range value
@@ -4220,6 +4422,12 @@ impl Input {
                 let node = rt.scroll_clamp_pending[i];
                 let is_panned: bool = self.presses.iter().any(|p| p.panning && p.scroll == Some(node));
                 let is_gliding: bool = self.flings.iter().any(|fl| fl.scroll == node);
+                // Its rows changed after `rects`: the frame that lays them
+                // out brings the offset into the new range.
+                if rt.rows_changed.contains(&node) && !is_panned && !is_gliding {
+                    rt.scroll_clamp_pending.swap_remove(i);
+                    continue;
+                }
                 if is_panned || is_gliding {
                     i += 1;
                     continue;
@@ -4228,7 +4436,7 @@ impl Input {
                 if node.index() >= rects.len() {
                     continue;
                 }
-                let range = scroll_range(page, res, rects, node);
+                let range = scroll_range_now(page, rt, res, rects, node);
                 let clamped: PointEpx = PointEpx { x: rt.scroll[node].x.clamp(Epx::ZERO, range[0]), y: rt.scroll[node].y.clamp(Epx::ZERO, range[1]) };
                 if rt.scroll[node] != clamped {
                     rt.scroll[node] = clamped;

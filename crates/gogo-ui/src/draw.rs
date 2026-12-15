@@ -1297,7 +1297,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             hi[1] = hi[1].max(r.bottom());
         };
         for c in res.children(page, id) {
-            if page.nodes[c].kind == Kind::Repeat {
+            // The box of a `repeat` is all its rows, made or not, in a List
+            // with `row_height=`; any other `repeat` has no box.
+            if page.nodes[c].kind == Kind::Repeat && res.row_window(c).is_none() {
                 res.children(page, c).for_each(&mut fold);
             } else {
                 fold(c);

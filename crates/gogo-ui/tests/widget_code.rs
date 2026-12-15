@@ -589,6 +589,18 @@ fn a_tree_in_a_widget_with_code_hands_the_code_the_rows_key() {
     assert!(shape.contains("            \"Refresh\" => Some(FilesHandler::Refresh),") && !shape.contains("\"RowPressed\" => Some(FilesHandler::RowPressed),"), "a handler beside the rows is plain; a row's is made with its key only: {shape}");
 }
 
+/// A List with `row_height=` uses a row again for another item, and
+/// nothing tells a widget's code: such a row holds no widget with code.
+#[test]
+fn a_row_used_again_holds_no_widget_with_code() {
+    let page = |height: &str| format!("{CODE_STEPPER}View page {{\n    List files {height}width=fill, height=fill {{\n        empty {{ }}\n        repeat lines by $item.path {{\n            ListItem {{\n                Stepper amount on:value_changed=AmountChanged\n            }}\n        }}\n    }}\n}}\n");
+    let c = compiled(&page("row_height=40, "));
+    let why: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap_err();
+    assert!(why.contains("G9022") && why.contains("repeat `lines`") && why.contains("`row_height=`"), "{why}");
+    let c = compiled(&page(""));
+    emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).expect("every row made: each keeps its own code");
+}
+
 /// A widget with code in a repeat's row with no node around it: a row's
 /// names start below its root, so no routing reaches it.
 #[test]

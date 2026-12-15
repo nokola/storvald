@@ -3269,6 +3269,50 @@ when side { picker.layout = Column }
 Right: `picker.height = fill` beside the write, or `height=` on the
 List's line.
 
+## G9022 — `row_height=` rules
+
+`row_height=` on a List or a Tree says how tall its rows are, and the
+List then makes rows for the items in view only. Every row's height must
+be known with no row made:
+
+- Each type of row has one: on its `template` line, or the List's for
+  the types with none. Some types with a height and some without is
+  refused.
+- It is a number above 0, written in the file: no `when` writes it.
+- The rows lie one above the other: no `layout` block but `layout
+  Column`, and no `when` that lays the List out another way.
+- The `repeat` has `by`: a row is known by its item's key.
+- No row writes a height of its own. A taller row is a type of its own.
+- No row holds a widget with a `code` line. A row is used again for
+  another item as the List scrolls, and the widget's code would go on
+  with what it kept for the item before.
+
+As a warning: a `Check`, `Radio`, `Toggle`, `Slider` or `Input` in such
+a row whose value comes from no field of the item. What a person sets
+there is lost as the row is scrolled out of view.
+
+Wrong: the notes say how tall they are, the other rows do not.
+
+```kdl error=G9022
+List files width=fill, height=fill {
+    template ListItem for_type=note, row_height=40, $title="" { Label text=$title }
+    template ListItem $title="" { Label text=$title }
+    empty { }
+    repeat rows by $item.path { ListItem type=$item.type, title=$item.title }
+}
+```
+
+Right: the List says it for every type with no height of its own.
+
+```kdl
+List files width=fill, height=fill, row_height=24 {
+    template ListItem for_type=note, row_height=40, $title="" { Label text=$title }
+    template ListItem $title="" { Label text=$title }
+    empty { }
+    repeat rows by $item.path { ListItem type=$item.type, title=$item.title }
+}
+```
+
 ## G9021 — `Tree` rules
 
 A `Tree` is a List whose rows sit at levels, and its own rules are
@@ -3346,9 +3390,10 @@ Tabs tabs width=fill, height=hug {
 
 A `template ListItem` line holds the body a List's rows with none take.
 It is written in the List's body; it names the kind of the List's rows;
-its line takes `for_layout=` (first, one of Row, Column, Flow, Tiles)
-and `$params`, and nothing else; it holds one node, with `when` lines
-beside it. A List has one template a layout, and at most one with no
+its line takes what rows it is for, first (`for_layout=`, one of Row,
+Column, Flow, Tiles, or `for_type=`, a word of your own), how tall they
+are (`row_height=`) and `$params`, and nothing else; it holds one node,
+with `when` lines beside it. A List has one template a layout, and at most one with no
 `for_layout=`, which serves the layouts the others leave. When a row
 leans on a template, each layout the List can have needs one: the layout
 its block writes, and each one a `when` writes. A `$param` is not named
@@ -3357,6 +3402,14 @@ takes no `visibility=` (the List shows and hides it). A template a
 layout has no word without a name in its `when` lines: such a word is
 the row's, and the row is one box for every layout, so it goes on the
 row's own line.
+
+With a `template … for_type=folder`, a row says its type
+(`type=$item.type`, or `type=folder` when the file writes the row out).
+There is one template a type and at most one with no `for_type=`, for
+the types the others leave. A List has templates for layouts or for
+types, not for both, and a Tabs has none for types. A row that says a
+type no template is for, or says none where every template is for one,
+is refused.
 
 Wrong: the List starts as a column, and its one template is for a strip.
 

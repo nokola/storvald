@@ -1773,6 +1773,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
     out.push_str(&format!("            choices: {},\n", slice(&page.choices)));
     out.push_str(&format!("            repeats: {},\n", slice(&page.repeats)));
+    out.push_str(&format!("            row_types: {},\n", slice(&page.row_types)));
     out.push_str(&format!("            bind_sites: {},\n", slice(&page.bind_sites)));
     out.push_str(&format!("            drivers: {},\n", slice(&page.drivers)));
     out.push_str(&format!("            value_follows: {},\n", slice(&page.value_follows)));
@@ -2503,6 +2504,9 @@ fn code_rows(page: &Page, code: &WidgetCode<'_>) -> Result<Vec<CodeRows>, String
             continue;
         }
         let name: String = page.str(page.nodes[repeat].name).to_string();
+        if page.repeats.iter().any(|r| r.node == repeat && r.is_windowed) {
+            return Err(format!("G9022: repeat `{name}` (line {}): its rows hold a widget with `code`, and their List has `row_height=`, which uses a row again for another item as it scrolls — what the widget's code keeps would be the other item's. Take `row_height=` off, or use a widget with no `code`: its signals reach the page with the item's key\n", page.nodes[repeat].line));
+        }
         let takes_key: bool = rows_have_keys(page, repeat);
         let joined: String = name.replace('/', "_");
         let pascal: String = pascal_case(&joined);

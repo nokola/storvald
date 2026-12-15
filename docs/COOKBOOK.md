@@ -1113,6 +1113,60 @@ number is:
 
 ---
 
+## How do I show thousands of rows?
+
+Say how tall a row is with `row_height=`, on the List or the Tree. It
+then makes rows only for the items in view, some thirty for a screen,
+however many items the code hands it:
+
+```kdl
+List log width=fill, height=fill, row_height=24, on:activate=LinePressed {
+    template ListItem $text="" { Label text=$text }
+    empty { Label text="Nothing yet" }
+    repeat lines by $item.id {
+        ListItem text=$item.text
+    }
+}
+```
+
+Nothing changes in the code: `set_items` takes all the items, and the
+handler gets the pressed one's key.
+
+When some rows are taller, give each kind of row a name and a template
+of its own. Here an item whose `type` is `markdown` has a second line
+under its title, and every other item is a plain row:
+
+```kdl
+Tree files width=fill, height=fill, row_height=24, on:activate=FilePressed {
+    template TreeItem for_type=markdown, row_height=44, $title="", $about="" {
+        Column padding_left=6 {
+            Label text=$title
+            Label text=$about, font_size=12
+        }
+    }
+    template TreeItem $title="" {
+        Label text=$title, padding_left=6
+    }
+    empty { Label text="No files" }
+    repeat rows by $item.path {
+        TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.title, about=$item.about
+    }
+}
+```
+
+- **Bring an item into view** with `host.ui.scroll_to_key(NAMES.files,
+  &ItemKey::from("docs/spec.md"))`.
+- **Keep what a person changes in the item.** A row that leaves the view
+  is used for another item, so a `Check` takes its side from a field
+  (`selected=$item.is_done`), and the handler of its `on:change=` writes
+  the field and hands the items again. A control with no such field is a
+  build warning.
+- **Some hundred rows need none of this.** A List with no `row_height=`
+  makes them all, takes rows of any height, and keeps what is typed into
+  them.
+
+---
+
 ## How do I build a slider or a knob of my own?
 
 When input must become a VALUE, give a widget a `behavior` line: the

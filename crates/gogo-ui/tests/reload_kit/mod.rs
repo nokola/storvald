@@ -54,6 +54,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         choices: leak(&page.choices),
         repeats: leak(&page.repeats),
         bind_sites: leak(&page.bind_sites),
+        row_types: leak(&page.row_types),
         custom_states: leak(&page.custom_states),
         key_claims: leak(&page.key_claims),
         popups: leak(&page.popups),
@@ -153,10 +154,8 @@ pub fn build(pages: &[(&str, &str)], others: &[(&str, &str)], pictures: &[(&str,
     for (name, text) in pages {
         let compiled = compile_with(text, &loader, CompileOptions { keys: Some(&keys), images: Some(&images), assets: Some(&read), require_keys: true, source_name: name, ..CompileOptions::default() });
         for info in &compiled.widgets {
-            if let Some(path) = &info.code {
-                if !widgets_with_code.iter().any(|(w, _)| *w == info.name) {
-                    widgets_with_code.push((leak_str(&info.name), leak_str(path)));
-                }
+            if let Some(path) = &info.code && !widgets_with_code.iter().any(|(w, _)| *w == info.name) {
+                widgets_with_code.push((leak_str(&info.name), leak_str(path)));
             }
         }
         assert!(!gogo_ui::has_errors(&compiled.diags), "{name}: {:#?}", compiled.diags);
