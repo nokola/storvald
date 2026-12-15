@@ -1,8 +1,8 @@
-# `start_program` at commit bfd58a4b5fd8d3bbe3ec487ca346e338973e3f5d: instructions by function, 715470 in all.
+# `start_program` at commit b08fa6ca41bb16c32af0f8e7328e08ea9df1ecbc: instructions by function, 715450 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 28058 _int_malloc
-23430 __memcpy_avx_unaligned_erms
+23432 __memcpy_avx_unaligned_erms
 23082 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 22457 parley_engine::analysis::analyze_text
 19947 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -79,7 +79,7 @@
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
-1013 __memcmp_avx2_movbe
+1017 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
@@ -87,9 +87,9 @@
 960 <gogo_ui::layout::Lay>::stack_min
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 902 <gogo_ui::layout::Lay>::size_at_flag
+887 turbodot::pictures::image_table
 882 <std::sys::sync::once::futex::Once>::call
 857 harfrust::algs::sift_down::<harfrust::ot::map::LookupMap, <harfrust::ot::map::LookupMap as core::cmp::Ord>::cmp>
-853 turbodot::pictures::image_table
 832 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 832 parley::layout::line_break::hanging_whitespace::<()>
 830 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::sync::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::initialize<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::sync::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::get_or_init<<harfrust::ot::lookup::LookupCache>::get::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
@@ -438,7 +438,6 @@
 63 <fontique::collection::CommonData>::merge_families
 63 <turbodot::pages::ImageTable>::new
 61 gogo_ui::runtime::compose_anim
-60 <gogo_ui::page::Images>::from_names::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, core::option::Option<&[u8]>)>, turbodot::pictures::image_table::{closure#0}>>
 60 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 60 <turbodot::program::Program<storvald_perf::AppState>>::open
 60 harfrust::ot::lookup::gsub::apply_ligature::<2>
