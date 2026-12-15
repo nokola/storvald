@@ -448,6 +448,34 @@ the plan above or a fork it left open, for the user's review):
   `Kind::selects_rows()` (a List or a Tree), `PropKey::Level`,
   `PropKey::Expands`, `State::Expanded`, `State::Folded`,
   `prop::LEVEL`, `prop::EXPANDS`, `prop::INDENT`.
+- THE WORD FAMILY IS "open", NOT "expand" (found while building; it
+  replaces point 3 above and every `expand…` word in this section):
+  `opens=true` on the row, `when opened`, `on:open=` (carries the new
+  side), `EventKind::Open(bool)`, `State::Opened`, `PropKey::Opens`,
+  `Runtime::opened_keys`, `is_opened`, `set_opened`, `set_opened_keys`.
+  Why: `expanded` is the name the docs' examples and FanRust's toolbar
+  give an ARRANGEMENT (`arrangement expanded`, `when expanded { … }`),
+  and a state word cannot also name an arrangement, so reserving it
+  broke a docs test and would break FanRust's toolbar. `open` is as
+  common an arrangement name, so the state is the participle, as every
+  built-in state is (held, hovered, focused, selected, disabled,
+  opened).
+  - BREAKS of the "open" family: `opened` is a reserved word (no
+    widget, arrangement or widget `state` of that name); `open` is an
+    event word, so a widget's or a page's `signal open` no longer
+    builds (G0077 says to name what happened: `opened`). A signal
+    named `opened` stays legal.
+  - A slip is named: in a page with `arrangement open` (or
+    `expanded`), `when open` written in a Tree's row builds and
+    follows the arrangement; the build warns (G9021) that a row's own
+    state is `when opened`.
+  - FOUND, same rule, from step 3 of the tabs (TB15): `close` became an
+    event word there, so a widget's or a page's `signal close` no
+    longer builds (G0077). Not listed among TB15's breaks then; listed
+    for the user at the end.
+- Tests so far: `crates/gogo-ui/tests/tree.rs`, 13 green (fold, tap,
+  indent, keys by key through `set_items`, a folder not read yet,
+  arrows, code, empty, hot reload, the build's refusals).
 - Progress: page.rs and compile.rs done (scratch patches
   `scratchpad/tree/t1_page.py`, `t2_compile.py`). Next: layout (indent),
   runtime (open set by key, the fold pass), input (tap, Left/Right),
