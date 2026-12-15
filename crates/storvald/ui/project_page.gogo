@@ -1,0 +1,12 @@
+// A project's page: what the window shows under its strip while the
+// project's tab is picked. It names the project; its files come with
+// Storvald's next step.
+uses "look.gogo"
+
+View projectPage background=$back, padding=32 {
+    Column spacing=10, width=fill {
+        Label projectName text="", font_size=26, font_color=$ink
+        Label projectPath text="", font_size=13, font_color=$dim
+        Label projectNote text="Storvald cannot show a project's files yet: that is its next step.", wrap=true, width=fill, font_size=14, font_color=$dim
+    }
+}

@@ -32,12 +32,15 @@ fn frame(program: &mut Program<AppState>) {
 /// in its frame repeats 60 times a second.
 #[test]
 fn a_frame_of_home_with_its_stars_allocates_nothing() {
+    // The window as it opens: Home's tab picked, Home in the box under
+    // the strip of tabs.
     let mut program: Program<AppState> = storvald::program(storvald::Start::default()).expect("the pages can be shown");
     // The menu comes in, and every star has started again far off at
     // least once, so each list is as long as it gets.
     for _ in 0..600 {
         frame(&mut program);
     }
+    assert!(program.child_page::<storvald::home_page::HomePage>(storvald::ui::shell_page::NAMES.content).is_some(), "Home shows under the tabs");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "a frame of Home");
     assert_eq!(allocations_of(|| frame(&mut program)), 0, "and the next");
 }

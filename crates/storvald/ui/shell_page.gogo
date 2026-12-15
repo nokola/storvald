@@ -1,0 +1,44 @@
+// Storvald's window: a strip of tabs on top, and the picked tab's page
+// under it. Home is the first tab and never closes; each open project
+// has a tab after it, in the order the projects were opened.
+//
+// The page's code (`src/shell_page.rs`) hands the strip its project
+// tabs and shows the picked tab's page in the box under the strip. The
+// box keeps a page a tab: a tab picked again is as it was left.
+uses "look.gogo"
+
+// A tab's close button: nothing but its sign until the mouse is on it.
+style TabClose background=#00000000, font_color=$dim, font_size=12, padding=4, corner_radius=4 {
+    when hovered background=$rule
+    when held background=$pick
+}
+
+View shellPage background=$space {
+    Column width=fill, height=fill {
+        Tabs tabs width=fill, height=hug, background=$side, on:change=TabPicked, on:close=TabClosed {
+            // A project's tab: its folder's name, and a button that
+            // closes it. Picked, it has the color of a project's page.
+            template Tab $title="" {
+                Row spacing=10, padding=10 {
+                    Label title text=$title, font_size=13, font_color=$ink, valign=center
+                    Button close .TabClose text="x", on:activate=TabClosed
+                }
+                when hovered background=$hover
+                when selected background=$back
+            }
+            layout Row {
+                // Home has no close button. Picked, it has the color of
+                // Home's sky.
+                Tab home padding=14 {
+                    Label text="Home", font_size=13, font_color=$ink
+                    when hovered background=$hover
+                    when selected background=$space
+                }
+                repeat projects by $item.path {
+                    Tab project title=$item.name
+                }
+            }
+        }
+        ChildPage content width=fill, height=fill
+    }
+}

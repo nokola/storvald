@@ -1,0 +1,282 @@
+//! Storvald's window, run with no window: its strip of tabs (Home, then
+//! a tab for each open project) and the picked tab's page under it.
+
+use std::path::{Path, PathBuf};
+
+use storvald::home_page::HomePage;
+use storvald::project_page::ProjectPage;
+use storvald::ui::shell_page::Tab;
+use storvald::ui::{home_page, project_page, shell_page};
+use storvald::{AppState, Start, WINDOW_SIZE_EPX};
+use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::prelude::{Epx, ItemKey, PageUi};
+use turbodot::{Gpu, Picture, PlatformAsk, Program};
+
+/// Nodes of the window's page.
+const SHELL: shell_page::Names = shell_page::NAMES;
+/// Nodes of Home.
+const HOME: home_page::Names = home_page::NAMES;
+/// Nodes of a project's page.
+const PROJECT: project_page::Names = project_page::NAMES;
+
+/// One frame at size window opens at, `dt` seconds after last.
+///
+/// Returns whether the program asks for another frame.
+fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
+    program.frame(WINDOW_SIZE_EPX, dt)
+}
+
+/// Program as its window opens it, after a second of frames, with a
+/// first start's settings, kept nowhere.
+fn shown() -> Program<AppState> {
+    let mut program: Program<AppState> = storvald::program(Start::default()).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    program
+}
+
+/// A folder of one test's own in the system's temporary folder, empty.
+fn test_folder(name: &str) -> PathBuf {
+    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_shell_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
+    folder
+}
+
+/// A folder named `name` made inside `parent`: a project's.
+fn project_in(parent: &Path, name: &str) -> PathBuf {
+    let folder: PathBuf = parent.join(name);
+    std::fs::create_dir_all(&folder).expect("the project's folder can be made");
+    folder
+}
+
+/// The page under the strip of tabs.
+fn content(program: &Program<AppState>) -> &PageUi {
+    program.child_page_ui(SHELL.content).expect("a page under the tabs")
+}
+
+/// Press and lift at `at`, then a frame.
+fn tap_at(program: &mut Program<AppState>, at: PointEpx, t: f64) {
+    program.touch(Phase::Down, at, t);
+    program.touch(Phase::Up, at, t + 0.05);
+    frame(program, 1.0 / 60.0);
+}
+
+/// Opens the project in `folder` from Home, which shows under the
+/// tabs: its "Open Existing" button, and the folder dialog answered as
+/// the device would.
+fn open(program: &mut Program<AppState>, folder: &Path, t: f64) {
+    let at: PointEpx = content(program).layout().expect("laid out").rect(HOME.open_existing).center();
+    tap_at(program, at, t);
+    assert!(matches!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { .. })), "the button asks for a folder");
+    assert!(program.folder_picked(Some(folder.to_path_buf())), "Home waits for the folder");
+    frame(program, 1.0 / 60.0);
+}
+
+/// The picked tab.
+fn picked(program: &Program<AppState>) -> Option<Tab> {
+    program.ui().picked_tab(SHELL.tabs)
+}
+
+/// The tab of the project in `folder`, as the handlers get it.
+fn tab_of(folder: &Path) -> Tab {
+    Tab::Project(ItemKey::Str(folder.display().to_string()))
+}
+
+/// The folders of the projects' tabs, left to right.
+fn tab_folders(program: &Program<AppState>) -> Vec<PathBuf> {
+    program
+        .ui()
+        .rows(SHELL.projects)
+        .into_iter()
+        .map(|row| match program.ui().row_key(row) {
+            Some(ItemKey::Str(path)) => PathBuf::from(path),
+            other => panic!("a project's tab has its path for a key: {other:?}"),
+        })
+        .collect()
+}
+
+/// The folder of the project whose page shows under the tabs. `None`
+/// while Home shows there.
+fn shown_project(program: &Program<AppState>) -> Option<PathBuf> {
+    program.child_page::<ProjectPage>(SHELL.content).map(|page| page.folder().to_path_buf())
+}
+
+/// Press and lift near the left end of the tab `tab`, clear of a close
+/// button.
+fn tap_tab(program: &mut Program<AppState>, tab: NodeId, t: f64) {
+    let rect: RectEpx = program.ui().layout().expect("laid out").rect(tab);
+    tap_at(program, PointEpx { x: rect.x + Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
+}
+
+/// The tab of the project at `place` among the projects' tabs.
+fn project_tab(program: &Program<AppState>, place: usize) -> NodeId {
+    program.ui().rows(SHELL.projects)[place]
+}
+
+/// Where Home's stars are.
+fn star_places(program: &mut Program<AppState>) -> Vec<(f32, f32, f32)> {
+    let mut places: Vec<(f32, f32, f32)> = Vec::new();
+    assert!(program.with_page::<HomePage>(|home, _| places = home.star_places()), "Home is a live page");
+    places
+}
+
+/// The window opens on Home's tab: Home shows under the strip, the
+/// strip is at the window's top, and no project has a tab.
+///
+/// Red when the program opens on a page with no tabs, or when the box
+/// under the strip is empty.
+#[test]
+fn the_window_opens_on_homes_tab_with_home_under_the_strip() {
+    let program: Program<AppState> = shown();
+    assert_eq!(picked(&program), Some(Tab::Home));
+    assert!(tab_folders(&program).is_empty());
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(content(&program).text_of(HOME.title), Some("Storvald"));
+    let layout = program.ui().layout().expect("laid out");
+    let (strip, under): (RectEpx, RectEpx) = (layout.rect(SHELL.tabs), layout.rect(SHELL.content));
+    assert_eq!((strip.x, strip.y, strip.w), (Epx(0.0), Epx(0.0), WINDOW_SIZE_EPX.w), "the strip spans the window's top");
+    assert!(strip.h > Epx(20.0), "as tall as a tab: {strip:?}");
+    assert_eq!((under.y, under.h), (strip.h, WINDOW_SIZE_EPX.h - strip.h), "Home has the rest of the window");
+    // Home's tab has no close button.
+    assert!(!program.ui().page.descendants(SHELL.home).any(|node| program.ui().page.nodes[node.index()].kind == Kind::Button));
+}
+
+/// A project opened from Home gets a tab after the others, picked, and
+/// its page shows; each tab picked shows its own page; a project has
+/// one tab; a tab closes by its button and by Ctrl+W, the tab before a
+/// closed picked tab is picked, and Home's tab stays.
+///
+/// Red when an opened project is only listed, when a tab shows another
+/// tab's page, or when Home's tab closes.
+#[test]
+fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
+    let folder: PathBuf = test_folder("tabs");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
+    let mut program: Program<AppState> = shown();
+
+    open(&mut program, &lander, 2.0);
+    assert_eq!(tab_folders(&program), std::slice::from_ref(&lander));
+    assert_eq!(picked(&program), Some(tab_of(&lander)), "the new tab is picked");
+    assert_eq!(shown_project(&program), Some(lander.clone()));
+    assert_eq!(content(&program).text_of(PROJECT.project_name), Some("Moon Lander"));
+    assert_eq!(content(&program).text_of(PROJECT.project_path), Some(lander.display().to_string().as_str()));
+
+    // A second project, from Home's tab.
+    tap_tab(&mut program, SHELL.home, 3.0);
+    assert_eq!(picked(&program), Some(Tab::Home));
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(content(&program).text_of(HOME.note), Some(""), "Home says nothing of a project that has its tab");
+    open(&mut program, &notes, 4.0);
+    assert_eq!(tab_folders(&program), [lander.clone(), notes.clone()], "in the order they were opened");
+    assert_eq!(shown_project(&program), Some(notes.clone()));
+
+    // Each tab shows its own page.
+    let first: NodeId = project_tab(&program, 0);
+    tap_tab(&mut program, first, 5.0);
+    assert_eq!((picked(&program), shown_project(&program)), (Some(tab_of(&lander)), Some(lander.clone())));
+
+    // A project opened again has its one tab, picked.
+    tap_tab(&mut program, SHELL.home, 6.0);
+    open(&mut program, &notes, 7.0);
+    assert_eq!(tab_folders(&program), [lander.clone(), notes.clone()], "a project has one tab");
+    assert_eq!(picked(&program), Some(tab_of(&notes)));
+
+    // The close button of a tab that is not picked: that tab goes, the
+    // pick stays.
+    let first: NodeId = project_tab(&program, 0);
+    let close: NodeId = program.ui().page.descendants(first).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("a project's tab has a close button");
+    program.tap(close, 8.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(tab_folders(&program), std::slice::from_ref(&notes));
+    assert_eq!((picked(&program), shown_project(&program)), (Some(tab_of(&notes)), Some(notes.clone())));
+
+    // Ctrl+W closes the picked tab: the tab before it is picked, Home.
+    program.key(Key::Char('w'), Mods::CTRL);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(tab_folders(&program).is_empty());
+    assert_eq!(picked(&program), Some(Tab::Home));
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    // Home never closes.
+    program.key(Key::Char('w'), Mods::CTRL);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(picked(&program), Some(Tab::Home));
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    // A closed project stays among the recent ones.
+    assert_eq!(program.app().settings.recent_projects, [notes, lander]);
+    assert!(program.app().open_projects.is_empty());
+}
+
+/// While a project's tab shows, Home is asleep: its stars stand still
+/// and the program asks for no frame. Picked again, Home is the page it
+/// was, and its stars fly on.
+///
+/// Red when a hidden tab's page runs each frame (Home's stars kept the
+/// program drawing under a project's tab), or when Home is made again
+/// at each pick.
+#[test]
+fn home_sleeps_under_a_projects_tab_and_is_as_it_was_when_picked_again() {
+    let folder: PathBuf = test_folder("asleep");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    let mut program: Program<AppState> = shown();
+    assert!(frame(&mut program, 1.0 / 60.0), "Home's stars ask for frames");
+    open(&mut program, &lander, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let asleep: Vec<(f32, f32, f32)> = star_places(&mut program);
+    let mut asks_for_frames: bool = true;
+    for _ in 0..10 {
+        asks_for_frames = frame(&mut program, 0.1);
+    }
+    assert!(!asks_for_frames, "no frame is asked for stars nobody sees");
+    assert_eq!(star_places(&mut program), asleep, "the stars stand still");
+    // Ctrl+Shift+Tab: back to Home.
+    program.key(Key::Tab, Mods { shift: true, ctrl: true, alt: false });
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(picked(&program), Some(Tab::Home));
+    assert!(frame(&mut program, 0.1), "the stars ask for frames again");
+    let awake: Vec<(f32, f32, f32)> = star_places(&mut program);
+    assert_ne!(awake, asleep, "and fly on");
+    assert_eq!(awake.len(), asleep.len());
+    assert_eq!(program.ui().rows(SHELL.projects).len(), 1, "the project's tab is still there");
+    // Ctrl+Tab from Home: the project's tab, around the strip's end.
+    program.key(Key::Tab, Mods::CTRL);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(shown_project(&program), Some(lander));
+}
+
+/// The window drawn on a real GPU with two projects open: the strip of
+/// tabs over a project's page, the picked tab in the page's color.
+/// Leaves pictures at `target/pictures/shell_project.png` and
+/// `target/pictures/shell_home.png` to look at.
+///
+/// Ignored unless asked for: it needs a GPU adapter. On a machine with
+/// one:
+///
+///     cargo test -p storvald -- --include-ignored
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn the_window_is_drawn_with_its_tabs() {
+    let folder: PathBuf = test_folder("picture");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &notes, 4.0);
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    picture.save_png(&pictures.join("shell_project.png")).expect("the picture is saved");
+    // The picked tab has the color of the project's page under it.
+    let picked_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
+    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "the picked tab");
+    let other_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
+    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "a tab that is not picked has the strip's color");
+    tap_tab(&mut program, SHELL.home, 5.0);
+    for _ in 0..90 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    picture.save_png(&pictures.join("shell_home.png")).expect("the picture is saved");
+}

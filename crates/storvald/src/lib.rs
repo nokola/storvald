@@ -1,12 +1,16 @@
 //! Storvald: an AI-first creative environment for games and apps.
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). This
-//! version is one program, the `storvald` command, with three pages:
-//! Home, the system skills it carries inside it, and what this version
-//! is.
+//! version is one program, the `storvald` command. Its window has a
+//! strip of tabs: Home, and a tab for each open project. Two more pages
+//! open over it: the system skills Storvald carries inside it, and what
+//! this version is.
 //!
-//! - [`home_page`]: the first page, a menu over stars
+//! - [`shell_page`]: the window's page, the tabs and the picked tab's
+//!   page under them (`ui/shell_page.gogo`).
+//! - [`home_page`]: the first tab's page, a menu over stars
 //!   (`ui/home_page.gogo`).
+//! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`skills`]: the skills, read from the `SKILL.md` files under
 //!   `skills/` when the program is built.
 //! - [`skills_page`]: the page that lists them (`ui/skills_page.gogo`).
@@ -26,14 +30,16 @@ use turbodot::{IntoPage, Program};
 pub mod about_page;
 pub mod call;
 pub mod home_page;
+pub mod project_page;
 pub mod settings;
+pub mod shell_page;
 pub mod skills;
 pub mod skills_page;
 
 turbodot::built_pages!();
 
-use home_page::HomePage;
 use settings::Settings;
+use shell_page::ShellPage;
 use skills::Skill;
 use turbodot::gogo::SizeEpx;
 
@@ -53,6 +59,9 @@ pub struct AppState {
     pub settings: Settings,
     /// File `settings` is kept in. `None`: kept nowhere, as in a test.
     pub settings_file: Option<PathBuf>,
+    /// Folders of the projects that have a tab in the window, in the
+    /// order they were opened. Not kept between runs.
+    pub open_projects: Vec<PathBuf>,
 }
 
 /// Program's state has no calls of its own: its pages do all the work.
@@ -65,14 +74,24 @@ impl AppState {
         format!("storvald {} carries {count} {}", env!("CARGO_PKG_VERSION"), if count == 1 { "skill" } else { "skills" })
     }
 
-    /// Puts `folder` first among the recent projects and writes the
+    /// Puts `folder` first among the recent projects, lists it among
+    /// the open ones (once: a project has one tab), and writes the
     /// settings.
     ///
-    /// Returns why the settings could not be written. The list in
-    /// memory is changed either way.
+    /// Returns why the settings could not be written. The lists in
+    /// memory are changed either way.
     pub fn open_project(&mut self, folder: PathBuf) -> Result<(), String> {
+        if !self.open_projects.contains(&folder) {
+            self.open_projects.push(folder.clone());
+        }
         self.settings.note_opened(folder);
         self.write_settings()
+    }
+
+    /// Takes `folder` out of the open projects: its tab closes. It
+    /// stays among the recent ones.
+    pub fn close_project(&mut self, folder: &std::path::Path) {
+        self.open_projects.retain(|open| open != folder);
     }
 
     /// Keeps the music switch's side and writes the settings.
@@ -104,23 +123,24 @@ pub struct Start {
     pub settings_file: Option<PathBuf>,
 }
 
-/// Makes Storvald's pages, open on Home, with no window.
+/// Makes Storvald's pages, open on the window's page with Home's tab
+/// picked, with no window.
 ///
 /// Gotcha: reads the settings' file here, before the first page is
 /// made: Home shows the recent projects in its first frame.
 ///
 /// Returns why pages cannot show.
 pub fn program(start: Start) -> Result<Program<AppState>, String> {
-    program_on(HomePage::default(), start)
+    program_on(ShellPage, start)
 }
 
-/// As `program`, open on `first` in place of Home.
+/// As `program`, open on `first` in place of the window's page.
 ///
 /// Needed by a test of one page: it starts on that page, with no page
 /// under it and no slide to wait out.
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.settings_file.as_deref().map(Settings::read).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, settings_file: start.settings_file };
+    let app: AppState = AppState { skills: skills::bundled(), settings, settings_file: start.settings_file, open_projects: Vec::new() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

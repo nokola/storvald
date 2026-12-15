@@ -37,7 +37,9 @@ fn shown() -> Program<AppState> {
 /// As `shown`, with its settings read from `settings_file` and kept
 /// there.
 fn shown_with(settings_file: Option<PathBuf>) -> Program<AppState> {
-    let mut program: Program<AppState> = storvald::program(Start { settings_file, ..Start::default() }).expect("the pages can be shown");
+    // Home alone, with no window's page around it: these are the tests
+    // of this one page. The window's tabs have `tests/shell.rs`.
+    let mut program: Program<AppState> = storvald::program_on(HomePage::default(), Start { settings_file, ..Start::default() }).expect("the pages can be shown");
     frame(&mut program, 0.0);
     program
 }

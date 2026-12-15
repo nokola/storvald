@@ -1,7 +1,7 @@
 //! The `storvald` command.
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
-//! bare `storvald` opens its window on Home, its menu. It has no other
+//! bare `storvald` opens its window on Home, the first of its tabs. It has no other
 //! command yet.
 
 use std::process::ExitCode;

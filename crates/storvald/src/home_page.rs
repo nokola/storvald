@@ -1,6 +1,9 @@
-//! Storvald's first page, "Home": a menu at the left, the recent projects
+//! Storvald's first tab, "Home": a menu at the left, the recent projects
 //! at the right, and stars flying at the reader behind both. Picture:
 //! `ui/home_page.gogo`.
+//!
+//! The window shows it under its strip of tabs (`shell_page`). A
+//! project opened here gets a tab of its own there.
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +11,7 @@ use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::shell_page::ShellPage;
 use crate::skills_page::SkillsPage;
 use crate::ui::home_page::{Handler, NAMES, PAGE};
 
@@ -31,11 +35,12 @@ pub const NEW_APP_TITLE: &str = "New app: pick its folder, or make one";
 pub const OPEN_EXISTING_TITLE: &str = "Open a project's folder";
 
 /// What the page says under its menu after a project was opened, after
-/// the project's name.
+/// the project's name, when no window's page is there to show the
+/// project in a tab (Home alone, as a test of this page has it).
 ///
-/// Needed because Storvald lists a project before it can show one: a
-/// folder picked with nothing said would look as if nothing happened.
-pub const OPENED_NOTE: &str = "is first among the recent projects. Storvald cannot show a project yet: that is its next step.";
+/// Needed because a folder picked with nothing said would look as if
+/// nothing happened.
+pub const OPENED_NOTE: &str = "is first among the recent projects.";
 
 /// What the page says, after the folder's path, when a recent project's
 /// folder is not there.
@@ -120,19 +125,26 @@ impl HomePage {
     }
 
     /// Opens the project in `folder`: puts it first among the recent
-    /// projects, keeps that, and says so under the menu. A folder that
-    /// is not there is said to be gone, and the list stays.
+    /// projects, keeps that, and has the window show it in a tab of its
+    /// own, picked. A folder that is not there is said to be gone, and
+    /// the list stays.
+    ///
+    /// Gotcha: with no window's page (Home alone), the project is
+    /// listed and the page says so under its menu.
     fn open_project(&mut self, host: &mut Host<AppState>, folder: PathBuf) {
         if !folder.is_dir() {
             host.ui.set_text(NAMES.note, &format!("{} {GONE_NOTE}", folder.display()));
             return;
         }
         let name: String = project_name(&folder);
-        let kept: Result<(), String> = host.app.open_project(folder);
+        let kept: Result<(), String> = host.app.open_project(folder.clone());
         self.show_recent_projects(host);
-        let note: String = match kept {
-            Ok(()) => format!("{name} {OPENED_NOTE}"),
-            Err(why) => format!("{name} {OPENED_NOTE} The list could not be kept for the next start: {why}"),
+        let is_in_a_tab: bool = host.with_page::<ShellPage>(|shell, shell_host| shell.show_project(shell_host, &folder));
+        let note: String = match (is_in_a_tab, kept) {
+            (true, Ok(())) => String::new(),
+            (false, Ok(())) => format!("{name} {OPENED_NOTE}"),
+            (true, Err(why)) => format!("The list of recent projects could not be kept for the next start: {why}"),
+            (false, Err(why)) => format!("{name} {OPENED_NOTE} The list could not be kept for the next start: {why}"),
         };
         host.ui.set_text(NAMES.note, &note);
     }
@@ -145,7 +157,7 @@ impl HomePage {
 
 /// A project's name: its folder's own name, the whole path for a
 /// folder with none (a drive).
-fn project_name(folder: &Path) -> String {
+pub(crate) fn project_name(folder: &Path) -> String {
     folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
