@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use storvald::project_page::{FileRow, ProjectPage, project_rows};
 use storvald::ui::{home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Key, Mods, NodeId, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{Buttons, Key, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{PlatformAsk, Program};
+use turbodot::{Gpu, Picture, PlatformAsk, Program};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -179,4 +179,55 @@ fn the_keyboard_opens_a_folder_and_presses_a_file() {
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+}
+
+/// A row takes the mouse from the window's left edge on, however deep
+/// the file sits: the tree has no margin, and the room a level moves
+/// the name in by is the row's.
+///
+/// Red when the tree's side keeps a padding around the tree.
+#[test]
+fn a_row_takes_a_press_at_the_windows_left_edge() {
+    let folder: PathBuf = project("edge");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "src", 2.0);
+    let row: RectEpx = row_of(&program, "src/main.rs").1;
+    assert_eq!(row.x, Epx(0.0));
+    tap_at(&mut program, PointEpx { x: Epx(1.0), y: row.y + row.h / 2.0 }, 3.0);
+    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+}
+
+/// A row is lit on all of its width, the room before its name too:
+/// under the mouse, while it is pressed, and when it is picked.
+///
+/// Red when one of the three looks is written where it starts after the
+/// row's indent (the template's body), or when the press shows a color
+/// of its own beside the row's.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_row_is_lit_from_edge_to_edge() {
+    let folder: PathBuf = project("lit");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "src", 2.0);
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let row: RectEpx = row_of(&program, "src/main.rs").1;
+    let y: Epx = row.y + row.h / 2.0;
+    let at: PointEpx = PointEpx { x: row.right() - Epx(40.0), y };
+    let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    let check = |program: &mut Program<AppState>, look: &str, color: [u8; 4]| {
+        for _ in 0..30 {
+            frame(program, 1.0 / 60.0);
+        }
+        let picture: Picture = gpu.draw_program(program).expect("the window is drawn");
+        picture.save_png(&pictures.join(format!("project_row_{look}.png"))).expect("the picture is saved");
+        for x in [row.x + Epx(1.0), row.x + Epx(14.0), row.right() - Epx(2.0)] {
+            assert_eq!(picture.at(x.0 as u32, y.0 as u32), color, "a row {look}, {x:?} from the left");
+        }
+    };
+    program.mouse_moved(at, 3.0, Mods::NONE);
+    check(&mut program, "hovered", [0x27, 0x2A, 0x33, 0xFF]);
+    program.mouse_button(Buttons::PRIMARY, true, at, 4.0, Mods::NONE);
+    check(&mut program, "pressed", [0x2F, 0x4C, 0x7A, 0xFF]);
+    program.mouse_button(Buttons::PRIMARY, false, at, 5.0, Mods::NONE);
+    check(&mut program, "picked", [0x2F, 0x4C, 0x7A, 0xFF]);
 }

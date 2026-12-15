@@ -6,26 +6,38 @@ uses "look.gogo"
 
 View projectPage background=$back {
     Row width=fill, height=fill {
-        Column side width=300, height=fill, background=$side, padding=10, spacing=8 {
-            Label projectName text="", font_size=16, font_color=$ink
-            Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=true
+        Column side width=300, height=fill, background=$side {
+            Column width=fill, padding=10, spacing=8 {
+                Label projectName text="", font_size=16, font_color=$ink
+                Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=true
+            }
+            // The tree runs from edge to edge of its side, so a row takes
+            // the mouse on all of it: the room at its left is the row's.
             // A row's arrow is its own text: `when opened` turns it and
             // `when leaf` (a file) takes it away, its room kept so the
             // names of a folder and a file start in one line.
             Tree files width=fill, height=fill, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
                 template TreeItem $title="" {
-                    Row spacing=4, padding=4 {
+                    Row spacing=4, padding=4, padding_left=10 {
                         Label arrow text=">", width=12, font_size=12, font_color=$dim
                         Label title text=$title, font_size=13, font_color=$ink
                     }
                     when opened arrow.text="v"
                     when leaf arrow.visibility=space_only
-                    when hovered background=$hover
-                    when selected background=$pick
                 }
-                empty { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
+                empty {
+                    Column padding=10 { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
+                }
                 repeat rows by $item.path {
-                    TreeItem level=$item.level, leaf=$item.is_file, title=$item.name
+                    // Written on the row, not in the template: the
+                    // template's body starts after the row's indent, the
+                    // row at the tree's left edge. A press looks picked
+                    // at once.
+                    TreeItem level=$item.level, leaf=$item.is_file, title=$item.name {
+                        when hovered background=$hover
+                        when selected background=$pick
+                        when held background=$pick
+                    }
                 }
             }
         }

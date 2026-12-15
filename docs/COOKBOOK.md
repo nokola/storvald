@@ -1018,16 +1018,19 @@ Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=
         }
         when opened arrow.text="v"
         when leaf arrow.visibility=space_only
-        when selected background=#2C2F38
     }
     empty { Label text="No files" }
     repeat rows by $item.path {
-        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+        TreeItem level=$item.level, leaf=$item.is_file, title=$item.title {
+            when selected background=#2C2F38
+        }
     }
 }
 ```
 
-`template TreeItem` is the body of every row. The arrow is a Label of
+`template TreeItem` is the body of every row, and it starts after the
+row's indent. A look for the whole row, edge to edge, is written on the
+row's own line, as `when selected` is here. The arrow is a Label of
 its own: `when opened` turns it for a row that is open, and `when leaf`
 hides it for a row that does not open, keeping its room so a file's
 title starts where a folder's does. `indent=18` moves a row's content

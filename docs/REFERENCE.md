@@ -2729,9 +2729,12 @@ List picker select=many, spacing=4 {
 
   - **One node** inside, the row's body, with `when` lines beside it. A
     `when selected` (or `focused`, `held`) there answers the ROW's
-    state, and names the nodes inside by their names. It takes the
-    place of the row's default look for that state, as a `when` on the
-    row's own line does.
+    state, and names the nodes inside by their names. A word with no
+    name before it (`when selected background=#2C2F38`) is written on
+    that one node, not on the row: a look for the row's whole box goes
+    on the row's own line (`ListItem title=$item.title { when selected
+    background=#2C2F38 }`). Either takes the place of the row's default
+    look for that state.
   - **A row's words**: the ones the template declares (`title=`) go to
     the template; a word a `ListItem` takes itself (`padding=`,
     `background=`) stays on the row. A word that is neither is an
@@ -3090,8 +3093,12 @@ with every folder open, and hears each tap with the row's key:
   deeper.
 - **`indent=`** on the Tree is how far a level moves a row's content
   in, in epx (16 when not written). Only the content moves: the row's
-  own box keeps the Tree's width, so `when selected background=` lights
-  the row edge to edge.
+  own box keeps the Tree's width.
+- **A row lit edge to edge** has its `when` lines on the `TreeItem`
+  line, which may have them and a template both: `TreeItem
+  level=$item.level, title=$item.title { when selected
+  background=#2C2F38 }`. A `when` inside the `template` writes the
+  template's body, and that starts after the indent.
 - **A row opens, unless it says `leaf=true`.** `leaf` is a state as
   well, as `selected` is: `when leaf` answers a row that does not open
   (a file among folders), and `when opened` a row that is open. Both

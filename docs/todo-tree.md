@@ -50,6 +50,8 @@ sub-line.
 | TR16: A widget with `code` in a Tree's row | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so |
 | TR17: `TreeItem` lines written out in the file | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a settings tree needs code to hand its rows |
 | TR18: A `Tree` in a widget's body | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a build error that says so (G9021) |
+| TR19: Storvald's tree lit a row from its indent on, and pressed it in two colors | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | FOUND by the user | hover and pick covered the name's part of the row; a press showed a grey strip at its left; the tree's left edge took no mouse |
+| TR20: A bare word in a `template`'s `when` is written on the body, not on the row | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | a writer lights a Tree's row and gets TR19 |
 
 ## What gogo has today
 
@@ -707,6 +709,41 @@ the plan above or a fork it left open, for the user's review):
   runtime (open set by key, the fold pass), input (tap, Left/Right),
   emit + TurboDot (handlers that carry the key), tests, tour, docs.
 
+- P1 · <span style='color:lightgreen'>DONE</span> · **TR19: Storvald's tree lit a row from its indent on, and pressed it in two colors.**
+  The user 2026-12-15, with two pictures: "I'd like full row select,
+  similar to VS code"; "press looks weird"; "hover - also full row";
+  "hover/press on left side of tree has some margin that doesn't accept
+  input".
+  Cause: `when hovered background=` and `when selected background=` were
+  written in the `template`, where a bare word goes to the template's
+  body (a `Row`), and that starts after the indent. The press had no
+  look of its own, so the `TreeItem`'s default one (grey, on the whole
+  row) showed beside the body's color. The margin was the side's
+  `padding=10` around the tree.
+  SHIPPED (2026-12-15): the three looks are on the `TreeItem` line of
+  the `repeat`, a press has the picked row's color, and the tree runs
+  from edge to edge. REFERENCE and COOKBOOK said a `when` in the
+  template lights the whole row: corrected, the tour's page too. Checks
+  (`crates/storvald/tests/project.rs`):
+  `a_row_takes_a_press_at_the_windows_left_edge`, and
+  `a_row_is_lit_from_edge_to_edge` (reads the pixels, needs a GPU), red
+  without the press's look.
+
+- P2 · <span style='color:red'>TODO</span> · **TR20: A bare word in a `template`'s `when` is written on the body, not on the row.**
+  `template TreeItem { Row { … }  when selected background=$pick }`
+  reads as the row's background. It is the `Row`'s (REFERENCE, "template
+  writes a row's body once"). In a List the two boxes are mostly one
+  size, so it is seen in a Tree.
+  USER SEES: TR19, in the next tree somebody writes.
+  PROPOSED by Claude, not agreed: a bare word there goes to the row; a
+  node inside is named (`title.bold=true`), as now. Breaks: a List's or
+  a Tabs' template whose body has a `background=` of its own and a
+  `when` that changes it (the row's color would be behind the body's);
+  the body gets a name and the `when` says it. Storvald's tab strip and
+  the tour's use such a `when`, with no background on the body.
+  Check: a Tree's template with `when selected background=`: the color
+  is on the `TreeItem`. DESIGN, confidence medium.
+
 ## The second build (2026-12-15, the user back)
 
 The user 2026-12-15, after the report of the first build: "I like the
@@ -781,6 +818,54 @@ What a check must show (TR1's own): a Tree of 10,000 rows in a box
 600 epx tall: its first frame places and measures the rows in view
 and no more; a scroll step allocates nothing; a row scrolled out and
 back shows its selection and its open side.
+
+The user 2026-12-15, on the six points: "row_height - sounds good. But
+I'd like to have rows of different height. Maybe we declare them with
+their types e.g. markdown row is X high, folder row is Y and other rows
+are Z. then better flexibility". And on point 6: "explain with example".
+
+- DECIDED (the user): point 1's switch is a written `row_height=`, and
+  rows may have different heights, declared by the row's type.
+- PROPOSED by Claude for it, not agreed, nothing built. It is TR6's
+  "second template a row kind" and the heights in one:
+
+  ```
+  Tree files row_height=24 {
+      template TreeItem for_type=folder, $title="" { … }
+      template TreeItem for_type=markdown, row_height=44, $title="", $done="" { … }
+      template TreeItem $title="" { … }
+      empty { }
+      repeat rows by $item.path {
+          TreeItem type=$item.type, level=$item.level, title=$item.title
+      }
+  }
+  ```
+
+  1. `for_type=` on a `template` line (NEW), beside `for_layout=`; a
+     row says its type with `type=` (NEW). A template with no
+     `for_type=` is for every other type.
+  2. `row_height=` on the Tree (or the List) is every row's height; on
+     a `template` line it is that type's. With a height for every
+     type the Tree makes only the rows in view. Some types with one
+     and some without: a build error.
+  3. An item whose type no template is for, when there is no template
+     for the others: `set_items` refuses the items and names the types.
+  4. A height is the type's, so no `when` changes it: a row that gets
+     taller gets another type.
+  5. Cost: one running sum of the heights, made again when the items
+     or the open rows change; the first row in view is one binary
+     search in it. The scroll bar stays exact. (Not measured.)
+  6. Rows are reused within their type.
+  Weighed and not proposed: a height an item hands
+  (`row_height=$item.height`). As exact and as fast, but a size of the
+  look is then in the page's code.
+- Point 6, CORRECTED: "FanRust's too" was too wide. FanRust's
+  `Handler::X(row)` handlers come from plain `repeat`s (the effect
+  page's, the stickers', the saved colors'), which keep their number;
+  its two pages with a List are test pages. Known to change: Storvald's
+  `Handler::OpenRecent(_)` (`crates/storvald/src/home_page.rs`), which
+  throws the number away and asks `row_key(event.node)`. Waits for the
+  user.
 
 ### The forks of what is built now, DECIDED by Claude for the user's review
 

@@ -15,11 +15,14 @@ View treePage background=$back {
                 // An open folder turns its arrow; a file shows none.
                 when opened arrow.text="v"
                 when leaf arrow.visibility=space_only
-                when selected background=$plate
             }
             empty { Label none text="No files", font_color=$ink }
             repeat rows by $item.path {
-                TreeItem level=$item.level, leaf=$item.is_file, title=$item.title
+                // On the row itself, so it is lit from the Tree's left edge:
+                // the template's body starts after the row's indent.
+                TreeItem level=$item.level, leaf=$item.is_file, title=$item.title {
+                    when selected background=$plate
+                }
             }
         }
         Label picked text="Tap a file", font_color=$ink
