@@ -2945,6 +2945,84 @@ impl Runtime {
         out
     }
 
+    /// The rows of `holder` (a List, a Tree or a Tabs) that the keyboard
+    /// walks, first to last: a Tree's rows under a closed row are left
+    /// out.
+    ///
+    /// Allocates the list: for a key or a click, never each frame.
+    pub(crate) fn rows_in_order(&self, page: &Page, holder: NodeId) -> Vec<NodeId> {
+        let mut rows: Vec<NodeId> = if page.nodes[holder].kind == Kind::Tabs { self.tab_rows(page, holder) } else { self.list_rows(page, holder) };
+        rows.retain(|row| !self.has(*row, FOLDED));
+        rows
+    }
+
+    /// Whether `list` takes many rows picked at once (`select=many`).
+    pub(crate) fn selects_many(&self, page: &Page, list: NodeId) -> bool {
+        self.select_mode(page, list) == "many"
+    }
+
+    /// Puts `keys` in place of `list`'s selection and lights the rows
+    /// that have one of them.
+    ///
+    /// The caller vouches for `keys`: each once, and no more than the
+    /// List's `select=` takes.
+    ///
+    /// Returns whether the selection changed.
+    fn write_selection(&mut self, page: &Page, list: NodeId, keys: Vec<ItemKey>) -> bool {
+        match self.list_sel.iter_mut().find(|(n, _)| *n == list) {
+            Some(entry) if entry.1 == keys => return false,
+            Some(entry) => entry.1 = keys,
+            None if keys.is_empty() => return false,
+            None => self.list_sel.push((list, keys)),
+        }
+        self.apply_selected(page, list);
+        true
+    }
+
+    /// Picks `row` and no other row of `list`: a mouse's plain click
+    /// under `select=many`.
+    ///
+    /// Returns whether the selection changed.
+    pub(crate) fn pick_alone(&mut self, page: &Page, list: NodeId, row: NodeId) -> bool {
+        match self.item_key_by_id(page, row).cloned() {
+            Some(key) => self.write_selection(page, list, vec![key]),
+            None => false,
+        }
+    }
+
+    /// Picks every row that shows from the row with the key `from` to
+    /// the row `to`, both with them: a click or an arrow with Shift under
+    /// `select=many`. With `is_added` the rows picked before stay
+    /// picked; without it the range is the whole selection.
+    ///
+    /// A `from` with no row that shows (its item gone, or folded away)
+    /// picks `to` alone.
+    ///
+    /// Returns whether the selection changed.
+    pub(crate) fn pick_range(&mut self, page: &Page, list: NodeId, from: &ItemKey, to: NodeId, is_added: bool) -> bool {
+        let rows: Vec<NodeId> = self.rows_in_order(page, list);
+        let Some(end) = rows.iter().position(|row| *row == to) else { return false };
+        let start: usize = rows.iter().position(|row| self.item_key_by_id(page, *row) == Some(from)).unwrap_or(end);
+        let mut keys: Vec<ItemKey> = if is_added { self.list_sel.iter().find(|(n, _)| *n == list).map(|(_, kept)| kept.clone()).unwrap_or_default() } else { Vec::new() };
+        // The keys of a range are each once already: only the rows
+        // picked before can hold one of them.
+        let kept: usize = keys.len();
+        for row in &rows[start.min(end)..=start.max(end)] {
+            if let Some(key) = self.item_key_by_id(page, *row) && !keys[..kept].contains(key) {
+                keys.push(key.clone());
+            }
+        }
+        self.write_selection(page, list, keys)
+    }
+
+    /// Picks every row of `list` that shows: Ctrl+A under `select=many`.
+    ///
+    /// Returns whether the selection changed.
+    pub(crate) fn pick_all(&mut self, page: &Page, list: NodeId) -> bool {
+        let keys: Vec<ItemKey> = self.rows_in_order(page, list).into_iter().filter_map(|row| self.item_key_by_id(page, row).cloned()).collect();
+        self.write_selection(page, list, keys)
+    }
+
     /// Writes a List's selection from code — one write path with the tap
     /// (the addon's `_write_selected`). Refusals (G9104) keep the last
     /// good selection, never a half-applied write: `select=off` has no
@@ -3083,9 +3161,12 @@ impl Runtime {
     /// no key (the counted `set_count` form) clear here: keyed memory
     /// cannot vouch for them.
     fn apply_selected(&mut self, page: &Page, list: NodeId) {
-        let keys: Vec<ItemKey> = self.list_sel.iter().find(|(n, _)| *n == list).map(|(_, k)| k.clone()).unwrap_or_default();
+        // Sorted once, so each row is one search: a range of a thousand
+        // rows is no million compares.
+        let mut keys: Vec<ItemKey> = self.list_sel.iter().find(|(n, _)| *n == list).map(|(_, k)| k.clone()).unwrap_or_default();
+        keys.sort_unstable_by(key_order);
         for row in self.list_rows(page, list) {
-            let on = self.item_key(page, row).is_some_and(|k| keys.contains(k));
+            let on = self.item_key(page, row).is_some_and(|k| keys.binary_search_by(|have| key_order(have, k)).is_ok());
             self.set_state(row, SELECTED, on);
         }
     }

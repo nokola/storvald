@@ -2836,6 +2836,22 @@ List picker select=many, spacing=4 {
   keyboard, and neither is ever selected). A `Button`
   inside a row takes its own presses — tapping it fires the button, not
   the row (WP semantics).
+- **Home, End and the page keys**, with the keyboard's cursor on a row:
+  Home and End go to the first and the last row. Page Down goes to the
+  last row whole in view, and from that row one view's length further;
+  Page Up the same toward the first row. The List scrolls the cursor
+  into view. They move the cursor and select nothing.
+- **Many rows with a mouse and with Shift** (`select=many`). A finger's
+  tap flips its row, as above. A MOUSE picks as a file list's does: a
+  plain click picks its row alone, a click with Ctrl flips one row, a
+  click with Shift picks every row from the row picked last to the row
+  under it, and Ctrl+Shift adds that range to the rows picked. On the
+  keyboard, Shift with an arrow, Home, End or a page key picks from the
+  row picked last (the row the cursor was on, when none was) to the
+  cursor, and Ctrl+A picks every row. A click with Ctrl or Shift picks
+  only: it raises `change` and no `activate`. Each of them raises one
+  `change`, when the selection changed. Under `select=one` and
+  `select=off` Shift and Ctrl mean nothing.
 - **The selection** — `Runtime::selected_keys` reads it: no key or one
   under `one`, any number under `many`, present keys in collection order,
   then inert keys in the order they entered. **Inert keys** (no present
@@ -2963,7 +2979,8 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   `repeat` its items again.
 - **Keys.** Arrows move the keyboard's cursor among the tabs and the
   buttons inside them (a tab, its close button, the next tab), as in a
-  List. Ctrl+Tab picks the next tab and Ctrl+Shift+Tab the one before,
+  List; Home and End, with the cursor on a tab, go to the first and the
+  last tab. Ctrl+Tab picks the next tab and Ctrl+Shift+Tab the one before,
   each around the ends, also while a text field has the keyboard. The
   Tabs that takes them: the innermost one around the node that has the
   keyboard, else the first Tabs of the page. TurboDot asks its pages
@@ -3076,7 +3093,14 @@ with every folder open, and hears each tap with the row's key:
 - **Keys.** Up and Down move the keyboard's cursor among the rows that
   show. Right opens a closed row, and on an open one goes to its first
   row inside. Left closes an open row, and on a closed one or a leaf
-  goes to the row it belongs to.
+  goes to the row it belongs to. Home, End and the page keys are a
+  List's: a row folded away is no row to them.
+- **Many rows** (`select=many`) are picked as in a List: a mouse's
+  click with Ctrl or Shift, Shift with a key that moves the cursor,
+  Ctrl+A. A range holds the rows that show between its two ends, not
+  the rows folded away there. A click with Ctrl or Shift opens no row.
+  The `change` of a range is raised on the row the click or the cursor
+  landed on.
 - **From code**: `rt.set_opened(&page, NAMES.files, &key, true)` opens
   a row and `false` closes it, `rt.opened_keys(NAMES.files)` reads the
   open rows' keys in the order they opened, and
@@ -3086,8 +3110,8 @@ with every folder open, and hears each tap with the row's key:
   `host.ui.set_opened_keys(NAMES.files, &keys)`. A write from code
   raises no event.
 - **Not built yet**: every row the code hands is made, also the ones
-  out of view (a tree of many thousand rows costs their layout); Home,
-  End, the page keys and typed letters; a range picked with Shift;
+  out of view (a tree of many thousand rows costs their layout); typed
+  letters that find a row;
   `TreeItem` lines written out beside the `repeat`; a widget with a
   `code` line in a row; a `Tree` in a widget's body or in a repeat's
   row (G9021).

@@ -534,3 +534,211 @@ fn the_build_writes_handlers_that_carry_the_rows_key() {
     assert!(rust.contains("\"refresh\" => Some(Handler::Refresh),"), "a node of the Tree's body, beside its rows, carries no key: {rust}");
     assert!(!rust.contains("        Row(") && !rust.contains("        Row,\n") && !rust.contains("        More(") && !rust.contains("        More,\n"), "{rust}");
 }
+
+/// Thirty files in a Tree ten rows tall: each row 20 epx in a box of 200.
+const TALL: &str = "View v {
+    Tree files width=fill, height=200, select=many, on:change=FilePicked, on:open=FolderOpened, on:activate=FilePressed {
+        empty { }
+        repeat rows by $item.path {
+            TreeItem height=20, level=$item.level, leaf=$item.is_file { Label text=$item.title }
+        }
+    }
+}
+";
+
+/// A List of the same rows: its `change` is the List's own.
+const TALL_LIST: &str = "View v {
+    List files width=fill, height=200, select=many, on:change=Picked {
+        empty { }
+        repeat rows by $item.path {
+            ListItem height=20, on:activate=Pressed { Label text=$item.title }
+        }
+    }
+}
+";
+
+/// Files `f00` to `f29`, none in a folder.
+fn thirty() -> Vec<Item> {
+    (0..30).map(|i| item(&format!("f{i:02}"), 0, false)).collect()
+}
+
+impl Fx {
+    fn key_with(&mut self, key: Key, mods: Mods) -> EventList {
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
+        self.frame();
+        events
+    }
+
+    /// A press and a lift on the row with key `path`, by `tool`, with
+    /// `mods` held.
+    fn tap_with(&mut self, path: &str, tool: gogo_ui::Tool, mods: Mods) -> EventList {
+        let r: RectEpx = self.rect(self.row(path));
+        let at: PointEpx = PointEpx::new(r.x.0 + r.w.0 - 4.0, r.y.0 + r.h.0 / 2.0);
+        let id: u64 = if tool == gogo_ui::Tool::Mouse { gogo_ui::MOUSE_ID } else { 7 };
+        let mut events: EventList = EventList::new();
+        for (phase, t) in [(Phase::Down, 1.0), (Phase::Up, 1.05)] {
+            events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at, t, id, tool, buttons: Buttons::PRIMARY, mods, ..Touch::PLAIN }));
+            self.frame();
+        }
+        events
+    }
+
+    /// The keys of the rows that are selected, in the rows' order.
+    fn selected(&self) -> Vec<String> {
+        self.rt.selected_keys(&self.page, self.files).into_iter().map(|key| match key {
+            ItemKey::Str(path) => path,
+            ItemKey::Int(number) => number.to_string(),
+        }).collect()
+    }
+
+    /// The names of the handlers `events` reach.
+    fn names(&self, events: &EventList) -> Vec<String> {
+        self.heard(events).into_iter().map(|h| h.0).collect()
+    }
+}
+
+/// Home and End go to the first and the last row; Page Down goes to the
+/// last row whole in view and from there one view's height on, Page Up
+/// the same toward the first row. The Tree scrolls the cursor into view.
+///
+/// Red when a row takes no notice of the four keys, when a page key
+/// moves by another length than the view's, or when the cursor goes out
+/// of view.
+#[test]
+fn home_end_and_the_page_keys_move_the_cursor_by_rows_and_by_views() {
+    let mut fx = Fx::new(TALL, &thirty());
+    fx.key(Key::Tab);
+    assert_eq!(fx.focused_path().as_deref(), Some("f00"));
+    fx.key(Key::PageDown);
+    assert_eq!(fx.focused_path().as_deref(), Some("f09"), "the last row whole in a view of ten rows");
+    fx.key(Key::PageDown);
+    assert_eq!(fx.focused_path().as_deref(), Some("f19"), "from the last row in view: one view on");
+    let view: RectEpx = fx.rect(fx.files);
+    let row: RectEpx = fx.rect(fx.row("f19"));
+    assert!(row.y.0 >= view.y.0 && row.bottom().0 <= view.bottom().0, "the cursor's row is in view: {row:?} in {view:?}");
+    fx.key(Key::PageDown);
+    assert_eq!(fx.focused_path().as_deref(), Some("f29"));
+    fx.key(Key::PageDown);
+    assert_eq!(fx.focused_path().as_deref(), Some("f29"), "no row further on: the cursor stays");
+    fx.key(Key::PageUp);
+    assert_eq!(fx.focused_path().as_deref(), Some("f20"), "the first row whole in view");
+    fx.key(Key::PageUp);
+    assert_eq!(fx.focused_path().as_deref(), Some("f10"));
+    fx.key(Key::End);
+    assert_eq!(fx.focused_path().as_deref(), Some("f29"));
+    fx.key(Key::Home);
+    assert_eq!(fx.focused_path().as_deref(), Some("f00"));
+    assert_eq!(fx.rect(fx.row("f00")).y, fx.rect(fx.files).y, "Home scrolls the first row into view");
+    // No key selected a row: the cursor moves alone.
+    assert!(fx.selected().is_empty());
+}
+
+/// End goes to the last row that SHOWS: a row under a closed row is not
+/// one.
+#[test]
+fn end_stops_at_a_closed_rows_own_row() {
+    let mut fx = Fx::new(FILES, &project());
+    fx.key(Key::Tab);
+    fx.key(Key::Down);
+    assert_eq!(fx.focused_path().as_deref(), Some("docs"));
+    fx.set(&project()[..8]);
+    fx.key(Key::End);
+    assert_eq!(fx.focused_path().as_deref(), Some("docs"), "`docs/readme.md` is folded away under `docs`");
+    fx.key(Key::Home);
+    assert_eq!(fx.focused_path().as_deref(), Some("src"));
+}
+
+/// Under `select=many`, Shift with a key that moves the cursor picks
+/// the rows from the row the run began on to the cursor, and Ctrl+A
+/// picks every row. Each change of the selection is one `change`, on
+/// the cursor's row.
+///
+/// Red when Shift is not read, when a range adds to the rows picked
+/// instead of taking their place, or when no `change` is raised.
+#[test]
+fn shift_with_a_key_picks_a_range_and_ctrl_a_every_row() {
+    let mut fx = Fx::new(TALL, &thirty());
+    fx.key(Key::Tab);
+    fx.key(Key::Down);
+    let events: EventList = fx.key_with(Key::Down, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f01", "f02"]), "from the row the cursor was on");
+    assert_eq!(fx.heard(&events), vec![("FilePicked".to_string(), EventKind::Change(Value::VIdent(fx.page.nodes[fx.row("f02")].name)), Some(key("f02")))]);
+    fx.key_with(Key::Down, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f01", "f02", "f03"]));
+    fx.key_with(Key::Up, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f01", "f02"]), "the range ends at the cursor: it shrinks too");
+    fx.key_with(Key::Home, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f00", "f01"]), "and turns over the row it began on");
+    fx.key_with(Key::PageDown, Mods::SHIFT);
+    assert_eq!(fx.selected().len(), 9, "f01 to f09");
+    let events: EventList = fx.key_with(Key::Char('a'), Mods::CTRL);
+    assert_eq!(fx.selected().len(), 30);
+    assert_eq!(fx.names(&events), ["FilePicked"]);
+    assert!(fx.key_with(Key::Char('a'), Mods::CTRL).is_empty(), "every row is picked already: no change");
+    // A plain arrow moves the cursor and picks nothing.
+    fx.key(Key::Down);
+    assert_eq!(fx.selected().len(), 30);
+}
+
+/// Under `select=one` Shift and Ctrl+A pick nothing.
+#[test]
+fn select_one_takes_no_range() {
+    let mut fx = Fx::new(&TALL.replace("select=many", "select=one"), &thirty());
+    fx.key(Key::Tab);
+    assert!(fx.key_with(Key::Down, Mods::SHIFT).is_empty());
+    assert!(fx.key_with(Key::Char('a'), Mods::CTRL).is_empty());
+    assert!(fx.selected().is_empty());
+    fx.tap_with("f03", gogo_ui::Tool::Mouse, Mods::NONE);
+    fx.tap_with("f05", gogo_ui::Tool::Mouse, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f05"]), "a click with Shift is a click");
+}
+
+/// Under `select=many` a mouse picks as a file list's does: a plain
+/// click picks the row alone, Ctrl flips one row, Shift picks from the
+/// row picked last to the row under it, and Ctrl+Shift adds that range.
+/// A finger's tap flips the row. A click with Ctrl or Shift raises no
+/// `activate`.
+///
+/// Red when a mouse's click flips as a finger's does, when a range
+/// starts from another row than the one picked last, or when a click
+/// with Shift presses the row.
+#[test]
+fn a_mouse_picks_one_row_a_flip_or_a_range() {
+    let mut fx = Fx::new(TALL_LIST, &thirty());
+    let events: EventList = fx.tap_with("f01", gogo_ui::Tool::Mouse, Mods::NONE);
+    assert_eq!(fx.names(&events), ["Picked", "Pressed"]);
+    fx.tap_with("f02", gogo_ui::Tool::Mouse, Mods::NONE);
+    assert_eq!(fx.selected(), paths(&["f02"]), "a plain click picks its row alone");
+    let events: EventList = fx.tap_with("f04", gogo_ui::Tool::Mouse, Mods::CTRL);
+    assert_eq!(fx.selected(), paths(&["f02", "f04"]));
+    assert_eq!(fx.names(&events), ["Picked"], "a click with Ctrl picks only");
+    let events: EventList = fx.tap_with("f07", gogo_ui::Tool::Mouse, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f04", "f05", "f06", "f07"]), "from the row picked last, in place of the rows picked");
+    assert_eq!(fx.names(&events), ["Picked"]);
+    fx.tap_with("f05", gogo_ui::Tool::Mouse, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["f04", "f05"]), "a second click with Shift ends the same range elsewhere");
+    fx.tap_with("f00", gogo_ui::Tool::Mouse, Mods::CTRL);
+    fx.tap_with("f02", gogo_ui::Tool::Mouse, Mods { shift: true, ctrl: true, alt: false });
+    assert_eq!(fx.selected(), paths(&["f00", "f01", "f02", "f04", "f05"]), "Ctrl+Shift adds the range");
+    fx.tap_with("f04", gogo_ui::Tool::Mouse, Mods::CTRL);
+    assert_eq!(fx.selected(), paths(&["f00", "f01", "f02", "f05"]), "Ctrl flips a picked row off");
+    // A finger flips, as it did.
+    let events: EventList = fx.tap_with("f09", gogo_ui::Tool::Finger, Mods::NONE);
+    assert_eq!(fx.selected(), paths(&["f00", "f01", "f02", "f05", "f09"]));
+    assert_eq!(fx.names(&events), ["Picked", "Pressed"]);
+    fx.tap_with("f09", gogo_ui::Tool::Finger, Mods::NONE);
+    assert_eq!(fx.selected(), paths(&["f00", "f01", "f02", "f05"]));
+}
+
+/// A click with Shift on a Tree's folder picks the range and leaves
+/// the folder as it is; the range holds the rows that show, not the
+/// rows folded away between them.
+#[test]
+fn a_range_in_a_tree_opens_no_row_and_skips_the_rows_folded_away() {
+    let mut fx = Fx::new(&FILES.replace("indent=20", "indent=20, select=many"), &project());
+    fx.tap_with("src", gogo_ui::Tool::Mouse, Mods::CTRL);
+    assert_eq!(fx.shown(), paths(&["src", "docs", "Cargo.toml"]), "a click with Ctrl opens no row");
+    let events: EventList = fx.tap_with("Cargo.toml", gogo_ui::Tool::Mouse, Mods::SHIFT);
+    assert_eq!(fx.selected(), paths(&["src", "docs", "Cargo.toml"]));
+    assert_eq!(fx.heard(&events).iter().map(|h| (h.0.as_str(), h.2.clone())).collect::<Vec<_>>(), vec![("FilePicked", Some(key("Cargo.toml")))], "one `change`, on the row under the mouse");
+}

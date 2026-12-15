@@ -483,4 +483,13 @@ fn the_arrows_walk_the_tabs_and_enter_picks() {
     fx.key(Key::Left, Mods::NONE);
     fx.key(Key::Left, Mods::NONE);
     assert_eq!(fx.input.focused(), Some(rows[0]));
+    // End and Home go to the last and the first tab, and pick nothing;
+    // a page key is no key of a strip.
+    fx.key(Key::End, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(rows[2]), "End goes to the last tab");
+    fx.key(Key::PageUp, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(rows[2]));
+    fx.key(Key::Home, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(rows[0]), "Home goes to the first tab");
+    assert_eq!(fx.picked(), Some(Tab::Open(ItemKey::Int(7))));
 }

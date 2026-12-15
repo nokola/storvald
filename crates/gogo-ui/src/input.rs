@@ -34,7 +34,7 @@ use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
 // `Behavior_` (the trait is the one a host implements and imports).
 use crate::page::Behavior as Behavior_;
-use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, OPENED, Resolved, Runtime, SELECTED};
+use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, ItemKey, OPENED, Resolved, Runtime, SELECTED};
 use crate::units::*;
 
 /// Release-velocity amplifier (spec `fling_boost=2`).
@@ -1057,6 +1057,29 @@ pub enum Key {
     /// field — an Input's caret claims those).
     Up,
     Down,
+    /// On a row of a List or a Tree: the keyboard's cursor goes to the
+    /// last row in view (Page Down) or the first (Page Up), and from
+    /// there one view's length on.
+    PageUp,
+    PageDown,
+}
+
+/// How a press picks a row of a List or a Tree with `select=many`
+/// (`Input::press_row`). Under `select=one` every press is `Flip`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowPick {
+    /// A finger's tap, Enter and Space: the row flips, and then opens
+    /// (a Tree's) and is pressed.
+    Flip,
+    /// A mouse's plain click: this row alone is picked, and then opens
+    /// and is pressed.
+    Alone,
+    /// A mouse's click with Ctrl: the row flips, and nothing more.
+    FlipOnly,
+    /// A mouse's click with Shift: the rows from the row picked last
+    /// to this one, and nothing more. With Ctrl held too (`is_added`)
+    /// the rows picked before stay picked.
+    Range { is_added: bool },
 }
 
 /// The field's text as shown: the last code write, else the file's word.
@@ -1179,6 +1202,14 @@ pub struct Input {
     /// The caret is always the moving end (Shift+arrows, a mouse drag),
     /// so extending and shrinking need no cases: one anchor, one mover.
     anchor: Option<usize>,
+    /// The row a range starts from under `select=many`: the List or the
+    /// Tree, and the key of the row picked last there by a tap, a click,
+    /// Enter or Space. A click or an arrow with Shift picks from it to
+    /// the row it lands on.
+    ///
+    /// Kept by key, as the selection is: the row may be handed again in
+    /// another place.
+    range_anchor: Option<(NodeId, ItemKey)>,
     /// The last press that landed in a field (time, node) — a second
     /// press there within `DOUBLE_CLICK_S` selects the word under it.
     last_field_press: Option<(f64, NodeId)>,
@@ -2403,6 +2434,31 @@ impl Input {
                 self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
                 return events;
             }
+            // On a row of a List, a Tree or a Tabs: Home and End go to
+            // the first and the last row that shows, the page keys a
+            // view's length (a Tabs takes no page key).
+            Key::Home | Key::End | Key::PageUp | Key::PageDown if focus_kind.is_some_and(|kind| kind.is_row()) => {
+                let f = self.focus.unwrap();
+                if !hears_keys(page, rt, f) {
+                    return events;
+                }
+                // No row that way keeps focus put — the ring still
+                // upgrades in place, as an arrow's does.
+                let target: Option<NodeId> = self.row_key_target(page, rt, res, rects, f, k).or(self.focus);
+                self.grant(page, rt, res, rects, target, true, &mut events);
+                if mods.shift && let Some(to) = target {
+                    self.pick_range_by_key(page, rt, f, to, &mut events);
+                }
+                return events;
+            }
+            // Ctrl+A on a row under `select=many`: every row that shows.
+            Key::Char('a' | 'A') if mods.ctrl && matches!(focus_kind, Some(Kind::ListItem | Kind::TreeItem)) => {
+                let f = self.focus.unwrap();
+                if hears_keys(page, rt, f) && let Some(list) = list_ancestor(page, f) && rt.selects_many(page, list) && rt.pick_all(page, list) {
+                    self.push_row_change(page, rt, list, f, &mut events);
+                }
+                return events;
+            }
             Key::Up | Key::Down | Key::Left | Key::Right if !(in_field && matches!(k, Key::Left | Key::Right)) => {
                 if self.focus.is_none() {
                     return events;
@@ -2415,8 +2471,12 @@ impl Input {
                 };
                 // No box that way keeps focus put — the ring still
                 // upgrades in place (D129: a key press shows focus).
+                let from: Option<NodeId> = self.focus;
                 let target = self.arrow_target(page, rt, res, rects, dx, dy).or(self.focus);
                 self.grant(page, rt, res, rects, target, true, &mut events);
+                if mods.shift && let (Some(from), Some(to)) = (from, target) {
+                    self.pick_range_by_key(page, rt, from, to, &mut events);
+                }
                 return events;
             }
             _ => {}
@@ -2695,7 +2755,7 @@ impl Input {
                 }
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
-            Kind::ListItem | Kind::TreeItem => self.press_row(page, rt, f, events),
+            Kind::ListItem | Kind::TreeItem => self.press_row(page, rt, f, RowPick::Flip, events),
             Kind::Tab => self.pick_tab(page, rt, f, events),
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
@@ -2740,17 +2800,113 @@ impl Input {
     /// ROW, so each one's handler carries the row's key; a row with no
     /// `on:` line of its own answers with its Tree's.
     ///
+    /// Under `select=many` a MOUSE picks as a file list's does (`how`):
+    /// a plain click picks the row alone, Ctrl flips it, Shift picks
+    /// from the row picked last to it. A click with Ctrl or Shift picks
+    /// only: it opens no row and raises no `activate`.
+    ///
     /// Needed in one place so a tap and a key accept are one law.
-    fn press_row(&mut self, page: &Page, rt: &mut Runtime, row: NodeId, events: &mut EventList) {
+    fn press_row(&mut self, page: &Page, rt: &mut Runtime, row: NodeId, how: RowPick, events: &mut EventList) {
         let is_tree_row: bool = page.nodes[row].kind == Kind::TreeItem;
-        if let Some(list) = list_ancestor(page, row) && rt.tap_select(page, list, row) {
-            let on: NodeId = if is_tree_row { row } else { list };
-            self.push_event(page, rt, events, on, EventKind::Change(Value::VIdent(page.nodes[row].name)), event_action(page, on, "change"));
+        let list: Option<NodeId> = list_ancestor(page, row);
+        // A mouse's ways are `select=many`'s only.
+        let how: RowPick = if list.is_some_and(|list| rt.selects_many(page, list)) { how } else { RowPick::Flip };
+        if let Some(list) = list {
+            let anchor: Option<ItemKey> = self.range_anchor.take().filter(|(of, _)| *of == list).map(|(_, key)| key);
+            let is_changed: bool = match (how, &anchor) {
+                (RowPick::Range { is_added }, Some(from)) => rt.pick_range(page, list, from, row, is_added),
+                // No row picked before: the range is this row.
+                (RowPick::Range { .. }, None) | (RowPick::Alone, _) => rt.pick_alone(page, list, row),
+                (RowPick::Flip | RowPick::FlipOnly, _) => rt.tap_select(page, list, row),
+            };
+            // A range keeps the row it starts from, so a second click
+            // with Shift grows or shrinks it from the same row.
+            self.range_anchor = match (how, anchor) {
+                (RowPick::Range { .. }, Some(from)) => Some((list, from)),
+                _ => rt.item_key(page, row).cloned().map(|key| (list, key)),
+            };
+            if is_changed {
+                self.push_row_change(page, rt, list, row, events);
+            }
+        }
+        if matches!(how, RowPick::FlipOnly | RowPick::Range { .. }) {
+            return;
         }
         if is_tree_row && let Some(side) = rt.flip_opened(page, row) {
             self.push_event(page, rt, events, row, EventKind::Open(side), event_action(page, row, "open"));
         }
         self.push_event(page, rt, events, row, EventKind::Activate, event_action(page, row, "activate"));
+    }
+
+    /// Raises the `change` of a selection that changed with the row
+    /// `row`: on the List for a List's row, on the row for a Tree's, so
+    /// its handler carries the row's key.
+    fn push_row_change(&mut self, page: &Page, rt: &mut Runtime, list: NodeId, row: NodeId, events: &mut EventList) {
+        let on: NodeId = if page.nodes[row].kind == Kind::TreeItem { row } else { list };
+        self.push_event(page, rt, events, on, EventKind::Change(Value::VIdent(page.nodes[row].name)), event_action(page, on, "change"));
+    }
+
+    /// After a key with Shift moved the keyboard's cursor from `from`
+    /// to `to`: under `select=many`, picks the rows from the row picked
+    /// last to `to` (from `from` when no row was picked), and raises
+    /// `change` when that changed the selection.
+    ///
+    /// Does nothing when the two are not rows of one List or Tree, or
+    /// its `select=` is not `many`.
+    fn pick_range_by_key(&mut self, page: &Page, rt: &mut Runtime, from: NodeId, to: NodeId, events: &mut EventList) {
+        if !matches!(page.nodes[to].kind, Kind::ListItem | Kind::TreeItem) || !matches!(page.nodes[from].kind, Kind::ListItem | Kind::TreeItem) {
+            return;
+        }
+        let Some(list) = list_ancestor(page, to).filter(|list| list_ancestor(page, from) == Some(*list) && rt.selects_many(page, *list)) else { return };
+        let anchor: Option<ItemKey> = self.range_anchor.take().filter(|(of, _)| *of == list).map(|(_, key)| key).or_else(|| rt.item_key(page, from).cloned());
+        let Some(anchor) = anchor else { return };
+        let is_changed: bool = rt.pick_range(page, list, &anchor, to, false);
+        self.range_anchor = Some((list, anchor));
+        if is_changed {
+            self.push_row_change(page, rt, list, to, events);
+        }
+    }
+
+    /// The row Home, End, Page Up or Page Down moves the keyboard's
+    /// cursor to from the row `row`.
+    ///
+    /// Home and End: the first and the last row that shows. Page Down:
+    /// the last row whole in view; from that row, the last row whose end
+    /// is no more than one view's length on. Page Up the same, toward
+    /// the first row. The length is along the way the rows scroll: down
+    /// for a column, sideways for a strip.
+    ///
+    /// Returns `None` when no row lies that way, and for a page key on
+    /// a `Tabs`.
+    fn row_key_target(&self, page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], row: NodeId, k: Key) -> Option<NodeId> {
+        let holder: NodeId = list_ancestor(page, row)?;
+        let mut rows: Vec<NodeId> = rt.rows_in_order(page, holder);
+        rows.retain(|other| *other == row || reachable(page, rt, res, *other));
+        let at: usize = rows.iter().position(|other| *other == row)?;
+        let is_sideways: bool = crate::layout::scroll_axes_of(page, res, holder).0;
+        let span = |of: NodeId| -> (Epx, Epx) {
+            let rect: RectEpx = rects[of];
+            if is_sideways { (rect.x, rect.right()) } else { (rect.y, rect.bottom()) }
+        };
+        let (view_start, view_end): (Epx, Epx) = span(holder);
+        let target: NodeId = match k {
+            Key::Home => *rows.first()?,
+            Key::End => *rows.last()?,
+            _ if page.nodes[holder].kind == Kind::Tabs => return None,
+            Key::PageDown => {
+                let after: &[NodeId] = &rows[at + 1..];
+                let next: NodeId = *after.first()?;
+                let limit: Epx = if span(next).1 <= view_end { view_end } else { span(row).1 + (view_end - view_start) };
+                after.iter().rev().copied().find(|other| span(*other).1 <= limit).unwrap_or(next)
+            }
+            _ => {
+                let before: &[NodeId] = &rows[..at];
+                let next: NodeId = *before.last()?;
+                let limit: Epx = if span(next).0 >= view_start { view_start } else { span(row).0 - (view_end - view_start) };
+                before.iter().copied().find(|other| span(*other).0 >= limit).unwrap_or(next)
+            }
+        };
+        (target != row).then_some(target)
     }
 
     /// Picks the tab `tab` as a tap or Enter does: `change` when the
@@ -3846,7 +4002,15 @@ impl Input {
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
-                    Kind::ListItem | Kind::TreeItem if inside => self.press_row(page, rt, p.node, &mut events),
+                    Kind::ListItem | Kind::TreeItem if inside => {
+                        let how: RowPick = match (t.tool == Tool::Mouse, t.mods.shift, t.mods.ctrl) {
+                            (false, ..) => RowPick::Flip,
+                            (true, true, is_added) => RowPick::Range { is_added },
+                            (true, false, true) => RowPick::FlipOnly,
+                            (true, false, false) => RowPick::Alone,
+                        };
+                        self.press_row(page, rt, p.node, how, &mut events);
+                    }
                     Kind::Tab if inside => self.pick_tab(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);

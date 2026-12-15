@@ -789,7 +789,8 @@ The data is handed over exactly as before (`set_items`). Then, with
 
 - `select=one` (default) — the selection is one key or none; tapping selects,
   tapping the selected item again does NOT deselect (radio doctrine).
-  `select=many` — taps toggle. `select=off` — no selection at all, items
+  `select=many` — taps toggle; a mouse picks one row with a plain click,
+  flips one with Ctrl and picks a range with Shift. `select=off` — no selection at all, items
   just focus and activate (menus).
 - Selecting keys whose items haven't loaded yet is fine — they sit
   **inert** and light up when the data arrives (select-then-load).

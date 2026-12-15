@@ -3301,8 +3301,8 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
 }
 
 /// gogo's word for one of winit's named keys a page's field reads: the
-/// arrows, Home and End, Enter, Backspace, Delete, Space as a character,
-/// and Tab, which Shift turns into its way back.
+/// arrows, Home and End, the page keys, Enter, Backspace, Delete, Space
+/// as a character, and Tab, which Shift turns into its way back.
 ///
 /// Needed so every key a page hears is in gogo's words; the loop takes the
 /// keys gogo has no word for itself (Escape and the back keys go back).
@@ -3321,6 +3321,8 @@ fn gogo_key(key: winit::keyboard::NamedKey, mods: Mods) -> Option<gogo_ui::Key> 
         NamedKey::Space => Some(gogo_ui::Key::Char(' ')),
         NamedKey::ArrowUp => Some(gogo_ui::Key::Up),
         NamedKey::ArrowDown => Some(gogo_ui::Key::Down),
+        NamedKey::PageUp => Some(gogo_ui::Key::PageUp),
+        NamedKey::PageDown => Some(gogo_ui::Key::PageDown),
         NamedKey::Tab => Some(if mods.shift { gogo_ui::Key::TabBack } else { gogo_ui::Key::Tab }),
         _ => None,
     }

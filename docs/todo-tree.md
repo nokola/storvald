@@ -36,10 +36,10 @@ sub-line.
 | TR2: Which shape the tree takes in a `.gogo` file | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, design B, DECIDED by Claude for the user's review | DESIGN | no tree: every app writes its own from a List |
 | TR3: Who keeps which rows are open | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the Tree, by key | DESIGN | open folders close at a re-sort or a hot reload, or every app keeps the set by hand |
 | TR4: A row's key is its path | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15: the key is what `by` names; `by` is required | DESIGN | two files named `mod.rs` in two folders are refused as one key (G9103) |
-| TR5: Selecting many rows with Shift and Ctrl | P3 | <span style='color:red'>TODO</span> | DESIGN | `select=many` flips one row a tap; no range |
+| TR5: Selecting many rows with Shift and Ctrl | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | `select=many` flips one row a tap; no range |
 | TR6: Rows of different looks in one tree | P2 | <span style='color:red'>PENDING - a second template a row kind; built: `when opened`, `when leaf`, and one template whose parts follow the row's fields</span> | DESIGN | a folder, a file and a heading under a file all look the same |
 | TR7: A row's children are read when it first opens | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | opening a project reads every folder under it before the first row shows |
-| TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>PENDING - Home, End, the page keys and typed letters; built: Up, Down, Left, Right, Enter, Space</span> | DESIGN | the tree works with a mouse only |
+| TR8: Keys: left closes, right opens, letters find a row | P2 | <span style='color:red'>PENDING - typed letters; built: Up, Down, Left, Right, Enter, Space, Home, End, Page Up, Page Down</span> | DESIGN | the tree works with a mouse only |
 | TR9: Files change on disk under an open tree | P3 | <span style='color:red'>TODO</span> | DESIGN | a new file shows only after the folder is closed and opened |
 | TR10: Renaming a row in place | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is renamed outside Storvald |
 | TR11: Dragging a row to another folder | P3 | <span style='color:orange'>LATER</span> | DESIGN | a file is moved outside Storvald |
@@ -317,12 +317,25 @@ Item::Record(vec![
     tour's rows use the path (`src/ui/home.gogo`); every handler of a
     row carries that key. A rename is the code's, as proposed.
 
-- P3 · <span style='color:red'>TODO</span> · **TR5: Selecting many rows with Shift and Ctrl.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **TR5: Selecting many rows with Shift and Ctrl.**
   `select=many` flips the tapped row; there is no range.
   PROPOSED: under `select=many` with a mouse, a plain click picks one
   row, Ctrl+click flips one, Shift+click picks from the last picked row
   to this one; a finger's tap keeps today's flip. The same for a List.
   Not needed for the first Tree. DESIGN, confidence medium.
+  - BUILT 2026-12-15 (the user: "add […] shift ranges"; Storvald,
+    `Add Home, End, page keys and ranges for rows`), for a List and a
+    Tree, as proposed, and on the keyboard: Shift with an arrow, Home,
+    End or a page key picks from the row picked last to the cursor;
+    Ctrl+A picks every row that shows; Ctrl+Shift+click adds a range.
+    A click with Ctrl or Shift picks only (no `open`, no `activate`).
+    A VISIBLE DIFFERENCE: under `select=many` a mouse's plain click
+    picks its row alone, where it flipped the row before. Checks, in
+    `crates/gogo-ui/tests/tree.rs`:
+    `a_mouse_picks_one_row_a_flip_or_a_range`,
+    `shift_with_a_key_picks_a_range_and_ctrl_a_every_row`,
+    `a_range_in_a_tree_opens_no_row_and_skips_the_rows_folded_away`,
+    `select_one_takes_no_range`; red with `pick_range` turned off.
 
 - P2 · <span style='color:red'>PENDING - a second template a row kind</span> · **TR6: Rows of different looks in one tree.**
   A folder, a file and a heading under a file want different looks,
@@ -356,7 +369,7 @@ Item::Record(vec![
     Checks: `a_folder_with_no_rows_yet_opens_and_shows_the_rows_handed_after`,
     the tour's `a_folder_is_read_when_it_is_first_opened`.
 
-- P2 · <span style='color:red'>PENDING - Home, End, the page keys, typed letters</span> · **TR8: Keys: left closes, right opens, letters find a row.**
+- P2 · <span style='color:red'>PENDING - typed letters</span> · **TR8: Keys: left closes, right opens, letters find a row.**
   PROPOSED, as VS Code and Windows do: Up and Down move the cursor;
   Right opens a closed row, and on an open one goes to its first child;
   Left closes an open row, and on a closed one or a file goes to its
@@ -370,6 +383,16 @@ Item::Record(vec![
     the tour's `the_keyboard_opens_and_closes_a_folder`). Home, End,
     Page Up, Page Down and typed letters are not built, for a Tree or
     a List.
+  - BUILT 2026-12-15 (the user: "add home/end/page keys"; Storvald,
+    `Add Home, End, page keys and ranges for rows`): Home and End for
+    a List, a Tree and a Tabs; Page Up and Page Down for a List and a
+    Tree (`Key::PageUp`, `Key::PageDown`, NEW; TurboDot hands them
+    on). Page Down goes to the last row whole in view, and from that
+    row one view's length on. Checks:
+    `home_end_and_the_page_keys_move_the_cursor_by_rows_and_by_views`,
+    `end_stops_at_a_closed_rows_own_row`, and the Tabs' arrows test;
+    red with the keys' target turned off. Typed letters: not built
+    (the user's list of 2026-12-15 left them out).
 
 - P3 · <span style='color:red'>TODO</span> · **TR9: Files change on disk under an open tree.**
   PROPOSED: the control needs nothing new: code hands the rows again,
