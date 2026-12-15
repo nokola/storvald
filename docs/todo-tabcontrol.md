@@ -177,6 +177,32 @@ sub-line.
       `selected`, `focused`, `held` on the row; `layout`, `empty`,
       `bars=`, `on:change=` mean the same in each. `Tab`, not
       `TabItem`: a tab has a word of its own, a list's row has none.
+  - DECIDED 2026-12-15 (the user: "I like `template`, `Tab`"): the
+    shared body's word is `template`, the row's kind is `Tab`.
+  - The user, the same message: "thinking - maybe we require layout
+    block? that would make it obvious how to have vertical tabs. Also -
+    how would a user switch between horizontal and vertical tabs?".
+    Claude's answer, PROPOSED, not agreed:
+    - Require the block: a `Tabs` with no `layout` block is a build
+      error whose text shows both forms (`layout Row { … }` for a
+      strip, `layout Column { … }` for side tabs). Tabs sit on top or
+      at the side about as often, so neither is a default worth hiding.
+      A `List` keeps its Column default (lists run down); the two
+      differ there, said in the docs.
+    - A switch has two parts. Where the strip sits: a `seat`, which a
+      `when` moves a node into today (`tabs.seat = sideSeat`). Which
+      way it runs: NEW, the `layout` block's kind as a property a pose
+      or code may write (`tabs.layout = Column`,
+      `rt.set_prop(NAMES.tabs, prop::LAYOUT, …)`), as code writes a
+      List's `select=` today. The block states the base; a pose
+      overrides it, as with any property.
+    - What starts the switch: the screen (`when screen.landscape`), or
+      the user's own setting as an `arrangement` (`rt.go`,
+      `on:activate=toggle(sideTabs)`). One `Tabs` either way: the same
+      rows, the pick kept.
+    - Open: a template whose look must differ by direction (a pose
+      cannot reach into a template's copies by name today); whether a
+      List's `layout` becomes writable the same way. Nothing compiled.
 
 ### Design A — a recipe: no new kind
 
