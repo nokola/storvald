@@ -8,6 +8,7 @@
 //! hot-reload` does too. `reloader_off.rs` is the other half.
 #![cfg(feature = "hot-reload")]
 
+#[path = "reload_kit/mod.rs"]
 mod reload_kit;
 
 use gogo_ui::prop;

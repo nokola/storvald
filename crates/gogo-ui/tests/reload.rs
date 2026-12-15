@@ -5,6 +5,7 @@
 //! the runtime's state carries into the new page, list rows included. The
 //! `Reloader` on top of these is `reloader.rs` (feature on) and
 //! `reloader_off.rs` (feature off).
+#[path = "reload_kit/mod.rs"]
 mod reload_kit;
 
 use gogo_ui::prop;

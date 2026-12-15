@@ -4,6 +4,7 @@ description = "gogo: a declarative UI language for apps and games. Compiles .gog
 keywords = ["ui", "gui", "declarative", "layout", "game"]
 categories = ["gui", "game-development", "parser-implementations"]
 readme = "../../README.md"
+autotests = false
 # The tests that read the repository around this crate (`docs/`, `vscode/`,
 # the other crates' folders) stay out of the crates.io package. A package
 # carries this folder alone, and `cargo test` on it has to pass
@@ -24,6 +25,63 @@ hot-reload = []
 # gogo-ui's one dependency. On by default, so Markdown just works; a program
 # that wants no dependency sets `default-features = false`.
 markdown = ["dep:pulldown-cmark"]
+
+# One test program for the test files that need none of their own:
+# `tests/suite.rs` lists them as modules. Cargo finds no test file by
+# itself (`autotests = false`): a new file goes into `tests/suite.rs`, or
+# gets an entry here when it must be a program of its own.
+#
+# Needed because a program a test file was linked again after each
+# change in the crate, and started on its own: over a hundred programs
+# for tests that take 3 s in all.
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "anim_allocations"
+path = "tests/anim_allocations.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "page_start"
+path = "tests/page_start.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "press_allocations"
+path = "tests/press_allocations.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "rich_allocations"
+path = "tests/rich_allocations.rs"
+
+# Alone: reads `docs/` and stays out of the package (`exclude` above).
+[[test]]
+name = "docs_examples"
+path = "tests/docs_examples.rs"
+
+# Alone: reads `docs/` and stays out of the package.
+[[test]]
+name = "docs_tables"
+path = "tests/docs_tables.rs"
+
+# Alone: reads the repository and stays out of the package.
+[[test]]
+name = "license_files"
+path = "tests/license_files.rs"
+
+# Alone: reads `vscode/` and stays out of the package.
+[[test]]
+name = "vscode_grammar"
+path = "tests/vscode_grammar.rs"
+
+# Alone: an app runs it by name against its own pages (`GOGO_APP_UI`).
+[[test]]
+name = "static_mask_equivalence"
+path = "tests/static_mask_equivalence.rs"
 
 [dependencies]
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }

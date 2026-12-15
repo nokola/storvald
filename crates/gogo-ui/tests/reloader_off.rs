@@ -8,6 +8,7 @@
 //! `reloader.rs` instead.
 #![cfg(not(feature = "hot-reload"))]
 
+#[path = "reload_kit/mod.rs"]
 mod reload_kit;
 
 use gogo_ui::reload::{Reloader, Sources};

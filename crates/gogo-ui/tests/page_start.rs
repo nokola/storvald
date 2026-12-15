@@ -1,6 +1,7 @@
 //! What starting a built page costs: one allocation for each table, and
 //! none for its text.
 
+#[path = "reload_kit/mod.rs"]
 mod reload_kit;
 
 use gogo_ui::runtime::Runtime;

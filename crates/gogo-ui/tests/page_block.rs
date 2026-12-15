@@ -9,6 +9,7 @@
 use gogo_ui::reload::{ShapeChange, same_shape};
 use gogo_ui::{Compiled, Page, compile, has_errors};
 
+#[path = "reload_kit/mod.rs"]
 mod reload_kit;
 
 fn compiled(src: &str) -> Compiled {
