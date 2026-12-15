@@ -1206,6 +1206,41 @@ that one failure, twice (workspace run and packages run).
        `Pages::key` to `Program::tabs_key`, which knows child pages:
        pages are asked topmost first, and the asking stops under a
        page of the BACK STACK that takes every touch.
+  - BUILT 2026-12-15 (in the clone's tree, round `tb16` next): the
+    plan above, in `crates/turbodot/src/program.rs`
+    (`show_child_page`, `close_child_page`, `put_asleep`,
+    `free_pages_asleep`, `tell_box_shown`, `tabs_key`, the fields
+    `kept_key`, `is_asleep`, `is_box_hidden`, `sleeper_count`,
+    `saved_asleep`) and `page.rs` (`Nav::show_child_page`,
+    `Nav::close_child_page`). A program with no page asleep and no
+    hidden box pays one compare a frame for all of it
+    (`sleeper_count`), and one look at each child page's box.
+    The tour's tabs page shows it: a box under the strip keeps a page
+    a tab (`ui/note_page.gogo`, `ui/overview_page.gogo`, `NotePage`
+    with its `Restorable`).
+    Checks, in the tour (`examples/tour/src/lib.rs`):
+    `a_tabs_page_is_as_it_was_left_when_its_tab_is_picked_again` (the
+    typed text, the scroll place, two page types in one box, a closed
+    tab's page gone), `a_page_asleep_freed_when_memory_is_short_comes_back_as_saved`,
+    `a_page_asleep_gets_no_frame_and_asks_for_none` (ten frames with no
+    call, `covered`, `paused`, `show`, `left`),
+    `a_child_page_in_a_hidden_box_gets_no_frame` (TB4),
+    `the_tab_keys_work_while_a_field_of_a_tabs_page_has_the_keyboard`
+    (TB8's check). RED checks: with a page asleep left in draw order
+    the asleep test fails; with `Program::tabs_key` off, two key tests
+    fail. Tests of TurboDot, the notes and backdrop examples and
+    Storvald: green but for the known Home test.
+    Docs: COOKBOOK "How do I show a page a tab, and keep each as it
+    was left?", the child-page recipe's line on a hidden box,
+    REFERENCE "ChildPage" and "Tabs".
+    BREAKS: a child page in a box that is not drawn gets no `frame`
+    call and is not asked `needs_frames` (before: both ran), and hears
+    `covered` and `show` as its box hides and shows (before: neither);
+    `set_child_page` into a box frees every page the box keeps.
+    NOT CHECKED: a phone (whether Android's memory warning reaches
+    `Program::memory_low` with tabs asleep); FanRust's brush dialog by
+    hand (its tests run in the round); Windows never raises
+    `memory_low` as far as read.
 
 - P1 · <span style='color:red'>TODO</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
   Master plan MP7. A `Tabs` on top of Storvald's window, Home's tab
