@@ -414,6 +414,45 @@ Tree files width=fill, height=fill, indent=16, on:activate=FilePressed, on:expan
 11. Not in this step: TR1 (only the rows in view are made), TR5 (Shift and Ctrl ranges), written `TreeItem` lines outside the `repeat`, a Tree in a widget's body or a repeat's row, a second template a row kind (TR6: one template whose parts follow the row's fields works today).
 12. State bits: `expanded` and the hidden "under a closed row" state take the last two of a node's eight state bits.
 
+BUILD NOTES (Claude, 2026-12-15, while building; each is a change to
+the plan above or a fork it left open, for the user's review):
+
+- The row's word is `level=`, not `depth=`. `depth=` is a Surface's
+  word already (a depth buffer, true or false), and one word means one
+  thing. `indent=` stays: a text theme's `list indent=` is the same
+  idea (how far a nested level moves in).
+- `indent=` is read by the layout from the Tree's own line, so a `when`
+  or code may change it and the rows follow in the same frame.
+- The three events of a tap (`change`, `expand`, `activate`) are raised
+  on the ROW, and a row with no `on:` line of its own answers with its
+  Tree's, as a List's row does. So `on:change=`, `on:expand=` and
+  `on:activate=` are written once, on the Tree's line, and each handler
+  carries the key of the row. (A List's `change` is raised on the List
+  and carries no row: left as it is.)
+- A new kind of event, `EventKind::Expand(bool)`, and `on:expand=`,
+  legal on a Tree and a TreeItem only.
+- Errors: a Tree's rules that are a List's keep the List's codes with
+  the word `Tree` in the message (G9010 one `repeat`, G9011 one root a
+  row, G9013 where a `TreeItem` goes, G9016 `empty { }`, G9014, G9015).
+  The Tree's own are G9021: a `layout` block, a `template` with
+  `for_layout=`, a `repeat` with no `by`, `level=` that is no whole
+  number from 0, `when expanded` on a node that is no TreeItem, a Tree
+  in a repeat's row or a widget's body (not built yet).
+- BREAK: `expanded` is a reserved word of gogo now (a node or a widget
+  of that name, and a widget's `state expanded`, no longer build).
+- A row under a closed row is taken away by a rule the build gives
+  every `TreeItem`: `when <folded> visibility=gone`, over every other
+  state. Nothing new in the resolve, the layout or the draw: a folded
+  row goes the road a `gone` node goes.
+- Where it is kept in the code: `Kind::Tree`, `Kind::TreeItem`,
+  `Kind::selects_rows()` (a List or a Tree), `PropKey::Level`,
+  `PropKey::Expands`, `State::Expanded`, `State::Folded`,
+  `prop::LEVEL`, `prop::EXPANDS`, `prop::INDENT`.
+- Progress: page.rs and compile.rs done (scratch patches
+  `scratchpad/tree/t1_page.py`, `t2_compile.py`). Next: layout (indent),
+  runtime (open set by key, the fold pass), input (tap, Left/Right),
+  emit + TurboDot (handlers that carry the key), tests, tour, docs.
+
 ## Checks that go red without the Tree (design B)
 
 - A tap on a closed folder's arrow shows its rows and raises `on:open=`
