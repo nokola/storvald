@@ -36,8 +36,8 @@ sub-line.
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| TB1: Which design a tab strip is built by | P1 | <span style='color:red'>TODO</span> PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
-| TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | an open project has no tab to come back to |
+| TB1: Which design a tab strip is built by | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): Design E, a `Tabs` kind with written `Tab` rows and `template` bodies ("Design E as agreed", below); not built. Was: TODO PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
+| TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> to write anew for Design E (Storvald's strip is a `Tabs`); was PROPOSED | DESIGN | an open project has no tab to come back to |
 | TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> PROPOSED: dropped and made again, its view state kept in the program's state | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
 | TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
 | TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
@@ -48,6 +48,176 @@ sub-line.
 | TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
 | TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
 | TB12: A recipe for tabs known when the file is written | DOC | <span style='color:red'>TODO</span> PROPOSED | DOC | a settings page with three sections has no recipe to copy |
+
+## Design E as agreed (2026-12-15): read this before building
+
+What the user decided, in the user's words, is marked DECIDED. The rest
+of Design E was proposed by Claude and met with "E so far so good with
+some tweaks" (the user, 2026-12-15); it is marked PROPOSED and is to be
+shown again where a build would lean on it. Nothing here was compiled,
+and every word of `Tabs` is new. The talk that led here is under TB1.
+
+**DECIDED by the user.**
+- A dedicated kind, not `choice` and not a shipped widget: "things like
+  scroll, keyboard interaction, middle mouse button etc. feels to me
+  like `tabs` keyword would suite it better … because then folks won't
+  have to write in behaviors" (2026-12-14).
+- The shared body's word is `template`, the row's kind is `Tab`: "I
+  like `template`, `Tab`". `look` was refused: "reads like a verb to
+  me. imagine user comes to gogo without any outside knowledge. they
+  won't read teh source either".
+- A `Tabs` must write its `layout` block, and the block's kind is a
+  property a `when` and code may write, on a `Tabs` AND on a `List`:
+  "yes, require the block, layout writable for Tabs and List".
+- A template that differs by direction is a whole second template, not
+  the first one changed: "likely a new template altogether rather than
+  modifying existing one … I think it will be used quite a bit".
+- A template names its layout with `for_layout=`, and the picked `Tab`
+  is drawn over the others: "yes, for_layout and picked tab on top".
+- Tree is designed with it, so gogo reads as one: "also think about
+  Tree which will come shortly. would be good to consider it in the
+  design so gogo feels cohesive".
+
+**The shape.**
+
+```kdl
+arrangement sideTabs                    // the user's setting; without it, tabs sit on top
+
+View shell {
+    Row width=fill, height=fill {
+        seat sideSeat
+        Column width=fill, height=fill {
+            Tabs tabs width=fill, height=36, on:change=TabPicked, on:close=TabClosed {
+                template Tab for_layout=Row, $title="" {
+                    Label title text=$title
+                    when selected title.bold=true
+                }
+                template Tab for_layout=Column, $title="", $icon="" {
+                    Row spacing=8 {
+                        Image source=$icon, width=16, height=16
+                        Label title text=$title, width=fill
+                        Button close text="x", on:activate=TabClosed
+                    }
+                    when selected title.bold=true
+                }
+                layout Row spacing=2 {
+                    Tab home title="Home", icon="home.png"
+                    repeat projects as $p by $p.id {
+                        Tab open title=$p.name, icon=$p.icon
+                    }
+                }
+            }
+            ChildPage content width=fill, height=fill
+        }
+    }
+}
+
+when sideTabs {
+    tabs.seat = sideSeat
+    tabs.layout = Column
+    tabs.width = 220
+    tabs.height = fill
+}
+```
+
+```rust
+Handler::TabPicked(Tab::Home) => …,
+Handler::TabPicked(Tab::Open(key)) => …,     // the repeat's variant carries the row's key
+Handler::TabClosed(tab) => …,
+```
+
+**The rules.**
+1. `Tabs` is a box that scrolls itself, as a `List` does. Its rows are
+   `Tab` lines the file writes: written out (named: `Tab home`), from
+   one `repeat … by` a key, or both. DECIDED in kind; the mix PROPOSED.
+2. `layout Row|Column|Flow { … }` is required (DECIDED); a `Tabs`
+   without it is a build error whose text shows a strip's form and side
+   tabs' form. A `List` keeps its Column default.
+3. `layout` is a property a `when` and code write, on `Tabs` and `List`
+   (DECIDED): `tabs.layout = Column`,
+   `rt.set_prop(NAMES.tabs, prop::LAYOUT, …)`. The block states the
+   base.
+4. `template <RowKind> [for_layout=<Layout>,] $param=default, … { body }`
+   inside the container (DECIDED: the word, `for_layout=`, a second
+   template a direction). A row that writes no body takes the template
+   whose `for_layout=` is the container's layout now; if none says that
+   layout, the one template with no `for_layout=`. A row with a body of
+   its own keeps it in every layout. A row's words go to the template
+   in use; a template takes the ones it declares. PROPOSED in these
+   details.
+5. Build errors (PROPOSED): two templates of one kind for one layout,
+   or two with no `for_layout=`; a `when` that writes a layout no
+   template covers while a row has no body; a word on a row that no
+   template of the block declares and that is no property of the row.
+6. At a switch of layout the rows stay (pick, keys, focus); each row's
+   body is made anew from the other template; what was only inside the
+   old body is gone. Bodies of the layout not in use do not exist. A
+   still frame allocates nothing; the switch allocates once. PROPOSED.
+7. The picked `Tab` is drawn over the others and takes the touch where
+   rows overlap (DECIDED); no word, no effect while rows do not
+   overlap. The other rows keep their written order (PROPOSED). Rows
+   overlap by a negative `spacing=` on the layout block (not checked
+   whether a stack takes one today).
+8. With no page code a `Tabs` gives (PROPOSED): pan by finger, by a
+   dragged mouse and by the wheel; the picked tab brought into view;
+   arrows along the strip (up and down in a Column); Ctrl+Tab and
+   Ctrl+Shift+Tab, also while a field has the keyboard; a middle click
+   and Ctrl+W raise `on:close=`; one tab is always picked.
+9. The pick is an enum (PROPOSED): a written-out `Tab` is a plain
+   variant, the repeat's a variant with the row's key.
+10. The content is not in `Tabs` (PROPOSED): a `ChildPage` beside it,
+    set by the handler. Tabs at the bottom or at a side need no word:
+    the page writes the `Tabs` there (a `seat` moves it), and the
+    template draws the shape.
+11. One family (PROPOSED): `List`/`ListItem`, `Tree`/`TreeItem`,
+    `Tabs`/`Tab`. The container owns scroll, keys and pick; a row is a
+    written line; rows from data come from one `repeat … by` a key and
+    handlers carry the key; `selected`, `focused`, `held` on the row;
+    `layout`, `empty`, `bars=`, `on:change=` mean the same in each.
+    `template ListItem …` in a `List` (a `ListItem` in the repeat that
+    writes no body; one with a body stays legal), `template TreeItem …`
+    in a `Tree`. Tree's own notes: todo-tree.md, TR2.
+
+**Open, the user's call.**
+- TB3: a hidden tab's page asleep (kept, no frames, freed when memory
+  is low; new engine work) or dropped and made again (works today).
+  Asked 2026-12-14, not answered.
+- Which `Tabs` takes Ctrl+Tab when a page holds two (Claude: the
+  innermost one holding the keyboard, else the outermost).
+- Whether `template Radio …` serves a `choice` too.
+- Templates with a name, picked a row (a folder, a file: todo-tree.md
+  TR6), and a template picked by something other than the layout
+  (`for_screen=`).
+- Tabs that do not fit (TB7): an `overflow=` word on `Tabs`, later.
+  Drag to reorder (TB10), later.
+- A slanted or free shape (no `Path` kind today): a tab with slanted
+  sides is a picture cut in nine for now.
+- What is built first. PROPOSED by Claude: (1) `layout` writable on a
+  `List`; (2) `template ListItem` with `for_layout=` in a `List`;
+  (3) `Tabs` and `Tab` over the List's scroll and selection code;
+  (4) Storvald's window with a Home tab and a tab a project (master
+  plan MP7). The first two try the two new mechanisms on a kind that
+  exists.
+
+**To check in the code before building** (read, not assumed).
+- Whether a stack's `spacing=` may be negative.
+- Whether a List's `layout` is fixed when the page is built, and what a
+  run-time change of it must move.
+- How a repeat's rows are pooled (`Pool`, `bind_slot`), for a body made
+  anew from another template.
+- The rules every new word follows: a new kind's and a new property's
+  place in `page::legal` and `WORDS` (new property words last), a
+  `## Gxxxx` entry and a `diag.rs` title for each error code, docs
+  examples cut from the tours, `perf/expected_counts.txt`.
+
+**How the older points read under Design E.** TB5 (the pick in the
+handler) is rule 9 for `Tabs`; a `List`'s handler is still its own
+point. TB6 (wheel), TB8 (Ctrl+Tab under a field) and TB9 (middle click)
+are parts of rule 8, and TB6 and TB8 stay general gaps for a `Scroll`
+and for a page's own shortcuts. TB11 (a bold title keeps its room) is
+to be checked for a `Tab`. TB12 (the recipe for tabs known when the
+file is written) becomes a recipe for `Tabs`. TB4 (a hidden child
+page's `frame`) stands as written.
 
 ## What gogo has today
 
@@ -281,6 +451,12 @@ sub-line.
       content's background.
     - A touch lands by a row's box, not by its slant: in the overlap
       the picked tab wins, then the earlier row.
+  - DECIDED 2026-12-15 (the user: "yes, for_layout and picked tab on
+    top. record all that were not recorded, then lmk when ok to compact
+    before building"): a template names its layout with `for_layout=`;
+    the picked `Tab` is drawn over the others, a rule of `Tabs` with no
+    word. The whole of what is agreed is in "Design E as agreed" at
+    this file's top.
 
 ### Design A — a recipe: no new kind
 
