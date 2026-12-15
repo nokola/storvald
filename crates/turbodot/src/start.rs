@@ -2988,6 +2988,31 @@ fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height:
     }
 }
 
+/// Gives a PC's window the icon inside its program (as
+/// `turbodot::build::windows_icon` puts it there): a small picture for the
+/// title bar, a big one for Alt+Tab, each at the window's screen scale.
+///
+/// Needed because winit's window class has no icon, so a window shows
+/// Windows' blank program icon even when its program has one.
+///
+/// A program with no icon: each load fails and the window keeps the blank
+/// one. The sizes are the screen's the window opens on; on a screen of
+/// another scale Windows shrinks or grows them.
+#[cfg(target_os = "windows")]
+fn set_icon_from_program(window: &Window) {
+    use winit::platform::windows::{IconExtWindows, WindowExtWindows};
+    use winit::window::Icon;
+    // Windows' own sizes at 100 %: 16 for a small icon, 32 for a big one.
+    let side = |at_100: f64| -> u32 { (at_100 * window.scale_factor()).round() as u32 };
+    let load = |at_100: f64| Icon::from_resource(crate::build::ICON_GROUP, Some(PhysicalSize::new(side(at_100), side(at_100))));
+    if let Ok(small) = load(16.0) {
+        window.set_window_icon(Some(small));
+    }
+    if let Ok(big) = load(32.0) {
+        window.set_taskbar_icon(Some(big));
+    }
+}
+
 impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let first = self.window.is_none();
@@ -3003,6 +3028,8 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
+            #[cfg(target_os = "windows")]
+            set_icon_from_program(&window);
             // Before the window is shown: Windows erases it as it shows it.
             window_color::fill(&window, self.color_with_no_frame());
             self.window = Some(window.clone());

@@ -5,7 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Storvald — free, open source AI-native 2D engine</title>
 <meta name="description" content="Storvald is a free, open source AI-native 2D engine for Android and Windows. Build games and apps without giving up the craft.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%230A0D18%22/%3E%3Cg%20transform%3D%22translate%2810%208%29%20scale%280.8%29%22%3E%3Cpath%20fill%3D%22%23FFFFFF%22%20fill-rule%3D%22evenodd%22%20d%3D%22M49%205%20L57.79%2025.75%20Q61.5%2034.5%2070.25%2038.21%20L91%2047%20L70.25%2055.79%20Q61.5%2059.5%2057.79%2068.25%20L49%2089%20L40.21%2068.25%20Q36.5%2059.5%2027.75%2055.79%20L7%2047%20L27.75%2038.21%20Q36.5%2034.5%2040.21%2025.75%20Z%20M49%2033.4%20Q45.5%2043.5%2036.1%2047%20Q45.5%2050.5%2049%2060.6%20Q52.5%2050.5%2061.9%2047%20Q52.5%2043.5%2049%2033.4%20Z%22/%3E%3Cpath%20fill%3D%22%23FFFFFF%22%20d%3D%22M33%2062.6%20C39.5%2066.5%2035.5%2080.5%2020.4%2092.8%20Q24.85%2076.93%2033%2062.6%20Z%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0A0D18">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://storvald.dev/">
+<meta property="og:title" content="Storvald — free, open source AI-native 2D engine">
+<meta property="og:description" content="Storvald is a free, open source AI-native 2D engine for Android and Windows. Build games and apps without giving up the craft.">
+<meta property="og:image" content="https://storvald.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Storvald's icon: a white four-pointed star on a dark square">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Inter:wght@600;700&amp;display=swap">
 <style>
 body{margin:0}
@@ -18,12 +30,17 @@ button{cursor:pointer}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+<defs><linearGradient id="sv-streak" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></linearGradient></defs>
+<symbol id="sv-mark" viewBox="0 0 100 100"><path fill="#FFFFFF" fill-rule="evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path></symbol>
+<symbol id="sv-mark-streak" viewBox="0 0 100 100"><use href="#sv-mark"></use><path fill="url(#sv-streak)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></symbol>
+</svg>
 <div style="box-sizing: border-box; background: #0A0D18; color: #E6EAF5; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 16px">
 
 <header style="border-bottom: 2px solid #222B48; background: #0C1020">
 <div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px">
 <a href="#top" style="display: flex; align-items: center; gap: 10px; color: #F4F6FB; text-decoration: none; min-height: 44px">
-<svg width="36" height="36" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="sv-streak-h" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" style="stop-color: #FFFFFF; stop-opacity: 0.55"></stop><stop offset="1" style="stop-color: #FFFFFF; stop-opacity: 0"></stop></linearGradient></defs><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path><path fill="url(#sv-streak-h)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></svg>
+<svg width="36" height="36" aria-hidden="true"><use href="#sv-mark-streak"></use></svg>
 <span style="font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.01em">Storvald</span>
 </a>
 <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 24px; font-family: 'Silkscreen', monospace; font-size: 13px">
@@ -218,7 +235,7 @@ button{cursor:pointer}
 
 <section id="download" aria-label="Download">
 <div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 112px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 26px">
-<svg width="104" height="104" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="sv-streak-c" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" style="stop-color: #FFFFFF; stop-opacity: 0.55"></stop><stop offset="1" style="stop-color: #FFFFFF; stop-opacity: 0"></stop></linearGradient></defs><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path><path fill="url(#sv-streak-c)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></svg>
+<svg width="104" height="104" aria-hidden="true"><use href="#sv-mark-streak"></use></svg>
 <h2 style="margin: 0; font-family: 'Silkscreen', monospace; font-weight: 700; font-size: 64px; line-height: 1">GET STORVALD</h2>
 <p style="margin: 0; font-size: 18px; color: #C3CAE0">Free and open source. One portable file for Windows and macOS.</p>
 <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
@@ -230,7 +247,7 @@ button{cursor:pointer}
 
 <footer style="border-top: 2px solid #222B48">
 <div style="max-width: 1424px; margin: 0 auto; box-sizing: border-box; padding: 24px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-family: 'Silkscreen', monospace; font-size: 12px; color: #8C96B8">
-<span style="display: flex; align-items: center; gap: 8px; font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 16px; color: #E6EAF5"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><path fill="#FFFFFF" style="fill-rule: evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path></svg>Storvald</span>
+<span style="display: flex; align-items: center; gap: 8px; font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 16px; color: #E6EAF5"><svg width="22" height="22" aria-hidden="true"><use href="#sv-mark"></use></svg>Storvald</span>
 <span>storvald.dev</span>
 </div>
 </footer>
