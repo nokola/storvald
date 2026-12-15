@@ -278,6 +278,10 @@ enum GpuStart<P> {
 }
 
 /// What the GPU thread sends the main thread when it is done.
+///
+/// Kept large (a whole `GfxCore`): one is sent once per GPU start, so a
+/// Box would add an allocation and buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum GpuThreadEnd<P> {
     /// A device and the app's GPU parts, or None when no GPU could be
     /// started.
@@ -290,6 +294,10 @@ enum GpuThreadEnd<P> {
     /// window.
     StartAgainWithEveryBackend,
 }
+
+/// The window's surface and its size in device pixels, as the main thread
+/// sends them to a GPU start that began before the window was made.
+type SurfaceAndSize = (wgpu::Surface<'static>, PhysicalSize<u32>);
 
 /// The window's surface for one GPU start (`Loop::create_gfx_core`),
 /// with the window's size in device pixels.
@@ -306,7 +314,7 @@ enum StartSurface {
     /// The window is made while the GPU starts: the main thread sends
     /// its surface once it has one (`Loop::start_gpu`). A sender dropped
     /// with nothing sent: the window refused its surface.
-    Coming(Receiver<(wgpu::Surface<'static>, PhysicalSize<u32>)>),
+    Coming(Receiver<SurfaceAndSize>),
 }
 
 /// The main thread's ends of a GPU start that began before the window
@@ -318,7 +326,7 @@ struct GpuBeforeWindow {
     /// from, and on Windows only the main thread reaches the window.
     instance: Receiver<wgpu::Instance>,
     /// Takes the window's surface and size for the GPU's thread.
-    surface: Sender<(wgpu::Surface<'static>, PhysicalSize<u32>)>,
+    surface: Sender<SurfaceAndSize>,
 }
 
 /// The least time between two frames drawn on the CPU.
@@ -692,10 +700,8 @@ impl<A: App> Ui<A> {
     /// its events, or `None` when no page did (an untaken sample goes on
     /// to the program's pages).
     fn pointer(&mut self, touch: Touch, px_per_epx: PxPerEpx) -> Option<(PageId, EventList)> {
-        if touch.phase == Phase::Down {
-            if let Some(i) = self.stack.pick(touch.at).or_else(|| self.stack.focused()) {
-                log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.at.x, touch.at.y, self.stack.get(i).hit(touch.at));
-            }
+        if touch.phase == Phase::Down && let Some(i) = self.stack.pick(touch.at).or_else(|| self.stack.focused()) {
+            log::info!("TURBODOT_INPUT down page {i:?} at ({:.0}, {:.0}) node {:?}", touch.at.x, touch.at.y, self.stack.get(i).hit(touch.at));
         }
         self.stack.pointer(touch, px_per_epx, self.program.assets())
     }
@@ -1028,10 +1034,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.stamp_clock();
         // Pages marked to be warmed ahead first: their pieces are
         // short, and the page a user opens next may be among them.
-        if let Some(gfx) = self.gfx.as_mut() {
-            if self.ui.program.warm_piece(&mut gfx.core.ui_renderer, &gfx.core.program_gpu) {
-                return true;
-            }
+        if let Some(gfx) = self.gfx.as_mut() && self.ui.program.warm_piece(&mut gfx.core.ui_renderer, &gfx.core.program_gpu) {
+            return true;
         }
         self.ui.program.idle_work()
     }
@@ -1261,7 +1265,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Returns the core, `UseGl` when this phone's Vulkan driver cannot be
     /// trusted with pixels, or `Refused` when a step failed.
     fn create_gfx_core<G: GpuStartHooks>(instance: wgpu::Instance, start_surface: StartSurface, opts: &GpuBoot, boot: Instant, hooks: &mut G) -> GpuStart<G::Parts> {
-        let (mut surface, mut size, coming): (Option<wgpu::Surface<'static>>, PhysicalSize<u32>, Option<Receiver<(wgpu::Surface<'static>, PhysicalSize<u32>)>>) = match start_surface {
+        let (mut surface, mut size, coming): (Option<wgpu::Surface<'static>>, PhysicalSize<u32>, Option<Receiver<SurfaceAndSize>>) = match start_surface {
             StartSurface::Made(surface, size) => (surface, size, None),
             StartSurface::Coming(coming) => (None, PhysicalSize::new(1, 1), Some(coming)),
         };
@@ -1482,10 +1486,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// alone; when that gives no GPU, `adopt_gpu_if_ready` calls this
     /// once more and the instance holds every backend.
     fn start_gpu(&mut self, window: Arc<Window>) {
-        if let Some(before) = self.gpu_before_window.take() {
-            if self.hand_surface_to_gpu_thread(before, &window) {
-                return;
-            }
+        if let Some(before) = self.gpu_before_window.take() && self.hand_surface_to_gpu_thread(before, &window) {
+            return;
         }
         let backends: Option<wgpu::Backends> = self.options.start_backends();
         let is_dx12_alone: bool = starts_on_dx12_alone(cfg!(target_os = "windows"), backends, wgpu::Backends::from_env(), self.options.shot.is_some(), self.has_dx12_alone_failed);
@@ -1616,21 +1618,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         // The size the thread was given may be old: a `Resized` with no
         // `gfx` yet went nowhere. Away: the next `resumed` brings its own.
-        if !self.is_suspended {
-            if let Some(window) = self.window.as_ref() {
-                let size: PhysicalSize<u32> = window.inner_size();
-                core.config.width = size.width.max(1);
-                core.config.height = size.height.max(1);
-            }
+        if !self.is_suspended && let Some(window) = self.window.as_ref() {
+            let size: PhysicalSize<u32> = window.inner_size();
+            core.config.width = size.width.max(1);
+            core.config.height = size.height.max(1);
         }
         let mut gfx = Gfx::new(core);
         // First, before the boot below: GL's configure waits for the GPU,
         // and the boot queues uploads it would wait for too. Away: the next
         // `resumed` attaches it (`gfx` exists by then).
-        if !self.is_suspended {
-            if let Some(window) = self.window.clone() {
-                gfx.attach_surface(window);
-            }
+        if !self.is_suspended && let Some(window) = self.window.clone() {
+            gfx.attach_surface(window);
         }
         let core: &mut GfxCore = &mut gfx.core;
         let start = Instant::now();
@@ -1704,10 +1702,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
             None => {
                 let taken: bool = self.with_hooks(|h, cx| h.key(cx, k, mods));
-                if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) {
-                    if let Some((_, events)) = self.ui.key(k, mods) {
-                        self.dispatch(&events);
-                    }
+                if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) && let Some((_, events)) = self.ui.key(k, mods) {
+                    self.dispatch(&events);
                 }
             }
         }
@@ -2428,10 +2424,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     self.mouse_button_at(Buttons::PRIMARY, true, at * px_per_epx);
                 }
             }
-            if self.shot_frames == 3 {
-                if let Some(at) = shot.tap {
-                    self.mouse_button_at(Buttons::PRIMARY, false, at * px_per_epx);
-                }
+            if self.shot_frames == 3 && let Some(at) = shot.tap {
+                self.mouse_button_at(Buttons::PRIMARY, false, at * px_per_epx);
             }
         }
     }
@@ -2459,11 +2453,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // The IME edits a WHOLE text state, not keys (GameActivity's
             // GameTextInput): seed it from the field taking the caret so
             // backspace and autocorrect act on the real text.
-            if let Some((owner, i, _)) = holder {
-                if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
-                    self.ime_seeded = (text.clone(), lo, hi);
-                    self.device.ime_seed(&text, lo, hi);
-                }
+            if let Some((owner, i, _)) = holder && let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
+                self.ime_seeded = (text.clone(), lo, hi);
+                self.device.ime_seed(&text, lo, hi);
             }
         } else if let Some((owner, i, _)) = holder {
             // A LOCAL change moved the field under the IME (a long-press
@@ -2471,11 +2463,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             // state push reverts it. Ordinary typing never lands here —
             // each push updates `ime_seeded` in the pump, so composing
             // (autocorrect spans) is never restarted.
-            if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) {
-                if self.ime_seeded != (text.clone(), lo, hi) {
-                    self.ime_seeded = (text.clone(), lo, hi);
-                    self.device.ime_seed(&text, lo, hi);
-                }
+            if let Some((text, lo, hi)) = self.ime_seed_of(owner, i) && self.ime_seeded != (text.clone(), lo, hi) {
+                self.ime_seeded = (text.clone(), lo, hi);
+                self.device.ime_seed(&text, lo, hi);
             }
         }
     }
@@ -2538,7 +2528,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                                 self.ime_barrier_drops += 1;
                                 if self.ime_barrier_drops <= 32 {
                                     log::info!("TURBODOT_INPUT ime push dropped at the focus-move barrier");
-                                    if self.ime_barrier_drops % 8 == 0 {
+                                    if self.ime_barrier_drops.is_multiple_of(8) {
                                         // Still no echo: drive the IME to
                                         // the seed again.
                                         let (t, lo, hi) = self.ime_seeded.clone();
@@ -2693,10 +2683,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if self.idle_wait && !is_gpu_starting && self.draw_retry_at().is_none() && self.do_idle_piece() {
             self.idle_piece_at = Some(Instant::now() + IDLE_PIECE_GAP);
         }
-        if let Some(window) = &self.window {
-            if !self.idle_wait && !has_nothing_to_draw_with && self.draw_retry_at().is_none() {
-                window.request_redraw();
-            }
+        if let Some(window) = &self.window && !self.idle_wait && !has_nothing_to_draw_with && self.draw_retry_at().is_none() {
+            window.request_redraw();
         }
     }
 
@@ -2969,7 +2957,7 @@ fn save_frame(device: &wgpu::Device, staging: &wgpu::Buffer, width: u32, height:
     let mut row: Vec<u8> = vec![0; (width * 4) as usize];
     for y in 0..height {
         row.copy_from_slice(&data[(y * bytes_per_row) as usize..(y * bytes_per_row + width * 4) as usize]);
-        for px in row.chunks_exact(4) {
+        for px in row.as_chunks::<4>().0 {
             if bgra {
                 pixels.extend_from_slice(&[px[2], px[1], px[0], 255]);
             } else {
@@ -3156,10 +3144,8 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         // Nothing sits between winit and the pages; every event reaches
         // `touch`.
         let consumed: bool = false;
-        if let WindowEvent::Touch(t) = &event {
-            if t.phase == TouchPhase::Started && !self.takes_touch_from_device {
-                log::info!("TURBODOT_INPUT touch down at {:?} consumed={consumed} gfx={}", t.location, self.gfx.is_some());
-            }
+        if let WindowEvent::Touch(t) = &event && t.phase == TouchPhase::Started && !self.takes_touch_from_device {
+            log::info!("TURBODOT_INPUT touch down at {:?} consumed={consumed} gfx={}", t.location, self.gfx.is_some());
         }
         // A key after a tap: the tap's samples first.
         if matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)) {
