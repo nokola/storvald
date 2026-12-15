@@ -1,6 +1,6 @@
-# `mouse_move` at commit ccb4a93e3ca2dee9818646ed52a196b9e30c2dee: instructions by function, 112181 in all.
+# `mouse_move` at commit 37a38370785beafa9a4b657933f472e6d968f8a5: instructions by function, 112164 in all.
 # A function's own code only: what it calls is counted at the called function.
-16199 gogo_ui::runtime::resolve_into
+16210 gogo_ui::runtime::resolve_into
 15370 gogo_ui::draw::walk'2
 14458 <gogo_ui::page::Page>::kind_default::{closure#0}
 10220 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -9,7 +9,7 @@
 5352 gogo_ui::draw::moved_rects
 4466 gogo_ui::draw::hit_walk::<false, false>
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-2906 __memcpy_avx_unaligned_erms
+2904 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1742 gogo_ui::draw::hit_reaching
 1686 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -17,8 +17,8 @@
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 813 gogo_ui::draw::clips
-792 <gogo_ui::runtime::Runtime>::write_state
 792 gogo_ui::runtime::when_writes
+756 <gogo_ui::runtime::Runtime>::write_state
 667 gogo_ui::draw::walk
 480 gogo_ui::draw::shows_a_part
 438 <gogo_ui::runtime::Runtime>::end_state_anims
@@ -31,14 +31,14 @@
 272 gogo_ui::draw::own_opacity
 267 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-255 <gogo_ui::runtime::Runtime>::tick
+263 <gogo_ui::runtime::Runtime>::tick
 245 <gogo_ui::runtime::Resolved>::follow
 240 roundf
 216 gogo_ui::draw::push_shown
 210 gogo_ui::runtime::shown_for_key
 188 <turbodot::pages::PageUi>::frame
 187 <gogo_ui::draw::DrawCache>::emit
-182 <gogo_ui::layout::LayoutCache>::patch
+183 <gogo_ui::layout::LayoutCache>::patch
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
 160 <gogo_ui::runtime::Resolved>::snap_slider
@@ -50,7 +50,7 @@
 125 <gogo_ui::layout::LayoutCache>::run
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 116 <gogo_ui::layout::LookCopy>::diff
-114 gogo_ui::input::event_action
+115 gogo_ui::input::event_action
 110 <gogo_ui::runtime::Resolved>::kind_default_of
 108 <gogo_ui::input::Input>::tick
 108 <gogo_ui::layout::LookCopy>::follow
