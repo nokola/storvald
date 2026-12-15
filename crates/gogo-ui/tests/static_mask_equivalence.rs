@@ -863,28 +863,39 @@ fn app_pages_resolve_the_same_with_the_mask_on_and_off() {
     // `res://` read from the host's root, as `build_pages` does: an
     // `atlas … cell=` needs its picture's size (the stickers page).
     let res_root: PathBuf = res_root(&dir);
-    let read_res = |path: &str| -> Result<Vec<u8>, String> {
-        let rel: &str = path.strip_prefix("res://").ok_or_else(|| format!("not a res:// path: {path}"))?;
-        std::fs::read(res_root.join(rel)).map_err(|e| format!("{path}: {e}"))
-    };
-    let options = CompileOptions { assets: Some(&read_res), ..CompileOptions::default() };
-    let mut ran = 0;
-    let mut big: Vec<(String, usize, usize)> = Vec::new();
-    for path in &paths {
-        let text = std::fs::read_to_string(path).unwrap();
-        if !is_page(&text) {
-            continue;
+    // Each page on a thread of its own, as many at a time as the PC has
+    // cores: the pages share nothing, and the script takes seconds on a
+    // big one (43 s for an app's pages one after the other). A page that
+    // fails panics its thread, and the test with it, under its own
+    // message.
+    let next: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let done: std::sync::Mutex<Vec<(String, usize, usize, usize)>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |cores| cores.get()) {
+            scope.spawn(|| {
+                let read_res = |path: &str| -> Result<Vec<u8>, String> {
+                    let rel: &str = path.strip_prefix("res://").ok_or_else(|| format!("not a res:// path: {path}"))?;
+                    std::fs::read(res_root.join(rel)).map_err(|e| format!("{path}: {e}"))
+                };
+                let options = CompileOptions { assets: Some(&read_res), ..CompileOptions::default() };
+                while let Some(path) = paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let text = std::fs::read_to_string(path).unwrap();
+                    if !is_page(&text) {
+                        continue;
+                    }
+                    let name = path.file_name().unwrap().to_string_lossy().to_string();
+                    let c = compile_file_with(path, options).unwrap();
+                    assert!(!has_errors(&c.diags), "{name}: {:#?}", c.diags);
+                    let n = c.page.nodes.len();
+                    let (s, d) = run_script(&name, c.page);
+                    done.lock().unwrap().push((name, n, s, d));
+                }
+            });
         }
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        let c = compile_file_with(path, options).unwrap();
-        assert!(!has_errors(&c.diags), "{name}: {:#?}", c.diags);
-        let n = c.page.nodes.len();
-        let (s, d) = run_script(&name, c.page);
-        if n >= 200 {
-            big.push((name.clone(), s, d));
-        }
-        ran += 1;
-    }
+    });
+    let done: Vec<(String, usize, usize, usize)> = done.into_inner().unwrap();
+    let ran: usize = done.len();
+    let big: Vec<(String, usize, usize)> = done.into_iter().filter(|(_, n, ..)| *n >= 200).map(|(name, _, s, d)| (name, s, d)).collect();
     assert!(ran >= 20, "only {ran} app pages ran — the ui folder moved?");
     assert!(!big.is_empty(), "no app page with 200+ nodes — the big fixtures this pin exists for are missing");
     for (name, s, d) in &big {
