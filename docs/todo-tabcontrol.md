@@ -1053,6 +1053,24 @@ that one failure, twice (workspace run and packages run).
     carry the tab, `from_tab_event`); TurboDot (`NameUse::TakesTab`,
     keys asked from the inside page out, the wheel's axis); the picked
     tab brought into view (test); docs; round; ship.
+  - PROGRESS 2 (2026-12-15, in the clone's tree): emit done
+    (`emit.rs`: `tabs_enum_name`, `tabs_shape`, `tabs_enum`,
+    `NameEntry::Tabs`, `HandlerVariant::tab`, `from_tab_event_arms`,
+    `TAKES_TAB`); `HandlerName::TAKES_TAB` + `from_tab_event`;
+    `Runtime::tab_of`; TurboDot `NameUse::TakesTab`, `Pages::key` asks
+    pages topmost first at a Tabs' key (`Input::is_tabs_key`), stops
+    under a modal page; `PageUi::wheel` pans a strip sideways (TB6),
+    Shift+wheel pans sideways a box that pans both ways. `ItemKey` got
+    `Eq, Hash`. LEFT: a Tabs' repeat must have `by`; tests of emit, of
+    TurboDot's three changes, of the reveal; a tour page; docs
+    (REFERENCE, gogo-errors G9020, gogo-design kinds, COOKBOOK, vscode
+    grammar); round; ship.
+    DECIDED by Claude: a `Tab`'s own body names (`#1/title`) are not in
+    `NAMES`; a tab's text comes through its template's `$` words. A
+    named press inside a written `Tab` (`Button x` with no `on:`) keeps
+    its plain handler (`Handler::X`): only `on:` lines carry the tab.
+    A widget with code in a repeat's `Tab` still carries the row's
+    number (as in a `ListItem`): not changed in this step.
 
 - P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
   TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
