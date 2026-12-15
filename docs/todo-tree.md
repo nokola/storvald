@@ -371,6 +371,49 @@ Item::Record(vec![
   tasks. With B such rows are ordinary rows one level deeper (TR4,
   TR6). Waits for the user's sentence. DESIGN.
 
+## The build (2026-12-15)
+
+The user 2026-12-15, late, away for the night (todo-tabcontrol.md has
+the whole message): "once you finish the tab, do the tree as well. keep
+in mind ergonomics, ideal long term solution, performance, easy to
+read/write/understand/maintail. any design choices lmk at the end with
+explanation." So the Tree is built with its forks decided by Claude,
+each written here for the user's review.
+
+PLAN and DECIDED by Claude 2026-12-15, for the user's review (being
+built):
+
+Design B of the file, as one family with List/ListItem and Tabs/Tab.
+
+```kdl
+Tree files width=fill, height=fill, indent=16, on:activate=FilePressed, on:expand=FolderExpanded {
+    template TreeItem $name="" {
+        Row spacing=6 {
+            Label arrow text=">"
+            Label name text=$name
+        }
+        when expanded arrow.text="v"
+    }
+    empty { Label text="Empty folder" }
+    repeat rows by $item.path {
+        TreeItem depth=$item.depth, expands=$item.is_folder, name=$item.name
+    }
+}
+```
+
+1. Kinds `Tree`, `TreeItem` (NEW). A Tree is a List in all a List does: `select=`, its own scroll, `empty { }` (required), statics, ONE `repeat … by` whose row is one `TreeItem`, `template TreeItem`. No `layout` block: a tree's rows lie top to bottom.
+2. Words (NEW): on the row `depth=` (a whole number from 0, the row's level) and `expands=` (true: the row can open); on the Tree `indent=` (epx a level, 16 when not written). The Tree moves a row's content in by depth x indent; the row's own box keeps the Tree's width, so a picked row is lit edge to edge.
+3. One word family, "expand" (the tracker said `on:open=`, `open_keys`): `expands=`, state `expanded` (NEW built-in state word), `on:expand=`, `Runtime::expanded_keys`, `set_expanded`.
+4. The arrow is the body's own: any node, answering `when expanded` written beside it at the row's level (`when expanded arrow.text="v"`), as a tab's title answers `when selected`. gogo draws none.
+5. A tap on a row that `expands` flips it (and picks it, as a tap picks any row), as in VS Code; Enter and Space do the same. Events on the row, in order: the Tree's `change` when the selection changed, `expand` with the new side, `activate`. Nothing opens for a row with `expands=false`.
+6. Rows are ONE flat list in the order they show when all is open. A row's parent is the nearest row before it with a smaller depth. Rows under a row that is not expanded are gone: no room, no draw, no press. Kept with a second state of the row no file can write (a state bit, so a flip allocates nothing and a `when` is O(1)).
+7. The expanded set is the Tree's, by key, as a List's selection: it follows keys through `set_items` in another order and over a hot reload; code reads and writes it (`expanded_keys`, `set_expanded`), with no event for a write.
+8. A folder not read yet (TR7): a row with `expands=true` and no deeper row after it. Opening it raises `on:expand=` with true; the code hands the rows again with the folder's rows after it.
+9. Handlers carry the row's KEY: `on:expand=FolderExpanded` is `Handler::FolderExpanded(gogo_ui::ItemKey, bool)`, `on:activate=FilePressed` is `Handler::FilePressed(gogo_ui::ItemKey)`, and every `on:` line inside a `TreeItem` carries the key first. (A List's handlers still carry the row's number, the trap the file names: TB5 stays open for the List.)
+10. Keys: Up and Down move the cursor among the rows that show (a List's rule); Right opens a closed row, and on an open one goes to its first child; Left closes an open row, and on a closed one or a leaf goes to its parent. Home, End, the page keys and typed letters: NOT in this step (TR8 stays PENDING for them).
+11. Not in this step: TR1 (only the rows in view are made), TR5 (Shift and Ctrl ranges), written `TreeItem` lines outside the `repeat`, a Tree in a widget's body or a repeat's row, a second template a row kind (TR6: one template whose parts follow the row's fields works today).
+12. State bits: `expanded` and the hidden "under a closed row" state take the last two of a node's eight state bits.
+
 ## Checks that go red without the Tree (design B)
 
 - A tap on a closed folder's arrow shows its rows and raises `on:open=`

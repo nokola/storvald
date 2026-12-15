@@ -116,9 +116,9 @@ no folder dialog, no sound, no setting it saves.
 | MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:orange'>PENDING</span> - the three folder buttons do nothing but say so (MP5), the list has no row (MP6), the icon is a stand-in (Q11); the page built 2026-12-14 (Claude) |
 | MP3 | Home's backdrop: stars flying at the camera | <span style='color:orange'>PENDING</span> - a shader node as its own design, and stars that stop when the window is not in front; way A (`Surface draw=commands`) built 2026-12-14 (Claude) |
 | MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - the user's ears on the real music; sounds that play once (a click) are not built; no sound on Android. Music built 2026-12-14: TurboDot's `host.sound` and its cargo feature `sound`, Storvald's switch plays and stops it |
-| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets nothing yet ([todo-ai-dev.md](todo-ai-dev.md) AD13); a project opened is listed and not shown (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
+| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets nothing yet ([todo-ai-dev.md](todo-ai-dev.md) AD13). A project opened gets its tab since 2026-12-15 (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
 | MP6 | Recent projects are kept between runs | <span style='color:orange'>PENDING</span> - a row cannot be taken off the list, and a folder that is gone is not dimmed (it says so when pressed). Built 2026-12-14: `settings.json`, read before the first frame |
-| MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:red'>TODO</span> design in [todo-tabcontrol.md](todo-tabcontrol.md); DECIDED there 2026-12-15 (the user): a `Tabs` kind with written `Tab` rows and `template` bodies (its "Design E as agreed"); not built. Was PROPOSED there: a recipe from a `List` and a child page first, no new kind |
+| MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
 | MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
 | MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:red'>TODO</span> design in [todo-tree.md](todo-tree.md); PROPOSED there: a plain `List` now, new kinds `Tree` and `TreeItem` after; what the rows under a `.md` file show is not said yet (Q6) |
@@ -484,7 +484,7 @@ no folder dialog, no sound, no setting it saves.
     2. SV164: a value code writes before a page's first frame glides
        in. A switch left on slides to that side as the window opens.
 
-- <span style='color:red'>TODO</span> **MP7: An open project is a tab at the top; Home is the leftmost tab.**
+- <span style='color:orange'>PENDING</span> **MP7: An open project is a tab at the top; Home is the leftmost tab.**
   The user: "When project is open, it shows as tab on top. 'Home' tab
   is leftmost. We'll need a tab control in gogo."
   The control's design, with its ways weighed, is
@@ -492,6 +492,19 @@ no folder dialog, no sound, no setting it saves.
   before Home sits under a project tab: a hidden child page's `frame`
   still runs every frame (TB4), so Home's stars would keep the
   program drawing.
+  - BUILT (2026-12-15, Storvald `ba70d1b`; todo-tabcontrol.md TB17):
+    the window opens on a page with a strip of tabs on top
+    (`crates/storvald/ui/shell_page.gogo`): Home first, with no close
+    button, then a tab for each open project with its folder's name
+    and a close button. A project opened from Home gets a tab, picked,
+    and its page shows under the strip (`ProjectPage`: the project's
+    name and path; its files are MP8). Home under a project's tab is
+    asleep: its stars stand still and the program draws nothing.
+    Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W, the mouse's middle button and
+    the wheel over the strip work with no code of Storvald's.
+    PENDING - the user's eyes on the real window, and Q10: Claude
+    built one tab a project (opening an open project picks its tab)
+    and tabs that do NOT come back at the next start.
 
 - <span style='color:red'>TODO</span> **MP8: A project tab lists the folder's files; a click on one previews it at the right.**
   The user: "Show folder list of files - flat list for now, clicking

@@ -37,13 +37,13 @@ sub-line.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | TB1: Which design a tab strip is built by | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): Design E, a `Tabs` kind with written `Tab` rows and `template` bodies ("Design E as agreed", below); not built. Was: TODO PROPOSED: the recipe now, a shipped widget when a second program copies it, no `Tabs` kind | DESIGN | Storvald has no tabs; each program that wants tabs invents its own |
-| TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:red'>TODO</span> to write anew for Design E (Storvald's strip is a `Tabs`); was PROPOSED | DESIGN | an open project has no tab to come back to |
-| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): a hidden tab's page is kept asleep, its work in the program's state; built as TB16 | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
-| TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
+| TB2: The first step: Storvald's strip from a `List`, its content a child page | P1 | <span style='color:gray'>CUT</span> 2026-12-15: Storvald's strip is a `Tabs` (TB17); was TODO to write anew for Design E, was PROPOSED | DESIGN | an open project has no tab to come back to |
+| TB3: How a tab's content is kept while another tab shows | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `72a6439` (TB16); DECIDED 2026-12-15 (the user): a hidden tab's page is kept asleep, its work in the program's state; built as TB16 | DESIGN | a tab that comes back has lost its scroll place, or every hidden tab costs memory |
+| TB4: A hidden child page's `frame` runs every frame | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `72a6439` (TB16); was TODO PROPOSED | GAP | ten hidden tabs kept alive are ten pages laid out a frame; a hidden Home page's starfield keeps the program drawing |
 | TB5: A List's change handler carries no pick | P2 | <span style='color:red'>TODO</span> PROPOSED | GAP | the handler of a picked tab asks the List which row it was, with a call that allocates |
 | TB6: The mouse wheel does not pan a strip | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO PROPOSED | GAP | with more tabs than fit, a mouse reaches the last ones only by dragging the strip |
 | TB7: Tabs that do not fit: scroll, shrink, or a menu | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | the strip's last tabs are off screen with no sign they exist |
-| TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard | P2 | <span style='color:orange'>PENDING</span> - the test with a field that has the keyboard (TB17); built in Storvald `8a08209`; was TODO PROPOSED | GAP | the tab keys work until the user clicks into a text, then stop |
+| TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209` and `72a6439`; was TODO PROPOSED | GAP | the tab keys work until the user clicks into a text, then stop |
 | TB9: A middle click on a tab closes it | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO not checked | UNCHECKED | the mouse habit of every browser does nothing |
 | TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
 | TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
@@ -51,8 +51,8 @@ sub-line.
 | TB13: A List's `layout` is written by a `when` and by code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `adea2e6`; was TODO agreed 2026-12-15, build step 1 | BUILD | a list cannot turn from a strip into a column when the window narrows |
 | TB14: `template ListItem` with `for_layout=` in a `List` | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `ce385a4`; was TODO agreed 2026-12-15, build step 2 | BUILD | every row of a list writes its whole body, and a second direction has no second look |
 | TB15: The `Tabs` and `Tab` kinds | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO agreed 2026-12-15, build step 3 | BUILD | gogo has no tab control |
-| TB16: A `ChildPage` box keeps several pages, one shown, the others asleep | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 4 | BUILD | a tab that comes back has lost its scroll place and a text half typed |
-| TB17: Storvald's window shows Home and each open project as a tab | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, build step 5 (master plan MP7) | BUILD | Storvald shows one page; an open project has no tab |
+| TB16: A `ChildPage` box keeps several pages, one shown, the others asleep | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `72a6439`; was TODO agreed 2026-12-15, build step 4 | BUILD | a tab that comes back has lost its scroll place and a text half typed |
+| TB17: Storvald's window shows Home and each open project as a tab | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `ba70d1b`; was TODO agreed 2026-12-15, build step 5 (master plan MP7) | BUILD | Storvald shows one page; an open project has no tab |
 
 ## Design E as agreed (2026-12-15): read this before building
 
@@ -606,7 +606,7 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
 
 ## The other points
 
-- P1 · <span style='color:red'>TODO</span> · **TB2: The first step: Storvald's strip from a `List`, its content a child page.**
+- P1 · <span style='color:gray'>CUT</span> · **TB2: The first step: Storvald's strip from a `List`, its content a child page.**
   Storvald opens on one page (`ui/skills_page.gogo`, `SkillsPage`) with
   no tabs.
   USER SEES: an open project has no tab to come back to.
@@ -620,8 +620,12 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   holds the right page each time, Home's tab has no close button and
   stays first, and closing the picked tab picks the tab left of it.
   DESIGN, confidence medium.
+  - CUT (2026-12-15, Claude, after the user's Design E): Storvald's
+    strip was never built from a `List`; it is a `Tabs`, with its
+    content in one `ChildPage` box that keeps a page a tab. Built as
+    TB17, whose test is this entry's check.
 
-- P1 · <span style='color:red'>TODO</span> · **TB3: How a tab's content is kept while another tab shows.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TB3: How a tab's content is kept while another tab shows.**
   Three ways, each possible today:
   1. One box, the page swapped: `set_child_page` into the same box frees
      the page that was there (its `left` runs first). A hidden tab costs
@@ -717,8 +721,11 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     `Restorable::save` when the engine frees it, and the page made
     again gets it through `Restorable::restore`. Points 2 to 5 of the
     proposal stand as written. Built as TB16.
+  - SHIPPED (2026-12-15): Storvald `72a6439`, as TB16 says, with one
+    difference from point 2 for the user's review: a page asleep lets
+    go of its caret (TB16, point 3).
 
-- P2 · <span style='color:red'>TODO</span> · **TB4: A hidden child page's `frame` runs every frame.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TB4: A hidden child page's `frame` runs every frame.**
   `Program::frame_pages` (`crates/turbodot/src/program.rs`) calls
   `frame` on every child page in `child_order`, with no look at its
   box. Drawing does look: `list_page_with_children` skips a child page
@@ -734,6 +741,11 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   Check: a test with a child page in a gone box counts its `frame`
   calls over ten frames: none; the program asks for no frame.
   GAP, confidence high for the code read, medium for the fix.
+  - SHIPPED (2026-12-15): Storvald `72a6439` (TB16, point 4). The
+    check is the tour's `a_child_page_in_a_hidden_box_gets_no_frame`.
+    One difference from the proposal: such a page STAYS laid out, so
+    a dialog made ahead in a hidden box shows at once (FanRust's brush
+    dialog).
 
 - P2 · <span style='color:red'>TODO</span> · **TB5: A List's change handler carries no pick.**
   `List picker on:change=TabPicked` gives `Handler::TabPicked` with no
@@ -782,7 +794,7 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
   are many.
   DESIGN, confidence low.
 
-- P2 · <span style='color:orange'>PENDING</span> · **TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard.**
   TurboDot hands a key to `Hooks::key` "while no field has focus"
   (`crates/turbodot/src/hooks.rs`); a node's `on:key=` is heard on the
   node that has the keyboard alone.
@@ -801,6 +813,11 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     topmost down at such a key. PENDING - the check as written (an
     Input with the keyboard, on the Tabs' page and on a child page):
     it is TB17's test. A page with no `Tabs` still uses `Hooks::key`.
+  - SHIPPED (2026-12-15): Storvald `72a6439`. The check is the tour's
+    `the_tab_keys_work_while_a_field_of_a_tabs_page_has_the_keyboard`:
+    with the caret in a field of the picked tab's page, Ctrl+Tab picks
+    the next tab and Ctrl+W closes the tab, and no letter is typed.
+    The keys go through `Program::tabs_key` (TB16, point 7).
 
 - P3 · <span style='color:lightgreen'>DONE</span> · **TB9: A middle click on a tab closes it.**
   A touch carries its buttons (`Touch::buttons`). Whether a press
@@ -1136,7 +1153,7 @@ that one failure, twice (workspace run and packages run).
     failed; clippy clean in the files touched; `perf/expected_counts.txt`
     unchanged.
 
-- P1 · <span style='color:red'>TODO</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TB16: A `ChildPage` box keeps several pages, one shown, the others asleep.**
   TB3 as decided, with TB4. `Nav::show_child_page(box, key, make)` and
   `Nav::close_child_page(box, key)`; a page asleep hears `covered` and
   `show`; freed when memory is low, saved through `Restorable::save`.
@@ -1251,8 +1268,10 @@ that one failure, twice (workspace run and packages run).
     tour's, the notes', the backdrop's, Storvald's and the perf app's
     tests, not FanRust's: round `tb17` runs them with step 5, and both
     steps are pushed after it.
+  - SHIPPED (2026-12-15): Storvald `72a6439` "Keep a page a tab in one
+    ChildPage box", pushed with step 5 after round `tb17`.
 
-- P1 · <span style='color:red'>TODO</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **TB17: Storvald's window shows Home and each open project as a tab.**
   Master plan MP7. A `Tabs` on top of Storvald's window, Home's tab
   first and never closed, a tab an open project, the content in one
   `ChildPage` box (TB16).
@@ -1306,6 +1325,11 @@ that one failure, twice (workspace run and packages run).
     project's tab made to show Home, two of the three tests fail.
     NOT CHECKED: the real window by hand (the user's eyes): the mouse
     over a tab, the strip with many projects, the looks.
+  - SHIPPED (2026-12-15): Storvald `ba70d1b` "Show Home and open
+    projects as tabs in Storvald's window". Round `tb17` (it ran step 4
+    and step 5): Storvald's workspace 2379 passed, 1 failed (the known
+    Home test); FanRust 2992 passed, 0 failed; clippy exit 0;
+    `perf/expected_counts.txt` unchanged.
 
 ## Open questions for the user
 
