@@ -832,6 +832,23 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
 
 One step, one checked push. A step's own forks are raised when found.
 
+**The user, 2026-12-15, late** (while step 1 was being checked): "I'll be
+out for the night. once you finish the tab, do the tree as well. keep in
+mind ergonomics, ideal long term solution, performance, easy to
+read/write/understand/maintail. any design choices lmk at the end with
+explanation. keep things in trackers as soon as possible to survive
+autocompacts." So: after TB13 to TB17 the Tree is built (todo-tree.md).
+A fork found on the way is decided by Claude, written here as "DECIDED
+by Claude … for the user's review", and listed for the user at the end
+with its reason.
+
+**Known red, not of this work.** `crates/storvald/tests/home.rs`,
+`the_menus_buttons_come_in_one_after_the_other`, fails since the user's
+commit `b4ef309` ("instant button show") took `on:show=play(menuIn)` off
+the Home page's root: the test's own text says it is red without it.
+Left as it is (the page is the user's); every round of this work counts
+that one failure, twice (workspace run and packages run).
+
 - P1 · <span style='color:red'>TODO</span> · **TB13: A List's `layout` is written by a `when` and by code.**
   Design E rule 3. `list.layout = Column` in a `when`, and
   `rt.set_prop(NAMES.list, prop::LAYOUT, …)` from code; the `layout`
@@ -840,6 +857,45 @@ One step, one checked push. A step's own forks are raised when found.
   asks, with the picked row still picked.
   Check: a test that switches a List's layout by a `when` and by code,
   and reads each row's rectangle and the pick before and after.
+  - BUILT 2026-12-15, not pushed yet (round `tb13`). The word:
+    `PropKey::Layout` (`layout`, last in `WORDS`), its words `Row`,
+    `Column`, `Flow`, `Tiles`; from code `prop::LAYOUT` and
+    `prop::Layout`. How: the box a `layout` block makes keeps the kind
+    it was compiled with, and the layout pass asks `laying_kind(page,
+    res, id)`, which reads the List's `layout` word for that one box
+    (`layout::rows_box` finds it). No field was added to `Node`; a box
+    that is no Row, Column, Flow or Tiles pays one compare.
+    Files: `crates/gogo-ui/src/page.rs`, `prop.rs`, `layout.rs`,
+    `compile.rs`; `tests/list_layout.rs` (6 tests); `docs/REFERENCE.md`
+    (List), `docs/gogo-errors.md` (G9017), `docs/gogo-design.md` (the
+    List's row of words).
+  - DECIDED by Claude 2026-12-15, for the user's review:
+    1. A List whose `layout` is written needs its `layout` block
+       (G9017): with no block there is no box to lay out another way. A
+       code write on such a List stops a debug build with a message.
+    2. `layout=` on the List's own line is refused (G9017): the block is
+       where a List says it, one way to write it.
+    3. A `when` that turns a List onto its other axis (a strip into a
+       column, or back) must have a size written for that axis, on the
+       List's line or beside the write (`picker.height = fill`); else
+       G9017. Why: a List takes the room of its scroll axis by default
+       only for the layout its block writes, and a column with no
+       height shows no row. A required line beats a default nobody
+       sees; it also left the resolve untouched. A code write is not
+       checked (the docs say to write the size).
+    4. The offset of the axis a List no longer scrolls on is kept: a
+       strip panned sideways, turned into a column and back, is panned
+       as it was.
+    5. The words on the block's line are its kind's own (`layout Tiles
+       cols=3`): a List turned into another kind lays out with that
+       kind's defaults, `spacing=` holding for each. A way to write
+       `cols=` for a layout the block does not write: not built.
+  - Checks run: `tests/list_layout.rs`, 6 green (a `when` there and
+    back, code there and back, every word, a List that hugs its rows,
+    a panned strip, the three build errors and what passes); gogo-ui's
+    whole suite green (1628 in `suite`). A piece that marked the rows'
+    box for the kept layout was deleted: the tests passed without it
+    (the kept layout already measures a changed box's whole subtree).
 
 - P1 · <span style='color:red'>TODO</span> · **TB14: `template ListItem` with `for_layout=` in a `List`.**
   Design E rules 4, 5, 6 and 11. A `ListItem` in the repeat that writes
@@ -850,6 +906,39 @@ One step, one checked push. A step's own forks are raised when found.
   Check: tests of the selection rule (the template of the layout, else
   the one with no `for_layout=`), of each build error of rule 5, and
   of a switch (the bodies change, the pick stays).
+  - PLAN and DECIDED by Claude 2026-12-15, for the user's review (not
+    written yet):
+    1. A `template` is compiled as a widget with no name, whose host is
+       the row (`for=` the row's kind, as `widget RadioLook for=Radio`
+       is today): `$params`, one root, and `when selected title.bold =
+       true` beside the root answering the ROW's state. A row with no
+       body places it by itself, and the row's words the template
+       declares go to it. One difference from a widget: a handler's name
+       in a template is the page's handler (a template is part of its
+       page, a widget's file is not).
+    2. With two templates, each row holds BOTH bodies, and the one not
+       in use is gone: not laid out, not drawn, no touch. This differs
+       from rule 6 as proposed ("bodies of the layout not in use do not
+       exist"). Cost: such a List has a row's nodes once a template.
+       Gain: a switch allocates nothing and moves no node, a row's node
+       ids stay, what is inside a body (a text half typed) is there
+       after a turn, and the build reuses what gogo has (no second
+       pool, no rows made again, no focus moved to a new node). The
+       bodies not in use can be made lazily later with no change to a
+       file.
+    3. How the body in use is picked: the List raises a state of its
+       own for its layout now (named so that no file can write it), and
+       each template's root is gone unless its state is on. A step
+       before the resolve reads the List's layout (code's write, else
+       its `when`s, else its block) and flips the state by the road
+       `set_custom` uses, so the kept resolve follows it in the same
+       frame.
+    4. Names written inside a template are the template's own (its
+       `when` uses them); code reaches a row's parts through the row's
+       words. A `$param` named as a word the row itself takes is a
+       build error. A template's `when selected` (and `focused`,
+       `held`) takes the place of the row's default look for that
+       state, as a `when` on the row does.
 
 - P1 · <span style='color:red'>TODO</span> · **TB15: The `Tabs` and `Tab` kinds.**
   Design E rules 1, 2, 7, 8, 9, 10. Written `Tab` rows and one repeat
