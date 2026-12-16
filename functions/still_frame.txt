@@ -1,10 +1,10 @@
-# `still_frame` at commit 647c6d9adb0017e9cab2e126a44a0a8a123ab15d: instructions by function, 1901 in all.
+# `still_frame` at commit 8adbd0f0fd1a9ca7022227d0e4d33ad3f36b6050: instructions by function, 1999 in all.
 # A function's own code only: what it calls is counted at the called function.
 267 <turbodot::program::Program<storvald_perf::AppState>>::frame
 256 <gogo_ui::runtime::Runtime>::tick
-188 <turbodot::pages::PageUi>::frame
-153 <gogo_ui::input::Input>::tell_kept
-132 <gogo_ui::input::Input>::tick
+188 <gogo_ui::input::Input>::tick
+177 <gogo_ui::input::Input>::tell_kept
+164 <turbodot::pages::PageUi>::frame
 132 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 93 <gogo_ui::runtime::Runtime>::root_pose
 82 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
@@ -18,8 +18,10 @@
 46 <gogo_ui::runtime::Runtime>::set_screen
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
+32 <gogo_ui::runtime::Runtime>::is_moving
 22 <turbodot::pages::PageStack>::one_and_other_slots
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
+10 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 9 storvald_perf::counts::counted::<storvald_perf::scenarios::slide_frame::{closure#0}>::{closure#0}
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 1 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame
