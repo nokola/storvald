@@ -193,7 +193,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
-| PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:red'>TODO</span> found 2026-12-16; the user: "yes, investigate per your suggestion" | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
+| PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:red'>TODO</span> found 2026-12-16; the user: "yes, investigate per your suggestion"; measured the same day: not the table, mostly the letters' hinting, then the Markdown read on the window's thread; two fixes PROPOSED | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1678,3 +1678,52 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
   the texts measured for a long table's first show.
   The user, 2026-12-16: "for the perf layout 6ms - yes, investigate per
   your suggestion".
+  - MEASURED 2026-12-16. The suspect was wrong: the top of
+    `todo-richtext.md`, which a start shows, holds no table, and a table
+    in view elsewhere (`todo-perf.md`) costs 0.3 ms. Timed in a copy of
+    the sources with timing lines put in (not in the repository): one
+    start's first frame and the CPU's drawing of the first picture, the
+    middle of 11, Storvald at its window's size.
+
+    | Open file | First frame + CPU draw | Letters drawn (count) | Markdown read | Texts laid out |
+    |---|---|---|---|---|
+    | none | 6.9 ms | 0.9 ms (184) | - | 0.5 ms |
+    | `docs/todo-richtext.md`, 280 KB | 16.8 ms | 4.8 ms (572) | 2.4 ms | 1.5 ms |
+    | `crates/gogo-ui/src/compile.rs`, 1 MB | 16.3 ms | 8.0 ms (404) | 1.2 ms (plain text) | 1.2 ms |
+    | `docs/todo-storvald-masterplan.md` | 13.1 ms | 4.1 ms (525) | 0.5 ms | 1.6 ms |
+
+    - **The letters.** A letter is drawn once at each quarter of a pixel
+      it starts at, at first sight. Most of that time is hinting, the
+      font's own program that moves a letter's outline onto the pixel
+      grid: with hinting off (a switch in the copy), `compile.rs`'s 404
+      letters took 1.5 ms where they took 7.2. Roboto Mono's hinting
+      costs about 18 microseconds a letter, Roboto's about 8. swash keeps
+      each font's prepared hinting (8 font and size pairs at most), so the
+      cost is the program run for each letter, not its setup.
+    - **Finding where the links are** (`DocumentView::place_taps`, 2.9 ms
+      in `todo-richtext.md`) draws the shown letters early: with it left
+      out the CPU's draw took that much longer, and the whole stayed the
+      same. Not double work.
+    - **The Markdown read**: the whole file, on the window's thread, as
+      each frame waits. 2.4 ms for 280 KB; a text of 8 MB, the most that
+      shows (`MAX_TEXT_BYTES` in Storvald's `file_page.rs`), would take
+      about 70 ms by that rate (not measured), at its open and again at
+      each save.
+  - PROPOSED 2026-12-16 (Claude's; the user's to rule):
+    1. **Draw a frame's new letters on several threads.** The text engine
+       first finds which letters a frame needs that it has not drawn,
+       draws them on a few threads at once, then packs them into its
+       atlas as today. Nothing on screen changes. Saves most of the
+       letters' time on a 16-thread PC: about 6 ms of `compile.rs`'s 8,
+       and some of every first show of text, Home's start too. Finding
+       where links are would then only measure, and leave the letters to
+       the draw. Cost: a few threads kept by the text engine, each with
+       its own swash context.
+    2. **Read the Markdown on the file's thread.** gogo hands out what a
+       Document's text needs to be read (its formats), any thread reads
+       the text into blocks, and the window's thread takes the blocks.
+       Saves 2.4 ms here, and a long freeze for a large file at each
+       save. A new gogo API: designed with the user first.
+    3. Not proposed: hinting off. 5 times faster letters, but they look
+       softer on a screen of normal density. A visible difference, the
+       user's to judge by eye if wanted.
