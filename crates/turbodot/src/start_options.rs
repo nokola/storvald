@@ -25,6 +25,19 @@ pub struct StartOptions {
     /// own scale (`UiScale::Density`); None for the system's choice. A
     /// shot's `--size` wins. A phone's window is its screen.
     pub window_size: Option<SizeEpx>,
+    /// The window opens on a PC where it was when the program ended: its
+    /// size, its place, and maximized if it was. `window_size` is then a
+    /// first start's.
+    ///
+    /// Kept in `window.json` in the program's data folder, written when
+    /// the window loses the keyboard and when it closes. A place no screen
+    /// shows any more (a screen that was taken away) is not used. A run
+    /// that hears no earlier run (`hears_earlier_runs`) neither reads nor
+    /// writes it.
+    ///
+    /// Gotcha: on Linux with Wayland the OS places every window; the size
+    /// is kept.
+    pub remembers_window: bool,
     /// The color behind the pages, where none draws. On Windows also the
     /// window's color before its first frame, when the first page's root
     /// has no opaque `background=` of its own.
@@ -150,7 +163,8 @@ impl StartOptions {
 }
 
 impl Default for StartOptions {
-    /// A window titled "TurboDot" on black, of the system's size, an epx
+    /// A window titled "TurboDot" on black, of the system's size and not
+    /// remembered, an epx
     /// at the screen's density, the engine's backends with GL's debug
     /// calls on and no features of the app's, the CPU drawing until the
     /// GPU's first frame on Windows, no shot, earlier runs heard and no
@@ -159,6 +173,7 @@ impl Default for StartOptions {
         StartOptions {
             title: "TurboDot".to_string(),
             window_size: None,
+            remembers_window: false,
             background: wgpu::Color::BLACK,
             ui_scale: UiScale::default(),
             backends: None,

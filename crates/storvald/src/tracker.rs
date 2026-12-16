@@ -64,6 +64,13 @@ impl Progress {
         Status::ALL.into_iter().filter(|status| status.is_completed()).map(|status| self.count(status)).sum()
     }
 
+    /// Adds the items of another file to these.
+    pub fn add(&mut self, other: &Progress) {
+        for (count, more) in self.counts.iter_mut().zip(other.counts) {
+            *count += more;
+        }
+    }
+
     /// The completed share in whole percent, rounded down: 100 only when
     /// nothing is left.
     pub fn percent(&self) -> u32 {

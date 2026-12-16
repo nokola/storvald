@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
+use gogo_ui::{RowAtTop, CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx};
@@ -640,6 +640,33 @@ impl PageUi {
     /// How far content of a Scroll or List has moved: `x` left, `y` up.
     pub fn scroll_of(&self, scroll: NodeId) -> PointEpx {
         self.runtime.scroll_of(scroll)
+    }
+
+    /// First row of `list` (a List or a Tree) in view, in the page's last
+    /// layout: where the list is scrolled to, as a place among its items.
+    ///
+    /// Needed to save that place, or to keep it while the items change:
+    /// `scroll_of` is a distance, and shows other rows once a row above
+    /// came, went or grew.
+    ///
+    /// After `set_row_at_top` it is the place asked for, until the next
+    /// frame has scrolled there.
+    ///
+    /// Returns `None` when no row is in view, and while page was never
+    /// laid out.
+    pub fn row_at_top(&self, list: impl NodeName) -> Option<RowAtTop> {
+        self.runtime.row_at_top(&self.page, list, &self.layout()?.rects)
+    }
+
+    /// Scrolls `list` in the next frame to where it was when `row_at_top`
+    /// said `at`. Hand it its items first.
+    ///
+    /// Gotcha: a list that a finger or a glide moves stays with it.
+    ///
+    /// Returns false, and scrolls nothing, when the list shows no row
+    /// with that key now.
+    pub fn set_row_at_top(&mut self, list: impl NodeName, at: &RowAtTop) -> bool {
+        self.runtime.set_row_at_top(&self.page, list, at)
     }
 
     /// Page's last layout: where each node sat (`Layout::rect`).

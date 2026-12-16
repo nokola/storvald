@@ -279,6 +279,8 @@ mod text_pictures;
 pub mod start_options;
 #[cfg(feature = "window")]
 mod window_color;
+#[cfg(all(feature = "window", not(target_os = "android")))]
+mod window_place;
 #[cfg(all(feature = "gpu", target_os = "windows"))]
 mod cpu_frame;
 #[cfg(all(feature = "gpu", target_os = "windows"))]
@@ -354,7 +356,7 @@ pub mod prelude {
     pub use crate::Layout;
     pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
-    pub use gogo_ui::runtime::{Item, ItemKey, ItemValue};
+    pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{Buttons, CommandSurface, DeadZone, EventKind, FontKey, GpuSurface, HoverPhase, Mods, MouseCursor, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};
     pub use gogo_ui::{Dp, EdgesEpx, Epx, Mpx, PointEpx, PointPx, Px, PxPerEpx, RectEpx, SizeEpx, WholeSizePx, prop};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

@@ -5210,6 +5210,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
 | `rt.set_items` / `set_item` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows (all, or the one with an item's key), the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
+| `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |
 | `rt.play_hook(&page, node, hook)`, `rt.is_hook_playing` | One node's `on:show`, `on:hide` or `on:uncover` anim (`Hook::Show`, `Hide`, `Uncover`): played and asked about by a host that opens and closes pages. The node stays shown; a played `on:hide` puts back what it moved when it ends, and a played `on:show` stops an `on:hide` that still plays. |

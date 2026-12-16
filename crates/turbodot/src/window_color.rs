@@ -118,12 +118,12 @@ pub(crate) fn cloak(window: &Window) -> bool {
 pub(crate) fn uncloak(window: &Window) -> std::time::Instant {
     use windows_sys::Win32::Graphics::Gdi::GdiFlush;
 
-    if let Ok(mut shown) = SHOWN_PICTURES.lock() {
-        if let Some(shown) = shown.as_mut() {
-            shown.is_cloaked = false;
-            if let Some(at) = shown.uncloaked_at {
-                return at;
-            }
+    if let Ok(mut shown) = SHOWN_PICTURES.lock()
+        && let Some(shown) = shown.as_mut()
+    {
+        shown.is_cloaked = false;
+        if let Some(at) = shown.uncloaked_at {
+            return at;
         }
     }
     // What the erase copied in may still wait in this thread's batch of
@@ -234,10 +234,10 @@ pub(crate) fn show_with_picture(window: &Window, bgrx: &[u8], width: u32, height
 /// as it is, until the next `copy_picture`.
 #[cfg(target_os = "windows")]
 pub(crate) fn first_picture_is_shown() {
-    if let Ok(mut shown) = SHOWN_PICTURES.lock() {
-        if let Some(shown) = shown.as_mut() {
-            shown.first = None;
-        }
+    if let Ok(mut shown) = SHOWN_PICTURES.lock()
+        && let Some(shown) = shown.as_mut()
+    {
+        shown.first = None;
     }
 }
 
@@ -351,7 +351,7 @@ unsafe fn copy_to_dc(dc: isize, bgrx: &[u8], width: i32, height: i32) {
     info.bmiHeader.biHeight = -height;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB as u32;
+    info.bmiHeader.biCompression = BI_RGB;
     // SAFETY: the caller's.
     unsafe { SetDIBitsToDevice(dc, 0, 0, width as u32, height as u32, 0, 0, 0, height as u32, bgrx.as_ptr().cast(), &info, DIB_RGB_COLORS) };
 }
@@ -372,26 +372,26 @@ unsafe extern "system" fn picture_proc(hwnd: isize, message: u32, wparam: usize,
 
     // Not taken by a message that comes from inside one of the calls
     // below: that one goes on to winit.
-    if let Ok(mut shown) = SHOWN_PICTURES.try_lock() {
-        if let Some(shown) = shown.as_mut() {
-            // SAFETY: `hwnd` is the live window this message is for.
-            if shown.is_cloaked && unsafe { copy_first_in(hwnd, shown.first.as_ref()) } {
-                shown.is_cloaked = false;
-                // SAFETY: takes nothing of ours.
-                unsafe { GdiFlush() };
-                set_cloaked(hwnd, false);
-                shown.uncloaked_at = Some(std::time::Instant::now());
+    if let Ok(mut shown) = SHOWN_PICTURES.try_lock()
+        && let Some(shown) = shown.as_mut()
+    {
+        // SAFETY: `hwnd` is the live window this message is for.
+        if shown.is_cloaked && unsafe { copy_first_in(hwnd, shown.first.as_ref()) } {
+            shown.is_cloaked = false;
+            // SAFETY: takes nothing of ours.
+            unsafe { GdiFlush() };
+            set_cloaked(hwnd, false);
+            shown.uncloaked_at = Some(std::time::Instant::now());
+        }
+        if message == WM_ERASEBKGND && shown.is_showing_pictures {
+            if let Some((bgrx, width, height)) = shown.first.as_ref() {
+                // SAFETY: `wparam` is the device context Windows
+                // erases with; the picture is `width * height` pixels.
+                unsafe { copy_to_dc(wparam as isize, bgrx, *width, *height) };
             }
-            if message == WM_ERASEBKGND && shown.is_showing_pictures {
-                if let Some((bgrx, width, height)) = shown.first.as_ref() {
-                    // SAFETY: `wparam` is the device context Windows
-                    // erases with; the picture is `width * height` pixels.
-                    unsafe { copy_to_dc(wparam as isize, bgrx, *width, *height) };
-                }
-                // "Erased": Windows must not put the class's color over
-                // a picture.
-                return 1;
-            }
+            // "Erased": Windows must not put the class's color over
+            // a picture.
+            return 1;
         }
     }
     let proc_before: isize = PROC_BEFORE.load(Ordering::Relaxed);
@@ -450,7 +450,7 @@ fn colorref(rgb: [u8; 3]) -> u32 {
 
 /// The window's Windows handle; None when winit has none to give.
 #[cfg(target_os = "windows")]
-fn hwnd_of(window: &Window) -> Option<isize> {
+pub(crate) fn hwnd_of(window: &Window) -> Option<isize> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     match window.window_handle().ok()?.as_raw() {

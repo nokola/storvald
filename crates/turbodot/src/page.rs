@@ -969,8 +969,9 @@ pub trait Page<A = ()>: Sized + 'static {
     ///
     /// The list names what to look at again on the disk, not what was
     /// done to it: a file in it may be gone by now. The watched folder
-    /// itself in the list stands for all it holds: the OS lost count,
-    /// which it may when thousands of files change at once.
+    /// itself in the list stands for all it holds. It comes once when the
+    /// watch has begun, for what changed until then, and when the OS lost
+    /// count, which it may when thousands of files change at once.
     ///
     /// Called on every live page that asked, shown or not.
     ///

@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use storvald::project_page::{FileRow, ProjectPage, project_rows};
+use storvald::project_files::{FileRow, project_rows};
+use storvald::project_page::ProjectPage;
 use storvald::ui::{home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
@@ -64,7 +65,19 @@ fn opened(folder: &Path) -> Program<AppState> {
     frame(&mut program, 1.0 / 60.0);
     frame(&mut program, 1.0 / 60.0);
     assert!(program.child_page::<ProjectPage>(SHELL.content).is_some(), "the project's page shows under the tabs");
+    read_to_the_end(&mut program);
     program
+}
+
+/// Frames until the project's page has read all of its project: the read
+/// runs on a thread.
+fn read_to_the_end(program: &mut Program<AppState>) {
+    let started: std::time::Instant = std::time::Instant::now();
+    while program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.is_reading()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(program, 1.0 / 60.0);
+    }
 }
 
 /// The row of the tree for `path` and its place in the window.
@@ -233,6 +246,7 @@ fn save(program: &mut Program<AppState>, folder: &Path, file: &str, text: &str) 
 
 /// Frames until a bar that moves has come to rest.
 fn rest(program: &mut Program<AppState>) {
+    read_to_the_end(program);
     for _ in 0..30 {
         frame(program, 1.0 / 60.0);
     }
@@ -252,6 +266,7 @@ fn row_says(program: &Program<AppState>, path: &str) -> (Vec<String>, Option<u32
             continue;
         }
         match page.nodes[node.index()].kind {
+            Kind::Label if ui.text_of(node).is_none_or(str::is_empty) => {}
             Kind::Label => words.push((rect.y.0, rect.x.0, ui.text_of(node).unwrap_or("").to_string())),
             _ if rect.h == Epx(3.0) => bar.push(rect.w.0),
             _ => {}
@@ -328,8 +343,64 @@ fn the_tree_follows_the_disk() {
     assert_eq!(row_says(&program, "docs/old.md").1, Some(100));
 }
 
-/// A folder of many large trackers opens at once: its rows show in that
-/// frame, and the counts come in the next ones, with no touch.
+/// A folder's row says how much of all the todo files in it is done, at
+/// any depth, whether it is open or closed, and the project's own total
+/// stands beside its name. It follows a save, a new file and a deleted
+/// folder; what git ignores counts nowhere.
+#[test]
+fn a_folder_says_how_much_of_the_todo_files_in_it_is_done() {
+    let folder: PathBuf = project("sums");
+    let write = |file: &str, text: &str| {
+        let path: PathBuf = folder.join(file);
+        std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
+        std::fs::write(path, text).expect("the file can be written");
+    };
+    write("docs/plan.md", "- DONE a\n- DONE b\n- DONE c\n");
+    write("docs/deep/down/more.md", "- TODO a\n");
+    write("target/doc/other.md", "- TODO another's\n");
+    write(".gitignore", "target/\n");
+    let mut program: Program<AppState> = opened(&folder);
+    let percent = |program: &Program<AppState>, path: &str| row_says(program, path).0.last().cloned().filter(|word| word.ends_with('%'));
+    let total = |program: &Program<AppState>| content(program).text_of(PROJECT.project_percent).unwrap_or("").to_string();
+    let tell = |program: &mut Program<AppState>, files: &[&str]| {
+        program.files_changed(&files.iter().map(|file| folder.join(file)).collect::<Vec<_>>());
+        rest(program);
+    };
+    // Every folder is closed.
+    assert_eq!(percent(&program, "docs"), Some("75%".to_string()), "3 of 4 items, not the middle of 100% and 0%");
+    assert_eq!((percent(&program, "src"), percent(&program, "target")), (None, None));
+    assert_eq!(total(&program), "75%");
+    assert_eq!(row_of(&program, "docs").1.h, Epx(25.0), "no bar: as high as any row");
+
+    // Saved deep down, with `docs` closed.
+    write("docs/deep/down/more.md", "- DONE a\n");
+    tell(&mut program, &["docs/deep/down/more.md"]);
+    assert_eq!((percent(&program, "docs"), total(&program)), (Some("100%".to_string()), "100%".to_string()));
+
+    // A new file in a closed folder, a folder that is moved in whole, and
+    // a build's output.
+    write("docs/deep/new.md", "- TODO a\n- TODO b\n- TODO c\n- TODO d\n");
+    tell(&mut program, &["docs/deep/new.md"]);
+    assert_eq!(percent(&program, "docs"), Some("50%".to_string()));
+    write("src/notes/a.md", "- TODO a\n");
+    tell(&mut program, &["src/notes"]);
+    write("target/doc/more.md", "- TODO another's\n");
+    tell(&mut program, &["target/doc/more.md", "target"]);
+    assert_eq!((percent(&program, "docs"), percent(&program, "src"), percent(&program, "target")), (Some("50%".to_string()), Some("0%".to_string()), None));
+    tap_file(&mut program, "docs", 2.0);
+    tap_file(&mut program, "docs/deep", 3.0);
+    assert_eq!((percent(&program, "docs/deep"), percent(&program, "docs/deep/down")), (Some("20%".to_string()), Some("100%".to_string())));
+
+    std::fs::remove_dir_all(folder.join("docs/deep")).expect("the folder can be deleted");
+    std::fs::remove_dir_all(folder.join("src/notes")).expect("the folder can be deleted");
+    tell(&mut program, &["docs/deep", "src/notes"]);
+    assert_eq!((percent(&program, "docs"), percent(&program, "src"), total(&program)), (Some("100%".to_string()), None, "100%".to_string()));
+}
+
+/// A folder of many large trackers opens with all their bars in that
+/// frame: they were counted as the project was looked through. When all
+/// of them are saved at once (a checkout) they are counted over several
+/// frames, with no touch.
 #[test]
 fn many_trackers_are_counted_over_frames() {
     let folder: PathBuf = project("many_trackers");
@@ -340,15 +411,20 @@ fn many_trackers_are_counted_over_frames() {
     tap_file(&mut program, "docs", 2.0);
     assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 66);
     let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/{number:02}.md")).is_some()).count();
-    assert!(counted(&program) < 60, "not all in one frame");
-    let mut frames: u32 = 0;
-    while counted(&program) < 60 {
-        frame(&mut program, 1.0 / 60.0);
-        frames += 1;
-        assert!(frames < 2000, "the counting ends");
-    }
-    rest(&mut program);
+    assert_eq!(counted(&program), 60);
     assert_eq!(row_says(&program, "docs/00.md").0[1], "50%");
+
+    let mut saved: Vec<PathBuf> = Vec::new();
+    for number in 0..60 {
+        saved.push(folder.join(format!("docs/{number:02}.md")));
+        std::fs::write(&saved[number], "- DONE one\n- DONE two\n".repeat(20_000)).expect("the file can be written");
+    }
+    program.files_changed(&saved);
+    let done = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/{number:02}.md")).is_some_and(|progress| progress.percent() == 100)).count();
+    assert!(done(&program) < 60, "not all in one frame");
+    rest(&mut program);
+    assert_eq!(done(&program), 60);
+    assert_eq!(row_says(&program, "docs").0.last().map(String::as_str), Some("100%"));
 }
 
 /// A row is lit on all of its width, the room before its name too:

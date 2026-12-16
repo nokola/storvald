@@ -1,0 +1,101 @@
+//! The window's tabs, and how each project's page was left (`OpenTabs`),
+//! kept between runs in one JSON file a person can read.
+//!
+//! Needed apart from the settings (`settings`): this is written each time
+//! the window loses the keyboard, and a person's settings are not touched
+//! by it.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The file's name in Storvald's folder for app data.
+pub(crate) const FILE_NAME: &str = "tabs.json";
+
+/// The window's tabs beside Home.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenTabs {
+    /// Folder of the project whose tab is picked. `None`: Home is.
+    pub picked: Option<PathBuf>,
+    /// The projects that have a tab, in the order they were opened, each
+    /// once.
+    pub projects: Vec<OpenProject>,
+}
+
+/// A project that has a tab, as its page was left.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenProject {
+    pub folder: PathBuf,
+    /// The folders that are open in its tree, from the project's folder
+    /// (`docs/cards`).
+    pub open_folders: Vec<String>,
+    /// The row that is selected in the tree: a file or a folder.
+    pub selected: Option<String>,
+    /// The file the page shows.
+    pub picked_file: Option<String>,
+    /// Where the tree was scrolled to. `None`: to its top.
+    pub top_row: Option<TopRow>,
+}
+
+/// The first row in a tree's view.
+///
+/// Needed in place of a distance: files come and go between two runs, and
+/// the same distance is then another file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TopRow {
+    pub path: String,
+    /// How much of the row is over the tree's top edge.
+    pub hidden_epx: f32,
+}
+
+impl OpenProject {
+    /// The project in `folder`, opened the first time.
+    pub fn new(folder: PathBuf) -> OpenProject {
+        OpenProject { folder, ..OpenProject::default() }
+    }
+}
+
+impl OpenTabs {
+    /// Reads `file`.
+    ///
+    /// Gotcha: a file that is not there, cannot be read or holds
+    /// something else reads as Home alone. A folder listed twice is taken
+    /// once: a project has one tab.
+    pub fn read(file: &Path) -> OpenTabs {
+        let mut tabs: OpenTabs = std::fs::read_to_string(file).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+        let mut seen: Vec<PathBuf> = Vec::new();
+        tabs.projects.retain(|project| {
+            let is_new: bool = !seen.contains(&project.folder);
+            seen.push(project.folder.clone());
+            is_new
+        });
+        tabs
+    }
+
+    /// The project in `folder`, if it has a tab.
+    pub fn project(&self, folder: &Path) -> Option<&OpenProject> {
+        self.projects.iter().find(|project| project.folder == folder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A broken file and a missing one read as Home alone, an older one
+    /// with what it has, and a folder listed twice once.
+    #[test]
+    fn a_file_that_is_not_whole_reads_as_far_as_it_goes() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_open_tabs_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file: PathBuf = folder.join(FILE_NAME);
+        assert_eq!(OpenTabs::read(&folder.join("none.json")), OpenTabs::default());
+        std::fs::write(&file, "{ \"projects\": [").expect("the file is written");
+        assert_eq!(OpenTabs::read(&file), OpenTabs::default());
+        std::fs::write(&file, "{ \"projects\": [{ \"folder\": \"a\" }, { \"folder\": \"b\", \"open_folders\": [\"docs\"] }, { \"folder\": \"a\" }] }").expect("the file is written");
+        assert_eq!(OpenTabs::read(&file).projects, [OpenProject::new("a".into()), OpenProject { open_folders: vec!["docs".to_string()], ..OpenProject::new("b".into()) }]);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}

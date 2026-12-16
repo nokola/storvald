@@ -1,0 +1,343 @@
+//! Where a PC's window was when the program ended, kept in a file for the
+//! next start (`StartOptions::remembers_window`): its size, its place on
+//! the desktop, and whether it was maximized.
+//!
+//! Needed here and not in an app: the place must be known before the
+//! window is made, or the window opens in one place and jumps to another.
+//! And a place is only good while a screen shows it, which the engine
+//! asks the OS for.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowAttributes};
+
+/// The file in the program's data folder.
+const FILE_NAME: &str = "window.json";
+
+/// The least a window opens at, in epx: a smaller one in the file is a
+/// mistake, not a size a person works in.
+const LEAST_SIDE_EPX: f64 = 120.0;
+
+/// How much of a window's title bar a screen must show, in epx, across
+/// and down: enough to take the window by.
+const LEAST_TITLE_EPX: (f64, f64) = (80.0, 16.0);
+
+/// A title bar's height, about, in epx.
+const TITLE_EPX: f64 = 30.0;
+
+/// A window's size and place. For a maximized window, the ones it goes
+/// back to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct WindowPlace {
+    /// The top left corner of the window with its frame, in px of the
+    /// desktop. `None` where the OS does not say (Wayland): the OS places
+    /// the window.
+    at_px: Option<(i32, i32)>,
+    /// Width and height inside the frame, in epx of the screen's own
+    /// scale: a screen of another scale shows as much.
+    size_epx: (f64, f64),
+    is_maximized: bool,
+}
+
+/// One screen of the desktop, in px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ScreenArea {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    scale: f64,
+}
+
+impl ScreenArea {
+    /// How much of the rectangle `x`, `y`, `w`, `h` it shows: across and
+    /// down.
+    fn shown(&self, x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
+        let along = |from: f64, to: f64, start: f64, end: f64| (to.min(end) - from.max(start)).max(0.0);
+        (along(x, x + w, self.x, self.x + self.w), along(y, y + h, self.y, self.y + self.h))
+    }
+}
+
+impl WindowPlace {
+    /// The place as `screens` can show it, the main one first: its corner
+    /// taken out when no screen shows enough of the title bar there (the
+    /// screen it was on is gone), and its size no bigger than its screen.
+    ///
+    /// Returns `None` for a size that is no window's.
+    fn on_screens(mut self, screens: &[ScreenArea]) -> Option<WindowPlace> {
+        let (w, h): (f64, f64) = self.size_epx;
+        if !(w >= LEAST_SIDE_EPX && h >= LEAST_SIDE_EPX && w.is_finite() && h.is_finite()) {
+            return None;
+        }
+        // How much of the title bar a screen shows, across; `None`: too
+        // little to take the window by.
+        let title_shown = |screen: &ScreenArea| -> Option<f64> {
+            let (x, y): (i32, i32) = self.at_px?;
+            let (across, down): (f64, f64) = screen.shown(f64::from(x), f64::from(y), w * screen.scale, TITLE_EPX * screen.scale);
+            (across >= LEAST_TITLE_EPX.0 * screen.scale && down >= LEAST_TITLE_EPX.1 * screen.scale).then_some(across)
+        };
+        // The one that shows the most of it.
+        let of: Option<&ScreenArea> = screens.iter().filter_map(|screen| Some((screen, title_shown(screen)?))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(screen, _)| screen);
+        if of.is_none() {
+            self.at_px = None;
+        }
+        if let Some(screen) = of.or(screens.first()) {
+            self.size_epx = (w.min(screen.w / screen.scale), h.min(screen.h / screen.scale));
+        }
+        Some(self)
+    }
+
+    /// Where `window` is now. `before` is the last answer.
+    ///
+    /// Returns `before` for a minimized window, and for a maximized one
+    /// off Windows, whose OS does not say what it goes back to.
+    fn of(window: &Window, before: Option<WindowPlace>) -> Option<WindowPlace> {
+        let scale: f64 = window.scale_factor();
+        let is_maximized: bool = window.is_maximized();
+        if !is_maximized && window.is_minimized() != Some(true) {
+            let size: LogicalSize<f64> = window.inner_size().to_logical(scale);
+            if size.width < 1.0 || size.height < 1.0 {
+                return before;
+            }
+            let at_px: Option<(i32, i32)> = window.outer_position().ok().map(|at| (at.x, at.y));
+            return Some(WindowPlace { at_px, size_epx: (size.width, size.height), is_maximized });
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(place) = on_windows::place_to_go_back_to(window) {
+            return Some(place);
+        }
+        before.map(|before| WindowPlace { is_maximized: is_maximized || before.is_maximized, ..before })
+    }
+}
+
+/// The window's place between the program's runs.
+pub(crate) struct KeptWindowPlace {
+    file: PathBuf,
+    /// Where the window is, as far as was noted.
+    now: Option<WindowPlace>,
+    /// What the file holds.
+    written: Option<WindowPlace>,
+}
+
+impl KeptWindowPlace {
+    /// Reads the place an earlier run left in `folder`. A file that is not
+    /// there or is no place: the window opens as the program asks.
+    pub(crate) fn read(folder: &Path) -> KeptWindowPlace {
+        let file: PathBuf = folder.join(FILE_NAME);
+        let place: Option<WindowPlace> = std::fs::read_to_string(&file).ok().and_then(|json| serde_json::from_str(&json).ok());
+        KeptWindowPlace { file, now: place, written: place }
+    }
+
+    /// Writes the place into `attributes`, for a window about to be made.
+    /// Nothing when no place is kept, or no screen can show it.
+    ///
+    /// Off Windows the window is made maximized; on Windows
+    /// `show_maximized` does it, so the window is shown once.
+    pub(crate) fn apply(&mut self, mut attributes: WindowAttributes, event_loop: &ActiveEventLoop) -> WindowAttributes {
+        let main = event_loop.primary_monitor();
+        let screens: Vec<ScreenArea> = main
+            .iter()
+            .cloned()
+            .chain(event_loop.available_monitors().filter(|monitor| Some(monitor) != main.as_ref()))
+            .map(|monitor| ScreenArea {
+                x: f64::from(monitor.position().x),
+                y: f64::from(monitor.position().y),
+                w: f64::from(monitor.size().width),
+                h: f64::from(monitor.size().height),
+                scale: monitor.scale_factor(),
+            })
+            .collect();
+        self.now = self.now.and_then(|place| place.on_screens(&screens));
+        let Some(place) = self.now else { return attributes };
+        attributes = attributes.with_inner_size(LogicalSize::new(place.size_epx.0, place.size_epx.1));
+        if let Some((x, y)) = place.at_px {
+            attributes = attributes.with_position(PhysicalPosition::new(x, y));
+        }
+        if cfg!(not(target_os = "windows")) {
+            attributes = attributes.with_maximized(place.is_maximized);
+        }
+        attributes
+    }
+
+    /// Gives the window just made its size once more, if it has another.
+    ///
+    /// Needed on Windows, where a window is made on the main screen, at
+    /// that screen's scale, and moved to its place after.
+    pub(crate) fn settle(&self, window: &Window) {
+        let Some(place) = self.now else { return };
+        let wanted: PhysicalSize<u32> = LogicalSize::new(place.size_epx.0, place.size_epx.1).to_physical(window.scale_factor());
+        if cfg!(target_os = "windows") && window.inner_size() != wanted {
+            let _ = window.request_inner_size(wanted);
+        }
+    }
+
+    /// Whether the window is to open maximized.
+    pub(crate) fn is_maximized(&self) -> bool {
+        self.now.is_some_and(|place| place.is_maximized)
+    }
+
+    /// Notes where `window` is now. Called as it moves or takes another
+    /// size.
+    ///
+    /// Needed before it is maximized: after that only Windows says what it
+    /// goes back to.
+    pub(crate) fn note(&mut self, window: &Window) {
+        self.now = WindowPlace::of(window, self.now);
+    }
+
+    /// Writes where `window` is into the file, if it is elsewhere than
+    /// the file says: into a file beside it first, then in its place.
+    pub(crate) fn write(&mut self, window: &Window) {
+        self.note(window);
+        if self.now == self.written {
+            return;
+        }
+        let Some(place) = self.now else { return };
+        let beside: PathBuf = self.file.with_extension("tmp");
+        let json: String = serde_json::to_string(&place).expect("three plain fields");
+        match std::fs::write(&beside, json).and_then(|()| std::fs::rename(&beside, &self.file)) {
+            Ok(()) => self.written = self.now,
+            Err(why) => log::warn!("TURBODOT_WINDOW its place is not kept: {why}"),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) use on_windows::{maximized_size, show_maximized};
+
+#[cfg(target_os = "windows")]
+mod on_windows {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED};
+    use winit::dpi::{LogicalSize, PhysicalSize};
+    use winit::window::Window;
+
+    use super::WindowPlace;
+    use crate::window_color::hwnd_of;
+
+    /// The screen `hwnd` is on, whole, and what of it the taskbar leaves.
+    fn screen_of(hwnd: isize) -> Option<(RECT, RECT)> {
+        // SAFETY: all zeros is a valid MONITORINFO.
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: `hwnd` is this process's live window; `info` is ours.
+        let is_known: bool = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) } != 0;
+        is_known.then_some((info.rcMonitor, info.rcWork))
+    }
+
+    /// What the window's frame adds across and down. Across it is two
+    /// edges; down, two edges and the title bar.
+    fn frame_of(window: &Window) -> (i32, i32) {
+        // The frame of a maximized window is the same: the OS puts its
+        // edges past the screen's.
+        let (outer, inner): (PhysicalSize<u32>, PhysicalSize<u32>) = (window.outer_size(), window.inner_size());
+        (outer.width as i32 - inner.width as i32, outer.height as i32 - inner.height as i32)
+    }
+
+    /// The size and place a maximized or minimized window goes back to.
+    pub(super) fn place_to_go_back_to(window: &Window) -> Option<WindowPlace> {
+        let hwnd: isize = hwnd_of(window)?;
+        // SAFETY: all zeros is a valid WINDOWPLACEMENT.
+        let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+        placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        // SAFETY: `hwnd` is this process's live window; `placement` is ours.
+        if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
+            return None;
+        }
+        let rect: RECT = placement.rcNormalPosition;
+        // Windows counts this rectangle from the corner the taskbar
+        // leaves free, not from the screen's.
+        let (screen, free): (RECT, RECT) = screen_of(hwnd)?;
+        let is_minimized: bool = window.is_minimized() == Some(true);
+        // A minimized window has no inside to measure the frame by.
+        if is_minimized {
+            return None;
+        }
+        let (frame_w, frame_h): (i32, i32) = frame_of(window);
+        let size: LogicalSize<f64> = PhysicalSize::new(rect.right - rect.left - frame_w, rect.bottom - rect.top - frame_h).to_logical(window.scale_factor());
+        let is_maximized: bool = window.is_maximized() || placement.flags & WPF_RESTORETOMAXIMIZED != 0;
+        Some(WindowPlace { at_px: Some((rect.left + free.left - screen.left, rect.top + free.top - screen.top)), size_epx: (size.width, size.height), is_maximized })
+    }
+
+    /// The size inside `window`'s frame once it is maximized. `window` is
+    /// not shown yet.
+    ///
+    /// Needed because the first picture is drawn before the window is
+    /// shown: drawn at the smaller size, the window would open with a
+    /// small page in a corner of it.
+    ///
+    /// Mechanism: a maximized window's edges lie past the screen's, so its
+    /// inside is the free part of the screen less the title bar.
+    pub(crate) fn maximized_size(window: &Window) -> Option<PhysicalSize<u32>> {
+        let (_, free): (RECT, RECT) = screen_of(hwnd_of(window)?)?;
+        let (frame_w, frame_h): (i32, i32) = frame_of(window);
+        Some(PhysicalSize::new(u32::try_from(free.right - free.left).ok()?, u32::try_from(free.bottom - free.top - (frame_h - frame_w)).ok()?))
+    }
+
+    /// Shows `window` maximized, in one call to Windows.
+    ///
+    /// Needed in place of winit's `set_maximized`, which shows a hidden
+    /// window and hides it again, and hands the keyboard to another
+    /// program as it does.
+    ///
+    /// WARNING: call `Window::set_visible(true)` right after: winit must
+    /// know that the window is shown.
+    pub(crate) fn show_maximized(window: &Window) {
+        if let Some(hwnd) = hwnd_of(window) {
+            // SAFETY: `hwnd` is this process's live window.
+            unsafe { ShowWindow(hwnd, SW_SHOWMAXIMIZED) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIN: ScreenArea = ScreenArea { x: 0.0, y: 0.0, w: 2560.0, h: 1440.0, scale: 1.0 };
+    /// At the main screen's left, at 150 %.
+    const LEFT: ScreenArea = ScreenArea { x: -2880.0, y: 0.0, w: 2880.0, h: 1800.0, scale: 1.5 };
+
+    fn place(x: i32, y: i32, w: f64, h: f64) -> WindowPlace {
+        WindowPlace { at_px: Some((x, y)), size_epx: (w, h), is_maximized: false }
+    }
+
+    /// A place a screen shows is used as it is, one no screen shows any
+    /// more is the OS's to pick, and no window is bigger than its screen.
+    #[test]
+    fn a_kept_place_is_one_a_screen_shows() {
+        let on_the_left: WindowPlace = place(-2000, 100, 1100.0, 720.0);
+        assert_eq!(on_the_left.on_screens(&[MAIN, LEFT]), Some(on_the_left));
+        assert_eq!(on_the_left.on_screens(&[MAIN]), Some(WindowPlace { at_px: None, ..on_the_left }), "that screen is gone");
+        // Half out at the right: its title bar can still be taken.
+        let half_out: WindowPlace = place(2000, 900, 1100.0, 720.0);
+        assert_eq!(half_out.on_screens(&[MAIN]), Some(half_out));
+        // Its title bar above the screen, or a sliver of it in view.
+        for out in [place(100, -60, 1100.0, 720.0), place(2500, 100, 1100.0, 720.0)] {
+            assert_eq!(out.on_screens(&[MAIN]).and_then(|place| place.at_px), None, "{out:?}");
+        }
+        assert_eq!(place(-2880, 0, 4000.0, 4000.0).on_screens(&[MAIN, LEFT]), Some(place(-2880, 0, 1920.0, 1200.0)));
+        for broken in [place(0, 0, 0.0, 700.0), place(0, 0, f64::NAN, 700.0)] {
+            assert_eq!(broken.on_screens(&[MAIN]), None);
+        }
+    }
+
+    /// A folder with no file, and a file that holds something else: no
+    /// place is kept.
+    #[test]
+    fn a_missing_or_broken_file_keeps_no_place() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("turbodot_window_place_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        assert_eq!(KeptWindowPlace::read(&folder).now, None);
+        std::fs::write(folder.join(FILE_NAME), "{\"at_px\":[1,").expect("the file is written");
+        assert_eq!(KeptWindowPlace::read(&folder).now, None);
+        let kept: WindowPlace = WindowPlace { is_maximized: true, ..place(-5, 7, 900.5, 600.0) };
+        std::fs::write(folder.join(FILE_NAME), serde_json::to_string(&kept).expect("plain fields")).expect("the file is written");
+        assert_eq!(KeptWindowPlace::read(&folder).now, Some(kept));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}

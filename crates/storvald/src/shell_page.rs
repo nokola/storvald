@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::home_page::{HomePage, project_name};
+use crate::home_page::{HomePage, MUSIC, project_name};
+use crate::open_tabs::OpenProject;
 use crate::project_page::ProjectPage;
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 
@@ -30,21 +31,27 @@ impl ShellPage {
     /// Hands the strip a tab for each open project, in the order they
     /// were opened, then shows the picked tab's page.
     fn show_tabs(&self, host: &mut Host<AppState>) {
-        let rows: Vec<Item> = host.app.open_projects.iter().map(|folder| Item::Record(vec![("path".to_string(), ItemValue::Str(folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(folder)))])).collect();
+        let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
         self.show_picked_tabs_page(host);
     }
 
     /// Shows the picked tab's page in the box under the strip: Home's
     /// page, or the page of the picked project. The box keeps a page a
-    /// tab, so a page is made at its tab's first pick only.
+    /// tab, so a page is made at its tab's first pick only: at a start the
+    /// projects of the other tabs are not read.
     fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
         match host.ui.picked_tab(NAMES.tabs) {
             Some(Tab::Project(ItemKey::Str(path))) => {
                 let folder: PathBuf = PathBuf::from(&path);
-                host.nav.show_child_page(NAMES.content, path, move || ProjectPage::new(folder));
+                let left: OpenProject = host.app.tabs.project(&folder).cloned().unwrap_or_else(|| OpenProject::new(folder.clone()));
+                host.app.tabs.picked = Some(folder);
+                host.nav.show_child_page(NAMES.content, path, move || ProjectPage::new(left));
             }
-            _ => host.nav.show_child_page(NAMES.content, HOME_KEY, HomePage::default),
+            _ => {
+                host.app.tabs.picked = None;
+                host.nav.show_child_page(NAMES.content, HOME_KEY, HomePage::default);
+            }
         }
     }
 
@@ -64,8 +71,19 @@ impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
+    /// Shows the tabs of the last run, the same one picked, and starts the
+    /// music when its switch was left on.
+    ///
+    /// Needed here for the music: Home, which has the switch, is not made
+    /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.show_tabs(host);
+        if host.app.settings.is_music_on {
+            host.sound.play_music(MUSIC);
+        }
+        match host.app.tabs.picked.clone() {
+            Some(folder) if host.app.tabs.project(&folder).is_some() => self.show_project(host, &folder),
+            _ => self.show_tabs(host),
+        }
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {

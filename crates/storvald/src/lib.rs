@@ -18,18 +18,24 @@
 //!   (`ui/about_page.gogo`).
 //! - [`settings`]: what is kept between runs: the recent projects, the
 //!   music switch's side.
+//! - [`open_tabs`]: the tabs and how each project's page was left, kept
+//!   between runs too.
+//! - [`project_files`]: what lies in a project's folder, read on a
+//!   thread.
 //! - [`call`]: what a call of the command asks for.
 //!
 //! Pages run on TurboDot: [`program`] makes them with no window, the
 //! command shows that program in one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use turbodot::{IntoPage, Program};
+use turbodot::{AppHost, IntoPage, Program};
 
 pub mod about_page;
 pub mod call;
 pub mod home_page;
+pub mod open_tabs;
+pub mod project_files;
 pub mod project_page;
 pub mod settings;
 pub mod shell_page;
@@ -39,7 +45,8 @@ pub mod tracker;
 
 turbodot::built_pages!();
 
-use settings::Settings;
+use open_tabs::{OpenProject, OpenTabs};
+use settings::{Settings, write_whole};
 use shell_page::ShellPage;
 use skills::Skill;
 use turbodot::gogo::SizeEpx;
@@ -58,15 +65,32 @@ pub struct AppState {
     /// What is kept between runs: the recent projects, the music
     /// switch's side.
     pub settings: Settings,
-    /// File `settings` is kept in. `None`: kept nowhere, as in a test.
-    pub settings_file: Option<PathBuf>,
-    /// Folders of the projects that have a tab in the window, in the
-    /// order they were opened. Not kept between runs.
-    pub open_projects: Vec<PathBuf>,
+    /// The window's tabs, and how each project's page was left.
+    ///
+    /// Gotcha: a project's page writes how it is here when another tab is
+    /// picked, when the window loses the keyboard and when it closes, not
+    /// at each scroll.
+    pub tabs: OpenTabs,
+    /// Folder the files of both are in. `None`: kept nowhere, as in a
+    /// test.
+    pub data_folder: Option<PathBuf>,
+    /// The tabs as their file holds them.
+    written_tabs: OpenTabs,
 }
 
-/// Program's state has no calls of its own: its pages do all the work.
-impl turbodot::App for AppState {}
+impl turbodot::App for AppState {
+    /// The window lost the keyboard: how everything was left is written.
+    ///
+    /// Needed beside `quitting`: a program that is ended by the system's
+    /// own end, or by force, gets no other call.
+    fn focus_lost(host: &mut AppHost<'_, AppState>) {
+        host.app.write_tabs();
+    }
+
+    fn quitting(host: &mut AppHost<'_, AppState>) {
+        host.app.write_tabs();
+    }
+}
 
 impl AppState {
     /// Line with this version and count of skills carried.
@@ -82,17 +106,39 @@ impl AppState {
     /// Returns why the settings could not be written. The lists in
     /// memory are changed either way.
     pub fn open_project(&mut self, folder: PathBuf) -> Result<(), String> {
-        if !self.open_projects.contains(&folder) {
-            self.open_projects.push(folder.clone());
+        if self.tabs.project(&folder).is_none() {
+            self.tabs.projects.push(OpenProject::new(folder.clone()));
         }
+        self.write_tabs();
         self.settings.note_opened(folder);
         self.write_settings()
     }
 
     /// Takes `folder` out of the open projects: its tab closes. It
     /// stays among the recent ones.
-    pub fn close_project(&mut self, folder: &std::path::Path) {
-        self.open_projects.retain(|open| open != folder);
+    pub fn close_project(&mut self, folder: &Path) {
+        self.tabs.projects.retain(|open| open.folder != folder);
+        self.write_tabs();
+    }
+
+    /// Keeps how a project's page is now, for the next start. Nothing for
+    /// a project whose tab is closed.
+    pub fn keep_project(&mut self, project: OpenProject) {
+        if let Some(kept) = self.tabs.projects.iter_mut().find(|kept| kept.folder == project.folder) {
+            *kept = project;
+        }
+    }
+
+    /// Writes the tabs into their file, when there is one and they are
+    /// not what it holds.
+    ///
+    /// Gotcha: says nothing of a write the OS refuses. Nobody is there to
+    /// read it at the close, and the next write tries again.
+    fn write_tabs(&mut self) {
+        let Some(folder) = &self.data_folder else { return };
+        if self.tabs != self.written_tabs && write_whole(&folder.join(open_tabs::FILE_NAME), &self.tabs).is_ok() {
+            self.written_tabs = self.tabs.clone();
+        }
     }
 
     /// Keeps the music switch's side and writes the settings.
@@ -105,8 +151,8 @@ impl AppState {
 
     /// Writes the settings into their file, when there is one.
     fn write_settings(&self) -> Result<(), String> {
-        match &self.settings_file {
-            Some(file) => self.settings.write(file),
+        match &self.data_folder {
+            Some(folder) => self.settings.write(&folder.join(settings::FILE_NAME)),
             None => Ok(()),
         }
     }
@@ -119,16 +165,18 @@ pub struct Start {
     /// files, a save shows in the running window. A test leaves it
     /// false: no page changes under it.
     pub does_follow_page_files: bool,
-    /// File the settings are read from, once, and written to at each
-    /// change. `None`: a first start's settings, kept nowhere.
-    pub settings_file: Option<PathBuf>,
+    /// Folder of what is kept between runs: `settings.json` and
+    /// `tabs.json` are read from it, once, and written to it as they
+    /// change. `None`: a first start, kept nowhere.
+    pub data_folder: Option<PathBuf>,
 }
 
-/// Makes Storvald's pages, open on the window's page with Home's tab
-/// picked, with no window.
+/// Makes Storvald's pages, open on the window's page with the tabs of the
+/// last run, with no window. A first start has Home alone.
 ///
-/// Gotcha: reads the settings' file here, before the first page is
-/// made: Home shows the recent projects in its first frame.
+/// Gotcha: reads two small files here, before the first page is made. Of
+/// the projects only the picked one is read from the disk, on a thread
+/// that works while the window is made.
 ///
 /// Returns why pages cannot show.
 pub fn program(start: Start) -> Result<Program<AppState>, String> {
@@ -140,8 +188,9 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 /// Needed by a test of one page: it starts on that page, with no page
 /// under it and no slide to wait out.
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
-    let settings: Settings = start.settings_file.as_deref().map(Settings::read).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, settings_file: start.settings_file, open_projects: Vec::new() };
+    let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
+    let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

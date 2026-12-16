@@ -7,6 +7,9 @@
 //! Same pages and same window as `storvald.exe`; follows no page file.
 //! `--draw-with gpu` starts it with the GPU alone, `--draw-with
 //! cpu-then-gpu` with the CPU drawing first (`turbodot::DrawWith`).
+//! `--as-left` opens it as `storvald.exe` does, as the last run was left,
+//! and keeps how this one is left: give the process an app data folder of
+//! its own (`LOCALAPPDATA` on Windows), or it is the user's own run.
 //!
 //! Build: `cargo build -p storvald --release --example start_lines`.
 
@@ -37,10 +40,12 @@ fn main() {
     eprintln!("START_LINES main");
     log::set_logger(&StartLines).expect("no logger set before this one");
     log::set_max_level(log::LevelFilter::Info);
-    let program: Program<AppState> = storvald::program(storvald::Start::default()).expect("Storvald's pages");
+    let args: Vec<String> = std::env::args().collect();
+    let is_as_left: bool = args.iter().any(|arg| arg == "--as-left");
+    let start: storvald::Start = storvald::Start { data_folder: is_as_left.then(storvald::settings::data_folder), ..storvald::Start::default() };
+    let program: Program<AppState> = storvald::program(start).expect("Storvald's pages");
     // `--draw-with gpu` or `--draw-with cpu-then-gpu`: a start timed each
     // way with one program.
-    let args: Vec<String> = std::env::args().collect();
-    let options: StartOptions = StartOptions { draw_with: StartOptions::from_args(&args).draw_with, ..StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX) };
+    let options: StartOptions = StartOptions { remembers_window: is_as_left, draw_with: StartOptions::from_args(&args).draw_with, ..StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX) };
     turbodot::start(options, program).expect("a window");
 }

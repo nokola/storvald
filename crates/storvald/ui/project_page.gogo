@@ -9,7 +9,11 @@ View projectPage background=$back {
     Row width=fill, height=fill {
         Column side width=300, height=fill, background=$side {
             Column width=fill, padding=10, spacing=8 {
-                Label projectName text="", font_size=16, font_color=$ink
+                Row width=fill, spacing=8 {
+                    Label projectName text="", width=fill, clip_text=true, font_size=16, font_color=$ink
+                    // How much of every todo file in the project is done.
+                    Label projectPercent text="", font_size=12, font_color=$ink, valign=center
+                }
                 Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=true
             }
             // The tree runs from edge to edge of its side, so a row takes
@@ -38,10 +42,13 @@ View projectPage background=$back {
                     when selected background=$pick
                     when held background=$pick
                 }
-                template TreeItem $title="" {
-                    Row spacing=4, padding=4, padding_left=10 {
+                template TreeItem $title="", $percent_text="" {
+                    Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=10 {
                         Label arrow text=">", width=12, font_size=12, font_color=$dim
-                        Label title text=$title, font_size=13, font_color=$ink
+                        Label title text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
+                        // A folder's: how much of the todo files in it is
+                        // done, at any depth.
+                        Label percentText text=$percent_text, font_size=12, font_color=$ink
                     }
                     when opened arrow.text="v"
                     when leaf arrow.visibility=space_only

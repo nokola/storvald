@@ -1156,6 +1156,12 @@ Tree files width=fill, height=fill, row_height=24, on:activate=FilePressed {
 
 - **Bring an item into view** with `host.ui.scroll_to_key(NAMES.files,
   &ItemKey::from("docs/spec.md"))`.
+- **Keep the same rows in view while items change.** A file deleted above
+  them, or a row that grows, moves every row under it. Ask for the first
+  row in view before the change, `host.ui.row_at_top(NAMES.files)`, and
+  hand it back after it with `host.ui.set_row_at_top(NAMES.files, &at)`.
+  Saved with your settings, it puts the list back at the next start: it
+  names an item, where `scroll_of` is a distance.
 - **Keep what a person changes in the item.** A row that leaves the view
   is used for another item, so a `Check` takes its side from a field
   (`selected=$item.is_done`), and the handler of its `on:change=` writes
@@ -2227,6 +2233,34 @@ What you get:
 
 ---
 
+## How does my window open where the user left it?
+
+Say so where the program starts:
+
+```rust
+pub fn window_options() -> StartOptions {
+    StartOptions { remembers_window: true, ..StartOptions::window("TurboDot tour", SizeEpx::new(960.0, 640.0)) }
+}
+```
+
+`turbodot::start(window_options(), program)` then opens the window at the
+size and the place it had when it closed, and maximized if it was. The
+size in the line is a first start's.
+
+- **A screen that was unplugged**: the window opens on one that is there,
+  and no bigger than it.
+- **Where it is kept**: `window.json`, in the folder your program's files
+  are in (`%LOCALAPPDATA%\<title>` on Windows). It is written when the
+  window loses the keyboard and when it closes.
+- **What it costs a start**: one small file is read.
+- **Linux with Wayland** places every window itself, so only the size
+  comes back.
+
+What your pages show is yours to keep: write it in `App::focus_lost` and
+`App::quitting`, as in the next recipe.
+
+---
+
 ## Where does work go that is the whole program's, and no page's?
 
 Someone draws in your program and presses the home key. An hour later
@@ -2496,16 +2530,17 @@ for the folder it is in, and the page is told:
 - **When**: 50 milliseconds after the last write, and at most a quarter
   of a second after the first. A file saved in three pieces is in the
   list once, and a build that writes a thousand files makes a few calls.
-- **The folder itself in the list** means that Windows, macOS or Linux
-  lost count, which it may when thousands of files change at once. Look
-  at everything again.
-- **It starts right after the call that asked returns.** A save in that
-  instant, some milliseconds, is heard with the file's next save.
+- **The folder itself in the list** means: look at everything again. It
+  comes that first time, and when Windows, macOS or Linux lost count,
+  which it may when thousands of files change at once.
+- **The first call comes when the watch has begun**, a few milliseconds
+  after the ask, with the folder itself in the list. So a file saved
+  while your page was opening is not missed.
 - **It ends with the page.** A page that stays and wants no more calls
   `host.files.stop_watching(&folder)`.
 - **No frame waits for the disk.** TurboDot watches on a thread of its
-  own, started at the first ask, and a window that draws nothing wakes
-  for a change.
+  own, started at the first ask: not even a network drive that is gone
+  holds your window up. A window that draws nothing wakes for a change.
 
 Watching comes with TurboDot's cargo feature `file_watch`, which is on
 by default (the `notify` crate). A build without it, and Android, hear

@@ -19,7 +19,8 @@
 turbodot::built_pages!();
 
 use turbodot::gogo::{KeyId, Locale};
-use turbodot::{AppHost, Program};
+use turbodot::screen::SizeEpx;
+use turbodot::{AppHost, Program, StartOptions};
 
 use edit::EditPage;
 use home::HomePage;
@@ -412,6 +413,12 @@ pub mod export {
             self.folder = Some(folder);
         }
     }
+}
+
+/// Recipe "How does my window open where the user left it?": what
+/// `main.rs` starts the window with.
+pub fn window_options() -> StartOptions {
+    StartOptions { remembers_window: true, ..StartOptions::window("TurboDot tour", SizeEpx::new(960.0, 640.0)) }
 }
 
 /// Recipe "How does a page hear that a file changed?": a plan's text,

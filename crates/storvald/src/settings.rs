@@ -1,6 +1,6 @@
 //! What Storvald keeps between runs (`Settings`): the projects opened,
 //! the last one first, and the side of the music switch. One JSON file a
-//! person can read, in the user's folder for app data (`settings_file`).
+//! person can read, in the user's folder for app data (`data_folder`).
 //!
 //! Needed so the recent projects are there at the next start.
 
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const RECENT_PROJECT_LIMIT: usize = 20;
 
 /// The file's name in Storvald's folder for app data.
-const FILE_NAME: &str = "settings.json";
+pub(crate) const FILE_NAME: &str = "settings.json";
 
 /// What Storvald keeps between runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,22 +44,11 @@ impl Settings {
         std::fs::read_to_string(file).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
     }
 
-    /// Writes the settings into `file`, making its folder when there is
-    /// none.
-    ///
-    /// Needed whole or not at all: the settings go into a file beside
-    /// `file` first, which then takes its place, so a run that ends in
-    /// the middle leaves the earlier settings.
+    /// Writes the settings into `file` (`write_whole`).
     ///
     /// Returns why the file could not be written, in the OS's words.
     pub fn write(&self, file: &Path) -> Result<(), String> {
-        let json: String = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        }
-        let beside: PathBuf = file.with_extension("json.new");
-        std::fs::write(&beside, json).map_err(|e| format!("{}: {e}", beside.display()))?;
-        std::fs::rename(&beside, file).map_err(|e| format!("{}: {e}", file.display()))
+        write_whole(file, self)
     }
 
     /// Puts `folder` first among the recent projects, once, and forgets
@@ -71,11 +60,29 @@ impl Settings {
     }
 }
 
-/// The file Storvald's settings are kept in: `settings.json` in the
-/// folder TurboDot keeps this program's files in
-/// (`turbodot::app_data_dir`: `%LOCALAPPDATA%\Storvald` on Windows).
-pub fn settings_file() -> PathBuf {
-    turbodot::app_data_dir(crate::TITLE).join(FILE_NAME)
+/// Writes `what` into `file` as JSON, making its folder when there is
+/// none.
+///
+/// Needed whole or not at all: it goes into a file beside `file` first,
+/// which then takes its place, so a run that ends in the middle leaves
+/// what was there.
+///
+/// Returns why the file could not be written, in the OS's words.
+pub(crate) fn write_whole(file: &Path, what: &impl Serialize) -> Result<(), String> {
+    let json: String = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    let beside: PathBuf = file.with_extension("json.new");
+    std::fs::write(&beside, json).map_err(|e| format!("{}: {e}", beside.display()))?;
+    std::fs::rename(&beside, file).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// The folder Storvald keeps its files in between runs: the one TurboDot
+/// keeps this program's files in (`turbodot::app_data_dir`:
+/// `%LOCALAPPDATA%\Storvald` on Windows).
+pub fn data_folder() -> PathBuf {
+    turbodot::app_data_dir(crate::TITLE)
 }
 
 #[cfg(test)]

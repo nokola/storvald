@@ -34,12 +34,12 @@ fn shown() -> Program<AppState> {
     shown_with(None)
 }
 
-/// As `shown`, with its settings read from `settings_file` and kept
+/// As `shown`, with its settings read from `data_folder` and kept
 /// there.
-fn shown_with(settings_file: Option<PathBuf>) -> Program<AppState> {
+fn shown_with(data_folder: Option<PathBuf>) -> Program<AppState> {
     // Home alone, with no window's page around it: these are the tests
     // of this one page. The window's tabs have `tests/shell.rs`.
-    let mut program: Program<AppState> = storvald::program_on(HomePage::default(), Start { settings_file, ..Start::default() }).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(HomePage::default(), Start { data_folder, ..Start::default() }).expect("the pages can be shown");
     frame(&mut program, 0.0);
     program
 }
@@ -358,7 +358,7 @@ fn a_picked_folder_is_first_among_the_recent_projects_at_this_start_and_the_next
     let folder: PathBuf = test_folder("recent");
     let settings_file: PathBuf = folder.join("settings.json");
     let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
-    let mut program: Program<AppState> = shown_with(Some(settings_file.clone()));
+    let mut program: Program<AppState> = shown_with(Some(folder.clone()));
     run(&mut program, 1.0);
 
     pick(&mut program, HOME.new_game, Some(&lander), 2.0);
@@ -371,7 +371,7 @@ fn a_picked_folder_is_first_among_the_recent_projects_at_this_start_and_the_next
     assert_eq!(recent_rows(&program), [lander.display().to_string(), notes.display().to_string()], "each project once");
     assert_eq!(Settings::read(&settings_file).recent_projects, [lander.clone(), notes.clone()]);
 
-    let next_start: Program<AppState> = shown_with(Some(settings_file));
+    let next_start: Program<AppState> = shown_with(Some(folder.clone()));
     assert_eq!(recent_rows(&next_start), [lander.display().to_string(), notes.display().to_string()], "there in the first frame of the next start");
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -412,7 +412,7 @@ fn a_recent_project_s_row_opens_it_again_and_a_gone_folder_says_so() {
 fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     let folder: PathBuf = test_folder("music");
     let settings_file: PathBuf = folder.join("settings.json");
-    let mut program: Program<AppState> = shown_with(Some(settings_file.clone()));
+    let mut program: Program<AppState> = shown_with(Some(folder.clone()));
     assert_eq!(program.take_sound_ask(), None, "a first start plays nothing");
     assert_eq!(program.music(), None);
     run(&mut program, 1.0);
@@ -429,7 +429,7 @@ fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     let on_at: RectEpx = rect(&program, HOME.music.thumb);
     assert!(off_at.x < on_at.x, "the plate slid to the second side: {off_at:?}, {on_at:?}");
 
-    let mut next_start: Program<AppState> = shown_with(Some(settings_file.clone()));
+    let mut next_start: Program<AppState> = shown_with(Some(folder.clone()));
     assert!(home(&next_start).is_music_on);
     assert_eq!(next_start.take_sound_ask(), Some(SoundAsk::PlayMusic(MUSIC)), "a switch left on plays at the next start");
     // A switch left on slides to its side as the page opens.

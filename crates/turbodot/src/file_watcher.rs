@@ -1,10 +1,13 @@
 //! Watches the folders the pages asked for (`FilesAsk`) through the OS,
 //! with the `notify` crate (cargo feature `file_watch`).
 //!
-//! Needed on a thread of its own: the OS says a saved file in several
-//! pieces (emptied, written, its time changed), and a build writes
-//! thousands of files. The thread waits until the writing rests, then
-//! hands the loop one list with each path once.
+//! Needed on threads of its own, two of them. One starts and ends the
+//! watches: Linux looks into every folder under a watched one, and a
+//! network drive that is gone answers after many seconds. The other waits
+//! for changes: the OS says a saved file in several pieces (emptied,
+//! written, its time changed), and a build writes thousands of files. It
+//! waits until the writing rests, then hands the loop one list with each
+//! path once.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -25,11 +28,18 @@ const LONGEST_WAIT: Duration = Duration::from_millis(250);
 /// until the loop runs.
 type Wake = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
-/// The loop's end of the thread that watches folders.
+/// Each watched folder: as the page named it, and as the OS may.
+///
+/// Needed because macOS names a file by its folder's real place
+/// (`/private/var` for `/var`), and a page compares with its own name for
+/// it.
+type Folders = Arc<Mutex<Vec<(PathBuf, PathBuf)>>>;
+
+/// The loop's end of the threads that watch folders.
 #[derive(Default)]
 pub(crate) struct FileWatcher {
     /// `None` until the first ask: a program that watches nothing starts
-    /// no thread.
+    /// no threads.
     watch: Option<Watch>,
     /// Shared with the thread, and set later than it starts.
     ///
@@ -39,13 +49,9 @@ pub(crate) struct FileWatcher {
 }
 
 struct Watch {
-    watcher: RecommendedWatcher,
-    /// Each watched folder: as the page named it, and as the OS may.
-    ///
-    /// Needed because macOS names a file by its folder's real place
-    /// (`/private/var` for `/var`), and a page compares with its own
-    /// name for it.
-    folders: Vec<(PathBuf, PathBuf)>,
+    /// Asks on their way to the thread that starts and ends the watches.
+    asks: Sender<FilesAsk>,
+    folders: Folders,
     /// Lists of changed paths, one at a time.
     changed: Receiver<Vec<PathBuf>>,
 }
@@ -61,33 +67,19 @@ impl FileWatcher {
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(wake));
     }
 
-    /// Carries `ask` out, starting the thread at the first one.
+    /// Hands `ask` to the thread that carries it out, starting the threads
+    /// at the first one.
     pub(crate) fn carry_out(&mut self, ask: FilesAsk) {
         log::info!("TURBODOT_FILES {ask:?}");
-        match ask {
-            FilesAsk::Watch(folder) => {
-                if self.watch.is_none() {
-                    match Watch::start(self.wake.clone()) {
-                        Ok(watch) => self.watch = Some(watch),
-                        Err(why) => return log::warn!("TURBODOT_FILES no folder can be watched: {why}"),
-                    }
-                }
-                if let Some(watch) = &mut self.watch
-                    && let Err(why) = watch.watcher.watch(&folder, RecursiveMode::Recursive)
-                {
-                    return log::warn!("TURBODOT_FILES `{}` is not watched: {why}", folder.display());
-                }
-                if let Some(watch) = &mut self.watch {
-                    let real: PathBuf = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-                    watch.folders.push((folder, real));
-                }
+        if self.watch.is_none() {
+            match Watch::start(self.wake.clone()) {
+                Ok(watch) => self.watch = Some(watch),
+                Err(why) => return log::warn!("TURBODOT_FILES no folder can be watched: {why}"),
             }
-            FilesAsk::StopWatching(folder) => {
-                let Some(watch) = &mut self.watch else { return };
-                // An error: the folder was never watched, or is deleted.
-                let _ = watch.watcher.unwatch(&folder);
-                watch.folders.retain(|(of, _)| *of != folder);
-            }
+        }
+        if let Some(watch) = &self.watch {
+            // An error: the OS refused to watch at all, said in the log.
+            let _ = watch.asks.send(ask);
         }
     }
 
@@ -98,7 +90,7 @@ impl FileWatcher {
         for paths in watch.changed.try_iter() {
             if paths.is_empty() {
                 // Changes were lost: each folder stands for all it holds.
-                out.extend(watch.folders.iter().map(|(folder, _)| folder.clone()));
+                out.extend(watch.folders.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(folder, _)| folder.clone()));
             }
             out.extend(paths.iter().map(|path| watch.as_the_page_names(path)));
         }
@@ -110,18 +102,70 @@ impl FileWatcher {
 
 impl Watch {
     fn start(wake: Wake) -> Result<Watch, String> {
-        let (to_thread, events): (Sender<notify::Result<Event>>, Receiver<notify::Result<Event>>) = mpsc::channel();
-        let watcher: RecommendedWatcher = notify::recommended_watcher(to_thread).map_err(|e| e.to_string())?;
+        let (asks, to_carry_out): (Sender<FilesAsk>, Receiver<FilesAsk>) = mpsc::channel();
         let (to_loop, changed): (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>) = mpsc::channel();
-        std::thread::Builder::new().name("turbodot-files".to_string()).spawn(move || gather(&events, &to_loop, &wake)).map_err(|e| e.to_string())?;
-        Ok(Watch { watcher, folders: Vec::new(), changed })
+        let folders: Folders = Folders::default();
+        let of_thread: Folders = folders.clone();
+        std::thread::Builder::new().name("turbodot-watches".to_string()).spawn(move || carry_out_asks(&to_carry_out, &of_thread, to_loop, wake)).map_err(|e| e.to_string())?;
+        Ok(Watch { asks, folders, changed })
     }
 
     fn as_the_page_names(&self, path: &Path) -> PathBuf {
-        if self.folders.iter().any(|(folder, _)| path.starts_with(folder)) {
+        let folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        if folders.iter().any(|(folder, _)| path.starts_with(folder)) {
             return path.to_path_buf();
         }
-        self.folders.iter().find_map(|(folder, real)| path.strip_prefix(real).ok().map(|rest| folder.join(rest))).unwrap_or_else(|| path.to_path_buf())
+        folders.iter().find_map(|(folder, real)| path.strip_prefix(real).ok().map(|rest| folder.join(rest))).unwrap_or_else(|| path.to_path_buf())
+    }
+}
+
+/// The thread that starts and ends the watches, until the loop is gone. It
+/// owns the OS's watcher, and starts the thread that gathers what that
+/// says.
+///
+/// A watch that has begun is said as a change of the folder itself:
+/// what changed between the page's ask and that moment was not seen.
+fn carry_out_asks(asks: &Receiver<FilesAsk>, folders: &Folders, to_loop: Sender<Vec<PathBuf>>, wake: Wake) {
+    let (to_gather, events): (Sender<notify::Result<Event>>, Receiver<notify::Result<Event>>) = mpsc::channel();
+    let mut watcher: RecommendedWatcher = match notify::recommended_watcher(to_gather) {
+        Ok(watcher) => watcher,
+        Err(why) => return log::warn!("TURBODOT_FILES no folder can be watched: {why}"),
+    };
+    if let Err(why) = std::thread::Builder::new().name("turbodot-files".to_string()).spawn({
+        let (to_loop, wake): (Sender<Vec<PathBuf>>, Wake) = (to_loop.clone(), wake.clone());
+        move || gather(&events, &to_loop, &wake)
+    }) {
+        return log::warn!("TURBODOT_FILES no folder can be watched: {why}");
+    }
+    while let Ok(ask) = asks.recv() {
+        match ask {
+            FilesAsk::Watch(folder) => {
+                let real: PathBuf = folder.canonicalize().unwrap_or_else(|_| folder.clone());
+                // Known before the first change in it can come.
+                folders.lock().unwrap_or_else(PoisonError::into_inner).push((folder.clone(), real));
+                if let Err(why) = watcher.watch(&folder, RecursiveMode::Recursive) {
+                    log::warn!("TURBODOT_FILES `{}` is not watched: {why}", folder.display());
+                    folders.lock().unwrap_or_else(PoisonError::into_inner).retain(|(of, _)| *of != folder);
+                    continue;
+                }
+                if to_loop.send(vec![folder]).is_err() {
+                    return;
+                }
+                call(&wake);
+            }
+            FilesAsk::StopWatching(folder) => {
+                // An error: the folder was never watched, or is deleted.
+                let _ = watcher.unwatch(&folder);
+                folders.lock().unwrap_or_else(PoisonError::into_inner).retain(|(of, _)| *of != folder);
+            }
+        }
+    }
+}
+
+/// Wakes the loop: there are changes to take.
+fn call(wake: &Wake) {
+    if let Some(wake) = &*wake.lock().unwrap_or_else(PoisonError::into_inner) {
+        wake();
     }
 }
 
@@ -157,9 +201,7 @@ fn gather(events: &Receiver<notify::Result<Event>>, to_loop: &Sender<Vec<PathBuf
             if to_loop.send(list).is_err() {
                 return;
             }
-            if let Some(wake) = &*wake.lock().unwrap_or_else(PoisonError::into_inner) {
-                wake();
-            }
+            call(wake);
         }
     }
 }
@@ -194,6 +236,7 @@ mod tests {
             }
             heard
         };
+        hear(&mut watcher, std::slice::from_ref(&folder));
         let plan: PathBuf = folder.join("docs").join("plan.md");
         for text in ["", "# Plan", "# Plan\n- TODO"] {
             std::fs::write(&plan, text).expect("the file is written");

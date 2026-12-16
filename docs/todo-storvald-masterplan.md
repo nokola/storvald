@@ -132,6 +132,8 @@ no folder dialog, no sound, no setting it saves.
 | MP18 | `storvald.exe` is signed | <span style='color:orange'>LATER</span> the user's (a certificate is bought in a person's or a company's name) |
 | MP19 | A short loop for trying a design, by hand or by an AI | <span style='color:red'>TODO</span> |
 | MP20 | Idea: Storvald improves itself from feedback given inside it; a tool for capturing, building and expressing intent | <span style='color:orange'>LATER</span> an idea of the user's (2026-12-15), not designed |
+| MP21 | Storvald opens as it was left: window, tabs, each tab's tree | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
+| MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 
 ## The points
 
@@ -683,6 +685,67 @@ no folder dialog, no sound, no setting it saves.
   ideas in one line, kept as written. Not designed: what the feedback
   is given on, who acts on it (the person, the AI session), and what
   the intent tool holds are the user's to say.
+
+- <span style='color:orange'>PENDING</span> **MP21: Storvald opens as it was left: window, tabs, each tab's tree.**
+  The user, 2026-12-15: "remember open tabs, open folders and window
+  size/place, active tab. remember open items in tree and position as
+  well. Also I still want instant startup".
+  Claude's design, for the user's review:
+  1. The window's size, place and whether it is maximized: TurboDot's,
+     for any program (`StartOptions::remembers_window`), in
+     `window.json` in the program's data folder. A place no screen
+     shows now is not used.
+  2. The tabs, the picked one, and for each project its open folders,
+     its picked file and where its tree was scrolled: Storvald's, in
+     `tabs.json` beside `settings.json`. Written when a tab opens or
+     closes, when the window loses the keyboard, and at the close.
+  3. The scroll is kept as the first row in view, by its key, not as a
+     distance: files may come and go between two runs.
+  4. Instant: only the picked tab's project is read. Its folders are
+     read and its trackers counted on a thread that starts before the
+     window is made; the first frame takes what it has. The watcher of
+     the folder starts on a thread too.
+  Checks: a run closed and started again shows the same; the time to
+  the window on screen, before and after (`scripts/start-times.ps1`).
+  - BUILT 2026-12-15 as designed: `StartOptions::remembers_window`
+    (TurboDot, `window_place.rs`), `tabs.json` (`open_tabs.rs`),
+    `row_at_top` and `set_row_at_top` (gogo, `host.ui`), the reader
+    (`project_files.rs`). The files in view are counted first, and the
+    tree holds its place while the others get their bars.
+    Times, from the process's making to the window on screen, the
+    middle of 11 starts: 48 ms before; 49 ms on Home; 55 ms on the
+    user's own PaintTest1 with `FanRust/docs` open, where the first
+    frame waited 0 ms for the disk and has more to draw; 71 ms
+    maximized on a 3840 wide screen, four times the pixels.
+    A maximized start was looked at by its numbers on Windows alone: the
+    first picture had the window's size, the window was in front, and
+    the place it goes back to was kept. Not run on a Mac or Linux.
+    Home's music starts with the window when its switch was left on,
+    also when a project's tab shows.
+    Checks: `the_window_opens_as_it_was_left`,
+    `a_list_comes_back_to_its_row_at_top`,
+    `a_kept_place_is_one_a_screen_shows`. PENDING - the user's eyes on
+    the real window.
+
+- <span style='color:orange'>PENDING</span> **MP22: A folder's row says how much of the todo files in it is done.**
+  The user, 2026-12-15: "on every parent (ancestor as well) folder that
+  has todo files, show the % completed total. That will make it obvious
+  how to find the todos. No need for a bar on each folder, just x% on
+  the right side".
+  Claude's design, for the user's review: the percent is of all the
+  items of all the trackers in the folder, at any depth, not the middle
+  of the files' percents. A closed folder has it too, so the whole
+  project is read, on a thread, after the first frame; what git ignores
+  (`target`, `node_modules`) is passed. A saved file changes its folders
+  with it.
+  Checks: a tracker two folders down changes both folders' percents when
+  it is saved, closed folders too; a tracker in an ignored folder
+  changes none.
+  - BUILT 2026-12-15 (crate `ignore`, ripgrep's). The project's own name
+    at the top of the tree has its total too. All of PaintTest1 is read
+    and counted in 0.16 s, on a thread, after the first frame. Check:
+    `a_folder_says_how_much_of_the_todo_files_in_it_is_done`. PENDING -
+    the user's eyes on the real window.
 
 ## Questions for the user
 

@@ -73,6 +73,18 @@ fn open(program: &mut Program<AppState>, folder: &Path, t: f64) {
     assert!(matches!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { .. })), "the button asks for a folder");
     assert!(program.folder_picked(Some(folder.to_path_buf())), "Home waits for the folder");
     frame(program, 1.0 / 60.0);
+    read_to_the_end(program);
+}
+
+/// Frames until the project's page has read all of its project: the read
+/// runs on a thread.
+fn read_to_the_end(program: &mut Program<AppState>) {
+    let started: std::time::Instant = std::time::Instant::now();
+    while program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.is_reading()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(program, 1.0 / 60.0);
+    }
 }
 
 /// The picked tab.
@@ -206,7 +218,7 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert!(program.child_page::<HomePage>(SHELL.content).is_some());
     // A closed project stays among the recent ones.
     assert_eq!(program.app().settings.recent_projects, [notes, lander]);
-    assert!(program.app().open_projects.is_empty());
+    assert!(program.app().tabs.projects.is_empty());
 }
 
 /// While a project's tab shows, Home is asleep: its stars stand still
@@ -279,4 +291,113 @@ fn the_window_is_drawn_with_its_tabs() {
     }
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_home.png")).expect("the picture is saved");
+}
+
+/// Closed and started again, the window shows what it showed, in its first
+/// frame: the tabs, the picked one, and in its project the open folders,
+/// the selected row, the file at the right and the rows in view. Only the
+/// picked tab's project has a page; another is as it was left when its tab
+/// is picked. A start with Home picked opens on Home.
+#[test]
+fn the_window_opens_as_it_was_left() {
+    let folder: PathBuf = test_folder("as_it_was_left");
+    let (lander, notes): (PathBuf, PathBuf) = (project_in(&folder, "Moon Lander"), project_in(&folder, "notes"));
+    for number in 0..80 {
+        for within in ["docs", "docs/old"] {
+            std::fs::create_dir_all(lander.join(within)).expect("the folder can be made");
+            std::fs::write(lander.join(format!("{within}/{number:02}.md")), "- DONE a\n- TODO b\n").expect("the file can be written");
+        }
+    }
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        program
+    };
+    /// The tree's rows in view with their places, the selected ones, and
+    /// what the page shows at the right.
+    type Looks = (Vec<(String, f32)>, Vec<ItemKey>, String);
+    fn looks(program: &Program<AppState>) -> Looks {
+        let ui: &PageUi = content(program);
+        let layout = ui.layout().expect("laid out");
+        let view: RectEpx = layout.rect(PROJECT.files);
+        let mut rows: Vec<(String, f32)> = ui
+            .rows(PROJECT.rows)
+            .into_iter()
+            .map(|row| (row, layout.rect(row)))
+            .filter(|(_, rect)| rect.h > Epx(0.0) && rect.bottom() > view.y && rect.y < view.bottom())
+            .map(|(row, rect)| (format!("{:?}", ui.row_key(row)), rect.y.0.round()))
+            .collect();
+        rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+        (rows, ui.selected_keys(PROJECT.files), ui.text_of(PROJECT.picked_file).unwrap_or("").to_string())
+    }
+
+    let mut program: Program<AppState> = start();
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    open(&mut program, &notes, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &lander, 4.0);
+    let mut t: f64 = 5.0;
+    let mut tap_row = |program: &mut Program<AppState>, path: &str| {
+        let row: NodeId = content(program).rows(PROJECT.rows).into_iter().find(|row| content(program).row_key(*row) == Some(&ItemKey::from(path))).expect("a row in view");
+        let rect: RectEpx = content(program).layout().expect("laid out").rect(row);
+        t += 1.0;
+        tap_at(program, PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 }, t);
+    };
+    tap_row(&mut program, "docs");
+    tap_row(&mut program, "docs/old");
+    tap_row(&mut program, "docs/old/03.md");
+    for _ in 0..12 {
+        let at: PointEpx = content(&program).layout().expect("laid out").rect(PROJECT.files).center();
+        program.wheel(at, -3.0, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    read_to_the_end(&mut program);
+    for _ in 0..40 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let left: Looks = looks(&program);
+    assert!(left.0.first().is_some_and(|(key, _)| key.contains("docs/")) && left.0.len() > 8, "scrolled into the files: {:?}", left.0);
+    assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from("docs/old/03.md")], "docs/old/03.md"));
+    program.quitting();
+
+    let mut again: Program<AppState> = start();
+    assert_eq!(tab_folders(&again), [notes.clone(), lander.clone()]);
+    assert_eq!((picked(&again), shown_project(&again)), (Some(tab_of(&lander)), Some(lander.clone())));
+    assert_eq!(looks(&again), left, "in the first frame");
+    assert!(!again.with_page::<HomePage>(|_, _| {}), "Home is made when its tab is picked");
+    read_to_the_end(&mut again);
+    for _ in 0..40 {
+        frame(&mut again, 1.0 / 60.0);
+    }
+    assert_eq!(looks(&again), left, "and it stays there once the whole project is read");
+
+    // A file above the rows in view is gone, and so is an open folder's
+    // path: the same rows are in view at the next start.
+    again.focus_lost();
+    drop(again);
+    std::fs::remove_file(lander.join("docs/old/00.md")).expect("the file can be deleted");
+    let mut later: Program<AppState> = start();
+    assert_eq!(looks(&later), left, "kept by the row, not by the distance");
+
+    // Home picked: the next start is on Home, and the project is as it
+    // was when its tab is picked.
+    read_to_the_end(&mut later);
+    tap_tab(&mut later, SHELL.home, 100.0);
+    later.quitting();
+    let mut home: Program<AppState> = start();
+    assert_eq!(picked(&home), Some(Tab::Home));
+    assert!(home.child_page::<HomePage>(SHELL.content).is_some());
+    let tab: NodeId = project_tab(&home, 1);
+    tap_tab(&mut home, tab, 101.0);
+    assert_eq!(looks(&home), left);
+
+    // The project's folder is gone: its tab stays, and says so.
+    std::fs::remove_dir_all(&lander).expect("the folder can be deleted");
+    home.quitting();
+    let gone: Program<AppState> = start();
+    assert_eq!(shown_project(&gone), Some(lander));
+    assert_eq!(content(&gone).text_of(PROJECT.no_files), Some("This folder is not there now."));
+    let _ = std::fs::remove_dir_all(&folder);
 }

@@ -8,9 +8,14 @@
 //! The tree follows the disk: a file that is made, renamed or deleted
 //! comes and goes in it, and a `.md` file with items that have a status
 //! (`tracker`) shows how much of them is completed, counted again as the
-//! file is saved.
+//! file is saved. A folder's row shows it for all the todo files in it,
+//! at any depth, once the project was looked through: a moment after the
+//! page's first frame, on a thread (`project_files`).
+//!
+//! The page opens as it was left (`open_tabs`): its open folders, its
+//! file, and where the tree was scrolled to.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,123 +23,122 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::home_page::project_name;
-use crate::tracker::{Progress, progress_of};
+use crate::open_tabs::{OpenProject, TopRow};
+use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_markdown, key_of, project_rows};
+use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE};
 
-/// The one folder of a project the tree leaves out: git's own store,
-/// thousands of files no person reads.
-const LEFT_OUT: &str = ".git";
-
-/// How long one frame may count trackers: the rest waits for the next
-/// frame, so a folder of hundreds opens at once and fills in.
+/// How long one frame may count todo files that were saved: the rest
+/// waits for the next frame, so a checkout that writes hundreds of them
+/// stops no scroll.
 const COUNT_A_FRAME: Duration = Duration::from_millis(4);
 
-/// One row of a project's tree: a folder or a file under the project's
-/// folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileRow {
-    /// Where it is, from the project's folder, with `/` between the
-    /// parts (`src/ui/home.gogo`): the row's key. Two files of one name
-    /// in two folders are two keys.
-    pub path: String,
-    /// Its own name (`home.gogo`): what the row shows.
-    pub name: String,
-    /// How deep it sits: 0 for what lies in the project's folder itself.
-    pub level: u16,
-    /// A file: its row does not open.
-    pub is_file: bool,
-}
+/// How long the page's first frame waits for its files: they come in a
+/// few milliseconds, and the page opens with its tree in it. A drive that
+/// is asleep or gone takes longer, and the page opens without.
+const WAIT_FOR_ROWS: Duration = Duration::from_millis(100);
 
-/// Reads what lies in `folder` into `rows`, folders first, each list by
-/// name with no notice of capitals, and after each folder `is_open`
-/// answers yes for, what lies in it, one level deeper.
-///
-/// Needed in one walk so the rows come in the order a Tree takes them:
-/// a folder, then what it holds.
-///
-/// Gotcha: a folder that cannot be read (no leave to, or deleted since
-/// its row was made) adds no row: it shows as an empty folder.
-///
-/// `key` is `folder`'s own path from the project's folder ("" for the
-/// project's folder), and `level` the level of the rows it adds.
-fn read_rows(folder: &Path, key: &str, level: u16, is_open: &dyn Fn(&str) -> bool, rows: &mut Vec<FileRow>) {
-    let Ok(entries) = std::fs::read_dir(folder) else { return };
-    let mut found: Vec<(bool, String)> = entries
-        .filter_map(Result::ok)
-        .map(|entry| (!entry.path().is_dir(), entry.file_name().to_string_lossy().into_owned()))
-        .filter(|(is_file, name)| *is_file || name != LEFT_OUT)
-        .collect();
-    found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())).then_with(|| a.1.cmp(&b.1)));
-    for (is_file, name) in found {
-        let path: String = if key.is_empty() { name.clone() } else { format!("{key}/{name}") };
-        let is_read: bool = !is_file && is_open(&path);
-        rows.push(FileRow { path: path.clone(), name: name.clone(), level, is_file });
-        if is_read {
-            read_rows(&folder.join(&name), &path, level + 1, is_open, rows);
-        }
-    }
-}
+/// What an empty tree says.
+const READING_NOTE: &str = "Reading the folder…";
+const EMPTY_NOTE: &str = "This folder is empty.";
+const GONE_NOTE: &str = "This folder is not there now.";
 
-/// The rows of the project in `folder` that a tree with the folders
-/// `is_open` answers yes for shows: what lies in the project's folder,
-/// and under each open folder what lies in it.
-pub fn project_rows(folder: &Path, is_open: &dyn Fn(&str) -> bool) -> Vec<FileRow> {
-    let mut rows: Vec<FileRow> = Vec::new();
-    read_rows(folder, "", 0, is_open, &mut rows);
-    rows
-}
-
-/// Whether the file at `path` can be a tracker: Markdown, by its name.
-fn is_markdown(path: &str) -> bool {
-    path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("md"))
-}
-
-/// The folder `path` lies in, from the project's folder: "" for what lies
-/// in the project's folder itself.
-fn folder_of(path: &str) -> &str {
-    path.rsplit_once('/').map_or("", |(folder, _)| folder)
-}
-
-/// A row of the tree as the tree takes it: `progress` is what its file
-/// tracks, `None` for a folder, a file that tracks nothing, and one not
-/// counted yet.
+/// A row of the tree as the tree takes it. `progress` is what its file
+/// tracks, or the todo files in its folder together; `None` for a file
+/// that tracks nothing, a folder that holds none, and one not counted yet.
 fn item_of(row: &FileRow, progress: Option<&Progress>) -> Item {
+    let is_tracker: bool = row.is_file && progress.is_some();
     let mut fields: Vec<(String, ItemValue)> = vec![
         ("path".to_string(), ItemValue::Str(row.path.clone())),
-        ("type".to_string(), ItemValue::Str(if progress.is_some() { "tracker" } else { "file" }.to_string())),
+        ("type".to_string(), ItemValue::Str(if is_tracker { "tracker" } else { "file" }.to_string())),
         ("name".to_string(), ItemValue::Str(row.name.clone())),
         ("level".to_string(), ItemValue::Int(i64::from(row.level))),
         ("is_file".to_string(), ItemValue::Bool(row.is_file)),
+        ("percent_text".to_string(), ItemValue::Str(percent_text(progress))),
     ];
-    if let Some(progress) = progress {
+    if let (true, Some(progress)) = (is_tracker, progress) {
         fields.push(("left".to_string(), ItemValue::Str(progress.in_short())));
         fields.push(("percent".to_string(), ItemValue::Int(i64::from(progress.percent()))));
-        fields.push(("percent_text".to_string(), ItemValue::Str(format!("{}%", progress.percent()))));
     }
     Item::Record(fields)
 }
 
-/// A project's page: the project's folder, and the rows of its tree as
-/// they were last read.
+/// Changes the tree's rows with `change`, and has the tree show the same
+/// files after it: rows above the ones in view may come, go or grow.
+///
+/// A tree at its top stays there: what comes first shows.
+fn keeping_its_place(host: &mut Host<AppState>, change: impl FnOnce(&mut Host<AppState>)) {
+    let at: Option<RowAtTop> = host.ui.row_at_top(NAMES.files).filter(|_| host.ui.scroll_of(NAMES.files).y > Epx::ZERO);
+    change(host);
+    if let Some(at) = at {
+        host.ui.set_row_at_top(NAMES.files, &at);
+    }
+}
+
+/// `57%`; nothing for nothing.
+fn percent_text(progress: Option<&Progress>) -> String {
+    progress.map(|progress| format!("{}%", progress.percent())).unwrap_or_default()
+}
+
+/// A project's page: the project's folder, the rows of its tree as they
+/// were last read, and how much of its todo files is done.
 pub struct ProjectPage {
     folder: PathBuf,
+    /// How the page was left, until its first rows show.
+    left: Option<OpenProject>,
     /// The rows the tree has, in its order. Read again from the disk
     /// each time a folder opens.
     rows: Vec<FileRow>,
+    /// How often the rows were read here, not by `reading`: rows it brings
+    /// are older than one of these that came after its start.
+    reads_of_rows: u32,
     /// What each `.md` file tracks, by its path: `None` for one that
     /// tracks nothing. A file not in it was not counted yet, or was
     /// saved since.
     counted: HashMap<String, Option<Progress>>,
     /// The paths still to count, first to last.
     to_count: VecDeque<String>,
+    /// Every folder and `.md` file of the project but what git ignores.
+    /// `None` until the project was looked through, a moment after the
+    /// page's first frame.
+    todo_files: Option<TodoFiles>,
+    /// How much is done in each folder, by its path. Empty until then.
+    folders: HashMap<String, Progress>,
+    /// Folders that came and that the look through the project passed: git
+    /// ignores them.
+    passed: HashSet<String>,
+    /// The read that runs, with `reads_of_rows` at its start.
+    reading: Option<(Reading, u32)>,
+    /// The whole project is to be looked through (again).
+    is_look_due: bool,
+    /// The page's first frame has waited for its rows (`WAIT_FOR_ROWS`).
+    has_waited: bool,
+    /// The `.md` files that changed while a read ran: it may have read
+    /// them before.
+    saved_since: HashSet<String>,
     /// The file that was pressed last.
     picked: Option<String>,
 }
 
 impl ProjectPage {
-    /// Page of the project in `folder`.
-    pub fn new(folder: PathBuf) -> ProjectPage {
-        ProjectPage { folder, rows: Vec::new(), counted: HashMap::new(), to_count: VecDeque::new(), picked: None }
+    /// The page of a project, as it was left.
+    pub fn new(left: OpenProject) -> ProjectPage {
+        ProjectPage {
+            folder: left.folder.clone(),
+            left: Some(left),
+            rows: Vec::new(),
+            reads_of_rows: 0,
+            counted: HashMap::new(),
+            to_count: VecDeque::new(),
+            todo_files: None,
+            folders: HashMap::new(),
+            passed: HashSet::new(),
+            reading: None,
+            is_look_due: true,
+            has_waited: false,
+            saved_since: HashSet::new(),
+            picked: None,
+        }
     }
 
     /// The project's folder.
@@ -148,6 +152,24 @@ impl ProjectPage {
         &self.rows
     }
 
+    /// Whether the page still reads the disk: its folders' percents may
+    /// not be there yet.
+    pub fn is_reading(&self) -> bool {
+        self.reading.is_some() || self.is_look_due || !self.to_count.is_empty()
+    }
+
+    /// What the file at `path` tracks, or the todo files in the folder
+    /// there together ("" for the project's own); `None` when that is
+    /// nothing or not counted yet.
+    pub fn progress(&self, path: &str) -> Option<&Progress> {
+        self.counted.get(path).and_then(Option::as_ref).or_else(|| self.folders.get(path))
+    }
+
+    /// The folders that are open in the tree, by their paths.
+    fn open_folders(host: &Host<AppState>) -> HashSet<String> {
+        host.ui.opened_keys(NAMES.files).iter().filter_map(|key| if let ItemKey::Str(path) = key { Some(path.clone()) } else { None }).collect()
+    }
+
     /// Reads the project's folder and every open folder from the disk
     /// and hands the tree its rows.
     ///
@@ -155,22 +177,28 @@ impl ProjectPage {
     /// not read before it opens, and what was read before may have
     /// changed on the disk since. The tree keeps each row's side (open,
     /// selected, under the keyboard's cursor) by its path.
-    fn show_files(&mut self, host: &mut Host<AppState>) {
-        let open: &[ItemKey] = host.ui.opened_keys(NAMES.files);
-        self.rows = project_rows(&self.folder, &|path: &str| open.iter().any(|key| matches!(key, ItemKey::Str(open_path) if open_path == path)));
-        self.to_count = self.rows.iter().filter(|row| row.is_file && is_markdown(&row.path) && !self.counted.contains_key(&row.path)).map(|row| row.path.clone()).collect();
-        // Most projects are counted here: their rows come with their bars
-        // and move no more.
+    fn read_rows(&mut self, host: &mut Host<AppState>) {
+        let open: HashSet<String> = ProjectPage::open_folders(host);
+        self.rows = project_rows(&self.folder, &|path: &str| open.contains(path));
+        self.reads_of_rows += 1;
+        for row in self.rows.iter().filter(|row| row.is_file && is_markdown(&row.path)) {
+            if !self.counted.contains_key(&row.path) && !self.to_count.contains(&row.path) {
+                self.to_count.push_back(row.path.clone());
+            }
+        }
+        // Most are counted here: their rows come with their bars and move
+        // no more.
         self.count_for(COUNT_A_FRAME);
-        let items: Vec<Item> = self.rows.iter().map(|row| item_of(row, self.progress(&row.path))).collect();
-        host.ui.set_items(NAMES.rows, &items).expect("each row has a path of its own");
-        self.show_picked(host);
+        self.show_rows(host);
     }
 
-    /// What the file at `path` tracks; `None` when that is nothing or not
-    /// counted yet.
-    pub fn progress(&self, path: &str) -> Option<&Progress> {
-        self.counted.get(path)?.as_ref()
+    /// Hands the tree its rows with what each tracks.
+    fn show_rows(&self, host: &mut Host<AppState>) {
+        let items: Vec<Item> = self.rows.iter().map(|row| item_of(row, self.progress(&row.path))).collect();
+        keeping_its_place(host, |host| {
+            host.ui.set_items(NAMES.rows, &items).expect("each row has a path of its own");
+        });
+        self.show_picked(host);
     }
 
     /// Reads and counts the files in `to_count` until `time` is over, one
@@ -181,32 +209,105 @@ impl ProjectPage {
         let started: Instant = Instant::now();
         let mut out: Vec<String> = Vec::new();
         while let Some(path) = self.to_count.pop_front() {
-            // A file that cannot be read tracks nothing.
-            let text: Vec<u8> = std::fs::read(self.folder.join(&path)).unwrap_or_default();
-            self.counted.insert(path.clone(), progress_of(&String::from_utf8_lossy(&text)));
+            let progress: Option<Progress> = count(&self.folder, &path);
+            self.counted.insert(path.clone(), progress);
             out.push(path);
             if started.elapsed() >= time {
                 break;
             }
         }
+        self.sum_folders();
         out
     }
 
-    /// Hands the tree the rows of `paths` with what they track now.
-    fn show_counts(&self, host: &mut Host<AppState>, paths: &[String]) {
-        for row in self.rows.iter().filter(|row| paths.contains(&row.path)) {
-            host.ui.set_item(NAMES.rows, &item_of(row, self.progress(&row.path))).expect("a row as `show_files` hands it");
-        }
-        if self.picked.as_ref().is_some_and(|picked| paths.contains(picked)) {
-            self.show_picked(host);
+    /// Sums what the todo files in each folder track.
+    fn sum_folders(&mut self) {
+        if let Some(todo_files) = &self.todo_files {
+            self.folders = todo_files.folder_progress(&self.counted);
         }
     }
 
-    /// Names the pressed file at the right, with what it tracks.
+    /// Hands the tree the rows of `paths` and of the folders they lie in,
+    /// with what they track now.
+    fn show_counts(&self, host: &mut Host<AppState>, paths: &[String]) {
+        keeping_its_place(host, |host| {
+            for row in self.rows.iter().filter(|row| if row.is_file { paths.contains(&row.path) } else { paths.iter().any(|path| is_in(path, &row.path)) }) {
+                host.ui.set_item(NAMES.rows, &item_of(row, self.progress(&row.path))).expect("a row as `show_rows` hands it");
+            }
+        });
+        self.show_picked(host);
+    }
+
+    /// Names the pressed file at the right, with what it tracks, and says
+    /// beside the project's name how much of all of it is done.
     fn show_picked(&self, host: &mut Host<AppState>) {
+        host.ui.set_text(NAMES.project_percent, &percent_text(self.progress("")));
         let Some(picked) = &self.picked else { return };
         host.ui.set_text(NAMES.picked_file, picked);
         host.ui.set_text(NAMES.picked_items, &self.progress(picked).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default());
+    }
+
+    /// Takes what a read brought: its rows, if the tree still shows the
+    /// folders it read and nothing newer was read here, and its counts but
+    /// those of files that were saved since it started. A file it did not
+    /// come to is counted by the look through the project that follows.
+    fn take(&mut self, host: &mut Host<AppState>, read: Read, reading: &Reading, reads_of_rows: u32) {
+        host.ui.set_text(NAMES.no_files, if read.is_there { EMPTY_NOTE } else { GONE_NOTE });
+        if reads_of_rows == self.reads_of_rows && ProjectPage::open_folders(host) == reading.open {
+            self.rows = read.rows;
+        }
+        let saved_since: HashSet<String> = std::mem::take(&mut self.saved_since);
+        self.counted.extend(read.counted.into_iter().filter(|(path, _)| !saved_since.contains(path)));
+        let counted: &HashMap<String, Option<Progress>> = &self.counted;
+        self.to_count.retain(|path| !counted.contains_key(path) || saved_since.contains(path));
+        if let Some(todo_files) = read.todo_files {
+            self.todo_files = Some(todo_files);
+            self.sum_folders();
+        }
+        self.show_rows(host);
+        if let Some(left) = self.left.take() {
+            self.show_as_left(host, &left);
+        }
+    }
+
+    /// Puts the page as it was left: the selected row, the file at the
+    /// right, and where the tree was scrolled to. The open folders are open
+    /// by now. A file that is gone is neither selected nor shown.
+    fn show_as_left(&mut self, host: &mut Host<AppState>, left: &OpenProject) {
+        let is_there = |path: &&String| self.rows.iter().any(|row| row.path == **path);
+        if let Some(selected) = left.selected.as_ref().filter(is_there) {
+            // An error: more than one key, which this is not.
+            let _ = host.ui.set_selected(NAMES.files, &[ItemKey::Str(selected.clone())]);
+        }
+        self.picked = left.picked_file.clone().filter(|path| self.folder.join(path).is_file());
+        self.show_picked(host);
+        if let Some(top) = &left.top_row {
+            host.ui.set_row_at_top(NAMES.files, &RowAtTop { key: ItemKey::Str(top.path.clone()), hidden: Epx(top.hidden_epx) });
+        }
+    }
+
+    /// Writes how the page is now into the program's state, for the next
+    /// start.
+    fn keep(&self, host: &mut Host<AppState>) {
+        // Its first rows never came: it is still as it was left.
+        if self.left.is_some() {
+            return;
+        }
+        let mut open_folders: Vec<String> = ProjectPage::open_folders(host).into_iter().filter(|path| self.is_open_folder_there(path)).collect();
+        open_folders.sort();
+        let selected: Option<String> = host.ui.selected_keys(NAMES.files).into_iter().find_map(|key| if let ItemKey::Str(path) = key { Some(path) } else { None });
+        let is_scrolled: bool = host.ui.scroll_of(NAMES.files).y > Epx::ZERO;
+        let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.files).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(path) = at.key { Some(TopRow { path, hidden_epx: at.hidden.0 }) } else { None });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, picked_file: self.picked.clone(), top_row });
+    }
+
+    /// Whether the open folder at `path` is among the rows, or lies under
+    /// a closed one, where the rows do not say.
+    ///
+    /// Needed because the tree keeps an open row's path when the folder is
+    /// deleted: the file would list folders of years ago.
+    fn is_open_folder_there(&self, path: &str) -> bool {
+        self.rows.iter().any(|row| row.path == path) || !self.rows.iter().any(|row| folder_of(&row.path) == folder_of(path))
     }
 }
 
@@ -214,17 +315,39 @@ impl Page<AppState> for ProjectPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Writes the project's name and its folder's path, and reads what
-    /// lies in the folder, once.
+    /// Writes the project's name and its folder's path, opens the folders
+    /// that were open, and starts to read what they hold.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
+        host.ui.set_text(NAMES.no_files, READING_NOTE);
+        if let Some(left) = &self.left {
+            let open: Vec<ItemKey> = left.open_folders.iter().map(|path| ItemKey::Str(path.clone())).collect();
+            host.ui.set_opened_keys(NAMES.files, &open);
+        }
+        let top: Option<String> = self.left.as_ref().and_then(|left| Some(left.top_row.as_ref()?.path.clone()));
+        self.reading = Some((Reading::shown(self.folder.clone(), ProjectPage::open_folders(host), top), self.reads_of_rows));
         host.files.watch(&self.folder);
-        self.show_files(host);
     }
 
-    /// Counts the trackers a frame had no time for yet.
+    /// Takes what was read, looks through the whole project when that is
+    /// due, and counts the saved files a frame had no time for yet.
+    ///
+    /// The first frame waits for the first rows, so the page opens with its
+    /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        if let Some((reading, reads_of_rows)) = self.reading.take() {
+            let wait: Duration = if self.has_waited { Duration::ZERO } else { WAIT_FOR_ROWS };
+            self.has_waited = true;
+            match reading.take(wait) {
+                Some(read) => self.take(host, read, &reading, reads_of_rows),
+                None => self.reading = Some((reading, reads_of_rows)),
+            }
+        } else if self.is_look_due {
+            self.is_look_due = false;
+            self.saved_since.clear();
+            self.reading = Some((Reading::everything(self.folder.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
+        }
         if !self.to_count.is_empty() {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
             self.show_counts(host, &counted);
@@ -232,60 +355,111 @@ impl Page<AppState> for ProjectPage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        !self.to_count.is_empty()
+        self.is_reading()
     }
 
-    /// Something in the project changed on the disk. A saved tracker is
-    /// counted again; a file or a folder that came or went where the tree
-    /// shows its neighbours has the open folders read again.
+    /// Something in the project changed on the disk. A saved todo file is
+    /// counted again, and its folders with it; a file or a folder that came
+    /// or went where the tree shows its neighbours has the open folders
+    /// read again; a folder that came is looked through.
     ///
-    /// What lies in a closed folder costs a look at its name: a build
-    /// writes thousands of files nobody sees.
+    /// What git ignores costs a look at its name: a build writes thousands
+    /// of files nobody sees.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
         let mut is_tree_changed: bool = false;
-        let mut saved: Vec<String> = Vec::new();
+        let mut is_file_gone: bool = false;
         for path in changed {
-            let Ok(below) = path.strip_prefix(&self.folder) else { continue };
-            let key: String = below.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
-            // The project's own folder: the OS lost count of what changed.
+            let Some(key) = key_of(&self.folder, path) else { continue };
+            // The project's own folder: the watch has begun, or the OS lost
+            // count of what changed.
             if key.is_empty() {
-                self.counted.clear();
-                is_tree_changed = true;
+                self.is_look_due = true;
                 continue;
             }
-            if is_markdown(&key) {
-                self.counted.remove(&key);
+            if is_in(&key, LEFT_OUT) {
+                continue;
             }
             let folder: &str = folder_of(&key);
-            let is_folder_shown: bool = folder.is_empty() || host.ui.opened_keys(NAMES.files).iter().any(|open| matches!(open, ItemKey::Str(open) if open == folder));
-            if key == LEFT_OUT || !is_folder_shown {
+            let is_looked_into: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.folders.contains(folder));
+            let is_shown: bool = folder.is_empty() || host.ui.is_opened(NAMES.files, &ItemKey::from(folder));
+            if !is_looked_into && !is_shown {
+                // The project was not looked through yet: the look that runs
+                // may have read this file before.
+                self.is_look_due |= self.todo_files.is_none() && is_markdown(&key);
                 continue;
             }
-            let is_there: bool = path.exists();
-            match self.rows.iter().find(|row| row.path == key) {
-                Some(row) if is_there && row.is_file != path.is_dir() => {
-                    if row.is_file && is_markdown(&key) {
-                        saved.push(key);
-                    }
+            let (is_there, is_folder): (bool, bool) = std::fs::metadata(path).map_or((false, false), |is| (true, is.is_dir()));
+            let is_known: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.files.contains(&key));
+            // The look that runs may have passed by here before.
+            self.is_look_due |= self.reading.is_some() && is_looked_into && !is_there;
+            if is_there && !is_folder && is_markdown(&key) {
+                self.saved_since.insert(key.clone());
+                // New: git may ignore it, which a look through says.
+                self.is_look_due |= is_looked_into && !is_known;
+                if !self.to_count.contains(&key) {
+                    self.to_count.push_back(key.clone());
                 }
-                None if !is_there => {}
-                _ => is_tree_changed = true,
+            }
+            if key.rsplit('/').next() == Some(".gitignore") {
+                self.passed.clear();
+                self.is_look_due = true;
+            }
+            if !is_there {
+                self.counted.retain(|file, _| !is_in(file, &key));
+                self.to_count.retain(|file| !is_in(file, &key));
+                if let Some(todo_files) = &mut self.todo_files {
+                    let before: usize = todo_files.files.len();
+                    todo_files.files.retain(|file| !is_in(file, &key));
+                    todo_files.folders.retain(|folder| !is_in(folder, &key));
+                    is_file_gone |= todo_files.files.len() != before;
+                }
+            } else if is_folder && is_looked_into && self.todo_files.as_ref().is_some_and(|todo_files| !todo_files.folders.contains(&key)) {
+                // A folder that came, with files in it the OS need not name.
+                self.is_look_due |= self.passed.insert(key.clone());
+            }
+            if is_shown {
+                is_tree_changed |= match self.rows.iter().find(|row| row.path == key) {
+                    Some(row) => !is_there || row.is_file == is_folder,
+                    None => is_there,
+                };
             }
         }
-        if is_tree_changed {
-            self.show_files(host);
-        } else if !saved.is_empty() {
-            self.to_count.extend(saved);
+        if is_file_gone {
+            self.sum_folders();
+        }
+        if self.left.is_some() {
+            // Its first rows come in a moment, and are handed then. They
+            // may be older than this change.
+            self.is_look_due |= is_tree_changed;
+        } else if is_tree_changed {
+            self.read_rows(host);
+        } else if !self.to_count.is_empty() {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
             self.show_counts(host, &counted);
+        } else if is_file_gone {
+            self.show_rows(host);
         }
+    }
+
+    /// Another page shows in its place (another tab is picked), the window
+    /// loses the keyboard, or closes: how the page is now is kept.
+    fn covered(&mut self, host: &mut Host<AppState>) {
+        self.keep(host);
+    }
+
+    fn focus_lost(&mut self, host: &mut Host<AppState>) {
+        self.keep(host);
+    }
+
+    fn quitting(&mut self, host: &mut Host<AppState>) {
+        self.keep(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             // A folder opened: it is open in the tree already, so the
             // rows read now show under it in this frame.
-            Handler::FolderOpened(_, true) => self.show_files(host),
+            Handler::FolderOpened(_, true) => self.read_rows(host),
             // A folder closed: the tree has folded its rows away.
             Handler::FolderOpened(_, false) => {}
             // A tap or Enter on a row. A file's is named at the right,

@@ -455,6 +455,17 @@ pub enum ItemKey {
     Int(i64),
 }
 
+/// Where a List or a Tree is scrolled to, as a place among its items: the
+/// first row in view (`Runtime::row_at_top`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowAtTop {
+    /// The row's key.
+    pub key: ItemKey,
+    /// How much of the row is over the list's top edge. Below 0: how far
+    /// under that edge it starts (the list's padding).
+    pub hidden: Epx,
+}
+
 impl From<i64> for ItemKey {
     fn from(key: i64) -> ItemKey {
         ItemKey::Int(key)
@@ -1132,9 +1143,10 @@ pub struct Runtime {
     /// scrolled, or rows took other items. The input tick looks again
     /// what the mouse is over.
     pub(crate) is_hover_owed: bool,
-    /// The rows code asked to scroll to (`scroll_to_key`), for the next
-    /// frame.
-    row_reveals: Vec<(NodeId, ItemKey)>,
+    /// The rows code asked to scroll to (`scroll_to_key`,
+    /// `set_row_at_top`), for the next frame: the list, the row's key, and
+    /// how much of it is over the list's top; `None`: just in view.
+    row_reveals: Vec<(NodeId, ItemKey, Option<Epx>)>,
     /// `settle_window`'s list of the rows that got another item, kept for
     /// its storage.
     rows_given: Vec<(u32, u32)>,
@@ -3361,24 +3373,85 @@ impl Runtime {
         let list: NodeId = list.node();
         let is_there: bool = self.rows_in_order(page, list).iter().any(|row| self.key_at(page, *row) == Some(key));
         if is_there {
-            self.row_reveals.retain(|(of, _)| *of != list);
-            self.row_reveals.push((list, key.clone()));
-            self.dirty = true;
+            self.ask_to_reveal(list, key, None);
         }
         is_there
     }
 
-    /// Scrolls to the rows code asked for (`scroll_to_key`), by this
-    /// frame's `rects`. Returns whether anything scrolled.
+    fn ask_to_reveal(&mut self, list: NodeId, key: &ItemKey, hidden: Option<Epx>) {
+        self.row_reveals.retain(|(of, _, _)| *of != list);
+        self.row_reveals.push((list, key.clone(), hidden));
+        self.dirty = true;
+    }
+
+    /// The first row of `list` (a List or a Tree that scrolls up and down)
+    /// in view, by `rects`, the
+    /// page's last layout: where the list is scrolled to, as a place among
+    /// its items.
+    ///
+    /// Needed to come back to that place when items above it came, went or
+    /// changed their height since: the next start of a program, a list
+    /// filled again. `scroll_of` is a distance, and then shows other rows.
+    ///
+    /// After `set_row_at_top` it is the place asked for, until the next
+    /// frame has scrolled there: items may change twice before a frame.
+    ///
+    /// Returns `None` when no row is in view: an empty list, one not laid
+    /// out yet.
+    pub fn row_at_top(&self, page: &Page, list: impl NodeName, rects: &[RectEpx]) -> Option<RowAtTop> {
+        let list: NodeId = list.node();
+        if let Some((_, key, Some(hidden))) = self.row_reveals.iter().find(|(of, _, _)| *of == list) {
+            return Some(RowAtTop { key: key.clone(), hidden: *hidden });
+        }
+        let view: RectEpx = *rects.get(list.index())?;
+        if view.h <= Epx::ZERO {
+            return None;
+        }
+        self.rows_in_order(page, list).into_iter().find_map(|row| {
+            let (start, end): (Epx, Epx) = self.span_at(page, row, rects, false);
+            (end > view.y && end > start && start < view.bottom()).then(|| self.key_at(page, row)).flatten().map(|key| RowAtTop { key: key.clone(), hidden: view.y - start })
+        })
+    }
+
+    /// Scrolls `list` (a List or a Tree) in the next frame so that it
+    /// shows what it showed when `row_at_top` said `at`.
+    ///
+    /// Gotcha: a list with too few rows under that one stops at its end,
+    /// and one a finger or a glide moves stays with it.
+    ///
+    /// Returns whether the list has that row and shows it: false changes
+    /// nothing.
+    pub fn set_row_at_top(&mut self, page: &Page, list: impl NodeName, at: &RowAtTop) -> bool {
+        let list: NodeId = list.node();
+        let is_there: bool = self.rows_in_order(page, list).iter().any(|row| self.key_at(page, *row) == Some(&at.key));
+        if is_there {
+            self.ask_to_reveal(list, &at.key, Some(at.hidden));
+        }
+        is_there
+    }
+
+    /// Scrolls to the rows code asked for (`scroll_to_key`,
+    /// `set_row_at_top`), by this frame's `rects`. Returns whether anything
+    /// scrolled.
     fn reveal_rows(&mut self, page: &Page, rects: &[RectEpx]) -> bool {
         let mut is_panned: bool = false;
-        for (list, key) in std::mem::take(&mut self.row_reveals) {
+        for (list, key, hidden) in std::mem::take(&mut self.row_reveals) {
+            if hidden.is_some() && self.moving_scrolls.contains(&list) {
+                continue;
+            }
             let Some(row) = self.rows_in_order(page, list).into_iter().find(|row| self.key_at(page, *row) == Some(&key)) else { continue };
             let is_sideways: bool = crate::layout::scroll_axes_of(page, &self.resolved, list).0;
             let (start, end): (Epx, Epx) = self.span_at(page, row, rects, is_sideways);
             let view: RectEpx = rects[list];
             let (view_start, view_end): (Epx, Epx) = if is_sideways { (view.x, view.right()) } else { (view.y, view.bottom()) };
-            let by: Epx = if start < view_start { start - view_start } else { (end - view_end).max(Epx::ZERO).min(start - view_start) };
+            let by: Epx = if let Some(hidden) = hidden {
+                self.note_rows_changed(list);
+                start + hidden - view_start
+            } else if start < view_start {
+                start - view_start
+            } else {
+                (end - view_end).max(Epx::ZERO).min(start - view_start)
+            };
             if by != Epx::ZERO {
                 let offset: &mut PointEpx = &mut self.scroll[list];
                 if is_sideways {

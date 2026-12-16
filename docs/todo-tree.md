@@ -433,8 +433,9 @@ Item::Record(vec![
     `stop_watching`, heard in `Page::files_changed(host, changed)`;
     cargo feature `file_watch` (crate `notify`), on by default, nothing
     on Android. A list comes 50 ms after the last write, 250 ms after
-    the first at most. The limit: a save in the instant between a
-    page's read and the start of the watch is heard with the next save.
+    the first at most. Since the same day (MP21) the watch
+    starts on a thread of its own and says when it has begun, so a save
+    between a page's read and that moment is not missed.
     Checks: `a_folder_on_the_disk_says_what_changed_in_it` (a real
     folder), `the_loop_tells_a_page_which_files_changed_on_the_disk`,
     `the_tree_follows_the_disk` (made, renamed, deleted; the open

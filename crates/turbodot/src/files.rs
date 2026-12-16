@@ -38,15 +38,16 @@ impl Files<'_> {
     /// The page hears it some 50 ms after the change, when the writing
     /// has come to rest, and the changes of that time together.
     ///
+    /// The first call comes when the watch has begun, a few milliseconds
+    /// after this one, with `folder` itself in the list: look at all of it
+    /// (again), and no change is missed. This call waits for nothing.
+    ///
     /// Asking twice for one folder is asking once.
     ///
-    /// Gotcha: the host starts to watch after the call that asked
-    /// returns. A file this page read and another program saved in that
-    /// instant is heard with its next save.
-    ///
     /// Gotcha: a build without the cargo feature `file_watch`, and
-    /// Android, watch nothing: the page hears no change. So does a
-    /// folder that is not there, with a line in the log.
+    /// Android, watch nothing: the page hears no call, the first one
+    /// neither, so a page reads what it shows by itself too. The same for
+    /// a folder that is not there, with a line in the log.
     pub fn watch(&mut self, folder: impl AsRef<Path>) {
         self.asks.watch(self.caller, folder.as_ref());
     }

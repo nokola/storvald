@@ -8,7 +8,7 @@ use gogo_ui::draw::Draw;
 use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NodeId, Page, PropKey, Value};
-use gogo_ui::runtime::{FOCUSED, HELD, HOVERED, Item, ItemKey, ItemValue, OPENED, Runtime, SELECTED, resolve};
+use gogo_ui::runtime::{FOCUSED, HELD, HOVERED, Item, ItemKey, ItemValue, OPENED, RowAtTop, Runtime, SELECTED, resolve};
 use gogo_ui::{Epx, KeptFrame, PointEpx, prop};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 600.0);
@@ -506,6 +506,56 @@ fn the_cursor_stays_on_its_item_out_of_view() {
     assert_eq!((fx.focused(), fx.page.nodes[fx.input.focused().unwrap()].kind), (Some(ItemKey::Int(1)), Kind::Button), "Shift+Tab the same way back");
 }
 
+/// The place `row_at_top` says is where `set_row_at_top` scrolls to, in one
+/// frame: in another List with the same rows before its first layout, and
+/// when rows above came and went. A List too short for it stops at its end.
+#[test]
+fn a_list_comes_back_to_its_row_at_top() {
+    // With `row_height=`, and with a row made for every item.
+    for src in [PLAIN.to_string(), PLAIN.replace(", row_height=24", "").replace("ListItem {", "ListItem height=24 {")] {
+        let mut fx = Fx::with(&src, &plain(200));
+        assert_eq!(fx.rt.row_at_top(&fx.page, fx.list, fx.kept.rects()).map(|at| at.key), Some(ItemKey::Int(0)));
+        fx.scroll_to(24.0 * 70.0 + 10.0);
+        let at: RowAtTop = fx.rt.row_at_top(&fx.page, fx.list, fx.kept.rects()).expect("rows in view");
+        assert_eq!((at.key.clone(), hundredths(at.hidden)), (ItemKey::Int(70), Epx(10.0)), "{src}");
+        let shown: Vec<Shown> = fx.shown();
+
+        let mut again = Fx::new(&src);
+        again.rt.set_items(&mut again.page, again.rows, &plain(200)).unwrap();
+        assert!(again.rt.set_row_at_top(&again.page, again.list, &at));
+        again.frame();
+        assert_eq!(again.shown(), shown, "in the first frame");
+
+        // The first 30 items are gone: the same rows show.
+        fx.rt.set_items(&mut fx.page, fx.rows, &plain(200)[30..]).unwrap();
+        fx.rt.set_row_at_top(&fx.page, fx.list, &at);
+        fx.frame();
+        assert_eq!(fx.shown(), shown);
+        assert_eq!(fx.offset(), 24.0 * 40.0 + 10.0);
+
+        // The items change twice before the next frame.
+        for items in [&plain(200)[10..], &plain(200)[60..]] {
+            let at: RowAtTop = fx.rt.row_at_top(&fx.page, fx.list, fx.kept.rects()).expect("rows in view");
+            fx.rt.set_items(&mut fx.page, fx.rows, items).unwrap();
+            fx.rt.set_row_at_top(&fx.page, fx.list, &at);
+        }
+        fx.frame();
+        assert_eq!(fx.shown(), shown);
+
+        // Hardly a row under it: the List stops at its end.
+        fx.rt.set_items(&mut fx.page, fx.rows, &plain(71)).unwrap();
+        fx.rt.set_row_at_top(&fx.page, fx.list, &at);
+        fx.frame();
+        let (last, rect) = fx.shown().last().map(|row| (row.0.clone(), row.1)).expect("rows in view");
+        assert_eq!((last, rect.bottom()), (ItemKey::Int(70), fx.rect(fx.list).bottom()));
+
+        assert!(!fx.rt.set_row_at_top(&fx.page, fx.list, &RowAtTop { key: ItemKey::Int(5000), hidden: Epx::ZERO }));
+        fx.rt.set_items(&mut fx.page, fx.rows, &[]).unwrap();
+        fx.frame();
+        assert_eq!(fx.rt.row_at_top(&fx.page, fx.list, fx.kept.rects()), None);
+    }
+}
+
 /// `scroll_to_key` brings a row into view in the next frame, whichever way
 /// it lies; a key with no item changes nothing.
 #[test]
@@ -648,7 +698,7 @@ fn a_list_with_a_layout_column_is_not_sized_by_its_rows() {
 /// to the next new item.
 #[test]
 fn the_cursor_and_the_press_go_with_their_item() {
-    for src in [PLAIN.to_string(), PLAIN.replace(", row_height=24", "")] {
+    for src in [PLAIN.to_string(), PLAIN.replace(", row_height=24", "").replace("ListItem {", "ListItem height=24 {")] {
         let mut items: Vec<Item> = plain(5);
         let mut fx = Fx::with(&src, &items);
         fx.key(Key::Tab, Mods::NONE);

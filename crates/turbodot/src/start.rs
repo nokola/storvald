@@ -849,6 +849,10 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Watches the folders the pages asked for.
     #[cfg(all(feature = "file_watch", not(target_os = "android")))]
     file_watcher: crate::file_watcher::FileWatcher,
+    /// Where the window is, for the next start
+    /// (`StartOptions::remembers_window`). `None`: not remembered.
+    #[cfg(not(target_os = "android"))]
+    window_place: Option<crate::window_place::KeptWindowPlace>,
     /// Until the second frame is drawn: an answer an earlier run left and
     /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
     ///
@@ -939,6 +943,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             sound_player: crate::sound_player::SoundPlayer::default(),
             #[cfg(all(feature = "file_watch", not(target_os = "android")))]
             file_watcher: crate::file_watcher::FileWatcher::default(),
+            #[cfg(not(target_os = "android"))]
+            window_place: None,
             is_earlier_run_pending: hears_earlier_runs,
             awake: Awake::default(),
         };
@@ -1145,6 +1151,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         match written {
             Ok(()) => log::info!("TURBODOT_PAGES saved ({} bytes) in {total_ms:.2} ms: JSON {json_ms:.3} ms, file {:.3} ms", pages.as_json().len(), total_ms - json_ms),
             Err(error) => log::warn!("TURBODOT_PAGES not saved: {error}"),
+        }
+    }
+
+    /// Notes where the window is, when it is remembered
+    /// (`KeptWindowPlace::note`).
+    fn note_window_place(&mut self) {
+        #[cfg(not(target_os = "android"))]
+        if let (Some(place), Some(window)) = (&mut self.window_place, &self.window) {
+            place.note(window);
+        }
+    }
+
+    /// Writes where the window is, when it is remembered.
+    fn keep_window_place(&mut self) {
+        #[cfg(not(target_os = "android"))]
+        if let (Some(place), Some(window)) = (&mut self.window_place, &self.window) {
+            place.write(window);
         }
     }
 
@@ -2167,21 +2190,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// One frame drawn on the CPU and copied into the window, while the
     /// GPU has drawn none (`draws_on_cpu`).
     ///
-    /// `is_before_show`: the window is not shown yet, and the picture is
-    /// handed to Windows to copy in as it shows the window. Every later
-    /// frame is copied in here.
+    /// `size_to_show`: the window is not shown yet and will be of this
+    /// size, and the picture is handed to Windows to copy in as it shows
+    /// the window. `None`, every later frame: copied in here.
     ///
     /// At most one in `CPU_FRAME_GAP`: a call sooner draws nothing.
     ///
     /// WARNING: does not draw everything (`cpu_frame::NotDrawn`); the
     /// first frame's start line names what it left out.
     #[cfg(target_os = "windows")]
-    fn redraw_cpu(&mut self, is_before_show: bool) {
+    fn redraw_cpu(&mut self, size_to_show: Option<PhysicalSize<u32>>) {
         let Some(window) = self.window.clone() else { return };
         if self.is_suspended || self.cpu.last_at.is_some_and(|at| at.elapsed() < CPU_FRAME_GAP) {
             return;
         }
-        let size: PhysicalSize<u32> = window.inner_size();
+        let size: PhysicalSize<u32> = size_to_show.unwrap_or_else(|| window.inner_size());
         // A minimized window has no pixels.
         if size.width == 0 || size.height == 0 {
             return;
@@ -2202,7 +2225,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         };
         let drawn_ms: f32 = draw_start.elapsed().as_secs_f32() * 1000.0;
         let Some((bgrx, width, height)) = renderer.picture() else { return };
-        if is_before_show {
+        if size_to_show.is_some() {
             window_color::show_with_picture(&window, bgrx, width, height);
         } else {
             window_color::copy_picture(&window, bgrx, width, height);
@@ -2217,7 +2240,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// No CPU frames off Windows (`draws_on_cpu` is false there).
     #[cfg(not(target_os = "windows"))]
-    fn redraw_cpu(&mut self, _is_before_show: bool) {}
+    fn redraw_cpu(&mut self, _size_to_show: Option<PhysicalSize<u32>>) {}
 
     fn redraw_gpu(&mut self) {
         let Some(window) = self.window.clone() else { return };
@@ -2638,7 +2661,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if self.gfx.is_some() {
             self.redraw_gpu();
         } else if self.draws_on_cpu() {
-            self.redraw_cpu(false);
+            self.redraw_cpu(None);
         }
         // Idle at the frame's end: Android parks in the device's wait
         // until user activity; the desktop WAITS for an OS event instead
@@ -3046,7 +3069,19 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             } else if let Some(size) = self.options.window_size {
                 attrs = attrs.with_inner_size(LogicalSize::new(size.w.0 as f64, size.h.0 as f64));
             }
+            #[cfg(not(target_os = "android"))]
+            if self.options.remembers_window && self.options.hears_earlier_runs && self.options.shot.is_none() {
+                let mut place = crate::window_place::KeptWindowPlace::read(&self.device.data_dir());
+                attrs = place.apply(attrs, event_loop);
+                self.window_place = Some(place);
+            }
             let window = Arc::new(event_loop.create_window(attrs).expect("window"));
+            #[cfg(not(target_os = "android"))]
+            if let Some(place) = &self.window_place {
+                place.settle(&window);
+            }
+            #[cfg(target_os = "windows")]
+            let opens_maximized: bool = self.window_place.as_ref().is_some_and(|place| place.is_maximized());
             #[cfg(target_os = "windows")]
             set_icon_from_program(&window, window.scale_factor());
             // Before the window is shown: Windows erases it as it shows it.
@@ -3055,12 +3090,20 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             // The first frame, drawn on the CPU before the window is
             // shown: Windows copies it in as it shows the window.
             if self.draws_on_cpu() {
-                self.redraw_cpu(true);
+                #[cfg(target_os = "windows")]
+                let maximized: Option<PhysicalSize<u32>> = if opens_maximized { crate::window_place::maximized_size(&window) } else { None };
+                #[cfg(not(target_os = "windows"))]
+                let maximized: Option<PhysicalSize<u32>> = None;
+                self.redraw_cpu(Some(maximized.unwrap_or_else(|| window.inner_size())));
             }
             // Off the screen until its picture or its color is in it:
             // Windows erases a window 20 ms after it puts it on screen.
             #[cfg(target_os = "windows")]
             let is_cloaked: bool = window_color::cloak(&window);
+            #[cfg(target_os = "windows")]
+            if opens_maximized {
+                crate::window_place::show_maximized(&window);
+            }
             window.set_visible(true);
             #[cfg(target_os = "windows")]
             {
@@ -3195,6 +3238,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             WindowEvent::CloseRequested => {
                 self.ui.program.quitting();
                 self.save_pages();
+                self.keep_window_place();
                 event_loop.exit();
             }
             WindowEvent::Focused(is_focused) => {
@@ -3204,6 +3248,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 if !is_focused {
                     self.ui.program.focus_lost();
                     self.carry_out_asks();
+                    self.keep_window_place();
                 }
             }
             WindowEvent::Resized(size) => {
@@ -3214,10 +3259,12 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                         gfx.needs_configure = !configure_surface(&gfx.core.device, surface, &gfx.core.config);
                     }
                 }
+                self.note_window_place();
                 if draws_inside_resize_step(cfg!(target_os = "windows"), self.frames_drawn) {
                     self.redraw();
                 }
             }
+            WindowEvent::Moved(_) => self.note_window_place(),
             #[cfg(target_os = "windows")]
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 if let Some(window) = &self.window {
@@ -3229,6 +3276,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 self.hold_or_free_the_cursor();
                 self.show_the_mouse_cursor();
                 if self.exit_requested {
+                    self.keep_window_place();
                     event_loop.exit();
                 }
                 event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
@@ -4480,11 +4528,18 @@ pub(crate) mod tests {
         let plan: std::path::PathBuf = folder.join("plan.md");
         std::fs::write(&plan, "# Plan").expect("the file is written");
         let started: std::time::Instant = std::time::Instant::now();
-        while !app.ui.program.page::<HearsOfFiles>().expect("the first page").heard.contains(&plan) {
-            assert!(started.elapsed() < std::time::Duration::from_secs(20), "the page heard nothing of the file");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            app.debug_redraw();
-        }
+        let mut hear = |wanted: &std::path::PathBuf| {
+            while !app.ui.program.page::<HearsOfFiles>().expect("the first page").heard.contains(wanted) {
+                assert!(started.elapsed() < std::time::Duration::from_secs(20), "the page heard nothing of {wanted:?}");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                app.debug_redraw();
+            }
+        };
+        // A file written before the watch began is in the folder the page
+        // is told to look at; one written after it is named.
+        hear(&folder);
+        std::fs::write(&plan, "# Plan, again").expect("the file is written");
+        hear(&plan);
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

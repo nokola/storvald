@@ -1,8 +1,8 @@
 //! The `storvald` command.
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
-//! bare `storvald` opens its window on Home, the first of its tabs. It has no other
-//! command yet.
+//! bare `storvald` opens its window as it was left: a first start on Home,
+//! the first of its tabs. It has no other command yet.
 
 use std::process::ExitCode;
 
@@ -13,12 +13,14 @@ use turbodot::StartOptions;
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window with its Home menu and the system skills it carries.\nhttps://github.com/nokola/storvald");
 
-/// Opens window on Home, stays until window is closed.
+/// Opens the window as it was left, on Home at a first start, and stays
+/// until it is closed.
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    let start: Start = Start { does_follow_page_files: true, settings_file: Some(storvald::settings::settings_file()) };
-    turbodot::start(StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX), storvald::program(start)?)
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()) };
+    let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
+    turbodot::start(options, storvald::program(start)?)
 }
 
 fn main() -> ExitCode {

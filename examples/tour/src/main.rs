@@ -7,7 +7,7 @@
 //! tests use none of this file.
 
 use turbodot::prelude::*;
-use turbodot::{Program, StartOptions};
+use turbodot::Program;
 
 use turbodot_example_tour::AppState;
 use turbodot_example_tour::card::CardPage;
@@ -80,7 +80,7 @@ fn program_on_the_list() -> Result<Program<AppState>, String> {
 
 /// Returns why the pages or the window could not show.
 fn main() -> Result<(), String> {
-    turbodot::start(StartOptions::window("TurboDot tour", SizeEpx::new(960.0, 640.0)), program_on_the_list()?)
+    turbodot::start(turbodot_example_tour::window_options(), program_on_the_list()?)
 }
 
 #[cfg(test)]
