@@ -1023,3 +1023,19 @@ fn radial_error_family() {
     let wa = errors("widget W { Layers { slot p from=-90 } }\nView v { W w }\n");
     assert!(wa.iter().any(|d| d.message.contains("goes inside the kind")), "{wa:#?}");
 }
+
+/// A `$value` in a size word follows the theme variant, as one in a look
+/// does: `height=$tall` is 40 in `dark`, a `min_width=` and a `margin=`
+/// too, and the defaults hold with no variant.
+///
+/// Red when a size reads the theme's defaults in every variant: a dark
+/// theme that makes its rows taller shows them at the light height.
+#[test]
+fn a_size_from_a_value_follows_the_theme_variant() {
+    let src: &str = "$tall = 20\ntheme dark { $tall = 40 }\nView v {\n    Panel box width=30, height=$tall, halign=left, valign=top, background=#FFFFFF\n    Panel wide min_width=$tall, margin_left=$tall, height=10, halign=left, valign=bottom, background=#FFFFFF\n}\n";
+    let light: Fx = Fx::new(src);
+    assert_eq!(light.rect("box").h, Epx(20.0));
+    let dark: Fx = Fx::with_variant(src, "dark");
+    assert_eq!(dark.rect("box").h, Epx(40.0), "the variant's height");
+    assert_eq!((dark.rect("wide").w, dark.rect("wide").x), (Epx(40.0), Epx(40.0)), "a length too: {:?}", dark.rect("wide"));
+}

@@ -89,6 +89,7 @@ const CHANGING: &str = "View root {
         Check agree text=\"Agree\"
         Toggle mute
         Slider volume min=0, max=10
+        Button wired text=\"Wired\", toggle=true, on:change=WiredChanged
         choice {
             Radio small text=\"Small\"
             Radio large text=\"Large\"
@@ -97,12 +98,15 @@ const CHANGING: &str = "View root {
 }
 ";
 
-/// A Button's and a Radio's name is the handler of its press: the change
+/// A Button's name is the handler of its press: the change
 /// the same tap raises names no handler. A Check's, a Toggle's and a
-/// Slider's name hears its change.
+/// Slider's name hears its change. A Radio is named for its pick, which
+/// its `choice` reports, and a Button that writes `on:change=` reports its
+/// new side there: their names hear nothing.
 ///
 /// Red when every event with no `on:` line names the node: one tap on
-/// `Button pin toggle=true` calls `Handler::Pin` twice.
+/// `Button pin toggle=true` calls `Handler::Pin` twice; or when a Radio
+/// makes a handler that only repeats its choice's pick.
 #[test]
 fn a_buttons_and_a_radios_change_names_no_handler() {
     let compiled: Compiled = compile(CHANGING, &|_| None);
@@ -113,7 +117,8 @@ fn a_buttons_and_a_radios_change_names_no_handler() {
     assert_eq!(page.handler_name(&on("pin", EventKind::Change(Value::VBool(true)))), None, "a toggle Button's new side");
     assert_eq!(page.handler_name(&on("pin", EventKind::Activate)), Some("pin"), "its press");
     assert_eq!(page.handler_name(&on("small", EventKind::Change(Value::VPick(small_place)))), None, "a Radio's pick, its choice with no handler");
-    assert_eq!(page.handler_name(&on("small", EventKind::Activate)), Some("small"), "its press");
+    assert_eq!(page.handler_name(&on("small", EventKind::Activate)), None, "named for its pick: its choice reports it");
+    assert_eq!(page.handler_name(&on("wired", EventKind::Activate)), None, "its new side goes to `on:change=`");
     assert_eq!(page.handler_name(&on("agree", EventKind::Change(Value::VBool(true)))), Some("agree"));
     assert_eq!(page.handler_name(&on("mute", EventKind::Change(Value::VBool(true)))), Some("mute"));
     assert_eq!(page.handler_name(&on("volume", EventKind::Change(Value::VNum(3.0)))), Some("volume"));

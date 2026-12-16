@@ -10048,7 +10048,7 @@ fn apply_prop_lane(page: &Page, r: &mut Resolved, node: NodeId, key: PropKey, v:
     // reads, not among the look's values: written there the box follows
     // the lane, the road a `transition card.width` tween takes.
     if key.is_placement() {
-        apply_placement(&mut r.placement[node], page, Prop { key, value: v });
+        apply_placement(&mut r.placement[node], page, Prop { key, value: v }, r.variant);
         r.anim_owned_props.push((node, key));
         return;
     }
@@ -10114,7 +10114,7 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     // Code writes win over states.
     for (id, p) in &rt.writes {
         if p.key.is_placement() {
-            apply_placement(&mut r.placement[*id], page, *p);
+            apply_placement(&mut r.placement[*id], page, *p, rt.variant);
         } else {
             r.push_override(*id, *p);
         }
@@ -10165,6 +10165,15 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
 fn ladder_node(page: &Page, rt: &Runtime, id: NodeId, out: &mut Vec<(NodeId, Prop)>) -> Placement {
     let node = &page.nodes[id];
     let mut placement = node.placement;
+    // A `$value` in a size word of the node's line (`height=$tall`), read
+    // again in the theme variant in force: the build read the defaults.
+    if rt.variant != NO_STR {
+        for p in &page.props[node.props.0 as usize..(node.props.0 + node.props.1) as usize] {
+            if p.key.is_placement() && matches!(p.value, Value::VRef { .. }) {
+                apply_placement(&mut placement, page, *p, rt.variant);
+            }
+        }
+    }
     if rt.is_static(id) {
         return placement;
     }
@@ -10174,7 +10183,7 @@ fn ladder_node(page: &Page, rt: &Runtime, id: NodeId, out: &mut Vec<(NodeId, Pro
         }
         for p in &page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize] {
             if p.key.is_placement() {
-                apply_placement(&mut placement, page, *p);
+                apply_placement(&mut placement, page, *p, rt.variant);
             } else {
                 out.push((id, *p));
             }
@@ -10402,8 +10411,8 @@ fn motion_default(key: PropKey) -> Option<Value> {
 ///
 /// A value that reader cannot read can only come from code; the field
 /// then holds the reader's fallback: no size, 0, no alignment.
-fn apply_placement(p: &mut Placement, page: &Page, prop: Prop) {
-    let _ = p.write(page, prop);
+fn apply_placement(p: &mut Placement, page: &Page, prop: Prop, variant: StrId) {
+    let _ = p.write(page, prop, variant);
 }
 
 /// The keys a `transition` rule can move — and (GP40, user call) exactly
@@ -10929,7 +10938,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     }
     for (id, p) in &rt.writes {
         if p.key.is_placement() {
-            apply_placement(&mut r.placement[*id], page, *p);
+            apply_placement(&mut r.placement[*id], page, *p, rt.variant);
         } else {
             push_tail(page, r, *id, *p);
         }
@@ -11265,7 +11274,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     for t in &rt.tweens {
         let v = t.value();
         if t.key.is_placement() {
-            apply_placement(&mut r.placement[t.node], page, Prop { key: t.key, value: v });
+            apply_placement(&mut r.placement[t.node], page, Prop { key: t.key, value: v }, rt.variant);
         } else {
             push_tail(page, r, t.node, Prop { key: t.key, value: v });
         }

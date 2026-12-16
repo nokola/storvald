@@ -66,7 +66,7 @@ impl Page for CounterPage {
             // The second drawer opens with no slide: its landing is heard
             // in this same frame, after this call returns.
             Handler::DrawerClosed => self.widgets.echo.open_at_once(&mut host.ui.runtime),
-            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) | Handler::ShapeChanged(_) | Handler::Speed(_) | Handler::Slow | Handler::Fast | Handler::EchoOpened => {}
+            Handler::CountChanged(_) | Handler::SizeChanged(_) | Handler::ZoomStepped(_) | Handler::VolumeChanged(_) | Handler::VolumeGrabbed | Handler::VolumeLetGo | Handler::AmountChanged(..) | Handler::ShapeChanged(_) | Handler::Speed(_) | Handler::EchoOpened => {}
         }
         self.heard.push(event.handler);
     }

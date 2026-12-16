@@ -1317,7 +1317,7 @@ fn a_lines_box_is_outlined_on_the_screen() {
 
 /// What the page beside the open `.gogo` file at `path` shows of its
 /// arrangement and its theme variant: whether `wide` (shown in `open`)
-/// shows, and whether `hello`'s letters are large (`$size`, 40 in `dark`).
+/// shows, and whether `hello` is tall (`height=$size`, 40 in `dark`).
 fn posed(program: &mut Program<AppState>, path: &str) -> (bool, bool) {
     in_preview(program, path, |_, host| {
         let mut posed: Option<(bool, bool)> = None;
@@ -1341,7 +1341,7 @@ fn posed(program: &mut Program<AppState>, path: &str) -> (bool, bool) {
 fn a_preview_tries_its_arrangements_and_theme_variants() {
     let folder: PathBuf = project("arrangements");
     std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
-    let text = |words: &str| format!("$size = 10\ntheme dark {{ $size = 40 }}\narrangement open\nwhen open {{\n    wide.visibility = visible\n}}\nView menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\", font_size=$size\n        Label wide text=\"Wide\", visibility=gone\n    }}\n}}\n");
+    let text = |words: &str| format!("$size = 10\ntheme dark {{ $size = 40 }}\narrangement open\nwhen open {{\n    wide.visibility = visible\n}}\nView menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\", height=$size\n        Label wide text=\"Wide\", visibility=gone\n    }}\n}}\n");
     std::fs::write(folder.join("ui/menu.gogo"), text("Hello")).expect("written");
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");

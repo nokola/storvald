@@ -503,11 +503,7 @@ impl Page<AppState> for PreviewPage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
-            // A press of a size's tool: its pick comes as `SizePicked`.
-            Handler::Fill | Handler::Phone | Handler::Tablet | Handler::Window => {}
             Handler::PickToggled(is_on) => self.set_picking(host, is_on),
-            // A press of Pick: it turns on or off as `PickToggled`.
-            Handler::Pick => {}
             Handler::PickHovered => {
                 let hovered: Option<NodeId> = match event.kind {
                     EventKind::Hover(HoverPhase::Over, sample) => self.box_with_line(host, picker_origin(host) + sample.at),

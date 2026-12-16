@@ -1305,6 +1305,23 @@ no folder dialog, no sound, no setting it saves.
   presses today (`btnSaveDefault`, `btnSaveCustom` save the place
   they name), and would take `Handler::SaveLocation(pick)` in their
   place. Not built: a change of the language, for the user's word.
+  - ANSWERED 2026-12-16 (the user): "Do the radio fix and the $value
+    fix". So: a Radio in a choice, and a toggle Button that writes
+    `on:change=`, report their press only with `on:activate=`; FanRust's
+    settings page takes `SaveLocation(pick)`. And a `$value` in a
+    placement word (`height=$tall`) follows the theme variant, as one in
+    `font_size=` does. PENDING - the build.
+    - BUILT 2026-12-16 (not pushed yet): a Radio's name is never a press
+      handler (every Radio is in a `choice`, G0069), nor is the name of
+      a Button that writes `on:change=`; Storvald's preview, the tour and
+      the widgets example lost their empty arms; FanRust's settings page
+      saves the place on the choice's pick (a tap on the place already
+      picked no longer saves it again). A size, a margin, a min or max
+      length from a `$value` follows the theme variant (REFERENCE said it
+      read the defaults only). Tests: `a_buttons_and_a_radios_change_
+      names_no_handler`, `a_controls_change_handler_carries_its_value`,
+      `a_size_from_a_value_follows_the_theme_variant`; four red checks
+      went red.
 
 ## Order proposed
 

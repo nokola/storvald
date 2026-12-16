@@ -712,9 +712,15 @@ impl Page {
     /// row out (`TreeItem fonts` is `ItemKey::Str("fonts")`), so it is
     /// no handler either: each event of a Tree's row is heard by an
     /// `on:` line, the row's own or its Tree's.
+    ///
+    /// A Radio is named for its pick, which its `choice` reports; a
+    /// Button that writes `on:change=` reports its new side there: the
+    /// press of either is heard only by an `on:activate=`.
     #[inline]
     fn names_no_handler(&self, event: &Event) -> bool {
         match event.kind {
+            EventKind::Activate if self.nodes[event.node].kind == Kind::Radio => true,
+            EventKind::Activate if self.nodes[event.node].kind == Kind::Button => event_action(self, event.node, "change").is_some(),
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
             EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick => true,

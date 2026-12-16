@@ -324,7 +324,7 @@ fn emit_on_a_page_is_refused() {
     let fixed: Compiled = compiled(&source.replace("emit(Confirmed)", "Confirmed").replace("emit(Saved)", "Saved").replace("emit(ModePicked)", "ModePicked"));
     let mut names: Vec<String> = handler_names(&fixed.page);
     names.sort();
-    assert_eq!(names, ["Confirmed", "ModePicked", "Saved", "a", "b"], "the Radios of a page report under their names too");
+    assert_eq!(names, ["Confirmed", "ModePicked", "Saved"], "the Radios of a choice are named for its picks: no handler of their own");
 }
 
 /// An event made in code (`Event::on`) carries the action the input

@@ -387,8 +387,8 @@ mod tests {
     /// A tap on a radio of a choice in a widget with code reaches that
     /// code as the choice's enum, and the page hears the widget's signal;
     /// a tap on a radio of the page's own choice reaches the page as that
-    /// choice's enum, by the handler of the choice's name (and the radio's
-    /// own tap its own handler); a re-tap reports no pick. Picks the page's
+    /// choice's enum, by the handler of the choice's name (a radio's name
+    /// is its pick, no handler of its own); a re-tap reports nothing. Picks the page's
     /// code writes (`rt.pick`, on Reset) turn the radios on and report
     /// nothing. Routing a pick and writing one allocate nothing once warm.
     ///
@@ -405,11 +405,11 @@ mod tests {
         program.tap(PAGE.shape.star, 1.0);
         program.tap(PAGE.fast, 2.0);
         program.tap(PAGE.fast, 3.0);
-        assert_eq!(heard(&program), [Handler::ShapeChanged(crate::ui::ShapePickerShape::Star), Handler::Speed(counter_page::Speed::Fast), Handler::Fast, Handler::Fast]);
+        assert_eq!(heard(&program), [Handler::ShapeChanged(crate::ui::ShapePickerShape::Star), Handler::Speed(counter_page::Speed::Fast)]);
         assert_eq!(program.page::<CounterPage>().expect("on screen").widgets.shape.shape(), crate::ui::ShapePickerShape::Star);
         program.tap(PAGE.reset, 4.0);
         program.frame(SizeEpx { w: SIZE_EPX.w, h: TALL_EPX }, 0.016);
-        assert_eq!(heard(&program).len(), 5, "Reset alone: {:?}", heard(&program));
+        assert_eq!(heard(&program).len(), 3, "Reset alone: {:?}", heard(&program));
         assert!(is_on(&program, PAGE.shape.circle) && !is_on(&program, PAGE.shape.star), "the code's pick turned its radio on and the others off");
         assert!(is_on(&program, PAGE.slow) && !is_on(&program, PAGE.fast));
         program.ui_mut().runtime.pick(PAGE.speed, counter_page::Speed::Fast);

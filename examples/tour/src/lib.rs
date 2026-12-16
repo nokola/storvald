@@ -671,7 +671,7 @@ pub mod text {
                 }
                 // A pick of a spacing: the page's file turns the picked
                 // Radio's words bold, with no code.
-                Handler::Spacing(_) | Handler::Compact | Handler::Cozy | Handler::Roomy => {}
+                Handler::Spacing(_) => {}
             }
         }
 

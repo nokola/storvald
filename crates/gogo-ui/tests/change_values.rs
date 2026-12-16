@@ -37,16 +37,18 @@ const CONTROLS: &str = "View page {
 
 /// Each change handler carries its control's value, made from the event
 /// that holds it; a text box's change and a tap carry none, nor does a
-/// control's own name.
+/// control's own name. A toggle Button that writes `on:change=` has no
+/// handler of its name: its press is heard with `on:activate=`.
 ///
 /// Red when a page's `on:change=` handler is written with no value: code
 /// unpacks the event by hand.
 #[test]
 fn a_controls_change_handler_carries_its_value() {
     let rust: String = emit_rust_with(&compiled(CONTROLS).page, "m", &WidgetCode { widgets: &[] }).unwrap();
-    for variant in ["DarkChanged(bool),", "BoldChanged(bool),", "PinChanged(bool),", "SizeMoved(f32),", "NameChanged,", "Close,", "Volume,", "Pin,", "TermsTapped,"] {
+    for variant in ["DarkChanged(bool),", "BoldChanged(bool),", "PinChanged(bool),", "SizeMoved(f32),", "NameChanged,", "Close,", "Volume,", "TermsTapped,"] {
         assert!(rust.contains(&format!("        {variant}\n")), "`{variant}`: {rust}");
     }
+    assert!(!rust.contains("        Pin,\n"), "a press heard as its new side: {rust}");
     assert!(rust.contains("\"DarkChanged\" => match kind {\n                    gogo_ui::EventKind::Change(gogo_ui::page::Value::VBool(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VBool(v)) => Some(Handler::DarkChanged(*v)),"), "{rust}");
     assert!(rust.contains("\"SizeMoved\" => match kind {\n                    gogo_ui::EventKind::Change(gogo_ui::page::Value::VNum(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VNum(v)) => Some(Handler::SizeMoved(*v)),"), "a drag's samples and its end: {rust}");
     assert!(rust.contains("const TAKES_VALUE: &'static [&'static str] = &[\"DarkChanged\", \"BoldChanged\", \"PinChanged\", \"SizeMoved\", \"mute\", \"agree\"];"), "{rust}");

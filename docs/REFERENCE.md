@@ -161,9 +161,9 @@ theme fancy { font = "res://fonts/Fancy.ttf" }
 Tokens (`$name = value`) are referenced anywhere a value goes as `$accent`.
 Widget parameters shadow theme values. Undefined/duplicate `$name` =
 build error (G6001 / G6002). A number token in a size, margin or padding
-(`height=$backBoxHeight`, `min_width=$rowFont`) reads the default entry
-only — a `theme dark` block can't change a laid-out size. `spacing=$gap`
-is the exception: it follows the active variant.
+(`height=$backBoxHeight`, `min_width=$rowFont`) follows the active
+variant, as a color does: `theme dark { $backBoxHeight = 40 }` makes the
+box 40 tall in `dark`. `spacing=$gap` does too.
 
 **From code**: the build writes each page's tokens as `enum Theme`
 (`$accent` → `Theme::Accent`), so code that paints with the file's colors
@@ -4515,10 +4515,14 @@ What `on:` takes:
 - **Nothing**: on a page, with no `on:` line for an event, the handler
   it names is the node's own name (`saveButton`). A name is the handler
   of what its control reports, so one tap calls it once:
-  - a Button's, a Radio's or a ListItem's name hears its press
+  - a Button's or a ListItem's name hears its press
     (`Button saveButton` gives `Handler::SaveButton`). The change a tap
     also raises on a Button with `toggle=true` or on a Radio is heard
     only with `on:change=` written (a Radio's on its `choice`).
+  - but a Radio is named for its pick (`Radio phone` is `Size::Phone`),
+    and its `choice` reports the pick: its name is no handler. Nor is
+    the name of a Button that writes `on:change=`. Their press is heard
+    only with `on:activate=` written.
   - a Check's or a Toggle's name hears its change and carries its new
     side (`Toggle mute` gives `Handler::Mute(bool)`). Its press is
     heard only with `on:activate=` written. With `on:change=` or

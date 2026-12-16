@@ -922,11 +922,12 @@ name (`saveButton` becomes `Handler::SaveButton`, `HandleOk` stays
 `Handler::HandleOk`) and `Handler::from_name`. Code that matches on a
 handler the file no longer has stops compiling, so a renamed node can
 never silently lose its handler. The names that get a variant: every name
-an `on:` line of the page writes; every named Button or Radio of the
-page with no `on:activate`; every named Check or Toggle with neither
+an `on:` line of the page writes; every named Button of the page with
+neither `on:activate` nor `on:change` (a Radio is named for its pick,
+which its `choice` reports); every named Check or Toggle with neither
 `on:change` nor `on:activate`; every named Slider or Input with
 no `on:change`; every named `choice` with no `on:change`; and every name
-a placement wires a widget's signal to (`Toolbar tools on:saved=Save`
+a placement wires a widget's signal to (`EditBar tools on:saved=Save`
 gives `Handler::Save`). The variant of a signal with a value carries it
 (`on:value_changed=VolumeChanged` gives `Handler::VolumeChanged(f64)`);
 so does the variant a node's own `on:change=` or `on:edit=` names: a

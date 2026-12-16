@@ -2,7 +2,7 @@
 //! `halign=` …): a node's line at build, and a view-level `when`, a code
 //! write and an anim line while the page runs.
 
-use crate::page::{Align, Len, NO_STR, Page, Placement, Prop, PropKey, StrId, Value};
+use crate::page::{Align, Len, Page, Placement, Prop, PropKey, StrId, Value};
 use crate::units::*;
 
 /// What stopped `Placement::write` from reading a placement word.
@@ -41,8 +41,8 @@ fn is_word(page: &Page, v: Value, word: &str) -> bool {
 /// Size words fold case like every enum word (`width=FILL`). `hug` alone
 /// is weight 0, a box as big as its content with no share of the slot;
 /// `hug(n)` is the weighted slot around a hugged box (GP34). A `$number`
-/// reads the theme's default entry: a variant block cannot change a size.
-fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
+/// reads the theme's entry of `variant` (`NO_STR`: its defaults).
+fn size_of(page: &Page, v: Value, variant: StrId) -> Result<Len, PlacementSlip> {
     match v {
         Value::VLen(length) => Ok(Len::Exact(length)),
         Value::VFill(weight) => Ok(Len::Fill(weight)),
@@ -67,7 +67,7 @@ fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
                 _ => Err(PlacementSlip::SizeCall),
             }
         }
-        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v).for_key(PropKey::Width) {
+        Value::VRef { .. } => match crate::runtime::deref(page, variant, v).for_key(PropKey::Width) {
             Value::VLen(length) => Ok(Len::Exact(length)),
             _ => Err(PlacementSlip::SizeRef),
         },
@@ -76,12 +76,11 @@ fn size_of(page: &Page, v: Value) -> Result<Len, PlacementSlip> {
 }
 
 /// A length: a number, or a theme's `$number` (`min_width=$rowFont`,
-/// GPAR88; the theme's default entry, as for a size).
-///
-fn length_of(page: &Page, v: Value) -> Result<Epx, PlacementSlip> {
+/// GPAR88), read in the theme's `variant`, as for a size.
+fn length_of(page: &Page, v: Value, variant: StrId) -> Result<Epx, PlacementSlip> {
     match v {
         Value::VLen(length) => Ok(length),
-        Value::VRef { .. } => match crate::runtime::deref(page, NO_STR, v).for_key(PropKey::Width) {
+        Value::VRef { .. } => match crate::runtime::deref(page, variant, v).for_key(PropKey::Width) {
             Value::VLen(length) => Ok(length),
             _ => Err(PlacementSlip::NumberRef),
         },
@@ -120,9 +119,13 @@ impl Placement {
     /// a `fill` cap and `fill` replaces a number. A key that is no
     /// placement word writes nothing.
     ///
+    /// A `$value` is read in the theme's `variant` (`NO_STR`: its
+    /// defaults): a build reads the defaults, a page that runs the
+    /// variant in force.
+    ///
     /// Returns what stopped the word from being read, if anything; the
     /// field then holds the fallback: no size, 0, no alignment.
-    pub(crate) fn write(&mut self, page: &Page, prop: Prop) -> Option<PlacementSlip> {
+    pub(crate) fn write(&mut self, page: &Page, prop: Prop, variant: StrId) -> Option<PlacementSlip> {
         fn or<T>(read: Result<T, PlacementSlip>, fallback: T, slip: &mut Option<PlacementSlip>) -> T {
             match read {
                 Ok(x) => x,
@@ -140,17 +143,17 @@ impl Placement {
         }
         let mut slip: Option<PlacementSlip> = None;
         match prop.key {
-            PropKey::Width => self.width = or(size_of(page, v), Len::Unset, &mut slip),
-            PropKey::Height => self.height = or(size_of(page, v), Len::Unset, &mut slip),
-            PropKey::MinWidth => self.min_width = or(length_of(page, v), Epx::ZERO, &mut slip),
-            PropKey::MinHeight => self.min_height = or(length_of(page, v), Epx::ZERO, &mut slip),
+            PropKey::Width => self.width = or(size_of(page, v, variant), Len::Unset, &mut slip),
+            PropKey::Height => self.height = or(size_of(page, v, variant), Len::Unset, &mut slip),
+            PropKey::MinWidth => self.min_width = or(length_of(page, v, variant), Epx::ZERO, &mut slip),
+            PropKey::MinHeight => self.min_height = or(length_of(page, v, variant), Epx::ZERO, &mut slip),
             PropKey::MaxWidth => {
                 self.max_width_fill = is_word(page, v, "fill");
-                self.max_width = if self.max_width_fill { None } else { Some(or(length_of(page, v), Epx::ZERO, &mut slip)) };
+                self.max_width = if self.max_width_fill { None } else { Some(or(length_of(page, v, variant), Epx::ZERO, &mut slip)) };
             }
             PropKey::MaxHeight => {
                 self.max_height_fill = is_word(page, v, "fill");
-                self.max_height = if self.max_height_fill { None } else { Some(or(length_of(page, v), Epx::ZERO, &mut slip)) };
+                self.max_height = if self.max_height_fill { None } else { Some(or(length_of(page, v, variant), Epx::ZERO, &mut slip)) };
             }
             PropKey::Halign => self.halign = or(align_of(page, v, true), Align::AlignUnset, &mut slip),
             PropKey::Valign => self.valign = or(align_of(page, v, false), Align::AlignUnset, &mut slip),
@@ -164,12 +167,12 @@ impl Placement {
                     _ => 3,
                 };
                 self.margin_safe[i] = is_word(page, v, "safe");
-                self.margin[i] = Some(if self.margin_safe[i] { Epx::ZERO } else { or(length_of(page, v), Epx::ZERO, &mut slip) });
+                self.margin[i] = Some(if self.margin_safe[i] { Epx::ZERO } else { or(length_of(page, v, variant), Epx::ZERO, &mut slip) });
             }
             PropKey::Margin => {
                 let safe: bool = is_word(page, v, "safe");
                 self.margin_safe = [safe; 4];
-                self.margin = [Some(if safe { Epx::ZERO } else { or(length_of(page, v), Epx::ZERO, &mut slip) }); 4];
+                self.margin = [Some(if safe { Epx::ZERO } else { or(length_of(page, v, variant), Epx::ZERO, &mut slip) }); 4];
             }
             // One padding side: `safe` adds the inset to the number the
             // side already has.
@@ -182,14 +185,14 @@ impl Placement {
                 };
                 self.padding_safe[i] = is_word(page, v, "safe");
                 if !self.padding_safe[i] {
-                    self.padding[i] = or(length_of(page, v), Epx::ZERO, &mut slip);
+                    self.padding[i] = or(length_of(page, v, variant), Epx::ZERO, &mut slip);
                 }
             }
             PropKey::Padding => {
                 let safe: bool = is_word(page, v, "safe");
                 self.padding_safe = [safe; 4];
                 if !safe {
-                    self.padding = [or(length_of(page, v), Epx::ZERO, &mut slip); 4];
+                    self.padding = [or(length_of(page, v, variant), Epx::ZERO, &mut slip); 4];
                 }
             }
             PropKey::Size => match v {
@@ -204,7 +207,7 @@ impl Placement {
                 // One sizing word for both sides (`size=hug`), read as
                 // `width=` reads it.
                 _ => {
-                    let both: Len = or(size_of(page, v), Len::Unset, &mut slip);
+                    let both: Len = or(size_of(page, v, variant), Len::Unset, &mut slip);
                     self.width = both;
                     self.height = both;
                 }
@@ -222,7 +225,7 @@ impl Placement {
                 }
                 // One number for both sides (`min_size=44`), as `size=44`.
                 _ => {
-                    let both: Epx = or(length_of(page, v), Epx::ZERO, &mut slip);
+                    let both: Epx = or(length_of(page, v, variant), Epx::ZERO, &mut slip);
                     self.min_width = both;
                     self.min_height = both;
                 }

@@ -7990,8 +7990,10 @@ impl<'a> Compiler<'a> {
             if prop.key.is_placement() {
                 // An item's field in a placement word (`width=$item.w`):
                 // the row's number arrives with its item, through the prop
-                // kept here for the row's bind site.
-                if matches!(prop.value, Value::VItem(_)) {
+                // kept here for the row's bind site. A `$value`
+                // (`height=$tall`) is kept too: a page read in a theme
+                // variant reads it again (`Runtime::set_theme_variant`).
+                if matches!(prop.value, Value::VItem(_) | Value::VRef { .. }) {
                     tmp.props.push(prop);
                 }
                 placement_props.push(prop);
@@ -10399,7 +10401,7 @@ impl<'a> Compiler<'a> {
     fn placement(&mut self, props: &[Prop], line: u32) -> Placement {
         let mut p = Placement::DEFAULT;
         for prop in props {
-            if let Some(slip) = p.write(&self.page, *prop) {
+            if let Some(slip) = p.write(&self.page, *prop, NO_STR) {
                 self.placement_slip(slip, prop.key, line);
             }
         }

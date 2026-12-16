@@ -69,8 +69,9 @@ pub fn pascal_case(name: &str) -> String {
 /// Handler names of a page: every `Action::Named` and `Action::Emit` on
 /// a node outside the instances of widgets with code, plus the names of
 /// the controls with no `on:` line for what they report (the auto-wiring
-/// convention: the node's own name is its handler). A named Button or
-/// Radio without an `on:activate` reports its press. A named Check or
+/// convention: the node's own name is its handler). A named Button with
+/// neither an `on:activate` nor an `on:change` reports its press; a
+/// Radio's name is its pick, which its `choice` reports. A named Check or
 /// Toggle with neither an `on:change` nor an `on:activate` reports its
 /// change, with its new side (`Handler::Mute(bool)`). A named Slider or
 /// Input without an `on:change` reports its `change` and its `edit`. A
@@ -485,7 +486,15 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem);
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
-            let has_line: bool = if is_two_sided {
+            // A Radio is named for its pick (`Size::Phone`), which its
+            // choice reports; a toggle Button that writes `on:change=`
+            // reports its new side there. Their presses are heard only
+            // with `on:activate=` written: a name that heard them too made
+            // a handler that did nothing.
+            let is_heard_elsewhere: bool = node.kind == Kind::Radio || (node.kind == Kind::Button && lines.iter().any(|h| h.event == change));
+            let has_line: bool = if is_heard_elsewhere {
+                true
+            } else if is_two_sided {
                 lines.iter().any(|h| h.event == change || h.event == activate)
             } else {
                 let wired = if value_control { change } else { activate };
