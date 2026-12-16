@@ -1,13 +1,13 @@
-# `dock_drop` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 2203577 in all.
+# `dock_drop` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 2197940 in all.
 # A function's own code only: what it calls is counted at the called function.
 721305 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165426 gogo_ui::runtime::resolve_into
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
-121486 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
 119390 __memcpy_avx_unaligned_erms
+115844 __memcmp_avx2_movbe
 45888 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -71,7 +71,7 @@
 706 gogo_ui::runtime::ladder_node
 695 <gogo_ui::layout::Lay>::pane_limits
 690 gogo_ui::draw::shows_a_part
-645 <gogo_ui::runtime::Runtime>::frame_retained
+646 <gogo_ui::runtime::Runtime>::frame_retained
 640 roundf
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded
@@ -199,11 +199,11 @@
 34 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(i32, gogo_ui::page::NodeId), <[(i32, gogo_ui::page::NodeId)]>::sort_by_key<i32, <gogo_ui::tree::PlacedTree>::build::{closure#3}>::{closure#0}>
 34 storvald_perf::counts::counted::<storvald_perf::scenarios::dock_drop::{closure#1}>::{closure#0}
 30 <gogo_ui::dock::Part>::find_mut::<<gogo_ui::dock::Dock>::group_mut<<gogo_ui::dock::Dock>::pick::{closure#0}>::{closure#0}>::{closure#0}
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 <gogo_ui::dock::Part>::each::<<gogo_ui::dock::Dock>::write_looks_of_panes::{closure#0}>
 28 <gogo_ui::dock::Part>::each::<<gogo_ui::dock::Dock>::write_looks_of_panes::{closure#0}>'2
 28 __rustc::__rust_dealloc
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 <gogo_ui::dock::Part>::find::<<gogo_ui::runtime::Runtime>::dock_tabs::{closure#0}::{closure#0}>::{closure#0}
 22 <gogo_ui::runtime::Runtime>::set_prop_by_id
 22 <turbodot::pages::PageStack>::get

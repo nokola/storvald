@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 106855 in all.
+# `leave_and_come_back` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 106809 in all.
 # A function's own code only: what it calls is counted at the called function.
 10574 _int_free_merge_chunk
 7823 free
@@ -22,8 +22,8 @@
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 1329 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1257 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-1237 <gogo_ui::anim::Player>::new
 1233 <turbodot::pages::PageUi>::relayout
+1179 <gogo_ui::anim::Player>::new
 1008 <gogo_ui::input::Input>::follow_runtime
 1001 <gogo_ui::anim::Easing>::apply
 980 gogo_ui::runtime::settle_seats
@@ -86,9 +86,9 @@
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
+87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
-75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
 64 <gogo_ui::anim::Player>::resolve_pending_percent

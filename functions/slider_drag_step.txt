@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 61786 in all.
+# `slider_drag_step` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 61795 in all.
 # A function's own code only: what it calls is counted at the called function.
 13942 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -94,8 +94,8 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <gogo_ui::runtime::Resolved>::num_by_id
 30 gogo_ui::input::value_of
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
@@ -107,11 +107,11 @@
 19 <gogo_ui::runtime::Runtime>::show_windows
 18 <gogo_ui::page::Page>::names_no_handler
 18 <gogo_ui::runtime::Resolved>::hidden_by_id
+15 turbodot::page::open_run_url::<storvald_perf::AppState>
 13 <&mut core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0} as core::ops::function::FnMut<((), &(gogo_ui::page::NodeId, gogo_ui::page::Prop))>>::call_mut
 13 <turbodot::pages::PageStack>::touched_by
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 10 <gogo_ui::scroll_bar::ScrollBars>::is_moving
-10 turbodot::page::open_run_url::<storvald_perf::AppState>
 9 <&mut core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::inherits>::{closure#1}>::{closure#0} as core::ops::function::FnMut<((), &(gogo_ui::page::NodeId, gogo_ui::page::Prop))>>::call_mut
 8 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 4 <alloc::vec::Vec<gogo_ui::page::NodeId>>::retain::<<gogo_ui::layout::LayoutCache>::patch::{closure#2}>

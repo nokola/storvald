@@ -1,4 +1,4 @@
-# `mouse_move` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 116050 in all.
+# `mouse_move` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 116054 in all.
 # A function's own code only: what it calls is counted at the called function.
 16278 gogo_ui::runtime::resolve_into
 15420 gogo_ui::draw::walk'2
@@ -104,8 +104,8 @@
 35 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 33 <turbodot::pages::PageStack>::get
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 gogo_ui::input::cursor_over
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get_mut

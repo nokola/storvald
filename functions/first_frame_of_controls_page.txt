@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 4312973 in all.
+# `first_frame_of_controls_page` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 4312733 in all.
 # A function's own code only: what it calls is counted at the called function.
 423040 <gogo_ui::page::Page>::kind_default::{closure#0}
 329392 <gogo_ui::page::Page>::prop_by_id
@@ -112,9 +112,9 @@
 6324 <str>::trim_matches::<<char>::is_whitespace>
 6076 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
-6054 __memcmp_avx2_movbe
 5952 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+5806 __memcmp_avx2_movbe
 5750 <gogo_ui::layout::Lay>::reveal
 5580 <fontique::collection::query::QueryState>::clear
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
@@ -332,7 +332,7 @@
 76 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
-72 0x00000000050c9680
+72 0x00000000050ca680
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
@@ -341,7 +341,7 @@
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-50 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 47 <gogo_ui::layout::Lay>::place_alone
 46 <gogo_ui::runtime::Runtime>::set_screen

@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 8120985 in all.
+# `first_frame_of_list_page_again` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 8120994 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -78,7 +78,7 @@
 4642 <gogo_ui::layout::Lay>::show_all
 4170 <gogo_ui::layout::Lay>::placing_parent_kind
 3479 <gogo_ui::layout::LayoutCache>::full
-3321 <gogo_ui::runtime::Runtime>::frame_retained
+3322 <gogo_ui::runtime::Runtime>::frame_retained
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2400 _int_free_maybe_trim
@@ -113,7 +113,7 @@
 196 gogo_ui::runtime::compose_anim
 178 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-170 0x00000000050c9680
+170 0x00000000050ca680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
@@ -152,7 +152,7 @@
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-50 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
+58 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 47 <gogo_ui::layout::Lay>::place_alone
