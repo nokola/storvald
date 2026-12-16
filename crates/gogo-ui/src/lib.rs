@@ -34,6 +34,7 @@ pub mod input;
 pub mod layout;
 pub mod lexer;
 pub mod locale;
+mod longer_texts;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 pub mod page;

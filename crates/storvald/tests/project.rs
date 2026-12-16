@@ -1540,6 +1540,34 @@ fn a_repeat_shows_made_up_rows_in_a_preview() {
     assert!(!is_shown(&mut program), "no repeat: no rows tools");
 }
 
+/// "Longer text" shows the page in a made-up language, every text about
+/// 40% longer, and keeps what was done in it; a save keeps it on, and
+/// turned off the texts are as written.
+///
+/// Red when the switch changes no text, makes a new page of the same
+/// boxes, or a save takes the texts back.
+#[test]
+fn longer_text_shows_a_page_in_a_made_up_language() {
+    let folder: PathBuf = project("longer_texts");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |words: &str| format!("View menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\"\n        Button pin text=\"Pin\", toggle=true, width=200, height=60\n    }}\n}}\n");
+    std::fs::write(folder.join("ui/menu.gogo"), text("Hello")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    let pin: PointEpx = shown_at(&mut program, "ui/menu.gogo", "pin");
+    tap_at(&mut program, pin, 2.0);
+    let longer: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.longer_texts).center()).expect("the file has a preview");
+    tap_at(&mut program, longer, 3.0);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Héllöhé".to_string())));
+    assert!(page_state(&mut program, "ui/menu.gogo").0, "the same boxes: the Button stays on");
+    std::fs::write(folder.join("ui/menu.gogo"), text("Saved")).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Sávédsá".to_string())), "a save keeps it on");
+    tap_at(&mut program, longer, 4.0);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.

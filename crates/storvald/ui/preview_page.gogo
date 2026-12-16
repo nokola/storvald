@@ -29,6 +29,10 @@ page {
                 // On: the page's `on:show` entrances play when it shows and
                 // at each save; kept between runs. Turned on, they play now.
                 Button entrances .ToolPick, text="Entrances", font_size=12, font_color=$ink, toggle=true, on:change=EntrancesToggled
+                // On: every text of the page about 40% longer, its vowels
+                // with marks over them, as a translation may be. Kept
+                // through saves.
+                Button longerTexts .ToolPick, text="Longer text", font_size=12, font_color=$ink, toggle=true, on:change=LongerTextsToggled
                 // The box picked with Pick, shown in a state with no mouse
                 // on it. Shown while a box is picked.
                 Row stateTools spacing=2, visibility=gone {

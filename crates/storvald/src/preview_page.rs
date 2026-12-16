@@ -239,13 +239,13 @@ fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
 /// from their `ui` folder, and a page may lie in a folder of it.
 ///
 /// WARNING: reads the disk and compiles: call it on a thread.
-fn compile_file(folder: &Path, path: &str) -> Preview {
+fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
         Err(why) => return Preview::without_page(format!("Cannot be read: {why}"), Vec::new(), 0),
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
-    text.hash(&mut *stamp.borrow_mut());
+    (text.as_str(), has_longer_texts).hash(&mut *stamp.borrow_mut());
     let mut places: Vec<&str> = vec![folder_of(path)];
     while let Some(&place) = places.last().filter(|place| !place.is_empty()) {
         places.push(folder_of(place));
@@ -293,6 +293,9 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some(mistake) = mistake {
         return Preview::without_page(mistake, uses, stamp.finish());
+    }
+    if has_longer_texts {
+        compiled.page.lengthen_texts();
     }
     let lines: Vec<Option<BoxLine>> = box_lines(&compiled, path, &asked.borrow(), is_widgets);
     let arrangements: Vec<String> = compiled.page.arrangements.iter().map(|name| compiled.page.str(*name).to_string()).collect();
@@ -359,13 +362,16 @@ pub struct PreviewPage {
     /// How many made-up rows each repeat of the page shows, as picked on
     /// the toolbar. Kept through saves.
     sample_rows: usize,
+    /// The page's texts are about 40% longer (`Page::lengthen_texts`), as
+    /// switched on the toolbar. Kept through saves.
+    has_longer_texts: bool,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows) }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -482,12 +488,12 @@ impl PreviewPage {
 
     fn start_compile(&mut self) {
         let (to_page, of_thread) = mpsc::channel();
-        let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
+        let (folder, path, has_longer_texts): (PathBuf, String, bool) = (self.folder.clone(), self.path.clone(), self.has_longer_texts);
         // An error: the OS has no thread to give. The page then hears that
         // the compile ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-preview".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(compile_file(&folder, &path));
+            let _ = to_page.send(compile_file(&folder, &path, has_longer_texts));
         });
         self.compiling = Some(of_thread);
     }
@@ -625,6 +631,12 @@ impl Page<AppState> for PreviewPage {
                 let variant: String = self.variant.clone().unwrap_or_default();
                 host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.set_theme_variant(&host.ui.page, &variant));
                 self.show_names(host);
+            }
+            // The page is made again from its file, in the other language,
+            // keeping what was done in it: its boxes are the same.
+            Handler::LongerTextsToggled(is_on) => {
+                self.has_longer_texts = is_on;
+                self.is_compile_due = true;
             }
             // An error: no made-up item fits a row; that repeat shows none.
             Handler::SampleRowsPicked(rows) => {

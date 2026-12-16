@@ -75,6 +75,7 @@ mod line_boxes;
 mod list_layout;
 mod lists_and_items;
 mod locale;
+mod longer_texts;
 mod markdown;
 mod markdown_labels;
 mod page_block;

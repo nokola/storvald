@@ -5741,7 +5741,12 @@ A tool that shows a page the program was not built with, as a preview of
 a `.gogo` file someone writes, compiles it alone: `compile_with(text,
 &loader, CompileOptions { source_name, assets: Some(&read_res), .. })`,
 where `read_res` reads a `res://` file for the page's `atlas` lines. Its
-words show in English. It numbers its pictures in a table of its own and
+words show in English; `compiled.page.lengthen_texts()` shows them in a
+made-up language instead, each text about 40% longer with marks over its
+vowels (`Save` → `Sávésá`), to see what a box sized to its English does
+with a longer translation (a path, a font, a link's address, a number and
+a sentence's marks and names stay as written; a text code writes stays as
+code writes it). It numbers its pictures in a table of its own and
 names its fonts by their files, so the program gives it its own:
 `page.map_pictures(&keys)` takes the program's key for each picture of
 `compiled.images`, and `page.map_fonts(|file| …)` the program's face for
