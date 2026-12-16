@@ -1263,7 +1263,7 @@ fn a_line_and_its_boxes_point_at_each_other() {
     program.mouse_button(Buttons::PRIMARY, false, bye, 3.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((5, 5)), "the line that wrote it");
-    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true)], "Pick is off, and the line's box has its outline");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true), ("bye".to_string(), false)], "Pick is off; the line's box has its outline, and the box picked its own");
     let is_picking: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
     assert!(!is_picking, "one pick turns Pick off");
     // A box the widget of another file brings: that file opens at its line.
