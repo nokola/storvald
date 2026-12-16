@@ -1600,6 +1600,40 @@ ideas, and what the code says:
       written again (`reader2`, with the Markdown reader of PF18): none
       moved. The round's script now writes the counts' exit code into
       its log, read at each round.
+  - GitHub's run of `cbca9f0` (2026-12-16: a preview's sizes, Pick and a
+    line's outlines; MP25 in `todo-storvald-masterplan.md`), against
+    `5d62a58`: red, read only at the next push.
+    - A still frame +7.5 % (2,071 to 2,227) and a slid frame +5.7 %
+      (2,707 to 2,860), the job's red: `Runtime::take_selects` +78 and
+      `PageStack::next_selects` +62 at every frame, Claude's own
+      relay of a Document's `on:select` (it is raised after the
+      layout). Both run each frame for every page, with no select owed.
+      Leaving a page and coming back +1.6 % (106,809 to 108,488), the
+      same two (+1,053, +857). Opening the controls page +0.47 %
+      (`memcpy` +600, not looked at).
+    - For the pass: a page that owes no select costs one test of a
+      flag a frame (`Runtime::has_selects`, `#[inline]`), and
+      `next_selects` asks only the pages that owe one. Proven when a
+      still frame is back to 2,071.
+  - GitHub's run of `7f6bec0` (2026-12-16: a preview's arrangements,
+    kept state, states, made-up rows and longer texts; a Radio heard
+    through its choice; a `$value` size in the theme variant), against
+    `cbca9f0`: red.
+    - Opening the controls page +0.48 % (176,736 to 177,578):
+      `ladder_node` +496, the `$value` fix (a node's sizes written as a
+      `$value` are read again in the theme variant; the test runs for
+      every node), and `input::event_action` +280, the Radio fix (a
+      Button's press is looked for under `on:change=`).
+    - Opening the list page +0.21 % (1,787,435 to 1,791,130):
+      `Page::clone_subtree` +3,354, the `$value` fix again (a node keeps
+      its `$value` sizes in its own properties, so a row's copy copies
+      more), `set_items_by_id` -891, `memcmp` +668, `event_action` +280.
+    - A dock drop +0.26 % (2,201,514 to 2,207,178): `memcmp` +5,684, its
+      callers not found; leaving a page and coming back +0.67 %
+      (108,488 to 109,216): `memcmp` +315 and the frees of a runtime
+      dropped (+271, a list of forced states more).
+    - Every other count under the line; no allocation count moved.
+      Locally (`gt5a`) none of the written counts moved.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
