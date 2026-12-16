@@ -477,6 +477,14 @@ impl DocumentView {
         (&mut self.blocks, &mut self.sources)
     }
 
+    /// `start_read` for blocks read on another thread
+    /// (`Runtime::set_read_text`): they take the place of the view's, and
+    /// the old blocks are kept for `end_read` to compare.
+    pub(crate) fn start_read_from(&mut self, blocks: Blocks, sources: SourceMap) {
+        self.before = std::mem::replace(&mut self.blocks, blocks);
+        self.sources = sources;
+    }
+
     /// After a read: each block equal to the one at its place before keeps
     /// its laid-out height, a table's rows when the whole table is; every
     /// other one is owed a guess. Places are counted from the text's end
@@ -1502,6 +1510,90 @@ fn write_marker(number: Option<u64>, bullet: &str, out: &mut RichText) {
             out.push(".");
         }
         None => out.push(bullet),
+    }
+}
+
+/// What a Document's text needs to be read into blocks on another thread:
+/// the formats of its Markdown parts, from the Document's size, color and
+/// text theme (`Runtime::text_reader`). A value that goes to any thread.
+///
+/// Needed so a long text is read away from the window's thread: a file of
+/// 8 MB takes about 70 ms to read into blocks, and the window would stop
+/// that long at its open and at each save.
+///
+/// Gotcha: its formats are the ones of the frame it was taken at. A read
+/// shown after the Document's looks changed (a theme turned dark) is read
+/// again on the window's thread (`Runtime::set_read_text`).
+///
+/// ```ignore
+/// let reader: TextReader = runtime.text_reader(&page, doc);
+/// std::thread::spawn(move || to_page.send(reader.read_markdown(text)));
+/// // Back on the window's thread:
+/// runtime.set_read_text(&mut page, doc, read);
+/// ```
+#[derive(Clone, Debug)]
+pub struct TextReader {
+    #[cfg(feature = "markdown")]
+    pub(crate) formats: crate::markdown::MarkdownFormats,
+}
+
+impl TextReader {
+    /// `text`, Markdown, read into blocks as `Runtime::set_markdown` reads
+    /// it.
+    #[cfg(feature = "markdown")]
+    pub fn read_markdown(&self, text: String) -> ReadText {
+        let mut read: ReadBlocks = ReadBlocks { formats: Some(self.formats.clone()), ..ReadBlocks::default() };
+        crate::markdown::read_markdown_mapped(&text, &self.formats, &mut read.blocks, &mut read.sources);
+        ReadText { text, read }
+    }
+
+    /// `text`, plain, read into blocks as `Runtime::set_text` reads it on
+    /// a Document: a block a line.
+    pub fn read_plain(&self, text: String) -> ReadText {
+        let mut read: ReadBlocks = ReadBlocks::default();
+        read_plain(&text, &mut read.blocks, &mut read.sources);
+        ReadText { text, read }
+    }
+}
+
+/// A text read into blocks by a `TextReader`, on any thread, for
+/// `Runtime::set_read_text` to show on its Document.
+#[derive(Clone, Debug)]
+pub struct ReadText {
+    pub(crate) text: String,
+    pub(crate) read: ReadBlocks,
+}
+
+impl ReadText {
+    /// The text as it was written: Markdown's marks and all.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Whether the text was read as Markdown (`TextReader::read_markdown`),
+    /// and not as plain text.
+    pub fn is_markdown(&self) -> bool {
+        self.read.is_markdown()
+    }
+}
+
+/// The blocks of a `ReadText`, apart from its text: what a Document keeps
+/// until its next frame shows them (`Runtime::read_documents`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ReadBlocks {
+    pub(crate) blocks: Blocks,
+    pub(crate) sources: SourceMap,
+    /// The formats a Markdown text was read in; `None` for plain text.
+    #[cfg(feature = "markdown")]
+    pub(crate) formats: Option<crate::markdown::MarkdownFormats>,
+}
+
+impl ReadBlocks {
+    pub(crate) fn is_markdown(&self) -> bool {
+        #[cfg(feature = "markdown")]
+        return self.formats.is_some();
+        #[cfg(not(feature = "markdown"))]
+        false
     }
 }
 

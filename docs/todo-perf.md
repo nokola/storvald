@@ -193,7 +193,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
-| PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:red'>TODO</span> found 2026-12-16; the user: "yes, investigate per your suggestion"; measured the same day: not the table, mostly the letters' hinting, then the Markdown read on the window's thread; two fixes PROPOSED | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
+| PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-16: measured (the letters' hinting first, then the Markdown read); the read moved to the file's thread (`TextReader`, `set_read_text`); unhinted letters and letters on threads tried and CUT by the user | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1588,8 +1588,18 @@ ideas, and what the code says:
       and coming back -0.11 %. No allocation count moved.
     - Windows' and the packages' test jobs passed; the test job on
       Linux and macOS red as before (SV119).
-
-## What is out there
+  - RED by Claude's own push, 2026-12-16 (`7c67b6c`, pushed with
+    `9d317b3`): TurboDot did not build without its `gpu` feature. A
+    `log::info!` in `open_run_url` (`page.rs`) named `log`, which comes
+    with `gpu`, so `storvald-perf` did not build. GitHub's perf job of
+    that push was red at its build (jobs are not waited for), and the
+    rounds `links1` and `reader1` wrote no counts: the "no perf count
+    moved" said for `9d317b3` (SV172 in FanRust's `todo-storvald.md`)
+    was a check that did not run.
+    - FIXED 2026-12-16: the line logs with `gpu` only. The counts
+      written again (`reader2`, with the Markdown reader of PF18): none
+      moved. The round's script now writes the counts' exit code into
+      its log, read at each round.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
@@ -1664,7 +1674,7 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
 - The window is shown at its own size once (made hidden, shown after
   it is sized).
 
-- P2 · <span style='color:red'>TODO</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
   first layout of `docs/todo-richtext.md` (280 KB) takes 6.2 ms and reading
   its Markdown 3.2 ms; `compile.rs` (1 MB, plain text) takes 1.7 and 1.1.
@@ -1830,3 +1840,48 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
       2.4 ms are waited for either way.
     - Names, Claude's: `TextReader`, `ReadText`, `text_reader`,
       `read_markdown`, `read_plain`, `set_read_text`.
+  - DECIDED 2026-12-16 (Claude's, the user away; for review), found
+    while building: TurboDot calls a page's `loaded` before the page's
+    first resolve, so a reader taken there had gogo's default size and
+    colors, and the first show would read the text twice (on the thread,
+    then on the window's thread). So `text_reader` resolves the page
+    first when its look does not fit its nodes yet (never resolved, or
+    nodes added since). The frame's own resolve then only patches what
+    `loaded` wrote after, and that frame's layout is a whole one anyway.
+    A reader taken after the first frame reads the last frame's look, as
+    `read_documents` would.
+  - DECIDED 2026-12-16 (Claude's): `text_reader` and `set_read_text` are
+    for a Document only, as the plan says (a Label's Markdown is read
+    with its file's names, in `write_markdowns`); `read_plain` is the
+    reader's too, though plain text needs no formats today, so code
+    coloring (RT12) can come to it without a change of the API.
+  - BUILT 2026-12-16: gogo-ui
+    `TextReader`, `ReadText` (crate root), `Runtime::text_reader`,
+    `set_read_text`, `set_read_text_in`; TurboDot `PageUi::text_reader`,
+    `set_read_text`, `set_read_text_in`, the two types in the prelude;
+    Storvald's file thread reads a text into blocks with the readers of
+    the page's two Documents. `append_markdown` drops a kept read (it is
+    of the text before). Unit tests in `runtime.rs`:
+    `a_text_read_on_another_thread_is_not_read_again`,
+    `a_read_text_in_old_looks_or_added_to_is_read_again`,
+    `plain_text_read_on_another_thread_shows_a_line_a_block`; four red
+    checks went red (no resolve first, always read again, formats not
+    compared, append keeps the read). A probe in Storvald's file tests:
+    every read was kept (7 of 7), none read again on the window's thread.
+    Found on the way and fixed: gogo-ui did not build without its
+    `markdown` feature since 08c7efa (`source_of`); CI builds only with
+    it. Docs: REFERENCE (Document), COOKBOOK (Markdown file), the
+    Document card.
+  - Checks 2026-12-16, round `reader1`: Storvald's workspace 2568
+    passed, 1 failed (the Home test red since the user's `b4ef309`,
+    `the_menus_buttons_come_in_one_after_the_other`); its packages 2037
+    and 1 (the same); FanRust 3131 passed, 0 failed; clippy exit 0, no
+    warning in a touched file. The perf counts did not run in that
+    round (PF17's sub-line of the same day); run again as `reader2`:
+    none moved. Not run: the user's eyes on Storvald's window, a phone.
+  - DONE 2026-12-16: what PF18 found is built or decided. The read of a
+    file's text is off the window's thread; the letters' drawing stays as
+    it is by the user's word after both trials. What a first show still
+    costs: the letters (about 5 to 8 ms for a file in view), and the
+    page's wait for its file (`WAIT_FOR_FILE`, up to 10 ms), which now
+    covers the read into blocks too.

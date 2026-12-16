@@ -5578,6 +5578,83 @@ impl Runtime {
         self.dirty = true;
     }
 
+    /// What the Document `node`'s text needs to be read into blocks on
+    /// another thread: its Markdown parts' formats, from its size, color
+    /// and text theme, as its next frame reads them in. `set_read_text`
+    /// then shows the read.
+    ///
+    /// Needed for a long text: a file of 8 MB takes about 70 ms to read
+    /// into blocks, and on the window's thread it would stop the window
+    /// that long, at the file's open and at each save.
+    ///
+    /// Gotcha: a page that was never resolved (a page's `loaded`, before
+    /// its first frame) is resolved first, so the reader has the page's
+    /// looks and not gogo's defaults. A reader taken later has the last
+    /// frame's looks.
+    ///
+    /// WARNING: stops the program for a node that is not a Document.
+    pub fn text_reader(&mut self, page: &Page, node: impl NodeName) -> crate::document::TextReader {
+        let node: NodeId = node.node();
+        assert!(page.nodes[node].kind == Kind::Document, "`text_reader` reads a Document's text, and node {node:?} is a {:?}", page.nodes[node].kind);
+        // Its first frame resolves it whole anyway, and that frame's layout
+        // is a whole one: the frame's own resolve then patches only what
+        // was written after.
+        if self.resolved.placement.len() != page.nodes.len() {
+            self.resolve_retained(page);
+        }
+        #[cfg(feature = "markdown")]
+        {
+            let theme: Option<TextThemeDef> = self.text_theme_of(page, node).copied();
+            crate::document::TextReader { formats: self.markdown_formats(page, node, theme.as_ref()) }
+        }
+        #[cfg(not(feature = "markdown"))]
+        crate::document::TextReader {}
+    }
+
+    /// Shows `read`, a text read into blocks on another thread
+    /// (`TextReader::read_markdown`, `TextReader::read_plain`), on the
+    /// Document `node`: what `set_markdown` or `set_text` shows, with no
+    /// read on the window's thread. From the next frame's layout.
+    ///
+    /// Needed for a long text (`text_reader`).
+    ///
+    /// Gotcha: when the Document's formats changed since its reader was
+    /// taken (a theme turned dark, a text theme written), the next frame
+    /// reads the text again itself: what shows is never in old looks.
+    ///
+    /// The same text written again changes nothing.
+    ///
+    /// WARNING: stops the program for a node that is not a Document.
+    pub fn set_read_text(&mut self, page: &mut Page, node: impl NodeName, read: crate::document::ReadText) {
+        self.set_read_text_by_id(page, node.node(), read, None)
+    }
+
+    /// `set_read_text`, with the folder a picture's relative path is read
+    /// against, as `set_markdown_in`: `![map](maps/north.png)` in a file of
+    /// `C:/notes` shows `C:/notes/maps/north.png`.
+    pub fn set_read_text_in(&mut self, page: &mut Page, node: impl NodeName, read: crate::document::ReadText, folder: &Path) {
+        self.set_read_text_by_id(page, node.node(), read, Some(folder))
+    }
+
+    /// What `set_read_text` and `set_read_text_in` do, by the id of the
+    /// node.
+    fn set_read_text_by_id(&mut self, page: &Page, node: NodeId, read: crate::document::ReadText, folder: Option<&Path>) {
+        assert!(page.nodes[node].kind == Kind::Document, "`set_read_text` shows a text on a Document, and node {node:?} is a {:?}", page.nodes[node].kind);
+        let crate::document::ReadText { text, read } = read;
+        let is_markdown: bool = read.is_markdown();
+        match self.document_sources.iter_mut().find(|kept| kept.node == node) {
+            Some(kept) if kept.is_same(&text, is_markdown, folder) => return,
+            Some(kept) => {
+                kept.source = text;
+                kept.wrote(is_markdown, folder, Some(read));
+            }
+            None => self.document_sources.push(DocumentSource::new(node, text, is_markdown, folder, Some(read))),
+        }
+        #[cfg(feature = "markdown")]
+        self.owe_tasks(node);
+        self.dirty = true;
+    }
+
     /// Makes Label `node` show a rich text of its own from the next
     /// resolve, empty when it showed another text: the one the frame fills
     /// with Markdown in place (`write_markdowns`).
@@ -5643,6 +5720,8 @@ impl Runtime {
             kept.source.push_str(more);
             kept.is_markdown = true;
             kept.is_owed = true;
+            // Blocks read on another thread are of the text before.
+            kept.read = None;
         } else {
             let Some(kept) = self.markdown_sources.iter_mut().find(|kept| kept.label == node) else { return self.set_markdown_by_id(page, node, more, None) };
             kept.source.push_str(more);
@@ -5666,7 +5745,10 @@ impl Runtime {
         if let Some(kept) = self.document_sources.iter().find(|kept| kept.node == node) {
             return Some(&kept.source);
         }
-        self.markdown_sources.iter().find(|kept| kept.label == node).map(|kept| kept.source.as_str())
+        #[cfg(feature = "markdown")]
+        return self.markdown_sources.iter().find(|kept| kept.label == node).map(|kept| kept.source.as_str());
+        #[cfg(not(feature = "markdown"))]
+        None
     }
 
     /// Where the selection of the Document `node` starts and ends in the
@@ -5733,30 +5815,13 @@ impl Runtime {
     /// written again changes nothing.
     fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool, folder: Option<&Path>) {
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.source == source && kept.is_markdown == is_markdown && kept.folder.as_deref() == folder => return,
+            Some(kept) if kept.is_same(source, is_markdown, folder) => return,
             Some(kept) => {
                 kept.source.clear();
                 kept.source.push_str(source);
-                kept.is_markdown = is_markdown;
-                if kept.folder.as_deref() != folder {
-                    kept.folder = folder.map(Path::to_path_buf);
-                }
-                kept.is_owed = true;
-                // Its places were places of the text before.
-                kept.selection = None;
-                kept.asks.clear();
+                kept.wrote(is_markdown, folder, None);
             }
-            None => self.document_sources.push(DocumentSource {
-                node,
-                source: source.to_string(),
-                folder: folder.map(Path::to_path_buf),
-                is_markdown,
-                is_owed: true,
-                #[cfg(feature = "markdown")]
-                formats: None,
-                selection: None,
-                asks: Vec::new(),
-            }),
+            None => self.document_sources.push(DocumentSource::new(node, source.to_string(), is_markdown, folder, None)),
         }
         #[cfg(feature = "markdown")]
         self.owe_tasks(node);
@@ -5804,14 +5869,26 @@ impl Runtime {
                 continue;
             }
             kept.is_owed = false;
-            let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
+            // Blocks read on another thread (`set_read_text`) show as they
+            // are, unless they were read in other formats than this
+            // frame's: then the text is read again here.
             #[cfg(feature = "markdown")]
-            match kept.formats.as_ref().filter(|_| kept.is_markdown) {
-                Some(formats) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
-                None => crate::document::read_plain(&kept.source, blocks, sources),
-            }
+            let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(|read| read.formats.as_ref() == kept.formats.as_ref().filter(|_| kept.is_markdown));
             #[cfg(not(feature = "markdown"))]
-            crate::document::read_plain(&kept.source, blocks, sources);
+            let read: Option<crate::document::ReadBlocks> = kept.read.take();
+            match read {
+                Some(read) => view.start_read_from(read.blocks, read.sources),
+                None => {
+                    let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
+                    #[cfg(feature = "markdown")]
+                    match kept.formats.as_ref().filter(|_| kept.is_markdown) {
+                        Some(formats) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
+                        None => crate::document::read_plain(&kept.source, blocks, sources),
+                    }
+                    #[cfg(not(feature = "markdown"))]
+                    crate::document::read_plain(&kept.source, blocks, sources);
+                }
+            }
             view.end_read();
             self.resolve_changes.rewritten.push(kept.node);
         }
@@ -9005,6 +9082,46 @@ struct DocumentSource {
     /// What presses, drags and keys asked of the selection since the last
     /// frame (`Runtime::ask_select`).
     asks: Vec<SelectAsk>,
+    /// Blocks read on another thread (`Runtime::set_read_text`), for the
+    /// next frame to show in place of a read of `source`.
+    read: Option<crate::document::ReadBlocks>,
+}
+
+impl DocumentSource {
+    fn new(node: NodeId, source: String, is_markdown: bool, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {
+        DocumentSource {
+            node,
+            source,
+            folder: folder.map(Path::to_path_buf),
+            is_markdown,
+            is_owed: true,
+            #[cfg(feature = "markdown")]
+            formats: None,
+            selection: None,
+            asks: Vec::new(),
+            read,
+        }
+    }
+
+    /// Whether `source`, read as `is_markdown` says, with pictures in
+    /// `folder`, is what it already shows.
+    fn is_same(&self, source: &str, is_markdown: bool, folder: Option<&Path>) -> bool {
+        self.source == source && self.is_markdown == is_markdown && self.folder.as_deref() == folder
+    }
+
+    /// After a new `source` was written: it is read at the next frame,
+    /// from `read` when blocks were read on another thread.
+    fn wrote(&mut self, is_markdown: bool, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) {
+        self.is_markdown = is_markdown;
+        if self.folder.as_deref() != folder {
+            self.folder = folder.map(Path::to_path_buf);
+        }
+        self.is_owed = true;
+        self.read = read;
+        // Its places were places of the text before.
+        self.selection = None;
+        self.asks.clear();
+    }
 }
 
 /// A key of `looks`, mixed into a text's key of its formats: another
@@ -11494,6 +11611,110 @@ fn reintern(old_page: &Page, new_page: &mut Page, s: StrId) -> StrId {
 mod tests {
     use super::*;
     use crate::compile::compile;
+
+    /// A Document in the text color `$ink`, which a dark theme changes.
+    #[cfg(feature = "markdown")]
+    const READ_PAGE: &str = "$ink = #202020\ntheme dark { $ink = #E0E0E0 }\nView v { Document doc height=300, font_color=$ink }";
+
+    /// The words of the texts a frame of `page` draws.
+    #[cfg(feature = "markdown")]
+    fn drawn_words(rt: &mut Runtime, page: &mut Page, kept: &mut crate::frame::KeptFrame) -> Vec<String> {
+        let mut draws: Vec<Draw> = Vec::new();
+        rt.tick(page, 0.0);
+        kept.frame_retained(rt, page, RectEpx::new(0.0, 0.0, 400.0, 800.0), &crate::layout::FixedAdvance, &mut draws, None);
+        draws
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::RichText { rich, .. } => Some(page.rich(*rich).text().to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A Markdown text read on another thread, by a reader taken before
+    /// the page's first frame in a dark theme (as a page's `loaded` takes
+    /// it), shows as it was read: the window's thread does not read it
+    /// again. Its blocks are made to hold other words than its text, so
+    /// which of the two shows tells.
+    ///
+    /// Red when the frame reads the text again, and when the reader takes
+    /// gogo's colors and not the dark theme's because the page was never
+    /// resolved.
+    #[cfg(feature = "markdown")]
+    #[test]
+    fn a_text_read_on_another_thread_is_not_read_again() {
+        let c = compile(READ_PAGE, &|_| None);
+        assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
+        let mut page: Page = c.page;
+        let doc: NodeId = page.find("doc").unwrap();
+        let mut rt: Runtime = Runtime::new(&page);
+        let mut kept: crate::frame::KeptFrame = crate::frame::KeptFrame::default();
+        rt.set_theme_variant(&page, "dark");
+        let reader: crate::document::TextReader = rt.text_reader(&page, doc);
+        let mut read: crate::document::ReadText = std::thread::spawn(move || reader.read_markdown("# Read\n\nOn a thread.".to_string())).join().unwrap();
+        read.text = "# Written\n\nOn a thread.".to_string();
+        rt.set_read_text(&mut page, doc, read);
+        let words: Vec<String> = drawn_words(&mut rt, &mut page, &mut kept);
+        assert!(words.contains(&"Read".to_string()) && !words.contains(&"Written".to_string()), "{words:?}");
+        assert_eq!(rt.source_of(doc), Some("# Written\n\nOn a thread."));
+    }
+
+    /// A read whose formats are no longer the Document's (the theme turned
+    /// dark after its reader was taken) is read again from its text; so is
+    /// one that more Markdown was added to.
+    ///
+    /// Red when blocks in old colors show, and when added words are lost.
+    #[cfg(feature = "markdown")]
+    #[test]
+    fn a_read_text_in_old_looks_or_added_to_is_read_again() {
+        let c = compile(READ_PAGE, &|_| None);
+        assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
+        let mut page: Page = c.page;
+        let doc: NodeId = page.find("doc").unwrap();
+        let mut rt: Runtime = Runtime::new(&page);
+        let mut kept: crate::frame::KeptFrame = crate::frame::KeptFrame::default();
+        let read_as = |rt: &mut Runtime, page: &Page, words: &str, text: &str| -> crate::document::ReadText {
+            let mut read: crate::document::ReadText = rt.text_reader(page, doc).read_markdown(words.to_string());
+            read.text = text.to_string();
+            read
+        };
+        let read: crate::document::ReadText = read_as(&mut rt, &page, "# Read", "# Written");
+        rt.set_theme_variant(&page, "dark");
+        rt.set_read_text(&mut page, doc, read);
+        let words: Vec<String> = drawn_words(&mut rt, &mut page, &mut kept);
+        assert!(words.contains(&"Written".to_string()) && !words.contains(&"Read".to_string()), "{words:?}");
+        let read: crate::document::ReadText = read_as(&mut rt, &page, "# Read again", "# Written again");
+        rt.set_read_text(&mut page, doc, read);
+        rt.append_markdown(&mut page, doc, "\n\nAdded.");
+        let words: Vec<String> = drawn_words(&mut rt, &mut page, &mut kept);
+        assert!(words.contains(&"Written again".to_string()) && words.contains(&"Added.".to_string()), "{words:?}");
+    }
+
+    /// Plain text read on another thread shows a line a block, as
+    /// `set_text` shows it, with no read on the window's thread; the same
+    /// text written again changes nothing.
+    ///
+    /// Red when plain text read elsewhere is read again, or shows as
+    /// Markdown.
+    #[cfg(feature = "markdown")]
+    #[test]
+    fn plain_text_read_on_another_thread_shows_a_line_a_block() {
+        let c = compile(READ_PAGE, &|_| None);
+        assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
+        let mut page: Page = c.page;
+        let doc: NodeId = page.find("doc").unwrap();
+        let mut rt: Runtime = Runtime::new(&page);
+        let mut kept: crate::frame::KeptFrame = crate::frame::KeptFrame::default();
+        let mut read: crate::document::ReadText = rt.text_reader(&page, doc).read_plain("# one\ntwo".to_string());
+        assert!(!read.is_markdown());
+        read.text = "# uno\ndos".to_string();
+        rt.set_read_text(&mut page, doc, read);
+        assert_eq!(drawn_words(&mut rt, &mut page, &mut kept), ["# one", "two"]);
+        rt.dirty = false;
+        let same: crate::document::ReadText = rt.text_reader(&page, doc).read_plain("# uno\ndos".to_string());
+        rt.set_read_text(&mut page, doc, same);
+        assert!(!rt.dirty, "the same text written again changes nothing");
+    }
 
     /// A stats label rewritten every few frames must not grow the page's
     /// string table (1000 writes = 1 slot), must not steal a shared

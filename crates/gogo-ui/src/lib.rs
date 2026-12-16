@@ -58,6 +58,7 @@ pub mod units;
 pub mod widget;
 
 pub use choice::{Choice, PickName};
+pub use document::{ReadText, TextReader};
 pub use compile::{CompileOptions, Compiled, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use draw::{Draw, DrawnShift, Fit, GradientKind, Sampling, TextAlign, draw, drawn_shift, hit};

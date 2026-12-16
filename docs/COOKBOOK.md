@@ -4311,6 +4311,11 @@ fn loaded(&mut self, host: &mut Host<AppState>) {
 - `set_text` shows plain text, a block a line: a log, a file of code.
 - **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
   &text, folder)` reads `![Our lake](lake.jpg)` from that folder.
+- **A long file**: read it into blocks on the thread that reads it from
+  the disk, and the window does not stop for it.
+  `host.ui.text_reader(NAMES.sample)` gives the reader the thread takes,
+  `reader.read_markdown(text)` reads there, and
+  `host.ui.set_read_text(NAMES.sample, read)` shows it.
 - Nodes written inside the Document (a title) stack above its text and
   scroll with it.
 - `host.ui.source_of(NAMES.sample)` gives back the text code wrote.

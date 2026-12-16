@@ -1,4 +1,4 @@
-A long text that code writes, shown a block at a time: a Markdown file, a log, an AI's reply that grows a few words at a time. Only the blocks near its view are laid out, so a file of megabytes shows its first lines at the next frame. Code writes its text with `set_markdown`, `set_text` (a block a line) or `append_markdown` (words added to the end); its text theme gives each part its look.
+A long text that code writes, shown a block at a time: a Markdown file, a log, an AI's reply that grows a few words at a time. Only the blocks near its view are laid out, so a file of megabytes shows its first lines at the next frame. Code writes its text with `set_markdown`, `set_text` (a block a line) or `append_markdown` (words added to the end); its text theme gives each part its look. A long file is read into blocks on another thread: `text_reader` gives what that thread needs, and `set_read_text` shows what it read.
 
 ```
 Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed {

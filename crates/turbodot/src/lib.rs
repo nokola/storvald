@@ -359,6 +359,7 @@ pub mod prelude {
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};
     pub use gogo_ui::{Buttons, CommandSurface, DeadZone, EventKind, FontKey, GpuSurface, HoverPhase, Mods, MouseCursor, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};
+    pub use gogo_ui::{ReadText, TextReader};
     pub use gogo_ui::{Dp, EdgesEpx, Epx, Mpx, PointEpx, PointPx, Px, PxPerEpx, RectEpx, SizeEpx, WholeSizePx, prop};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 }

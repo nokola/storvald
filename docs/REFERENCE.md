@@ -5279,6 +5279,19 @@ host.frame(0.0);
   `rt.source_of(readme)` (in TurboDot, `host.ui.source_of(NAMES.readme)`)
   gives back the text code wrote, as written: `text_of` does not see a
   Document's text.
+- **A long file is read on another thread.** Reading a text into blocks
+  takes about 9 ms a megabyte on a desktop PC, and the three calls read
+  it on the window's thread. `rt.text_reader(&page, readme)` gives what
+  the text needs to be read: its parts' formats, a value any thread
+  takes. There, `reader.read_markdown(text)` or `reader.read_plain(text)`
+  reads it. Back on the window's thread, `rt.set_read_text(&mut page,
+  readme, read)` shows it from the next frame, as `set_markdown` or
+  `set_text` would (`set_read_text_in` takes a folder for pictures, as
+  `set_markdown_in` does). In TurboDot: `host.ui.text_reader(NAMES.readme)`
+  and `host.ui.set_read_text(NAMES.readme, read)`. A reader taken before
+  the page's first frame has the page's looks. If the Document's looks
+  changed meanwhile (a theme turned dark), the next frame reads the text
+  again itself, so it never shows in old looks.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves

@@ -105,6 +105,33 @@ impl PageUi {
         self.runtime.set_markdown_in(&mut self.page, node, source, folder);
     }
 
+    /// As `Runtime::text_reader`: what the Document `node`'s text needs to
+    /// be read into blocks on another thread (`TextReader::read_markdown`,
+    /// `TextReader::read_plain`), for `set_read_text` to show. A file's
+    /// thread reads its text there, and the window does not stop for a
+    /// long one.
+    ///
+    /// Gotcha: taken in a page's `loaded`, it resolves the page first, so
+    /// its looks are the page's and not gogo's defaults.
+    pub fn text_reader(&mut self, node: impl NodeName) -> gogo_ui::TextReader {
+        self.runtime.text_reader(&self.page, node)
+    }
+
+    /// As `Runtime::set_read_text`: shows a text read on another thread
+    /// on the Document `node`, from the next frame. Read again on the
+    /// window's thread only if the Document's looks changed since its
+    /// reader was taken.
+    pub fn set_read_text(&mut self, node: impl NodeName, read: gogo_ui::ReadText) {
+        self.runtime.set_read_text(&mut self.page, node, read);
+    }
+
+    /// As `Runtime::set_read_text_in`: `set_read_text`, with the folder a
+    /// picture's relative path is read against (a Markdown file the user
+    /// opened, its pictures beside it).
+    pub fn set_read_text_in(&mut self, node: impl NodeName, read: gogo_ui::ReadText, folder: &std::path::Path) {
+        self.runtime.set_read_text_in(&mut self.page, node, read, folder);
+    }
+
     /// As `Runtime::append_markdown`: adds Markdown to the end of the text
     /// a Document or a Label shows, for a reply that arrives a few words at
     /// a time.

@@ -6,7 +6,8 @@
 //! The file is only read, never written. It is read on a thread when the
 //! page is made, which is when its pane first shows, and again when it
 //! changes on the disk: what it says now shows with no press, and the
-//! reader's place in it stays.
+//! reader's place in it stays. The thread reads a text into blocks too,
+//! so the window does not stop for a long one.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -25,8 +26,8 @@ use crate::ui::file_page::{Handler, NAMES, PAGE};
 /// large one, and a drive that is asleep, come a few frames later.
 const WAIT_FOR_FILE: Duration = Duration::from_millis(10);
 
-/// The largest text that shows. Its words are laid out near the view only,
-/// but all of it is read into blocks on the window's thread.
+/// The largest text that shows. All of it is read into blocks, on the
+/// file's thread, and its words are laid out near the view only.
 const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The largest picture file that is read.
@@ -38,11 +39,12 @@ const LOOKED_AT_BYTES: usize = 8 * 1024;
 /// What a file that is not there says: the words of a folder that is gone.
 const GONE_NOTE: &str = "Missing file";
 
-/// What a file holds, as its page shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a file holds, as its page shows it: a text already read into
+/// blocks for its Document.
+#[derive(Clone, Debug)]
 pub enum FileContent {
-    Markdown(String),
-    Text(String),
+    Markdown(ReadText),
+    Text(ReadText),
     /// Its size, then four bytes a pixel.
     Picture(WholeSizePx, Vec<u8>),
     /// A file that does not show: what it is, in words.
@@ -90,10 +92,13 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
     Some(text.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(text))
 }
 
-/// Reads the file at `path` and says what it holds.
+/// Reads the file at `path` and says what it holds: a Markdown text read
+/// into blocks by `markdown`, the reader of the Document that shows
+/// Markdown, any other text by `code`'s.
 ///
-/// WARNING: reads the disk and decodes pictures: call it on a thread.
-pub fn read_file(path: &Path) -> FileContent {
+/// WARNING: reads the disk, decodes pictures and reads texts into blocks:
+/// call it on a thread.
+pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileContent {
     let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return FileContent::Note(GONE_NOTE.to_string()) };
     let ending: String = ending_of(path);
     let size: String = size_in_words(length);
@@ -115,8 +120,8 @@ pub fn read_file(path: &Path) -> FileContent {
     }
     match text_of(bytes) {
         Some(text) if text.is_empty() => FileContent::Note("This file is empty.".to_string()),
-        Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(text),
-        Some(text) => FileContent::Text(text),
+        Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(markdown.read_markdown(text)),
+        Some(text) => FileContent::Text(code.read_plain(text)),
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file.")),
     }
 }
@@ -191,14 +196,15 @@ impl FilePage {
         self.is_read_due || self.reading.is_some()
     }
 
-    fn start_reading(&mut self) {
+    fn start_reading(&mut self, host: &mut Host<AppState>) {
         let (to_page, of_thread) = mpsc::channel();
         let file: PathBuf = self.folder.join(&self.path);
+        let (markdown, code): (TextReader, TextReader) = (host.ui.text_reader(NAMES.markdown), host.ui.text_reader(NAMES.code));
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(read_file(&file));
+            let _ = to_page.send(read_file(&file, &markdown, &code));
         });
         self.reading = Some(of_thread);
     }
@@ -209,7 +215,7 @@ impl FilePage {
         // One at a time: a file saved while it is read is read again after.
         if self.is_read_due && self.reading.is_none() {
             self.is_read_due = false;
-            self.start_reading();
+            self.start_reading(host);
         }
         let Some(reading) = &self.reading else { return };
         let content: FileContent = match reading.recv_timeout(wait) {
@@ -228,12 +234,12 @@ impl FilePage {
         host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
         match content {
-            FileContent::Markdown(text) => {
+            FileContent::Markdown(read) => {
                 // Its pictures lie beside it.
                 let folder: PathBuf = self.folder.join(folder_of(&self.path));
-                host.ui.set_markdown_in(NAMES.markdown, &text, &folder);
+                host.ui.set_read_text_in(NAMES.markdown, read, &folder);
             }
-            FileContent::Text(text) => host.ui.set_text(NAMES.code, &text),
+            FileContent::Text(read) => host.ui.set_read_text(NAMES.code, read),
             FileContent::Picture(size, rgba) => {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
