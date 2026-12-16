@@ -35,15 +35,16 @@ sub-line.
 | id | What the person gets | Status |
 |---|---|---|
 | GT1 | **The last good page stays** when a save has a mistake, with a line over it that says so, and the error with its line (panel:2743) | <span style='color:red'>TODO</span> BUILT 2026-12-16 with MP25's first step (the master plan's MP25 says how); PENDING - the user's eyes on it |
-| GT2 | **Click in the preview, land on its line**: a "Pick" button for one click, Alt+click at any time. The box under the mouse gets an outline first. A part a widget brings opens the widget's own file (panel:4595, 4874) | <span style='color:red'>TODO</span> |
-| GT3 | **Click a line, see its box**: the box that line makes gets an outline in the preview, and follows it as it moves. Off while the file has a mistake, for the lines no longer match (panel:3791) | <span style='color:red'>TODO</span> |
-| GT4 | **Sizes**: fill the pane, or a phone, a tablet, a window, scaled to fit. The size picks the file's `when screen.…` looks as on a device (panel:4624, 4696) | <span style='color:red'>TODO</span> |
-| GT5 | **Test data for lists**: 0, 3 or 10 made-up rows for each `repeat`, made from the `$item.…` words its row uses. Without it a list is empty, for its rows come from Rust (panel:4233) | <span style='color:red'>TODO</span> |
-| GT6 | **Arrangements**: a menu with the file's own, shown when it has any; a pick moves the page as `go()` does (panel:4719) | <span style='color:red'>TODO</span> |
-| GT7 | **A save keeps what you did in the preview**: a slider's value, a typed text, a switch, the arrangement (panel:2668) | <span style='color:red'>TODO</span> |
-| GT8 | **Entrance animations on or off**, kept between runs. On, each save plays them again, which is how one is tuned (panel:208) | <span style='color:red'>TODO</span> |
-| GT9 | NEW **Force a state**: show the picked box `hovered`, `held`, `focused`, `selected` or `disabled` with no mouse on it | <span style='color:red'>TODO</span> |
-| GT10 | NEW **Theme variant and language**: a menu for each when the project has more than one (light and dark; a long German text) | <span style='color:red'>TODO</span> |
+| GT2 | **Click in the preview, land on its line**: a "Pick" button for one click, Alt+click at any time. The box under the mouse gets an outline first. A part a widget brings opens the widget's own file (panel:4595, 4874) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT3 | **Click a line, see its box**: the box that line makes gets an outline in the preview, and follows it as it moves. Off while the file has a mistake, for the lines no longer match (panel:3791) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT4 | **Sizes**: fill the pane, or a phone, a tablet, a window, scaled to fit. The size picks the file's `when screen.…` looks as on a device (panel:4624, 4696) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT5 | **Test data for lists**: 0, 3 or 10 made-up rows for each `repeat`, made from the `$item.…` words its row uses. Without it a list is empty, for its rows come from Rust (panel:4233) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT6 | **Arrangements**: a menu with the file's own, shown when it has any; a pick moves the page as `go()` does (panel:4719) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT7 | **A save keeps what you did in the preview**: a slider's value, a typed text, a switch, the arrangement (panel:2668) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT8 | **Entrance animations on or off**, kept between runs. On, each save plays them again, which is how one is tuned (panel:208) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT9 | NEW **Force a state**: show the picked box `hovered`, `held`, `focused`, `selected` or `disabled` with no mouse on it | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT10 | NEW **Theme variant and language**: a menu for each when the project has more than one (light and dark; a long German text) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
+| GT29 | NEW **A file of widgets shows its widgets**, one under another, each with its name, where it said "This file has no View" (the user, 2026-12-16: "can we get the widget instead?") | <span style='color:red'>TODO</span> PENDING - the build, with MP25's second step |
 
 ## 2. Looking closer
 

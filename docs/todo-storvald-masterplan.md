@@ -136,6 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
+| MP26 | A Toolbar control in gogo | <span style='color:red'>TODO</span> asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); PENDING - its design (Claude's, for the user's review) and the build; the preview's tools are its first use |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
@@ -1049,6 +1050,33 @@ no folder dialog, no sound, no setting it saves.
       sizes; GT2 and GT3, a click in the page to its line and back (the
       text cannot select a line yet); GT5 made-up rows for a list; GT6
       to GT10.
+  - The user, 2026-12-16, after trying nothing yet: "For the preview - I
+    want split screen preview that always opens, in the same window as
+    the .gogo text. Multiple gogo files will each show their own
+    preview. No need for Preview button. build all the proposed next
+    steps together: the project's own pictures and fonts, GT4 sizes,
+    GT2 and GT3 (click in the page to its line and back), then GT5 to
+    GT10. audit all text in the warnings for brevity [...] report in a
+    table before/after text (or none if removed) e..g "a translation key
+    Storvald does not have shows its English here" is obsolete warning,
+    unless I'm missing something. for "widget ..." files we get "This
+    file has no View, so it makes no page." - can we get the widget
+    instead?"
+    - DECIDED (the user): each `.gogo` file's own pane shows its text
+      and its page side by side, always; the Preview button and the
+      preview pane of the Dock go.
+    - DECIDED (the user): build together the project's own pictures and
+      fonts, GT4, GT2, GT3, GT5 to GT10; a file of widgets shows its
+      widgets (GT29); every warning's words audited, before and after,
+      in a table for the user.
+    - PENDING - the build.
+
+- <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
+  The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
+  likely need it for things". Its first use: the tools over a `.gogo`
+  file's page (MP25: sizes, rows, arrangements, states, theme). The
+  design is Claude's, written here before the build, for the user's
+  review. PENDING - the design and the build.
 
 ## Questions for the user
 
