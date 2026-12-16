@@ -22,7 +22,7 @@ use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
-use crate::ui::preview_page::{Handler, NAMES, PAGE, Signal, Size};
+use crate::ui::preview_page::{Handler, NAMES, PAGE, ShownAs, Signal, Size};
 
 /// The outline of each box the line picked in the file's text makes: the
 /// accent of `look.gogo`.
@@ -89,6 +89,32 @@ struct Preview {
     arrangements: Vec<String>,
     /// The theme variants the page's files declare, by name.
     variants: Vec<String>,
+    /// The page's boxes, as one number: their kinds and names, in order.
+    /// Two pages of the same number have the same boxes, and a page made
+    /// again keeps the state of the one before (`keeping_state`).
+    shape: u64,
+}
+
+/// `compiled`'s boxes as one number (`Preview::shape`).
+fn shape_of(compiled: &Compiled) -> u64 {
+    let mut shape: DefaultHasher = DefaultHasher::new();
+    for node in &compiled.page.nodes {
+        (node.kind as u32, compiled.page.str(node.name)).hash(&mut shape);
+    }
+    shape.finish()
+}
+
+/// The states `shown` holds on the box picked (`Runtime::force_states`).
+fn states_of(shown: ShownAs) -> u16 {
+    use turbodot::gogo::runtime::{DISABLED, FOCUSED, HELD, HOVERED, SELECTED};
+    match shown {
+        ShownAs::AsRest => 0,
+        ShownAs::AsHovered => HOVERED,
+        ShownAs::AsHeld => HOVERED | HELD,
+        ShownAs::AsFocused => FOCUSED,
+        ShownAs::AsSelected => SELECTED,
+        ShownAs::AsDisabled => DISABLED,
+    }
 }
 
 /// The theme variants `compiled` declares (`theme dark { … }`), each once,
@@ -196,7 +222,7 @@ fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
 fn compile_file(folder: &Path, path: &str) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
-        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new() },
+        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 },
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     text.hash(&mut *stamp.borrow_mut());
@@ -232,7 +258,7 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
     if is_widgets {
         let own: Vec<&str> = compiled.widgets.iter().map(|widget| widget.name.as_str()).filter(|widget| declares(&text, widget)).collect();
         if own.is_empty() {
-            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new() };
+            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
         }
         let (shown, lines): (String, Vec<(u32, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
@@ -240,17 +266,18 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let widget: Option<&str> = lines.iter().find(|(line, _)| diag.file.is_empty() && *line == diag.line).map(|(_, widget)| widget.as_str());
             let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("{widget} cannot show alone: {}", diag.message));
-            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new() };
+            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
         }
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some(mistake) = mistake {
-        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new() };
+        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
     }
     let lines: Vec<Option<BoxLine>> = box_lines(&compiled, path, &asked.borrow(), is_widgets);
     let arrangements: Vec<String> = compiled.page.arrangements.iter().map(|name| compiled.page.str(*name).to_string()).collect();
     let variants: Vec<String> = variants_of(&compiled);
+    let shape: u64 = shape_of(&compiled);
     let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
     let mut problem: Option<String> = None;
     for file in page.files() {
@@ -262,7 +289,7 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants }
+    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -302,13 +329,19 @@ pub struct PreviewPage {
     /// The theme variant picked on the toolbar; `None`: the defaults.
     /// Kept through saves while the files declare it.
     variant: Option<String>,
+    /// The box picked last with Pick: it keeps its outline, and the
+    /// toolbar shows it in a state. Kept through saves that keep the
+    /// page's boxes.
+    picked: Option<NodeId>,
+    /// The boxes of the page that shows (`Preview::shape`).
+    shape: u64,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0 }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -356,7 +389,7 @@ impl PreviewPage {
                 let is_of_line = |at: &Option<BoxLine>| at.as_ref().is_some_and(|at| at.file.is_none() && at.line == line);
                 marks.extend(self.lines.iter().enumerate().filter(|(_, at)| is_of_line(at)).map(|(node, _)| (NodeId::from_index(node), LINE_MARK)));
             }
-            marks.extend(self.hovered.map(|node| (node, PICK_MARK)));
+            marks.extend(self.picked.into_iter().chain(self.hovered).map(|node| (node, PICK_MARK)));
         }
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
     }
@@ -379,6 +412,19 @@ impl PreviewPage {
             found = Some(node);
         });
         found
+    }
+
+    /// Makes `node` the box picked (`None`: none): it keeps its outline,
+    /// and the toolbar's states show it, at rest at first. The box picked
+    /// before lets go of the state it was held in.
+    fn pick_box(&mut self, host: &mut Host<AppState>, node: Option<NodeId>) {
+        if let Some(before) = self.picked.take() {
+            host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.force_states(before, 0));
+        }
+        self.picked = node;
+        host.ui.runtime.pick(NAMES.shown_as, ShownAs::AsRest);
+        host.ui.set_visible(NAMES.state_tools, node.is_some());
+        self.mark_boxes(host);
     }
 
     /// Pick on or off: the cover over the page that takes the mouse
@@ -435,7 +481,7 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("Cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new() },
+            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("Cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 },
         };
         self.compiling = None;
         self.show(host, preview);
@@ -474,6 +520,12 @@ impl PreviewPage {
                 host.nav.set_child_page(NAMES.page, shown);
                 self.shown_stamp = Some(preview.stamp);
                 self.lines = preview.lines;
+                // Other boxes: the page starts as new, and the box picked
+                // is no more.
+                if preview.shape != self.shape {
+                    self.shape = preview.shape;
+                    self.pick_box(host, None);
+                }
                 self.arrangements = preview.arrangements;
                 self.variants = preview.variants;
                 self.hovered = None;
@@ -510,6 +562,11 @@ impl Page<AppState> for PreviewPage {
         match event.handler {
             Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
             Handler::PickToggled(is_on) => self.set_picking(host, is_on),
+            // The box picked, held in the state picked.
+            Handler::StateForced(shown) => {
+                let Some(picked) = self.picked else { return };
+                host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.force_states(picked, states_of(shown)));
+            }
             // An error: the settings file cannot be written; the switch
             // holds for this run.
             Handler::EntrancesToggled(plays) => {
@@ -549,6 +606,7 @@ impl Page<AppState> for PreviewPage {
                 let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
                 let Some(node) = self.box_with_line(host, picker_origin(host) + sample.at) else { return };
                 self.pick = self.lines[node.index()].clone();
+                self.pick_box(host, Some(node));
                 self.set_picking(host, false);
                 host.emit(Signal::Picked);
             }

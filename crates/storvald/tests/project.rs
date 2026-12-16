@@ -1427,6 +1427,67 @@ fn a_save_keeps_what_was_done_in_the_page() {
     assert_eq!(page_state(&mut program, "ui/menu.gogo").1, true, "turned on: they play at once");
 }
 
+/// A box picked with Pick stays picked, and the toolbar shows it in a
+/// state with no mouse on it: held stays held while the mouse moves over
+/// the page and through a save that keeps the page's boxes; "at rest" lets
+/// it go; a save of other boxes ends the pick.
+///
+/// Red when a forced state is lost to the mouse or to a save, or the
+/// state group stays for a page whose boxes changed.
+#[test]
+fn a_picked_box_is_shown_in_a_state() {
+    let folder: PathBuf = project("force_state");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |more: &str| format!("View menu {{\n    Column width=fill {{\n        Label hello text=\"Hello\"\n        Button pin text=\"Pin\", width=200, height=60\n{more}    }}\n}}\n");
+    std::fs::write(folder.join("ui/menu.gogo"), text("")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    let is_held = |program: &mut Program<AppState>| -> bool {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let mut held: bool = false;
+            // "held" holds the Button hovered too, as a press under the
+            // mouse is.
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let pin: NodeId = host.ui.page.find("pin").expect("the page has its Button");
+                held = host.ui.runtime.has(pin, turbodot::gogo::runtime::HELD) && host.ui.runtime.has(pin, turbodot::gogo::runtime::HOVERED);
+            });
+            held
+        })
+        .expect("the file has a preview")
+    };
+    let has_states = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.state_tools).w > Epx::ZERO).expect("the file has a preview");
+    assert!(!has_states(&mut program), "no box picked: no states");
+    let pick: PointEpx = tool(&mut program, PREVIEW.pick);
+    tap_at(&mut program, pick, 2.0);
+    let pin: PointEpx = shown_at(&mut program, "ui/menu.gogo", "pin");
+    program.mouse_button(Buttons::PRIMARY, true, pin, 3.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, false, pin, 3.05, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(has_states(&mut program), "a box picked: its states");
+    let held: PointEpx = tool(&mut program, PREVIEW.as_held);
+    tap_at(&mut program, held, 4.0);
+    assert!(is_held(&mut program), "held with no finger on it");
+    let hello: PointEpx = shown_at(&mut program, "ui/menu.gogo", "hello");
+    program.mouse_moved(pin, 4.5, Mods::NONE);
+    program.mouse_moved(hello, 4.6, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(is_held(&mut program), "the mouse came and went");
+    std::fs::write(folder.join("ui/menu.gogo"), text("").replace("Hello", "Saved")).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
+    assert!(is_held(&mut program) && has_states(&mut program), "a save of the same boxes keeps it");
+    let rest: PointEpx = tool(&mut program, PREVIEW.as_rest);
+    tap_at(&mut program, rest, 5.0);
+    assert!(!is_held(&mut program), "at rest");
+    tap_at(&mut program, held, 6.0);
+    std::fs::write(folder.join("ui/menu.gogo"), text("        Label more text=\"More\"\n")).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    assert!(!has_states(&mut program) && !is_held(&mut program), "other boxes: no box picked");
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.

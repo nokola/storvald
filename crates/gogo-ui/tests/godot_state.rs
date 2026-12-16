@@ -818,3 +818,30 @@ fn transition_scope_and_duplicate_rules_are_fenced() {
     assert!(mentions("arrangement wide\ntransition base -> wide duration=0.2\ntransition base -> wide duration=0.4\nView v { Button b text=\"x\" }", "two transitions cover"));
     assert!(mentions("View v { Button b text=\"x\" { transition any -> held duration=0.2\n transition any -> held duration=0.4\n when held scale=0.9 } }", "two transitions cover"));
 }
+
+/// A state a tool holds on a box stays while the mouse comes and goes:
+/// `force_states` shows a Button hovered and held with no mouse on it, a
+/// mouse that leaves it takes nothing away, and `0` lets them go.
+///
+/// Red when the mouse's leaving clears a held state: a tool that shows a
+/// pressed look loses it at the first move.
+#[test]
+fn a_forced_state_stays_until_let_go() {
+    let c = ok("View v {\n    Column {\n        Button b text=\"B\", width=100, height=40 { when hovered background=#FF0000 }\n        Button other text=\"O\", width=100, height=40\n    }\n}\n");
+    let page: Page = c.page;
+    let mut rt = Runtime::new(&page);
+    let b = page.find("b").unwrap();
+    rt.force_states(b, HOVERED | HELD);
+    assert!(rt.state_active(&page, b, State::Hovered) && rt.has(b, HELD));
+    let kept = KeptFrame::fresh(&page, resolve(&page, &rt), FRAME, &FixedAdvance);
+    let mut input = Input::new();
+    let other_at = kept.rects()[page.find("other").unwrap().index()].center();
+    let b_at = kept.rects()[b.index()].center();
+    for at in [b_at, other_at] {
+        input.hover(&page, &mut rt, kept.frame(), at);
+    }
+    assert!(rt.has(b, HOVERED) && rt.has(b, HELD), "the mouse came and went: still held and hovered");
+    assert_eq!(rt.forced_states(b), HOVERED | HELD);
+    rt.force_states(b, 0);
+    assert!(!rt.has(b, HOVERED) && !rt.has(b, HELD), "let go");
+}

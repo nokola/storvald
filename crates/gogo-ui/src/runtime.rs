@@ -1302,6 +1302,9 @@ pub struct Runtime {
     /// Documents whose selection changed in a layout and whose
     /// `on:select` event is not handed out yet (`take_selects`).
     selects_owed: Vec<NodeId>,
+    /// The states a tool holds on a node (`force_states`): input does not
+    /// take them away.
+    forced_states: Vec<(NodeId, u16)>,
     /// Per node: the string slot a code `set_text` owns (`NO_STR` = none
     /// yet). Needed so a label that changes every few frames (a stats
     /// line) rewrites ONE string in place instead of interning a new one
@@ -1523,6 +1526,7 @@ impl Runtime {
             hears_settled_arrangements: page.intern_lookup("arrangement_settled") != NO_STR,
             settles_owed: Vec::new(),
             selects_owed: Vec::new(),
+            forced_states: Vec::new(),
             dirty: true,
             is_root_posed_by_host: false,
             locale: None,
@@ -1718,6 +1722,7 @@ impl Runtime {
             // Reset as well: a carried write of a touch margin sets it again.
             is_touch_margin_written_by_code: _,
             customs,
+            forced_states,
             widget_poses,
             pools,
             list_sel,
@@ -1873,6 +1878,7 @@ impl Runtime {
         rt.variant = reintern(old_page, new_page, *variant);
         rt.screen = screen.iter().map(|s| reintern(old_page, new_page, *s)).collect();
         rt.customs = customs.iter().map(|(node, state)| (*node, reintern(old_page, new_page, *state))).collect();
+        rt.forced_states = forced_states.clone();
         if arrangement.index() < new_page.arrangements.len() {
             rt.go_instant_id(*arrangement);
         }
@@ -6943,10 +6949,43 @@ impl Runtime {
         self.write_state(node, bit, on, true);
     }
 
+    /// Holds states `bits` on `node` (`HOVERED | HELD`, …): the node shows
+    /// them, its `when` looks and its kind's own, and the mouse, a finger
+    /// or a key cannot take them away. `0` lets them go: each is off until
+    /// the mouse or a key sets it again.
+    ///
+    /// Needed by a tool that shows how a box looks pressed, hovered or off
+    /// with no mouse on it.
+    pub fn force_states(&mut self, node: impl NodeName, bits: u16) {
+        let node: NodeId = node.node();
+        let was: u16 = self.forced_states.iter().find(|(of, _)| *of == node).map_or(0, |(_, held)| *held);
+        self.forced_states.retain(|(of, _)| *of != node);
+        if bits != 0 {
+            self.forced_states.push((node, bits));
+        }
+        for bit in [HELD, HOVERED, FOCUSED, FOCUS_WITHIN, SELECTED, DISABLED] {
+            if bits & bit != 0 {
+                self.write_state(node, bit, true, false);
+            } else if was & bit != 0 {
+                self.write_state(node, bit, false, false);
+            }
+        }
+    }
+
+    /// The states a tool holds on `node` (`force_states`).
+    pub fn forced_states(&self, node: impl NodeName) -> u16 {
+        let node: NodeId = node.node();
+        self.forced_states.iter().find(|(of, _)| *of == node).map_or(0, |(_, held)| *held)
+    }
+
     /// Writes state `bit` of `node`. `clears_group`: a Radio turned on
     /// turns off every other Radio of its choice (what `set_state` does);
     /// `pick` turns off the choice's radios itself.
     fn write_state(&mut self, node: NodeId, bit: u16, on: bool, clears_group: bool) {
+        // A state a tool holds stays (`force_states`).
+        if !on && self.forced_states.iter().any(|(of, held)| *of == node && held & bit != 0) {
+            return;
+        }
         let s = &mut self.states[node];
         let before = *s;
         if on {

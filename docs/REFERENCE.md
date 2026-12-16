@@ -5575,6 +5575,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_visibility` | Write one of the three `visibility=` words: `Visibility::Visible`, `SpaceOnly` (the room kept, nothing drawn), `Gone`. |
 | `rt.set_visible`, `rt.show` | Show or hide a node. Both play its `on:show`/`on:hide` anims: `show` at once, `set_visible` on the next frame. |
 | `rt.set_state(node, DISABLED, on)`, `rt.has(node, SELECTED)` | Flip or read a state bit. |
+| `rt.force_states(node, HOVERED \| HELD)`, `rt.forced_states(node)` | Hold states on a box that the mouse, a finger or a key cannot take away (a tool that shows a box pressed with no mouse on it); `0` lets them go. |
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
 | `rt.set_items` / `set_item` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows (all, or the one with an item's key), the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |

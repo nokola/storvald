@@ -29,6 +29,20 @@ page {
                 // On: the page's `on:show` entrances play when it shows and
                 // at each save; kept between runs. Turned on, they play now.
                 Button entrances .ToolPick, text="Entrances", font_size=12, font_color=$ink, toggle=true, on:change=EntrancesToggled
+                // The box picked with Pick, shown in a state with no mouse
+                // on it. Shown while a box is picked.
+                Row stateTools spacing=2, visibility=gone {
+                    Rectangle width=1, height=16, color=$rule
+                    gap 2
+                    choice shownAs value=asRest, on:change=StateForced {
+                        Radio asRest .ToolPick { Label text="at rest", font_size=12, font_color=$ink }
+                        Radio asHovered .ToolPick { Label text="hovered", font_size=12, font_color=$ink }
+                        Radio asHeld .ToolPick { Label text="held", font_size=12, font_color=$ink }
+                        Radio asFocused .ToolPick { Label text="focused", font_size=12, font_color=$ink }
+                        Radio asSelected .ToolPick { Label text="selected", font_size=12, font_color=$ink }
+                        Radio asDisabled .ToolPick { Label text="disabled", font_size=12, font_color=$ink }
+                    }
+                }
                 // The file's own arrangements, its base first: a pick moves
                 // the page as `go()` does. Shown when it has any.
                 Row arrangementTools spacing=2, visibility=gone {
