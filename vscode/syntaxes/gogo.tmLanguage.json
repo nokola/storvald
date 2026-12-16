@@ -36,7 +36,7 @@
     },
     "builtin-type": {
       "comment": "The capitalization law: a capitalized first word is an addressable node. These are gogo's own kinds (page.rs KIND_WORDS; tests/vscode_grammar.rs keeps the list equal).",
-      "match": "(?:^|(?<=[{;]))\\s*(View|Panel|Column|Row|Flow|Layers|Scroll|Grid|Tiles|Label|Run|Document|Button|Image|Rectangle|Circle|Arc|Gradient|Surface|Popup|Splitter|AdBanner|ChildPage|Slider|Input|Check|Toggle|Radio|List|ListItem|Tabs|Tab|Tree|TreeItem)\\b",
+      "match": "(?:^|(?<=[{;]))\\s*(View|Panel|Column|Row|Flow|Layers|Scroll|Grid|Tiles|Label|Run|Document|Button|Image|Rectangle|Circle|Arc|Gradient|Surface|Popup|Splitter|Dock|Pane|AdBanner|ChildPage|Slider|Input|Check|Toggle|Radio|List|ListItem|Tabs|Tab|Tree|TreeItem)\\b",
       "captures": {
         "1": { "name": "support.class.gogo" }
       }

@@ -5024,6 +5024,131 @@ fn left(&mut self, host: &mut Host<AppState>) {
 
 ---
 
+## How does the person arrange the panes of a page?
+
+Put the panes in a `Dock`. The person moves the bars between them and
+picks their tabs; the file says where everything is at the start. This is
+the tour's desk page (`examples/tour/ui/desk_page.gogo`), a list of notes
+with the open ones beside it:
+
+```kdl
+View deskPage {
+    Dock desk width=fill, height=fill, on:close=PaneClosed {
+        // What each pane's tab shows.
+        template Tab $title="", $close_button=visible {
+            Row spacing=8, padding=8 {
+                Label title text=$title
+                Button close text="x", visibility=$close_button, on:activate=PaneClosed
+            }
+            when selected background=#2C2F38
+        }
+        // Where the panes are until the person moves them.
+        layout Row {
+            Pane list title="Notes", close_button=gone, width=140, min_width=100 {
+                Button trip text="Trip", on:activate=OpenTrip
+            }
+            Tabs editors {
+                repeat notes by $item.title {
+                    Pane note title=$item.title, min_width=120 {
+                        ChildPage paper width=fill, height=fill
+                    }
+                }
+                empty { Label hint text="Open a note" }
+            }
+            Pane summary title="Summary", close_button=gone, width=120 {
+                Label count text=""
+            }
+        }
+    }
+}
+```
+
+Read the `layout` block as a picture: a list 140 wide, the open notes in
+what is left, a summary 120 wide. The bars between them need no line.
+
+The open notes are data, as in any `repeat`. Hand the Dock an item a note
+and it has a pane a note. Each pane here holds a page of its own:
+
+```rust
+        /// Hands the Dock a pane a note, and each new pane its page.
+        fn show_notes(&self, host: &mut Host<AppState>) {
+            let items: Vec<Item> = self.open.iter().map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.clone()))])).collect();
+            host.ui.set_items(NAMES.notes, &items).expect("a title a note");
+            host.ui.set_text(NAMES.count, &format!("{} open", self.open.len()));
+            for title in self.open.clone() {
+                let key: ItemKey = ItemKey::from(title.as_str());
+                let Some(pane) = host.ui.row_for_key(NAMES.desk, &key) else { continue };
+                // Made at the first call for this key; the page is there as
+                // it was left when its pane moves or its tab is picked.
+                host.nav.show_child_page(NAMES.notes.at(pane).paper, key, move || NotePage::new(title));
+            }
+        }
+```
+
+The build writes the panes as an enum, named from the Dock's name (`Dock
+desk` gives `DeskPane`): `DeskPane::List`, `DeskPane::Summary`, and
+`DeskPane::Note(key)` for a note's. To open a note, add it and pick its
+pane:
+
+```rust
+        /// Opens `title`, or picks its pane when it is open.
+        fn open_note(&mut self, host: &mut Host<AppState>, title: &str) {
+            if !self.open.iter().any(|open| open == title) {
+                self.open.push(title.to_string());
+                self.show_notes(host);
+            }
+            host.ui.pick_tab(NAMES.desk, &DeskPane::Note(title.into()));
+        }
+```
+
+No pane closes by itself. The close button and Ctrl+W ask, and the page
+takes the note out of its list:
+
+```rust
+                // A tab's own button, Ctrl+W. No pane closes by itself: the
+                // page takes the note out of its list.
+                Handler::PaneClosed(DeskPane::Note(key)) => {
+                    if let Some(pane) = host.ui.row_for_key(NAMES.desk, &key) {
+                        host.nav.close_child_page(NAMES.notes.at(pane).paper, key.clone());
+                    }
+                    self.open.retain(|title| ItemKey::from(title.as_str()) != key);
+                    self.show_notes(host);
+                }
+```
+
+To find it all as it was left, keep the layout with what your program
+saves:
+
+```rust
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            // Before the first frame: the page opens as it was left.
+            host.ui.restore_layout(&host.app.desk_layout);
+            self.open = host.app.desk_notes.clone();
+            self.show_notes(host);
+        }
+
+        fn left(&mut self, host: &mut Host<AppState>) {
+            host.app.desk_layout = host.ui.save_layout();
+            host.app.desk_notes = self.open.clone();
+        }
+```
+
+- **The layout may come before the notes.** A saved pane whose note is
+  not there yet keeps its place until `set_items` brings it, so the page
+  is laid out once.
+- **On disk** the layout is plain words, by the panes' names:
+  `{"desk":{"row":[{"width":180.0,"tabs":["list"]},{"fill":1.0,"name":"editors","tabs":["note:Trip"]},{"width":120.0,"tabs":["summary"]}]}}`.
+- **A pane you add to the file later** shows for everyone, at the place
+  the file gives it, also for a person with a saved layout.
+- **"Reset layout"** is `host.ui.reset_layout()`.
+- **The strips and the bars** take their looks from two more lines in the
+  Dock: `template Tabs height=34, background=#24262E` and `template
+  Splitter color=#3A3D46`.
+- **Only two panes, and they stay where they are?** A `Splitter` between
+  them is less to write: the recipe above.
+
+---
+
 ## How do I make something fill the leftover space?
 
 `width=fill`. In a container:

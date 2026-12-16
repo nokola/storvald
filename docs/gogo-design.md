@@ -1572,6 +1572,7 @@ Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max
 A Grid cell adds `col_span`, `row_span`; a Tiles cell adds `span`, `full_row`.
 A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`.
 A `Splitter` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `overlay`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `touch_target`, `reveal_x`, `reveal_y`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`.
+A `Pane` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `visibility`, `overlay`, `seat`.
 A `ListItem` takes these less `valign`, `aspect`, `overlay`.
 A `Tab` takes these less `valign`, `aspect`, `overlay`.
 A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
@@ -1599,6 +1600,8 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
 | `Surface` | `draw`, `fit`, `window`, `sampling`, `clip_contents`, `depth`, `capture_mouse` |
 | `Popup` | `side`, `align` |
 | `Splitter` | `color`, `thickness` |
+| `Dock` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
+| `Pane` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
 | `AdBanner` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
 | `ChildPage` | `page` |
 | `Slider` | `background`, `corner_radius`, `color`, `value`, `min`, `max`, `step` |

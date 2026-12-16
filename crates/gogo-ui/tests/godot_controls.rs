@@ -981,7 +981,7 @@ fn diag_unclosed_brace_is_refused() {
 fn diag_source_and_registry_match_both_ways() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut codes: Vec<String> = Vec::new();
-    for file in ["compile.rs", "parser.rs", "lexer.rs", "runtime.rs"] {
+    for file in ["compile.rs", "compile/dock.rs", "parser.rs", "lexer.rs", "runtime.rs"] {
         let text = std::fs::read_to_string(root.join("src").join(file)).unwrap();
         let bytes = text.as_bytes();
         let mut i = 0;

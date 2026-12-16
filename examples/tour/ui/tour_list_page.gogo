@@ -45,7 +45,7 @@ View tourListPage background=$back, padding=16 {
             }
             row {
                 Button panes .Plain text="Panes: a bar to drag between two"
-                skip
+                Button desk .Plain text="Dock: panes the user arranges"
             }
         }
     }

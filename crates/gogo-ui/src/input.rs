@@ -128,7 +128,7 @@ pub enum MouseCursor {
 fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at: PointEpx) -> MouseCursor {
     let Some(node) = node else { return MouseCursor::Arrow };
     if page.nodes[node].kind == Kind::Splitter {
-        return match (rt.disabled(page, node), crate::splitter::is_sideways(page, node)) {
+        return match (rt.disabled(page, node), crate::splitter::is_sideways(page, rt.resolved(), node)) {
             (true, _) => MouseCursor::Arrow,
             (false, true) => MouseCursor::ResizeColumn,
             (false, false) => MouseCursor::ResizeRow,
@@ -1280,7 +1280,7 @@ struct BarDrag {
 
 /// The panes of the Splitter `bar`, as the frame `f` has them.
 fn panes_of(page: &Page, f: Frame<'_>, bar: NodeId) -> Option<Panes> {
-    let split: SplitBar = page.splitters.iter().copied().find(|split| split.bar == bar)?;
+    let split: SplitBar = crate::splitter::bars(page, f.look()).copied().find(|split| split.bar == bar)?;
     Panes::read(page, f.look(), f.rects(), split)
 }
 
@@ -1419,7 +1419,7 @@ pub(crate) fn event_action(page: &Page, node: NodeId, event: &str) -> Option<Act
     // The List that WROTE the row, by the file's nesting.
     let mut a: NodeId = page.declared_parent(node);
     while a != NO_NODE {
-        if page.nodes[a].kind.holds_rows() {
+        if page.nodes[a].kind.holds_rows() || page.nodes[a].kind == Kind::Dock {
             return wired(a);
         }
         a = page.declared_parent(a);
@@ -1599,20 +1599,27 @@ pub(crate) fn tab_above(page: &Page, node: NodeId) -> Option<NodeId> {
     while at != NO_NODE {
         match page.nodes[at].kind {
             Kind::Tab => return Some(at),
-            Kind::Tabs => return None,
+            Kind::Tabs | Kind::Dock => return None,
             _ => at = page.declared_parent(at),
         }
     }
     None
 }
 
+/// Whether the user can ask to close `tab`: not a pane a Dock's file writes
+/// out, which is there as long as its page.
+fn is_closable(page: &Page, tab: NodeId) -> bool {
+    let pane: NodeId = page.declared_parent(tab);
+    pane == NO_NODE || page.nodes[pane].kind != Kind::Pane || page.nodes[page.declared_parent(pane)].kind == Kind::Repeat
+}
+
 /// The List a row belongs to — the selection owner a tap reports to.
 /// Declared on purpose: the List that WROTE the row owns its selection,
-/// wherever a seat moves the row.
+/// wherever a seat moves the row. A pane's tab belongs to its Dock.
 fn list_ancestor(page: &Page, node: NodeId) -> Option<NodeId> {
     let mut n = page.declared_parent(node);
     while n != NO_NODE {
-        if page.nodes[n].kind.holds_rows() {
+        if page.nodes[n].kind.holds_rows() || page.nodes[n].kind == Kind::Dock {
             return Some(n);
         }
         n = page.declared_parent(n);
@@ -2596,7 +2603,7 @@ impl Input {
             // do nothing, as on a Slider.
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End if focus_kind == Some(Kind::Splitter) => {
                 let bar = self.focus.unwrap();
-                let step: Option<KeyStep> = match (k, crate::splitter::is_sideways(page, bar)) {
+                let step: Option<KeyStep> = match (k, crate::splitter::is_sideways(page, res, bar)) {
                     (Key::Left, true) | (Key::Up, false) => Some(KeyStep::Back),
                     (Key::Right, true) | (Key::Down, false) => Some(KeyStep::Forward),
                     (Key::Home, _) => Some(KeyStep::First),
@@ -2858,6 +2865,7 @@ impl Input {
         let Some(n) = node else { return };
         self.focus = Some(n);
         self.tell_kept(rt);
+        rt.note_dock_use(page, n);
         // D129 modality: a key grant shows the ring, a pointer press
         // turns it off — re-tapping an already-focused box clears a
         // ring earlier keys put there.
@@ -3112,7 +3120,7 @@ impl Input {
         let target: RowAt = match k {
             Key::Home => *rows.first()?,
             Key::End => *rows.last()?,
-            _ if page.nodes[holder].kind == Kind::Tabs => return None,
+            _ if matches!(page.nodes[holder].kind, Kind::Tabs | Kind::Dock) => return None,
             Key::PageDown => {
                 let after: &[RowAt] = &rows[at + 1..];
                 let next: RowAt = *after.first()?;
@@ -3168,7 +3176,14 @@ impl Input {
         let tabs: NodeId = self.tabs_for_keys(page, rt)?;
         let mut events: EventList = EventList::new();
         let rows: Vec<NodeId> = rt.tab_rows(page, tabs);
-        let Some(picked) = rt.picked_tab_row(page, tabs) else { return Some(events) };
+        let picked: Option<NodeId> = rt.picked_tab_row(page, tabs);
+        // A Dock hands on what its group has no use for: one pane to walk
+        // to, or one that never closes. The keys then act on the tabs the
+        // page itself is in.
+        if page.nodes[tabs].kind == Kind::Dock && picked.is_none_or(|picked| if is_close { !is_closable(page, picked) } else { rows.len() < 2 }) {
+            return None;
+        }
+        let Some(picked) = picked else { return Some(events) };
         if is_close {
             self.push_event(page, rt, &mut events, picked, EventKind::Close, event_action(page, picked, "close"));
             return Some(events);
@@ -3196,13 +3211,13 @@ impl Input {
     fn tabs_for_keys(&self, page: &Page, rt: &Runtime) -> Option<NodeId> {
         let mut at: NodeId = self.focus.unwrap_or(NO_NODE);
         while at != NO_NODE {
-            if page.nodes[at].kind == Kind::Tabs {
+            if matches!(page.nodes[at].kind, Kind::Tabs | Kind::Dock) {
                 return Some(at);
             }
             at = page.declared_parent(at);
         }
         let res: &Resolved = rt.resolved();
-        (0..page.nodes.len()).map(NodeId::from_index).find(|node| page.nodes[*node].kind == Kind::Tabs && !rt.disabled(page, *node) && (res.placement.len() != page.nodes.len() || !is_out_of_sight(page, res, *node)))
+        (0..page.nodes.len()).map(NodeId::from_index).find(|node| (page.nodes[*node].kind == Kind::Dock || page.nodes[*node].kind == Kind::Tabs && !crate::dock::is_strip(page, *node)) && !rt.disabled(page, *node) && (res.placement.len() != page.nodes.len() || !is_out_of_sight(page, res, *node)))
     }
 
     /// A wheel tick rides the same logical pair the arrows use (spec
@@ -3867,7 +3882,7 @@ impl Input {
         }
         if t.phase == Phase::Down {
             rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
-            if !page.splitters.is_empty() && t.buttons.has(Buttons::PRIMARY) && !self.presses.iter().any(|p| p.id == t.id) && self.take_splitter(page, rt, f, &t) {
+            if crate::splitter::has_bars(page, f.look()) && t.buttons.has(Buttons::PRIMARY) && !self.presses.iter().any(|p| p.id == t.id) && self.take_splitter(page, rt, f, &t) {
                 return EventList::new();
             }
             if t.id == MOUSE_ID && t.buttons.has(Buttons::PRIMARY) && !self.is_pressed() && self.take_bar(page, rt, f, &t) {
@@ -3884,6 +3899,14 @@ impl Input {
         let events: EventList = self.touch_press(page, rt, f, measure, t, &mut press);
         if let Some(p) = press {
             self.presses.put(p);
+        }
+        // A press anywhere in a group of a Dock, on a box that takes none
+        // too.
+        if t.phase == Phase::Down
+            && !rt.docks.is_empty()
+            && let Some(node) = crate::draw::hit(page, f, t.at, true)
+        {
+            rt.note_dock_use(page, node);
         }
         self.tell_kept(rt);
         events
@@ -4089,7 +4112,7 @@ impl Input {
                 if !t.buttons.has(Buttons::PRIMARY) && !takes_any_button {
                     // The middle button on a tab asks to close it, as in
                     // every browser.
-                    if t.buttons.has(Buttons::MIDDLE) && let Some(tab) = tab_above(page, node) {
+                    if t.buttons.has(Buttons::MIDDLE) && let Some(tab) = tab_above(page, node).filter(|tab| is_closable(page, *tab)) {
                         self.push_event(page, rt, &mut events, tab, EventKind::Close, event_action(page, tab, "close"));
                     }
                     return events;

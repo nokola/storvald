@@ -1246,10 +1246,10 @@ impl<'a> Lay<'a> {
     /// pane beside a `Splitter`, `None` for any other node.
     #[inline]
     fn pane_limits(&self, id: NodeId, axis: Axis) -> Option<(Epx, Option<Epx>)> {
-        if self.page.splitters.is_empty() {
+        if !crate::splitter::has_bars(self.page, self.res) {
             return None;
         }
-        crate::splitter::bar_of_pane(self.page, id)?;
+        crate::splitter::bar_of_pane(self.page, self.res, id)?;
         Some(crate::splitter::limits_of(self.page, self.res, id, axis == Axis::X))
     }
 
@@ -1261,7 +1261,7 @@ impl<'a> Lay<'a> {
     /// dragged: the `fill` pane would be pushed out of it. The sizes stay
     /// as written, so they are back with the room.
     fn narrow_panes(&self, axis: Axis, room: Epx, children: &[NodeId], slots: &mut [(Epx, f32)]) {
-        if self.page.splitters.is_empty() {
+        if !crate::splitter::has_bars(self.page, self.res) {
             return;
         }
         let missing: Epx = slots.iter().map(|(size, _)| *size).sum::<Epx>() - room;
@@ -1757,6 +1757,9 @@ impl<'a> Lay<'a> {
                 }
                 (w, h)
             }
+            // What is in a pane has no say in the layout around it: it goes as
+            // small as its Dock lets it, and cuts what does not fit.
+            Kind::Dock | Kind::Pane => (Epx::ZERO, Epx::ZERO),
             Kind::Scroll => {
                 let (sx, sy) = self.scroll_axes(id);
                 let p = self.placement(id);
@@ -1803,7 +1806,7 @@ impl<'a> Lay<'a> {
             // the stack stretches it.
             Kind::Splitter => {
                 let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::splitter::SPLITTER_EPX);
-                if crate::splitter::is_sideways(self.page, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
+                if crate::splitter::is_sideways(self.page, self.res, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
             }
             Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
         };
@@ -2284,8 +2287,14 @@ impl<'a> Lay<'a> {
             // and margins never bind here.
             let rect: RectEpx = self.put_fitted(c, inner);
             self.place_children(c, rect);
+        } else if self.node(id).kind == Kind::Dock && !matches!(self.node(c).kind, Kind::Rectangle) {
+            // The layout takes all of the Dock.
+            let rect: RectEpx = self.put_fitted(c, inner);
+            self.place_children(c, rect);
         } else {
-            let written = self.written[id];
+            // A pane is as hard as a number the author wrote: what is in it
+            // does not push it wider.
+            let written = if self.node(id).kind == Kind::Pane { [true; 2] } else { self.written[id] };
             self.place(c, inner, written);
         }
     }
@@ -3111,6 +3120,11 @@ fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {
     }
     if matches!(node.kind, Kind::Repeat | Kind::GridRow) {
         return false;
+    }
+    // A Dock gives each of its groups, rows and columns its room: what a
+    // pane holds is never asked.
+    if matches!(node.kind, Kind::Dock | Kind::Pane) || page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns].contains(&node.parent)) {
+        return true;
     }
     let parent: NodeId = res.placed_parent(page, id);
     if parent != NO_NODE && parent.index() < page.nodes.len() && page.nodes[parent].kind == Kind::GridRow {

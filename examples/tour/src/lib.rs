@@ -48,6 +48,10 @@ pub struct AppState {
     pub is_offline: bool,
     /// Where the person left the bar of the panes page.
     pub panes_layout: turbodot::gogo::SavedLayout,
+    /// The layout the person gave the desk page, and the notes they left
+    /// open on it.
+    pub desk_layout: turbodot::gogo::SavedLayout,
+    pub desk_notes: Vec<String>,
 }
 
 /// Shortest time between two saves of a drawing that keeps changing.
@@ -1186,6 +1190,83 @@ pub mod panes {
     }
 }
 
+/// Recipe "How does the user arrange the panes of a page?"
+/// (`ui/desk_page.gogo`).
+pub mod desk {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::tabs::NotePage;
+    use crate::ui::desk_page::{DeskPane, Handler, NAMES, PAGE};
+
+    /// A list of notes, the open ones, and a summary.
+    #[derive(Default)]
+    pub struct DeskPage {
+        /// The titles of the open notes.
+        pub open: Vec<String>,
+    }
+
+    impl DeskPage {
+        /// Hands the Dock a pane a note, and each new pane its page.
+        fn show_notes(&self, host: &mut Host<AppState>) {
+            let items: Vec<Item> = self.open.iter().map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.clone()))])).collect();
+            host.ui.set_items(NAMES.notes, &items).expect("a title a note");
+            host.ui.set_text(NAMES.count, &format!("{} open", self.open.len()));
+            for title in self.open.clone() {
+                let key: ItemKey = ItemKey::from(title.as_str());
+                let Some(pane) = host.ui.row_for_key(NAMES.desk, &key) else { continue };
+                // Made at the first call for this key; the page is there as
+                // it was left when its pane moves or its tab is picked.
+                host.nav.show_child_page(NAMES.notes.at(pane).paper, key, move || NotePage::new(title));
+            }
+        }
+
+        /// Opens `title`, or picks its pane when it is open.
+        fn open_note(&mut self, host: &mut Host<AppState>, title: &str) {
+            if !self.open.iter().any(|open| open == title) {
+                self.open.push(title.to_string());
+                self.show_notes(host);
+            }
+            host.ui.pick_tab(NAMES.desk, &DeskPane::Note(title.into()));
+        }
+    }
+
+    impl Page<AppState> for DeskPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            // Before the first frame: the page opens as it was left.
+            host.ui.restore_layout(&host.app.desk_layout);
+            self.open = host.app.desk_notes.clone();
+            self.show_notes(host);
+        }
+
+        fn left(&mut self, host: &mut Host<AppState>) {
+            host.app.desk_layout = host.ui.save_layout();
+            host.app.desk_notes = self.open.clone();
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::OpenTrip => self.open_note(host, "Trip"),
+                Handler::OpenIdeas => self.open_note(host, "Ideas"),
+                // A tab's own button, Ctrl+W. No pane closes by itself: the
+                // page takes the note out of its list.
+                Handler::PaneClosed(DeskPane::Note(key)) => {
+                    if let Some(pane) = host.ui.row_for_key(NAMES.desk, &key) {
+                        host.nav.close_child_page(NAMES.notes.at(pane).paper, key.clone());
+                    }
+                    self.open.retain(|title| ItemKey::from(title.as_str()) != key);
+                    self.show_notes(host);
+                }
+                Handler::PaneClosed(DeskPane::List | DeskPane::Summary) => {}
+                Handler::ResetLayout => host.ui.reset_layout(),
+            }
+        }
+    }
+}
+
 /// A widget with code in a Tree's rows (`ui/tree_counts_page.gogo`):
 /// each row holds a `CustomStepperWithInt32` of its own, and the page
 /// hears each step with the row's key.
@@ -1742,6 +1823,7 @@ mod tests {
     use crate::gallery::GalleryPage;
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
+    use crate::desk::DeskPage;
     use crate::panes::PanesPage;
     use crate::tabs::TabsPage;
     use crate::tree::TreePage;
@@ -1770,6 +1852,7 @@ mod tests {
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
     const PANES: ui::panes_page::Names = ui::panes_page::NAMES;
+    const DESK: ui::desk_page::Names = ui::desk_page::NAMES;
     const TREE: ui::tree_page::Names = ui::tree_page::NAMES;
     const COUNTS: ui::tree_counts_page::Names = ui::tree_counts_page::NAMES;
 
@@ -1852,6 +1935,61 @@ mod tests {
         program.tap(PANES.reset, 3.0);
         frame(&mut program, 0.016);
         assert_eq!(names(&program), Epx(160.0));
+    }
+
+    /// The open notes of the desk page are panes, each with a page of its
+    /// own that keeps what was typed while its tab is not picked. The
+    /// layout and the notes are there when the page opens again, in its
+    /// first frame.
+    #[test]
+    fn the_desk_opens_as_it_was_left() {
+        use crate::ui::desk_page::DeskPane;
+        let paper = |program: &Program<AppState>, title: &str| -> NodeId { DESK.notes.at(program.ui().row_for_key(DESK.desk, &ItemKey::from(title)).expect("a pane")).paper };
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(DESK.trip, 1.0);
+        frame(&mut program, 0.016);
+        program.tap(DESK.ideas, 2.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().picked_tab(DESK.desk), Some(DeskPane::Note("Ideas".into())));
+        let width = |program: &Program<AppState>, title: &str| -> Epx { program.ui().layout().expect("laid out").rect(paper(program, title)).w };
+        // 480 wide: 140 and 120 at the sides, and two bars.
+        assert_eq!(width(&program, "Ideas"), Epx(218.0));
+        assert_eq!(width(&program, "Trip"), Epx(0.0), "behind its tab");
+        let heading = |program: &Program<AppState>, title: &str| -> String { program.child_page_ui(paper(program, title)).expect("the note's page").text_of(NOTE.heading).unwrap_or("").to_string() };
+        assert_eq!((heading(&program, "Ideas").as_str(), heading(&program, "Trip").as_str()), ("Ideas", "Trip"));
+        // The first bar, 20 to the left.
+        let at = |x: f32| PointEpx { x: Epx(x), y: Epx(300.0) };
+        program.mouse_button(Buttons::PRIMARY, true, at(140.0), 3.0, Mods::NONE);
+        program.mouse_moved(at(120.0), 3.1, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at(120.0), 3.2, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(width(&program, "Ideas"), Epx(238.0));
+
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        program.go(DeskPage::default());
+        frame(&mut program, 0.0);
+        assert_eq!(width(&program, "Ideas"), Epx(238.0), "in its first frame");
+        assert_eq!(heading(&program, "Ideas"), "Ideas");
+        let_the_slides_end(&mut program);
+        program.tap(DESK.reset, 5.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().layout().expect("laid out").rect(DESK.list).w, Epx(140.0));
+        // A press in a note's own page makes its pane the one in use.
+        program.tap(DESK.list, 6.0);
+        assert_eq!(program.ui().picked_tab(DESK.desk), Some(DeskPane::List));
+        let note: RectEpx = program.ui().layout().expect("laid out").rect(paper(&program, "Trip"));
+        program.touch(Phase::Down, note.center(), 7.0);
+        program.touch(Phase::Up, note.center(), 7.1);
+        assert_eq!(program.ui().picked_tab(DESK.desk), Some(DeskPane::Note("Trip".into())));
+        // Ctrl+W on a note asks to close it, and the page does.
+        assert!(program.with_page::<DeskPage>(|_, host| assert!(host.ui.pick_tab(DESK.desk, &DeskPane::Note("Ideas".into())))));
+        program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<DeskPage>(|page, _| assert_eq!(page.open, ["Trip"])));
+        assert_eq!(width(&program, "Trip"), Epx(218.0));
     }
 
     /// What the tabs page shows under its strip.

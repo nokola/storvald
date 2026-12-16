@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+mod dock;
+
 use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURVE};
 use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
 use crate::diag::Diagnostic;
@@ -1301,6 +1303,9 @@ pub struct Compiler<'a> {
     /// starts. Needed before its own line is read: a pane may write a
     /// floor and a cap beside its exact size, where any other node may not.
     pane_side: Option<usize>,
+    /// The line being read is in the strip of a Dock's group, a `Tabs` the
+    /// build wrote: the Dock puts its tabs in, and the file none.
+    is_in_strip: bool,
     /// While a Gradient's own line compiles: its name and the
     /// gradient-only words it carries, so G2003's Rectangle rewrite can be
     /// spelled out (`check_stops`).
@@ -1344,6 +1349,9 @@ pub struct Compiler<'a> {
     /// the key field — `NO_STR` = the item is its own key, `capacity=`,
     /// keyed?). `finish` resolves them to `Page::repeats` once ids exist.
     pending_repeats: Vec<(StrId, StrId, StrId, u32, bool)>,
+    /// The Docks whose lines are read, until their nodes have their ids
+    /// (`list_docks`).
+    dock_drafts: Vec<dock::DockDraft>,
     /// The bodies `template` lines made, by their roots.
     row_bodies: Vec<(NodeId, RowBody)>,
     /// Arrangement names of the built page this compile keeps the
@@ -1567,6 +1575,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         d2_lands: Vec::new(),
         posed_sizes: std::collections::HashSet::new(),
         pane_side: None,
+        is_in_strip: false,
         stops_ctx: None,
         repeat_binding: None,
         in_when: 0,
@@ -1579,6 +1588,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         entry_styles: HashMap::new(),
         palette_links: std::collections::HashMap::new(),
         pending_repeats: Vec::new(),
+        dock_drafts: Vec::new(),
         row_bodies: Vec::new(),
         built_arrangements: Vec::new(),
         built_widget_arrangements: Vec::new(),
@@ -7352,6 +7362,13 @@ impl<'a> Compiler<'a> {
             return t;
         }
 
+        // A Dock's lines: its panes, and the pools its boxes come from.
+        if n.type_word == "Dock" && !dock::is_read(n) {
+            let lines: AstNode = self.dock_lines(n);
+            let (rewritten, _, _): (AstNode, Vec<String>, TemplateCover) = self.with_row_templates(&lines, "Tab", Kind::Tab);
+            return self.node_inner(&rewritten, parent_kind, instance);
+        }
+
         // A List's `template` lines: each is made into a widget of its
         // own, and each row with no body places them. The List's node is
         // then built from the rewritten lines.
@@ -7400,7 +7417,9 @@ impl<'a> Compiler<'a> {
                 None => self.error("G9017", n.line, "`layout` names its container kind: `layout Row {{ … }}`"),
             }
             let inner: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }).collect();
-            if parent_kind == Some(Kind::Tabs) {
+            if self.is_in_strip {
+                // The Dock puts its tabs in.
+            } else if parent_kind == Some(Kind::Tabs) {
                 // A Tabs' block holds its tabs: `Tab` lines written out,
                 // and at most one `repeat` of them.
                 if let Some(k) = inner.iter().find(|k| !matches!(k.type_word.as_str(), "Tab" | "repeat" | "when" | "transition" | "theme")) {
@@ -7987,7 +8006,7 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Scroll {
             self.scroll_guard(n, &tmp.node.placement);
         }
-        if kind == Kind::Tabs {
+        if kind == Kind::Tabs && !dock::is_made_name(n.name.as_deref()) {
             self.check_tabs_body(n);
         }
         if kind.holds_rows() {
@@ -8221,8 +8240,12 @@ impl<'a> Compiler<'a> {
 
         // A pane cuts what does not fit: it goes smaller than its content
         // (`Lay::pane_slot`), which would lie over the pane beside it.
-        if pane_side.is_some() && legal(kind, PropKey::ClipContents) && !tmp.props.iter().any(|p| p.key == PropKey::ClipContents) {
+        if (pane_side.is_some() || kind == Kind::Pane) && legal(kind, PropKey::ClipContents) && !tmp.props.iter().any(|p| p.key == PropKey::ClipContents) {
             tmp.props.insert(0, Prop { key: PropKey::ClipContents, value: Value::VBool(true) });
+        }
+        // A pane takes all its group gives it.
+        if kind == Kind::Pane {
+            (tmp.node.placement.width, tmp.node.placement.height) = (Len::Fill(1.0), Len::Fill(1.0));
         }
 
         // A shape draws itself and holds nothing. Needed because a child
@@ -8398,7 +8421,9 @@ impl<'a> Compiler<'a> {
                 }
                 AstItem::Node(c) => {
                     self.pane_side = pane_side_of(kind, &n.children, c);
+                    let was_in_strip: bool = std::mem::replace(&mut self.is_in_strip, kind == Kind::Tabs && dock::is_made_name(n.name.as_deref()));
                     let mut child = self.node(c, Some(kind), None);
+                    self.is_in_strip = was_in_strip;
                     self.pane_side = None;
                     // What a template's `when` writes on the row itself.
                     if kind.is_row() && child.whens.iter().any(|w| w.to_row) {
@@ -8477,6 +8502,10 @@ impl<'a> Compiler<'a> {
             }
             let (line, parent): (u32, NodeId) = (node.line, node.parent);
             let bar: NodeId = NodeId::from_index(i);
+            // A Dock's: its panes are the groups it stands between.
+            if self.page.docks.iter().any(|plan| plan.bars == parent) {
+                continue;
+            }
             if node.children.1 > 0 {
                 self.error_at(i, "G7026", line, "a Splitter holds nothing — it is the line between two panes; write what goes in a pane inside that pane");
             }
@@ -8515,7 +8544,7 @@ impl<'a> Compiler<'a> {
                     self.warning_at(side.index(), "G7027", line, format!("this {} is sized by a Splitter and has no name — `save_layout` saves a pane by its name, so this size is gone at the next start; name it (`{} files {word}=…`)", kind_name(kind), kind_name(kind)));
                 }
             }
-            self.page.splitters.push(SplitBar { bar, before, after });
+            self.page.splitters.push(SplitBar { bar, before, after, stack: parent });
         }
     }
 
@@ -9368,13 +9397,13 @@ impl<'a> Compiler<'a> {
             "change" if kind == Kind::Radio => {
                 self.error("G0072", line, "`change` lives on the `choice` group — the value is \"which one\"; wire `on:change=` on the choice line (a Radio exposes `when selected`)");
             }
-            "close" if !matches!(kind, Kind::Tabs | Kind::Tab) => {
-                self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
+            "close" if !matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock) => {
+                self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` or a `Dock` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
             }
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side — a {kind:?} never emits it"));
             }
-            "activate" if !kind.is_press_surface() && !kind.holds_rows() => {
+            "activate" if !kind.is_press_surface() && !kind.holds_rows() && kind != Kind::Dock => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
             }
             "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Splitter | Kind::Input) => {
@@ -10136,7 +10165,8 @@ impl<'a> Compiler<'a> {
         let names = || made.iter().filter_map(|m| m.for_type.as_deref()).map(|word| format!("`{word}`")).collect::<Vec<_>>().join(", ");
         for item in items {
             let AstItem::Node(k) = item else { continue };
-            if matches!(k.type_word.as_str(), "layout" | "repeat") {
+            // A `Pane`: its tab is the first node in it.
+            if matches!(k.type_word.as_str(), "layout" | "repeat" | "Pane") {
                 Self::give_rows_templates(&mut k.children, row_word, made, has_row_without_body, wrong);
                 continue;
             }
@@ -10688,6 +10718,7 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G0090", line, format!("`{}=` on a box that takes no input — a touch margin grows the place a box takes the mouse and a finger; write it on the control, or give this box `interactive=true`", written.word()));
             }
         }
+        self.list_docks();
         self.list_splitters();
         // A Radio outside any `choice` has nothing to be exclusive with:
         // refused, as the addon does (Rust used to invent sibling
@@ -11199,6 +11230,10 @@ impl<'a> Compiler<'a> {
                 }
                 continue;
             }
+            if node.kind == Kind::Tab && node.parent != NO_NODE && self.page.nodes[node.parent].kind == Kind::Pane {
+                // A pane's, made by the build (`dock_lines`).
+                continue;
+            }
             if node.kind == Kind::Tab {
                 // A Tab sits in its Tabs' `layout` block, or is the row
                 // of the `repeat` there.
@@ -11208,6 +11243,9 @@ impl<'a> Compiler<'a> {
                 if !ok {
                     self.error_at(i, "G9020", line, "`Tab` is a tab of a `Tabs` — it is written in the Tabs' `layout` block, or as the row of the `repeat` there: `Tabs tabs { layout Row { Tab home … } }`; anywhere else, a `Button` or a `Panel` is the box you want");
                 }
+                continue;
+            }
+            if node.kind == Kind::Tabs && crate::dock::is_strip(&self.page, NodeId::from_index(i)) {
                 continue;
             }
             if node.kind == Kind::Tabs {

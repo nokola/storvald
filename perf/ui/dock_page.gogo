@@ -1,0 +1,38 @@
+// Page of panes in a Dock: 100 rows at the left, the open texts in the
+// middle, notes at the right. The person sizes the panes and drags their
+// tabs.
+uses "look.gogo"
+
+View dockPage background=$back {
+    Dock dock width=fill, height=fill {
+        template Tab $title="" {
+            Label title text=$title, font_color=$ink, padding=4
+        }
+        layout Row {
+            Pane files title="Files", width=160, min_width=60 {
+                List rowList width=fill, height=fill, spacing=2 {
+                    empty { Label text="No rows", font_color=$dim }
+                    repeat rows as $row by $row.key {
+                        ListItem padding=8 {
+                            Row width=fill, spacing=8 {
+                                Label text=$row.name, width=fill, clip_text=true, font_color=$ink
+                                Label text=$row.hint, font_color=$dim
+                            }
+                        }
+                    }
+                }
+            }
+            Tabs editors {
+                repeat texts by $item.key {
+                    Pane shown title=$item.key {
+                        Label words text=$item.words, width=fill, wrap=true, font_color=$ink
+                    }
+                }
+                empty { Label text="Nothing is open", font_color=$dim }
+            }
+            Pane notes title="Notes", width=120 {
+                Label noteWords text="Panes and tabs.", width=fill, wrap=true, font_color=$ink
+            }
+        }
+    }
+}

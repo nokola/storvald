@@ -1752,6 +1752,9 @@ impl<A: App> Program<A> {
         // A press no page takes still goes to page whose field holds the
         // text caret, so the field ends its edit.
         let taker: Option<PageId> = if touch.phase == Phase::Down && held_by.is_none() { self.page_that_takes(touch.at).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by };
+        if touch.phase == Phase::Down && held_by.is_none() {
+            self.note_dock_use(touch.at, taker);
+        }
         let Some(id) = taker else { return false };
         let events: EventList = self.stack.pointer_to(id, touch, self.px_per_epx, &self.assets);
         self.hand_events(id, &events);
@@ -2212,7 +2215,10 @@ impl<A: App> Program<A> {
                 // A `Splitter` is taken beside its line, over the edge of the
                 // pane a child page fills. Not over a child page that lies
                 // on the panes.
-                if hit.is_some_and(|hit| parent_ui.page.nodes[hit].kind == gogo_ui::Kind::Splitter && parent_ui.page.is_under(node, parent_ui.page.nodes[hit].parent)) {
+                if hit.is_some_and(|hit| {
+                    let look: &gogo_ui::Resolved = parent_ui.runtime.resolved();
+                    parent_ui.page.nodes[hit].kind == gogo_ui::Kind::Splitter && look.placed_is_under(&parent_ui.page, node, look.placed_parent(&parent_ui.page, hit))
+                }) {
                     return true;
                 }
                 let hit_run: Option<std::ops::Range<usize>> = hit.and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
@@ -2279,6 +2285,45 @@ impl<A: App> Program<A> {
                 self.call_with_every_child(child, f);
             }
         }
+    }
+
+    /// Tells each Dock under a press at `at` which of its panes is in use.
+    /// `taker`: the page that takes the press.
+    ///
+    /// Needed because a press in a pane is often not its page's: a page
+    /// shown in the pane takes it, or none does (a press on plain words).
+    /// Ctrl+W after it must close that pane and no other.
+    fn note_dock_use(&mut self, at: PointEpx, taker: Option<PageId>) {
+        let mut taken_by: Option<PageId> = None;
+        for place in (0..self.stack.order.len()).rev() {
+            let id: PageId = self.stack.order[place];
+            let is_passed: bool = match taken_by {
+                Some(taker) => !self.is_page_around(id, taker),
+                None => self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at),
+            };
+            if is_passed || self.is_leaving(id) || !self.stack.get(id).covers(at) {
+                continue;
+            }
+            let PageUi { page, runtime, kept, is_modal, .. } = self.stack.get_mut(id);
+            if !page.docks.is_empty() && let Some(node) = gogo_ui::hit(page, kept.frame(), at, true) {
+                runtime.note_dock_use(page, node);
+            }
+            if taken_by.is_none() && (taker == Some(id) || *is_modal) {
+                taken_by = Some(id);
+            }
+        }
+    }
+
+    /// Whether `id` holds the child page `child`, however deep.
+    fn is_page_around(&self, id: PageId, child: PageId) -> bool {
+        let mut at: PageId = child;
+        while let Some((parent, _)) = self.parent_of[at.index()] {
+            if parent == id {
+                return true;
+            }
+            at = parent;
+        }
+        false
     }
 
     /// Topmost drawn page that takes a press at `at`.

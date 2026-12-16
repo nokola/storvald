@@ -43,6 +43,8 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Check` | independent on/off; a body makes it TEMPLATED (see choice) |
 | `Slider` | value drag |
 | `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
+| `Dock` | a page's panes, which a person arranges: bars between them, tabs where panes share a place (see Dock) |
+| `Pane` | one pane of a `Dock`, in its `layout` block; holds what the pane shows |
 | `Toggle` | the on/off switch; its knob glides to the other end in 0.12 s, or by the bare `transition` line in its block (`duration=0` jumps) |
 | `List` | selection over a `repeat`'s items — self-scrolling (see List) |
 | `ListItem` | a List row's root — the selectable/focusable/tappable unit (only there, G9013) |
@@ -3191,6 +3193,112 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   (G9020), tabs that shrink to fit or a menu of the ones out of view,
   and drag to reorder.
 
+## Dock (panes a person arranges)
+
+A `Dock` fills a page with panes: the file tree, the open files, an
+outline. The person moves the bars between them and picks their tabs.
+The file says where the panes are at the start; what the person made of
+it is one value the program keeps.
+
+```kdl
+View page {
+    Dock work width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed {
+        template Tab $title="" {
+            Row spacing=8, padding=8 {
+                Label title text=$title
+                Button close text="x", on:activate=PaneClosed
+            }
+            when selected background=#2C2F38
+        }
+        layout Row {
+            Pane files title="Files", width=260, min_width=160 { Label one text="The files" }
+            Tabs editors {
+                repeat open by $item.path {
+                    Pane file title=$item.name { Label body text=$item.name }
+                }
+                empty { Label hint text="Open a file" }
+            }
+            Column width=320 {
+                Pane outline title="Outline" { Label two text="The outline" }
+                Pane problems title="Problems", height=200 { Label three text="No problems" }
+            }
+        }
+    }
+}
+```
+
+- **The body** holds `template` lines and ONE `layout` block, and
+  nothing else (G7028).
+  - `template Tab` is the body of each pane's tab, with `$params` the
+    `Pane` lines give (`title=`). It is required.
+  - `template Tabs` says how every strip of tabs looks (`height=30,
+    background=…, spacing=2`), `template Splitter` how every bar looks
+    (`thickness=`, `color=`, a `when hovered`). Both may be left out.
+  - `layout Row` puts the panes side by side, `layout Column` one over
+    the other.
+- **In the `layout` block**: a `Row` or a `Column` splits the room, a
+  `Pane` is a pane with a place of its own, and a `Tabs` is one place for
+  many panes. These lines say where things are and how large; looks go on
+  the `Pane` or on the templates.
+- **A size** is the one along the way the box lies: `width=` in a `Row`,
+  `height=` in a `Column`. A number stays when the window grows; `fill`,
+  or no size, takes what is left, and two of them share it. If no box of
+  a split is `fill`, the last one takes what is left.
+- **The bars are there by themselves**, one between each two boxes, and
+  they are `Splitter`s: the same grab room, cursor, keys and looks
+  (Properties § Splitter). A `Splitter` line in a Dock does not build.
+- **How small a pane goes**: to its `min_width=` and `min_height=`, 40
+  with none written. A `max_width=` holds a place when every pane in it
+  has one. The same number in both holds a pane at that size. These words
+  stand on the `Pane`'s own line: a style or a `when` cannot give them.
+- **A pane cuts what does not fit it**, and what is in it has no say in
+  the layout around it: a pane whose text grows lays out alone.
+- **A `Tabs` in the block has a name and stays.** It holds `Pane` lines,
+  `repeat`s that make one `Pane` an item (`by` is required), and one
+  `empty { }`: what it shows when its last pane is gone. A place with no
+  `Tabs` line goes away with its last pane.
+- **Where a new item's pane opens**: in the `Tabs` the person last used
+  among those with a pane of that `repeat`, else where the file has it;
+  beside the item before it in the list, the first one before the
+  others. It is not picked by itself: the
+  code that opens a file picks it (`pick_tab`). A pane picked before its
+  item is there is picked when `set_items` brings it.
+- **The group in use** is the one the person pressed last (also in a
+  child page shown in one of its panes), or the one with the keyboard. Its picked pane is the Dock's `picked_tab`. Ctrl+Tab
+  and Ctrl+Shift+Tab walk its tabs, Ctrl+W asks to close its picked pane.
+- **The enum of the panes.** A build writes one a Dock, named from the
+  Dock's name with `Pane` at its end: `Dock work` gives `WorkPane`; a
+  name that ends in `panes` loses its `s` (`Dock panes` gives `Pane`). A
+  pane written out is a plain variant (`WorkPane::Files`), a `repeat`'s
+  holds its item's key (`WorkPane::File(ItemKey)`).
+- **Handlers carry the pane**: `on:change=PanePicked` on the Dock's line
+  is `Handler::PanePicked(WorkPane)`, `on:close=PaneClosed` is
+  `Handler::PaneClosed(WorkPane)`, and so is each `on:` line inside
+  `template Tab`. An `on:` line inside the `Pane` of a `repeat` carries
+  the item's key first (`Handler::Saved(ItemKey)`), as in any row.
+- **No pane closes by itself.** `on:close=` is a request, as in a `Tabs`:
+  the handler takes the item out of its data and hands the `repeat` its
+  items again. Ctrl+W and the mouse's middle button ask only for panes of
+  a `repeat`; a pane written out stays.
+- **Nothing is made or freed when a pane changes its place.** It keeps
+  its text, its caret and where it was scrolled. A pane behind a tab is
+  neither laid out nor drawn.
+- **A page a pane**: a `ChildPage` box in the `Pane`, and
+  `Nav::show_child_page` on that box with the pane's key: COOKBOOK, "How
+  does the person arrange the panes of a page?".
+- **Kept between runs** by the same three calls as a `Splitter`'s sizes:
+  `host.ui.save_layout()`, `host.ui.restore_layout(&saved)` before the
+  first frame, `host.ui.reset_layout()`. One value holds the whole page.
+  It has nothing of a Dock the person never changed. A saved pane whose
+  item has not come yet keeps its place until the `repeat` gets its
+  items; a pane the saved layout does not name goes where the file has
+  it.
+- **From code**: `host.ui.pick_tab(NAMES.work, &WorkPane::Files)` and
+  `host.ui.picked_tab(NAMES.work)`, as on a `Tabs`.
+- **Not built yet**: a tab dragged to another place, hiding a pane that
+  is written out, a `Dock` in a widget's body or in a `repeat`'s row, a
+  pane that folds away when it is dragged small.
+
 ## Tree (rows that open and close)
 
 A `Tree` is a List whose rows sit at levels: a row that is open shows
@@ -5282,7 +5390,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
 | `rt.set_items` / `set_item` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows (all, or the one with an item's key), the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
-| `rt.save_layout(&page)` / `restore_layout(&page, &saved)` / `reset_layout()` | What the person changed of the page's layout, as one value (`SavedLayout`): the size of each pane they dragged with a `Splitter`, by the pane's name. `restore_layout` before the first frame opens the page as it was left, with one layout; what the value does not name goes back to the file's size, and so does all of it with `reset_layout`. A pane the file has no more, or whose number the file made a `fill`, is left out. With the feature `serde` (TurboDot turns it on) it is written as plain words: `{"files":{"width":312.0}}`. |
+| `rt.save_layout(&page)` / `restore_layout(&page, &saved)` / `reset_layout(&page)` | What the person changed of the page's layout, as one value (`SavedLayout`): the size of each pane they dragged with a `Splitter`, by the pane's name, and the places, sizes and picked panes of each `Dock` they changed, by the Dock's. `restore_layout` before the first frame opens the page as it was left, with one layout; what the value does not name goes back to the file's size, and so does all of it with `reset_layout`. A pane the file has no more, or whose number the file made a `fill`, is left out. With the feature `serde` (TurboDot turns it on) it is written as plain words: `{"files":{"width":312.0}}`. |
 | `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |

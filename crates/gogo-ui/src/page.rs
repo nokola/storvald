@@ -603,6 +603,13 @@ pub enum Kind {
     /// (`crate::splitter`). A line as long as the stack is across; holds
     /// nothing.
     Splitter,
+    /// `Dock`: panes a person moves (`crate::dock`). Its `layout` block
+    /// says where each is until then; a pane sits in a group, under the
+    /// group's strip of tabs.
+    Dock,
+    /// `Pane`: one thing of a Dock that moves as a whole: its tab, and the
+    /// content shown while the tab is picked.
+    Pane,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -802,6 +809,7 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
+pub use crate::dock::{DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
 
 /// Every node-type word and its kind, in the order the docs list them.
@@ -828,6 +836,8 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
     ("Splitter", Kind::Splitter),
+    ("Dock", Kind::Dock),
+    ("Pane", Kind::Pane),
     ("AdBanner", Kind::AdBanner),
     ("ChildPage", Kind::ChildPage),
     ("Slider", Kind::Slider),
@@ -869,7 +879,7 @@ impl Kind {
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner | Kind::Pane)
     }
 
     /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
@@ -1767,7 +1777,7 @@ pub const TILES_CELL: &[PropKey] = &[PropKey::Span, PropKey::FullRow];
 fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
     match kind {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
-        Kind::Panel | Kind::Layers | Kind::Custom => SHARED,
+        Kind::Panel | Kind::Layers | Kind::Custom | Kind::Dock | Kind::Pane => SHARED,
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
         Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars]],
@@ -1842,6 +1852,9 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
         Kind::Input => matches!(key, PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign),
         // A List places its rows itself, and so do a Tabs and a Tree.
         Kind::ListItem | Kind::Tab | Kind::TreeItem => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
+        // Its Dock says where a pane is, how large, and whether it shows. The
+        // size words on a `Pane` line are its place's (`DockPane`).
+        Kind::Pane => matches!(key, PropKey::Width | PropKey::Height | PropKey::Size | PropKey::MinWidth | PropKey::MinHeight | PropKey::MinSize | PropKey::MaxWidth | PropKey::MaxHeight | PropKey::Halign | PropKey::Valign | PropKey::Aspect | PropKey::Overlay | PropKey::Visibility | PropKey::SeatOf | PropKey::Margin | PropKey::MarginLeft | PropKey::MarginTop | PropKey::MarginRight | PropKey::MarginBottom),
         _ => false,
     }
 }
@@ -2923,6 +2936,10 @@ pub struct StaticPage {
     pub box_labels: &'static [NodeId],
     /// See `Page::splitters`.
     pub splitters: &'static [SplitBar],
+    /// See `Page::docks`.
+    pub docks: &'static [DockPlan],
+    pub dock_parts: &'static [DockPart],
+    pub dock_panes: &'static [DockPane],
     /// See `Page::has_backdrop`.
     pub has_backdrop: bool,
     /// See `Page::backdrop_in`.
@@ -3035,6 +3052,15 @@ pub struct Page {
     /// where a stack is split and where a pointer lands, and so a pane
     /// finds its bar with no walk of the page.
     pub splitters: Vec<SplitBar>,
+    /// Every `Dock`, in the file's order: the layout its file writes, and
+    /// the pools of boxes it makes the person's from (`crate::dock`).
+    pub docks: Vec<DockPlan>,
+    /// The boxes of each Dock's `layout` block (`DockPlan::parts`), a box
+    /// before what it holds.
+    pub dock_parts: Vec<DockPart>,
+    /// The `Pane` lines of each Dock, in the order the file writes them
+    /// (`DockPart::panes`).
+    pub dock_panes: Vec<DockPane>,
     /// True when file says `backdrop` in its `page` block: page is drawn
     /// on the program's backdrop page (a painting, a game's world).
     ///
@@ -3424,6 +3450,9 @@ impl Page {
             popups: s.popups.to_vec(),
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
+            docks: s.docks.to_vec(),
+            dock_parts: s.dock_parts.to_vec(),
+            dock_panes: s.dock_panes.to_vec(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,
             backdrop_page: s.backdrop_page,
@@ -3676,6 +3705,7 @@ impl Page {
             || self.popups.iter().any(|node| *node >= first)
             || self.box_labels.iter().any(|node| *node >= first)
             || self.splitters.iter().any(|split| split.bar >= first)
+            || self.docks.iter().any(|plan| plan.dock >= first)
             || self.behaviors.iter().any(|behavior| behavior.root >= first)
             || self.drivers.iter().any(|driver| driver.node >= first)
             || self.value_follows.iter().any(|follow| follow.node >= first);
@@ -3834,7 +3864,7 @@ impl Page {
         }
         // Its Splitters too.
         if !self.splitters.is_empty() {
-            let splitters: Vec<SplitBar> = self.splitters.iter().filter(|s| s.bar >= src && s.bar < end).map(|s| SplitBar { bar: shift(s.bar), before: shift(s.before), after: shift(s.after) }).collect();
+            let splitters: Vec<SplitBar> = self.splitters.iter().filter(|s| s.bar >= src && s.bar < end).map(|s| SplitBar { bar: shift(s.bar), before: shift(s.before), after: shift(s.after), stack: if s.stack >= src && s.stack < end { shift(s.stack) } else { s.stack } }).collect();
             self.splitters.extend(splitters);
         }
         let behaviors: Vec<Behavior> = self.behaviors.iter().filter(|b| b.root >= src && b.root < end).map(|b| Behavior { root: shift(b.root), slots: b.slots.map(|n| if n == NO_NODE { NO_NODE } else { shift(n) }), ..*b }).collect();

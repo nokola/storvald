@@ -216,7 +216,7 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 ///
 /// Returns `None` for a node in no tab.
 fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
-    if page.nodes[node].kind == Kind::Tabs {
+    if matches!(page.nodes[node].kind, Kind::Tabs | Kind::Dock) {
         return matches!(event, "change" | "close" | "activate").then_some(node);
     }
     let mut at: NodeId = node;
@@ -233,7 +233,7 @@ fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
 fn tabs_above(page: &Page, tab: NodeId) -> Option<NodeId> {
     let mut at: NodeId = page.declared_parent(tab);
     while at != NO_NODE {
-        if page.nodes[at].kind == Kind::Tabs {
+        if matches!(page.nodes[at].kind, Kind::Tabs | Kind::Dock) {
             return Some(at);
         }
         at = page.declared_parent(at);
@@ -246,15 +246,32 @@ fn tabs_above(page: &Page, tab: NodeId) -> Option<NodeId> {
 /// loses its `s` (`Tabs tabs` gives `Tab`, `Tabs fileTabs` gives
 /// `FileTab`), and one that ends in `tab` is the enum's as it is.
 pub fn tabs_enum_name(name: &str) -> String {
+    one_of(name, "Tab")
+}
+
+/// The enum of the panes of the `Dock` named `name`, by the same rule with
+/// `Pane` (`Dock panes` gives `Pane`, `Dock work` gives `WorkPane`).
+pub fn dock_enum_name(name: &str) -> String {
+    one_of(name, "Pane")
+}
+
+/// The name of one of what `name` holds, where `word` says what it is.
+fn one_of(name: &str, word: &str) -> String {
     let pascal: String = pascal_case(name);
-    let lower: String = pascal.to_ascii_lowercase();
-    if lower.ends_with("tabs") {
+    let (lower, word_lower): (String, String) = (pascal.to_ascii_lowercase(), word.to_ascii_lowercase());
+    if lower.ends_with(&format!("{word_lower}s")) {
         pascal[..pascal.len() - 1].to_string()
-    } else if lower.ends_with("tab") {
+    } else if lower.ends_with(&word_lower) {
         pascal
     } else {
-        format!("{pascal}Tab")
+        format!("{pascal}{word}")
     }
+}
+
+/// The enum of `tabs`, a `Tabs` or a `Dock`.
+fn enum_of(page: &Page, tabs: NodeId) -> String {
+    let name: &str = page.str(page.nodes[tabs].name);
+    if page.nodes[tabs].kind == Kind::Dock { dock_enum_name(name) } else { tabs_enum_name(name) }
 }
 
 /// `variant` with the tab of `tabs` first, in place of a row's number,
@@ -262,7 +279,7 @@ pub fn tabs_enum_name(name: &str) -> String {
 /// handler stays as it is: a flip is the page's, no tab's.
 fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> HandlerVariant {
     if let (Some(tabs), None) = (tabs, variant.arrangement_trait) {
-        variant.tab = Some(tabs_enum_name(page.str(page.nodes[tabs].name)));
+        variant.tab = Some(enum_of(page, tabs));
         variant.in_row = false;
     }
     variant
@@ -271,7 +288,8 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 /// Whether a handler on `node` under `event` carries the key of a List's
 /// or a Tree's row: the `List` or the `Tree` itself for `on:change=`,
 /// `on:open=` and `on:activate=` (each is reported on a row), and any
-/// node that is a `ListItem` or a `TreeItem`, or sits in one.
+/// node that is a `ListItem` or a `TreeItem`, or sits in one, or in a
+/// `Pane` a `repeat` of a Dock makes.
 ///
 /// Needed so every handler of a row says WHICH item, by the key the item
 /// gave it (`Handler::FilePressed(ItemKey)`): a row is given another item
@@ -291,6 +309,10 @@ fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
         match page.nodes[at].kind {
             Kind::TreeItem => return true,
             Kind::ListItem => return rows_have_keys(page, page.declared_parent(at)),
+            // A tab's handler carries the tab (`tabs_of_handler`).
+            Kind::Tab => return false,
+            // A pane of a Dock's `repeat` is known by its item's key.
+            Kind::Pane => return page.nodes[page.declared_parent(at)].kind == Kind::Repeat,
             // A node of the List's own body, beside its rows.
             Kind::Tree | Kind::List => return false,
             _ => at = page.declared_parent(at),
@@ -782,8 +804,10 @@ pub struct TabsShape {
     pub node: NodeId,
     /// The `Tabs`' name as the file writes it (`tabs`).
     pub name: String,
-    /// The enum of its tabs (`Tab`): `tabs_enum_name`.
+    /// The enum of its tabs (`Tab`): `tabs_enum_name`, `dock_enum_name`.
     pub tab: String,
+    /// It is a `Dock`, and its lines are `Pane`s.
+    pub is_dock: bool,
     /// One per `Tab` line, in the order the file writes them: the
     /// variant (`Home`), the line's name (`home`), and whether the line
     /// is its `repeat`'s (its variant holds the row's key).
@@ -839,12 +863,15 @@ fn tabs_shape(page: &Page, tabs: NodeId) -> Result<TabsShape, String> {
     let name: &str = page.str(page.nodes[tabs].name);
     let mut by_place: Vec<(u16, NodeId)> = page.nodes.iter().enumerate().filter(|(i, n)| n.kind == Kind::Tab && tabs_above(page, NodeId::from_index(*i)) == Some(tabs)).map(|(i, n)| (n.choice_place, NodeId::from_index(i))).collect();
     by_place.sort_by_key(|(place, _)| *place);
-    let mut shape = TabsShape { node: tabs, name: name.to_string(), tab: tabs_enum_name(name), lines: Vec::new() };
+    let mut shape = TabsShape { node: tabs, name: name.to_string(), tab: enum_of(page, tabs), is_dock: page.nodes[tabs].kind == Kind::Dock, lines: Vec::new() };
     for (_, tab) in by_place {
+        // A pane's tab has the pane's name.
+        let parent: NodeId = page.declared_parent(tab);
+        let tab: NodeId = if shape.is_dock && parent != NO_NODE { parent } else { tab };
         let local: String = local_name(page, tab);
         let variant: String = key_variant(&local);
         if let Some((_, other, _)) = shape.lines.iter().find(|(v, ..)| *v == variant) {
-            return Err(format!("`Tabs {name}`: tabs `{other}` and `{local}` both become `{}::{variant}` — rename one\n", shape.tab));
+            return Err(format!("`{} {name}`: {} `{other}` and `{local}` both become `{}::{variant}` — rename one\n", if shape.is_dock { "Dock" } else { "Tabs" }, if shape.is_dock { "panes" } else { "tabs" }, shape.tab));
         }
         let is_repeated: bool = page.repeats.iter().any(|r| r.template == tab);
         shape.lines.push((variant, local, is_repeated));
@@ -863,7 +890,8 @@ fn tabs_enum(shape: &TabsShape, indent: &str) -> String {
     let e: &str = &shape.tab;
     // A `Tabs` with no `repeat` has no key to hold: its enum is `Copy`.
     let derive: &str = if shape.lines.iter().any(|(.., is_repeated)| *is_repeated) { "Clone, Debug, PartialEq, Eq, Hash" } else { "Clone, Copy, Debug, PartialEq, Eq, Hash" };
-    let mut s = format!("{indent}/// The tabs of the page's `Tabs {}`: one per `Tab` line, in the order the file writes them; the `repeat`'s holds its row's key.\n{indent}#[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n{indent}#[derive({derive})]\n{indent}pub enum {e} {{\n", shape.name);
+    let says: String = if shape.is_dock { format!("The panes of the page's `Dock {}`: one per `Pane` line, in the order the file writes them; a `repeat`'s holds its item's key.", shape.name) } else { format!("The tabs of the page's `Tabs {}`: one per `Tab` line, in the order the file writes them; the `repeat`'s holds its row's key.", shape.name) };
+    let mut s = format!("{indent}/// {says}\n{indent}#[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n{indent}#[derive({derive})]\n{indent}pub enum {e} {{\n");
     for (variant, _, is_repeated) in &shape.lines {
         s.push_str(&if *is_repeated { format!("{indent}    {variant}(gogo_ui::ItemKey),\n") } else { format!("{indent}    {variant},\n") });
     }
@@ -1144,7 +1172,7 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
         let id: NodeId = NodeId::from_index(i);
         let entry = if n.widget != NO_STR {
             instance_entry(page, id)?
-        } else if n.kind == Kind::Tabs {
+        } else if matches!(n.kind, Kind::Tabs | Kind::Dock) {
             NameEntry::Tabs(Box::new(tabs_shape(page, id)?))
         } else if page.repeats.iter().any(|r| r.node == id) {
             NameEntry::Repeat { node: id, row: Box::new(row_shape(page, id)?) }
@@ -1699,9 +1727,10 @@ fn row_names_impl(struct_name: &str, root: &str, indent: &str) -> String {
 }
 
 /// Every repeat on the page with its template's name prefix
-/// (`<repeat>/item`): (repeat node, prefix).
+/// (`<repeat>/item`): (repeat node, prefix). A Dock's own, which no file
+/// writes, are left out: their names have a `#`.
 fn repeat_templates(page: &Page) -> Vec<(NodeId, String)> {
-    page.repeats.iter().map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
+    page.repeats.iter().filter(|r| !page.str(page.nodes[r.node].name).contains('#')).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
 }
 
 /// The Rust source of `pub mod <module>`. `Err` for a name clash the
@@ -1764,6 +1793,9 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
     out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
+    out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
+    out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
+    out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));
     out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
     out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
     out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));

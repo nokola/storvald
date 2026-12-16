@@ -426,7 +426,7 @@ fn each_row_of_a_repeat_is_in_an_arrangement_of_its_own() {
 
 #[test]
 fn a_seat_inside_the_body_takes_the_node_of_that_instance() {
-    let src = "widget Dock {
+    let src = "widget Shelf {
     arrangement parked
     when parked { car.seat = bay }
     Row box height=20, spacing=0 {
@@ -434,7 +434,7 @@ fn a_seat_inside_the_body_takes_the_node_of_that_instance() {
         Layers lot width=40, height=20 { seat bay }
     }
 }
-View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } }
+View page { Column both halign=left, valign=top, spacing=0 { Shelf d1; Shelf d2 } }
 ";
     let mut fx = Fx::new(src);
     fx.set("d2", "parked");
@@ -447,7 +447,7 @@ View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } 
 /// one.
 #[test]
 fn a_widget_poses_its_body_on_its_own_arrangement() {
-    let src = "widget Dock {
+    let src = "widget Shelf {
     state busy
     arrangement parked
     when parked { car.seat = bay }
@@ -456,7 +456,7 @@ fn a_widget_poses_its_body_on_its_own_arrangement() {
         Layers lot width=40, height=20 { seat bay }
     }
 }
-View page { Column both halign=left, valign=top, spacing=0 { Dock d1; Dock d2 } }
+View page { Column both halign=left, valign=top, spacing=0 { Shelf d1; Shelf d2 } }
 ";
     let mut fx = Fx::new(src);
     fx.set("d1", "parked");

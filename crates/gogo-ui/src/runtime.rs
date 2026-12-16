@@ -996,6 +996,18 @@ pub struct Runtime {
     /// property it is written in: `save_layout` saves these writes alone,
     /// and none that code made.
     pub(crate) pane_sizes: Vec<(NodeId, PropKey)>,
+    /// The page's Docks as they are now, in the order of `Page::docks`
+    /// (`crate::dock`).
+    pub(crate) docks: Vec<crate::dock::Dock>,
+    /// Where the boxes, panes, tabs and bars of the Docks sit: the box each
+    /// is in, and itself, the ones of a box in the order they lie there.
+    ///
+    /// Needed as a list: a Dock's nodes are no children of the boxes they
+    /// lie in (`Resolved::seat` says only which box), and a strip's tabs
+    /// have an order the person gave them.
+    pub(crate) dock_seats: Vec<(NodeId, NodeId)>,
+    /// The bars between the groups of the Docks.
+    pub(crate) dock_bars: Vec<crate::splitter::SplitBar>,
     /// The Splitter the mouse came over, and the seconds until its
     /// `hovered` is true (`splitter::HOVER_DELAY_SEC`).
     pub(crate) bar_lights_in: Option<(NodeId, f32)>,
@@ -1481,6 +1493,9 @@ impl Runtime {
             moving_scrolls: Vec::new(),
             scroll_bars: ScrollBars::default(),
             pane_sizes: Vec::new(),
+            docks: Vec::new(),
+            dock_seats: Vec::new(),
+            dock_bars: Vec::new(),
             bar_lights_in: None,
             focus_reset_pending: false,
             last_seat: Vec::new(),
@@ -1637,6 +1652,10 @@ impl Runtime {
         // and no other. That is where the page starts: no flip.
         if !rt.tree_written.is_empty() {
             rt.fold_trees(page);
+            rt.changes.clear();
+        }
+        if !page.docks.is_empty() {
+            rt.make_docks(page);
             rt.changes.clear();
         }
         rt
@@ -1813,6 +1832,10 @@ impl Runtime {
             moving_scrolls: _,
             scroll_bars: _,
             pane_sizes,
+            docks,
+            // Reset: placed again by the next frame.
+            dock_seats: _,
+            dock_bars: _,
             bar_lights_in: _,
             focus_reset_pending: _,
             auto_glides: _,
@@ -1922,6 +1945,9 @@ impl Runtime {
             if pick.row != NO_NODE && pick.row.index() < new_page.nodes.len() {
                 rt.raised.push((pick.row, 1));
             }
+        }
+        if !docks.is_empty() {
+            rt.carry_docks(new_page, docks);
         }
         rt.dirty = true;
         Ok(rt)
@@ -3046,6 +3072,10 @@ impl Runtime {
                 self.settle_tab_pick(page, a);
                 break;
             }
+            if page.nodes[a].kind == Kind::Dock {
+                self.take_dock_rows(page, a, repeat);
+                break;
+            }
             a = page.declared_parent(a);
         }
         self.dirty = true;
@@ -4036,6 +4066,9 @@ impl Runtime {
     ///
     /// Allocates the list: for a pick, a key, a test; never each frame.
     pub fn tab_rows(&self, page: &Page, tabs: impl NodeName) -> Vec<NodeId> {
+        if let Some((rows, _)) = self.dock_tabs(page, tabs.node()) {
+            return rows;
+        }
         let mut out: Vec<NodeId> = Vec::new();
         let Some(rows) = crate::layout::rows_box(page, tabs.node()) else { return out };
         for c in page.children(rows) {
@@ -4070,6 +4103,9 @@ impl Runtime {
     /// Returns `None` for a Tabs with no tab.
     pub fn picked_tab_row(&self, page: &Page, tabs: impl NodeName) -> Option<NodeId> {
         let tabs: NodeId = tabs.node();
+        if let Some((_, picked)) = self.dock_tabs(page, tabs) {
+            return picked;
+        }
         if let Some(pick) = self.tab_picks.iter().find(|p| p.tabs == tabs) && pick.row != NO_NODE {
             return Some(pick.row);
         }
@@ -4099,6 +4135,16 @@ impl Runtime {
     pub fn pick_tab<T: crate::tabs::TabName>(&mut self, page: &Page, tabs: crate::tabs::TabsName<T>, tab: &T) -> bool {
         let tabs: NodeId = tabs.node();
         let (place, key): (u16, Option<&ItemKey>) = (tab.place(), tab.key());
+        if page.nodes[tabs].kind == Kind::Dock {
+            return match (self.dock_tab(page, tabs, place, key), key) {
+                (Some(tab), _) => self.pick_dock_tab(page, tabs, tab),
+                (None, Some(key)) => {
+                    self.want_dock_tab(page, tabs, place, key.clone());
+                    false
+                }
+                (None, None) => false,
+            };
+        }
         let row: Option<NodeId> = self.tab_rows(page, tabs).into_iter().find(|row| page.nodes[*row].choice_place == place && self.item_key(page, *row) == key);
         match row {
             Some(row) => self.pick_tab_row(page, tabs, row),
@@ -4118,6 +4164,9 @@ impl Runtime {
     ///
     /// Returns false when `row` was the picked tab already.
     pub(crate) fn pick_tab_row(&mut self, page: &Page, tabs: NodeId, row: NodeId) -> bool {
+        if page.nodes[tabs].kind == Kind::Dock {
+            return self.pick_dock_tab(page, tabs, row);
+        }
         let rows: Vec<NodeId> = self.tab_rows(page, tabs);
         let was: Option<NodeId> = rows.iter().copied().find(|r| self.has(*r, SELECTED));
         let is_kept: bool = self.tab_picks.iter().any(|p| p.tabs == tabs && p.row == row);
@@ -4244,7 +4293,7 @@ impl Runtime {
     /// Allocates the list: for a key or a click, never each frame.
     pub(crate) fn rows_in_order(&self, page: &Page, holder: NodeId) -> Vec<RowAt> {
         let Some(pi) = self.window_pool(page, holder) else {
-            let rows: Vec<NodeId> = if page.nodes[holder].kind == Kind::Tabs { self.tab_rows(page, holder) } else { self.list_rows(page, holder) };
+            let rows: Vec<NodeId> = if matches!(page.nodes[holder].kind, Kind::Tabs | Kind::Dock) { self.tab_rows(page, holder) } else { self.list_rows(page, holder) };
             return rows.into_iter().filter(|row| !self.has(*row, FOLDED)).map(RowAt::Made).collect();
         };
         let Some(window) = &self.pools[pi].window else { return Vec::new() };
@@ -4626,6 +4675,50 @@ impl Runtime {
         let cap = page.repeats.iter().find(|r| r.node == repeat).map(|r| r.capacity as usize).unwrap_or(0);
         self.set_count(page, repeat, cap);
         cap
+    }
+
+    /// A row of the counted `repeat` that is not in `in_use`: the first one
+    /// made that is free, else a new one.
+    ///
+    /// Needed by a Dock, whose boxes are such rows and keep theirs while
+    /// others come and go.
+    pub(crate) fn free_row(&mut self, page: &mut Page, repeat: NodeId, in_use: &[NodeId]) -> NodeId {
+        let pi: usize = self.pool_of(page, repeat);
+        if let Some(row) = self.pools[pi].slots.iter().find(|row| !in_use.contains(row)) {
+            return *row;
+        }
+        let info: RepeatInfo = *page.repeats.iter().find(|r| r.node == repeat).expect("the build lists a Dock's pools as repeats");
+        let slot: u32 = self.grow_pool(page, pi, &info);
+        self.pools[pi].slots[slot as usize]
+    }
+
+    /// Shows the rows `rows` of a counted `repeat`, and no others.
+    pub(crate) fn show_rows(&mut self, page: &Page, repeat: NodeId, rows: &[NodeId]) {
+        let pi: usize = self.pool_of(page, repeat);
+        let pool: &mut Pool = &mut self.pools[pi];
+        pool.live.clear();
+        pool.live.extend((0..pool.slots.len() as u32).filter(|slot| rows.contains(&pool.slots[*slot as usize])));
+        self.dirty = true;
+    }
+
+    /// The rows of a keyed `repeat` as they show, each with its key.
+    pub(crate) fn keyed_rows(&self, repeat: NodeId) -> Vec<(ItemKey, NodeId)> {
+        let Some(pool) = self.pools.iter().find(|pool| pool.repeat == repeat) else { return Vec::new() };
+        pool.live.iter().filter_map(|slot| pool.keyed[*slot as usize].as_ref().map(|(key, _)| (key.clone(), pool.slots[*slot as usize]))).collect()
+    }
+
+    /// Lights `tab` as a picked one, over its neighbours, or puts it out.
+    pub(crate) fn light_tab(&mut self, tab: NodeId, is_picked: bool) {
+        self.set_state_by_id(tab, SELECTED, is_picked);
+        self.set_raise_by_id(tab, if is_picked { 1 } else { 0 });
+    }
+
+    /// Brings the picked tab of the strip `tabs` into view in the next
+    /// frame.
+    pub(crate) fn reveal_tab_of(&mut self, tabs: NodeId) {
+        if !self.tab_reveal.contains(&tabs) {
+            self.tab_reveal.push(tabs);
+        }
     }
 
     /// The pool for `repeat`, created on first touch.
@@ -7875,6 +7968,9 @@ impl Runtime {
             self.prepare_task_checks(page);
         }
         let mut are_rows_changed: bool = !self.rows_changed.is_empty();
+        if !self.docks.is_empty() {
+            are_rows_changed |= self.settle_docks(page);
+        }
         // The rows of the items in view, before the resolve: a scroll shows
         // in this frame.
         if self.has_windows {
@@ -8757,6 +8853,10 @@ pub struct Resolved {
     pub(crate) row_windows: Vec<RowWindowLook>,
     /// Where the rows of `row_windows` lie (`RowWindowLook::rows`).
     pub(crate) window_rows: Vec<WindowRowLook>,
+    /// Where the nodes of the page's Docks sit, and the bars between their
+    /// groups (copied from the Runtime).
+    pub(crate) dock_seats: Vec<(NodeId, NodeId)>,
+    pub(crate) dock_bars: Vec<crate::splitter::SplitBar>,
     /// The placed tree as tables (`PlacedTree`): every walk's children,
     /// parents and subtrees — built once per resolve that moved a seat,
     /// changed a repeat's rows or a raise, or grew the page.
@@ -8975,6 +9075,8 @@ impl Clone for Resolved {
         copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
         self.row_windows.clone_from(&from.row_windows);
         self.window_rows.clone_from(&from.window_rows);
+        self.dock_seats.clone_from(&from.dock_seats);
+        self.dock_bars.clone_from(&from.dock_bars);
         self.tree.clone_from(&from.tree);
         self.hiding.clone_from(&from.hiding);
         self.auto.clone_from(&from.auto);
@@ -9041,6 +9143,8 @@ impl Resolved {
         }
         if changes.has_changed_rows {
             copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
+            self.dock_seats.clone_from(&from.dock_seats);
+            self.dock_bars.clone_from(&from.dock_bars);
         }
         self.row_windows.clone_from(&from.row_windows);
         self.window_rows.clone_from(&from.window_rows);
@@ -9095,6 +9199,8 @@ impl Resolved {
             && self.states == from.states
             && self.raised == from.raised
             && self.repeat_rows == from.repeat_rows
+            && self.dock_seats == from.dock_seats
+            && self.dock_bars == from.dock_bars
             && self.row_windows == from.row_windows
             && self.window_rows == from.window_rows
             && self.tree == from.tree
@@ -9659,7 +9765,7 @@ pub fn resolve(page: &Page, rt: &Runtime) -> Resolved {
     let mut touched: Vec<NodeId> = Vec::new();
     compose_anim(page, rt, &mut r, &mut touched);
     rt.show_windows(&mut r);
-    r.tree.build(page, &r.seat, &r.repeat_rows, &rt.text_placed, &r.raised);
+    r.tree.build(page, &r.seat, &r.dock_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
     r
 }
 
@@ -9803,7 +9909,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), dock_seats: rt.dock_seats.clone(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -9964,6 +10070,10 @@ fn settle_seats(page: &Page, rt: &Runtime, seat: &mut [NodeId], outbid: &mut Vec
         if popup.index() < seat.len() {
             seat[popup] = NodeId::new(0);
         }
+    }
+    // So are a Dock's nodes: any number sit in one box of it.
+    for &(host, node) in &rt.dock_seats {
+        seat[node] = host;
     }
 }
 
@@ -10590,6 +10700,17 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
             }
         }
     }
+    // A Dock's layout changed: boxes, panes or tabs sit elsewhere, or in
+    // another order. The seats of the last look are given back first: a box
+    // of a Dock holds many nodes, where a file's `seat` holds one.
+    for (_, node) in &r.dock_seats {
+        r.seat[*node] = NO_NODE;
+    }
+    if r.dock_seats != rt.dock_seats || r.dock_bars != rt.dock_bars {
+        rows_changed = true;
+        r.dock_seats.clone_from(&rt.dock_seats);
+        r.dock_bars.clone_from(&rt.dock_bars);
+    }
     // The tail, first half: the code writes win over states. A node the
     // tail touched last frame goes back to its ladder look first.
     let prev_touched: Vec<NodeId> = std::mem::take(&mut rt.retained.tail_touched);
@@ -10973,7 +11094,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // the node count — else last resolve's tables stand.
     let has_rebuilt_tree: bool = full || raised_changed || rows_changed || rt.retained.seat_moved || rt.is_text_placed_moved || r.tree.len() != n;
     if has_rebuilt_tree {
-        r.tree.build(page, &r.seat, &r.repeat_rows, &rt.text_placed, &r.raised);
+        r.tree.build(page, &r.seat, &r.dock_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
         rt.is_text_placed_moved = false;
     }
     // What shows now, per node — the live value a new play starts from.

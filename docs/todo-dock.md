@@ -45,14 +45,15 @@ sub-line.
 |---|---|---|---|---|
 | DK1: What other frameworks do | DOC | <span style='color:lightgreen'>DONE</span> read 2026-12-15 | DOC | — |
 | DK2: What to take from them, and what to leave | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
-| DK3: The ways to build it in gogo | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): Way 1, a `Dock` with `Pane`s written in the file; not built | DESIGN | no pane can be moved |
-| DK4: What code sees, and save and restore | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a layout made by hand is gone at the next start |
-| DK5: Sizes: a side pane in epx, the middle by share | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | the file tree grows when the window does |
+| DK3: The ways to build it in gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15: Way 1, a `Dock` with `Pane`s written in the file (the user's choice) | DESIGN | no pane can be moved |
+| DK4: What code sees, and save and restore | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, with DK10's calls | DESIGN | a layout made by hand is gone at the next start |
+| DK5: Sizes: a side pane in epx, the middle by share | P1 | <span style='color:orange'>PENDING</span> - a dropped group's half (with the drag, DK6); the rest built 2026-12-15 | DESIGN | the file tree grows when the window does |
 | DK6: The drag: where a pane can be dropped | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
-| DK7: What it costs | P1 | <span style='color:red'>TODO</span> read, not measured | DESIGN | a drag that lags; a start that lays out twice |
+| DK7: What it costs | P1 | <span style='color:orange'>PENDING</span> - the drag's counts (DK6); a bar's step measured 2026-12-15 | DESIGN | a drag that lags; a start that lays out twice |
 | DK8: The order to build it in | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15 (the user): steps 1 to 3 are to be built, one after the other | DESIGN | — |
 | DK9: Questions for the user | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): yes to all three | DESIGN | — |
-| DK10: Less to write: bars, saving, opening | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, to build | DESIGN | each program writes its own saving |
+| DK10: Less to write: bars, saving, opening | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | each program writes its own saving |
+| DK11: How it is built inside gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | — |
 
 ## What others do
 
@@ -93,7 +94,7 @@ sub-line.
   2. Looks in code. They are the file's (`template Tab`, a style).
   DESIGN, confidence high.
 
-- P1 · <span style='color:red'>TODO</span> · **DK3: The ways to build it in gogo.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK3: The ways to build it in gogo.**
 
   **Way 1: a `Dock` with `Pane`s, its first layout in the file.
   Recommended.**
@@ -138,8 +139,12 @@ sub-line.
     That is not what was asked; it is a step on the way to Way 1 (DK8).
 
   DESIGN, confidence medium for Way 1's words, high for its shape.
+  - BUILT 2026-12-15: Way 1. What differs from the example above: a `Pane`
+    or a `Tabs` with no size is `fill`, so `width=fill` is not written; a
+    `Tabs` may have an `empty { }`; `template Tabs` and `template Splitter`
+    say the looks of the strips and the bars (`docs/REFERENCE.md`, Dock).
 
-- P1 · <span style='color:red'>TODO</span> · **DK4: What code sees, and save and restore.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK4: What code sees, and save and restore.**
   The picks are the enum a `Tabs` gives today: a written pane is a plain
   variant, the repeat's carries its key.
   ```text
@@ -168,8 +173,11 @@ sub-line.
   newer version's) goes where the file puts it. So a layout of an older
   version opens, with no version number.
   DESIGN, confidence medium.
+  - BUILT 2026-12-15 with DK10's point 2 in place of the calls here: the
+    enum is `WorkPane` for `Dock work`, and the layout is one part of
+    `SavedLayout`, a list of `SavedBox`.
 
-- P1 · <span style='color:red'>TODO</span> · **DK5: Sizes: a side pane in epx, the middle by share.**
+- P1 · <span style='color:orange'>PENDING</span> · **DK5: Sizes: a side pane in epx, the middle by share.**
   What a pane's `width=` says is how it behaves: `260` stays 260 when the
   window grows; `fill` takes what is left; two `fill` neighbors keep their
   shares. A bar writes back the same kind of number it found. The same rule
@@ -177,6 +185,11 @@ sub-line.
   cursor, its keys.
   A group made by a drop takes half of the one it splits.
   DESIGN, confidence high.
+  - BUILT 2026-12-15, but the drop. Two rules added: with no `fill` box in
+    a split the last one takes what is left, or the window would show a
+    gap; and a Pane's `min_width=` and `max_width=` hold its place, not
+    the pane in it (a pane in a place wider than its `max_width=` fills
+    it).
 
 - P1 · <span style='color:red'>TODO</span> · **DK6: The drag: where a pane can be dropped.**
   As VS Code does it, read in `editorDropTarget.ts`:
@@ -190,7 +203,7 @@ sub-line.
   editor; Visual Studio has).
   DESIGN, confidence medium.
 
-- P1 · <span style='color:red'>TODO</span> · **DK7: What it costs.**
+- P1 · <span style='color:orange'>PENDING</span> · **DK7: What it costs.**
   The panes are the Dock's own children at all times; the layout says only
   which rectangle each has. So a drop, a bar's step and a restore make, move
   and free no node.
@@ -204,6 +217,11 @@ sub-line.
   Perf scenarios: `dock_bar_step`, `dock_drop`, both with no allocation
   once warm.
   DESIGN, confidence medium; not measured.
+  - MEASURED 2026-12-15 (`perf/expected_counts.txt`, scenario
+    `dock_bar_step`): 2 allocations, 436 nodes placed, 718 measured, beside
+    2, 413 and 708 for the same 100 rows with a plain `Splitter`. A bar
+    inside a column lays out that column alone. `dock_drop` comes with the
+    drag.
 
 - P1 · <span style='color:red'>TODO</span> · **DK8: The order to build it in.**
   1. The Splitter (todo-splitter.md), in Storvald between the files and the
@@ -221,6 +239,11 @@ sub-line.
     side, its place kept in `tabs.json` a project; step 2 and 3 a Dock in
     each project's page. Each step is pushed by itself.
   - Step 1 BUILT 2026-12-15 (todo-splitter.md, its last section).
+  - Step 2 BUILT 2026-12-15: gogo, the tour's desk page, Storvald's project
+    page (the files at the left, each open file a pane with a tab, Ctrl+W
+    closes it, the layout kept a project in `tabs.json`). A width a person
+    gave the list with step 1's bar is not carried over: it was another
+    name, and the list opens 300 wide once.
 
 - P1 · <span style='color:deepskyblue'>DECIDED</span> · **DK9: Questions for the user.**
   1. Way 1: the first layout in the file, the person's in a saved value?
@@ -235,7 +258,7 @@ sub-line.
     also does Dock imply splitters too (I assume yes, since logical). is
     there any ergonomics improvement?" Answered with DK10, PROPOSED.
 
-- P1 · <span style='color:red'>TODO</span> · **DK10: Less to write: bars, saving, opening.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK10: Less to write: bars, saving, opening.**
   PROPOSED by Claude 2026-12-15 and agreed the same day (the user: "ok,
   build splitter, save/restore, and docking also"); not built.
   1. A Dock has its bars by itself. A `Splitter` line in a Dock is a build
@@ -263,6 +286,11 @@ sub-line.
     `host.ui.save_layout()`, `restore_layout(&saved)`, `reset_layout()`,
     `SavedLayout` with one part a pane: `width`, `height`, or `fill` (a
     share). For a Dock: not built.
+  - BUILT 2026-12-15 for a Dock, every point. Point 4's group is the one
+    the person last used one of the `repeat`'s panes in, by a press or by
+    the keyboard; a new item lies beside the item before it in the list.
+    A pane that opens is not picked by itself: the code that opens it
+    picks it.
   The value as JSON, as shown to the user:
   ```text
   { "fileList": { "width": 312 },
@@ -270,3 +298,42 @@ sub-line.
         { "width": 260, "tabs": ["files"] },
         { "fill": 1, "tabs": ["file:src/main.rs", "file:todo.md"], "picked": 1 } ] } }
   ```
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK11: How it is built inside gogo.**
+  Claude's, 2026-12-15, before the first line of code. The words are DK3's.
+  1. A Dock is made of boxes gogo has: a split is a `Row` or a `Column`, a
+     bar is a `Splitter`, a group is a `Column` with a `Tabs` strip over
+     the panes. The Dock keeps a pool of each and places them as the
+     person's layout says. So the bars, their limits, their keys, their
+     cursor and the shrinking in a small window are the Splitter's code,
+     and a strip scrolls as a `Tabs` does.
+  2. The panes stay the Dock's own children. A tab is drawn in the strip of
+     the group its pane is in, and the pane under it, as a Popup is drawn
+     on the page's root. A move makes and frees no pane.
+  3. A pane is as small as its `min_width=` and `min_height=` (40 with
+     none) and cuts what does not fit; what is in it has no say in the
+     layout around it. So a change in one pane lays out that pane only.
+  4. `template Tab` is a tab's body, as in a `Tabs`. `template Tabs` and
+     `template Splitter` say the looks of every strip and every bar; both
+     may be left out. One rule: what the Dock makes by itself looks as its
+     template says.
+  5. A `Pane` line takes the template's `$params` (`title=`), a size along
+     the way its box lies (none: `fill`), least and most sizes, and a
+     Panel's looks for its content.
+  6. The enum: `Dock panes` gives `Pane`, `Dock work` gives `WorkPane`;
+     `on:change=` and `on:close=` carry it, `pick_tab` takes it.
+  7. Saved: `SavedPart` gets `row` and `column`. A group the file writes as
+     a `Tabs` is saved with its name, so its `empty` block is found again.
+  Not in it, LATER: hiding a written pane from code (a side bar that
+  toggles); a Dock in a widget's body or in a `repeat`'s row.
+  - 2026-12-15, where it stands: the kinds, the layout, the bars, the
+    groups, the picks, saving and the build's enum work
+    (`crates/gogo-ui/src/dock.rs`, `src/compile/dock.rs`,
+    `tests/dock.rs`), and the tour has a desk page with a page a pane. A
+    child page in a pane needed no call of its own: a `ChildPage` box in
+    the `Pane`, and `show_child_page` on that box. To do: Storvald's
+    page, a hot reload test, the docs, the perf pages, then the drag.
+  - BUILT 2026-12-15: those four. Names that a page may not use for a
+    widget of its own any more: `Dock`, `Pane`. Changed for programs:
+    `Runtime::reset_layout` takes the page; `SavedPart` has `Row` and
+    `Column` and is no longer `Copy`.

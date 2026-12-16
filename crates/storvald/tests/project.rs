@@ -42,6 +42,20 @@ fn content(program: &Program<AppState>) -> &PageUi {
     program.child_page_ui(SHELL.content).expect("a page under the tabs")
 }
 
+/// The open file that shows, by its path, with what its pane says of it.
+/// `None`: none is open.
+fn shown_file(program: &Program<AppState>) -> Option<(String, String)> {
+    let ui: &PageUi = content(program);
+    let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|pane| ui.layout().expect("laid out").rect(*pane).w > Epx::ZERO)?;
+    let names = PROJECT.open_files.at(pane);
+    Some((ui.text_of(names.file_path)?.to_string(), ui.text_of(names.file_items)?.to_string()))
+}
+
+/// The path of the open file that shows.
+fn shown_path(program: &Program<AppState>) -> Option<String> {
+    shown_file(program).map(|(path, _)| path)
+}
+
 /// Press and lift at `at`, then a frame.
 fn tap_at(program: &mut Program<AppState>, at: PointEpx, t: f64) {
     program.touch(Phase::Down, at, t);
@@ -152,21 +166,36 @@ fn a_folder_is_read_from_the_disk_when_it_opens() {
     assert_eq!(project_rows(&folder, &|path: &str| path == "docs").len(), 8, "the same rows, read with no page: `docs/old` closed");
 }
 
-/// A press on a file names it at the right of the page, where its
-/// preview will show, and selects its row; a press on a folder names
-/// nothing.
+/// A press on a file opens it in a pane of its own beside the tree, and
+/// selects its row; a press on a folder opens none. A file that is open
+/// gets no second pane, and a pane that closes shows the one before it.
 ///
 /// Red when a file's press does not reach the page with its path.
 #[test]
-fn a_press_on_a_file_names_it_at_the_right() {
+fn a_press_on_a_file_opens_it() {
     let folder: PathBuf = project("press");
     let mut program: Program<AppState> = opened(&folder);
-    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some(""));
+    assert_eq!(shown_path(&program), None);
     tap_file(&mut program, "src", 2.0);
-    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some(""), "a folder is no file");
+    assert_eq!(shown_path(&program), None, "a folder is no file");
     tap_file(&mut program, "src/main.rs", 3.0);
-    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+    assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
     assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/main.rs")]);
+    tap_file(&mut program, "readme.md", 4.0);
+    tap_file(&mut program, "src/main.rs", 5.0);
+    assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
+    assert_eq!(content(&program).rows(PROJECT.open_files).len(), 2);
+    // The tree is the group in use, and never closes: the key goes to the
+    // file's group once the file is pressed.
+    let pane: RectEpx = content(&program).layout().expect("laid out").rect(content(&program).rows(PROJECT.open_files)[0]);
+    tap_at(&mut program, pane.center(), 6.0);
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(shown_path(&program), Some("readme.md".to_string()));
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(shown_path(&program), None);
+    assert!(program.child_page::<ProjectPage>(SHELL.content).is_some(), "the project stays open");
 }
 
 /// The keyboard walks the tree: Right opens the folder under the
@@ -191,7 +220,7 @@ fn the_keyboard_opens_a_folder_and_presses_a_file() {
     program.key(Key::Down, Mods::NONE);
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+    assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
 }
 
 /// A row takes the mouse from the window's left edge on, however deep
@@ -207,7 +236,7 @@ fn a_row_takes_a_press_at_the_windows_left_edge() {
     let row: RectEpx = row_of(&program, "src/main.rs").1;
     assert_eq!(row.x, Epx(0.0));
     tap_at(&mut program, PointEpx { x: Epx(1.0), y: row.y + row.h / 2.0 }, 3.0);
-    assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
+    assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
 }
 
 /// The mouse drags the tree's scroll bar, through the window's page and the
@@ -326,10 +355,10 @@ fn a_tracker_shows_how_much_is_done_as_it_is_saved() {
     assert_eq!((row_of(&program, "todo.md").1.h, row_of(&program, "readme.md").1.h), (Epx(48.0), Epx(25.0)));
 
     tap_file(&mut program, "todo.md", 2.0);
-    assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("50%: 2 of 4 · 1 todo · 1 later · 1 done · 1 cut"));
+    assert_eq!(shown_file(&program), Some(("todo.md".to_string(), "50%: 2 of 4 · 1 todo · 1 later · 1 done · 1 cut".to_string())));
     save(&mut program, &folder, "todo.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
     assert_eq!(row_says(&program, "todo.md"), (vec!["todo.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
-    assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("75%: 3 of 4 · 1 later · 2 done · 1 cut"));
+    assert_eq!(shown_file(&program), Some(("todo.md".to_string(), "75%: 3 of 4 · 1 later · 2 done · 1 cut".to_string())));
     assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("todo.md")], "the picked file stays picked");
 
     // A todo file with no item in it becomes a tracker, and back.

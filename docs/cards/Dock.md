@@ -1,0 +1,43 @@
+Panes a person arranges: they move the bars between them and pick their
+tabs. The file says where the panes are at the start.
+
+```
+View page {
+    Dock work width=fill, height=fill {
+        template Tab $title="" {
+            Label title text=$title, padding=8
+            when selected background=#2C2F38
+        }
+        layout Row {
+            Pane files title="Files", width=260, min_width=160 {
+                Label one text="The files"
+            }
+            Tabs editors {
+                Pane readme title="readme.md" { Label two text="Read me" }
+                Pane plan title="plan.md" { Label three text="The plan" }
+            }
+            Column width=320 {
+                Pane outline title="Outline" { Label four text="Outline" }
+                Pane problems title="Problems", height=200 {
+                    Label five text="No problems"
+                }
+            }
+        }
+    }
+}
+```
+
+- `layout Row` puts panes side by side, `layout Column` one over the
+  other; a `Row` or a `Column` inside splits a place again.
+- A `Tabs` is one place for many panes. It may hold a `repeat … by` that
+  makes one `Pane` an item, and an `empty { }` for when none is left.
+- A size is a number, or `fill` (also with no size): `width=` in a `Row`,
+  `height=` in a `Column`. `min_width=` says how small a pane goes; 40
+  with none.
+- The bars are there by themselves. `template Splitter color=…` and
+  `template Tabs height=…` say how the bars and the strips look.
+- The build writes the panes as an enum: `Dock work` gives `WorkPane`,
+  with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
+- `host.ui.save_layout()` gives the layout the person made;
+  `host.ui.restore_layout(&saved)` puts it back,
+  `host.ui.reset_layout()` goes back to the file's.

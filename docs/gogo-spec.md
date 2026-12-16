@@ -1991,6 +1991,19 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   says how long it is, `thickness=` how thick. A `gone` pane hides its
   bar. `Runtime::save_layout` gives the sizes a person dragged, by the
   panes' names.
+- **`Dock`**, **`Pane`** — panes a person arranges (design:
+  docs/todo-dock.md). The Dock's `layout` block says where they are until
+  the person changes it: a `Row` or a `Column` splits the room, a `Tabs`
+  is a place many panes share, behind tabs, and a `Pane` holds what is
+  shown. The tabs are made from the Dock's `template Tab`; the strips and
+  the bars are the Dock's own, with the looks of `template Tabs` and
+  `template Splitter`. A pane is the Dock's child at all times: the
+  layout says only which rectangle it has, so a change makes and frees no
+  node. What is in a pane has no say in the size of the panes. The build
+  writes the panes as an enum (`Dock work` gives `WorkPane`), as it does
+  the tabs of a `Tabs`. `Runtime::save_layout` gives the layout a person
+  made with the sizes of the page's Splitters. A line that does not fit
+  this is G7028.
 - **`Document`** — a long text code writes (`set_markdown`, `set_text`,
   `append_markdown`), laid out a few blocks at a time (design:
   docs/todo-richtext.md, RT7). It scrolls itself, as a List does, and

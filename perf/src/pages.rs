@@ -4,7 +4,7 @@
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::ui::{controls_page, first_page, list_page, panes_page};
+use crate::ui::{controls_page, dock_page, first_page, list_page, panes_page};
 
 /// Count of rows the list page writes each time it comes into view.
 pub const LIST_ROW_COUNT: usize = 100;
@@ -58,7 +58,7 @@ impl Page<AppState> for ListPage {
     }
 }
 
-/// The rows of the list page and of the panes page.
+/// The rows of the list page, the panes page and the dock page.
 fn rows() -> Vec<Item> {
     (0..LIST_ROW_COUNT)
         .map(|row| Item::Record(vec![("key".to_string(), ItemValue::Str(row.to_string())), ("name".to_string(), ItemValue::Str(format!("Row {row}"))), ("hint".to_string(), ItemValue::Str(format!("hint of row {row}")))]))
@@ -77,4 +77,26 @@ impl Page<AppState> for PanesPage {
     }
 
     fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<panes_page::Handler>) {}
+}
+
+/// Page of a `Dock`: 100 rows, two open texts, notes.
+pub struct DockPage;
+
+/// The titles of the dock page's open texts.
+pub const TEXTS: [&str; 2] = ["first", "second"];
+
+impl Page<AppState> for DockPage {
+    const PAGE: &'static BuiltPage = &dock_page::PAGE;
+    type Handler = dock_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_items(dock_page::NAMES.rows, &rows()).expect("every row has a key of its own");
+        let texts: Vec<Item> = TEXTS
+            .iter()
+            .map(|key| Item::Record(vec![("key".to_string(), ItemValue::Str(key.to_string())), ("words".to_string(), ItemValue::Str(format!("The {key} text folds again at each step of a bar beside its pane, and the rows at the left are as wide as theirs.")))]))
+            .collect();
+        host.ui.set_items(dock_page::NAMES.texts, &texts).expect("every text has a key of its own");
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<dock_page::Handler>) {}
 }

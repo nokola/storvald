@@ -694,7 +694,7 @@ impl PageUi {
     /// Puts the page's layout back to what its file says: a "reset layout"
     /// command.
     pub fn reset_layout(&mut self) {
-        self.runtime.reset_layout();
+        self.runtime.reset_layout(&self.page);
     }
 
     /// Page's last layout: where each node sat (`Layout::rect`).

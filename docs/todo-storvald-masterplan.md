@@ -135,7 +135,7 @@ no folder dialog, no sound, no setting it saves.
 | MP21 | Storvald opens as it was left: window, tabs, each tab's tree | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
-| MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:red'>TODO</span> design asked 2026-12-15, in [todo-dock.md](todo-dock.md); agreed the same day, to build after MP9 |
+| MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:red'>TODO</span> panes, tabs and saving built 2026-12-15; the drag is next, [todo-dock.md](todo-dock.md) |
 
 ## The points
 
@@ -846,6 +846,9 @@ no folder dialog, no sound, no setting it saves.
   with tabs, panes etc etc. and save/restore. what do other ui frameworks
   do, what are good ideas and pros/cons? performance, ergonomics, rusty
   is important". The design is [todo-dock.md](todo-dock.md).
+  - 2026-12-15: a project's page is a Dock: its files at the left, each
+    open file a pane with a tab beside them, the layout kept a project.
+    Built: the bars, the tabs, saving. To build: the drag (DK6 there).
 
 ## Questions for the user
 

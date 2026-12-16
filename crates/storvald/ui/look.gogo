@@ -30,3 +30,9 @@ style MenuButton width=264, height=52, background=#FFFFFF14, font_color=$ink, fo
     when hovered background=#FFFFFF2B
     when held background=$accent
 }
+
+// A tab's close button: nothing but its sign until the mouse is on it.
+style TabClose background=#00000000, font_color=$dim, font_size=12, padding=4, corner_radius=4 {
+    when hovered background=$rule
+    when held background=$pick
+}

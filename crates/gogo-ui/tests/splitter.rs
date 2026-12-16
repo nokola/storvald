@@ -398,7 +398,7 @@ fn a_layout_is_saved_and_put_back() {
     next.frame();
     assert_eq!(next.widths(["files", "preview"]), [250.0, 350.0]);
     assert_eq!(next.rt.save_layout(&next.page).parts.len(), 1, "a pane that is gone and one that is `fill` now are left out");
-    next.rt.reset_layout();
+    next.rt.reset_layout(&next.page);
     next.frame();
     assert_eq!(next.widths(["files", "preview"]), [200.0, 400.0]);
     assert!(next.rt.save_layout(&next.page).is_empty());

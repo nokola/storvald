@@ -7,12 +7,6 @@
 // box keeps a page a tab: a tab picked again is as it was left.
 uses "look.gogo"
 
-// A tab's close button: nothing but its sign until the mouse is on it.
-style TabClose background=#00000000, font_color=$dim, font_size=12, padding=4, corner_radius=4 {
-    when hovered background=$rule
-    when held background=$pick
-}
-
 View shellPage background=$space {
     Column width=fill, height=fill {
         Tabs tabs width=fill, height=hug, background=$side, on:change=TabPicked, on:close=TabClosed {

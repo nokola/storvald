@@ -3017,6 +3017,40 @@ Row width=fill, height=fill {
 }
 ```
 
+## G7028 — a `Dock` or a `Pane` that cannot work
+
+A `Dock` holds panes a person arranges. Its body says three things: what
+a pane's tab shows (`template Tab`), how the strips and the bars look
+(`template Tabs`, `template Splitter`, both may be left out), and where
+the panes are at the start (`layout Row { … }` or `layout Column { … }`).
+What a pane shows goes inside its `Pane`. The message says which line
+breaks this, and what to write there.
+
+Wrong:
+
+```kdl error=G7028
+Dock work width=fill, height=fill {
+    template Tab $title="" { Label text=$title }
+    Pane files title="Files", width=260 { }
+    Pane preview title="Preview" { }
+}
+```
+
+Fix: the panes go in a `layout` block.
+
+```kdl
+Dock work width=fill, height=fill {
+    template Tab $title="" { Label text=$title }
+    layout Row {
+        Pane files title="Files", width=260 { }
+        Pane preview title="Preview" { }
+    }
+}
+```
+
+A `Dock` in a widget's body, or in a row of a `repeat`, is not built yet
+and is refused with this code too.
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

@@ -34,12 +34,13 @@ pub struct OpenProject {
     pub open_folders: Vec<String>,
     /// The row that is selected in the tree: a file or a folder.
     pub selected: Option<String>,
-    /// The file the page shows.
-    pub picked_file: Option<String>,
+    /// The files that are open, in the order they were opened. Where each
+    /// is and which one shows is the layout's.
+    pub open_files: Vec<String>,
     /// Where the tree was scrolled to. `None`: to its top.
     pub top_row: Option<TopRow>,
-    /// What the person changed of the page's layout: how wide the files
-    /// are.
+    /// What the person changed of the page's layout: where each pane is,
+    /// how large, and which tabs are picked.
     #[serde(skip_serializing_if = "SavedLayout::is_empty")]
     pub layout: SavedLayout,
 }
@@ -89,17 +90,18 @@ impl OpenTabs {
 mod tests {
     use super::*;
 
-    /// A size the person dragged is one short word in the file, and nothing
+    /// The panes a person arranged are short words in the file, and nothing
     /// is written for a page nobody changed.
     #[test]
     fn a_layout_is_written_by_the_panes_name() {
-        use turbodot::gogo::SavedPart;
+        use turbodot::gogo::{SavedBox, SavedPart};
 
         let mut project = OpenProject::new("a".into());
         assert!(!serde_json::to_string(&project).expect("a project is written").contains("layout"));
-        project.layout.parts.insert("side".to_string(), SavedPart::Width(312.0));
+        let pane = |width: Option<f32>, fill: Option<f32>, tabs: &[&str]| SavedBox { width, fill, tabs: tabs.iter().map(|tab| tab.to_string()).collect(), ..SavedBox::default() };
+        project.layout.parts.insert("panes".to_string(), SavedPart::Row(vec![pane(Some(312.0), None, &["fileTree"]), SavedBox { name: Some("editors".to_string()), picked: Some(1), ..pane(None, Some(1.0), &["file:a.md", "file:src/b.rs"]) }]));
         let json: String = serde_json::to_string(&project).expect("a project is written");
-        assert!(json.ends_with(r#""layout":{"side":{"width":312.0}}}"#), "{json}");
+        assert!(json.ends_with(r#""layout":{"panes":{"row":[{"width":312.0,"tabs":["fileTree"]},{"fill":1.0,"name":"editors","tabs":["file:a.md","file:src/b.rs"],"picked":1}]}}}"#), "{json}");
         assert_eq!(serde_json::from_str::<OpenProject>(&json).expect("and read"), project);
     }
 

@@ -9,8 +9,8 @@ use turbodot::gogo::{self, NodeId, Phase, RectEpx};
 
 use crate::AppState;
 use crate::counts::{Counts, counted};
-use crate::pages::{ControlsPage, FirstPage, ListPage, PanesPage};
-use crate::ui::{self, controls_page, first_page, list_page, panes_page};
+use crate::pages::{ControlsPage, DockPage, FirstPage, ListPage, PanesPage};
+use crate::ui::{self, controls_page, dock_page, first_page, list_page, panes_page};
 use turbodot::gogo::{Epx, PointEpx, SizeEpx};
 
 /// One measured step of the program.
@@ -39,6 +39,7 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "scroll_step", what: "finger pans the list one step, and the frame after", run: scroll_step },
     Scenario { name: "slider_drag_step", what: "finger drags a slider one step, and the frame after", run: slider_drag_step },
     Scenario { name: "splitter_drag_step", what: "mouse drags the bar between 100 rows and a text one step, and the frame after", run: splitter_drag_step },
+    Scenario { name: "dock_bar_step", what: "mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after", run: dock_bar_step },
     Scenario { name: "text_change", what: "code writes a new text to one label, and the frame after", run: text_change },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
     Scenario { name: "leave_and_come_back", what: "controls page leaves and first page comes back, to the end of both anims", run: leave_and_come_back },
@@ -57,6 +58,7 @@ const FIRST: first_page::Names = first_page::NAMES;
 const CONTROLS: controls_page::Names = controls_page::NAMES;
 const LIST: list_page::Names = list_page::NAMES;
 const PANES: panes_page::Names = panes_page::NAMES;
+const DOCK: dock_page::Names = dock_page::NAMES;
 
 /// One frame, 16 ms after the last.
 fn frame(program: &mut Program<AppState>) {
@@ -276,6 +278,30 @@ fn splitter_drag_step() -> Counts {
     }
     let counts: Counts = counted(|| step(&mut program, 6));
     assert_eq!(program.ui().layout().expect("laid out").rect(PANES.bar).x, bar.x + DRAG_STEP_EPX * 6.0, "the counted step moved the bar");
+    counts
+}
+
+fn dock_bar_step() -> Counts {
+    /// How far the mouse moves each step, in epx.
+    const DRAG_STEP_EPX: Epx = Epx(8.0);
+    let mut program: Program<AppState> = started();
+    program.go(DockPage);
+    let_the_slides_end(&mut program);
+    let width_of = |program: &Program<AppState>| -> Epx { program.ui().layout().expect("laid out").rect(DOCK.files).w };
+    let files: RectEpx = program.ui().layout().expect("laid out").rect(DOCK.files);
+    let (x, y): (Epx, Epx) = (files.x + files.w, files.center().y);
+    let mut t: f64 = 3.0;
+    program.touch(Phase::Down, PointEpx { x, y }, t);
+    let mut step = |program: &mut Program<AppState>, index: u32| {
+        t += FRAME_SECONDS as f64;
+        program.touch(Phase::Move, PointEpx { x: x + DRAG_STEP_EPX * index as f32, y }, t);
+        frame(program);
+    };
+    for index in 1..=5 {
+        step(&mut program, index);
+    }
+    let counts: Counts = counted(|| step(&mut program, 6));
+    assert_eq!(width_of(&program), files.w + DRAG_STEP_EPX * 6.0, "the counted step moved the bar");
     counts
 }
 

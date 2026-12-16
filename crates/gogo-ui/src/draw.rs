@@ -1565,7 +1565,7 @@ pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId>
 /// finger's (`TAP_REACH_EPX`).
 pub fn hit_reaching(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
     let hit: Option<NodeId> = hit_under_splitters(page, f, at, any, reach);
-    if any || page.splitters.is_empty() {
+    if any || !crate::splitter::has_bars(page, f.look()) {
         return hit;
     }
     // A Splitter is taken beside its line too, over the edges of its panes.

@@ -357,7 +357,7 @@ pub mod prelude {
     pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
-    pub use gogo_ui::{SavedLayout, SavedPart};
+    pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};
     pub use gogo_ui::{Buttons, CommandSurface, DeadZone, EventKind, FontKey, GpuSurface, HoverPhase, Mods, MouseCursor, NodeId, Phase, PictureSurface, PointerSample, SurfaceCommands, Tool};
     pub use gogo_ui::{Dp, EdgesEpx, Epx, Mpx, PointEpx, PointPx, Px, PxPerEpx, RectEpx, SizeEpx, WholeSizePx, prop};
     pub use gogo_ui::{Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};

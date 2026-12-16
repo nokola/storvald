@@ -208,7 +208,7 @@ View v {
 /// Arrangements inside a control, two instances: one seats a node of
 /// the body and moves it (timed), one hides a part of the body with a
 /// button in it, one composes with a screen word.
-const CONTROL_ARRANGED: &str = "widget Dock {
+const CONTROL_ARRANGED: &str = "widget Shelf {
     arrangement parked
     arrangement shut
     transition any -> parked duration=0.3
@@ -230,8 +230,8 @@ const CONTROL_ARRANGED: &str = "widget Dock {
 }
 View v {
     Column both halign=left, valign=top, spacing=0 {
-        Dock d1
-        Dock d2
+        Shelf d1
+        Shelf d2
         Label tail text=\"t\"
     }
 }

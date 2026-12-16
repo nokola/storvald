@@ -118,12 +118,13 @@ impl PlacedTree {
     /// passes, and it allocates only when the page grew.
     ///
     /// A parent's chain, in order: its declared children not seated
-    /// away, then the nodes seated under it (a `Seat`), then a repeat's
+    /// away, then the nodes seated under it (`dock_seats`: those of a
+    /// Dock, in the order they lie there; a `Seat`'s), then a repeat's
     /// live rows in display order, then the repeat's other slots marked
     /// `off` — the order `Resolved::children` gave before the tables.
     /// The nodes a host's text places (`text_placed`) join its paint
     /// chain last, and no layout chain.
-    pub(crate) fn build(&mut self, page: &Page, seat: &[NodeId], repeat_rows: &[(NodeId, Vec<NodeId>)], text_placed: &[TextPlaced], raised: &[(NodeId, i32)]) {
+    pub(crate) fn build(&mut self, page: &Page, seat: &[NodeId], dock_seats: &[(NodeId, NodeId)], repeat_rows: &[(NodeId, Vec<NodeId>)], text_placed: &[TextPlaced], raised: &[(NodeId, i32)]) {
         let n: usize = page.nodes.len();
         for t in [&mut self.parent, &mut self.first, &mut self.next, &mut self.last] {
             t.clear();
@@ -149,10 +150,14 @@ impl PlacedTree {
                 }
             }
         }
+        // A Dock's nodes, in the order its layout says.
+        for (host, node) in dock_seats {
+            self.link(*host, *node);
+        }
         // Pass 2: the nodes a seat moved, under their host, in index order.
         for i in 0..n {
             let host = seat.get(i).copied().unwrap_or(NO_NODE);
-            if host != NO_NODE && host.index() < n {
+            if host != NO_NODE && host.index() < n && self.off[i] {
                 self.link(host, NodeId::from_index(i));
             }
         }

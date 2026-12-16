@@ -1,0 +1,38 @@
+// A Dock: the notes at the left, the open ones in the middle, each a page
+// of its own, a summary at the right. The person sizes the panes and picks
+// their tabs. `src/lib.rs` (module `desk`) keeps the layout they made.
+uses "look.gogo"
+
+View deskPage background=$back {
+    Dock desk width=fill, height=fill, on:close=PaneClosed {
+        // What each pane's tab shows.
+        template Tab $title="", $close_button=visible {
+            Row spacing=8, padding=8 {
+                Label title text=$title, font_color=$ink
+                Button close text="x", font_color=$ink, visibility=$close_button, on:activate=PaneClosed
+            }
+            when selected background=$plate
+        }
+        // Where the panes are until the person moves them.
+        layout Row {
+            Pane list title="Notes", close_button=gone, width=140, min_width=100 {
+                Column width=fill, height=fill, padding=12, spacing=8 {
+                    Button trip .Plain text="Trip", width=fill, on:activate=OpenTrip
+                    Button ideas .Plain text="Ideas", width=fill, on:activate=OpenIdeas
+                    Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
+                }
+            }
+            Tabs editors {
+                repeat notes by $item.title {
+                    Pane note title=$item.title, min_width=120 {
+                        ChildPage paper width=fill, height=fill
+                    }
+                }
+                empty { Label hint text="Open a note", font_color=$ink, halign=center, valign=center }
+            }
+            Pane summary title="Summary", close_button=gone, width=120 {
+                Label count text="", font_color=$ink, padding=12
+            }
+        }
+    }
+}

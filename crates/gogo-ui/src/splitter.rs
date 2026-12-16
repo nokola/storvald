@@ -53,25 +53,42 @@ pub struct SplitBar {
     pub before: NodeId,
     /// The pane written after it.
     pub after: NodeId,
+    /// The Row or the Column the three are in. Needed because a Dock's bars
+    /// and groups are children of the Dock in the file's tree, and stand in
+    /// the stack the person's layout says.
+    pub stack: NodeId,
 }
 
 impl SplitBar {
     /// Whether its panes sit side by side, in a Row: it then moves left and
     /// right.
     pub(crate) fn is_sideways(&self, page: &Page) -> bool {
-        is_sideways(page, self.bar)
+        page.nodes[self.stack].kind == Kind::Row
     }
 }
 
 /// Whether the Splitter `bar` stands in a Row.
-pub(crate) fn is_sideways(page: &Page, bar: NodeId) -> bool {
-    let stack: NodeId = page.nodes[bar].parent;
+pub(crate) fn is_sideways(page: &Page, res: &Resolved, bar: NodeId) -> bool {
+    let stack: NodeId = res.placed_parent(page, bar);
     stack != NO_NODE && page.nodes[stack].kind == Kind::Row
 }
 
+/// Every bar of the page: the `Splitter` lines of the file, then the ones
+/// between the groups of its Docks, as the look `res` has them.
+pub(crate) fn bars<'a>(page: &'a Page, res: &'a Resolved) -> impl Iterator<Item = &'a SplitBar> {
+    page.splitters.iter().chain(&res.dock_bars)
+}
+
+/// Whether the page has a bar: one check for the code a page with none
+/// passes at every press and every stack.
+#[inline]
+pub(crate) fn has_bars(page: &Page, res: &Resolved) -> bool {
+    !page.splitters.is_empty() || !res.dock_bars.is_empty()
+}
+
 /// The bar `node` is a pane of, if it is beside one.
-pub(crate) fn bar_of_pane(page: &Page, node: NodeId) -> Option<SplitBar> {
-    page.splitters.iter().copied().find(|split| split.before == node || split.after == node)
+pub(crate) fn bar_of_pane(page: &Page, res: &Resolved, node: NodeId) -> Option<SplitBar> {
+    bars(page, res).copied().find(|split| split.before == node || split.after == node)
 }
 
 /// The property a bar writes on its panes.
@@ -106,9 +123,9 @@ pub(crate) fn limits_of(page: &Page, res: &Resolved, pane: NodeId, is_sideways: 
 pub(crate) fn bar_under(page: &Page, res: &Resolved, rects: &[RectEpx], at: PointEpx, over: Option<NodeId>, is_finger: bool) -> Option<NodeId> {
     let grab: Epx = if is_finger { FINGER_GRAB_EPX } else { GRAB_EPX };
     let mut nearest: Option<(Epx, NodeId)> = None;
-    for split in &page.splitters {
+    for split in bars(page, res) {
         let rect: RectEpx = rects[split.bar];
-        let stack: NodeId = page.nodes[split.bar].parent;
+        let stack: NodeId = split.stack;
         let (along, across): (Epx, Epx) = ((rect.x - at.x).max(at.x - rect.right()), (rect.y - at.y).max(at.y - rect.bottom()));
         let (beside, past_end): (Epx, Epx) = if split.is_sideways(page) { (along, across) } else { (across, along) };
         if beside > grab || past_end > Epx::ZERO || nearest.is_some_and(|(distance, _)| distance <= beside) {
@@ -167,7 +184,7 @@ impl Panes {
         }
         let mut has_other_share: bool = false;
         let mut largest: Epx = Epx::ZERO;
-        for other in res.children(page, page.nodes[split.bar].parent) {
+        for other in res.children(page, split.stack) {
             if both.contains(&other) || res.gone(page, other) {
                 continue;
             }
