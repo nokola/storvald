@@ -662,8 +662,7 @@ round(28.13) = 28 — one px per list row otherwise; read from the font at
 load, `gogo_text::FaceMetrics`), line pitch = face height + the line gap
 (1 epx as whole device px, `gogo_text::TextPx`; Godot's 3 px at every
 scale was the rule until 0.3.0), a both-axes-
-sized Image centers in a stack, an auto scroll bar keeps a 4-epx lane on
-each overflowing axis, Input plate = (0.1, 0.1, 0.1) at 0.6. (The color
+sized Image centers in a stack, Input plate = (0.1, 0.1, 0.1) at 0.6. (The color
 behind a page is the host's: gogo clears nothing.)
 
 Start states (2026-08-30): `selected=true`, `disabled=true` and a

@@ -19,8 +19,8 @@ fn whats_new_ok_button_and_face() {
     let ok = (page.find("okButton").unwrap()).index();
     let face = (page.find("face").unwrap()).index();
     assert_eq!((rects[ok].w, rects[ok].h), (Epx(130.0), Epx(60.0)));
-    // The column is 493 wide minus the auto scroll bar's 4-epx column (the content scrolls).
-    assert!((rects[ok].x - Epx(20.0 + (489.0 - 130.0) / 2.0)).abs() < Epx(0.01), "centered in the padded column: {:?}", rects[ok]);
+    // The column is 493 wide: the scroll bar lies over the content.
+    assert!((rects[ok].x - Epx(20.0 + (493.0 - 130.0) / 2.0)).abs() < Epx(0.01), "centered in the padded column: {:?}", rects[ok]);
     assert_eq!((rects[face].w, rects[face].h), (Epx(114.0), Epx(44.0)));
     assert_eq!((rects[face].x - rects[ok].x, rects[face].y - rects[ok].y), (Epx(8.0), Epx(8.0)));
     // The Scroll content is taller than the viewport: it scrolls.

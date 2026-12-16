@@ -34,7 +34,7 @@ sub-line.
 |---|---|---|---|---|
 | SP1: What gogo has today to build a splitter from | P2 | <span style='color:red'>TODO</span> read 2026-12-14 | DESIGN | a page can split a Row only with drag code of its own |
 | SP2: Way A, a kind `Splitter` that holds the panes | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed; not recommended | DESIGN | — |
-| SP3: Way B, a `Splitter` bar between two children of a Row or a Column | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed; recommended | DESIGN | — |
+| SP3: Way B, a `Splitter` bar between two children of a Row or a Column | P2 | <span style='color:red'>TODO</span> agreed 2026-12-15 without `resizes=` (SP14), to build | DESIGN | — |
 | SP4: Way C, a widget with code that every app copies | P3 | <span style='color:red'>TODO</span> PROPOSED, not agreed; not recommended | DESIGN | — |
 | SP5: Way D, nothing new: a recipe with the page's own drag code | P3 | <span style='color:red'>TODO</span> PROPOSED, not agreed; a fallback | DESIGN | — |
 | SP6: The size is a pane's own `width=`, in epx; a share comes later | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | a side list that grows when the window does |
@@ -295,3 +295,41 @@ sub-line.
      while hovered or dragged?
   6. The resize cursors by themselves over a Splitter now, with
      `cursor=` (RT30) left for later?
+
+## What changed after a look at other frameworks (2026-12-15)
+
+Asked by the user the same day ("what's the best ergo long term
+solution? also for docking panes"). What each does is the table in
+[todo-dock.md](todo-dock.md) DK1. PROPOSED by Claude, not agreed:
+
+- <span style='color:red'>TODO</span> **SP14: Way B still, and `resizes=` is dropped.**
+  ```text
+  Row width=fill, height=fill {
+      Panel fileList width=260, min_width=160 { … }
+      Splitter                                   // NEW kind: one word, no name to keep right
+      Panel preview width=fill { … }
+  }
+  ```
+  The rule: the bar moves the neighbor whose size is a number; between two
+  `fill` neighbors it trades their shares; between two numbers it is a
+  build error ("one of the two must be `fill`").
+  Why the change: the size that moves is already written one line away, a
+  name can go out of date, and between two `fill` panes no one pane is "the
+  resized one". So SP6's shares come in the first build.
+  Against: a reader must know the rule. WPF's `GridSplitter` guesses in the
+  same place, from alignment, and people trip over it; here a number or
+  `fill` decides, and the case with no answer does not build.
+  - DECIDED 2026-12-15 (the user): "ok", and then "ok, build splitter,
+    save/restore". To build: the bar in a Row and a Column, the rule above
+    with shares, the limits (SP7, folding away later), the grab area, the
+    looks and the two cursors (SP8), the keys (SP9), `on:edit=` and
+    `on:change=` (SP11), the perf scenario (SP10), and saving as
+    todo-dock.md DK10 says. Not built.
+- <span style='color:red'>TODO</span> **SP15: Panes a person moves are another kind, `Dock`.**
+  A Splitter never grows tabs or drops. The two share the bar and the rule
+  for sizes. Why both: most splits are fixed, and one line is the least a
+  split can cost a reader.
+- Numbers taken from VS Code: the grab area is 4 wide, the line lights
+  after 0.3 s under a still mouse, so crossing it does not flicker. From
+  react-resizable-panels: a pane folds away when pulled under half of its
+  least size (SP7, later).

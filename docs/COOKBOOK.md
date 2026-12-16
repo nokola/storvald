@@ -2825,8 +2825,10 @@ Two more words tune the axes: `allow=vertical` pins panning to one axis
 outright (a fill-width page that must not pan sideways; its content is then
 exactly the Scroll's width, so text with `wrap=true` wraps on screen and one
 line too long to wrap is cut at the edge on its own), and `bars=never`
-hides the scrollbar while the axis keeps panning — the handheld look
-(`bars=reserve` keeps the bar's space so content doesn't shift).
+hides the scroll bar while the axis keeps panning — the handheld look.
+Without it the bar lies over the content while the mouse is there, so
+nothing moves when it comes or goes; `bars=reserve` puts it beside the
+content, in room of its own.
 
 ---
 

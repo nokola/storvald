@@ -24,11 +24,13 @@
 
 use crate::prop;
 
-use crate::draw::hit;
+use crate::draw::{DrawnShift, hit};
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::{SelectAsk, SelectUnit};
+use crate::prop::{Bars, PropValue};
+use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
 use crate::rich::{LinkId, Tap};
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
@@ -1196,6 +1198,8 @@ pub struct Input {
     /// Boxes moved under the mouse while something pressed
     /// (`look_under_mouse`).
     is_hover_late: bool,
+    /// The scroll bar the mouse drags.
+    bar_drag: Option<BarDrag>,
     /// The cursor the mouse shows where it hovers (`mouse_cursor`).
     mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
@@ -1243,6 +1247,49 @@ pub struct Input {
     /// The text at focus (or the last commit): `change` fires once per
     /// genuine transition — the shipped changed-means-CHANGED law.
     committed: String,
+}
+
+/// A scroll bar the mouse holds by its grabber.
+#[derive(Clone, Copy, Debug)]
+struct BarDrag {
+    /// The pointer that holds it.
+    id: u64,
+    /// The box the bar is of.
+    node: NodeId,
+    is_sideways: bool,
+    /// How far from the grabber's start the mouse took it.
+    held_at: Epx,
+}
+
+/// The scroll bar under `at`, where `over` is the node the mouse is over:
+/// of the innermost box around it that has one there.
+///
+/// Needed from the node the mouse is over: a plate that lies over a List
+/// covers the List's bar too.
+fn bar_at(page: &Page, rt: &Runtime, f: Frame<'_>, over: Option<NodeId>, at: PointEpx) -> Option<(NodeId, Bar, PointEpx)> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    let mut next: NodeId = over?;
+    while next != NO_NODE {
+        let node: NodeId = next;
+        next = res.placed_parent(page, node);
+        if !page.nodes[node].kind.is_scroller() {
+            continue;
+        }
+        let mode: Option<Bars> = Bars::read(res, page, node, PropKey::Bars);
+        if mode == Some(Bars::Never) {
+            continue;
+        }
+        // Where the box is drawn, which an anim may have moved.
+        let shift: DrawnShift = crate::draw::drawn_shift(page, f, node);
+        let at: PointEpx = PointEpx { x: at.x - shift.offset_x, y: at.y - shift.offset_y };
+        if !is_by_an_edge(rects[node], at) {
+            continue;
+        }
+        if let Some(bar) = bars_of(page, res, rects, node, rt.scroll_bars.is_thin, mode == Some(Bars::Always)).into_iter().flatten().find(|bar| bar.track.contains(at)) {
+            return Some((node, bar, at));
+        }
+    }
+    None
 }
 
 /// The Document whose selection handle is under `at`, and which end it
@@ -2125,9 +2172,10 @@ impl Input {
     }
 
 
-    /// True while any pointer presses on this page.
+    /// True while any pointer presses on this page, or drags a scroll bar
+    /// of it.
     pub fn is_pressed(&self) -> bool {
-        !self.presses.is_empty()
+        !self.presses.is_empty() || self.bar_drag.is_some()
     }
 
     /// True when a pointer already holds `node`: presses on it, or pans
@@ -2138,7 +2186,7 @@ impl Input {
     /// Press of the pointer being handled is taken out of `presses` for
     /// the call, so it never counts against itself.
     fn is_held(&self, node: NodeId) -> bool {
-        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node)))
+        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node))) || self.bar_drag.is_some_and(|drag| drag.node == node)
     }
 
     /// The box that gets a finger touching `touched` by the two-finger
@@ -2384,6 +2432,7 @@ impl Input {
     pub fn cancel_press(&mut self, page: &Page, rt: &mut Runtime) -> EventList {
         let mut events: EventList = EventList::new();
         self.drag_handle = None;
+        self.drop_bar(rt);
         // Every pointer's press: page's rects are gone for all of them.
         while let Some(mut p) = self.presses.take_any() {
             self.restore_press(page, rt, &mut p);
@@ -2405,6 +2454,8 @@ impl Input {
             rt.set_state(p.node, HELD, false);
         }
         self.autorepeats.clear();
+        self.bar_drag = None;
+        rt.scroll_bars = ScrollBars::default();
         while self.flings.take_any().is_some() {}
         // Focus is forgotten WITHOUT a commit: the page left the screen,
         // reporting now would land on nobody.
@@ -3380,13 +3431,14 @@ impl Input {
         let mut events: EventList = EventList::new();
         // Frozen while any pointer presses on this page: slipping off a
         // held button keeps its hovered look, and nothing new hovers.
-        if !self.presses.is_empty() {
+        if self.is_pressed() {
             return events;
         }
         rt.is_mouse_over = true;
         rt.is_hover_owed = false;
+        rt.scroll_bars.is_thin = false;
         let rects: &[RectEpx] = f.rects();
-        let new: Option<NodeId> = hit(page, f, t.at, false);
+        let new: Option<NodeId> = self.hit_or_bar(page, rt, f, t.at);
         let is_same_box: bool = self.hover == new;
         self.apply_hover(page, rt, new, rects, &t, &mut events);
         self.mouse_cursor = cursor_over(page, rt, f, new, t.at);
@@ -3406,6 +3458,9 @@ impl Input {
         let mut events: EventList = EventList::new();
         rt.is_mouse_over = false;
         let gone: Touch = Touch::mouse(Phase::Move, self.hover_last, 0.0, Buttons::NONE);
+        if self.bar_drag.is_none() && rt.scroll_bars.under_mouse.take().is_some() {
+            rt.dirty = true;
+        }
         self.apply_hover(page, rt, None, &[], &gone, &mut events);
         self.mouse_cursor = MouseCursor::Arrow;
         events
@@ -3433,11 +3488,11 @@ impl Input {
     fn look_under_mouse(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>) {
         // Hover stands still while something presses: the look waits for
         // the lift.
-        self.is_hover_late = !self.presses.is_empty();
+        self.is_hover_late = self.is_pressed();
         if self.is_hover_late || !rt.is_mouse_over || self.hover_action.is_some() {
             return;
         }
-        let new: Option<NodeId> = hit(page, f, self.hover_last, false);
+        let new: Option<NodeId> = self.hit_or_bar(page, rt, f, self.hover_last);
         if new.is_some_and(|node| event_action(page, node, "hover").is_some()) {
             return;
         }
@@ -3445,6 +3500,87 @@ impl Input {
         // Nothing is said: neither box hears the mouse.
         self.apply_hover(page, rt, new, f.rects(), &still, &mut EventList::new());
         self.mouse_cursor = cursor_over(page, rt, f, new, self.hover_last);
+    }
+
+    /// The node the mouse is over at `at`: what `hit` finds there, or the
+    /// box whose scroll bar is there. Notes which bar that is.
+    ///
+    /// Needed so the row under a bar is not lit while the mouse is on the
+    /// bar: a press there takes the bar.
+    fn hit_or_bar(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx) -> Option<NodeId> {
+        let over: Option<NodeId> = hit(page, f, at, false);
+        let bar: Option<BarUnderMouse> = bar_at(page, rt, f, over, at).map(|(node, bar, _)| BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: false });
+        if rt.scroll_bars.under_mouse != bar {
+            rt.scroll_bars.under_mouse = bar;
+            rt.dirty = true;
+        }
+        bar.map(|bar| bar.node).or(over)
+    }
+
+    /// A press of the mouse on a scroll bar holds the bar. On its grabber,
+    /// where it was pressed; beside it, the grabber's middle comes under
+    /// the mouse.
+    ///
+    /// Moves no keyboard cursor and presses no node: a field being typed in
+    /// keeps the keyboard while the page is scrolled.
+    ///
+    /// Returns whether a bar was there.
+    fn take_bar(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, t: &Touch) -> bool {
+        let Some((node, bar, at)) = bar_at(page, rt, f, hit(page, f, t.at, false), t.at) else { return false };
+        if self.is_held(node) || rt.disabled(page, node) {
+            return false;
+        }
+        self.flings.take(|fling| fling.scroll == node);
+        let held_at: Epx = if bar.grabber.contains(at) { bar.along(at) - bar.grabber_start() } else { bar.grabber_length() / 2.0 };
+        let drag = BarDrag { id: t.id, node, is_sideways: bar.is_sideways, held_at };
+        self.bar_drag = Some(drag);
+        rt.scroll_bars.under_mouse = Some(BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: true });
+        rt.dirty = true;
+        self.drag_bar(page, rt, f, drag, t);
+        self.tell_kept(rt);
+        true
+    }
+
+    /// The bar follows the mouse that holds it, until the button is up.
+    ///
+    /// The offset comes from the mouse's place alone, not from its last
+    /// step: a List's or a Document's length may change under the drag, and
+    /// the grabber stays under the mouse.
+    #[cold]
+    #[inline(never)]
+    fn drag_bar(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, drag: BarDrag, t: &Touch) {
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+        if matches!(t.phase, Phase::Up | Phase::Cancel) || is_out_of_sight(page, res, drag.node) {
+            self.drop_bar(rt);
+            self.tell_kept(rt);
+            return;
+        }
+        let is_always: bool = Bars::read(res, page, drag.node, PropKey::Bars) == Some(Bars::Always);
+        let Some(bar) = bars_of(page, res, rects, drag.node, rt.scroll_bars.is_thin, is_always)[usize::from(!drag.is_sideways)] else { return };
+        let shift: DrawnShift = crate::draw::drawn_shift(page, f, drag.node);
+        let at: PointEpx = PointEpx { x: t.at.x - shift.offset_x, y: t.at.y - shift.offset_y };
+        let offset: Epx = bar.offset_for(bar.along(at) - drag.held_at);
+        let mut to: PointEpx = rt.scroll[drag.node];
+        if drag.is_sideways {
+            to.x = offset;
+        } else {
+            to.y = offset;
+        }
+        if rt.scroll[drag.node] != to {
+            rt.scroll[drag.node] = to;
+            rt.dirty = true;
+        }
+        self.hover_last = t.at;
+    }
+
+    /// Lets go of the bar the mouse drags, and asks for a look at what the
+    /// mouse is over now.
+    fn drop_bar(&mut self, rt: &mut Runtime) {
+        if self.bar_drag.take().is_some() {
+            rt.scroll_bars.under_mouse = None;
+            rt.is_hover_owed = true;
+            rt.dirty = true;
+        }
     }
 
     /// Moves `hovered` to `new`, and tells the box it leaves.
@@ -3463,6 +3599,20 @@ impl Input {
         if let Some(n) = new {
             set_chain(page, rt, n, HOVERED, true);
         }
+        // Every box around the mouse that scrolls shows its bars.
+        let resolved: &Resolved = &rt.resolved;
+        let mut around: NodeId = new.filter(|_| resolved.seat.len() == page.nodes.len()).unwrap_or(NO_NODE);
+        let boxes = std::iter::from_fn(|| {
+            while around != NO_NODE {
+                let node: NodeId = around;
+                around = resolved.placed_parent(page, node);
+                if page.nodes[node].kind.is_scroller() && Bars::read(resolved, page, node, PropKey::Bars) != Some(Bars::Never) {
+                    return Some(node);
+                }
+            }
+            None
+        });
+        rt.scroll_bars.mouse_over(boxes);
         self.hover = new;
         self.hover_action = new.filter(|n| !rt.disabled(page, *n)).and_then(|n| event_action(page, n, "hover"));
         rt.dirty = true;
@@ -3589,6 +3739,16 @@ impl Input {
             debug_assert!(false, "Input::touch on a frame of {} rects for a page of {} nodes — the host routed a finger to a page it forgot the layout of", rects.len(), page.nodes.len());
             return if self.presses.iter().any(|p| p.id == t.id) { self.cancel_press(page, rt) } else { EventList::new() };
         }
+        if let Some(drag) = self.bar_drag.filter(|drag| drag.id == t.id) {
+            self.drag_bar(page, rt, f, drag, &t);
+            return EventList::new();
+        }
+        if t.phase == Phase::Down {
+            rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
+            if t.id == MOUSE_ID && t.buttons.has(Buttons::PRIMARY) && !self.is_pressed() && self.take_bar(page, rt, f, &t) {
+                return EventList::new();
+            }
+        }
         // This pointer's press, out of `presses` for the call: the arms
         // of `touch_press` read and write it as the one press at hand,
         // and `is_held` then counts the OTHER pointers only.
@@ -3649,6 +3809,7 @@ impl Input {
         rt.moving_scrolls.clear();
         rt.moving_scrolls.extend(self.presses.iter().filter(|press| press.panning).filter_map(|press| press.scroll));
         rt.moving_scrolls.extend(self.flings.iter().map(|fling| fling.scroll));
+        rt.moving_scrolls.extend(self.bar_drag.map(|drag| drag.node));
     }
 
     /// One sample of one pointer against its own press (`press`: `None`
@@ -4382,8 +4543,11 @@ impl Input {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         self.follow_runtime(page, rt);
         self.tell_kept(rt);
-        if std::mem::take(&mut rt.is_hover_owed) || (self.is_hover_late && self.presses.is_empty()) {
+        if std::mem::take(&mut rt.is_hover_owed) || (self.is_hover_late && !self.is_pressed()) {
             self.look_under_mouse(page, rt, f);
+        }
+        if rt.scroll_bars.tick(dt, |node| node.index() < rects.len() && scroll_range(page, res, rects, node) != [Epx::ZERO; 2]) {
+            rt.dirty = true;
         }
         let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
         // The long-press door — a FINGER only (the mouse has drag-select

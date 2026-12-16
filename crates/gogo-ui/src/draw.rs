@@ -5,11 +5,12 @@
 
 use crate::anim::Motion;
 use crate::frame::Frame;
-use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, SCROLL_BAR_EPX, TOGGLE_PILL};
+use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
 use crate::rich::Tap;
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
+use crate::scroll_bar::{BarLook, bars_of};
 use crate::tree::PlacedTree;
 use crate::units::*;
 
@@ -266,8 +267,9 @@ pub const SLIDER_KNOB_EPX: Epx = Epx(16.0);
 pub const SLIDER_TRACK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x5A, 0x5A, 0x5A, 0xFF]);
 pub const SLIDER_FILL: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0x99]);
 pub use crate::page::DISABLED_OPACITY;
-/// The auto scroll bar's grabber (Godot's default theme, measured #737373).
-pub const SCROLL_GRABBER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x73, 0x73, 0x73, 0xFF]);
+/// A scroll bar's grabber. It is drawn see-through (`BarLook::alpha_of`): a
+/// gray that shows on a dark page and on a light one.
+pub const SCROLL_GRABBER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x79, 0x79, 0x79, 0xFF]);
 
 /// The page's draw list for one frame (`f`: the look and its rects, see
 /// `Frame`). Every command's rect is a shown rect: moved by the anim
@@ -1278,58 +1280,18 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     for c in res.paint_children(page, id) {
         walk(page, res, rects, c, opacity, skip, out, patch.as_deref_mut(), child_xf);
     }
-    if node.kind.is_scroller() && Bars::read(res, page, id, PropKey::Bars) != Some(Bars::Never) {
-        // Godot's auto scroll bars: a gray grabber in the right column /
-        // bottom row, as long as the viewport's share of the content —
-        // which is the UNION of the children's rects (a Scroll's one
-        // content box; a List's whole stacked body).
-        let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
-        let mut any = false;
-        let mut fold = |c: NodeId| {
-            let r = xf.apply(rects[c]);
-            if r.w <= Epx(0.0) && r.h <= Epx(0.0) {
-                return;
-            }
-            any = true;
-            lo[0] = lo[0].min(r.x);
-            lo[1] = lo[1].min(r.y);
-            hi[0] = hi[0].max(r.right());
-            hi[1] = hi[1].max(r.bottom());
+    if node.kind.is_scroller() && rect.w > Epx::ZERO && rect.h > Epx::ZERO {
+        // Over the content, in the box's clip.
+        let mode: Option<Bars> = Bars::read(res, page, id, PropKey::Bars);
+        let look: Option<BarLook> = match mode {
+            Some(Bars::Never) => None,
+            Some(Bars::Always) => Some(BarLook { opacity: 1.0, ..res.bar_look(id).unwrap_or(BarLook::STILL) }),
+            _ => res.bar_look(id).filter(|look| look.opacity > 0.0),
         };
-        for c in res.children(page, id) {
-            // The box of a `repeat` is all its rows, made or not, in a List
-            // with `row_height=`; any other `repeat` has no box.
-            if page.nodes[c].kind == Kind::Repeat && res.row_window(c).is_none() {
-                res.children(page, c).for_each(&mut fold);
-            } else {
-                fold(c);
+        if let Some(look) = look {
+            for bar in bars_of(page, res, rects, id, look.is_thin, mode == Some(Bars::Always)).iter().flatten() {
+                push_shown(out, Draw::Quad { rect: child_xf.apply(bar.grabber), color: mul_alpha(SCROLL_GRABBER, opacity * look.alpha_of(bar)), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             }
-        }
-        let (content_w, mut content_h): (Epx, Epx) = if any { (hi[0] - lo[0], hi[1] - lo[1]) } else { (Epx::ZERO, Epx::ZERO) };
-        let grabber = mul_alpha(SCROLL_GRABBER, opacity);
-        let mut offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
-        // A Document's text is no node: its content goes as far down as
-        // its lay-out found, at the offset that lay-out settled on.
-        if node.kind == Kind::Document
-            && let Some(view) = page.documents.iter().find(|view| view.node == id)
-        {
-            content_h = rect.h + view.scroll_range;
-            offset.y = view.scroll;
-        }
-        // `bars=always` shows a bar on every axis the box scrolls, with
-        // nothing to scroll too: the grabber then fills its lane.
-        let (always_x, always_y) = if Bars::read(res, page, id, PropKey::Bars) == Some(Bars::Always) { crate::layout::scroll_axes_of(page, res, id) } else { (false, false) };
-        if content_h > rect.h || (always_y && rect.h > Epx(0.0)) {
-            let len: Epx = rect.h.scaled_by(rect.h, content_h.max(rect.h)).max(Epx(8.0)).min(rect.h);
-            let travel: Epx = content_h - rect.h;
-            let y: Epx = rect.y + (rect.h - len) * if travel > Epx::ZERO { (offset.y / travel).clamp(0.0, 1.0) } else { 0.0 };
-            push_shown(out, Draw::Quad { rect: RectEpx { x: rect.right() - SCROLL_BAR_EPX, y: y + Epx(1.0), w: SCROLL_BAR_EPX, h: len - Epx(1.0) }, color: grabber, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
-        }
-        if content_w > rect.w || (always_x && rect.w > Epx(0.0)) {
-            let len: Epx = rect.w.scaled_by(rect.w, content_w.max(rect.w)).max(Epx(8.0)).min(rect.w);
-            let travel: Epx = content_w - rect.w;
-            let x: Epx = rect.x + (rect.w - len) * if travel > Epx::ZERO { (offset.x / travel).clamp(0.0, 1.0) } else { 0.0 };
-            push_shown(out, Draw::Quad { rect: RectEpx { x: x + Epx(1.0), y: rect.bottom() - SCROLL_BAR_EPX, w: len - Epx(1.0), h: SCROLL_BAR_EPX }, color: grabber, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
     }
     if swung {
@@ -2096,6 +2058,7 @@ pub struct DrawCache {
     presence: Vec<(NodeId, bool)>,
     auto: Vec<(NodeId, f32)>,
     knob: Vec<(NodeId, f32)>,
+    bars: Vec<(NodeId, BarLook)>,
     scroll: Vec<PointEpx>,
     caret: Option<(NodeId, u32)>,
     selection: Option<(NodeId, u32, u32)>,
@@ -2140,6 +2103,7 @@ impl Default for DrawCache {
             presence: Vec::new(),
             auto: Vec::new(),
             knob: Vec::new(),
+            bars: Vec::new(),
             scroll: Vec::new(),
             caret: None,
             selection: None,
@@ -2280,6 +2244,7 @@ impl DrawCache {
         crate::layout::diff_pairs(&self.presence, &res.presence, &mut changed);
         crate::layout::diff_pairs(&self.auto, &res.auto, &mut changed);
         crate::layout::diff_pairs(&self.knob, &res.knob, &mut changed);
+        crate::layout::diff_pairs(&self.bars, &res.bars, &mut changed);
         if self.caret != res.caret {
             changed.extend(self.caret.iter().chain(&res.caret).map(|(node, _)| *node));
         }
@@ -2432,6 +2397,7 @@ impl DrawCache {
         self.presence.clone_from(&res.presence);
         self.auto.clone_from(&res.auto);
         self.knob.clone_from(&res.knob);
+        self.bars.clone_from(&res.bars);
         self.scroll.clone_from(&res.scroll);
         self.caret = res.caret;
         self.selection = res.selection;
@@ -2458,6 +2424,7 @@ impl DrawCache {
         self.presence.clone_from(&res.presence);
         self.auto.clone_from(&res.auto);
         self.knob.clone_from(&res.knob);
+        self.bars.clone_from(&res.bars);
         self.caret = res.caret;
         self.selection = res.selection;
         self.sel_handles = res.sel_handles;

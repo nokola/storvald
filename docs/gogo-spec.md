@@ -779,9 +779,11 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       axes outright and owns BOTH axes when present (listed axes scroll,
       the rest are off — the fill-width page that must not pan sideways).
       Absent, the triad infers: a `hug` axis is content-sized — nothing
-      left to scroll; numbers, `fill` and unkeyed axes scroll. `bars=auto|never|always|reserve` paints
-      the scrolling axes' bars (`never` = hidden but panning, the handheld
-      look; `reserve` = auto visibility with the bar's space always held).
+      left to scroll; numbers, `fill` and unkeyed axes scroll. `bars=auto|never|always|reserve` says
+      when the scrolling axes' bars show (`auto` = over the content, coming
+      and going; `never` = hidden but panning, the handheld look; `reserve`
+      = as auto, with the bar's space always held; `always` = always there,
+      its space held).
       A capped hug axis scrolls PAST its cap (D124 generalized): `height=
       hug, max_height=300` follows content to 300, then scrolls
       (`fill` already scrolls past the frame).
@@ -2125,9 +2127,14 @@ Sizes are epx. `accent` and `gray` are the palette's words.
   An author's own `when` for a state replaces exactly that state's
   default; `select=off` rows drop the selected one. Untouched rows stay
   transparent.
-- **Scroll bars** — a `#737373` grabber in a 4-wide lane on an
-  overflowing axis (Scroll and List both), as long as the viewport's
-  share of the content; `bars=never` drops lane and grabber.
+- **Scroll bars** — a `#797979` grabber on an overflowing axis (Scroll,
+  List, Tree, Tabs, Document), as long as the viewport's share of the
+  content and never under 20: at 40 % over the content, 70 % under the
+  mouse, 90 % while the mouse drags it. 10 thick; 4 after a finger and on
+  a box less than 80 across it. It fades in over 0.1 s, stays while the
+  mouse is over the box and 0.5 s after that or after a scroll, and fades
+  out over 0.8 s. `bars=always` and `bars=reserve` hold 10 for it beside
+  the content; `bars=never` draws none.
 - **Rectangle** — colorless is WHITE; a
   colorless Circle draws nothing.
 - **Disabled** — a disabled control draws its whole subtree at

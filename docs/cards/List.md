@@ -38,14 +38,14 @@ List bag select=one {
 }
 ```
 
-- **It scrolls itself** (WP feel: touch pan, fling, spring edges; the mouse
-  wheel does not pan it yet, and the bar only shows where you are). The
+- **It scrolls itself** (WP feel: touch pan, fling, spring edges; with a mouse,
+  the wheel and a drag of the scroll bar). The
   List's box is the VIEWPORT: unplaced, it takes the space its parent
   offers; `height=` pins it. Statics scroll with the
   rows, and the keyboard cursor stays in view. No `Scroll` wrapper — ever.
-  `bars=never|always|reserve` paints the internal scroll's bar (D138 — the
-  same word `Scroll` takes; `never` is the handheld look, the axis still
-  pans). The axis itself is the layout's — `allow=` is Scroll vocabulary.
+  The bar lies over the rows and comes and goes; `bars=never|always|reserve`
+  says otherwise (D138 — the same word `Scroll` takes; `never` is the
+  handheld look, the axis still pans). The axis itself is the layout's — `allow=` is Scroll vocabulary.
 - **`layout` picks the items panel** (D128): `layout Row|Flow|Tiles { repeat
   ... }` — strips (horizontal pan, left/right cursor, `width=hug` +
   `max_width=`), wrap galleries and tile grids (vertical scroll, geometric

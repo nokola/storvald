@@ -752,6 +752,10 @@ fn the_row_under_a_still_mouse_is_the_hovered_one() {
         fx.input.unhover(&fx.page, &mut fx.rt);
         fx.scroll_to(0.0);
         assert_eq!(hovered(&fx), []);
+        // The scroll bar fades out, and the page is still.
+        for _ in 0..120 {
+            fx.frame();
+        }
         assert!(!fx.rt.is_moving());
     }
 }
@@ -847,33 +851,33 @@ fn a_widgets_value_comes_from_the_item() {
     for words in ["", ", row_height=30"] {
         let items: Vec<Item> = (0..200).map(|path| bar(path, 10.0 + (path % 5) as f32 * 10.0, 100)).collect();
         let mut fx = Fx::with(&bar_page(words), &items);
-        assert_eq!((bar_of(&fx, 0), bar_of(&fx, 3)), ((19.6, "10".to_string()), (78.4, "40".to_string())), "`{words}`, the first frame, beside the scroll bar");
+        assert_eq!((bar_of(&fx, 0), bar_of(&fx, 3)), ((20.0, "10".to_string()), (80.0, "40".to_string())), "`{words}`, the first frame");
         assert!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(0, 50.0, 100)).unwrap());
         fx.frame();
         assert_eq!(bar_of(&fx, 0).1, "50", "`{words}`");
         fx.frame();
         let on_its_way: f32 = bar_of(&fx, 0).0;
-        assert!(on_its_way > 19.6 && on_its_way < 98.0, "`{words}`: the bar glides: {on_its_way}");
+        assert!(on_its_way > 19.6 && on_its_way < 100.0, "`{words}`: the bar glides: {on_its_way}");
         for _ in 0..20 {
             fx.frame();
         }
-        assert_eq!(bar_of(&fx, 0).0, 98.0, "`{words}`");
+        assert_eq!(bar_of(&fx, 0).0, 100.0, "`{words}`");
         // The range is the item's too.
         assert!(fx.rt.set_item(&mut fx.page, fx.rows, &bar(1, 20.0, 40)).unwrap());
         for _ in 0..20 {
             fx.frame();
         }
-        assert_eq!(bar_of(&fx, 1).0, 98.0, "`{words}`: 20 of 40");
+        assert_eq!(bar_of(&fx, 1).0, 100.0, "`{words}`: 20 of 40");
         // Other items in the same rows.
         let others: Vec<Item> = (1000..1200).map(|path| bar(path, 100.0, 100)).collect();
         fx.rt.set_items(&mut fx.page, fx.rows, &others).unwrap();
         fx.frame();
-        assert_eq!(bar_of(&fx, 1002), (196.0, "100".to_string()), "`{words}`: at once");
+        assert_eq!(bar_of(&fx, 1002), (200.0, "100".to_string()), "`{words}`: at once");
     }
     let mut fx = Fx::with(&bar_page(", row_height=30"), &(0..200).map(|path| bar(path, (path / 2) as f32, 100)).collect::<Vec<_>>());
     fx.rt.set_scroll(fx.list, PointEpx::new(0.0, 30.0 * 100.0));
     fx.frame();
-    assert_eq!(bar_of(&fx, 100), (98.0, "50".to_string()), "a row that scrolls in shows its item's bar at once");
+    assert_eq!(bar_of(&fx, 100), (100.0, "50".to_string()), "a row that scrolls in shows its item's bar at once");
 }
 
 /// `set_item` writes the one row of its item, says whether there is such

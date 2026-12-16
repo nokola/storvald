@@ -1,0 +1,267 @@
+# Dock — panes a person drags into place, with tabs, and that come back at the next start (2026-12-15)
+
+Why this file exists: the user, 2026-12-15: "splitter- what's the best
+ergo long term solution? also for docking panes, similar to VS code
+drag-drop docking with tabs, panes etc etc. and save/restore. what do
+other ui frameworks do, what are good ideas and pros/cons? performance,
+ergonomics, rusty is important". The bar between two fixed panes is
+[todo-splitter.md](todo-splitter.md); this file is about panes whose
+places the person chooses. Every point is PROPOSED by Claude until a line
+says the user decided it.
+
+How it was produced: on 2026-12-15 by reading the source or the docs of
+the programs and libraries in DK1 (their state that day), and gogo's own
+`Tabs` and TurboDot's kept child pages. NOT run: no example below was
+built and nothing was timed. The examples are in `text` fences for that
+reason; a word marked NEW does not exist today.
+
+Sources of truth: [todo-splitter.md](todo-splitter.md),
+[todo-tabcontrol.md](todo-tabcontrol.md) (`Tabs`, `template Tab`, TB16's
+pages kept asleep), [todo-storvald-masterplan.md](todo-storvald-masterplan.md)
+MP9 and MP24.
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Words
+
+- **Pane**: one thing that can be moved: the file tree, one open file, one
+  Claude session.
+- **Group**: panes that share a place, one shown, the others behind its
+  tabs.
+- **Split**: two or more groups side by side, or one over the other, with
+  a bar between each two.
+- **Layout**: which groups there are, where, how large, and which panes are
+  in each.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| DK1: What other frameworks do | DOC | <span style='color:lightgreen'>DONE</span> read 2026-12-15 | DOC | — |
+| DK2: What to take from them, and what to leave | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
+| DK3: The ways to build it in gogo | P1 | <span style='color:red'>TODO</span> DECIDED 2026-12-15 (the user): Way 1, a `Dock` with `Pane`s written in the file; not built | DESIGN | no pane can be moved |
+| DK4: What code sees, and save and restore | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a layout made by hand is gone at the next start |
+| DK5: Sizes: a side pane in epx, the middle by share | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | the file tree grows when the window does |
+| DK6: The drag: where a pane can be dropped | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
+| DK7: What it costs | P1 | <span style='color:red'>TODO</span> read, not measured | DESIGN | a drag that lags; a start that lays out twice |
+| DK8: The order to build it in | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15 (the user): steps 1 to 3 are to be built, one after the other | DESIGN | — |
+| DK9: Questions for the user | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): yes to all three | DESIGN | — |
+| DK10: Less to write: bars, saving, opening | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15, to build | DESIGN | each program writes its own saving |
+
+## What others do
+
+- DOC · <span style='color:lightgreen'>DONE</span> · **DK1: What other frameworks do.**
+
+  | Who | How a layout is held | What is good | What hurts |
+  |---|---|---|---|
+  | VS Code (TypeScript) | a tree; a split has any number of children; a leaf is a group of tabs. Each view says its least and largest size and whether it folds away when pulled too small | drops are easy to aim; a bar is 4 wide, lit after 0.3 s; saved as JSON, each leaf with its own data | two worlds: the side bars and the editors have other rules, and an editor cannot go to a side bar |
+  | Zed (Rust) | `enum Member { Axis(PaneAxis), Pane }`, shares kept in each axis; three docks (left, right, bottom) beside it | a plain enum, easy to read and to save; a pane is owned apart from the tree, so moving it makes nothing new | two worlds again |
+  | egui_tiles (Rust) | `Tree<Pane>`, `Pane` is the program's own type; containers are tabs, a line or a grid; sizes are shares | your own enum is the pane, and `serde` saves the whole tree; a split left with one child goes away by itself | looks and rules are one trait of 39 methods; no size in pixels; its docs say a tab bar lacks easy close buttons |
+  | egui_dock (Rust) | a tree of two's | tabs can leave into a window of their own | three columns are a split inside a split: one bar moves two columns |
+  | iced `pane_grid` (Rust) | a tree of two's with a ratio each, `State<T>` | small; `split`, `swap`, `resize`, `maximize` are plain calls | no tabs; the same trouble with three columns |
+  | Dear ImGui (C++) | any window docks into any other; saved in a text file by the window's title | the person does it all, the programmer writes nearly nothing | a first layout from code has "no great API", says its author, who wants to write it a third time |
+  | Qt `QMainWindow` (C++) | docks round one middle; `saveState` gives bytes | two calls save and restore | the bytes cannot be read or changed, and each dock needs a name set by hand |
+  | dockview (web) | groups, grids, floating groups, JSON | the fullest one read | a layout is made by calls, one `addPanel` after another |
+  | react-resizable-panels (web) | `Group`, `Panel`, `Separator` written in the page | the file shows the split; a size is pixels or percent, and a panel says which it keeps when the window grows; a panel folds away past half its least size | no moving of panels |
+
+  DOC, confidence high for what is named; medium for what is missing.
+
+## The design
+
+- P1 · <span style='color:red'>TODO</span> · **DK2: What to take from them, and what to leave.**
+  Take:
+  1. A split with any number of children, not two (VS Code, Zed,
+     egui_tiles): a bar moves its two neighbors and no other.
+  2. Panes are owned apart from the layout (Zed, ImGui): a pane that moves
+     keeps its scroll place, its caret and its text.
+  3. Pixels at the sides, shares in the middle (VS Code,
+     react-resizable-panels).
+  4. The first layout is written where it can be read. This is what ImGui,
+     dockview and Qt lack, and what a `.gogo` file is for.
+  5. VS Code's places to drop (DK6).
+  6. A saved layout a person can read, by the panes' own names.
+  7. A group with no pane and a split with one child go away by themselves.
+
+  Leave:
+  1. Two worlds. One rule: a pane goes anywhere (a question in DK9).
+  2. Looks in code. They are the file's (`template Tab`, a style).
+  DESIGN, confidence high.
+
+- P1 · <span style='color:red'>TODO</span> · **DK3: The ways to build it in gogo.**
+
+  **Way 1: a `Dock` with `Pane`s, its first layout in the file.
+  Recommended.**
+  ```text
+  Dock work width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed {   // NEW kind
+      template Tab $title="" {                       // as in a Tabs
+          Label title text=$title
+          when selected title.bold=true
+      }
+      layout Row {                                   // where panes are until the person moves them
+          Pane files title="Files", width=260, min_width=160 {                      // NEW kind
+              Tree tree width=fill, height=fill { … }
+          }
+          Tabs editors width=fill {                  // one group, many panes
+              repeat open as $f by $f.path { Pane file title=$f.name }
+          }
+          Column width=320 {
+              Pane outline title="Outline" { … }
+              Pane problems title="Problems", height=200 { … }
+          }
+      }
+  }
+  ```
+  - For: a file read six months later shows the window's shape. Two new
+    words; `layout`, `Row`, `Column`, `Tabs`, `template Tab`, `repeat … by`
+    and the size words mean what they mean today. The tabs' looks are the
+    file's. A hot reload shows a changed first layout.
+  - Against: the file says the FIRST layout, and the window may show
+    another: a "reset layout" command is needed. A whole new kind with a
+    layout of its own in gogo.
+
+  **Way 2: the layout in Rust, as egui_tiles has it.** The file has an
+  empty `Dock` box with its looks; code makes a tree of its own enum.
+  - For: any shape, from any data; the types are the program's own.
+  - Against: nobody sees the window's shape in the file; each change of it
+    is a new build; every program writes the same tree by hand.
+
+  **Way 3: `Splitter`s and `Tabs` written in the file; a tab may be
+  dragged from one `Tabs` to another.**
+  - For: the least new work: the Splitter, and a drag between groups.
+  - Against: a person cannot make a new split, only fill the ones written.
+    That is not what was asked; it is a step on the way to Way 1 (DK8).
+
+  DESIGN, confidence medium for Way 1's words, high for its shape.
+
+- P1 · <span style='color:red'>TODO</span> · **DK4: What code sees, and save and restore.**
+  The picks are the enum a `Tabs` gives today: a written pane is a plain
+  variant, the repeat's carries its key.
+  ```text
+  Handler::PanePicked(Pane::Files) => …,
+  Handler::PaneClosed(Pane::File(path)) => …,
+  ```
+  A pane's content is what the file writes in it, or a child page kept
+  under the pane's key, with TB16's call as it is:
+  `host.nav.show_child_page(NAMES.work, path, || FilePage::new(path))`.
+
+  The layout is one plain value, with `serde`:
+  ```text
+  let layout: DockLayout = host.ui.dock_layout(NAMES.work);      // save
+  host.ui.set_dock_layout(NAMES.work, &layout);                  // restore
+  host.ui.reset_dock_layout(NAMES.work);                         // the file's
+
+  pub enum DockLayout {
+      Split { axis: Axis, parts: Vec<(DockSize, DockLayout)> },
+      Group { panes: Vec<PaneKey>, picked: usize },
+  }
+  ```
+  Rules: gogo keeps nothing between runs, the program does (Storvald: in
+  `tabs.json`, per project, at the moments it writes today). A pane the
+  layout names and the program no longer has is left out, and an empty
+  group goes away. A pane the program has and the layout does not name (a
+  newer version's) goes where the file puts it. So a layout of an older
+  version opens, with no version number.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **DK5: Sizes: a side pane in epx, the middle by share.**
+  What a pane's `width=` says is how it behaves: `260` stays 260 when the
+  window grows; `fill` takes what is left; two `fill` neighbors keep their
+  shares. A bar writes back the same kind of number it found. The same rule
+  as the Splitter's (SP6), and the same code: the bar, its grab area, its
+  cursor, its keys.
+  A group made by a drop takes half of the one it splits.
+  DESIGN, confidence high.
+
+- P1 · <span style='color:red'>TODO</span> · **DK6: The drag: where a pane can be dropped.**
+  As VS Code does it, read in `editorDropTarget.ts`:
+  - On a group's tabs: the pane goes between the two tabs nearest.
+  - In a group's middle (all but the outer tenth): it joins the group.
+  - In the outer tenth: the group splits on that side.
+  - A tint shows the room the pane will get, before the lift.
+  Escape puts it back. A press that moves less than the dead zone is a pick
+  as today. A group is dragged by the empty room of its tab strip. The
+  window's own edge splits the whole Dock (VS Code has no such place for an
+  editor; Visual Studio has).
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:red'>TODO</span> · **DK7: What it costs.**
+  The panes are the Dock's own children at all times; the layout says only
+  which rectangle each has. So a drop, a bar's step and a restore make, move
+  and free no node.
+  - A pane behind a tab is not laid out or drawn, and its page is asleep
+    (TB16).
+  - While a pane is dragged, only the tint is drawn anew. The drop lays out
+    once.
+  - A bar's step lays out its two neighbors (SP10).
+  - A start: the layout is set before the first frame, so there is one
+    layout, not the file's and then the saved one.
+  Perf scenarios: `dock_bar_step`, `dock_drop`, both with no allocation
+  once warm.
+  DESIGN, confidence medium; not measured.
+
+- P1 · <span style='color:red'>TODO</span> · **DK8: The order to build it in.**
+  1. The Splitter (todo-splitter.md), in Storvald between the files and the
+     preview. Its bar is the Dock's bar.
+  2. `Dock`: the file's layout, bars, groups with tabs, save and restore. No
+     drag. Useful by itself.
+  3. The drag: a tab along its own strip (TB10 for every `Tabs`), then to
+     another group, then to an edge.
+  4. LATER: a side pane that folds away when pulled small (SP7); a group
+     shown alone over the rest with a double click; a pane in a window of
+     its own (TurboDot has one window today).
+  DESIGN, confidence medium.
+  - DECIDED 2026-12-15 (the user): "ok, build splitter, save/restore, and
+    docking also". In Storvald: step 1 between the files and the right
+    side, its place kept in `tabs.json` a project; step 2 and 3 a Dock in
+    each project's page. Each step is pushed by itself.
+
+- P1 · <span style='color:deepskyblue'>DECIDED</span> · **DK9: Questions for the user.**
+  1. Way 1: the first layout in the file, the person's in a saved value?
+  2. May every pane go everywhere, the file tree beside an open file's tab
+     too (Claude: yes, one rule), or two worlds as in VS Code?
+  3. Storvald: a Dock inside each project's tab, with its own layout a
+     project (Claude: yes), or one for the whole window, project tabs in it
+     too?
+  - ANSWERED 2026-12-15 (the user): 1. "yes"; 2. "yes, anything goes
+    anywhere"; 3. "yes". So Way 1, one world, a Dock a project.
+  - ASKED the same day (the user): "how would save/restore work for these?
+    also does Dock imply splitters too (I assume yes, since logical). is
+    there any ergonomics improvement?" Answered with DK10, PROPOSED.
+
+- P1 · <span style='color:red'>TODO</span> · **DK10: Less to write: bars, saving, opening.**
+  PROPOSED by Claude 2026-12-15 and agreed the same day (the user: "ok,
+  build splitter, save/restore, and docking also"); not built.
+  1. A Dock has its bars by itself. A `Splitter` line in a Dock is a build
+     error that says so. `min_width=` equal to `max_width=` holds a pane.
+  2. One value saves a page: every Splitter and every Dock of it, by name
+     (in place of DK4's two calls a Dock): `host.ui.save_layout()` gives a
+     `SavedLayout` (`serde`), `host.ui.restore_layout(&saved)` sets it,
+     `host.ui.reset_layout()` goes back to the file's. A Splitter added
+     later is saved with no new code. It holds only what the person
+     changed, so a size the file changes later still reaches them.
+  3. A pane the layout names and the program has not given yet keeps its
+     place until its repeat next gets its items (this replaces DK4's "is
+     left out"): files may be read after the layout is set. Absent then, it
+     is dropped.
+  4. A new item of a repeat opens in the group that held the keyboard last
+     among those with a pane of that repeat, else where the file puts it.
+  5. A `Tabs` written in the Dock's layout stays when its last pane closes
+     and shows its `empty` block: the middle of the window never vanishes
+     (this narrows DK2's point 7 to groups made by a drop).
+  6. A saved size the window has no room for is held to the limits when
+     shown, and kept as saved.
+  7. A pane or a Splitter's sized neighbor with no name cannot be saved: a
+     build warning says so.
+  The value as JSON, as shown to the user:
+  ```text
+  { "fileList": { "width": 312 },
+    "work": { "row": [
+        { "width": 260, "tabs": ["files"] },
+        { "fill": 1, "tabs": ["file:src/main.rs", "file:todo.md"], "picked": 1 } ] } }
+  ```

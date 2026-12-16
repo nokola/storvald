@@ -134,6 +134,8 @@ no folder dialog, no sound, no setting it saves.
 | MP20 | Idea: Storvald improves itself from feedback given inside it; a tool for capturing, building and expressing intent | <span style='color:orange'>LATER</span> an idea of the user's (2026-12-15), not designed |
 | MP21 | Storvald opens as it was left: window, tabs, each tab's tree | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
+| MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
+| MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:red'>TODO</span> design asked 2026-12-15, in [todo-dock.md](todo-dock.md); agreed the same day, to build after MP9 |
 
 ## The points
 
@@ -726,6 +728,9 @@ no folder dialog, no sound, no setting it saves.
     `a_list_comes_back_to_its_row_at_top`,
     `a_kept_place_is_one_a_screen_shows`. PENDING - the user's eyes on
     the real window.
+  - DECIDED 2026-12-15 (the user): a tab whose folder is gone says
+    "Missing folder" (was "This folder is not there now."). Built the
+    same day.
 
 - <span style='color:orange'>PENDING</span> **MP22: A folder's row says how much of the todo files in it is done.**
   The user, 2026-12-15: "on every parent (ancestor as well) folder that
@@ -746,6 +751,52 @@ no folder dialog, no sound, no setting it saves.
     and counted in 0.16 s, on a thread, after the first frame. Check:
     `a_folder_says_how_much_of_the_todo_files_in_it_is_done`. PENDING -
     the user's eyes on the real window.
+  - DECIDED 2026-12-15 (the user), of the choices listed to them: "other
+    choices are ok, limits are fine too"; and "todo tracking - only do
+    it for files starting with `todo*.md`". Built the same day
+    (`is_todo_file`): the name starts with `todo` and ends in `.md`, with
+    no notice of capitals, so `TODO-main.md` is one. Any other Markdown
+    file is a row like any file, with no bar and in no folder's percent,
+    whatever it holds. Checks: `a_todo_file_is_one_by_its_name`, the two
+    above.
+
+- <span style='color:orange'>PENDING</span> **MP23: Scroll bars as in VS Code.**
+  The user, 2026-12-15: "scrollbars - in VS core they are thicker,
+  semi-transparent, show up and disappear gradually, and don't take
+  layout space so when they show/hide there's no layout shift. do
+  similar in gogo".
+  Read in VS Code's source the same day (`base/browser/ui/scrollbar`,
+  `miscColors.ts`): 10 wide in lists (14 in the editor); shown while the
+  mouse is over the box or it scrolls; fades in over 0.1 s, rests 0.5 s,
+  fades out over 0.8 s; `#797979` at 40 % at rest, denser under the mouse
+  and while held; never shorter than 20; a press beside the grabber takes
+  it there. Today gogo's bar is 4 wide, solid, always there, takes its
+  room from the content, and the mouse cannot drag it.
+  Claude's design, for the user's review: `bars=auto` (and no word)
+  becomes that, for a Scroll, a List, a Tree, a Tabs and a Document.
+  `bars=always` and `bars=reserve` go on holding the bar's room, which is
+  what each says. A finger gets a bar 4 wide that only shows where the
+  box is, as on every phone: it drags the content, not the bar.
+  - BUILT 2026-12-15 as designed (gogo, `scroll_bar.rs`). Three things
+    settled while building: a box less than 80 across the bar (the tab
+    strip) keeps the thin bar, or it would lie over the tabs' words; the
+    row under a bar is not lit while the mouse is on the bar, and a press
+    there picks no row and takes no keyboard from a field; a box whose
+    content fits asks for no frame under the mouse. Storvald's tree has
+    14 at its right, so the bar lies beside the percents, not over them.
+    DIFFERENCE for FanRust: its three strips with `bars=auto` (the object
+    page's buttons, the font list, the symbol list) showed their bar at
+    all times; they now show it only while they move.
+    Checks: `crates/gogo-ui/tests/scroll_bars.rs`,
+    `the_trees_scroll_bar_is_dragged`. PENDING - the user's eyes on the
+    real window.
+
+- <span style='color:red'>TODO</span> **MP24: Panes the user docks by dragging.**
+  The user, 2026-12-15: "splitter- what's the best ergo long term
+  solution? also for docking panes, similar to VS code drag-drop docking
+  with tabs, panes etc etc. and save/restore. what do other ui frameworks
+  do, what are good ideas and pros/cons? performance, ergonomics, rusty
+  is important". The design is [todo-dock.md](todo-dock.md).
 
 ## Questions for the user
 

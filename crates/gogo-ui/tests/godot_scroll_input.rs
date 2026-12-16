@@ -82,7 +82,7 @@ impl Fx {
 
     fn touch(&mut self, phase: Phase, x: Epx, y: Epx, t: f64) -> EventList {
         let f = self.lay();
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id: 1, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id: 1, ..Touch::PLAIN })
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -97,7 +97,7 @@ impl Fx {
     fn axes(&self, name: &str) -> (bool, bool) {
         let f = self.lay();
         let (res, _) = (f.look(), f.rects());
-        scroll_axes_of(&self.page, &res, self.id(name))
+        scroll_axes_of(&self.page, res, self.id(name))
     }
 
     fn background(&self, name: &str) -> Option<[u8; 4]> {
@@ -251,12 +251,12 @@ fn a_raw_scroll_mode_word_is_refused_and_the_hug_decides() {
 
 /// `_scroll_allow_bars_tests` 9101-9128 (`scroll.allow-ok`, `allow-off-axis`,
 /// `allow-bars-never`, `allow-quiet`, `allow-hug-agrees`): `allow=` names
-/// the pan axes (the other axis is off), `bars=never` keeps no bar lane out
-/// of the content where the default keeps 4 epx on an overflowing axis, the
-/// house shape builds clean, and `allow=` beside a bare hug it does not list
+/// the pan axes (the other axis is off), neither `bars=never` nor the
+/// default takes room from the content (a bar lies over it), the house
+/// shape builds clean, and `allow=` beside a bare hug it does not list
 /// agrees with it.
 #[test]
-fn allow_names_the_pan_axes_and_bars_never_drops_the_lane() {
+fn allow_names_the_pan_axes_and_a_bar_takes_no_room() {
     let src = "View v { Scroll s height=100, allow=vertical, bars=never, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }";
     let c = ok(src);
     assert!(c.diags.is_empty(), "{:#?}", c.diags);
@@ -265,7 +265,7 @@ fn allow_names_the_pan_axes_and_bars_never_drops_the_lane() {
     let never = Fx::new("View v { Scroll s width=100, height=100, allow=vertical, bars=never, halign=left, valign=top { Column c { Rectangle r 40x400, color=red } } }");
     assert_eq!(never.rect("c").w, Epx(100.0), "{:?}", never.rect("c"));
     let auto = Fx::new("View v { Scroll s width=100, height=100, allow=vertical, halign=left, valign=top { Column c { Rectangle r 40x400, color=red } } }");
-    assert_eq!(auto.rect("c").w, Epx(100.0) - SCROLL_BAR_EPX, "{:?}", auto.rect("c"));
+    assert_eq!(auto.rect("c").w, Epx(100.0), "{:?}", auto.rect("c"));
     let agree = Fx::new("View v { Scroll s height=100, width=hug, allow=vertical, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
     assert_eq!(agree.axes("s"), (false, true));
 }

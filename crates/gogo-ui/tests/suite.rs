@@ -105,6 +105,7 @@ mod row_handlers;
 mod row_height;
 mod row_templates;
 mod run_taps;
+mod scroll_bars;
 mod scroll_cross_axis;
 mod scroll_into_view;
 mod states_themes_styles;

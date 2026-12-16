@@ -16,7 +16,7 @@ use gogo_ui::{Epx, PointEpx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 /// The width of a scroll bar's lane, epx.
-const LANE: f32 = 4.0;
+const LANE: f32 = gogo_ui::layout::SCROLL_BAR_EPX.0;
 
 fn codes(src: &str) -> Vec<String> {
     compile(src, &|_| None).diags.iter().map(|d| d.code.clone()).collect()

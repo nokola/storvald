@@ -80,9 +80,15 @@ pub fn project_rows(folder: &Path, is_open: &dyn Fn(&str) -> bool) -> Vec<FileRo
     rows
 }
 
-/// Whether the file at `path` can be a todo file: Markdown, by its name.
-pub(crate) fn is_markdown(path: &str) -> bool {
-    path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("md"))
+/// Whether the file at `path` is a todo file, by its name: `todo*.md`,
+/// with no notice of capitals (`docs/TODO-main.md`).
+///
+/// Needed because any Markdown file can hold lines that look like items:
+/// a guide that shows how a todo file is written is none.
+pub(crate) fn is_todo_file(path: &str) -> bool {
+    let name: &[u8] = path.rsplit('/').next().unwrap_or(path).as_bytes();
+    let (start, ending): (&[u8], &[u8]) = (b"todo", b".md");
+    name.len() >= start.len() + ending.len() && name[..start.len()].eq_ignore_ascii_case(start) && name[name.len() - ending.len()..].eq_ignore_ascii_case(ending)
 }
 
 /// The folder `path` lies in, from the project's folder: "" for what lies
@@ -109,8 +115,8 @@ pub(crate) fn count(folder: &Path, path: &str) -> Option<Progress> {
     progress_of(&String::from_utf8_lossy(&text))
 }
 
-/// The folders of a project and the Markdown files in them, all of them
-/// but what git ignores.
+/// The folders of a project and the todo files in them, all of them but
+/// what git ignores.
 ///
 /// Needed for the percent a folder's row shows: it is of every todo file
 /// in the folder, at any depth, and a closed folder's files have no rows.
@@ -118,7 +124,8 @@ pub(crate) fn count(folder: &Path, path: &str) -> Option<Progress> {
 pub struct TodoFiles {
     /// Every folder that was looked into, the project's own as "".
     pub(crate) folders: HashSet<String>,
-    /// Every Markdown file in them, a todo file or not.
+    /// Every file in them that is a todo file by its name, with items in
+    /// it or none.
     pub(crate) files: HashSet<String>,
 }
 
@@ -134,7 +141,7 @@ impl TodoFiles {
             let Some(key) = key_of(folder, entry.path()) else { continue };
             if entry.file_type().is_some_and(|kind| kind.is_dir()) {
                 found.folders.insert(key);
-            } else if is_markdown(&key) {
+            } else if is_todo_file(&key) {
                 found.files.insert(key);
             }
         }
@@ -200,7 +207,7 @@ impl Reading {
             let started: Instant = Instant::now();
             let rows: Vec<FileRow> = project_rows(folder, &|path: &str| open.contains(path));
             let first: usize = rows.iter().position(|row| Some(&row.path) == top.as_ref()).unwrap_or(0);
-            let in_view_first = rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_markdown(&row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
+            let in_view_first = rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_todo_file(&row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
             let counted: HashMap<String, Option<Progress>> = in_view_first.map(|(_, row)| (row.path.clone(), count(folder, &row.path))).collect();
             Read { is_there: !rows.is_empty() || folder.is_dir(), rows, counted, todo_files: None }
         })
@@ -213,7 +220,7 @@ impl Reading {
             let rows: Vec<FileRow> = project_rows(folder, &|path: &str| open.contains(path));
             let todo_files: TodoFiles = TodoFiles::find(folder);
             // The rows hold files git ignores too, in a folder that is open.
-            let of_rows = rows.iter().filter(|row| row.is_file && is_markdown(&row.path) && !todo_files.files.contains(&row.path)).map(|row| &row.path);
+            let of_rows = rows.iter().filter(|row| row.is_file && is_todo_file(&row.path) && !todo_files.files.contains(&row.path)).map(|row| &row.path);
             let counted: HashMap<String, Option<Progress>> = todo_files.files.iter().chain(of_rows).map(|path| (path.clone(), count(folder, path))).collect();
             Read { is_there: !rows.is_empty() || folder.is_dir(), rows, counted, todo_files: Some(todo_files) }
         })
@@ -255,13 +262,14 @@ mod tests {
         let folder: PathBuf = std::env::temp_dir().join(format!("storvald_project_files_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let files = [
-            ("docs/plan.md", "- DONE one\n- DONE two\n- DONE three"),
-            ("docs/old/more.MD", "- TODO one"),
-            ("docs/old/words.md", "no items"),
+            ("docs/todo-plan.md", "- DONE one\n- DONE two\n- DONE three"),
+            ("docs/old/TODO-more.MD", "- TODO one"),
+            ("docs/old/todo-words.md", "no items"),
+            ("docs/guide.md", "- TODO an example of an item"),
             ("src/main.rs", "- TODO not a todo file"),
-            ("target/doc/other.md", "- TODO another's"),
-            (".git/info.md", "- TODO git's"),
-            (".claude/notes.md", "- CUT it"),
+            ("target/doc/todo.md", "- TODO another's"),
+            (".git/todo.md", "- TODO git's"),
+            (".claude/todo-notes.md", "- CUT it"),
             ("todo.md", "- TODO at the top"),
             (".gitignore", "target/\n"),
         ];
@@ -275,9 +283,19 @@ mod tests {
         let mut sums: Vec<(String, u32, u32)> = todo_files.folder_progress(&read.counted).into_iter().map(|(path, sum)| (path, sum.percent(), sum.total())).collect();
         sums.sort();
         assert_eq!(sums, [(String::new(), 66, 6), (".claude".to_string(), 100, 1), ("docs".to_string(), 75, 4), ("docs/old".to_string(), 0, 1)]);
-        assert_eq!(read.counted["target/doc/other.md"].map(|progress| progress.total()), Some(1), "its own row, in an open folder, says it");
+        assert_eq!(read.counted["target/doc/todo.md"].map(|progress| progress.total()), Some(1), "its own row, in an open folder, says it");
         assert!(read.is_there && !Reading::shown(folder.join("nowhere"), HashSet::new(), None).take(Duration::from_secs(20)).expect("the read ends").is_there);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_todo_file_is_one_by_its_name() {
+        for path in ["todo.md", "docs/todo-tree.md", "docs/TODO-main.md", "Todo.MD", "todos.md"] {
+            assert!(is_todo_file(path), "{path}");
+        }
+        for path in ["readme.md", "docs/plan.md", "my-todo.md", "todo.txt", "todo/plan.md", "todo", "to.md", ""] {
+            assert!(!is_todo_file(path), "{path}");
+        }
     }
 
     #[test]

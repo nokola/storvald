@@ -1843,12 +1843,21 @@ with **no input tuning**:
   `fill` or an unkeyed axis scrolls. `Scroll height=100, width=hug` is a
   menu: as wide as its widest row, exactly 100 tall, panning vertically —
   the WPF default ScrollViewer, spelled out.
-- **`bars=` paints the scrolling axes' bars** (D138):
-  `auto|never|always|reserve` — `never` hides the bar, the axis still pans
-  (the handheld look); `reserve` shows like auto but always holds the
-  bar's space, so content doesn't shift when it appears; `always` holds
-  the space and shows the bar with nothing to scroll too. Inert on a
-  non-scrolling axis. A `List` reads the word the same way.
+- **`bars=` says when the scrolling axes' bars show** (D138):
+  `auto|never|always|reserve`. `auto`, also with no word: the bar lies
+  over the content and takes no room. It fades in while the mouse is over
+  the Scroll or the Scroll moves, rests half a second, and fades out;
+  content that fits shows none. `never`: no bar, the axis still pans
+  (the handheld look). `reserve`: as `auto`, beside the content instead of
+  over it, with that room held at all times. `always`: that room held,
+  and the bar there at all times, with nothing to scroll too. Inert on a
+  non-scrolling axis. A `List`, a `Tree`, a `Tabs` and a `Document` read
+  the word the same way.
+- **The mouse drags a bar**: by its grabber, or a press beside the grabber
+  brings it there. Such a press moves no keyboard cursor and picks no row.
+  A bar is 10 epx thick. After a finger, and on a box less than 80 epx
+  across the bar (a strip of tabs), it is 4; a finger drags the content,
+  never the bar.
 - **A capped hug axis scrolls PAST its cap** (D138 — the List D124
   doctrine on Scroll): `height=hug, max_height=300` follows the content up
   to 300 epx, then the axis scrolls. The contradictions are build errors
@@ -2661,9 +2670,10 @@ List picker select=many, spacing=4 {
   the internal scroll takes over — the centered-menu arc (grows while
   there's room, scrolls when there isn't; WPF's MaxHeight). It requires
   `height=hug` (a plain viewport List already takes exactly the parent's
-  offer — cap that with `height=`). **`bars=`** (D138) paints the internal
-  scroll's bar — `never` (hidden, still pans — the handheld look),
-  `always`, `reserve` (auto visibility, space always held); the same word
+  offer — cap that with `height=`). **`bars=`** (D138) says when the internal
+  scroll's bar shows — `auto` (over the rows, coming and going), `never`
+  (hidden, still pans — the handheld look), `always`, `reserve` (comes
+  and goes, its space always held); the same word
   `Scroll` takes. The AXIS stays the layout's (`allow=` is Scroll
   vocabulary — a List redirects to `layout`). **Fixed content counts into the
   minimum** (D127): statics and the `empty` block size the box like any
@@ -5005,10 +5015,9 @@ host.frame(0.0);
   the Document goes on from there.
 - **It scrolls itself, as a List does.** Never wrap a Document in a
   `Scroll`. It takes the room its parent gives, and its statics are its
-  least size. `bars=` takes a Scroll's words. The bar's lane is kept even
-  while the text is shorter than the view (`bars=never` keeps none), so a
-  reply that grows past the view is not laid out again at another width
-  when its bar shows.
+  least size. `bars=` takes a Scroll's words. The text is as wide with a
+  bar as without one, so a reply that grows past the view is not laid out
+  again when its bar shows.
 - **Its statics** stack at the top, in the order the file writes them,
   with the Document's `spacing=` between the last one and the text (0.75
   em unwritten), as a Column's `spacing=` is between its children.

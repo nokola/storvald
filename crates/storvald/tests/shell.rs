@@ -305,7 +305,7 @@ fn the_window_opens_as_it_was_left() {
     for number in 0..80 {
         for within in ["docs", "docs/old"] {
             std::fs::create_dir_all(lander.join(within)).expect("the folder can be made");
-            std::fs::write(lander.join(format!("{within}/{number:02}.md")), "- DONE a\n- TODO b\n").expect("the file can be written");
+            std::fs::write(lander.join(format!("{within}/todo-{number:02}.md")), "- DONE a\n- TODO b\n").expect("the file can be written");
         }
     }
     let start = || -> Program<AppState> {
@@ -343,11 +343,11 @@ fn the_window_opens_as_it_was_left() {
         let row: NodeId = content(program).rows(PROJECT.rows).into_iter().find(|row| content(program).row_key(*row) == Some(&ItemKey::from(path))).expect("a row in view");
         let rect: RectEpx = content(program).layout().expect("laid out").rect(row);
         t += 1.0;
-        tap_at(program, PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 }, t);
+        tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
     };
     tap_row(&mut program, "docs");
     tap_row(&mut program, "docs/old");
-    tap_row(&mut program, "docs/old/03.md");
+    tap_row(&mut program, "docs/old/todo-03.md");
     for _ in 0..12 {
         let at: PointEpx = content(&program).layout().expect("laid out").rect(PROJECT.files).center();
         program.wheel(at, -3.0, Mods::NONE);
@@ -359,7 +359,7 @@ fn the_window_opens_as_it_was_left() {
     }
     let left: Looks = looks(&program);
     assert!(left.0.first().is_some_and(|(key, _)| key.contains("docs/")) && left.0.len() > 8, "scrolled into the files: {:?}", left.0);
-    assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from("docs/old/03.md")], "docs/old/03.md"));
+    assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from("docs/old/todo-03.md")], "docs/old/todo-03.md"));
     program.quitting();
 
     let mut again: Program<AppState> = start();
@@ -377,7 +377,7 @@ fn the_window_opens_as_it_was_left() {
     // path: the same rows are in view at the next start.
     again.focus_lost();
     drop(again);
-    std::fs::remove_file(lander.join("docs/old/00.md")).expect("the file can be deleted");
+    std::fs::remove_file(lander.join("docs/old/todo-00.md")).expect("the file can be deleted");
     let mut later: Program<AppState> = start();
     assert_eq!(looks(&later), left, "kept by the row, not by the distance");
 
@@ -398,6 +398,6 @@ fn the_window_opens_as_it_was_left() {
     home.quitting();
     let gone: Program<AppState> = start();
     assert_eq!(shown_project(&gone), Some(lander));
-    assert_eq!(content(&gone).text_of(PROJECT.no_files), Some("This folder is not there now."));
+    assert_eq!(content(&gone).text_of(PROJECT.no_files), Some("Missing folder"));
     let _ = std::fs::remove_dir_all(&folder);
 }

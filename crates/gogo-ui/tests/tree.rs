@@ -162,10 +162,10 @@ impl Fx {
     }
 
     /// A tap on the row with key `path`, at its right end: clear of its
-    /// content, so the row's own box takes it.
+    /// content and of the scroll bar, so the row's own box takes it.
     fn tap(&mut self, path: &str) -> EventList {
         let r: RectEpx = self.rect(self.row(path));
-        self.click(PointEpx::new(r.x.0 + r.w.0 - 4.0, r.y.0 + r.h.0 / 2.0))
+        self.click(PointEpx::new(r.x.0 + r.w.0 - 14.0, r.y.0 + r.h.0 / 2.0))
     }
 
     fn key(&mut self, key: Key) -> EventList {
@@ -580,7 +580,7 @@ impl Fx {
     /// `mods` held.
     fn tap_with(&mut self, path: &str, tool: gogo_ui::Tool, mods: Mods) -> EventList {
         let r: RectEpx = self.rect(self.row(path));
-        let at: PointEpx = PointEpx::new(r.x.0 + r.w.0 - 4.0, r.y.0 + r.h.0 / 2.0);
+        let at: PointEpx = PointEpx::new(r.x.0 + r.w.0 - 14.0, r.y.0 + r.h.0 / 2.0);
         let id: u64 = if tool == gogo_ui::Tool::Mouse { gogo_ui::MOUSE_ID } else { 7 };
         let mut events: EventList = EventList::new();
         for (phase, t) in [(Phase::Down, 1.0), (Phase::Up, 1.05)] {

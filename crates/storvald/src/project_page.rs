@@ -24,7 +24,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
-use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_markdown, key_of, project_rows};
+use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE};
 
@@ -41,7 +41,7 @@ const WAIT_FOR_ROWS: Duration = Duration::from_millis(100);
 /// What an empty tree says.
 const READING_NOTE: &str = "Reading the folder…";
 const EMPTY_NOTE: &str = "This folder is empty.";
-const GONE_NOTE: &str = "This folder is not there now.";
+const GONE_NOTE: &str = "Missing folder";
 
 /// A row of the tree as the tree takes it. `progress` is what its file
 /// tracks, or the todo files in its folder together; `None` for a file
@@ -181,7 +181,7 @@ impl ProjectPage {
         let open: HashSet<String> = ProjectPage::open_folders(host);
         self.rows = project_rows(&self.folder, &|path: &str| open.contains(path));
         self.reads_of_rows += 1;
-        for row in self.rows.iter().filter(|row| row.is_file && is_markdown(&row.path)) {
+        for row in self.rows.iter().filter(|row| row.is_file && is_todo_file(&row.path)) {
             if !self.counted.contains_key(&row.path) && !self.to_count.contains(&row.path) {
                 self.to_count.push_back(row.path.clone());
             }
@@ -385,14 +385,14 @@ impl Page<AppState> for ProjectPage {
             if !is_looked_into && !is_shown {
                 // The project was not looked through yet: the look that runs
                 // may have read this file before.
-                self.is_look_due |= self.todo_files.is_none() && is_markdown(&key);
+                self.is_look_due |= self.todo_files.is_none() && is_todo_file(&key);
                 continue;
             }
             let (is_there, is_folder): (bool, bool) = std::fs::metadata(path).map_or((false, false), |is| (true, is.is_dir()));
             let is_known: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.files.contains(&key));
             // The look that runs may have passed by here before.
             self.is_look_due |= self.reading.is_some() && is_looked_into && !is_there;
-            if is_there && !is_folder && is_markdown(&key) {
+            if is_there && !is_folder && is_todo_file(&key) {
                 self.saved_since.insert(key.clone());
                 // New: git may ignore it, which a look through says.
                 self.is_look_due |= is_looked_into && !is_known;

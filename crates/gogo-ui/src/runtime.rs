@@ -4,7 +4,7 @@
 //! layout and draw passes read only the `Resolved` result.
 
 use crate::prop;
-use crate::prop::PropValue;
+use crate::prop::{Bars, PropValue};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +21,7 @@ use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
 use crate::repeat::RepeatName;
 use crate::row_window::{NONE, RowWindow, WindowItem, WindowRow, WindowView};
+use crate::scroll_bar::{BarLook, ScrollBars};
 use crate::rich::{FormatId, LinkId, NO_RICH, RichStr, RichText, Tap, TextFormat};
 use crate::tree::{Children, PlacedTree, TextPlaced};
 use crate::units::*;
@@ -987,6 +988,10 @@ pub struct Runtime {
     /// The boxes a finger pans or a glide moves now. Written by `Input`
     /// (`Input::tell_kept`): their offset is the gesture's.
     pub(crate) moving_scrolls: Vec<NodeId>,
+    /// Which boxes show their scroll bars. The input machine says where the
+    /// mouse is and lets time go by (`Input::tick`); a scroll is found here,
+    /// whoever made it (`frame_retained`).
+    pub(crate) scroll_bars: ScrollBars,
     /// `reset_view_state` asked the input machine to forget its focus
     /// owner; `Input::tick` reads and clears it. The owner lives on
     /// `Input`, the focus bits and caret here — so the reset has two
@@ -1382,7 +1387,7 @@ pub struct Runtime {
     /// It is also "what was shown": a state flip's tween seeding starts
     /// from the values in here before the flip is applied. Empty until
     /// the first resolve. Hosts read it through `resolved()`.
-    resolved: Resolved,
+    pub(crate) resolved: Resolved,
     /// The retained resolve's bookkeeping: the reverse table (which
     /// nodes a flip reaches), the ladder's own per-node answers before
     /// the tail, what the last resolve saw, and the scratch buffers.
@@ -1467,6 +1472,7 @@ impl Runtime {
             scroll_clamp_pending: Vec::new(),
             rows_changed: Vec::new(),
             moving_scrolls: Vec::new(),
+            scroll_bars: ScrollBars::default(),
             focus_reset_pending: false,
             last_seat: Vec::new(),
             // GP33: each driven slot's fraction at rest starts at the
@@ -1796,6 +1802,7 @@ impl Runtime {
             scroll_clamp_pending: _,
             rows_changed: _,
             moving_scrolls: _,
+            scroll_bars: _,
             focus_reset_pending: _,
             auto_glides: _,
             raised: _,
@@ -4895,7 +4902,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving()
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -7872,6 +7879,7 @@ impl Runtime {
         rects.clear();
         rects.extend_from_slice(self.layout_retained(page, viewport, text));
         let is_scrolled: bool = self.debug_layout_stats().moved > 0;
+        self.show_scrolled_bars(page);
         // A Tabs whose pick changed pans to its picked tab in this frame:
         // the pan is a change of the look, so the frame is resolved and
         // laid out once more, and drawn whole (the draw that follows the
@@ -7930,6 +7938,16 @@ impl Runtime {
         }
         self.find_surface_asks(page, rects);
         self.dirty = false;
+    }
+
+    /// Shows the scroll bars of each box this frame's resolve found at
+    /// another offset. They fade in from the next frame on.
+    fn show_scrolled_bars(&mut self, page: &Page) {
+        for &node in &self.resolve_changes.scrolled {
+            if Bars::read(&self.resolved, page, node, PropKey::Bars) != Some(Bars::Never) {
+                self.scroll_bars.scrolled(node);
+            }
+        }
     }
 
     /// Why `popup` shows, as far as a back request cares. Read from the
@@ -8738,6 +8756,9 @@ pub struct Resolved {
     /// far along each shows, 0 at the off end and 1 at the on end. A
     /// Toggle that is not listed shows its knob at its value.
     pub knob: Vec<(NodeId, f32)>,
+    /// The boxes whose scroll bars show or fade, and how each looks now. A
+    /// box that is not listed shows none, but for `bars=always`.
+    pub(crate) bars: Vec<(NodeId, BarLook)>,
     /// The focused Input's caret (copied from the Runtime).
     pub caret: Option<(NodeId, u32)>,
     /// The focused Input's selected span (copied from the Runtime).
@@ -8940,6 +8961,7 @@ impl Clone for Resolved {
         self.hiding.clone_from(&from.hiding);
         self.auto.clone_from(&from.auto);
         self.knob.clone_from(&from.knob);
+        self.bars.clone_from(&from.bars);
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
         self.selection = from.selection;
@@ -9010,6 +9032,7 @@ impl Resolved {
         self.hiding.clone_from(&from.hiding);
         self.auto.clone_from(&from.auto);
         self.knob.clone_from(&from.knob);
+        self.bars.clone_from(&from.bars);
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
         self.selection = from.selection;
@@ -9062,9 +9085,16 @@ impl Resolved {
             && self.auto == from.auto
             && self.presence == from.presence
             && self.knob == from.knob
+            && self.bars == from.bars
             && self.caret == from.caret
             && self.selection == from.selection
             && self.sel_handles == from.sel_handles
+    }
+
+    /// How the scroll bars of `node` look now. `None`: it shows none, but
+    /// for `bars=always`.
+    pub(crate) fn bar_look(&self, node: NodeId) -> Option<BarLook> {
+        self.bars.iter().find(|(of, _)| *of == node).map(|(_, look)| *look)
     }
 
     /// The prop's current value: state overrides → node props → kind
@@ -9755,7 +9785,7 @@ impl Resolved {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
@@ -9796,6 +9826,7 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     }
     r.auto = auto;
     knobs_in_flight(rt, &mut r.knob);
+    rt.scroll_bars.looks(&mut r.bars);
     fold_seats_and_motion(page, rt, &mut r);
     settle_seats(page, rt, &mut r.seat, &mut Vec::new(), &mut Vec::new());
     r
@@ -10890,6 +10921,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     }
     rt.instant_rows.clear();
     knobs_in_flight(rt, &mut r.knob);
+    rt.scroll_bars.looks(&mut r.bars);
     // The tail, second half. In-flight tweens overlay (they retarget
     // from live values by construction); a motion tween lands in the
     // node's transform as it is pushed.

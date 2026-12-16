@@ -105,7 +105,7 @@ fn shown_files(program: &Program<AppState>) -> Vec<String> {
 /// Press and lift near the right end of the tree's row for `path`.
 fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
     let rect: RectEpx = row_of(program, path).1;
-    tap_at(program, PointEpx { x: rect.x + rect.w - Epx(10.0), y: rect.y + rect.h / 2.0 }, t);
+    tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
 }
 
 /// A project's page lists what lies in the project's folder: folders
@@ -210,6 +210,35 @@ fn a_row_takes_a_press_at_the_windows_left_edge() {
     assert_eq!(content(&program).text_of(PROJECT.picked_file), Some("src/main.rs"));
 }
 
+/// The mouse drags the tree's scroll bar, through the window's page and the
+/// project's page in it: to the end and back, and no row is pressed.
+#[test]
+fn the_trees_scroll_bar_is_dragged() {
+    let folder: PathBuf = project("bar");
+    std::fs::create_dir(folder.join("src/many")).expect("a folder in the test's own folder");
+    for number in 0..200 {
+        std::fs::write(folder.join(format!("src/many/{number:03}.rs")), "").expect("a file in the test's own folder");
+    }
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "src", 2.0);
+    tap_file(&mut program, "src/many", 3.0);
+    let tree: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.files);
+    assert_eq!(row_of(&program, "src").1.w, tree.w, "the bar takes no room from the rows");
+    let at = |y: Epx| PointEpx { x: tree.right() - Epx(5.0), y };
+    program.mouse_moved(at(tree.y + Epx(5.0)), 4.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, true, at(tree.y + Epx(5.0)), 4.1, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    for (y, first_or_last) in [(tree.bottom() + Epx(100.0), "readme.md"), (tree.y - Epx(100.0), "docs")] {
+        program.mouse_moved(at(y), 4.2, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+        let files: Vec<String> = shown_files(&program);
+        assert!([files.first(), files.last()].contains(&Some(&first_or_last.to_string())), "{files:?}");
+    }
+    program.mouse_button(Buttons::PRIMARY, false, at(tree.y), 4.3, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/many")], "the row pressed before");
+}
+
 /// A folder of many files opens with a row for each file in view and no
 /// more, and the End key goes to its last file.
 ///
@@ -288,25 +317,31 @@ fn row_says(program: &Program<AppState>, path: &str) -> (Vec<String>, Option<u32
 #[test]
 fn a_tracker_shows_how_much_is_done_as_it_is_saved() {
     let folder: PathBuf = project("tracker");
-    std::fs::write(folder.join("plan.md"), "- DONE the base\n- TODO the roof\n- LATER a garden\n- CUT a tower\n").expect("the file can be written");
+    std::fs::write(folder.join("todo.md"), "- DONE the base\n- TODO the roof\n- LATER a garden\n- CUT a tower\n").expect("the file can be written");
     let mut program: Program<AppState> = opened(&folder);
     assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(folder.clone())));
     rest(&mut program);
-    assert_eq!(row_says(&program, "plan.md"), (vec!["plan.md".to_string(), "50%".to_string(), "2 of 4 · 1 todo · 1 later".to_string()], Some(50)));
+    assert_eq!(row_says(&program, "todo.md"), (vec!["todo.md".to_string(), "50%".to_string(), "2 of 4 · 1 todo · 1 later".to_string()], Some(50)));
     assert_eq!(row_says(&program, "readme.md"), (vec!["readme.md".to_string()], None), "a file that tracks nothing");
-    assert_eq!((row_of(&program, "plan.md").1.h, row_of(&program, "readme.md").1.h), (Epx(48.0), Epx(25.0)));
+    assert_eq!((row_of(&program, "todo.md").1.h, row_of(&program, "readme.md").1.h), (Epx(48.0), Epx(25.0)));
 
-    tap_file(&mut program, "plan.md", 2.0);
+    tap_file(&mut program, "todo.md", 2.0);
     assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("50%: 2 of 4 · 1 todo · 1 later · 1 done · 1 cut"));
-    save(&mut program, &folder, "plan.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
-    assert_eq!(row_says(&program, "plan.md"), (vec!["plan.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
+    save(&mut program, &folder, "todo.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
+    assert_eq!(row_says(&program, "todo.md"), (vec!["todo.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
     assert_eq!(content(&program).text_of(PROJECT.picked_items), Some("75%: 3 of 4 · 1 later · 2 done · 1 cut"));
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("plan.md")], "the picked file stays picked");
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("todo.md")], "the picked file stays picked");
 
-    // A page that tracked nothing becomes a tracker, and back.
+    // A todo file with no item in it becomes a tracker, and back.
+    save(&mut program, &folder, "todo-later.md", "# Later\n");
+    assert_eq!(row_says(&program, "todo-later.md").1, None);
+    save(&mut program, &folder, "todo-later.md", "# Later\n- [x] lands\n- [ ] flies back\n");
+    assert_eq!(row_says(&program, "todo-later.md").1, Some(50));
+    save(&mut program, &folder, "todo-later.md", "# Later\n");
+    assert_eq!((row_says(&program, "todo-later.md").1, row_of(&program, "todo-later.md").1.h), (None, Epx(25.0)));
+
+    // Only `todo*.md` is counted, whatever another file holds.
     save(&mut program, &folder, "readme.md", "# Moon Lander\n- [x] lands\n- [ ] flies back\n");
-    assert_eq!(row_says(&program, "readme.md").1, Some(50));
-    save(&mut program, &folder, "readme.md", "# Moon Lander\n");
     assert_eq!((row_says(&program, "readme.md").1, row_of(&program, "readme.md").1.h), (None, Epx(25.0)));
 }
 
@@ -323,24 +358,24 @@ fn the_tree_follows_the_disk() {
         program.files_changed(&files.iter().map(|file| folder.join(file)).collect::<Vec<_>>());
         rest(program);
     };
-    std::fs::write(folder.join("docs/new.md"), "- TODO it\n").expect("the file can be written");
+    std::fs::write(folder.join("docs/todo-new.md"), "- TODO it\n").expect("the file can be written");
     std::fs::remove_file(folder.join("Cargo.toml")).expect("the file can be deleted");
     std::fs::write(folder.join("src/unseen.rs"), "").expect("the file can be written");
-    tell(&mut program, &["docs", "docs/new.md", "Cargo.toml", "src/unseen.rs", ".git/index"]);
-    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/new.md", "docs/plan.md", "src", "readme.md"]);
-    assert_eq!(row_says(&program, "docs/new.md").1, Some(0));
+    tell(&mut program, &["docs", "docs/todo-new.md", "Cargo.toml", "src/unseen.rs", ".git/index"]);
+    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/plan.md", "docs/todo-new.md", "src", "readme.md"]);
+    assert_eq!(row_says(&program, "docs/todo-new.md").1, Some(0));
     assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
-    std::fs::rename(folder.join("docs/new.md"), folder.join("docs/old.md")).expect("the file can be renamed");
-    tell(&mut program, &["docs/new.md", "docs/old.md"]);
-    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/old.md", "docs/plan.md", "src", "readme.md"]);
+    std::fs::rename(folder.join("docs/todo-new.md"), folder.join("docs/todo-old.md")).expect("the file can be renamed");
+    tell(&mut program, &["docs/todo-new.md", "docs/todo-old.md"]);
+    assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/plan.md", "docs/todo-old.md", "src", "readme.md"]);
     tap_file(&mut program, "src", 4.0);
     assert!(shown_files(&program).contains(&"src/unseen.rs".to_string()));
     // The OS lost count: everything is looked at again.
-    std::fs::write(folder.join("docs/old.md"), "- DONE it\n").expect("the file can be written");
+    std::fs::write(folder.join("docs/todo-old.md"), "- DONE it\n").expect("the file can be written");
     std::fs::write(folder.join("last.txt"), "").expect("the file can be written");
     tell(&mut program, &[""]);
     assert!(shown_files(&program).contains(&"last.txt".to_string()));
-    assert_eq!(row_says(&program, "docs/old.md").1, Some(100));
+    assert_eq!(row_says(&program, "docs/todo-old.md").1, Some(100));
 }
 
 /// A folder's row says how much of all the todo files in it is done, at
@@ -355,9 +390,10 @@ fn a_folder_says_how_much_of_the_todo_files_in_it_is_done() {
         std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
         std::fs::write(path, text).expect("the file can be written");
     };
-    write("docs/plan.md", "- DONE a\n- DONE b\n- DONE c\n");
-    write("docs/deep/down/more.md", "- TODO a\n");
-    write("target/doc/other.md", "- TODO another's\n");
+    write("docs/todo-plan.md", "- DONE a\n- DONE b\n- DONE c\n");
+    write("docs/deep/down/TODO-more.md", "- TODO a\n");
+    write("target/doc/todo-other.md", "- TODO another's\n");
+    write("docs/guide.md", "- TODO an example of an item\n");
     write(".gitignore", "target/\n");
     let mut program: Program<AppState> = opened(&folder);
     let percent = |program: &Program<AppState>, path: &str| row_says(program, path).0.last().cloned().filter(|word| word.ends_with('%'));
@@ -373,19 +409,19 @@ fn a_folder_says_how_much_of_the_todo_files_in_it_is_done() {
     assert_eq!(row_of(&program, "docs").1.h, Epx(25.0), "no bar: as high as any row");
 
     // Saved deep down, with `docs` closed.
-    write("docs/deep/down/more.md", "- DONE a\n");
-    tell(&mut program, &["docs/deep/down/more.md"]);
+    write("docs/deep/down/TODO-more.md", "- DONE a\n");
+    tell(&mut program, &["docs/deep/down/TODO-more.md"]);
     assert_eq!((percent(&program, "docs"), total(&program)), (Some("100%".to_string()), "100%".to_string()));
 
     // A new file in a closed folder, a folder that is moved in whole, and
     // a build's output.
-    write("docs/deep/new.md", "- TODO a\n- TODO b\n- TODO c\n- TODO d\n");
-    tell(&mut program, &["docs/deep/new.md"]);
+    write("docs/deep/todo.md", "- TODO a\n- TODO b\n- TODO c\n- TODO d\n");
+    tell(&mut program, &["docs/deep/todo.md"]);
     assert_eq!(percent(&program, "docs"), Some("50%".to_string()));
-    write("src/notes/a.md", "- TODO a\n");
+    write("src/notes/todo.md", "- TODO a\n");
     tell(&mut program, &["src/notes"]);
-    write("target/doc/more.md", "- TODO another's\n");
-    tell(&mut program, &["target/doc/more.md", "target"]);
+    write("target/doc/TODO-more.md", "- TODO another's\n");
+    tell(&mut program, &["target/doc/TODO-more.md", "target"]);
     assert_eq!((percent(&program, "docs"), percent(&program, "src"), percent(&program, "target")), (Some("50%".to_string()), Some("0%".to_string()), None));
     tap_file(&mut program, "docs", 2.0);
     tap_file(&mut program, "docs/deep", 3.0);
@@ -405,22 +441,22 @@ fn a_folder_says_how_much_of_the_todo_files_in_it_is_done() {
 fn many_trackers_are_counted_over_frames() {
     let folder: PathBuf = project("many_trackers");
     for number in 0..60 {
-        std::fs::write(folder.join(format!("docs/{number:02}.md")), "- DONE one\n- TODO two\n".repeat(20_000)).expect("the file can be written");
+        std::fs::write(folder.join(format!("docs/todo-{number:02}.md")), "- DONE one\n- TODO two\n".repeat(20_000)).expect("the file can be written");
     }
     let mut program: Program<AppState> = opened(&folder);
     tap_file(&mut program, "docs", 2.0);
     assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").rows().len(), 66);
-    let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/{number:02}.md")).is_some()).count();
+    let counted = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some()).count();
     assert_eq!(counted(&program), 60);
-    assert_eq!(row_says(&program, "docs/00.md").0[1], "50%");
+    assert_eq!(row_says(&program, "docs/todo-00.md").0[1], "50%");
 
     let mut saved: Vec<PathBuf> = Vec::new();
     for number in 0..60 {
-        saved.push(folder.join(format!("docs/{number:02}.md")));
+        saved.push(folder.join(format!("docs/todo-{number:02}.md")));
         std::fs::write(&saved[number], "- DONE one\n- DONE two\n".repeat(20_000)).expect("the file can be written");
     }
     program.files_changed(&saved);
-    let done = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/{number:02}.md")).is_some_and(|progress| progress.percent() == 100)).count();
+    let done = |program: &Program<AppState>| (0..60).filter(|number| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").progress(&format!("docs/todo-{number:02}.md")).is_some_and(|progress| progress.percent() == 100)).count();
     assert!(done(&program) < 60, "not all in one frame");
     rest(&mut program);
     assert_eq!(done(&program), 60);

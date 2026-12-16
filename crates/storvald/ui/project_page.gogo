@@ -8,7 +8,9 @@ uses "progress_bar.gogo"
 View projectPage background=$back {
     Row width=fill, height=fill {
         Column side width=300, height=fill, background=$side {
-            Column width=fill, padding=10, spacing=8 {
+            // 14 at the right, here and in the rows: the tree's scroll bar
+            // lies over the last 10.
+            Column width=fill, padding=10, padding_right=14, spacing=8 {
                 Row width=fill, spacing=8 {
                     Label projectName text="", width=fill, clip_text=true, font_size=16, font_color=$ink
                     // How much of every todo file in the project is done.
@@ -24,13 +26,13 @@ View projectPage background=$back {
             // `row_height=`: rows are made for the files in view only, so a
             // folder of thousands opens as fast as a small one.
             Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
-                // A `.md` file with items that have a status (TODO, DONE, …):
-                // how much of them is completed, and what is left. The
+                // A todo file (`todo*.md`) with items that have a status (TODO,
+                // DONE, …): how much of them is completed, and what is left. The
                 // page counts again as the file is saved.
                 template TreeItem for_type=tracker, row_height=48, $title="", $left="", $percent=0, $percent_text="" {
                     // 26: where a file's name starts beside its arrow's
                     // room.
-                    Column padding=4, padding_left=26, padding_right=10, spacing=2 {
+                    Column padding=4, padding_left=26, padding_right=14, spacing=2 {
                         Row width=fill {
                             Label trackerTitle text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
                             Label percentText text=$percent_text, font_size=12, font_color=$ink
@@ -43,7 +45,7 @@ View projectPage background=$back {
                     when held background=$pick
                 }
                 template TreeItem $title="", $percent_text="" {
-                    Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=10 {
+                    Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                         Label arrow text=">", width=12, font_size=12, font_color=$dim
                         Label title text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
                         // A folder's: how much of the todo files in it is

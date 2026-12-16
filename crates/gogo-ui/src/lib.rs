@@ -43,6 +43,7 @@ pub mod repeat;
 pub mod rich;
 mod row_window;
 pub mod runtime;
+mod scroll_bar;
 pub mod sentence;
 pub mod surface;
 pub mod tabs;

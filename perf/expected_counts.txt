@@ -19,13 +19,13 @@ open_list_page nodes_placed 0
 open_list_page nodes_measured 0
 first_frame_of_list_page allocations 1009
 first_frame_of_list_page nodes_placed 413
-first_frame_of_list_page nodes_measured 910
+first_frame_of_list_page nodes_measured 710
 open_list_page_again allocations 2557
 open_list_page_again nodes_placed 0
 open_list_page_again nodes_measured 0
 first_frame_of_list_page_again allocations 599
 first_frame_of_list_page_again nodes_placed 413
-first_frame_of_list_page_again nodes_measured 910
+first_frame_of_list_page_again nodes_measured 710
 draw_list_of_list_page allocations 7
 draw_list_of_list_page nodes_placed 0
 draw_list_of_list_page nodes_measured 0

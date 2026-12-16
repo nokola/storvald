@@ -535,8 +535,9 @@ pub const TOGGLE_PILL: SizeEpx = SizeEpx::new(44.0, 22.0);
 pub const TOGGLE_TOUCH_EPX: Epx = Epx(44.0);
 /// Air between a native mark and its text.
 pub const MARK_TEXT_GAP: Epx = Epx(8.0);
-/// A scroll bar's column (right) or row (bottom); Godot's default theme at 2× is 8 px.
-pub const SCROLL_BAR_EPX: Epx = Epx(4.0);
+/// How thick a scroll bar is under a mouse, and the room `bars=always` and
+/// `bars=reserve` hold for it.
+pub const SCROLL_BAR_EPX: Epx = Epx(10.0);
 
 /// Does this kind place its children itself (a container), or do the
 /// children place themselves in it (a free parent)? The addon's defaults
@@ -2500,30 +2501,19 @@ impl<'a> Lay<'a> {
         }
     }
 
-    /// The bars' lanes (bottom bar height, right bar width): Godot's
-    /// ScrollContainer keeps a bar's lane out of the content when the
-    /// content overflows that axis and `bars=` is not `never` — 8 device
-    /// px on the phone theme, 4 epx here.
-    fn scroll_bars(&self, id: NodeId, inner: RectEpx) -> (Epx, Epx) {
+    /// The room a Scroll holds for its bars: (under the content, right of
+    /// it).
+    fn scroll_bars(&self, id: NodeId) -> (Epx, Epx) {
+        if !holds_lane(self.res, self.page, id) {
+            return (Epx::ZERO, Epx::ZERO);
+        }
         let (sx, sy) = self.scroll_axes(id);
-        if let Some(held) = lane_of(Bars::read(self.res, self.page, id, PropKey::Bars)) {
-            let lane: Epx = if held { SCROLL_BAR_EPX } else { Epx(0.0) };
-            return (if sx { lane } else { Epx(0.0) }, if sy { lane } else { Epx(0.0) });
-        }
-        let (mut content_w, mut content_h) = (Epx::ZERO, Epx::ZERO);
-        for c in self.visible_children(id) {
-            let (w, h) = self.size_at(c, if sx { None } else { Some(inner.w) });
-            content_w = content_w.max(w);
-            content_h = content_h.max(h);
-        }
-        let bottom = if sx && content_w > inner.w { SCROLL_BAR_EPX } else { Epx(0.0) };
-        let right = if sy && content_h > inner.h { SCROLL_BAR_EPX } else { Epx(0.0) };
-        (bottom, right)
+        (if sx { SCROLL_BAR_EPX } else { Epx::ZERO }, if sy { SCROLL_BAR_EPX } else { Epx::ZERO })
     }
 
     fn place_scroll(&mut self, id: NodeId, inner: RectEpx) {
         let (sx, sy) = self.scroll_axes(id);
-        let (bar_bottom, bar_right) = self.scroll_bars(id, inner);
+        let (bar_bottom, bar_right) = self.scroll_bars(id);
         let inner = RectEpx { x: inner.x, y: inner.y, w: (inner.w - bar_right).max(Epx(0.0)), h: (inner.h - bar_bottom).max(Epx(0.0)) };
         for c in self.visible_children(id) {
             let (min_w, min_h) = self.size_at(c, if sx { None } else { Some(inner.w) });
@@ -2553,16 +2543,8 @@ impl<'a> Lay<'a> {
         // build (G9017); a code write is found here.
         debug_assert!(rows_box(self.page, id).is_some() || Layout::read(self.res, self.page, id, PropKey::Layout).is_none(), "code wrote `layout` on a List with no `layout` block: the List has no box to lay out another way, so the write shows nothing. Write the block in the file: `layout Column {{ repeat … }}`");
         let horizontal = list_is_row(self.page, self.res, id);
-        // bars= (D138): the words a Scroll takes; an overflowing axis
-        // reserves the bar's lane unless `never` (the AUTO mode).
-        let held: bool = match lane_of(Bars::read(self.res, self.page, id, PropKey::Bars)) {
-            Some(held) => held,
-            None => {
-                let probe = self.stack_min(id, Axis::Y, if horizontal { None } else { Some(inner.w) });
-                if horizontal { probe.0 > inner.w } else { probe.1 > inner.h }
-            }
-        };
-        let lane: Epx = if held { SCROLL_BAR_EPX } else { Epx(0.0) };
+        // bars= (D138): the words a Scroll takes.
+        let lane: Epx = if holds_lane(self.res, self.page, id) { SCROLL_BAR_EPX } else { Epx::ZERO };
         let inner = if horizontal {
             RectEpx { x: inner.x, y: inner.y, w: inner.w, h: (inner.h - lane).max(Epx(0.0)) }
         } else {
@@ -3020,15 +3002,11 @@ fn places_each_child_alone(kind: Kind) -> bool {
     !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
-/// The width a Document keeps on its right for its scroll bar: none with
-/// `bars=never`, else the bar's, whether or not the text is longer than
-/// the view.
+/// The room a Document holds on its right for its scroll bar.
 ///
-/// Needed the same in the layout, the Document's lay-out and its draw.
-/// Kept with a short text too, so a reply that grows past the view does
-/// not lay every block out again at a new width when its bar shows.
+/// Needed the same in the layout and in the Document's lay-out.
 pub(crate) fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
-    if Bars::read(res, page, id, PropKey::Bars) == Some(Bars::Never) { Epx(0.0) } else { SCROLL_BAR_EPX }
+    if holds_lane(res, page, id) { SCROLL_BAR_EPX } else { Epx::ZERO }
 }
 
 /// How far a Scroll, a List or a Document moves what it holds, left and up: its
@@ -3961,21 +3939,13 @@ impl LayoutCache {
 /// the viewport) never count.
 /// A List whose rows sit in a `layout Row` strip — the one form that
 /// pans sideways (D128). The strip is the Row child holding the repeat.
-/// Whether a scrolling box holds its bar's lane, as far as its `bars=`
-/// word alone says: `never` holds none; `always` and `reserve` hold it on
-/// every axis the box scrolls, with nothing overflowing too (GP36).
+/// Whether a scrolling box holds its bar's room beside its content:
+/// `bars=always` and `bars=reserve` do, on every way the box scrolls, with
+/// nothing to scroll too (GP36). Any other bar lies over the content.
 ///
-/// Needed so a Scroll and a List read the word the same way, and so the
-/// content keeps its width when a bar comes or goes under `reserve`.
-///
-/// Returns `None` for no word or `auto`: the lane is held while the
-/// content overflows, which the caller measures.
-fn lane_of(mode: Option<Bars>) -> Option<bool> {
-    match mode {
-        Some(Bars::Never) => Some(false),
-        Some(Bars::Always | Bars::Reserve) => Some(true),
-        Some(Bars::Auto) | None => None,
-    }
+/// Needed so a Scroll, a List and a Document read the word the same way.
+fn holds_lane(res: &Resolved, page: &Page, id: NodeId) -> bool {
+    matches!(Bars::read(res, page, id, PropKey::Bars), Some(Bars::Always | Bars::Reserve))
 }
 
 /// How far a Tree's row moves its content in: its `level=` times its
@@ -4328,12 +4298,12 @@ mod tests {
         assert!(rect(&p, &r, "info").h > Epx(12.5), "wrapped to more than one line");
     }
 
-    /// PR6: a horizontal Scroll whose content is wider keeps the bottom
-    /// bar's lane out of the content.
+    /// PR6: a horizontal Scroll whose content is wider holds no room for
+    /// its bar, which lies over the content.
     #[test]
-    fn a_horizontal_scroll_keeps_the_bottom_bar_lane() {
+    fn a_horizontal_scrolls_bar_takes_no_room() {
         let (p, r) = lay("View v {\n Scroll strip allow=horizontal, height=60, valign=top {\n  Row content { Rectangle a 150x40; Rectangle b 150x40 }\n }\n}\n", 200.0, 300.0);
-        assert_eq!(rect(&p, &r, "content").h, Epx(56.0));
+        assert_eq!(rect(&p, &r, "content").h, Epx(60.0));
         assert_eq!(rect(&p, &r, "content").w, Epx(300.0));
     }
 
@@ -4341,8 +4311,8 @@ mod tests {
     fn scroll_content_takes_the_viewport_and_scrolls_past() {
         let (p, r) = lay("View v {\n Scroll list height=100 {\n  Column content { Rectangle a height=80; Rectangle b height=80 }\n }\n}\n", 200.0, 300.0);
         assert_eq!(rect(&p, &r, "list"), RectEpx::new(0.0, 0.0, 200.0, 100.0));
-        // The auto scroll bar keeps its 4-epx column out of the content.
-        assert_eq!(rect(&p, &r, "content"), RectEpx::new(0.0, 0.0, 196.0, 160.0));
+        // The scroll bar lies over the content.
+        assert_eq!(rect(&p, &r, "content"), RectEpx::new(0.0, 0.0, 200.0, 160.0));
         assert_eq!(rect(&p, &r, "b").y, Epx(80.0));
     }
 

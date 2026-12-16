@@ -11,7 +11,7 @@ Scroll height=100, width=hug {
 
 On an axis that does not pan, the content is held to the Scroll: a `fill` column is the Scroll's width, wrap text wraps there, and one line too long to wrap is cut at the edge on its own instead of widening every row with it.
 
-`bars=auto|never|always|reserve` picks the scrollbar look on the scrolling axes — `never` hides the bar but the axis still pans (the handheld look), `reserve` shows like auto but always holds the bar's space so content doesn't shift.
+`bars=auto|never|always|reserve` says when the scroll bar shows — `auto` (default) over the content, coming and going with the mouse and the scroll; `never` hides it but the axis still pans (the handheld look); `reserve` comes and goes beside the content, in room held for it; `always` is always there. The mouse drags a bar; a finger drags the content.
 
 A capped hug axis scrolls PAST its cap: `height=hug, max_height=300` follows the content up to 300 epx, then the axis scrolls — the `List` doctrine, on Scroll. The Scroll's own minimum stops at the cap, so it works under containers too:
 

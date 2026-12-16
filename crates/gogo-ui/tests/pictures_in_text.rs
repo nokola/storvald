@@ -272,7 +272,7 @@ fn a_documents_picture_alone_is_a_block_as_wide_as_the_text_at_most() {
     assert!(!folders.is_empty() && folders.iter().all(|folder| folder.as_deref() == Some(Path::new("notes"))), "{folders:?}");
     let texts: Vec<(String, RectEpx, TextAlign)> = fx.texts();
     let (_, wide, _) = texts.iter().find(|(words, _, _)| words == "\u{FFFC}").expect("the wide picture shows").clone();
-    assert!((wide.h - wide.w * 0.5).0.abs() < 0.01 && wide.w < Epx(400.0), "as wide as the text, half as tall: {wide:?}");
+    assert!((wide.h - wide.w * 0.5).0.abs() < 0.01 && wide.w <= Epx(400.0), "as wide as the text, half as tall: {wide:?}");
     assert!(texts.iter().any(|(words, _, _)| words == "Late"), "a picture loading shows its words");
     let end: RectEpx = texts.iter().find(|(words, _, _)| words == "End.").expect("End shows").1;
     fx.text.land("late.png", FoundPicture::Ready { image: ImageKey::new(9), size: WholeSizePx::new(100, 120) });
