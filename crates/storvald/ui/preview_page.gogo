@@ -61,6 +61,18 @@ page {
                         Button .ToolPick text=$item.label, font_size=12, font_color=$ink, on:activate=VariantPicked
                     }
                 }
+                // Made-up rows in each `repeat` of the page, where code puts
+                // real ones: "Title 1", "Title 2" … Kept through saves.
+                // Shown when the page has a repeat.
+                Row rowTools spacing=2, visibility=gone {
+                    Rectangle width=1, height=16, color=$rule
+                    gap 2
+                    choice sampleRows value=threeRows, on:change=SampleRowsPicked {
+                        Radio noRows .ToolPick { Label text="0 rows", font_size=12, font_color=$ink }
+                        Radio threeRows .ToolPick { Label text="3 rows", font_size=12, font_color=$ink }
+                        Radio tenRows .ToolPick { Label text="10 rows", font_size=12, font_color=$ink }
+                    }
+                }
             }
             // The mistake and its line. The page under it is the last one the
             // file made with none.

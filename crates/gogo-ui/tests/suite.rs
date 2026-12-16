@@ -106,6 +106,7 @@ mod row_handlers;
 mod row_height;
 mod row_templates;
 mod run_taps;
+mod sample_rows;
 mod scroll_bars;
 mod splitter;
 mod dock;

@@ -22,7 +22,7 @@ use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
-use crate::ui::preview_page::{Handler, NAMES, PAGE, ShownAs, Signal, Size};
+use crate::ui::preview_page::{Handler, NAMES, PAGE, SampleRows, ShownAs, Signal, Size};
 
 /// The outline of each box the line picked in the file's text makes: the
 /// accent of `look.gogo`.
@@ -63,6 +63,16 @@ pub fn screen_of(size: Size) -> Option<SizeEpx> {
     }
 }
 
+/// How many made-up rows each repeat of the page shows for `rows`, a pick
+/// of the preview's toolbar.
+fn count_of(rows: SampleRows) -> usize {
+    match rows {
+        SampleRows::NoRows => 0,
+        SampleRows::ThreeRows => 3,
+        SampleRows::TenRows => 10,
+    }
+}
+
 /// Whether the file at `path` is a `.gogo` file: one that has a preview.
 pub fn is_gogo(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("gogo"))
@@ -93,6 +103,16 @@ struct Preview {
     /// Two pages of the same number have the same boxes, and a page made
     /// again keeps the state of the one before (`keeping_state`).
     shape: u64,
+    /// The page has a `repeat`: the toolbar shows how many made-up rows
+    /// it gets.
+    has_repeats: bool,
+}
+
+impl Preview {
+    /// A compile that brought no page: `problem` says why.
+    fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
+        Preview { page: None, problem: Some(problem), uses, stamp, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false }
+    }
 }
 
 /// `compiled`'s boxes as one number (`Preview::shape`).
@@ -222,7 +242,7 @@ fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
 fn compile_file(folder: &Path, path: &str) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
-        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 },
+        Err(why) => return Preview::without_page(format!("Cannot be read: {why}"), Vec::new(), 0),
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     text.hash(&mut *stamp.borrow_mut());
@@ -258,7 +278,7 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
     if is_widgets {
         let own: Vec<&str> = compiled.widgets.iter().map(|widget| widget.name.as_str()).filter(|widget| declares(&text, widget)).collect();
         if own.is_empty() {
-            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
+            return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish());
         }
         let (shown, lines): (String, Vec<(u32, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
@@ -266,18 +286,19 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let widget: Option<&str> = lines.iter().find(|(line, _)| diag.file.is_empty() && *line == diag.line).map(|(_, widget)| widget.as_str());
             let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("{widget} cannot show alone: {}", diag.message));
-            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
+            return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish());
         }
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some(mistake) = mistake {
-        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish(), lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 };
+        return Preview::without_page(mistake, uses, stamp.finish());
     }
     let lines: Vec<Option<BoxLine>> = box_lines(&compiled, path, &asked.borrow(), is_widgets);
     let arrangements: Vec<String> = compiled.page.arrangements.iter().map(|name| compiled.page.str(*name).to_string()).collect();
     let variants: Vec<String> = variants_of(&compiled);
     let shape: u64 = shape_of(&compiled);
+    let has_repeats: bool = !compiled.page.repeats.is_empty();
     let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
     let mut problem: Option<String> = None;
     for file in page.files() {
@@ -289,7 +310,7 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape }
+    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -335,13 +356,16 @@ pub struct PreviewPage {
     picked: Option<NodeId>,
     /// The boxes of the page that shows (`Preview::shape`).
     shape: u64,
+    /// How many made-up rows each repeat of the page shows, as picked on
+    /// the toolbar. Kept through saves.
+    sample_rows: usize,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0 }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows) }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -481,7 +505,7 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("Cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0 },
+            Err(RecvTimeoutError::Disconnected) => Preview::without_page("Cannot be compiled now.".to_string(), Vec::new(), 0),
         };
         self.compiling = None;
         self.show(host, preview);
@@ -507,7 +531,7 @@ impl PreviewPage {
                 self.variant = self.variant.take().filter(|picked| preview.variants.contains(picked));
                 // What was done in the page that shows stays, when the new
                 // one has the same boxes.
-                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state();
+                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state().with_sample_rows(self.sample_rows);
                 if !host.app.settings.plays_preview_entrances {
                     shown = shown.without_entrances();
                 }
@@ -528,6 +552,7 @@ impl PreviewPage {
                 }
                 self.arrangements = preview.arrangements;
                 self.variants = preview.variants;
+                host.ui.set_visible(NAMES.row_tools, preview.has_repeats);
                 self.hovered = None;
                 self.show_names(host);
             }
@@ -600,6 +625,15 @@ impl Page<AppState> for PreviewPage {
                 let variant: String = self.variant.clone().unwrap_or_default();
                 host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.set_theme_variant(&host.ui.page, &variant));
                 self.show_names(host);
+            }
+            // An error: no made-up item fits a row; that repeat shows none.
+            Handler::SampleRowsPicked(rows) => {
+                self.sample_rows = count_of(rows);
+                let n: usize = self.sample_rows;
+                host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
+                    let ui = &mut *host.ui;
+                    let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
+                });
             }
             // A click: the box it is on is picked, and Pick turns off.
             Handler::PickPressed => {

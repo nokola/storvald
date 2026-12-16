@@ -46,6 +46,7 @@ pub mod repeat;
 pub mod rich;
 mod row_window;
 pub mod runtime;
+mod sample_rows;
 mod saved_layout;
 mod scroll_bar;
 pub mod sentence;

@@ -2718,6 +2718,18 @@ fn task(id: i64, title: &str, done: bool) -> Item {
   `self.names.marks.at(root).knob` in the widget's code. Its plain row's
   struct is named with the widget first (`StripTagsSlot` for `repeat
   tags` in a `Strip`).
+- **Made-up rows**: `Runtime::show_sample_rows(&mut page, 3)` gives every
+  repeat of the page 3 rows of made-up items, for a page shown with no
+  code (a tool's preview of a `.gogo` file). Each item has the fields its
+  row reads, of the type the first property that reads it takes:
+  `text=$item.title` reads "Title 1", "Title 2" …, a color, a length, true
+  or false and a word of the property's set come round, a `value=` sits
+  between its control's `min=` and `max=`, and a `type=` field names each
+  type of row in turn. A Tree's rows are a folder, then a leaf under it,
+  with its folders open; a counted repeat shows its first rows as its
+  file writes them. At 0 the `empty { }` content shows. It returns the
+  first repeat's refusal (a field `text=` and `value=` both read fits no
+  item), after the other repeats are filled.
 - **Not supported**: a repeat inside another repeat's template. It is
   a build error (G9018): code fills a repeat by its one name, and every
   outer row would hold one. A repeat inside a widget
@@ -5743,7 +5755,8 @@ with no motion: a tool that makes the page again at each save keeps them.
 `.keeping_state()` takes the state of the page it replaces in its box
 when both have the same boxes, as a hot reload keeps it (a value, a typed
 text, a switch, a scroll); `.without_entrances()` plays no `on:show`
-entrance when it shows.
+entrance when it shows; `.with_sample_rows(3)` shows 3 made-up rows in
+each `repeat` from its first frame (`Runtime::show_sample_rows`, Repeat).
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws

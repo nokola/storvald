@@ -1978,6 +1978,9 @@ pub struct FileOnlyPage {
     keeps_state: bool,
     /// Its entrances play when it shows (`without_entrances`).
     plays_entrances: bool,
+    /// How many made-up rows each repeat of its file shows
+    /// (`with_sample_rows`); `None`: none, as with no code.
+    sample_rows: Option<usize>,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -1990,7 +1993,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -2009,7 +2012,7 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None }
     }
 
     /// The page, in the arrangement `name` its file declares from its
@@ -2053,6 +2056,20 @@ impl FileOnlyPage {
     /// and lets the person switch the entrances off.
     pub fn without_entrances(mut self) -> FileOnlyPage {
         self.plays_entrances = false;
+        self
+    }
+
+    /// The page, with `n` rows of made-up items in each `repeat` of its
+    /// file from its first frame on (`Runtime::show_sample_rows`): text
+    /// fields read "Title 1", "Title 2" …
+    ///
+    /// Needed by a tool that previews a file: with no code, a repeat has
+    /// no rows, and the page shows nothing of what a row looks like.
+    ///
+    /// Gotcha: a repeat whose row no made-up item fits (one field read as
+    /// text and as a number) shows no rows, and says nothing.
+    pub fn with_sample_rows(mut self, n: usize) -> FileOnlyPage {
+        self.sample_rows = Some(n);
         self
     }
 }
@@ -2111,6 +2128,10 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         let ui: &mut PageUi = &mut *host.ui;
         ui.runtime.set_visible(&mut ui.page, NodeId::new(0), true);
+        // An error: no made-up item fits a row; that repeat shows none.
+        if let Some(n) = self.sample_rows {
+            let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
+        }
         if let Some(variant) = &self.variant {
             ui.runtime.set_theme_variant(&ui.page, variant);
         }

@@ -1421,10 +1421,10 @@ fn a_save_keeps_what_was_done_in_the_page() {
     let entrances: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.entrances).center()).expect("the file has a preview");
     tap_at(&mut program, entrances, 3.0);
     save(&mut program, "Four", "");
-    assert_eq!(page_state(&mut program, "ui/menu.gogo").1, false, "the switch off: in place at once");
+    assert!(!page_state(&mut program, "ui/menu.gogo").1, "the switch off: in place at once");
     tap_at(&mut program, entrances, 4.0);
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Four".to_string())));
-    assert_eq!(page_state(&mut program, "ui/menu.gogo").1, true, "turned on: they play at once");
+    assert!(page_state(&mut program, "ui/menu.gogo").1, "turned on: they play at once");
 }
 
 /// A box picked with Pick stays picked, and the toolbar shows it in a
@@ -1486,6 +1486,58 @@ fn a_picked_box_is_shown_in_a_state() {
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
     assert!(!has_states(&mut program) && !is_held(&mut program), "other boxes: no box picked");
+}
+
+/// The rows of the repeat `tasks` of the page beside the open `.gogo`
+/// file at `path`, and whether its Button `pin` is on.
+fn task_rows(program: &mut Program<AppState>, path: &str) -> (usize, bool) {
+    in_preview(program, path, |_, host| {
+        let mut rows: Option<(usize, bool)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let tasks: NodeId = host.ui.page.find("tasks").expect("the page has its repeat");
+            let pin: NodeId = host.ui.page.find("pin").expect("the page has its Button");
+            rows = Some((host.ui.rows(tasks).len(), host.ui.is_checked(pin)));
+        });
+        rows.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// A page with a `repeat` shows 3 made-up rows in it, and the toolbar
+/// picks 0, 3 or 10; a save keeps the pick and what was done in the page.
+/// A page with no repeat shows no such tools.
+///
+/// Red when a repeat shows no rows, a pick changes nothing, a save takes
+/// the rows back to 3, or the tools show for a page with no repeat.
+#[test]
+fn a_repeat_shows_made_up_rows_in_a_preview() {
+    let folder: PathBuf = project("sample_rows");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |words: &str| format!("View menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\"\n        Button pin text=\"Pin\", toggle=true, width=200, height=60\n        repeat tasks by $item.id {{\n            empty {{ Label text=\"Nothing yet\" }}\n            Label text=$item.title\n        }}\n    }}\n}}\n");
+    std::fs::write(folder.join("ui/menu.gogo"), text("One")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("One".to_string())));
+    assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (3, false), "3 rows from the first frame");
+    let is_shown = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.row_tools).w > Epx::ZERO).expect("the file has a preview");
+    assert!(is_shown(&mut program), "a repeat: the rows tools");
+    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    let ten: PointEpx = tool(&mut program, PREVIEW.ten_rows.node());
+    tap_at(&mut program, ten, 2.0);
+    assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (10, false));
+    let pin: PointEpx = shown_at(&mut program, "ui/menu.gogo", "pin");
+    tap_at(&mut program, pin, 3.0);
+    std::fs::write(folder.join("ui/menu.gogo"), text("Saved")).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
+    assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (10, true), "a save keeps the pick and the Button");
+    let none: PointEpx = tool(&mut program, PREVIEW.no_rows.node());
+    tap_at(&mut program, none, 4.0);
+    assert_eq!(task_rows(&mut program, "ui/menu.gogo").0, 0);
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Plain\"\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Plain".to_string())));
+    assert!(!is_shown(&mut program), "no repeat: no rows tools");
 }
 
 /// A `.gogo` file of widgets shows each widget it declares, one under

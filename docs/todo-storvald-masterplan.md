@@ -1181,6 +1181,10 @@ no folder dialog, no sound, no setting it saves.
     - BUILT 2026-12-16, GT6 (arrangements) and GT10's theme variants
       (not pushed yet); the rows of
       [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.
+    - BUILT 2026-12-16, GT7 (a save keeps what was done), GT8
+      (entrances on or off), GT9 (a picked box in a state) and GT5
+      (made-up rows: "0 rows", "3 rows", "10 rows"), not pushed yet;
+      the rows of [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
