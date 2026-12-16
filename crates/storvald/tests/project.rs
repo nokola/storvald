@@ -928,7 +928,7 @@ fn previewed(program: &mut Program<AppState>, path: &str, node: &str) -> (Option
     }
     frame(program, 1.0 / 60.0);
     in_preview(program, path, |_, host| {
-        let is_problem_shown: bool = rect(&host.ui, PREVIEW.problem).h > Epx::ZERO;
+        let is_problem_shown: bool = rect(host.ui, PREVIEW.problem).h > Epx::ZERO;
         let problem: Option<String> = host.ui.text_of(PREVIEW.problem.node()).filter(|_| is_problem_shown).map(str::to_string);
         let mut words: Option<String> = None;
         host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
@@ -944,7 +944,7 @@ fn previewed(program: &mut Program<AppState>, path: &str, node: &str) -> (Option
 /// the bar between them.
 fn is_preview_shown(program: &mut Program<AppState>, path: &str) -> bool {
     read_file_to_the_end(program, path);
-    in_file(program, path, |_, host| rect(&host.ui, FILE.preview).w > Epx::ZERO && rect(&host.ui, FILE.split).w > Epx::ZERO)
+    in_file(program, path, |_, host| rect(host.ui, FILE.preview).w > Epx::ZERO && rect(host.ui, FILE.split).w > Epx::ZERO)
 }
 
 /// Opens the file at `path` in a pane of its own, as a link to it does.
