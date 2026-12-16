@@ -1,11 +1,11 @@
-# `compile_controls_page` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 3157050 in all.
+# `compile_controls_page` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 3157045 in all.
 # A function's own code only: what it calls is counted at the called function.
 274208 _int_malloc
 246874 <gogo_ui::compile::Compiler>::node_inner'2
-232278 __memcpy_avx_unaligned_erms
+232274 __memcpy_avx_unaligned_erms
 206504 <gogo_ui::page::PropKey>::from_word
 176002 gogo_ui::lexer::lex
-154138 _int_free_merge_chunk
+154132 _int_free_merge_chunk
 136857 __memcmp_avx2_movbe
 111463 <gogo_ui::parser::Parser>::items'2
 109461 free
@@ -115,7 +115,7 @@
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 792 <alloc::raw_vec::RawVec<gogo_ui::compile::TmpNode>>::grow_one
 757 gogo_ui::page::palette_color
-698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+703 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 675 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
