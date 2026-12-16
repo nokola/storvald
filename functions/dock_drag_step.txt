@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 534773 in all.
+# `dock_drag_step` at commit 5d62a5887de0edcd6e106c059ffc650720ac645c: instructions by function, 534771 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -51,9 +51,9 @@
 90 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 85 <gogo_ui::dock::Part>::is_folded
-76 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 75 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::group_count::{closure#0}>'2
 74 <gogo_ui::draw::DrawCache>::run
+74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <gogo_ui::input::Input>::touch

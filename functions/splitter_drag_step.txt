@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 7522980 in all.
+# `splitter_drag_step` at commit 5d62a5887de0edcd6e106c059ffc650720ac645c: instructions by function, 7522978 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -130,10 +130,10 @@
 81 <gogo_ui::input::Input>::touch
 80 gogo_ui::layout::scroll_axes_of
 80 parley::layout::line_break::hangs::<()>
-76 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 76 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 75 <gogo_text::TextEngine>::narrowest_wrap
 74 <gogo_ui::draw::DrawCache>::run
+74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 74 gogo_text::parley_parts::face_and_lines
 72 <gogo_ui::layout::LayoutCache>::remember_part
 72 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle

@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 8370829 in all.
+# `dock_bar_step` at commit 5d62a5887de0edcd6e106c059ffc650720ac645c: instructions by function, 8370834 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -89,7 +89,7 @@
 702 gogo_ui::layout::written_rows_kind
 567 <gogo_ui::page::Placement>::write
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-448 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
@@ -140,10 +140,10 @@
 81 <gogo_ui::input::Input>::touch
 80 parley::layout::line_break::hangs::<()>
 77 gogo_ui::runtime::ladder_node
-76 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 76 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 75 <gogo_ui::runtime::Runtime>::write_pane_size
 74 <gogo_ui::draw::DrawCache>::run
+74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 74 gogo_text::parley_parts::face_and_lines
 72 <gogo_ui::layout::LayoutCache>::remember_part
 70 gogo_ui::runtime::ladder_motion_and_seat

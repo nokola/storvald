@@ -1,4 +1,4 @@
-# `dock_drop` at commit d6dce789b5fc0dafa0000cc549ee08babe5cdaf0: instructions by function, 2197940 in all.
+# `dock_drop` at commit 5d62a5887de0edcd6e106c059ffc650720ac645c: instructions by function, 2200773 in all.
 # A function's own code only: what it calls is counted at the called function.
 721305 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
 121417 <gogo_ui::page::Page>::prop_by_id
 119390 __memcpy_avx_unaligned_erms
-115844 __memcmp_avx2_movbe
+118679 __memcmp_avx2_movbe
 45888 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -151,7 +151,7 @@
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 75 <gogo_ui::runtime::Runtime>::drop_in_dock
-75 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+73 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 72 <alloc::raw_vec::RawVec<char>>::grow_one
 70 <gogo_ui::runtime::Runtime>::picked_tab_row::<gogo_ui::page::NodeId>
 69 <turbodot::pages::PageStack>::next_autorepeats
