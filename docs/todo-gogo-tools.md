@@ -44,7 +44,7 @@ sub-line.
 | GT8 | **Entrance animations on or off**, kept between runs. On, each save plays them again, which is how one is tuned (panel:208) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
 | GT9 | NEW **Force a state**: show the picked box `hovered`, `held`, `focused`, `selected` or `disabled` with no mouse on it | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
 | GT10 | NEW **Theme variant and language**: a menu for each when the project has more than one (light and dark; a long German text) | <span style='color:red'>TODO</span> the user, 2026-12-16: build now, with MP25's second step; PENDING - the build |
-| GT29 | NEW **A file of widgets shows its widgets**, one under another, each with its name, where it said "This file has no View" (the user, 2026-12-16: "can we get the widget instead?") | <span style='color:red'>TODO</span> PENDING - the build, with MP25's second step |
+| GT29 | NEW **A file of widgets shows its widgets**, one under another, each with its name, where it said "This file has no View" (the user, 2026-12-16: "can we get the widget instead?") | <span style='color:orange'>PENDING</span> - the user's eyes on it. BUILT 2026-12-16 (Claude's choices, for review): the widgets the file declares itself, not those of a file it `uses`, by name order, each at its defaults under a small gray line with its name, in a list that scrolls; a widget that cannot show alone says so ("Chip cannot show alone: …"); a file of `$values` and styles alone says "No View or widget to show.". Tests: `a_file_of_widgets_shows_its_widgets`, two unit tests; two red checks went red |
 
 ## 2. Looking closer
 

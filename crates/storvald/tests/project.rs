@@ -1084,6 +1084,34 @@ fn a_previews_own_picture_is_drawn() {
     assert!(red > 200 && green < 60 && blue < 60, "the picture's red: ({red}, {green}, {blue})");
 }
 
+/// A `.gogo` file of widgets shows each widget it declares, one under
+/// another with its name over it, and not those of a file it `uses`; a file
+/// of `$values` alone says it has nothing to show.
+///
+/// Red when a file of widgets shows no page, or shows a widget of a file
+/// it uses.
+#[test]
+fn a_file_of_widgets_shows_its_widgets() {
+    let folder: PathBuf = project("widgets");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/look.gogo"), "$ink = #FF0000\n").expect("written");
+    std::fs::write(folder.join("ui/badge.gogo"), "widget Badge {\n    Label words text=\"New\"\n}\n").expect("written");
+    std::fs::write(folder.join("ui/parts.gogo"), "uses \"badge.gogo\"\nuses \"look.gogo\"\nwidget Pill {\n    Label words text=\"Pill\", font_color=$ink\n}\nwidget Chip {\n    Badge inner\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/parts.gogo");
+    assert_eq!(previewed(&mut program, "ui/parts.gogo", "name0"), (None, Some("Chip".to_string())));
+    assert_eq!(previewed(&mut program, "ui/parts.gogo", "name1"), (None, Some("Pill".to_string())));
+    let names: usize = in_preview(&mut program, "ui/parts.gogo", |_, host| {
+        let mut names: usize = 0;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| names = (0..4).filter(|at| host.ui.page.find(&format!("name{at}")).is_some()).count());
+        names
+    })
+    .expect("the file has a preview");
+    assert_eq!(names, 2, "its own two widgets, not Badge of the file it uses");
+    open(&mut program, "ui/look.gogo");
+    assert_eq!(previewed(&mut program, "ui/look.gogo", "name0"), (Some("No View or widget to show.".to_string()), None));
+}
+
 /// A `.gogo` file open at a start shows its page beside its text: the
 /// file's page makes its preview however it was made.
 ///

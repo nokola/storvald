@@ -51,6 +51,36 @@ struct Preview {
     stamp: u64,
 }
 
+/// What the preview says of a file that makes no page and has no widget:
+/// a file of styles and `$values` only.
+const NOTHING_TO_SHOW: &str = "No View or widget to show.";
+
+/// Whether `text`, a `.gogo` file, declares the widget `name` itself, on a
+/// line of its own: `widget ProgressBar $value=0 {`.
+///
+/// Needed because a compile lists the widgets of the files the file `uses`
+/// too, and a file of widgets shows its own.
+fn declares(text: &str, name: &str) -> bool {
+    text.lines().any(|line| line.trim_start().strip_prefix("widget ").is_some_and(|rest| rest.trim_start().split(|c: char| !(c.is_alphanumeric() || c == '_')).next() == Some(name)))
+}
+
+/// A page that shows each widget of `names`, declared in the file `file`
+/// (`menu_widgets.gogo`), one under another with its name over it, in a
+/// list that scrolls.
+///
+/// Returns the page's text, and the line of each widget in it.
+fn widgets_page(file: &str, names: &[&str]) -> (String, Vec<(u32, String)>) {
+    let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
+    let mut lines: Vec<(u32, String)> = Vec::with_capacity(names.len());
+    for (at, name) in names.iter().enumerate() {
+        text.push_str(&format!("            Column shown{at} width=fill, spacing=4 {{\n                Label name{at} text=\"{name}\", font_size=11, font_color=#8A8F98\n"));
+        lines.push((text.lines().count() as u32 + 1, name.to_string()));
+        text.push_str(&format!("                {name} widget{at}\n            }}\n"));
+    }
+    text.push_str("        }\n    }\n}\n");
+    (text, lines)
+}
+
 /// `diag`, an error of a compile, in words with its line: "Line 12: …", or
 /// "look.gogo, line 3: …" for a line of a file the page `uses`.
 fn in_words(diag: &Diagnostic) -> String {
@@ -113,14 +143,28 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         let file: PathBuf = res_folder.join(key.strip_prefix("res://").unwrap_or(key));
         std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))
     };
-    let compiled: Compiled = compile_with(&text, &loader, CompileOptions { source_name: name, assets: Some(&read_asset), ..CompileOptions::default() });
+    let options = || CompileOptions { source_name: name, assets: Some(&read_asset), ..CompileOptions::default() };
+    let mut compiled: Compiled = compile_with(&text, &loader, options());
+    let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words);
+    // A file of widgets: its own widgets, each one under another.
+    if mistake.is_none() && compiled.page.nodes.is_empty() {
+        let own: Vec<&str> = compiled.widgets.iter().map(|widget| widget.name.as_str()).filter(|widget| declares(&text, widget)).collect();
+        if own.is_empty() {
+            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish() };
+        }
+        let (shown, lines): (String, Vec<(u32, String)>) = widgets_page(name, &own);
+        compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
+        // A mistake of the page made here: the widget that cannot show.
+        if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
+            let widget: Option<&str> = lines.iter().find(|(line, _)| diag.file.is_empty() && *line == diag.line).map(|(_, widget)| widget.as_str());
+            let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("{widget} cannot show alone: {}", diag.message));
+            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish() };
+        }
+    }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
-    if let Some(mistake) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words) {
+    if let Some(mistake) = mistake {
         return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish() };
-    }
-    if compiled.page.nodes.is_empty() {
-        return Preview { page: None, problem: Some("This file has no View, so it makes no page.".to_string()), uses, stamp: stamp.finish() };
     }
     let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
     let mut problem: Option<String> = None;
@@ -258,6 +302,22 @@ impl Page<AppState> for PreviewPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_widget_is_declared_on_a_line_of_its_own() {
+        let text: &str = "uses \"look.gogo\"\nwidget Pill $label=\"\" {\n}\n  widget Chip{\n}\n// widget Gone {\n";
+        assert!(declares(text, "Pill") && declares(text, "Chip"));
+        assert!(!declares(text, "Gone") && !declares(text, "Pil") && !declares(text, "look"));
+    }
+
+    #[test]
+    fn each_widget_shown_has_its_line() {
+        let (text, lines): (String, Vec<(u32, String)>) = widgets_page("parts.gogo", &["Chip", "Pill"]);
+        assert!(text.starts_with("uses \"parts.gogo\"\n"), "{text}");
+        for (line, name) in lines {
+            assert_eq!(text.lines().nth(line as usize - 1).map(str::trim), Some(format!("{name} widget{}", if name == "Chip" { 0 } else { 1 }).as_str()));
+        }
+    }
 
     #[test]
     fn a_gogo_file_is_told_by_its_ending() {
