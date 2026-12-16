@@ -614,6 +614,21 @@ impl PagePlatform {
         runtime.set_shows_ads(self.shows_ads);
     }
 
+    /// The platform for a child page laid out at a size of its own, as on
+    /// a device of that size (`PageUi::set_child_page_size`): its screen
+    /// is that size's, with no safe area.
+    pub fn on_device(&self, size: SizeEpx) -> PagePlatform {
+        PagePlatform {
+            safe: EdgesEpx::default(),
+            orientation: Orientation::from_view(size),
+            class: ScreenClass::from_view(size),
+            epx_per_dp: self.epx_per_dp,
+            locale: self.locale.clone(),
+            #[cfg(feature = "ads")]
+            shows_ads: self.shows_ads,
+        }
+    }
+
     /// The platform for a child page laid out at `rect` inside `window`,
     /// both in epx: at each edge, the part of the inset that the distance
     /// from `rect` to the window's edge does not already cover.
@@ -653,6 +668,39 @@ pub(crate) fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -
         (None, None) => true,
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         _ => false,
+    }
+}
+
+/// How a child page laid out at a size of its own shows in its box
+/// (`PageUi::set_child_page_size`): its layout drawn `scale` times as
+/// large about `origin` (the box's corner, where the layout starts), then
+/// moved by `offset` to the box's middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageFit {
+    pub origin: PointEpx,
+    pub scale: f32,
+    pub offset: PointEpx,
+}
+
+impl PageFit {
+    /// The fit of a page laid out at `size` in a box at `rect`: as large as
+    /// fits, never larger than it is, in the box's middle.
+    pub fn of(size: SizeEpx, rect: RectEpx) -> PageFit {
+        let scale: f32 = if size.w > Epx::ZERO && size.h > Epx::ZERO { (rect.w / size.w).min(rect.h / size.h).clamp(0.0, 1.0) } else { 1.0 };
+        PageFit { origin: PointEpx { x: rect.x, y: rect.y }, scale, offset: PointEpx { x: (rect.w - size.w * scale) / 2.0, y: (rect.h - size.h * scale) / 2.0 } }
+    }
+
+    /// `at`, a point of the window, as the page's layout has it.
+    pub fn to_page(self, at: PointEpx) -> PointEpx {
+        if self.scale <= 0.0 {
+            return at;
+        }
+        PointEpx { x: self.origin.x + (at.x - self.origin.x - self.offset.x) / self.scale, y: self.origin.y + (at.y - self.origin.y - self.offset.y) / self.scale }
+    }
+
+    /// `at`, a point of the page's layout, as the window shows it.
+    pub fn to_window(self, at: PointEpx) -> PointEpx {
+        PointEpx { x: self.origin.x + (at.x - self.origin.x) * self.scale + self.offset.x, y: self.origin.y + (at.y - self.origin.y) * self.scale + self.offset.y }
     }
 }
 
@@ -737,6 +785,13 @@ pub struct PageUi {
     pub is_modal: bool,
     /// Where the page is drawn this frame; `None` = in place, not faded.
     pub pose: Option<PagePose>,
+    /// How the page shows in its box when the box gave it a size of its
+    /// own (`set_child_page_size`): smaller, in the box's middle. `None`
+    /// for any other page.
+    pub(crate) fit: Option<PageFit>,
+    /// The boxes of this page that give their child page a size of its
+    /// own, with that size (`set_child_page_size`).
+    child_sizes: Vec<(NodeId, SizeEpx)>,
     /// The rectangle the page lays out in, in epx; `None` = the whole
     /// window. The program sets it for a child page and for a backdrop
     /// page shown in a box, on whole device pixels.
@@ -860,6 +915,8 @@ impl PageUi {
             laid_out_for: (WholeSizePx::new(0, 0), PxPerEpx(0.0), None),
             is_modal: false,
             pose: None,
+            fit: None,
+            child_sizes: Vec::new(),
             viewport: None,
             mouse_capture_seen: None,
             is_layout_new: false,
@@ -1028,7 +1085,74 @@ impl PageUi {
     /// Whether anything of this page is under `at`, in epx. The
     /// page's root counts.
     pub fn covers(&self, at: PointEpx) -> bool {
-        self.is_shown() && self.kept.rects()[0].contains(at)
+        self.is_shown() && self.kept.rects()[0].contains(self.to_page(at))
+    }
+
+    /// Gives the child page of box `node` a size of its own: it is laid
+    /// out at `size` as on a device of that size (its `when screen.…`
+    /// looks as there, no safe area), and drawn smaller to fit the box,
+    /// in its middle, never larger than it is. A press on it reaches the
+    /// box it lands on. `None` gives it the box's size again.
+    ///
+    /// Needed by a tool that shows how a page looks on a phone, a tablet
+    /// or a window, whatever room its pane has.
+    ///
+    /// Gotcha: a child page of that page, in a box of its own, is not
+    /// made smaller with it.
+    pub fn set_child_page_size(&mut self, node: impl NodeName, size: Option<SizeEpx>) {
+        let node: NodeId = node.node();
+        let was: Option<SizeEpx> = self.child_page_size(node);
+        self.child_sizes.retain(|(of, _)| *of != node);
+        if let Some(size) = size {
+            self.child_sizes.push((node, size));
+        }
+        if was != size {
+            self.runtime.dirty = true;
+        }
+    }
+
+    /// The size box `node` gives its child page (`set_child_page_size`);
+    /// `None`: the box's own.
+    pub fn child_page_size(&self, node: impl NodeName) -> Option<SizeEpx> {
+        let node: NodeId = node.node();
+        self.child_sizes.iter().find(|(of, _)| *of == node).map(|(_, size)| *size)
+    }
+
+    /// `at`, a point of the window in epx, as the page's own layout has it:
+    /// itself, but on a page drawn smaller in its box (`PageFit`).
+    pub fn to_page(&self, at: PointEpx) -> PointEpx {
+        self.fit.map_or(at, |fit| fit.to_page(at))
+    }
+
+    /// `at`, a point of the page's own layout, as the window shows it:
+    /// itself, but on a page drawn smaller in its box (`PageFit`).
+    ///
+    /// Needed to put something over a box of such a page where the
+    /// window shows it: a press a test makes, a mark over the box a tool
+    /// picked.
+    pub fn to_window(&self, at: PointEpx) -> PointEpx {
+        self.fit.map_or(at, |fit| fit.to_window(at))
+    }
+
+    /// How the page shows in its box, as its last frame laid it out:
+    /// `None` when it has the box's own size (`set_child_page_size`).
+    pub fn fit(&self) -> Option<PageFit> {
+        self.fit
+    }
+
+    /// `draw`, a command of the page's list, as the window shows it:
+    /// smaller as the page's fit says, then moved and faded as its pose
+    /// says.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn shown_draw(&self, draw: &Draw) -> Draw {
+        let draw: Draw = match self.fit {
+            Some(fit) => draw.scaled_about(fit.origin, fit.scale).posed(fit.offset.x, fit.offset.y, 1.0),
+            None => *draw,
+        };
+        match self.pose {
+            Some(pose) => draw.posed(pose.offset_x, pose.offset_y, pose.alpha),
+            None => draw,
+        }
     }
 
     /// True when page's root paints an opaque plate over page's whole
@@ -1090,7 +1214,7 @@ impl PageUi {
 
     /// The node under `at` that takes input, if any.
     pub fn hit(&self, at: PointEpx) -> Option<NodeId> {
-        hit(&self.page, self.kept.frame(), at, false)
+        hit(&self.page, self.kept.frame(), self.to_page(at), false)
     }
 
     /// Whether `at` is on the `above_children` node or inside it.
@@ -1630,6 +1754,7 @@ impl PageStack {
         }
         let measure = assets.page_measure(px_per_epx);
         let page: &mut PageUi = self.get_mut(id);
+        let touch: Touch = Touch { at: page.to_page(touch.at), ..touch };
         let events: EventList = page.input.touch(&page.page, &mut page.runtime, page.kept.frame(), &measure, touch);
         if matches!(touch.phase, Phase::Up | Phase::Cancel) {
             self.touched.retain(|(other, _)| *other != finger);
@@ -1719,6 +1844,7 @@ impl PageStack {
     /// the mouse, `Left` for the box it was over before.
     pub fn hover(&mut self, top: Option<PageId>, sample: Touch, heard: &mut Vec<(PageId, Event)>) {
         for (id, page) in self.iter_mut() {
+            let sample: Touch = Touch { at: page.to_page(sample.at), ..sample };
             let events: EventList = if Some(id) == top { page.input.hover_sample(&page.page, &mut page.runtime, page.kept.frame(), sample) } else { page.input.unhover(&page.page, &mut page.runtime) };
             heard.extend(events.into_iter().map(|event| (id, event)));
         }
@@ -1753,6 +1879,7 @@ impl PageStack {
     /// Returns the events of what took it.
     pub fn wheel_to(&mut self, id: PageId, at: PointEpx, notches: f32, mods: Mods) -> EventList {
         let page: &mut PageUi = self.get_mut(id);
+        let at: PointEpx = page.to_page(at);
         page.input.wheel(&page.page, &mut page.runtime, page.kept.frame(), at, notches, mods)
     }
 
@@ -1853,6 +1980,23 @@ pub(crate) fn plain_touch(phase: Phase, at: PointEpx, t: f64, finger: u64) -> To
 mod tests {
     use super::*;
     use gogo_ui::prop;
+
+    /// A phone's page in a box half its height shows at half its size, in
+    /// the box's middle; a page smaller than its box shows at its size; a
+    /// point of the window and a point of the page map one onto the other.
+    ///
+    /// Needed so a press lands on the box drawn under it.
+    #[test]
+    fn a_page_of_its_own_size_fits_its_box() {
+        let phone: SizeEpx = SizeEpx::new(400.0, 800.0);
+        let fit: PageFit = PageFit::of(phone, RectEpx::new(100.0, 50.0, 600.0, 400.0));
+        assert_eq!(fit, PageFit { origin: PointEpx::new(100.0, 50.0), scale: 0.5, offset: PointEpx::new(200.0, 0.0) });
+        let corner: PointEpx = fit.to_window(PointEpx::new(100.0 + 400.0, 50.0 + 800.0));
+        assert_eq!(corner, PointEpx::new(100.0 + 200.0 + 200.0, 50.0 + 400.0), "the page's far corner where the box shows it");
+        assert_eq!(fit.to_page(corner), PointEpx::new(500.0, 850.0));
+        let small: PageFit = PageFit::of(SizeEpx::new(100.0, 100.0), RectEpx::new(0.0, 0.0, 300.0, 200.0));
+        assert_eq!((small.scale, small.offset), (1.0, PointEpx::new(100.0, 50.0)), "never larger than it is");
+    }
 
     /// A page with two Images whose pictures its code writes.
     const TWO_IMAGES: &str = "View root {\n    Image first width=10, height=10\n    Image second width=10, height=10\n}\n";

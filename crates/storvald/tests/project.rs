@@ -1084,6 +1084,111 @@ fn a_previews_own_picture_is_drawn() {
     assert!(red > 200 && green < 60 && blue < 60, "the picture's red: ({red}, {green}, {blue})");
 }
 
+/// A `.gogo` file's page is laid out on the screen its preview's toolbar
+/// picks: a phone's held upright, posed as on that phone (`when
+/// screen.portraitMedium`), drawn smaller to fit the pane, in its middle.
+/// A press on it reaches the box drawn under it. "Fill" gives the page the
+/// pane's size again.
+///
+/// Red when a picked size is not the page's, the page is drawn past its
+/// pane, its screen is the window's, or a press lands where the page would
+/// be if it were drawn at its size.
+#[test]
+fn a_preview_tries_its_page_on_a_phone() {
+    let folder: PathBuf = project("preview_phone");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text: &str = "View menu {\n    Column width=fill, height=fill {\n        Label hello text=\"Hello\"\n        Label phoneOnly text=\"Phone\", visibility=gone\n        gap fill\n        Button bottom text=\"Bottom\", toggle=true, width=fill, height=100\n    }\n    when screen.portraitMedium {\n        phoneOnly.visibility = visible\n    }\n}\n";
+    std::fs::write(folder.join("ui/menu.gogo"), text).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    // The pane, the page's root as laid out, how it shows, where the
+    // window shows the page's Button, and whether the Label only a phone
+    // shows is shown.
+    let seen = |program: &mut Program<AppState>| -> (RectEpx, RectEpx, Option<turbodot::PageFit>, PointEpx, bool) {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let pane: RectEpx = rect(host.ui, PREVIEW.page);
+            let mut seen: Option<(RectEpx, Option<turbodot::PageFit>, PointEpx, bool)> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let at = |name: &str| host.ui.page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"));
+                let is_phone: bool = rect(host.ui, at("phoneOnly")).h > Epx::ZERO;
+                seen = Some((rect(host.ui, NodeId::new(0)), host.ui.fit(), host.ui.to_window(rect(host.ui, at("bottom")).center()), is_phone));
+            });
+            let (root, fit, bottom, is_phone) = seen.expect("a page shows");
+            (pane, root, fit, bottom, is_phone)
+        })
+        .expect("the file has a preview")
+    };
+    assert!(!seen(&mut program).4, "the window's screen");
+    let phone: PointEpx = tool(&mut program, PREVIEW.phone);
+    tap_at(&mut program, phone, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let (pane, root, fit, bottom, is_phone): (RectEpx, RectEpx, Option<turbodot::PageFit>, PointEpx, bool) = seen(&mut program);
+    assert_eq!((root.w, root.h), (Epx(412.0), Epx(915.0)), "laid out on a phone's screen");
+    assert!(is_phone, "posed as on a phone");
+    let fit: turbodot::PageFit = fit.expect("drawn smaller");
+    assert!((fit.scale - (pane.h / Epx(915.0)).min(pane.w / Epx(412.0))).abs() < 0.001 && fit.scale < 1.0, "{fit:?} in {pane:?}");
+    let shown: RectEpx = RectEpx { x: pane.x + fit.offset.x, y: pane.y + fit.offset.y, w: root.w * fit.scale, h: root.h * fit.scale };
+    assert!(shown.x >= pane.x && shown.y >= pane.y - Epx(0.01) && shown.x + shown.w <= pane.x + pane.w + Epx(0.01) && shown.y + shown.h <= pane.y + pane.h + Epx(0.01), "{shown:?} in {pane:?}");
+    assert!(((shown.x + shown.w / 2.0) - (pane.x + pane.w / 2.0)).0.abs() < 0.01, "in the pane's middle");
+    // A press where the window shows the Button turns it on.
+    tap_at(&mut program, bottom, 3.0);
+    let is_on: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let mut is_on: bool = false;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let bottom: NodeId = host.ui.page.find("bottom").expect("the page has its Button");
+            is_on = host.ui.runtime.has(bottom, turbodot::gogo::runtime::SELECTED);
+        });
+        is_on
+    })
+    .expect("the file has a preview");
+    assert!(is_on, "the press reached the Button drawn under it");
+    // Fill: the pane's size again.
+    let fill: PointEpx = tool(&mut program, PREVIEW.fill);
+    tap_at(&mut program, fill, 4.0);
+    frame(&mut program, 1.0 / 60.0);
+    let (pane, root, fit, _, is_phone) = seen(&mut program);
+    assert_eq!((fit, root.w, root.h, is_phone), (None, pane.w, pane.h, false), "the pane's size and the window's screen");
+}
+
+/// A page tried on a phone is drawn smaller in its pane: its color fills
+/// the phone's screen where the pane shows it, and the pane's sides past it
+/// stay the pane's.
+///
+/// Red when the page is drawn at its size, or not in the pane's middle.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_page_tried_on_a_phone_is_drawn_smaller() {
+    let folder: PathBuf = project("preview_phone_drawn");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu background=#FA1414 {\n    Label hello text=\"Red\"\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Red".to_string())));
+    let phone: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.phone).center()).expect("the file has a preview");
+    tap_at(&mut program, phone, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let shown: RectEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let pane: RectEpx = rect(host.ui, PREVIEW.page);
+        let mut fit: Option<turbodot::PageFit> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| fit = host.ui.fit());
+        let fit: turbodot::PageFit = fit.expect("drawn smaller");
+        RectEpx { x: pane.x + fit.offset.x, y: pane.y + fit.offset.y, w: Epx(412.0) * fit.scale, h: Epx(915.0) * fit.scale }
+    })
+    .expect("the file has a preview");
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    let px: f32 = program.px_per_epx().0;
+    let is_red = |x: Epx, y: Epx| {
+        let [red, green, blue, _] = picture.at((x.0 * px) as u32, (y.0 * px) as u32);
+        red > 200 && green < 60 && blue < 60
+    };
+    let middle: Epx = shown.y + shown.h / 2.0;
+    assert!(is_red(shown.x + Epx(4.0), middle) && is_red(shown.x + shown.w - Epx(4.0), shown.y + shown.h - Epx(4.0)), "the page's color, edge to edge of where it shows: {shown:?}");
+    assert!(!is_red(shown.x - Epx(10.0), middle) && !is_red(shown.x + shown.w + Epx(10.0), middle), "the pane's own color at its sides: {shown:?}");
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.

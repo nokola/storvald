@@ -16,19 +16,35 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Severity, compile_with};
+use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Severity, SizeEpx, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
-use crate::ui::preview_page::{Handler, NAMES, PAGE};
+use crate::ui::preview_page::{Handler, NAMES, PAGE, Size};
 
 /// How long the page waits for its file's first compile when it is made:
 /// a page file of a few hundred lines compiles in a few milliseconds, and
 /// the pane opens with its page in it. A compile after a save is not
 /// waited for: the page before it stays until it comes.
 const WAIT_FOR_PAGE: Duration = Duration::from_millis(30);
+
+/// The screen the page is laid out on for `size`, a pick of the preview's
+/// toolbar: a phone's and a tablet's held upright, a laptop's window;
+/// `None`: the pane.
+///
+/// Needed so a page is tried at the sizes it is written for: its `when
+/// screen` lines and its rows that wrap read the screen's size, and a pane
+/// beside a file's text is a size of no screen.
+pub fn screen_of(size: Size) -> Option<SizeEpx> {
+    match size {
+        Size::Fill => None,
+        Size::Phone => Some(SizeEpx::new(412.0, 915.0)),
+        Size::Tablet => Some(SizeEpx::new(800.0, 1280.0)),
+        Size::Window => Some(SizeEpx::new(1280.0, 800.0)),
+    }
+}
 
 /// Whether the file at `path` is a `.gogo` file: one that has a preview.
 pub fn is_gogo(path: &str) -> bool {
@@ -294,8 +310,12 @@ impl Page<AppState> for PreviewPage {
         self.is_compiling()
     }
 
-    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
-        match event.handler {}
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
+            // A press of a size's tool: its pick comes as `SizePicked`.
+            Handler::Fill | Handler::Phone | Handler::Tablet | Handler::Window => {}
+        }
     }
 }
 

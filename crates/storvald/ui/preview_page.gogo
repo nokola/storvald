@@ -4,6 +4,20 @@ uses "look.gogo"
 
 View previewPage background=$back {
     Column width=fill, height=fill {
+        // How the page is tried. The size: the pane's own, or a screen's.
+        // A page laid out on a screen larger than the pane is drawn
+        // smaller, never larger than it is.
+        Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, background=$side {
+            choice size value=fill, on:change=SizePicked {
+                Radio fill .ToolPick { Label text="Fill", font_size=12, font_color=$ink }
+                // 412 by 915: a phone held upright.
+                Radio phone .ToolPick { Label text="Phone", font_size=12, font_color=$ink }
+                // 800 by 1280: a tablet held upright.
+                Radio tablet .ToolPick { Label text="Tablet", font_size=12, font_color=$ink }
+                // 1280 by 800: a laptop's window.
+                Radio window .ToolPick { Label text="Window", font_size=12, font_color=$ink }
+            }
+        }
         // The mistake and its line. The page under it is the last one the
         // file made with none.
         Label problem text="", width=fill, padding=6, padding_left=16, padding_right=16, wrap=true,

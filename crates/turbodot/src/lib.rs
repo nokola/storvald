@@ -331,7 +331,7 @@ pub use language::Language;
 #[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
-pub use pages::{PictureFile, TexturePlacement};
+pub use pages::{PageFit, PictureFile, TexturePlacement};
 #[cfg(feature = "ui")]
 pub use page_with_files::{PageFile, PageWithFiles};
 #[cfg(feature = "ui")]

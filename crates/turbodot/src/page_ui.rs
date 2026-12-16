@@ -843,12 +843,14 @@ impl PageUi {
         if !self.kept.is_laid_out() || notches == 0.0 {
             return None;
         }
-        let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), at, notches, mods);
+        // The page's own place of `at`: `self.hit` below maps it itself.
+        let on_page: PointEpx = self.to_page(at);
+        let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), on_page, notches, mods);
         if !events.is_empty() {
             return Some(events);
         }
         let look: &Resolved = self.kept.look();
-        let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), at, true)?;
+        let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), on_page, true)?;
         while node != NO_NODE {
             if self.page.nodes[node.index()].kind.is_scroller() {
                 let offset: PointEpx = self.runtime.scroll_of(node);

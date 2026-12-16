@@ -21,7 +21,7 @@ use crate::language::{Language, Languages};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, MakePage, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
-use crate::pages::{PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
+use crate::pages::{PageFit, PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
@@ -1474,13 +1474,8 @@ impl<A: App> Program<A> {
             if in_page != parent || is_set(&self.is_asleep, id) {
                 continue;
             }
-            let parent_ui: &PageUi = self.stack.get(parent);
-            let rect: RectEpx = crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.px_per_epx);
-            let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
-            let page: &mut PageUi = self.stack.get_mut(id);
-            page.viewport = Some(rect);
-            is_moving |= page.frame(0.0, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
-            page.pose = PagePose::both(node_pose, page.root_pose());
+            let rect: RectEpx = crate::pages::whole_px(self.stack.get(parent).rect_at_last_layout(node), self.px_per_epx);
+            is_moving |= self.frame_child_page(id, parent, node, rect, window, 0.0, size_px);
             is_moving |= self.frame_child_pages_of(id, size_px);
         }
         is_moving
@@ -1867,7 +1862,6 @@ impl<A: App> Program<A> {
             let parent_ui: &PageUi = self.stack.get(parent);
             let is_parent_laid_out: bool = parent_ui.kept.is_laid_out();
             let rect: RectEpx = if is_parent_laid_out { crate::pages::whole_px(parent_ui.rect_at_last_layout(node), self.px_per_epx) } else { RectEpx::new(0.0, 0.0, 0.0, 0.0) };
-            let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
             // Whether the box is drawn, by the test drawing uses
             // (`list_page_with_children`). Known only for a box of a page
             // that is drawn itself; else it is as it was.
@@ -1876,14 +1870,41 @@ impl<A: App> Program<A> {
             if is_box_hidden != was_box_hidden {
                 self.tell_box_shown(id, !is_box_hidden);
             }
-            let page: &mut PageUi = self.stack.get_mut(id);
-            page.viewport = Some(rect);
-            let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
-            page.pose = PagePose::both(node_pose, page.root_pose());
+            let moves: bool = self.frame_child_page(id, parent, node, rect, window, dt, size_px);
             // What moves where nobody sees it asks for no frame.
             is_moving |= moves && !is_box_hidden;
         }
         is_moving
+    }
+
+    /// Lays the child page `id` out in its box `node` of `parent`, at
+    /// `rect`, and says where it is drawn: in the box, moved and faded
+    /// with it; or, when the box gives it a size of its own
+    /// (`PageUi::set_child_page_size`), at that size as on a device of it,
+    /// drawn smaller to fit the box (`PageFit`).
+    ///
+    /// Returns true while something of the page moves.
+    #[allow(clippy::too_many_arguments)]
+    fn frame_child_page(&mut self, id: PageId, parent: PageId, node: NodeId, rect: RectEpx, window: RectEpx, dt: f32, size_px: WholeSizePx) -> bool {
+        let parent_ui: &PageUi = self.stack.get(parent);
+        let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
+        let size: Option<SizeEpx> = if node == NO_NODE { None } else { parent_ui.child_page_size(node) };
+        let page: &mut PageUi = self.stack.get_mut(id);
+        let Some(size) = size else {
+            page.viewport = Some(rect);
+            page.fit = None;
+            let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
+            page.pose = PagePose::both(node_pose, page.root_pose());
+            return moves;
+        };
+        let fit: PageFit = PageFit::of(size, rect);
+        page.viewport = Some(RectEpx { x: rect.x, y: rect.y, w: size.w, h: size.h });
+        page.fit = Some(fit);
+        let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size), &self.assets);
+        // The root's own slide is in the page's size: smaller with it.
+        let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
+        page.pose = PagePose::both(node_pose, root_pose);
+        moves
     }
 
     /// True for a page its box keeps asleep, and for a child page of
@@ -2307,8 +2328,9 @@ impl<A: App> Program<A> {
             if is_passed || self.is_leaving(id) || !self.stack.get(id).covers(at) {
                 continue;
             }
+            let on_page: PointEpx = self.stack.get(id).to_page(at);
             let PageUi { page, runtime, kept, input, is_modal, .. } = self.stack.get_mut(id);
-            if !page.docks.is_empty() && let Some(node) = gogo_ui::hit(page, kept.frame(), at, true) {
+            if !page.docks.is_empty() && let Some(node) = gogo_ui::hit(page, kept.frame(), on_page, true) {
                 let events: EventList = input.note_dock_use(page, runtime, node);
                 if !events.is_empty() {
                     told.push((id, events));
@@ -4316,7 +4338,7 @@ impl<A> Program<A> {
         // The mark of a tab that is dragged, over the child pages too: a
         // pane is often one.
         if let Some(mark) = page.runtime.drop_mark(&page.page) {
-            f(&[page.pose.map_or(mark, |pose| mark.posed(pose.offset_x, pose.offset_y, pose.alpha))], &page.page);
+            f(&[page.shown_draw(&mark)], &page.page);
         }
     }
 
@@ -4324,16 +4346,17 @@ impl<A> Program<A> {
     /// page's pose says.
     fn list_part<'a>(&'a self, page: &'a PageUi, part: std::ops::Range<usize>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let draws: &[Draw] = &page.draws[part];
-        match page.pose {
-            _ if draws.is_empty() => {}
-            None => f(draws, &page.page),
-            Some(pose) => {
-                let mut posed = self.posed.borrow_mut();
-                posed.clear();
-                posed.extend(draws.iter().map(|draw| draw.posed(pose.offset_x, pose.offset_y, pose.alpha)));
-                f(posed.as_slice(), &page.page);
-            }
+        if draws.is_empty() {
+            return;
         }
+        if page.pose.is_none() && page.fit.is_none() {
+            f(draws, &page.page);
+            return;
+        }
+        let mut posed = self.posed.borrow_mut();
+        posed.clear();
+        posed.extend(draws.iter().map(|draw| page.shown_draw(draw)));
+        f(posed.as_slice(), &page.page);
     }
 }
 

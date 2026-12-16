@@ -1138,6 +1138,13 @@ no folder dialog, no sound, no setting it saves.
         slice's picture, a `$value`'s font or a `text_theme`'s font not
         mapped; a preview's pictures or fonts not mapped; a picture never
         decoded; a picture saved again not followed.
+    - BUILT 2026-12-16, the sizes (GT4; Claude's choices, for review; not
+      pushed yet). A Toolbar over the page: Fill, Phone, Tablet, Window.
+      A page on a phone is laid out at 412 by 915, as on that phone, and
+      drawn smaller in the middle of its pane; a press reaches what is
+      drawn under it. The row of [todo-gogo-tools.md](todo-gogo-tools.md)
+      GT4 says the rest. Found on the way: Q12 (a Radio of a `choice`
+      reports its press too).
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
@@ -1245,6 +1252,23 @@ no folder dialog, no sound, no setting it saves.
   come back at the next start?
 - Q11 (MP2): which picture is Storvald's icon? Home shows two circles
   in its place.
+- Q12 (MP25, found 2026-12-16 building the preview's size tools): a
+  `Radio` in a `choice` needs a name (the name is its pick), and a
+  named Radio also reports its own press. So this toolbar:
+  ```gogo
+  choice size value=fill, on:change=SizePicked {
+      Radio fill .ToolPick { Label text="Fill" }
+      Radio phone .ToolPick { Label text="Phone" }
+  }
+  ```
+  makes the page's code take `Handler::SizePicked(Size)` AND
+  `Handler::Fill`, `Handler::Phone`: one line per Radio that does
+  nothing (`preview_page.rs` has it). Claude proposes: a Radio in a
+  choice reports its press only when it writes `on:activate=`; the
+  choice's change is its voice. FanRust's settings page uses those
+  presses today (`btnSaveDefault`, `btnSaveCustom` save the place
+  they name), and would take `Handler::SaveLocation(pick)` in their
+  place. Not built: a change of the language, for the user's word.
 
 ## Order proposed
 

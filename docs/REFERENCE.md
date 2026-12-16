@@ -2278,6 +2278,19 @@ View home {
   (`Nav::show_child_page`, `Nav::close_child_page`): a page a tab, the
   others asleep. See COOKBOOK, "How do I show a page a tab, and keep
   each as it was left?".
+- **A size of its own.** On TurboDot,
+  `host.ui.set_child_page_size(NAMES.page, Some(SizeEpx::new(412.0, 915.0)))`
+  lays the child page out at 412 by 915, as on a phone of that size:
+  its `when screen.portraitMedium` lines hold, and it has no safe area.
+  The box shows it whole: smaller when the box is smaller, never larger
+  than it is, in the box's middle. A press, the mouse and the wheel
+  reach the box of the child page drawn under them. `None` gives it the
+  box's size again. A tool that shows how a page looks on a phone, a
+  tablet or a window uses it, as Storvald's preview of a `.gogo` file
+  does. On the child page, `host.ui.to_window(at)` gives where the
+  window shows a point of its layout, `to_page` the other way, and
+  `fit()` the scale and the place (`turbodot::PageFit`). A child page
+  of that page, in a box of its own, is not made smaller with it.
 
 ### Surface
 

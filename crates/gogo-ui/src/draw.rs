@@ -199,6 +199,47 @@ impl Draw {
         }
     }
 
+    /// The command drawn `scale` times as large about `origin`: its places
+    /// and sizes, its letters, its corners and its strokes.
+    ///
+    /// Needed by a host that shows a page laid out at a size of its own
+    /// smaller in a box of another page, as a tool shows a phone's page
+    /// whole in a pane.
+    ///
+    /// Gotcha: what code writes into a `Surface draw=commands` keeps its
+    /// size; only its place moves.
+    pub fn scaled_about(&self, origin: PointEpx, scale: f32) -> Draw {
+        let x = |x: Epx| origin.x + (x - origin.x) * scale;
+        let y = |y: Epx| origin.y + (y - origin.y) * scale;
+        let r = |r: &RectEpx| RectEpx { x: x(r.x), y: y(r.y), w: r.w * scale, h: r.h * scale };
+        match self {
+            Draw::Quad { rect, color, corner, border, border_color } => Draw::Quad { rect: r(rect), color: *color, corner: *corner * scale, border: *border * scale, border_color: *border_color },
+            Draw::QuadCorners { rect, color, corners, border, border_color } => Draw::QuadCorners { rect: r(rect), color: *color, corners: corners.map(|corner| corner * scale), border: *border * scale, border_color: *border_color },
+            Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: r(rect), color: *color, from: *from, sweep: *sweep, thickness: *thickness * scale, dash: *dash },
+            Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: r(rect), color: *color, border: *border * scale, border_color: *border_color },
+            Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: r(rect), color: *color, thickness: *thickness * scale },
+            Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
+            Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
+            Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
+            Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font } => Draw::Text { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font },
+            Draw::RichText { rect, rich, font_size, scale: own, color, halign, valign, wrap, font } => Draw::RichText { rect: r(rect), rich: *rich, font_size: *font_size * scale, scale: own * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font },
+            Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: r(rect), text: *text, key: *key, color: *color, font: *font, flip: *flip },
+            Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, index: *index, color: *color },
+            Draw::Selection { rect, text, key, font_size, font, lo, hi, color } => Draw::Selection { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, lo: *lo, hi: *hi, color: *color },
+            Draw::SelHandles { rect, text, key, font_size, font, lo, hi, color } => Draw::SelHandles { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, lo: *lo, hi: *hi, color: *color },
+            Draw::ClipPush(rect) => Draw::ClipPush(r(rect)),
+            Draw::ClipPop => Draw::ClipPop,
+            Draw::WedgePush { cx, cy, from, span } => Draw::WedgePush { cx: x(*cx), cy: y(*cy), from: *from, span: *span },
+            Draw::WedgePop => Draw::WedgePop,
+            Draw::RotatePush { angle, cx, cy } => Draw::RotatePush { angle: *angle, cx: x(*cx), cy: y(*cy) },
+            Draw::RotatePop => Draw::RotatePop,
+            Draw::SwingPush { angle, pivot_x, cx, cy, focal } => Draw::SwingPush { angle: *angle, pivot_x: x(*pivot_x), cx: x(*cx), cy: y(*cy), focal: *focal * scale },
+            Draw::SwingPop => Draw::SwingPop,
+            Draw::Surface { rect, surface, alpha } => Draw::Surface { rect: r(rect), surface: *surface, alpha: *alpha },
+            Draw::GpuSurface { rect, surface, alpha } => Draw::GpuSurface { rect: r(rect), surface: *surface, alpha: *alpha },
+        }
+    }
+
     /// Whether this command changes no pixel: a plate, circle, arc, image
     /// or text whose every color is fully transparent.
     ///
@@ -2494,6 +2535,15 @@ mod tests {
     use crate::compile::compile;
     use crate::layout::FixedAdvance;
     use crate::runtime::{HELD, Runtime, resolve};
+
+    /// A quad drawn half as large about a corner: its place, its size, its
+    /// corner and its border all halve, its color stays.
+    #[test]
+    fn a_command_scaled_about_a_point() {
+        let quad: Draw = Draw::Quad { rect: RectEpx::new(30.0, 50.0, 40.0, 20.0), color: Color_Straight_Srgb_4xU8_RGBA([1, 2, 3, 4]), corner: Epx(8.0), border: Epx(2.0), border_color: Color_Straight_Srgb_4xU8_RGBA([5, 6, 7, 8]) };
+        let Draw::Quad { rect, color, corner, border, .. } = quad.scaled_about(PointEpx::new(10.0, 10.0), 0.5) else { panic!("a quad stays a quad") };
+        assert_eq!((rect, color.0, corner, border), (RectEpx::new(20.0, 30.0, 20.0, 10.0), [1, 2, 3, 4], Epx(4.0), Epx(1.0)));
+    }
 
     #[test]
     fn paint_order_states_and_hit() {
