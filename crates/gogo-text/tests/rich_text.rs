@@ -865,3 +865,25 @@ fn a_link_that_can_turn_bold_moves_no_word_when_it_does() {
     // A face whose bold is drawn: no room, the text as it was.
     assert_eq!(e.measure_rich(in_label(rest.as_rich_str()), None), e.measure_rich(in_label(free_rest.as_rich_str()), None));
 }
+
+/// A tab in a rich text goes to the next stop, counted in the spaces of its
+/// own run's face and size; a letter after it is found where it is drawn.
+#[test]
+fn a_tab_in_a_rich_text_goes_to_the_next_stop() {
+    let (mut e, bold_key): (TextEngine, FontKey) = engine();
+    let big: TextFormat = TextFormat { font_size: Some(Epx(30.0)), font: Some(bold_key), ..TextFormat::PLAIN };
+    let written = |tab: &str, big_tab: &str| -> RichText {
+        let mut rich: RichText = RichText::new();
+        rich.push(&format!("{tab}a\n"));
+        rich.push_with(&format!("{big_tab}b"), &big);
+        rich
+    };
+    let (tabs, spaces): (RichText, RichText) = (written("\t", "\t\t"), written("    ", "        "));
+    let drawn: Vec<GlyphQuad> = draw_rich(&mut e, in_label(tabs.as_rich_str()), None, Px(400.0)).0;
+    let wanted: Vec<GlyphQuad> = draw_rich(&mut e, in_label(spaces.as_rich_str()), None, Px(400.0)).0;
+    assert_eq!((drawn.len(), wanted.len()), (2, 2), "a tab draws nothing");
+    for (tab, space) in drawn.iter().zip(&wanted) {
+        assert!((tab.x.0 - space.x.0).abs() <= 1.0 && tab.y == space.y, "{tab:?} is where the spaces put {space:?}");
+    }
+    assert!(drawn[0].x.0 > 10.0 && drawn[1].x.0 > 40.0, "{drawn:?}");
+}

@@ -610,6 +610,17 @@ impl PageUi {
         self.runtime.is_pane_hidden(pane)
     }
 
+    /// Whether `pane`, a `Pane` of a `Dock`, is the one that shows in its
+    /// place: its tab is the picked one, and it is not hidden.
+    ///
+    /// Needed for a page that makes what a pane holds when the pane first
+    /// shows: twenty files open in tabs, one of them read. Right in the
+    /// function that wrote the layout (`set_items`, `pick_tab`,
+    /// `restore_layout`), before the frame that draws it.
+    pub fn is_pane_shown(&self, pane: impl NodeName) -> bool {
+        self.runtime.is_pane_shown(pane)
+    }
+
     /// Keys of the rows of a Tree that are open, in the order they
     /// opened. A key whose row is not among the rows now is kept: its
     /// row is open when it comes back.

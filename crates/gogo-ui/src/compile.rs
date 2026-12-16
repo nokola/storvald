@@ -83,6 +83,8 @@ pub struct CompileOptions<'a> {
 /// `press` fires on finger-down (the undo/redo feel); `release` exactly
 /// once when that gesture ends, however it ends; `activate` on a
 /// completed tap.
+/// `double_click` is the second of two completed taps in a row on one
+/// node, right after that tap's `activate`.
 /// `pointer` hands the host the raw pointer (down/move/up/cancel with
 /// positions in the node's own epx space) — a code-drawn control's input.
 /// A mouse is one pointer: the shell feeds it as one fixed finger.
@@ -95,7 +97,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -9418,7 +9420,7 @@ impl<'a> Compiler<'a> {
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side — a {kind:?} never emits it"));
             }
-            "activate" if !kind.is_press_surface() && !kind.holds_rows() && kind != Kind::Dock => {
+            "activate" | "double_click" if !kind.is_press_surface() && !kind.holds_rows() && kind != Kind::Dock => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
             }
             "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Splitter | Kind::Input) => {
@@ -9484,10 +9486,11 @@ impl<'a> Compiler<'a> {
                 "toggled" | "changed" | "value_changed" | "text_submitted" => "change",
                 "changing" | "text_changed" | "input" => "edit",
                 "touch" | "gui_input" => "pointer",
+                "dblclick" | "double_tap" | "double_press" | "double_activate" => "double_click",
                 _ => "",
             };
             if hint.is_empty() {
-                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, press, release, change, edit, show, hide, pointer, hover, wheel, arrangement_settled; a widget's signals are wired on the line that places it"));
+                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, double_click, press, release, change, edit, show, hide, pointer, hover, wheel, arrangement_settled; a widget's signals are wired on the line that places it"));
             } else {
                 self.error("G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
             }

@@ -176,6 +176,9 @@ pub(crate) struct Face {
     /// False: an italic text's letters are the upright ones, skewed.
     has_own_italic: bool,
     pub(crate) metrics: FaceMetrics,
+    /// How wide a space is, in ems: what a tab's width is counted in
+    /// (`tab_rooms`).
+    space_ems: f32,
 }
 
 impl Face {
@@ -258,17 +261,18 @@ enum RichRooms<'a> {
     Gaps(&'a [RoomGap]),
 }
 
-/// The room a word keeps past its own letters, put after the space that
-/// follows it (`ParleyParts::fill_room_gaps`).
+/// Room put after a space: what a word keeps past its own letters, after
+/// the space that follows it (`ParleyParts::fill_room_gaps`), and what a
+/// tab is wider than a space (`with_tab_rooms`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RoomGap {
-    /// The byte of that space in the rich text's letters.
+    /// The byte of that space, or of the tab, in the rich text's letters.
     at: usize,
     /// How many bytes the space is.
     letter_bytes: usize,
-    /// The room, in device pixels: what the word is wider by in the
-    /// look whose room it keeps. Less than 0 for a word that is
-    /// narrower there.
+    /// The room, in device pixels. A word's is what it is wider by in the
+    /// look whose room it keeps: less than 0 for one that is narrower
+    /// there.
     room: f32,
 }
 
@@ -1001,6 +1005,31 @@ fn ends_group(paragraph: &[u8]) -> bool {
     hasher.finish() % GROUP_END_ODDS_BYTES < paragraph.len() as u64
 }
 
+/// `gaps`, and the room of each tab of `rich` (`tab_rooms`), in text order:
+/// a tab's width is counted in the spaces of its own format's face and
+/// size.
+///
+/// A word's room may come after a tab: the two are one gap then.
+fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&Face>, format_faces: &[Option<&Face>]) -> Vec<RoomGap> {
+    let mut all: Vec<RoomGap> = gaps.to_vec();
+    for (at, more) in tab_rooms(rich.rich.text()) {
+        let id = rich.rich.format_at(at);
+        let format: &gogo_ui::TextFormat = rich.rich.format(id);
+        let face: Option<&Face> = if format.font.is_some() { format_faces[id.index()] } else { label_face };
+        let room: f32 = more as f32 * face.map_or(0.25, |face| face.space_ems) * rich.size_of(format).font_size.0;
+        all.push(RoomGap { at, letter_bytes: 1, room });
+    }
+    all.sort_by_key(|gap| gap.at);
+    all.dedup_by(|next, kept| {
+        let is_same: bool = next.at == kept.at;
+        if is_same {
+            kept.room += next.room;
+        }
+        is_same
+    });
+    all
+}
+
 /// The bytes of U+2068 and U+2069 around an isolated run.
 const ISOLATE_MARKS_BYTES: usize = 6;
 
@@ -1012,7 +1041,8 @@ const ISOLATE_MARKS_BYTES: usize = 6;
 /// Needed so isolation is the lay-out's alone: the page's letters,
 /// `text_of` and a copy hold no mark, and the bidi rules still keep a
 /// value's direction apart from the words around it, as HTML's `<bdi>`
-/// does. A tab is a space as in a plain text (`build`).
+/// does. A tab is a space as in a plain text (`build`), and its room is put
+/// after it (`with_tab_rooms`).
 fn laid_out_letters<'s>(rich: RichStr<'s>, scratch: &'s mut String) -> &'s str {
     let text: &'s str = rich.text();
     if !rich.formats().iter().any(|format| format.is_isolated) && !text.contains('\t') {
@@ -1234,7 +1264,7 @@ impl ParleyParts {
         let registered: Vec<(FamilyId, Vec<FontInfo>)> = self.fonts.collection.register_fonts(blob.clone(), Some(FontInfoOverride { family_name: Some(&family), ..Default::default() }));
         // The file's first font, for a collection.
         let info: &FontInfo = registered.iter().flat_map(|(_, fonts)| fonts.iter()).min_by_key(|font| font.index())?;
-        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family, weight: info.weight().value(), bold_weight: own_bold_weight(info), has_own_italic: has_own_italic(info), metrics: face_metrics(blob.data(), info.index()) })
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family, weight: info.weight().value(), bold_weight: own_bold_weight(info), has_own_italic: has_own_italic(info), metrics: face_metrics(blob.data(), info.index()), space_ems: space_ems(blob.data(), info.index()) })
     }
 
     /// The face of the OS family `family` nearest to regular. Its bold
@@ -1243,7 +1273,7 @@ impl ParleyParts {
         let found: FamilyInfo = self.fonts.collection.family_by_name(family)?;
         let info: &FontInfo = found.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?;
         let blob: Blob<u8> = info.load(Some(&mut self.fonts.source_cache))?;
-        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family: found.name().to_string(), weight: info.weight().value(), bold_weight: None, has_own_italic: false, metrics: face_metrics(blob.data(), info.index()) })
+        Some(Face { id: FaceId { blob: blob.id(), index: info.index() }, family: found.name().to_string(), weight: info.weight().value(), bold_weight: None, has_own_italic: false, metrics: face_metrics(blob.data(), info.index()), space_ems: space_ems(blob.data(), info.index()) })
     }
 
     /// Reads the OS's fonts, and keeps their families as
@@ -1488,8 +1518,9 @@ impl ParleyParts {
     /// letter from one that has none is thickened or skewed when drawn
     /// (`LetterStyle`).
     ///
-    /// A tab is laid out as one space: `parley` has no tab stops, and
-    /// draws a tab as the box of a missing letter.
+    /// A tab is laid out as a space with room after it, to the next of the
+    /// columns 4 letters apart (`tab_rooms`): `parley` has no tab stops,
+    /// and draws a tab as the box of a missing letter.
     ///
     /// Lines are broken at `max_width`, where a word ends; `None`: one
     /// line per paragraph. `breaks_inside_words`: a word wider than the
@@ -1508,6 +1539,7 @@ impl ParleyParts {
         let (is_own_bold, is_own_italic): (bool, bool) = (face.is_own_bold, face.is_own_italic);
         let face: Option<&Face> = face.face;
         let without_tabs: String;
+        let with_tabs: &str = text;
         let text: &str = if text.contains('\t') {
             without_tabs = text.replace('\t', " ");
             &without_tabs
@@ -1549,6 +1581,13 @@ impl ParleyParts {
         // every letter, which a label of one line pays for nothing (2 %
         // of a page's first frame).
         builder.push_default(StyleProperty::OverflowWrap(if breaks_inside_words { OverflowWrap::BreakWord } else { OverflowWrap::Normal }));
+        // A text with no tab is the same letters here: nothing to count.
+        if !std::ptr::eq(with_tabs, text) {
+            let space: f32 = face.map_or(0.25, |face| face.space_ems) * font_size;
+            for (at, more) in tab_rooms(with_tabs) {
+                builder.push(StyleProperty::LetterSpacing(more as f32 * space), at..at + 1);
+            }
+        }
         builder.build_into(&mut self.layout, text);
         // Every line starts at the box's left edge; `halign` then shifts
         // it (`shape_pass`). A right-to-left line (Arabic, Urdu, Hebrew)
@@ -1744,10 +1783,25 @@ impl ParleyParts {
         // A letter followed by a word's room (`room_gaps`): a style of
         // its own, its format's with the room after the letter.
         let gaps: &[RoomGap] = if let RichRooms::Gaps(gaps) = rooms { gaps } else { &[] };
-        let first_gap_style: usize = self.format_styles.len();
-        for gap in gaps {
-            self.format_styles.push(builder.push_modified_style(self.format_styles[rich.rich.format_at(gap.at).index()], None, [StyleProperty::LetterSpacing(gap.room)]));
-        }
+        let with_tabs: Vec<RoomGap>;
+        let gaps: &[RoomGap] = if rich.rich.text().contains('\t') {
+            with_tabs = with_tab_rooms(gaps, rich, label_face, &format_faces);
+            &with_tabs
+        } else {
+            gaps
+        };
+        // Each format and room once: the tabs of a long text of code make
+        // three rooms, and a layout holds 65,535 styles.
+        let mut gap_styles: Vec<(usize, f32, u16)> = Vec::new();
+        let mut style_of_gap = |gap: &RoomGap, builder: &mut parley::StyleRunBuilder<'_, RunFormat>| -> u16 {
+            let format: usize = rich.rich.format_at(gap.at).index();
+            if let Some((_, _, style)) = gap_styles.iter().find(|(of, room, _)| *of == format && *room == gap.room) {
+                return *style;
+            }
+            let style: u16 = builder.push_modified_style(self.format_styles[format], None, [StyleProperty::LetterSpacing(gap.room)]);
+            gap_styles.push((format, gap.room, style));
+            style
+        };
         let mut next_gap: usize = 0;
         // An isolated run takes its two marks into its style's bytes.
         let mut shift: usize = 0;
@@ -1760,7 +1814,8 @@ impl ParleyParts {
             while let Some(gap) = gaps.get(next_gap).filter(|gap| gap.at < bytes.end) {
                 if !is_isolated {
                     builder.push_style_run(self.format_styles[format.index()], start + shift..gap.at + shift);
-                    builder.push_style_run(self.format_styles[first_gap_style + next_gap], gap.at + shift..gap.at + gap.letter_bytes + shift);
+                    let style: u16 = style_of_gap(gap, &mut builder);
+                    builder.push_style_run(style, gap.at + shift..gap.at + gap.letter_bytes + shift);
                     start = gap.at + gap.letter_bytes;
                 }
                 next_gap += 1;
@@ -1994,6 +2049,43 @@ fn face_metrics(data: &[u8], index: u32) -> FaceMetrics {
         })
         .filter(|m| m.units_per_em > 0.0 && m.ascent > 0.0)
         .unwrap_or(FaceMetrics::FALLBACK)
+}
+
+/// How wide a space of the font in `data` is, in ems; a quarter for a font
+/// that has none.
+fn space_ems(data: &[u8], index: u32) -> f32 {
+    FontRef::from_index(data, index as usize)
+        .map(|font| font.glyph_metrics(&[]).advance_width(font.charmap().map(' ')) / f32::from(font.metrics(&[]).units_per_em))
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(0.25)
+}
+
+/// A tab goes to the next of these columns: 4 letters apart, as VS Code
+/// shows a file that says nothing else.
+const TAB_COLUMNS: usize = 4;
+
+/// Each tab of `text` that is wider than one space: its byte, and how many
+/// spaces more.
+///
+/// Needed because `parley` has no tab stops: a tab is laid out as a space
+/// (`build`) with this room after it, so code keeps the steps its tabs
+/// make. A tab stays one letter, so a selection and a copy have the tab.
+///
+/// Gotcha: a column is a letter, counted from the line's start. That is
+/// exact in a font whose letters are all one width, and for the tabs a line
+/// starts with in any font. A tab after words in another font ends where
+/// those letters would have, not under the tab of the line above.
+fn tab_rooms(text: &str) -> impl Iterator<Item = (usize, usize)> {
+    let mut column: usize = 0;
+    text.char_indices().filter_map(move |(at, letter)| {
+        if letter == '\n' {
+            column = 0;
+            return None;
+        }
+        let more: usize = if letter == '\t' { TAB_COLUMNS - 1 - column % TAB_COLUMNS } else { 0 };
+        column += 1 + more;
+        (more > 0).then_some((at, more))
+    })
 }
 
 /// The width of `line` as a label counts it: without the space a

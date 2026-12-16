@@ -564,6 +564,12 @@ pub enum EventKind {
     /// the tab's item out of its list, puts it back in at that place and
     /// hands the `repeat` its items.
     Reorder(usize),
+    /// Two taps or clicks in a row on one node (`on:double_click=`), right
+    /// after the second one's `Activate`: the first tap has raised its own
+    /// `Activate` at once, for nothing waits to see if a second one comes.
+    ///
+    /// Raised only on a node whose file wires it. No key makes it.
+    DoubleClick,
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -600,6 +606,7 @@ impl Event {
             EventKind::Close => event_action(page, node, "close"),
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
+            EventKind::DoubleClick => event_action(page, node, "double_click"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
@@ -689,7 +696,8 @@ impl Page {
     /// Rust), so it is no handler: a tab's press is heard by an
     /// `on:activate=`, its pick by its `Tabs`' `on:change=`, its close
     /// request by `on:close=`. A close request is heard only by an
-    /// `on:close=`, whatever names lie above its tab.
+    /// `on:close=`, whatever names lie above its tab, and a double click
+    /// only by an `on:double_click=`.
     ///
     /// A `TreeItem`'s name is its row's key when its file writes the
     /// row out (`TreeItem fonts` is `ItemKey::Str("fonts")`), so it is
@@ -700,7 +708,7 @@ impl Page {
         match event.kind {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) => true,
+            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
@@ -949,6 +957,17 @@ struct Press {
     /// task's words ticks the task.
     tap: Option<Tap>,
     /// When it landed (`Touch::t`): a finger that held a tab still drags it.
+    began_at: f64,
+}
+
+/// A tap on a node that wires `on:double_click=`, kept until the next tap
+/// (`Input::raise_double_click`).
+#[derive(Debug)]
+struct LastTap {
+    node: NodeId,
+    /// The item's key, on a row.
+    key: Option<ItemKey>,
+    /// When its press landed (`Touch::t`).
     began_at: f64,
 }
 
@@ -1250,6 +1269,9 @@ pub struct Input {
     /// The last press that landed in a field (time, node) — a second
     /// press there within `DOUBLE_CLICK_S` selects the word under it.
     last_field_press: Option<(f64, NodeId)>,
+    /// The last tap, when its node wires `on:double_click=`: a second one
+    /// on it within `DOUBLE_CLICK_S` is a double click.
+    last_tap: Option<LastTap>,
     /// Seconds the current field press has held still — at LONG_PRESS_S
     /// it matures (word-select + the edit bar). Reset on Down.
     hold: f32,
@@ -4711,12 +4733,37 @@ impl Input {
                     }
                     _ => {}
                 }
+                self.raise_double_click(page, rt, &mut events, &p);
                 // The press's last event, after its result: a page that
                 // ends a live preview on `release` has the last value.
                 self.release(page, rt, &mut events, &mut p);
             }
         }
         events
+    }
+
+    /// Raises `double_click` for the tap `p` that just raised its
+    /// `activate`, when it is the second in a row on its node and the file
+    /// wires the event there.
+    ///
+    /// Needed in one place for every kind that is tapped: a Button, a row, a
+    /// tab. A third tap in a row starts over: it is no second double click.
+    ///
+    /// Two presses count from landing to landing, as they do in a text.
+    /// Rows are compared by their items' keys too: a row handed another item
+    /// between two taps is another row to the person.
+    fn raise_double_click(&mut self, page: &Page, rt: &mut Runtime, events: &mut EventList, p: &Press) {
+        let before: Option<LastTap> = self.last_tap.take();
+        let Some(action) = event_action(page, p.node, "double_click") else { return };
+        if !events.iter().any(|event| event.node == p.node && event.kind == EventKind::Activate) {
+            return;
+        }
+        let key: Option<ItemKey> = rt.item_key(page, p.node).cloned();
+        if before.is_some_and(|tap| tap.node == p.node && tap.key == key && p.began_at - tap.began_at < DOUBLE_CLICK_S) {
+            self.push_event(page, rt, events, p.node, EventKind::DoubleClick, Some(action));
+        } else {
+            self.last_tap = Some(LastTap { node: p.node, key, began_at: p.began_at });
+        }
     }
 
     /// A Button pressed by `finger` starts repeating, when its file says

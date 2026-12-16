@@ -3341,6 +3341,9 @@ View page {
   else behind its tab. `pick_tab` on a hidden pane shows it and picks it.
   - `host.ui.is_pane_hidden(NAMES.files)` answers for a key that does
     both. A pane behind another tab is not hidden.
+  - `host.ui.is_pane_shown(pane)` says whether a pane is the one that
+    shows in its place, for a page that makes what a pane holds when it
+    first shows: of twenty open files, the one in view is read.
   - `visibility=gone` on the `Pane`'s line hides it until code shows it.
     The Pane of a `repeat` cannot say it, and a `when` cannot write it.
   - `save_layout` keeps which panes are hidden.
@@ -4403,7 +4406,8 @@ View settings {
 | event | fires | value |
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change` and `activate`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
+| `double_click` | a second tap or click in a row on the same node, within 0.35 seconds: right after its `activate`. The first one's `activate` is not held back, so the page hears `activate`, `activate`, `double_click`: let the first do what is right for both (show a file), and the double click the rest (keep its tab). On whatever raises `activate` (G0072 on another kind): for a `List` or a `Tree` two clicks on one row, for a `Tabs` or a `Dock` on one tab. A click with Ctrl or Shift that only picks a row counts for none. No key raises it: give the keyboard another way to the same thing | as `activate`: the row's key, the tab |
+| `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change`, `activate` and `double_click`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
@@ -5116,7 +5120,13 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   a task in a rich text code builds (`RichText::push_task`, `TaskMark`),
   shows a box gogo draws: a square in its words' color, with a check
   mark once done.
-- Raw HTML and math show their source. A long file shows on a
+- **`<span style="color:red">TODO</span>` shows its words in that color**,
+  as GitHub's and VS Code's previews do: a name of CSS's (`deepskyblue`)
+  or `#RRGGBB`, `#RGB`, and either with two more digits or one for its
+  opacity. The style's other words do nothing. A link in it keeps the
+  link's color. One with no `</span>` ends with its paragraph, its item
+  or its cell.
+- All other HTML, and math, show their source. A long file shows on a
   `Document` (below), which lays out only the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with
   `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
@@ -5257,7 +5267,9 @@ host.frame(0.0);
 - **Three calls write its text.** `set_markdown` reads Markdown, each part
   in its text theme's looks over gogo's (see "Markdown on a Label"
   above). `set_text` shows plain text, a block a line, its stars and
-  hashes as letters: a log, a file of code. `append_markdown` adds words
+  hashes as letters: a log, a file of code. A tab in any text goes to the
+  next of the columns 4 letters apart: exact in a font whose letters are
+  all one width, and at a line's start in any. `append_markdown` adds words
   to the end: only the blocks the new words changed are laid out again.
   The text is read before the next frame's layout, and read again when a
   part's look changes (a theme turned dark, another text theme picked).
@@ -5340,6 +5352,9 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
 - **`selected_source`** gives that text as written, marks and all: what
   code quotes or hands on. **`selected_words`** gives the words as they
   show: what a copy puts on the clipboard.
+- **A new text keeps the view still** when the words at its top are in
+  the new text too: lines that came or went above them move nothing you
+  look at. That is a file another program saves while you read it.
 - **The places stay while a reply grows** (`append_markdown`); a new
   text (`set_markdown`, `set_text`) drops the selection.
 - **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002

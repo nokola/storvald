@@ -301,3 +301,49 @@ fn a_text_with_70000_links_reads_with_few_formats() {
     assert_eq!(block.as_rich_str().format(last).tap, Some(Tap::Link(LinkId(69_999))));
     assert_eq!(block.as_rich_str().link_url(LinkId(69_999)), Some("u"));
 }
+
+/// `<span style="color:…">` colors its words and shows no tag: in a
+/// paragraph, an item, a heading and a table's cell, as a todo list writes
+/// its statuses. A copy, and the blocks' letters, have the words alone.
+#[test]
+fn a_span_colors_its_words() {
+    let colored = |hex: u32| TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(hex)), ..TextFormat::PLAIN };
+    let plain: TextFormat = TextFormat::PLAIN;
+    let blocks = read("- <span style='color:red'>TODO</span> Paint\n- <SPAN class=\"a\" style=\"font-size: 9px; color: #0F8;\">DONE</span> Draw");
+    assert_eq!(blocks[0].1, [words("TODO", &colored(0xFF0000)), words(" Paint", &plain)]);
+    assert_eq!(blocks[1].1, [words("DONE", &colored(0x00FF88)), words(" Draw", &plain)]);
+
+    let blocks = read("| a | b |\n|---|---|\n| <span style='color:orange'>LATER</span> | **x** |");
+    assert_eq!(blocks[1].1[0], words("LATER", &colored(0xFFA500)));
+
+    // Bold words in it keep the color; the next paragraph does not, though
+    // nobody ended the span.
+    let blocks = read("<span style='color:gray'>a **b**\n\nc");
+    assert_eq!(blocks[0].1, [words("a ", &colored(0x808080)), words("b", &TextFormat { is_bold: true, ..colored(0x808080) })]);
+    assert_eq!(blocks[1].1, [words("c", &plain)]);
+}
+
+/// The innermost color counts, of a link and the spans around and in it.
+#[test]
+fn a_span_and_a_link_take_turns() {
+    let formats: MarkdownFormats = MarkdownFormats { link: TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0x2060FF)), ..TextFormat::PLAIN }, ..formats() };
+    let mut blocks = Blocks::default();
+    read_markdown("<span style='color:red'>a [b](x) <span style='color:lime'>c</span> d</span> [e<span style='color:red'>f</span>](y)", &formats, &mut blocks);
+    let mut text = RichText::default();
+    blocks.write_rich(&mut text);
+    let colors: Vec<(String, Option<u32>)> = text.as_rich_str().spans().map(|(bytes, format)| (text.as_rich_str().text()[bytes].to_string(), text.as_rich_str().format(format).color.map(|color| u32::from_be_bytes(color.0) >> 8))).collect();
+    let wanted = [("a ", Some(0xFF0000)), ("b", Some(0x2060FF)), (" ", Some(0xFF0000)), ("c", Some(0x00FF00)), (" d", Some(0xFF0000)), (" ", None), ("e", Some(0x2060FF)), ("f", Some(0xFF0000))];
+    assert_eq!(colors, wanted.map(|(words, color)| (words.to_string(), color)));
+}
+
+/// Any other HTML shows as it is written, a span that says no color too,
+/// and its end does not end the colored one around it.
+#[test]
+fn other_html_shows_its_source() {
+    let shown = |source: &str| -> String { read(source).into_iter().flat_map(|(_, runs)| runs.into_iter().map(|(words, _)| words)).collect() };
+    assert_eq!(shown("a <b>bold</b> <spanner style='color:red'>c"), "a <b>bold</b> <spanner style='color:red'>c");
+    assert_eq!(shown("<span id='x'>a</span> <span style='color:rgb(1,2,3)'>b</span> </span>"), "<span id='x'>a</span> <span style='color:rgb(1,2,3)'>b</span> </span>");
+    let blocks = read("<span style='color:red'>a <span>b</span> c</span>d");
+    let red = TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000)), ..TextFormat::PLAIN };
+    assert_eq!(blocks[0].1, [words("a <span>b</span> c", &red), words("d", &TextFormat::PLAIN)]);
+}

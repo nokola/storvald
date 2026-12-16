@@ -309,8 +309,8 @@ A gap is a stack's spacer; in free parents position the box instead.
 ## G0049 — an engine's event name — the events are gogo's
 
 `on:pressed=`, `on:value_changed=` and other engines' names on a node
-are not events. The events are `activate`, `press`, `release`, `change`,
-`edit`, `show`, `hide`, `pointer`, `hover`, `wheel`; the message maps the
+are not events. The events are `activate`, `double_click`, `press`,
+`release`, `change`, `edit`, `show`, `hide`, `pointer`, `hover`, `wheel`; the message maps the
 old name. On the line that places a widget, `on:` names one of the
 widget's signals instead (`Fader volume on:value_changed=VolumeChanged`,
 G5005).

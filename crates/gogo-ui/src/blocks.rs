@@ -770,16 +770,16 @@ impl Blocks {
             && self.are_same_pictures(index, other, other_index)
     }
 
-    /// Whether table `table` lays out as the table at the same place in
-    /// `other` does: the same rows, each with the same words. Its columns'
-    /// alignments move no word to another line.
+    /// Whether table `table` lays out as a table of `other` does, whose
+    /// first row is block `other_start` there: the same rows, each with the
+    /// same words. Its columns' alignments move no word to another line.
     ///
     /// Returns `other`'s place for the table among its tables; `None` when
     /// it is not the same.
-    pub(crate) fn is_same_table(&self, table: usize, other: &Blocks) -> Option<usize> {
+    pub(crate) fn is_same_table(&self, table: usize, other: &Blocks, other_start: usize) -> Option<usize> {
         let rows: std::ops::Range<usize> = self.table_rows(table);
-        let other_table: usize = other.table_of(rows.start)?;
-        let is_same: bool = other.table_rows(other_table) == rows && rows.clone().all(|row| self.is_same_block(row, other, row));
+        let other_table: usize = other.table_of(other_start)?;
+        let is_same: bool = other.table_rows(other_table) == (other_start..other_start + rows.len()) && rows.clone().all(|row| self.is_same_block(row, other, other_start + row - rows.start));
         is_same.then_some(other_table)
     }
 

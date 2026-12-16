@@ -281,6 +281,23 @@ impl<'a, A: 'static> Host<'a, A> {
         self.call_other_page(id, call)
     }
 
+    /// Calls `call` now with the page that shows this page in one of its
+    /// boxes, when its struct is a `P`. Allocates nothing.
+    ///
+    /// Needed by a page in a box that a `repeat` makes (an open file in a
+    /// pane, a page a tab): such a box wires no signal (`Host::emit`). And
+    /// `with_page` reaches one page of a type, which may be another one
+    /// than the page this one is in. A box the file writes by itself wires
+    /// a signal, and this page then names no other.
+    ///
+    /// Returns false when `call` did not run: this page is in no page's
+    /// box, its parent page is not a `P`, or that page's function is
+    /// running.
+    pub fn with_parent_page<P: 'static>(&mut self, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        let Some((id, _)) = self.others.parent_of.get(self.others.own.index()).copied().flatten() else { return false };
+        self.call_other_page(id, call)
+    }
+
     /// Calls `call` now with the program's backdrop page
     /// (`Nav::set_backdrop`), when its struct is a `P`. Allocates
     /// nothing.

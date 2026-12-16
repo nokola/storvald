@@ -135,6 +135,9 @@ fn source_of(address: &str, folder: Option<&Path>) -> Option<Source> {
 }
 
 #[cfg(feature = "gpu")]
+pub(crate) use loads::decode;
+
+#[cfg(feature = "gpu")]
 mod loads {
     use std::sync::Arc;
     use std::sync::mpsc::{self, Receiver, Sender};
@@ -184,7 +187,7 @@ mod loads {
     }
 
     /// Pixels: the size, then straight-alpha sRGB bytes, four a pixel.
-    pub(super) type Decoded = (WholeSizePx, Vec<u8>);
+    pub(crate) type Decoded = (WholeSizePx, Vec<u8>);
 
     /// A picture of a text that landed: what the GPU holds of it.
     struct Landed {
@@ -410,11 +413,11 @@ mod loads {
     /// Decodes `file` to pixels, made smaller to `MAX_PICTURE_PIXELS` and
     /// `MAX_PICTURE_SIDE` with its shape kept. A file that says it has
     /// more than `MAX_DECODED_PIXELS` is not decoded.
-    pub(super) fn decode(file: &[u8]) -> Result<Decoded, String> {
+    pub(crate) fn decode(file: &[u8]) -> Result<Decoded, String> {
         let reader = image::ImageReader::new(std::io::Cursor::new(file)).with_guessed_format().map_err(|e| e.to_string())?;
         let (width, height): (u32, u32) = reader.into_dimensions().map_err(|e| e.to_string())?;
         if u64::from(width) * u64::from(height) > MAX_DECODED_PIXELS {
-            return Err(format!("{width}x{height}, more than the {MAX_DECODED_PIXELS} pixels a picture of a text may have"));
+            return Err(format!("{width}x{height}, more than the {MAX_DECODED_PIXELS} pixels a picture may have"));
         }
         let mut picture: image::DynamicImage = image::load_from_memory(file).map_err(|e| e.to_string())?;
         let pixels: u64 = u64::from(width) * u64::from(height);
@@ -550,7 +553,7 @@ mod tests {
         huge[20..24].copy_from_slice(&20_000u32.to_be_bytes());
         let crc: u32 = crc32(&huge[12..29]);
         huge[29..33].copy_from_slice(&crc.to_be_bytes());
-        assert!(loads::decode(&huge).is_err_and(|why| why.contains("pixels a picture of a text may have")));
+        assert!(loads::decode(&huge).is_err_and(|why| why.contains("pixels a picture may have")));
     }
 
     /// The CRC-32 a png chunk ends with, of its type and its data.

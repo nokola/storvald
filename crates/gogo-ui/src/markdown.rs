@@ -8,8 +8,10 @@
 //!
 //! A picture (`![words](address)`) keeps its words in the blocks, with
 //! its address beside them (`Blocks::push_picture`): a writer shows the
-//! picture in their place once its size is known. A table and raw HTML
-//! show their source as words.
+//! picture in their place once its size is known.
+//!
+//! Of HTML one thing is read: `<span style="color:red">words</span>` shows
+//! its words in that color. Any other HTML shows its source as words.
 //!
 //! A text a `.gogo` file writes (`rich"…"`) is read here too when it has
 //! more of Markdown than a sentence (`sentence::is_markdown_text`), with
@@ -20,6 +22,7 @@
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::blocks::{BlockKind, Blocks, SourceMap, TaskLook};
+use crate::css_color::css_color;
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
@@ -188,7 +191,7 @@ pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
@@ -206,6 +209,17 @@ enum Base {
     Heading(usize),
     Quote,
     Code,
+}
+
+/// A `<span …>` whose end is still to come.
+#[derive(Clone, Copy)]
+struct Span {
+    /// The color of its words. `None`: it says none, so it shows as it is
+    /// written, and so does its end.
+    color: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// It is inside a link: its color goes over the link's. A link inside
+    /// it keeps the link's own.
+    is_in_link: bool,
 }
 
 /// What the reader knows between two events of `pulldown-cmark`.
@@ -238,6 +252,8 @@ struct Reader<'a> {
     emphasis: u32,
     /// How many `~~` are open around the words being read.
     strikes: u32,
+    /// The `<span>`s open around the words being read, outermost first.
+    spans: Vec<Span>,
     links: u32,
     /// The link whose words are being read: the outermost one open.
     link: Option<LinkId>,
@@ -292,6 +308,7 @@ impl<'a> Reader<'a> {
                 self.open_block_if_none();
                 self.push_words(&text, &format);
             }
+            Event::InlineHtml(tag) if self.is_colored_span(&tag) => {}
             Event::Html(text) | Event::InlineHtml(text) => self.words(text.trim_end_matches('\n')),
             Event::FootnoteReference(name) => {
                 self.words("[");
@@ -424,6 +441,10 @@ impl<'a> Reader<'a> {
     }
 
     fn end(&mut self, tag: TagEnd) {
+        // A `<span>` nobody ended colors its own block and no more.
+        if matches!(tag, TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell | TagEnd::Item) {
+            self.spans.clear();
+        }
         match tag {
             TagEnd::Paragraph => {
                 self.out.mark_picture_block();
@@ -475,6 +496,28 @@ impl<'a> Reader<'a> {
             Event::SoftBreak | Event::HardBreak => self.picture_words.push(' '),
             _ => {}
         }
+    }
+
+    /// Whether `tag` starts or ends a colored `<span>`, which is read and
+    /// not shown.
+    ///
+    /// Needed because Markdown has no color of its own, and a file that
+    /// colors words (a todo list's red TODO) writes them in a `<span>`,
+    /// which GitHub and VS Code show.
+    ///
+    /// A `<span>` that says no color is counted too, so its `</span>` ends
+    /// it and not the colored one around it.
+    fn is_colored_span(&mut self, tag: &str) -> bool {
+        if tag.eq_ignore_ascii_case("</span>") {
+            return self.spans.pop().is_some_and(|span| span.color.is_some());
+        }
+        let Some(words) = tag.get(..5).filter(|start| start.eq_ignore_ascii_case("<span")).map(|_| &tag[5..]) else { return false };
+        if !words.starts_with(|next: char| next == '>' || next.is_whitespace()) {
+            return false;
+        }
+        let color: Option<Color_Straight_Srgb_4xU8_RGBA> = span_color(words);
+        self.spans.push(Span { color, is_in_link: self.links > 0 });
+        color.is_some()
     }
 
     /// Adds the picture whose words were read to the block being read: its
@@ -688,6 +731,10 @@ impl<'a> Reader<'a> {
             Base::Quote => self.formats.quote.clone(),
             Base::Code => self.formats.code.clone(),
         };
+        let span_color = |is_in_link: bool| self.spans.iter().rev().find(|span| span.color.is_some() && span.is_in_link == is_in_link).and_then(|span| span.color);
+        if let Some(color) = span_color(false) {
+            format.color = Some(color);
+        }
         if self.links > 0 {
             match &self.run_link {
                 Some(run) => {
@@ -699,12 +746,29 @@ impl<'a> Reader<'a> {
                     format.tap = self.link.map(Tap::Link);
                 }
             }
+            if let Some(color) = span_color(true) {
+                format.color = Some(color);
+            }
         }
         format.is_bold |= self.strong > 0 || self.is_table_head;
         format.is_italic |= self.emphasis > 0;
         format.is_struck_through |= self.strikes > 0;
         format
     }
+}
+
+/// The color a `<span>`'s `style` says, from what follows `<span` in its
+/// tag: ` style="color: red">`. The style's other words are passed over.
+///
+/// Returns `None` when it has no `style`, or one with no color that reads
+/// (`css_color`).
+fn span_color(words: &str) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
+    let at: usize = words.to_ascii_lowercase().find("style")?;
+    let value: &str = words[at + "style".len()..].trim_start().strip_prefix('=')?.trim_start();
+    let quote: char = value.chars().next().filter(|first| matches!(first, '"' | '\''))?;
+    let (style, _) = value[1..].split_once(quote)?;
+    // The last one counts, as in CSS.
+    style.split(';').rev().find_map(|word| word.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case("color")).and_then(|(_, color)| css_color(color)))
 }
 
 /// The file name at the end of `address`, with no `?` or `#` part:

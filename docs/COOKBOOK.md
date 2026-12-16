@@ -3307,7 +3307,7 @@ What TurboDot does:
 - A run that sets no child page makes nothing of it: no nodes, no
   struct, no picture.
 
-The two pages talk three ways:
+The two pages talk these ways:
 
 - **The child page tells its parent** with a signal (`host.emit`). The
   parent's `handle` gets the handler its `ChildPage` line wires, once
@@ -3318,6 +3318,9 @@ The two pages talk three ways:
 - **The parent calls its child page** at once:
   `host.with_child_page(NAMES.welcome, |page: &mut WelcomePage, host| page.greet(host, "Hello"))`.
   It allocates nothing: a parent may do it every frame.
+- **A child page in a row of a `repeat`** (an open file in a pane, a page
+  a tab) has a box that wires no signal. It calls its parent at once:
+  `host.with_parent_page(|desk: &mut DeskPage, host| desk.open_note(host, "Trip"))`.
 - **Any page calls any other** at once, by its struct:
   `host.with_page::<ToastPage>(|toast, host| toast.say(host, "Saved"))`.
   A page whose own function is running is not reached: the call returns

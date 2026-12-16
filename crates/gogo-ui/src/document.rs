@@ -342,6 +342,12 @@ pub(crate) struct DocumentView {
     /// The blocks were read again since the last lay-out: every shown
     /// block's words are written again.
     is_read: bool,
+    /// The block at the top of the view when the text was read again, where
+    /// it is among the new blocks, and its top among the old ones; `None`
+    /// when the read moved it nowhere, or it is gone.
+    moved: Option<(usize, Epx)>,
+    /// `ViewPlace::text_top` of the last lay-out.
+    text_top: Epx,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
     pub(crate) shown: Vec<ShownBlock>,
@@ -432,6 +438,8 @@ impl DocumentView {
             measure: Measure::NONE,
             is_guess_owed: true,
             is_read: true,
+            moved: None,
+            text_top: Epx::ZERO,
             looks: BlockLooks::GOGO,
             shown: Vec::new(),
             shown_before: Vec::new(),
@@ -471,21 +479,52 @@ impl DocumentView {
 
     /// After a read: each block equal to the one at its place before keeps
     /// its laid-out height, a table's rows when the whole table is; every
-    /// other one is owed a guess.
+    /// other one is owed a guess. Places are counted from the text's end
+    /// for the blocks after its last change, and from its start for the
+    /// others.
+    ///
+    /// The block at the top of the view is noted when it is one of those at
+    /// the end (`moved`): the next lay-out scrolls by as much as it moved.
+    /// Needed for a file that another program saves while someone reads it:
+    /// a line that came above the view moves nothing they look at.
     pub(crate) fn end_read(&mut self) {
-        let n: usize = self.blocks.len();
-        self.is_laid_out.resize(n, false);
-        self.heights.resize(n, Epx::ZERO);
-        self.keep_same_tables();
+        let (n, was): (usize, usize) = (self.blocks.len(), self.before.len());
+        let least: usize = n.min(was);
+        // Looked for from the end first: a text that grew at its end, as a
+        // reply does at each word, has another last block, and that one
+        // compare is all it costs.
+        let mut same_end: usize = if n == was { 0 } else { (0..least).take_while(|back| self.blocks.is_same_block(n - 1 - back, &self.before, was - 1 - back)).count() };
+        if same_end > 0 {
+            let same_start: usize = (0..least).take_while(|index| self.blocks.is_same_block(*index, &self.before, *index)).count();
+            same_end = same_end.min(least - same_start);
+        }
+        self.moved = None;
+        // `tops` are of the blocks before when those were laid out.
+        if same_end > 0 && !self.is_read {
+            let top: usize = self.tops[..was].partition_point(|top| *top <= self.scroll - self.text_top).saturating_sub(1);
+            if top >= was - same_end {
+                self.moved = Some((top + n - was, self.tops[top]));
+            }
+        }
+        let room: usize = n.max(was);
+        self.is_laid_out.resize(room, false);
+        self.heights.resize(room, Epx::ZERO);
+        self.is_laid_out.copy_within(was - same_end..was, n - same_end);
+        self.heights.copy_within(was - same_end..was, n - same_end);
+        self.is_laid_out.truncate(n);
+        self.heights.truncate(n);
+        // Where the block at `index` was before the read.
+        let place_before = |index: usize| if index < n - same_end { index } else { index + was - n };
+        self.keep_same_tables(place_before);
         let mut first_new: usize = n;
         for index in 0..n {
             let is_kept: bool = self.is_laid_out[index]
-                && index < self.before.len()
+                && place_before(index) < was
                 && match self.blocks.table_of(index) {
                     // A row laid out is in a table whose columns were
                     // worked out: kept, they say the table is the same.
                     Some(table) => self.columns.get(table).is_some_and(|kept| *kept != NO_COLUMNS),
-                    None => self.blocks.is_same_block(index, &self.before, index),
+                    None => self.blocks.is_same_block(index, &self.before, place_before(index)),
                 };
             if !is_kept {
                 self.is_laid_out[index] = false;
@@ -493,7 +532,7 @@ impl DocumentView {
             }
         }
         self.tops.resize(n + 1, Epx::ZERO);
-        self.tops_from = self.tops_from.min(first_new);
+        self.tops_from = self.tops_from.min(first_new).min(if same_end > 0 { n - same_end } else { n });
         self.is_guess_owed = true;
         self.is_read = true;
     }
@@ -505,13 +544,15 @@ impl DocumentView {
     /// Needed so a reply that grows below a table does not lay the table
     /// out again at each word: its rows keep their heights, and the scroll
     /// bar stays still.
-    fn keep_same_tables(&mut self) {
+    ///
+    /// `place_before`: where a block was before the read.
+    fn keep_same_tables(&mut self, place_before: impl Fn(usize) -> usize) {
         std::mem::swap(&mut self.columns, &mut self.columns_before);
         std::mem::swap(&mut self.column_places, &mut self.column_places_before);
         self.columns.clear();
         self.column_places.clear();
         for table in 0..self.blocks.table_count() {
-            let kept: Option<(u32, u32)> = self.blocks.is_same_table(table, &self.before).and_then(|before| self.columns_before.get(before).copied()).filter(|kept| *kept != NO_COLUMNS);
+            let kept: Option<(u32, u32)> = self.blocks.is_same_table(table, &self.before, place_before(self.blocks.table_rows(table).start)).and_then(|before| self.columns_before.get(before).copied()).filter(|kept| *kept != NO_COLUMNS);
             let columns: (u32, u32) = match kept {
                 Some((first, end)) => {
                     let start: usize = self.column_places.len();
@@ -625,7 +666,9 @@ impl DocumentView {
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
         // it that is corrected moves nothing the reader sees.
-        let view_top: Epx = at.scroll - at.text_top;
+        let moved: Epx = self.moved.take().map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
+        self.text_top = at.text_top;
+        let view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
         let anchor: Option<(usize, Epx)> = if !is_at_end && n > 0 && view_top > Epx::ZERO {
             let first: usize = self.block_at(view_top);
             let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);

@@ -533,7 +533,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   beats the entry); the entry's style seats base-most.
 - **`uses "path.gogo"`** — import (relative to the current file).
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
-  set of bare stems (D181): `activate`, `press`, `release`, `autorepeat`, `change`,
+  set of bare stems (D181): `activate`, `double_click`, `press`, `release`, `autorepeat`, `change`,
   `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel`,
   `run_activate`, `task_toggle` (see Input vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
@@ -1393,6 +1393,7 @@ pair already conformed):
 | event | fires | payload |
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap (slide-off clears, slide-back re-arms) or Enter/Space; List: tap or Enter/Space on a row. Never "fires on release" as a universal law; never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
+| `double_click` | a second tap or click in a row on one node, right after its `activate`; the first `activate` is not held back. On what raises `activate`; no key raises it | as `activate` |
 | `change` | the committed value is now different — once per commit, genuine transitions only ("changed means CHANGED": re-pick repairs, never re-reports). Events come from input: a write from code reports nothing | the new value: Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's place (`Value::VPick`), which its handler carries as the choice's enum; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |

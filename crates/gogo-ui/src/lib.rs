@@ -22,6 +22,8 @@ pub(crate) mod document;
 pub mod choice;
 pub mod color;
 pub mod compile;
+#[cfg(feature = "markdown")]
+mod css_color;
 pub mod diag;
 pub mod dock;
 pub mod draw;

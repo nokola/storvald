@@ -285,7 +285,10 @@ fn code_picks_a_pane() {
 fn panes_follow_their_items() {
     let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
     let dock: TabsName<WorkPane> = fx.dock();
+    let shown = |fx: &Fx| -> Vec<&str> { ["a.rs", "b.rs", "c.rs"].into_iter().filter(|path| fx.rt.is_pane_shown(fx.pane_of(path))).collect() };
+    assert_eq!(shown(&fx), ["a.rs"]);
     fx.rt.pick_tab(&fx.page, dock, &file("b.rs"));
+    assert_eq!(shown(&fx), ["b.rs"], "before a frame draws it");
     fx.open(&["a.rs", "c.rs"]);
     fx.frame();
     assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(file("a.rs")));

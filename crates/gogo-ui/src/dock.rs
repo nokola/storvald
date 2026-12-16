@@ -1098,6 +1098,19 @@ impl Runtime {
         self.docks.iter().any(|dock| dock.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.is_hidden))).is_some())
     }
 
+    /// Whether `pane`, a `Pane` of a Dock, is the one that shows in its
+    /// place: its tab is the picked one, and it is not hidden.
+    ///
+    /// Needed by a program that makes what a pane holds when the pane first
+    /// shows: twenty files open in tabs, one of them read.
+    ///
+    /// Answers for the layout as it is now, before the frame that draws it:
+    /// right after `set_items`, `pick_tab` or `restore_layout`.
+    pub fn is_pane_shown(&self, pane: impl NodeName) -> bool {
+        let pane: NodeId = pane.node();
+        self.docks.iter().any(|dock| dock.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some_and(|at| group.tabs[at].pane == pane))).is_some())
+    }
+
     /// The tab of the pane at `place` with `key`, wherever it sits in the
     /// Dock `dock`.
     pub(crate) fn dock_tab(&self, page: &Page, dock: NodeId, place: u16, key: Option<&ItemKey>) -> Option<NodeId> {

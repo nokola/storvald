@@ -789,3 +789,53 @@ fn a_finger_drag_sideways_selects_nothing() {
     fx.touch(Touch { phase: Phase::Up, at: fx.letter("alpha", 16), id: 2, ..Touch::PLAIN });
     assert_eq!(fx.selected().as_deref(), Some("beta"), "a drag is no tap: the selection stays");
 }
+
+/// A file that is saved again while someone reads it: lines that came or
+/// went above the view, or were changed there, move nothing in view, and
+/// the blocks after the change keep their lay-out. In plain text, in
+/// Markdown, and with a table below the change.
+#[test]
+fn a_text_changed_above_the_view_keeps_the_view_still() {
+    let table: &str = "| a | b |\n|---|---|\n| row one | x |\n| row two | y |";
+    let filler = |start: &str| -> String { (0..60).map(|i| format!("{start} {i} {}", "word ".repeat(i % 30))).collect::<Vec<_>>().join("\n\n") };
+    let (above, below): (String, String) = (filler("Above"), filler("Below"));
+    let read: String = format!("{above}\n\nRead me\n\n{table}\n\n{below}");
+    for is_markdown in [true, false] {
+        let mut fx = Fx::new(PAGE);
+        let doc: NodeId = fx.id("doc");
+        let show = |fx: &mut Fx, text: &str| if is_markdown { fx.rt.set_markdown(&mut fx.page, doc, text) } else { fx.rt.set_text(&mut fx.page, doc, text) };
+        show(&mut fx, &read);
+        fx.frame();
+        // To "Read me", a step at a time: some heights above are laid out,
+        // some are guesses.
+        let mut at: f32 = 0.0;
+        while fx.rect_of("Read me").is_none() {
+            at += 170.0;
+            fx.scroll_to(at);
+            fx.frame();
+            assert!(at < 100_000.0, "the line comes into view");
+        }
+        for _ in 0..3 {
+            let (shown, at): (Epx, Epx) = (fx.rect_of("Read me").expect("in view").y, fx.rt.scroll_of(doc).y);
+            fx.scroll_to((at + shown - Epx(60.0)).0);
+            fx.frame();
+        }
+        let was: RectEpx = fx.rect_of("Read me").expect("in view");
+        let in_view: Vec<(String, RectEpx)> = fx.texts().into_iter().filter(|(_, rect)| rect.y >= was.y).collect();
+        let changed_above: String = above.replacen("Above 3 ", "Above three, with many more words than it had before ", 1);
+        for text in [format!("New first line\n\nAnother\n\n{read}"), read.clone(), read.replacen("Above 0 \n\nAbove 1 word \n\n", "", 1), read.clone(), format!("New\n\n{}", read.replacen(&above, &changed_above, 1))] {
+            assert!(fx.rt.source_of(doc) != Some(text.as_str()), "the text is another one");
+            show(&mut fx, &text);
+            let measured: u32 = fx.measured(1);
+            let now: Vec<(String, RectEpx)> = fx.texts().into_iter().filter(|(_, rect)| rect.y >= was.y).collect();
+            assert_eq!(now.len(), in_view.len(), "markdown: {is_markdown}");
+            for ((words, rect), (words_before, rect_before)) in now.iter().zip(&in_view) {
+                assert_eq!(words, words_before);
+                assert!((rect.y - rect_before.y).abs() < Epx(0.1), "markdown: {is_markdown}: `{words}` was at {rect_before:?} and is at {rect:?}");
+            }
+            assert_eq!(measured, 0, "markdown: {is_markdown}: the blocks near the view are not laid out again");
+            fx.frame();
+            assert!((fx.rect_of("Read me").expect("in view").y - was.y).abs() < Epx(0.1), "and it stays");
+        }
+    }
+}

@@ -54,6 +54,25 @@ pub fn picture_size(bytes: &[u8]) -> Option<WholeSizePx> {
     other_format_size(bytes)
 }
 
+/// The pixels of a picture's file, as `PageUi::set_picture` takes them:
+/// the size, then four bytes a pixel (R G B A). A picture of more than 8
+/// million pixels, or 4,096 on a side, comes smaller, its shape kept; one
+/// of more than 100 million is refused before it is decoded.
+///
+/// Needed to show a picture the program was not built with: a file the
+/// user opens.
+///
+/// WARNING: decodes where it is called, tens of milliseconds for a photo:
+/// call it on a thread.
+///
+/// Returns why the file does not decode: no picture, or one in a format
+/// this build does not read (png and jpeg; `webp` and `bmp` with the cargo
+/// feature of that name).
+#[cfg(feature = "gpu")]
+pub fn decode_picture(file: &[u8]) -> Result<(WholeSizePx, Vec<u8>), String> {
+    crate::text_pictures::decode(file)
+}
+
 /// Size of a picture in a format gogo's own header reader does not know
 /// (it reads png and jpeg).
 #[cfg(any(feature = "webp", feature = "bmp"))]

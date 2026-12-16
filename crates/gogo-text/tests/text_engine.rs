@@ -1501,14 +1501,21 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
     assert!(e.big_glyph(id).is_none(), "the old painter's big glyph went with it");
 }
 
-/// On `parley` a tab is laid out as one space: `parley` has no tab stops.
+/// A tab goes to the next of the columns 4 letters apart: at a line's
+/// start it is as wide as 4 spaces, after 3 letters as 1, and each line
+/// counts anew.
 #[test]
-fn a_tab_is_one_space_wide() {
+fn a_tab_goes_to_the_next_stop() {
     let mut e = engine();
     let size: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(2.0) };
-    assert_eq!(e.measure("a\tb", size, None, None), e.measure("a b", size, None, None));
-    let with_tab: Vec<GlyphQuad> = e.shape("a\tb", size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
-    assert_eq!(with_tab.len(), 2, "the tab draws nothing: {with_tab:?}");
+    for (tabbed, spaced) in [("\tb", "    b"), ("\t\tb", "        b"), ("a\tb", "a   b"), ("abc\tb", "abc b"), ("abcd\tb", "abcd    b"), ("a\n\tb", "a\n    b")] {
+        let tabs: Vec<GlyphQuad> = e.shape(tabbed, size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+        let spaces: Vec<GlyphQuad> = e.shape(spaced, size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+        assert_eq!(tabs.len(), tabbed.chars().filter(|letter| letter.is_alphabetic()).count(), "a tab draws nothing: {tabs:?}");
+        for (tab, space) in tabs.iter().zip(&spaces) {
+            assert!((tab.x.0 - space.x.0).abs() <= 1.0 && tab.y == space.y, "{tabbed:?}: {tab:?} is where {spaced:?} has {space:?}");
+        }
+    }
 }
 
 /// Paragraphs of words, the same at every run: `count` of them, of 100

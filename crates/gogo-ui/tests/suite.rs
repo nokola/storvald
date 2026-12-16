@@ -35,6 +35,7 @@ mod choice_picks;
 mod code_links;
 mod diag_file;
 mod documents;
+mod double_clicks;
 mod draw_run;
 mod draw_subtree;
 mod draws_nothing;

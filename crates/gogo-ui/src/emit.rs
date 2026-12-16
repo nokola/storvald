@@ -206,8 +206,9 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 
 /// The `Tabs` whose tab a handler on `node` under `event` carries: the
 /// `Tabs` itself for its own `on:change=`, `on:close=`,
-/// `on:reorder=` and `on:activate=` (each is reported on a tab), and the `Tabs` of the
-/// innermost `Tab` that `node` is or sits in.
+/// `on:reorder=`, `on:activate=` and `on:double_click=` (each is reported
+/// on a tab), and the `Tabs` of the innermost `Tab` that `node` is or sits
+/// in.
 ///
 /// Needed so every handler of a tab says WHICH tab
 /// (`Handler::TabClosed(Tab)`): a tab's close button and its `Tabs`'
@@ -217,7 +218,7 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 /// Returns `None` for a node in no tab.
 fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
     if matches!(page.nodes[node].kind, Kind::Tabs | Kind::Dock) {
-        return matches!(event, "change" | "close" | "activate" | "reorder").then_some(node);
+        return matches!(event, "change" | "close" | "activate" | "double_click" | "reorder").then_some(node);
     }
     let mut at: NodeId = node;
     while at != NO_NODE {
@@ -305,7 +306,8 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 
 /// Whether a handler on `node` under `event` carries the key of a List's
 /// or a Tree's row: the `List` or the `Tree` itself for `on:change=`,
-/// `on:open=` and `on:activate=` (each is reported on a row), and any
+/// `on:open=`, `on:activate=` and `on:double_click=` (each is reported on
+/// a row), and any
 /// node that is a `ListItem` or a `TreeItem`, or sits in one, or in a
 /// `Pane` a `repeat` of a Dock makes.
 ///
@@ -318,8 +320,8 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 /// carry the row's number, as any `repeat`'s do.
 fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
     match page.nodes[node].kind {
-        Kind::Tree => return matches!(event, "change" | "open" | "activate"),
-        Kind::List => return matches!(event, "change" | "activate") && page.repeats.iter().any(|r| rows_have_keys(page, r.node) && crate::runtime::row_holder_above(page, r.node) == Some(node)),
+        Kind::Tree => return matches!(event, "change" | "open" | "activate" | "double_click"),
+        Kind::List => return matches!(event, "change" | "activate" | "double_click") && page.repeats.iter().any(|r| rows_have_keys(page, r.node) && crate::runtime::row_holder_above(page, r.node) == Some(node)),
         _ => {}
     }
     let mut at: NodeId = node;
