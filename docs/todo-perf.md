@@ -1727,3 +1727,53 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     3. Not proposed: hinting off. 5 times faster letters, but they look
        softer on a screen of normal density. A visible difference, the
        user's to judge by eye if wanted.
+  - The user, 2026-12-16, to the three: "1. what if we do hinting off,
+    draw once, then redraw with hinting on after? 2. yes 3. build the hint
+    off, then redraw with on version to compare." So 2 is to be designed
+    with the user, and a trial of the user's idea is built to try by eye
+    (below). 1, letters on several threads, waits on the trial.
+  - TRIED 2026-12-16: letters drawn without hinting until the GPU's first
+    frame, then all drawn again hinted. The middle of 11 starts, first
+    picture on screen: `compile.rs` open 70 ms today, 59 with it; the
+    tracker 69 and 66; ten files 65 and 63. The GPU's first frame came 5
+    to 12 ms later, the letters drawn again in it.
+  - <span style='color:gray'>CUT</span> 2026-12-16 (the user, after trying it): "unhinted first - I
+    don't like it. my brain can tell something is off with the text at
+    first. keep the version with hinting from the start". Letters are
+    hinted from the first picture, as before.
+  - The user, the same day, on 1: "create exe to test draw on several
+    threads and time it. I'd like to see". A trial is built for that.
+  - DECIDED 2026-12-16 (the user: "2. yes, looks good"), the design of
+    2, reading a Document's text on another thread, Claude's:
+
+    ```rust
+    // On the window's thread: what the Document's text needs to be read
+    // (its parts' formats, from its size, color and text theme).
+    let reader: TextReader = host.ui.text_reader(NAMES.markdown);
+    std::thread::spawn(move || {
+        let text: String = std::fs::read_to_string(&path)?;
+        // On any thread: the text read into blocks.
+        let read: ReadText = reader.read_markdown(text); // or read_plain
+        to_page.send(read)
+    });
+    // Back on the window's thread, at a frame:
+    host.ui.set_read_text(NAMES.markdown, read);
+    ```
+
+    - `TextReader` holds the formats only (a value, `Send`); `ReadText`
+      holds the text, its blocks and where each block came from.
+      `set_read_text` is `set_markdown` without the reading.
+    - If the formats changed meanwhile (the theme turned dark), the text
+      is read again on the window's thread, as today: what shows is
+      never in old formats.
+    - Gotcha: a reader taken before the page's first frame has gogo's
+      default formats, so its read is read again. Storvald takes it in
+      `loaded`, which is checked when it is built.
+    - What it saves, honestly: no freeze of the window for a large file,
+      at its open and at each save (2.4 ms for the 280 KB tracker, about
+      70 ms for 8 MB by the same rate). The first paint gains only if
+      the read starts before the window's first frame waits for it.
+      Today the page waits up to 10 ms for its file, so the thread's
+      2.4 ms are waited for either way.
+    - Names, Claude's: `TextReader`, `ReadText`, `text_reader`,
+      `read_markdown`, `read_plain`, `set_read_text`.
