@@ -1147,6 +1147,14 @@ impl<A: App> Program<A> {
             self.place_code_pictures();
             is_moving |= self.frame_pages(0.0, size_px);
         }
+        // Selections of Documents that this frame's layout changed: code
+        // that hears one (`on:select=`) runs now, and what it writes is
+        // laid out in this frame.
+        if self.tell_selects() {
+            self.carry_out_requests();
+            self.place_code_pictures();
+            is_moving |= self.frame_pages(0.0, size_px);
+        }
         // Flips of arrangements that landed in this frame: code that
         // waits for one (`on:arrangement_settled=`) runs now, and what
         // it writes is laid out in this frame. A flip that code makes
@@ -3535,6 +3543,22 @@ impl<A: App> Program<A> {
         did_tell
     }
 
+    /// Hands each page the `on:select` events of its Documents whose
+    /// selection this frame's layout changed.
+    ///
+    /// Returns true when a page heard one: its code may have written into
+    /// a page.
+    fn tell_selects(&mut self) -> bool {
+        let mut did_tell: bool = false;
+        let mut from: usize = 0;
+        while let Some((id, events)) = self.stack.next_selects(from) {
+            self.hand_events(id, &events);
+            did_tell = true;
+            from = id.index() + 1;
+        }
+        did_tell
+    }
+
     /// Hands each page the flips of its arrangements that have landed
     /// since it was last asked, as events of its
     /// `on:arrangement_settled=` lines.
@@ -4338,6 +4362,9 @@ impl<A> Program<A> {
         // The mark of a tab that is dragged, over the child pages too: a
         // pane is often one.
         if let Some(mark) = page.runtime.drop_mark(&page.page) {
+            f(&[page.shown_draw(&mark)], &page.page);
+        }
+        for mark in page.mark_draws() {
             f(&[page.shown_draw(&mark)], &page.page);
         }
     }

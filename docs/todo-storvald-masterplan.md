@@ -1145,6 +1145,29 @@ no folder dialog, no sound, no setting it saves.
       drawn under it. The row of [todo-gogo-tools.md](todo-gogo-tools.md)
       GT4 says the rest. Found on the way: Q12 (a Radio of a `choice`
       reports its press too).
+    - PLAN 2026-12-16, GT2 and GT3 (Claude's, for review; being built):
+      - A "Pick" tool on the preview's toolbar. While it is on, the box
+        under the mouse has an outline, and a click lands on its line in
+        the text: that line selected and scrolled into view. One pick
+        turns the tool off. A box a widget of another file brings opens
+        that file at its line. Alt+click at any time: LATER (a press in
+        the page belongs to the page).
+      - A click on a line of the text outlines each box that line makes
+        in the page, and the outline follows a box that moves. None
+        while the file has a mistake (its lines no longer match).
+      - gogo: a Document says when its selection changes (`on:select=`,
+        a new event word, in the same frame); `Runtime::select_places`
+        selects a part of a Document's text and scrolls it into view;
+        `Runtime::selection_start` says where a click put it;
+        `Compiled::file_of(node)` says which `uses` file a box's line is
+        in.
+      - TurboDot: `PageUi::set_marks` outlines boxes of a page, drawn
+        from the layout of the frame that draws them, so an outline
+        never lags the box.
+    - BUILT 2026-12-16, GT2 and GT3 as planned above (not pushed yet);
+      the rows of [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.
+      Found on the way: Q12 holds for a toggle Button too (`Pick`
+      reports its press beside its `on:change=`).
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll

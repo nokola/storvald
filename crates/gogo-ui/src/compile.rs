@@ -97,7 +97,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -1463,6 +1463,21 @@ pub struct Compiled {
     /// each `ChildPage` box that names this file, the handler each
     /// signal goes to.
     pub page_signals: Vec<SignalDecl>,
+    /// The nodes written in a `uses` file, each with that file's place
+    /// in `uses` plus one, lowest node first (`file_of`).
+    node_origins: Vec<(NodeId, u16)>,
+}
+
+impl Compiled {
+    /// The `uses` file the line of `node` is in (`Node::line`): a node a
+    /// widget of that file brings. `None`: a line of the file compiled.
+    ///
+    /// Needed by a tool that goes from a box of the page to the line
+    /// that wrote it.
+    pub fn file_of(&self, node: NodeId) -> Option<&str> {
+        let at: usize = self.node_origins.binary_search_by_key(&node.index(), |(n, _)| n.index()).ok()?;
+        self.uses.get(self.node_origins[at].1 as usize - 1).map(String::as_str)
+    }
 }
 
 /// `compile` with no host options.
@@ -1652,7 +1667,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     c.page.file_nodes = c.page.nodes.len() as u32;
     let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -9431,6 +9446,9 @@ impl<'a> Compiler<'a> {
             }
             "task_toggle" if !matches!(kind, Kind::Label | Kind::Document) => {
                 self.error("G0072", line, format!("`on:task_toggle` fires only on a Label or a Document: a tap on a task's Check in its Markdown (`- [ ]`) — a {kind:?} never emits it"));
+            }
+            "select" if kind != Kind::Document => {
+                self.error("G0072", line, format!("`on:select` fires only on a Document: its selection changed — a {kind:?} never emits it"));
             }
             "autorepeat" if kind != Kind::Button => {
                 self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));

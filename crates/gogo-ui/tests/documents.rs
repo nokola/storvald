@@ -570,6 +570,48 @@ fn a_mouse_drag_selects_words_on_a_document() {
     assert!(fx.highlights().is_empty());
 }
 
+/// A Document 300 epx tall that says when its selection changes.
+const SELECTING: &str = "View v {\n    Document doc height=300, on:select=moved\n}\n";
+
+/// A Document says when its selection changes, in the frame that changed
+/// it: a click on a line, with where it put the selection; a line far
+/// below that code selects, which comes into view. The same click again
+/// says nothing, and a line in view stays where it is.
+///
+/// Red when a click or code's selection raises no `select`, the same click
+/// raises one, `selection_start` is not where the click was, or the line
+/// code selected stays out of view.
+#[test]
+fn a_document_says_when_its_selection_changes() {
+    let mut fx: Fx = Fx::new(SELECTING);
+    let doc: NodeId = fx.id("doc");
+    let text: String = (0..100).map(|line| format!("line {line}\n")).collect();
+    fx.rt.set_text(&mut fx.page, doc, &text);
+    fx.frame();
+    assert!(fx.rt.take_selects(&fx.page).is_empty(), "nothing selected yet");
+    let at: PointEpx = fx.letter("line 2", 2);
+    fx.click(at, 1.0, Mods::NONE);
+    let events: EventList = fx.rt.take_selects(&fx.page);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(events[0].node == doc && events[0].kind == EventKind::Select && matches!(events[0].action, Some(Action::Named(name)) if fx.page.str(name) == "moved"), "{events:?}");
+    assert_eq!(fx.rt.selection_start(doc), Some(SourceByte(text.find("line 2").expect("a line 2") + 2)), "where the click was");
+    assert_eq!(fx.rt.selected_places(doc), None, "a click selects nothing");
+    fx.click(at, 1.0, Mods::NONE);
+    assert!(fx.rt.take_selects(&fx.page).is_empty(), "the same place: no change");
+    let start: usize = text.find("line 80").expect("a line 80");
+    assert!(fx.rect_of("line 80").is_none(), "far below the view");
+    fx.rt.select_places(doc, SourceByte(start)..SourceByte(start + 7));
+    fx.frame();
+    assert_eq!(fx.rt.selected_places(doc), Some(SourceByte(start)..SourceByte(start + 7)));
+    let shown: RectEpx = fx.rect_of("line 80").expect("the line code selected shows");
+    assert!(shown.y >= Epx::ZERO && shown.y + shown.h <= Epx(300.0), "in the Document's view: {shown:?}");
+    assert_eq!(fx.rt.take_selects(&fx.page).len(), 1, "code's selection says so too");
+    let scroll: PointEpx = fx.rt.scroll_of(doc);
+    fx.rt.select_places(doc, SourceByte(start)..SourceByte(start + 4));
+    fx.frame();
+    assert_eq!(fx.rt.scroll_of(doc), scroll, "a line in view stays where it is");
+}
+
 /// A double click selects a word, a triple click its block, and a shift
 /// click moves the selection's end; the places stand in Markdown's text,
 /// a selected bold word without its stars, code without its backticks.

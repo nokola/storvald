@@ -85,6 +85,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::Open(on) => format!("open({on})"),
             EventKind::Reorder(place) => format!("reorder {place}"),
             EventKind::DoubleClick => "double_click".to_string(),
+            EventKind::Select => "select".to_string(),
         })
         .collect()
 }

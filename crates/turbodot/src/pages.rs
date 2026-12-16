@@ -792,6 +792,8 @@ pub struct PageUi {
     /// The boxes of this page that give their child page a size of its
     /// own, with that size (`set_child_page_size`).
     child_sizes: Vec<(NodeId, SizeEpx)>,
+    /// The boxes a tool outlined, each with its color (`set_marks`).
+    marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)>,
     /// The rectangle the page lays out in, in epx; `None` = the whole
     /// window. The program sets it for a child page and for a backdrop
     /// page shown in a box, on whole device pixels.
@@ -917,6 +919,7 @@ impl PageUi {
             pose: None,
             fit: None,
             child_sizes: Vec::new(),
+            marks: Vec::new(),
             viewport: None,
             mouse_capture_seen: None,
             is_layout_new: false,
@@ -1118,6 +1121,39 @@ impl PageUi {
         self.child_sizes.iter().find(|(of, _)| *of == node).map(|(_, size)| *size)
     }
 
+    /// Outlines each box of `marks` in its color, over the page and its
+    /// child pages, 2 epx wide as the window shows it, where the layout of
+    /// the frame that draws it puts the box. `&[]` takes every outline
+    /// away. A box that is gone shows none.
+    ///
+    /// Needed by a tool that points at boxes of a page: the box under the
+    /// mouse, the boxes a line of the page's file makes. Drawn from the
+    /// same layout as the box, an outline never lags a box that moves.
+    pub fn set_marks(&mut self, marks: &[(NodeId, Color_Straight_Srgb_4xU8_RGBA)]) {
+        if self.marks != marks {
+            self.marks.clear();
+            self.marks.extend_from_slice(marks);
+            self.runtime.dirty = true;
+        }
+    }
+
+    /// The boxes a tool outlined, each with its color (`set_marks`).
+    pub fn marks(&self) -> &[(NodeId, Color_Straight_Srgb_4xU8_RGBA)] {
+        &self.marks
+    }
+
+    /// The outlines of the boxes a tool marked (`set_marks`), as the page's
+    /// layout has them, each 2 epx wide as the window shows it.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn mark_draws(&self) -> impl Iterator<Item = Draw> + '_ {
+        let scale: f32 = self.fit.map_or(1.0, |fit| fit.scale).max(0.01);
+        self.marks.iter().filter_map(move |&(node, color)| {
+            let rect: RectEpx = *self.kept.rects().get(node.index())?;
+            let is_shown: bool = rect.w > Epx::ZERO && rect.h > Epx::ZERO;
+            is_shown.then(|| Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]), corner: Epx::ZERO, border: Epx(2.0 / scale), border_color: color })
+        })
+    }
+
     /// `at`, a point of the window in epx, as the page's own layout has it:
     /// itself, but on a page drawn smaller in its box (`PageFit`).
     pub fn to_page(&self, at: PointEpx) -> PointEpx {
@@ -1215,6 +1251,15 @@ impl PageUi {
     /// The node under `at` that takes input, if any.
     pub fn hit(&self, at: PointEpx) -> Option<NodeId> {
         hit(&self.page, self.kept.frame(), self.to_page(at), false)
+    }
+
+    /// The innermost box drawn under `at`, a point of the window, whether
+    /// it takes input or not: a Label, a plate, a Button.
+    ///
+    /// Needed by a tool that points at the boxes of a page: a Label takes
+    /// no press, and `hit` passes it.
+    pub fn box_at(&self, at: PointEpx) -> Option<NodeId> {
+        hit(&self.page, self.kept.frame(), self.to_page(at), true)
     }
 
     /// Whether `at` is on the `above_children` node or inside it.
@@ -1540,16 +1585,6 @@ impl PageStack {
         self.pages.iter_mut().enumerate().filter_map(|(i, slot)| slot.as_mut().map(|page| (PageId(i), page)))
     }
 
-    /// The first page at or after place `from` with a flip of an
-    /// arrangement that has landed, and the events its
-    /// `on:arrangement_settled=` lines hear
-    /// (`Runtime::take_settled_arrangements`).
-    ///
-    /// Needed by a host that calls a page's code with the events: it
-    /// asks page by page, because that code may free a page.
-    ///
-    /// Returns `None` when no page from there on has one. Allocates
-    /// nothing then.
     /// The first page from slot `from` on with `autorepeat` events of
     /// its Buttons held down, and those events (`Input::take_autorepeats`).
     pub fn next_autorepeats(&mut self, from: usize) -> Option<(PageId, EventList)> {
@@ -1563,6 +1598,36 @@ impl PageStack {
         None
     }
 
+    /// The first page at or after place `from` with a Document whose
+    /// selection the last layout changed, and the events its `on:select=`
+    /// lines hear (`Runtime::take_selects`).
+    ///
+    /// Needed by a host that calls a page's code with the events: it asks
+    /// page by page, because that code may free a page.
+    ///
+    /// Returns `None` when no page from there on has one. Allocates
+    /// nothing then.
+    pub fn next_selects(&mut self, from: usize) -> Option<(PageId, EventList)> {
+        for at in from..self.pages.len() {
+            let Some(page) = self.pages[at].as_mut() else { continue };
+            let events: EventList = page.runtime.take_selects(&page.page);
+            if !events.is_empty() {
+                return Some((PageId(at), events));
+            }
+        }
+        None
+    }
+
+    /// The first page at or after place `from` with a flip of an
+    /// arrangement that has landed, and the events its
+    /// `on:arrangement_settled=` lines hear
+    /// (`Runtime::take_settled_arrangements`).
+    ///
+    /// Needed by a host that calls a page's code with the events: it
+    /// asks page by page, because that code may free a page.
+    ///
+    /// Returns `None` when no page from there on has one. Allocates
+    /// nothing then.
     pub fn next_settled_arrangements(&mut self, from: usize) -> Option<(PageId, EventList)> {
         for at in from..self.pages.len() {
             let Some(page) = self.pages[at].as_mut() else { continue };

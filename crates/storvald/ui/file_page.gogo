@@ -18,9 +18,10 @@ View filePage background=$back {
     // them trades their room.
     Row text width=fill, height=fill, visibility=gone {
         Document code width=fill, height=fill, min_width=200, padding=16, font="res://assets/Roboto Mono Regular.ttf",
-            font_size=13, font_color=$ink
+            font_size=13, font_color=$ink, on:select=CodeSelected
         Splitter split color=$rule, visibility=gone
-        ChildPage preview width=fill, height=fill, min_width=200, visibility=gone
+        ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
+            on:picked=BoxPicked
     }
     // A picture, whole: made smaller to the pane, never larger than it is.
     // The code writes its size into the two `max_` words.

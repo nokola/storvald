@@ -27,6 +27,23 @@ View page {
 }
 ";
 
+/// A box names the file its line is in, as a diagnostic does: a box a
+/// widget of a `uses` file brings, that file; a box of the page, none.
+///
+/// Red when a tool that goes from a box to its line opens the page's file
+/// for a box of a widget's.
+#[test]
+fn a_box_names_the_file_its_line_is_in() {
+    let card = "widget Card {\n    Panel plate {\n        Label caption text=\"Card\"\n    }\n}\n";
+    let files: Vec<(String, String)> = vec![("widgets/card.gogo".to_string(), card.to_string())];
+    let compiled = compile("uses \"widgets/card.gogo\"\n\nView page {\n    Label own text=\"Own\"\n    Card first\n}\n", &move |path: &str| files.iter().find(|(name, _)| name == path).map(|(_, text)| text.clone()));
+    let page = &compiled.page;
+    let at = |name: &str| page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"));
+    assert_eq!((compiled.file_of(at("own")), page.nodes[at("own").index()].line), (None, 4));
+    let caption = at("first/caption");
+    assert_eq!((compiled.file_of(caption), page.nodes[caption.index()].line), (Some("widgets/card.gogo"), 3));
+}
+
 #[test]
 fn a_line_of_the_page_names_no_file() {
     let found = diags("View page {\n    Label title colour=red\n}\n", &[]);

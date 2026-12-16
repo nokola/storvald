@@ -125,6 +125,8 @@ pub(crate) enum SelectAsk {
     All,
     /// Nothing selected (a tap on the text, the back key).
     Drop,
+    /// The text between two places, as code asked (`Runtime::select_places`).
+    Places { start: SourceByte, end: SourceByte },
 }
 
 /// A Document's selection: places in the text code wrote.
@@ -348,6 +350,9 @@ pub(crate) struct DocumentView {
     moved: Option<(usize, Epx)>,
     /// `ViewPlace::text_top` of the last lay-out.
     text_top: Epx,
+    /// A letter the next lay-out brings into view, a third down from the
+    /// view's top when it is not in view already (`Runtime::select_places`).
+    pub(crate) reveal: Option<usize>,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
     pub(crate) shown: Vec<ShownBlock>,
@@ -440,6 +445,7 @@ impl DocumentView {
             is_read: true,
             moved: None,
             text_top: Epx::ZERO,
+            reveal: None,
             looks: BlockLooks::GOGO,
             shown: Vec::new(),
             shown_before: Vec::new(),
@@ -676,7 +682,20 @@ impl DocumentView {
         // it that is corrected moves nothing the reader sees.
         let moved: Epx = self.moved.take().map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
         self.text_top = at.text_top;
-        let view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        // A part code selected: its block in view, where it shows now if
+        // it shows whole, else a third down from the view's top.
+        let is_at_end: bool = match self.reveal.take().filter(|_| n > 0) {
+            Some(letter) => {
+                let block: usize = self.blocks.block_of_letter(letter).min(n - 1);
+                let (top, bottom): (Epx, Epx) = (self.tops[block], self.tops[block] + self.heights[block]);
+                if top < view_top || bottom > view_top + at.view_height {
+                    view_top = (top - at.view_height / 3.0).min(self.tops[n] - at.view_height).max(Epx::ZERO);
+                }
+                false
+            }
+            None => is_at_end,
+        };
         let anchor: Option<(usize, Epx)> = if !is_at_end && n > 0 && view_top > Epx::ZERO {
             let first: usize = self.block_at(view_top);
             let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
@@ -1303,6 +1322,10 @@ impl DocumentView {
                     *selection = Some(Selection { anchor: (start, start), focus: (end, end), unit: SelectUnit::Letter, has_handles });
                 }
                 SelectAsk::Drop => *selection = None,
+                SelectAsk::Places { start, end } => {
+                    let has_handles: bool = selection.is_some_and(|kept| kept.has_handles);
+                    *selection = Some(Selection { anchor: (start, start), focus: (end, end), unit: SelectUnit::Letter, has_handles });
+                }
             }
         }
     }

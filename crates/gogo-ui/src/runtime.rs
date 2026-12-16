@@ -1299,6 +1299,9 @@ pub struct Runtime {
     /// the instance's root, or `NO_NODE` for the page's own arrangement.
     /// One entry per root, however often it flipped.
     settles_owed: Vec<NodeId>,
+    /// Documents whose selection changed in a layout and whose
+    /// `on:select` event is not handed out yet (`take_selects`).
+    selects_owed: Vec<NodeId>,
     /// Per node: the string slot a code `set_text` owns (`NO_STR` = none
     /// yet). Needed so a label that changes every few frames (a stats
     /// line) rewrites ONE string in place instead of interning a new one
@@ -1519,6 +1522,7 @@ impl Runtime {
             glide_widget_rules: Vec::new(),
             hears_settled_arrangements: page.intern_lookup("arrangement_settled") != NO_STR,
             settles_owed: Vec::new(),
+            selects_owed: Vec::new(),
             dirty: true,
             is_root_posed_by_host: false,
             locale: None,
@@ -1830,6 +1834,7 @@ impl Runtime {
             glide_widget_rules: _,
             hears_settled_arrangements: _,
             settles_owed: _,
+            selects_owed: _,
             pending_settle: _,
             scroll_clamp_pending: _,
             rows_changed: _,
@@ -5778,6 +5783,55 @@ impl Runtime {
         kept.source.get(places.start.0..places.end.0)
     }
 
+    /// Where the selection of the Document `node` starts in the text code
+    /// wrote on it, also when it is empty: the place a click put it. `None`
+    /// when it has none, or `node` is no Document.
+    ///
+    /// Needed by code that follows where the reader is in a text: a click
+    /// on a line selects nothing, and `selected_places` says nothing of it.
+    pub fn selection_start(&self, node: impl NodeName) -> Option<SourceByte> {
+        let node: NodeId = node.node();
+        let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
+        Some(SourceByte(kept.selection?.range().0.0.min(kept.source.len())))
+    }
+
+    /// Selects the text between `places` in the Document `node` and
+    /// brings it into view: where it shows when it shows whole, else a
+    /// third down from the view's top. On the next frame's layout, which
+    /// raises the Document's `on:select` when that is another selection.
+    ///
+    /// Needed to show the reader a part of a text: a line an error names,
+    /// a box picked in a page the text makes.
+    ///
+    /// Does nothing on a node that has no text from code.
+    pub fn select_places(&mut self, node: impl NodeName, places: std::ops::Range<SourceByte>) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        let len: usize = kept.source.len();
+        let (start, end): (SourceByte, SourceByte) = (SourceByte(places.start.0.min(len)), SourceByte(places.end.0.min(len)));
+        kept.reveal = Some(start);
+        self.ask_select(node, SelectAsk::Places { start, end: end.max(start) });
+    }
+
+    /// The `on:select` events of the Documents whose selection the last
+    /// layout changed, each Document once, with its line's action carried
+    /// out first, as an input call does.
+    ///
+    /// Needed after the layout: it finds the letters a press was on, so
+    /// only then is the selection known. A host hands the events to the
+    /// page's code and lays the page out again in the same frame.
+    ///
+    /// Returns no event, and allocates nothing, while none is owed.
+    pub fn take_selects(&mut self, page: &Page) -> crate::input::EventList {
+        let mut events: crate::input::EventList = crate::input::EventList::new();
+        for node in std::mem::take(&mut self.selects_owed) {
+            let Some(action) = crate::input::event_action(page, node, "select") else { continue };
+            self.carry_out(page, node, action);
+            events.push(crate::input::Event { node, kind: crate::input::EventKind::Select, action: Some(action) });
+        }
+        events
+    }
+
     /// The selected words of the Document `node`, as they show: what a
     /// copy puts on the clipboard (`Input::selected_text`). No bullet, no
     /// number and no mark; a line break between two items of a list or
@@ -6060,6 +6114,9 @@ impl Runtime {
             // Moved out while the view lays out, and back after: the view
             // reads it, and the selection below writes its source.
             let folder: Option<PathBuf> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.folder.take());
+            if let Some(place) = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.reveal.take()) {
+                view.reveal = Some(view.sources.words_at(place));
+            }
             // The Checks of its tasks, by its text theme's template: Check
             // `i` for task `i`.
             let template: NodeId = self.task_template_of(page, node);
@@ -6107,6 +6164,9 @@ impl Runtime {
                     kept.asks.clear();
                 }
                 let selected: Option<(usize, usize)> = kept.selection.map(|selection| selection.range()).map(|(start, end)| (view.sources.words_at(start), view.sources.words_at(end))).filter(|(from, to)| from < to);
+                if was != kept.selection && !self.selects_owed.contains(&node) && crate::input::event_action(page, node, "select").is_some() {
+                    self.selects_owed.push(node);
+                }
                 if selected != view.marked_for || laid.is_changed || was != kept.selection {
                     let has_handles: bool = kept.selection.is_some_and(|selection| selection.has_handles);
                     view.mark(selected, has_handles, &at, &page.rich_texts, text);
@@ -9082,6 +9142,8 @@ struct DocumentSource {
     /// What presses, drags and keys asked of the selection since the last
     /// frame (`Runtime::ask_select`).
     asks: Vec<SelectAsk>,
+    /// A place the next frame brings into view (`Runtime::select_places`).
+    reveal: Option<SourceByte>,
     /// Blocks read on another thread (`Runtime::set_read_text`), for the
     /// next frame to show in place of a read of `source`.
     read: Option<crate::document::ReadBlocks>,
@@ -9099,6 +9161,7 @@ impl DocumentSource {
             formats: None,
             selection: None,
             asks: Vec::new(),
+            reveal: None,
             read,
         }
     }

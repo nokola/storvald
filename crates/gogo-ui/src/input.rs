@@ -570,6 +570,14 @@ pub enum EventKind {
     ///
     /// Raised only on a node whose file wires it. No key makes it.
     DoubleClick,
+    /// The selection of a Document changed (`on:select=`), on the
+    /// Document: a click put it somewhere else, a drag or a key moved it,
+    /// or code wrote one (`Runtime::select_places`). The page's code reads
+    /// it (`Runtime::selection_start`, `selected_places`).
+    ///
+    /// Raised after the frame's layout, which finds the letters a press
+    /// was on: `Runtime::take_selects` hands it out, in the same frame.
+    Select,
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -607,6 +615,7 @@ impl Event {
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
             EventKind::DoubleClick => event_action(page, node, "double_click"),
+            EventKind::Select => event_action(page, node, "select"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),

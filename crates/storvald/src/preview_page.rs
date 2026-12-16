@@ -16,13 +16,30 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Severity, SizeEpx, compile_with};
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, EventKind, HoverPhase, NodeId, Phase, PointEpx, Severity, SizeEpx, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
-use crate::ui::preview_page::{Handler, NAMES, PAGE, Size};
+use crate::ui::preview_page::{Handler, NAMES, PAGE, Signal, Size};
+
+/// The outline of each box the line picked in the file's text makes: the
+/// accent of `look.gogo`.
+const LINE_MARK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x5B, 0x8C, 0xFF, 0xFF]);
+/// The outline of the box under the mouse while Pick is on: `$warn` of
+/// `look.gogo`, apart from a line's.
+const PICK_MARK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xF2, 0xB3, 0x5A, 0xFF]);
+
+/// Where a box of the page shown was written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoxLine {
+    /// The file, from the project's folder: `None` for the `.gogo` file
+    /// itself, a path for a file it `uses` (a widget's).
+    pub file: Option<String>,
+    /// The line, from 1.
+    pub line: u32,
+}
 
 /// How long the page waits for its file's first compile when it is made:
 /// a page file of a few hundred lines compiles in a few milliseconds, and
@@ -65,6 +82,35 @@ struct Preview {
     /// What the file and those files hold, as one number: the same files
     /// give the same page.
     stamp: u64,
+    /// Where each box of the page was written, by its number; `None` for a
+    /// box the preview made (the list of a file of widgets).
+    lines: Vec<Option<BoxLine>>,
+}
+
+/// Where each box of `compiled`, the page made from the file at `path`, was
+/// written: `asked` says which file of the project each `uses` line found,
+/// by the name it asked for. On a page of widgets (`is_widgets`), a box of
+/// the file itself is one the preview made.
+fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_widgets: bool) -> Vec<Option<BoxLine>> {
+    compiled
+        .page
+        .node_ids()
+        .map(|node| {
+            let line: u32 = compiled.page.nodes[node.index()].line;
+            if line == 0 {
+                return None;
+            }
+            let file: Option<String> = match compiled.file_of(node) {
+                None if is_widgets => return None,
+                None => None,
+                Some(name) => {
+                    let found: &str = asked.iter().find(|(asked, _)| asked == name).map(|(_, found)| found.as_str())?;
+                    (found != path).then(|| found.to_string())
+                }
+            };
+            Some(BoxLine { file, line })
+        })
+        .collect()
 }
 
 /// What the preview says of a file that makes no page and has no widget:
@@ -136,7 +182,7 @@ fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
 fn compile_file(folder: &Path, path: &str) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
-        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0 },
+        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0, lines: Vec::new() },
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     text.hash(&mut *stamp.borrow_mut());
@@ -145,10 +191,15 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         places.push(folder_of(place));
     }
     let uses: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    // Each `uses` name with the file of the project it found.
+    let asked: RefCell<Vec<(String, String)>> = RefCell::new(Vec::new());
     let loader = |name: &str| -> Option<String> {
         let at = |place: &str| if place.is_empty() { name.to_string() } else { format!("{place}/{name}") };
         let found: Option<(String, String)> = places.iter().map(|place| at(place)).find_map(|used| Some((std::fs::read_to_string(folder.join(&used)).ok()?, used)));
         uses.borrow_mut().push(found.as_ref().map_or_else(|| at(places[0]), |(_, used)| used.clone()));
+        if let Some((_, used)) = &found {
+            asked.borrow_mut().push((name.to_string(), used.clone()));
+        }
         found.as_ref().map(|(text, _)| text).hash(&mut *stamp.borrow_mut());
         found.map(|(text, _)| text)
     };
@@ -163,10 +214,11 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
     let mut compiled: Compiled = compile_with(&text, &loader, options());
     let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words);
     // A file of widgets: its own widgets, each one under another.
-    if mistake.is_none() && compiled.page.nodes.is_empty() {
+    let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
+    if is_widgets {
         let own: Vec<&str> = compiled.widgets.iter().map(|widget| widget.name.as_str()).filter(|widget| declares(&text, widget)).collect();
         if own.is_empty() {
-            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish() };
+            return Preview { page: None, problem: Some(NOTHING_TO_SHOW.to_string()), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new() };
         }
         let (shown, lines): (String, Vec<(u32, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
@@ -174,14 +226,15 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let widget: Option<&str> = lines.iter().find(|(line, _)| diag.file.is_empty() && *line == diag.line).map(|(_, widget)| widget.as_str());
             let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("{widget} cannot show alone: {}", diag.message));
-            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish() };
+            return Preview { page: None, problem: Some(problem), uses: uses.into_inner(), stamp: stamp.into_inner().finish(), lines: Vec::new() };
         }
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some(mistake) = mistake {
-        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish() };
+        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish(), lines: Vec::new() };
     }
+    let lines: Vec<Option<BoxLine>> = box_lines(&compiled, path, &asked.borrow(), is_widgets);
     let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
     let mut problem: Option<String> = None;
     for file in page.files() {
@@ -193,7 +246,7 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, uses, stamp: stamp.finish() }
+    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -210,13 +263,89 @@ pub struct PreviewPage {
     is_compile_due: bool,
     /// The compile that runs.
     compiling: Option<Receiver<Preview>>,
+    /// Where each box of the page that shows was written (`Preview::lines`).
+    lines: Vec<Option<BoxLine>>,
+    /// The last save had a mistake: the page from before it shows, and its
+    /// lines may no longer be the file's.
+    has_mistake: bool,
+    /// The line of the file picked in its text, whose boxes have an
+    /// outline (`show_line`).
+    line_shown: Option<u32>,
+    /// The box under the mouse while Pick is on.
+    hovered: Option<NodeId>,
+    /// Where the box picked with Pick was written, until the file's page
+    /// takes it (`take_pick`).
+    pick: Option<BoxLine>,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None }
+    }
+
+    /// Outlines each box that line `line` of the file makes (`None`: no
+    /// line), as the outline follows the box. None while the last save
+    /// has a mistake.
+    ///
+    /// Needed so a click on a line of the file's text shows what that line
+    /// is on the page. The file's page calls it when its text's selection
+    /// moves.
+    pub fn show_line(&mut self, host: &mut Host<AppState>, line: Option<u32>) {
+        self.line_shown = line;
+        self.mark_boxes(host);
+    }
+
+    /// Where the box picked with Pick was written, once: the file's page
+    /// takes it when the preview says `picked`.
+    pub fn take_pick(&mut self) -> Option<BoxLine> {
+        self.pick.take()
+    }
+
+    /// Outlines the boxes the line shown makes, and the one under the
+    /// mouse while Pick is on.
+    fn mark_boxes(&self, host: &mut Host<AppState>) {
+        let mut marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = Vec::new();
+        if !self.has_mistake {
+            if let Some(line) = self.line_shown {
+                let is_of_line = |at: &Option<BoxLine>| at.as_ref().is_some_and(|at| at.file.is_none() && at.line == line);
+                marks.extend(self.lines.iter().enumerate().filter(|(_, at)| is_of_line(at)).map(|(node, _)| (NodeId::from_index(node), LINE_MARK)));
+            }
+            marks.extend(self.hovered.map(|node| (node, PICK_MARK)));
+        }
+        host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
+    }
+
+    /// The box of the page drawn at `at`, a point of the window, or the
+    /// nearest box around it that a line of a file wrote.
+    fn box_with_line(&self, host: &mut Host<AppState>, at: PointEpx) -> Option<NodeId> {
+        let mut found: Option<NodeId> = None;
+        host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
+            let mut node: NodeId = match host.ui.box_at(at) {
+                Some(node) => node,
+                None => return,
+            };
+            while self.lines.get(node.index()).is_none_or(Option::is_none) {
+                if node.index() == 0 {
+                    return;
+                }
+                node = host.ui.page.nodes[node.index()].parent;
+            }
+            found = Some(node);
+        });
+        found
+    }
+
+    /// Pick on or off: the cover over the page that takes the mouse
+    /// shows while it is on.
+    fn set_picking(&mut self, host: &mut Host<AppState>, is_on: bool) {
+        host.ui.set_checked(NAMES.pick, is_on);
+        host.ui.set_visible(NAMES.picker, is_on);
+        if !is_on {
+            self.hovered = None;
+        }
+        self.mark_boxes(host);
     }
 
     /// `key`, a file or a folder of the project, changed on the disk ("":
@@ -262,7 +391,7 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("This file cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0 },
+            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("This file cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new() },
         };
         self.compiling = None;
         self.show(host, preview);
@@ -279,17 +408,21 @@ impl PreviewPage {
     fn show(&mut self, host: &mut Host<AppState>, preview: Preview) {
         self.uses = preview.uses;
         let mut problem: String = preview.problem.unwrap_or_default();
+        self.has_mistake = preview.page.is_none();
         match preview.page {
             Some(_) if self.shown_stamp == Some(preview.stamp) => {}
             Some(page) => {
                 host.nav.set_child_page(NAMES.page, FileOnlyPage::with_files(page));
                 self.shown_stamp = Some(preview.stamp);
+                self.lines = preview.lines;
+                self.hovered = None;
             }
             None if self.shown_stamp.is_some() => problem.push_str(" The page below is from before it."),
             None => {}
         }
         host.ui.set_visible(NAMES.problem, !problem.is_empty());
         host.ui.set_text(NAMES.problem, &problem);
+        self.mark_boxes(host);
     }
 }
 
@@ -315,8 +448,35 @@ impl Page<AppState> for PreviewPage {
             Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
             // A press of a size's tool: its pick comes as `SizePicked`.
             Handler::Fill | Handler::Phone | Handler::Tablet | Handler::Window => {}
+            Handler::PickToggled(is_on) => self.set_picking(host, is_on),
+            // A press of Pick: it turns on or off as `PickToggled`.
+            Handler::Pick => {}
+            Handler::PickHovered => {
+                let hovered: Option<NodeId> = match event.kind {
+                    EventKind::Hover(HoverPhase::Over, sample) => self.box_with_line(host, picker_origin(host) + sample.at),
+                    _ => None,
+                };
+                if hovered != self.hovered {
+                    self.hovered = hovered;
+                    self.mark_boxes(host);
+                }
+            }
+            // A click: the box it is on is picked, and Pick turns off.
+            Handler::PickPressed => {
+                let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
+                let Some(node) = self.box_with_line(host, picker_origin(host) + sample.at) else { return };
+                self.pick = self.lines[node.index()].clone();
+                self.set_picking(host, false);
+                host.emit(Signal::Picked);
+            }
         }
     }
+}
+
+/// Where the cover over the page that takes the mouse while Pick is on
+/// sits in the window: its events' places are from its top left.
+fn picker_origin(host: &Host<AppState>) -> PointEpx {
+    host.ui.layout().map_or(PointEpx::ZERO, |layout| layout.rect(NAMES.picker).origin())
 }
 
 #[cfg(test)]

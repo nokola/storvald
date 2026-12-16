@@ -2291,6 +2291,14 @@ View home {
   window shows a point of its layout, `to_page` the other way, and
   `fit()` the scale and the place (`turbodot::PageFit`). A child page
   of that page, in a box of its own, is not made smaller with it.
+- **Outlines over a page.** On TurboDot,
+  `host.ui.set_marks(&[(node, color)])` outlines boxes of a page, 2 epx
+  wide as the window shows them, over the page and its child pages.
+  Each outline is drawn from the layout of the frame that draws it, so
+  it stays on a box that moves. `host.ui.box_at(at)` gives the box drawn
+  at a point of the window, a Label too. A tool that points at the boxes
+  of a page uses them, as Storvald's Pick does; `Compiled::file_of(node)`
+  says which `uses` file wrote a box (`Node::line` its line).
 
 ### Surface
 
@@ -4470,6 +4478,7 @@ View settings {
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
 | `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it is a web page's (`https://`, `http://`) or a mail's (`mailto:`), unless a handler called `event.prevent_default()`; any other address it leaves to a handler (`host.platform.open_url`) | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
 | `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). A tap on the task's words flips it too, as on a checkbox with its words beside it; a link among them keeps its own press, and a drag over them selects and flips nothing. The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check and its words take no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
+| `select` | the selection of a Document changed: a click put it somewhere else (a click selects nothing, and still puts it), a drag or a key moved it, or code wrote one (`Runtime::select_places`); on the Document (G0072 on another kind). gogo raises it in the frame that changed it, after the layout found the letters, and what the code writes then is laid out in that frame. The same click again raises none | nothing: code reads where it is (`Runtime::selection_start`, `selected_places`) |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
@@ -5423,6 +5432,15 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   look at. That is a file another program saves while you read it.
 - **The places stay while a reply grows** (`append_markdown`); a new
   text (`set_markdown`, `set_text`) drops the selection.
+- **`on:select=`** hears each change of the selection, in the frame
+  that made it: a click, a drag, a key, code. A click selects nothing,
+  and **`selection_start`** still says where it put the selection: the
+  line the reader clicked. Storvald outlines the boxes a line of a
+  `.gogo` file makes with it.
+- **`select_places(node, places)`** selects a part of the text from
+  code and brings it into view: where it shows, when it shows whole,
+  else a third down from the Document's top. Storvald shows the line
+  that wrote a box picked in a page with it.
 - **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002
   (code writes a Document's text; a short text a file writes is a
   Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a

@@ -134,6 +134,9 @@ pub struct ProjectPage {
     /// Needed so a press in the tree, then one in the pane of the same
     /// file, leaves the tree where the person put it.
     file_in_use: Option<String>,
+    /// A file whose page is to be made with this line of its text selected
+    /// (`open_at_line`), until its pane shows.
+    line_due: Option<(String, u32)>,
 }
 
 impl ProjectPage {
@@ -157,6 +160,7 @@ impl ProjectPage {
             temporary_file: None,
             files_with_page: HashSet::new(),
             file_in_use: None,
+            line_due: None,
         }
     }
 
@@ -300,7 +304,8 @@ impl ProjectPage {
             }
             if let Some(content) = ProjectPage::box_of(host, path).filter(|(pane, _)| host.ui.is_pane_shown(*pane)).map(|(_, content)| content) {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
-                host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file));
+                let line: Option<u32> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
+                host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line));
                 self.files_with_page.insert(path.clone());
             }
         }
@@ -339,6 +344,25 @@ impl ProjectPage {
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
         self.file_in_use = Some(path);
+    }
+
+    /// Opens the file at `path`, when the project has it, with line `line`
+    /// of its text selected and in view.
+    ///
+    /// Needed for a box picked in a `.gogo` file's page that a widget of
+    /// another file brings: its line is in that file.
+    pub fn open_at_line(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
+        if !self.folder.join(&path).is_file() {
+            return;
+        }
+        self.open_file(host, path.clone());
+        match ProjectPage::box_of(host, &path).filter(|_| self.files_with_page.contains(&path)) {
+            Some((_, content)) => {
+                host.with_child_page(content, |file: &mut FilePage, host| file.show_line(host, line));
+            }
+            None => self.line_due = Some((path, line)),
+        }
+        self.show_file_pages(host);
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when

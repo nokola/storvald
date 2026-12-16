@@ -1189,6 +1189,132 @@ fn a_page_tried_on_a_phone_is_drawn_smaller() {
     assert!(!is_red(shown.x - Epx(10.0), middle) && !is_red(shown.x + shown.w + Epx(10.0), middle), "the pane's own color at its sides: {shown:?}");
 }
 
+/// The boxes of the page beside the open `.gogo` file at `path` that have an
+/// outline, by their names, each with whether it is the line's (the
+/// accent) or the box under the mouse while Pick is on.
+fn marked(program: &mut Program<AppState>, path: &str) -> Vec<(String, bool)> {
+    in_preview(program, path, |_, host| {
+        let mut marked: Vec<(String, bool)> = Vec::new();
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            marked = host.ui.marks().iter().map(|(node, color)| (host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string(), color.0 == [0x5B, 0x8C, 0xFF, 0xFF])).collect();
+        });
+        marked
+    })
+    .expect("the file has a preview")
+}
+
+/// Where the window shows the box `node` of the page beside the open
+/// `.gogo` file at `path`: its middle.
+fn shown_at(program: &mut Program<AppState>, path: &str, node: &str) -> PointEpx {
+    in_preview(program, path, |_, host| {
+        let mut at: Option<PointEpx> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let box_of: NodeId = host.ui.page.find(node).unwrap_or_else(|| panic!("the page has `{node}`"));
+            at = Some(host.ui.to_window(rect(host.ui, box_of).center()));
+        });
+        at.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// The text the open file at `path` has selected, by its line: where the
+/// selection starts and ends.
+fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize, usize)> {
+    in_file(program, path, |_, host| {
+        let text: &str = host.ui.runtime.source_of(FILE.code)?;
+        let places = host.ui.runtime.selected_places(FILE.code)?;
+        let line = |at: usize| text[..at].matches('\n').count() + 1;
+        Some((line(places.start.0), line(places.end.0)))
+    })
+}
+
+/// A line selected in a `.gogo` file's text outlines each box it makes in
+/// the page beside it. With Pick on, the box under the mouse has an
+/// outline of its own, and a click selects the line that wrote it, here
+/// or in the widget's file it comes from, which opens; one pick turns Pick
+/// off. A save with a mistake takes the outlines away.
+///
+/// Red when a line outlines no box, a pick selects no line, a widget's
+/// box opens no file, Pick stays on, or an outline stays over a page whose
+/// lines no longer match.
+#[test]
+fn a_line_and_its_boxes_point_at_each_other() {
+    let folder: PathBuf = project("pick");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/card.gogo"), "widget Card {\n    Column {\n        Label caption text=\"Card\", font_size=40\n    }\n}\n").expect("written");
+    std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Column width=fill {\n        Label hello text=\"Hello\", font_size=40\n        Label bye text=\"Bye\", font_size=40\n        Card first\n    }\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    // Kept open: the widget's file opens in a tab of its own.
+    tap_file(&mut program, "ui", 1.5);
+    read_to_the_end(&mut program);
+    double_tap_file(&mut program, "ui/menu.gogo", 1.6);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("hello".to_string(), true)], "line 4's box, in the frame that selected it");
+    // Pick: the box under the mouse, then a click on it.
+    let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 2.0);
+    let bye: PointEpx = shown_at(&mut program, "ui/menu.gogo", "bye");
+    program.mouse_moved(bye, 2.5, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("hello".to_string(), true), ("bye".to_string(), false)], "the box under the mouse");
+    program.mouse_button(Buttons::PRIMARY, true, bye, 3.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, false, bye, 3.05, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((5, 5)), "the line that wrote it");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true)], "Pick is off, and the line's box has its outline");
+    let is_picking: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
+    assert!(!is_picking, "one pick turns Pick off");
+    // A box the widget of another file brings: that file opens at its line.
+    tap_at(&mut program, pick, 4.0);
+    let card: PointEpx = shown_at(&mut program, "ui/menu.gogo", "first/caption");
+    program.mouse_button(Buttons::PRIMARY, true, card, 5.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, false, card, 5.05, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    frame(&mut program, 1.0 / 60.0);
+    read_file_to_the_end(&mut program, "ui/card.gogo");
+    assert_eq!(shown_path(&program).as_deref(), Some("ui/card.gogo"));
+    assert_eq!(selected_lines(&mut program, "ui/card.gogo"), Some((3, 3)), "the widget's line");
+    // A save with a mistake: the page from before shows, with no outline.
+    tap_file(&mut program, "ui/menu.gogo", 6.0);
+    std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Labl hello\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    let problem: Option<String> = previewed(&mut program, "ui/menu.gogo", "hello").0;
+    assert!(problem.is_some(), "the mistake shows");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), Vec::new(), "its lines no longer match");
+}
+
+/// The outline of a line's box is drawn on the screen, at the box's edge.
+///
+/// Red when the outline is kept and not drawn.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_lines_box_is_outlined_on_the_screen() {
+    let folder: PathBuf = project("outline_drawn");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu background=#000000 {\n    Label hello text=\"Hello\", width=200, height=80, halign=center, valign=center\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 2));
+    frame(&mut program, 1.0 / 60.0);
+    let hello: RectEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let mut at: Option<RectEpx> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| at = Some(rect(host.ui, host.ui.page.find("hello").expect("the page has its Label"))));
+        at.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    let px: f32 = program.px_per_epx().0;
+    let at = |x: Epx, y: Epx| picture.at((x.0 * px) as u32, (y.0 * px) as u32);
+    let [red, green, blue, _] = at(hello.x + Epx(1.0), hello.y + hello.h / 2.0);
+    assert!(blue > 200 && red < 140 && green > 100, "the accent at the box's left edge: ({red}, {green}, {blue})");
+    let [red, green, blue, _] = at(hello.x + hello.w - Epx(8.0), hello.y + hello.h - Epx(8.0));
+    assert!(red < 40 && green < 40 && blue < 40, "the page's own black inside it: ({red}, {green}, {blue})");
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.

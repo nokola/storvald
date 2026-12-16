@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::gogo::WholeSizePx;
+use turbodot::gogo::{SourceByte, WholeSizePx};
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::preview_page::{PreviewPage, is_gogo};
+use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::ui::file_page::{Handler, NAMES, PAGE};
@@ -177,12 +177,44 @@ pub struct FilePage {
     reading: Option<Receiver<FileContent>>,
     /// A `.gogo` file's page shows beside its text (`PreviewPage`).
     has_preview: bool,
+    /// A line to select once the text shows (`show_line`).
+    line_due: Option<u32>,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, line_due: None }
+    }
+
+    /// The page of the file, with line `line` of its text selected and in
+    /// view once it shows (`show_line`).
+    pub fn at_line(mut self, line: Option<u32>) -> FilePage {
+        self.line_due = line;
+        self
+    }
+
+    /// Selects line `line` of the file's text, from 1, and scrolls it into
+    /// view: now when the text shows, else once it does.
+    ///
+    /// Needed so a box picked in a `.gogo` file's page lands on the line
+    /// that wrote it, in this file or in the widget's file it `uses`.
+    pub fn show_line(&mut self, host: &mut Host<AppState>, line: u32) {
+        if self.is_reading() {
+            self.line_due = Some(line);
+            return;
+        }
+        let Some(text) = host.ui.runtime.source_of(NAMES.code) else { return };
+        let start: usize = if line <= 1 { 0 } else { text.match_indices('\n').nth(line as usize - 2).map_or(text.len(), |(at, _)| at + 1) };
+        let end: usize = text[start..].find('\n').map_or(text.len(), |length| start + length);
+        host.ui.runtime.select_places(NAMES.code, SourceByte(start)..SourceByte(end));
+    }
+
+    /// The line of the file's text its selection starts on, from 1.
+    fn selected_line(host: &Host<AppState>) -> Option<u32> {
+        let start: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
+        let text: &str = host.ui.runtime.source_of(NAMES.code)?;
+        Some(text.as_bytes()[..start.0.min(text.len())].iter().filter(|byte| **byte == b'\n').count() as u32 + 1)
     }
 
     /// `key`, a file or a folder of the project, changed on the disk ("":
@@ -259,7 +291,12 @@ impl FilePage {
                 let folder: PathBuf = self.folder.join(folder_of(&self.path));
                 host.ui.set_read_text_in(NAMES.markdown, read, &folder);
             }
-            FileContent::Text(read) => host.ui.set_read_text(NAMES.code, read),
+            FileContent::Text(read) => {
+                host.ui.set_read_text(NAMES.code, read);
+                if let Some(line) = self.line_due.take() {
+                    self.show_line(host, line);
+                }
+            }
             FileContent::Picture(size, rgba) => {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
@@ -299,6 +336,27 @@ impl Page<AppState> for FilePage {
                 }
                 if let Some(path) = linked_file(&self.path, &address) {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
+                }
+            }
+            // The selection of the text moved: the preview outlines the
+            // boxes its line makes.
+            Handler::CodeSelected => {
+                if self.has_preview {
+                    let line: Option<u32> = FilePage::selected_line(host);
+                    host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| preview.show_line(host, line));
+                }
+            }
+            // A box was picked in the preview: its line, here or in the
+            // widget's file it comes from.
+            Handler::BoxPicked => {
+                let mut pick: Option<BoxLine> = None;
+                host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| pick = preview.take_pick());
+                match pick {
+                    Some(BoxLine { file: None, line }) => self.show_line(host, line),
+                    Some(BoxLine { file: Some(path), line }) => {
+                        host.with_parent_page(|project: &mut ProjectPage, host| project.open_at_line(host, path, line));
+                    }
+                    None => {}
                 }
             }
         }
