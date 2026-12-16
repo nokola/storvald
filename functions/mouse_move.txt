@@ -1,4 +1,4 @@
-# `mouse_move` at commit a54bfe2db77d12579c6ca65a7b8da0614114d545: instructions by function, 112587 in all.
+# `mouse_move` at commit 647c6d9adb0017e9cab2e126a44a0a8a123ab15d: instructions by function, 112582 in all.
 # A function's own code only: what it calls is counted at the called function.
 16215 gogo_ui::runtime::resolve_into
 15387 gogo_ui::draw::walk'2
@@ -39,7 +39,7 @@
 199 <gogo_ui::layout::LayoutCache>::patch
 188 <turbodot::pages::PageUi>::frame
 187 <gogo_ui::draw::DrawCache>::emit
-176 <gogo_ui::runtime::Runtime>::frame_retained
+171 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
 160 <gogo_ui::runtime::Resolved>::snap_slider

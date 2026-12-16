@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit a54bfe2db77d12579c6ca65a7b8da0614114d545: instructions by function, 61666 in all.
+# `slider_drag_step` at commit 647c6d9adb0017e9cab2e126a44a0a8a123ab15d: instructions by function, 61668 in all.
 # A function's own code only: what it calls is counted at the called function.
 13995 gogo_ui::draw::walk'2
 5988 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -20,8 +20,8 @@
 322 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 288 <gogo_ui::runtime::Resolved>::follow
+274 __memcmp_avx2_movbe
 272 <turbodot::program::Program<storvald_perf::AppState>>::frame
-267 __memcmp_avx2_movbe
 264 <gogo_ui::input::Input>::tell_kept
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
@@ -33,7 +33,7 @@
 188 <turbodot::pages::PageUi>::frame
 187 <gogo_ui::draw::DrawCache>::emit
 180 gogo_ui::draw::shows_a_part
-176 <gogo_ui::runtime::Runtime>::frame_retained
+171 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::relayout
 164 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests

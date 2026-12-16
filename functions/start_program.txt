@@ -1,7 +1,7 @@
-# `start_program` at commit a54bfe2db77d12579c6ca65a7b8da0614114d545: instructions by function, 740689 in all.
+# `start_program` at commit 647c6d9adb0017e9cab2e126a44a0a8a123ab15d: instructions by function, 740646 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-47390 __memcpy_avx_unaligned_erms
+47342 __memcpy_avx_unaligned_erms
 28086 _int_malloc
 23082 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 22457 parley_engine::analysis::analyze_text
@@ -79,7 +79,7 @@
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1068 <swash::metrics::MetricsProxy>::from_font
 1061 harfrust::tag::tags_from_language
-1005 __memcmp_avx2_movbe
+1015 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
@@ -216,8 +216,8 @@
 252 <read_fonts::model::metrics::global::Metrics>::from_sfnt::<&read_fonts::model::font::tables::Tables>
 248 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 248 <read_fonts::tables::layout::ScriptList>::get
-242 <gogo_ui::runtime::Runtime>::frame_retained
 240 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
+237 <gogo_ui::runtime::Runtime>::frame_retained
 237 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 236 <icu_segmenter::word::WordSegmenter>::as_borrowed
 232 <icu_segmenter::line::LineSegmenter>::as_borrowed
@@ -521,7 +521,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
-34 0x0000000005087680
+34 0x0000000005088680
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 33 <fontique::collection::Collection>::register_fonts

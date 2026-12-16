@@ -1,10 +1,10 @@
-# `first_frame_of_controls_page` at commit a54bfe2db77d12579c6ca65a7b8da0614114d545: instructions by function, 4302086 in all.
+# `first_frame_of_controls_page` at commit 647c6d9adb0017e9cab2e126a44a0a8a123ab15d: instructions by function, 4302484 in all.
 # A function's own code only: what it calls is counted at the called function.
 423232 <gogo_ui::page::Page>::kind_default::{closure#0}
 329481 <gogo_ui::page::Page>::prop_by_id
 288100 <gogo_ui::runtime::Resolved>::override_of_by_id
 241390 <gogo_ui::runtime::Resolved>::prop_by_id
-133852 __memcpy_avx_unaligned_erms
+134260 __memcpy_avx_unaligned_erms
 129964 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 120346 parley_engine::analysis::analyze_text
 85108 gogo_ui::draw::walk'2
@@ -233,9 +233,9 @@
 1293 <gogo_ui::layout::LayoutCache>::full
 1272 _int_free_maybe_trim
 1240 core::ptr::drop_glue::<parlance::font_family::FontFamily>
-1181 <gogo_ui::runtime::Runtime>::frame_retained
 1178 <fontique::collection::Collection>::family_by_name
 1178 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
+1171 <gogo_ui::runtime::Runtime>::frame_retained
 1116 <alloc::vec::Vec<usize>>::retain::<parley::builder::build_into_layout<u16>::{closure#3}>
 1116 core::ptr::drop_glue::<harfrust::buffer::Buffer>
 1116 parley_engine::shape::shaper::features_to_harfrust
@@ -328,7 +328,7 @@
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 78 <gogo_ui::input::Input>::tell_kept
 76 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-74 0x0000000005087680
+74 0x0000000005088680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
