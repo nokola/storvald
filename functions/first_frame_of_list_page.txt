@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 80e85b0c6e6658fc3388f32aa678c4fad23d67ab: instructions by function, 16983281 in all.
+# `first_frame_of_list_page` at commit b082af0e429807dea17c405e8e6db8c0e36cd0a2: instructions by function, 16984865 in all.
 # A function's own code only: what it calls is counted at the called function.
 1503172 <gogo_ui::page::Page>::kind_default::{closure#0}
 1245715 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -108,13 +108,13 @@
 21614 <harfrust::shaper_font::ShaperFont>::new
 21213 malloc
 20957 __memset_avx2_unaligned_erms
+20893 __memcmp_avx2_movbe
 20806 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 20650 <gogo_ui::layout::Lay>::reveal
 20604 <str>::trim_matches::<<char>::is_whitespace>
 19796 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
 19392 <fontique::family_name::FamilyNameMap>::get
-19309 __memcmp_avx2_movbe
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 18180 <fontique::collection::query::QueryState>::clear
 17776 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
