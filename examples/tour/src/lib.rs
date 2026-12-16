@@ -1269,7 +1269,13 @@ pub mod desk {
                     self.open.retain(|title| ItemKey::from(title.as_str()) != key);
                     self.show_notes(host);
                 }
-                Handler::PaneClosed(DeskPane::List | DeskPane::Summary) => {}
+                // Written in the file, so it is hidden: it keeps its place.
+                Handler::PaneClosed(DeskPane::Summary) => host.ui.set_visible(NAMES.summary, false),
+                Handler::PaneClosed(DeskPane::List) => {}
+                Handler::ToggleSummary => {
+                    let is_hidden: bool = host.ui.is_pane_hidden(NAMES.summary);
+                    host.ui.set_visible(NAMES.summary, is_hidden);
+                }
                 Handler::ResetLayout => host.ui.reset_layout(),
             }
         }
@@ -1999,6 +2005,48 @@ mod tests {
         frame(&mut program, 0.016);
         assert!(program.with_page::<DeskPage>(|page, _| assert_eq!(page.open, ["Trip"])));
         assert_eq!(width(&program, "Trip"), Epx(218.0));
+    }
+
+    /// The summary's close button hides its pane, and the notes get its
+    /// room; the list's button shows it again where it was. A desk left with
+    /// it hidden opens so, in its first frame.
+    #[test]
+    fn the_summary_hides_and_comes_back() {
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(DESK.trip, 1.0);
+        frame(&mut program, 0.016);
+        let rect = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        let paper = |program: &Program<AppState>| -> RectEpx { rect(program, DESK.notes.at(program.ui().row_for_key(DESK.desk, &ItemKey::from("Trip")).expect("a pane")).paper) };
+        let summary: RectEpx = rect(&program, DESK.summary);
+        assert_eq!((summary.w, paper(&program).w), (Epx(120.0), Epx(218.0)));
+        // Its tab is the 120 over it; the button is after the title.
+        let mut at = PointEpx { x: summary.x + Epx(12.0), y: summary.y / 2.0 };
+        for _ in 0..24 {
+            program.touch(Phase::Down, at, 2.0);
+            program.touch(Phase::Up, at, 2.1);
+            frame(&mut program, 0.016);
+            at.x += Epx(4.0);
+            if program.ui().is_pane_hidden(DESK.summary) {
+                break;
+            }
+        }
+        assert!(program.ui().is_pane_hidden(DESK.summary));
+        assert_eq!(paper(&program).w, Epx(339.0), "to the window's edge, with no bar");
+
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        program.go(DeskPage::default());
+        frame(&mut program, 0.0);
+        assert_eq!(paper(&program).w, Epx(339.0), "in its first frame");
+        let_the_slides_end(&mut program);
+        program.tap(DESK.toggle, 5.0);
+        frame(&mut program, 0.016);
+        assert_eq!(rect(&program, DESK.summary), summary);
+        program.tap(DESK.toggle, 6.0);
+        frame(&mut program, 0.016);
+        assert!(program.ui().is_pane_hidden(DESK.summary));
     }
 
     /// What the tabs page shows under its strip.

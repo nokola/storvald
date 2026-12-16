@@ -79,6 +79,10 @@ pub struct SavedBox {
     /// The picked one's place in `tabs`. Missing: the first.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub picked: Option<usize>,
+    /// Those of `tabs` that are hidden: each keeps its place until code
+    /// shows it again.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
+    pub hidden: Vec<String>,
     /// A split side by side.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Vec::is_empty"))]
     pub row: Vec<SavedBox>,

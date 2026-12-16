@@ -2004,6 +2004,9 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   the tabs of a `Tabs`. A pane is dragged by its tab into another place,
   to a side of one, or to the Dock's edge; a mark shows the room it will
   get, and nothing is laid out before the drop (`src/tab_drag.rs`).
+  Code's write of a pane's `visibility` (`Runtime::set_visible`) hides it
+  with its tab, and its place when nothing else shows there; the pane
+  keeps its place in the layout.
   `Runtime::save_layout` gives the layout a person made with the sizes of the page's Splitters. A line that does not fit
   this is G7028.
 - **`Document`** — a long text code writes (`set_markdown`, `set_text`,

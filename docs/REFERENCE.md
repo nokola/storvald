@@ -3328,9 +3328,23 @@ View page {
   it.
 - **From code**: `host.ui.pick_tab(NAMES.work, &WorkPane::Files)` and
   `host.ui.picked_tab(NAMES.work)`, as on a `Tabs`.
-- **Not built yet**: a pane in a window of its own, hiding a pane that
-  is written out, a `Dock` in a widget's body or in a `repeat`'s row, a
-  pane that folds away when it is dragged small.
+- **Hide a pane**: `host.ui.set_visible(NAMES.files, false)`, as for any
+  box. Its tab goes with it, and when nothing else shows in its place, so
+  do the place and its bar. `set_visible(NAMES.files, true)` puts it back
+  where it was, as large as it was: in front if it was the picked one,
+  else behind its tab. `pick_tab` on a hidden pane shows it and picks it.
+  - `host.ui.is_pane_hidden(NAMES.files)` answers for a key that does
+    both. A pane behind another tab is not hidden.
+  - `visibility=gone` on the `Pane`'s line hides it until code shows it.
+    The Pane of a `repeat` cannot say it, and a `when` cannot write it.
+  - `save_layout` keeps which panes are hidden.
+  - A `Tabs` with an `empty { }` stays when all its panes are hidden, and
+    shows that block.
+- **In a widget**: a `Dock` is not written in a widget's body. Give the
+  widget a `slot`, and write the Dock in the page's fill of it.
+- **Not built yet**: a pane in a window of its own, a `Dock` in a
+  widget's body or in a `repeat`'s row, a pane that folds away when it is
+  dragged small.
 
 ## Tree (rows that open and close)
 

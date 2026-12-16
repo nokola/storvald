@@ -2364,7 +2364,10 @@ impl Runtime {
         // `show(x, true)` every frame settles instead of restarting. A
         // show mid-hide still cancels the hide below.
         let hiding = self.players.iter().any(|p| p.finish == Finish::Hide(node) && !p.stopped);
-        if !hiding && self.visible_now(page, node) == visible {
+        // A pane behind another tab is gone by its Dock's word, and shown
+        // by code's.
+        let is_shown: bool = if page.nodes[node].kind == Kind::Pane { !self.is_pane_hidden(node) } else { self.visible_now(page, node) };
+        if !hiding && is_shown == visible {
             return;
         }
         if visible {
@@ -4134,6 +4137,8 @@ impl Runtime {
     /// picked when its row arrives (`set_items`), and the tab picked
     /// now stays until then.
     ///
+    /// A hidden pane of a Dock shows again when it is picked.
+    ///
     /// Raises no event: a write from code never does.
     ///
     /// Returns true when the picked tab changed now.
@@ -5237,6 +5242,8 @@ impl Runtime {
             }
             PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
             PropKey::Level => self.is_tree_stale = true,
+            // A Dock's pane: whether it is hidden is the Dock's to keep.
+            PropKey::Visibility if !self.docks.is_empty() && self.hide_dock_pane(node, value != crate::prop::PropValue::into_value(Visibility::Visible)) => return,
             key if key.is_touch_margin() => self.is_touch_margin_written_by_code = true,
             _ => {}
         }

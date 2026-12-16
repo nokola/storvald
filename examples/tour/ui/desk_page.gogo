@@ -19,6 +19,7 @@ View deskPage background=$back {
                 Column width=fill, height=fill, padding=12, spacing=8 {
                     Button trip .Plain text="Trip", width=fill, on:activate=OpenTrip
                     Button ideas .Plain text="Ideas", width=fill, on:activate=OpenIdeas
+                    Button toggle .Plain text="Summary", width=fill, on:activate=ToggleSummary
                     Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
                 }
             }
@@ -30,7 +31,7 @@ View deskPage background=$back {
                 }
                 empty { Label hint text="Open a note", font_color=$ink, halign=center, valign=center }
             }
-            Pane summary title="Summary", close_button=gone, width=120 {
+            Pane summary title="Summary", width=120 {
                 Label count text="", font_color=$ink, padding=12
             }
         }

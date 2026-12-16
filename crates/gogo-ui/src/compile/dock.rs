@@ -5,7 +5,7 @@
 use super::{Compiler, kind_name};
 use crate::ast::{AstItem, AstNode, AstProp, AstValue};
 use crate::dock::{DockPane, DockPart, DockPlan, NO_PART};
-use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, PropKey, StrId, Value, legal};
+use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, PropKey, StrId, Value, Visibility, legal};
 use crate::prop::{PropValue, Sizing};
 use crate::runtime::SELECTED;
 use crate::units::Epx;
@@ -35,6 +35,7 @@ struct PaneDraft {
     is_repeat: bool,
     least: [Epx; 2],
     most: [Option<Epx>; 2],
+    is_hidden: bool,
     line: u32,
 }
 
@@ -317,6 +318,7 @@ impl Compiler<'_> {
         }
         let (mut of_tab, mut of_pane): (Vec<AstProp>, Vec<AstProp>) = (Vec::new(), Vec::new());
         let (mut least, mut most): ([Epx; 2], [Option<Epx>; 2]) = Default::default();
+        let mut is_hidden: bool = false;
         for p in &n.props {
             let key: Option<PropKey> = PropKey::from_word(&p.key);
             let is_tabs_own: bool = params.contains(&p.key) || matches!(p.key.as_str(), "on:change" | "on:close" | "on:activate") || p.key == "selected" && !is_repeat;
@@ -332,10 +334,17 @@ impl Compiler<'_> {
                 };
                 let axis: usize = usize::from(matches!(key, PropKey::MinHeight | PropKey::MaxHeight));
                 if matches!(key, PropKey::MinWidth | PropKey::MinHeight) { least[axis] = limit } else { most[axis] = Some(limit) }
+            } else if key == Some(PropKey::Visibility) {
+                let value: Value = self.value(&p.value, p.line, key).for_key(PropKey::Visibility);
+                match Visibility::from_value(crate::runtime::deref(&self.page, NO_STR, value), &self.page, PropKey::Visibility) {
+                    Some(Visibility::Gone) if is_repeat => self.error("G7028", p.line, "`visibility=gone` on the Pane of a `repeat` would hide every one — code hides one (`set_visible`), or leaves its item out"),
+                    Some(Visibility::Gone) => is_hidden = true,
+                    Some(Visibility::Visible) => {}
+                    _ => self.error("G7028", p.line, "`visibility=` of a Pane is `gone` (hidden with its tab until code shows it) or `visible` — a hidden pane keeps no room"),
+                }
             } else if !matches!(p.key.as_str(), "width" | "height" | "selected") {
                 // `title=` with no `$title`: the slip a reader makes first.
                 let hint: String = match key {
-                    Some(PropKey::Visibility) => "a pane shows while its tab is picked".to_string(),
                     _ if params.is_empty() => format!("a word of its own is a `$param` of the Dock's template: `template Tab ${}=\"\" {{ … }}`", p.key),
                     _ => format!("the Dock's `template Tab` takes {}", params.iter().map(|word| format!("`{word}=`")).collect::<Vec<_>>().join(", ")),
                 };
@@ -345,7 +354,7 @@ impl Compiler<'_> {
         let mut pane: AstNode = made(n, "Pane", Some(name.clone()), of_pane, vec![made(n, "Tab", None, of_tab, Vec::new())]);
         pane.styles = n.styles.clone();
         pane.children.extend(n.children.iter().cloned());
-        Some((PaneDraft { node: name.clone(), name, is_repeat, least, most, line: n.line }, pane))
+        Some((PaneDraft { node: name.clone(), name, is_repeat, least, most, is_hidden, line: n.line }, pane))
     }
 
     /// The `Tab` in the pane `pane`.
@@ -361,7 +370,7 @@ impl Compiler<'_> {
             let Some(dock) = self.page.find(&draft.name).filter(|node| self.page.nodes[*node].kind == Kind::Dock) else {
                 // In a widget's body or a row its name has a path.
                 if let Some(at) = self.page.nodes.iter().position(|node| node.kind == Kind::Dock) {
-                    self.error_at(at, "G7028", self.page.nodes[at].line, "a `Dock` in a widget's body or in a `repeat`'s row is not built yet — write it on the page itself");
+                    self.error_at(at, "G7028", self.page.nodes[at].line, "a `Dock` in a widget's body or in a `repeat`'s row is not built yet — write it on the page itself; a widget around it takes it in a `slot`");
                 }
                 continue;
             };
@@ -384,7 +393,7 @@ impl Compiler<'_> {
                         has_start = true;
                     }
                     let name: StrId = self.intern(&pane.name);
-                    self.page.dock_panes.push(DockPane { node, place, name, is_repeat: pane.is_repeat, least: pane.least, most: pane.most });
+                    self.page.dock_panes.push(DockPane { node, place, name, is_repeat: pane.is_repeat, least: pane.least, most: pane.most, is_hidden: pane.is_hidden });
                     place += 1;
                 }
                 let panes: (u32, u32) = (first_pane, self.page.dock_panes.len() as u32 - first_pane);

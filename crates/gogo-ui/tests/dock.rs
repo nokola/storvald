@@ -486,6 +486,249 @@ fn any_saved_shape_is_put_back() {
     assert!(fx.rect("outline").x > fx.rect("problems").x);
 }
 
+impl Fx {
+    /// Hides or shows `pane` as code does.
+    fn set_visible(&mut self, pane: NodeId, is_visible: bool) {
+        self.rt.set_visible(&mut self.page, pane, is_visible);
+        self.frame();
+    }
+
+    /// The bars that show.
+    fn bars(&self) -> usize {
+        (0..self.page.nodes.len()).map(NodeId::from_index).filter(|node| self.page.nodes[*node].kind == Kind::Splitter && self.rect_of(*node).w.0 > 0.0).count()
+    }
+}
+
+/// A pane code hides goes with its tab, its place and its bar; shown again
+/// all is as it was.
+#[test]
+fn a_hidden_pane_leaves_its_place_and_comes_back() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let before: Vec<RectEpx> = fx.kept.rects().to_vec();
+    let files: NodeId = fx.id("files");
+    assert!(!fx.rt.is_pane_hidden(files));
+    assert_eq!(fx.bars(), 3);
+    fx.set_visible(files, true);
+    assert!(fx.rt.save_layout(&fx.page).is_empty(), "it was not hidden: nothing to save");
+    fx.set_visible(files, false);
+    assert!(fx.rt.is_pane_hidden(files));
+    assert_eq!((fx.rect("files").w.0, fx.rect_of(fx.tab(files)).w.0), (0.0, 0.0));
+    assert!(!fx.shows("Files"));
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")), RectEpx::new(0.0, 30.0, 701.0, 371.0));
+    assert_eq!(fx.bars(), 2);
+    fx.set_visible(files, true);
+    assert_eq!(fx.kept.rects(), before);
+    // `show` and a write of the property are the same.
+    fx.rt.show(&mut fx.page, files, false);
+    fx.frame();
+    assert!(fx.rt.is_pane_hidden(files));
+    fx.rt.set_prop(files, gogo_ui::prop::VISIBILITY, gogo_ui::page::Visibility::Visible);
+    fx.frame();
+    assert_eq!(fx.kept.rects(), before);
+}
+
+/// A box whose panes are all hidden folds, a split too, and the bar beside
+/// it sizes the two that are left.
+#[test]
+fn a_split_of_hidden_panes_folds() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let (outline, problems): (NodeId, NodeId) = (fx.id("outline"), fx.id("problems"));
+    fx.set_visible(problems, false);
+    assert_eq!(fx.rect("outline"), RectEpx::new(702.0, 30.0, 300.0, 371.0));
+    fx.set_visible(outline, false);
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")), RectEpx::new(201.0, 30.0, 801.0, 371.0));
+    fx.touch(Phase::Down, 200.0, 200.0);
+    fx.touch(Phase::Up, 250.0, 200.0);
+    assert_eq!(fx.rect("files").w.0, 250.0);
+    fx.set_visible(problems, true);
+    assert_eq!(fx.rect("problems"), RectEpx::new(702.0, 30.0, 300.0, 371.0), "the width its box had");
+    fx.set_visible(outline, true);
+    assert_eq!(fx.rect("problems").h.0, 70.0);
+    // Every pane hidden: a Dock with nothing in it, and it comes back.
+    fx.open(&[]);
+    let mut none = Fx::new("View v { Dock work width=fill, height=fill { template Tab $title=\"\" { Label text=$title } layout Row { Pane files title=\"F\" { } Pane rest title=\"R\" { } } } }");
+    let (files, rest): (NodeId, NodeId) = (none.id("files"), none.id("rest"));
+    none.set_visible(files, false);
+    none.set_visible(rest, false);
+    assert_eq!((none.rect("files").w.0, none.rect("rest").w.0, none.bars()), (0.0, 0.0, 0));
+    none.set_visible(files, true);
+    assert_eq!(none.rect("files").w.0, 1002.0);
+}
+
+/// In a group with others a hidden pane gives its place to its neighbor, and
+/// takes it back when it shows; picking it shows it. A pane behind a tab is
+/// not hidden, and showing it picks nothing.
+#[test]
+fn a_hidden_pane_of_a_group_gives_way() {
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let dock: TabsName<WorkPane> = fx.dock();
+    let [a, b, c]: [NodeId; 3] = ["a.rs", "b.rs", "c.rs"].map(|path| fx.pane_of(path));
+    fx.rt.pick_tab(&fx.page, dock, &file("b.rs"));
+    fx.frame();
+    assert!(!fx.rt.is_pane_hidden(a), "behind a tab");
+    fx.rt.show(&mut fx.page, a, false);
+    assert!(fx.rt.is_pane_hidden(a), "behind a tab, its tab goes");
+    fx.rt.show(&mut fx.page, a, true);
+    fx.set_visible(b, false);
+    assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(file("a.rs")));
+    assert_eq!(fx.rect_of(fx.tab(c)).x, fx.rect_of(fx.tab(a)).right() + gogo_ui::Epx(2.0), "no gap in the strip");
+    // Ctrl+Tab passes over it.
+    fx.tabs_key(Key::Tab, false).expect("the Dock takes the key");
+    assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(file("c.rs")));
+    // Shown again it stands where it was, and what is picked stays.
+    fx.set_visible(b, true);
+    assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(file("c.rs")));
+    let lefts: Vec<f32> = fx.lefts(&["a.rs", "b.rs", "c.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "{lefts:?}");
+    // Picked while hidden: it shows.
+    fx.set_visible(b, false);
+    assert!(fx.rt.pick_tab(&fx.page, dock, &file("b.rs")));
+    fx.frame();
+    assert!(!fx.rt.is_pane_hidden(b));
+    assert_eq!(fx.rect_of(b).w.0, 500.0);
+    // With all of them hidden the `Tabs` shows its `empty` block.
+    for pane in [a, b, c] {
+        fx.set_visible(pane, false);
+    }
+    assert!(fx.shows("nothing is open"));
+    assert!(fx.rect("nothing").x.0 >= 201.0, "in the place of the `Tabs`, which stays");
+    // The keys go to a group that shows, once its own has folded.
+    fx.tap(20.0, 60.0);
+    fx.set_visible(a, true);
+    assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(WorkPane::Files));
+    let files: NodeId = fx.id("files");
+    fx.set_visible(files, false);
+    assert_eq!(fx.rt.picked_tab(&fx.page, dock), Some(file("a.rs")));
+}
+
+/// A hidden pane is saved with its place, and `visibility=gone` in the file
+/// hides one until code shows it, also one a saved layout does not name.
+#[test]
+fn a_hidden_pane_is_saved() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let files: NodeId = fx.id("files");
+    fx.set_visible(files, false);
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    let Some(SavedPart::Row(boxes)) = saved.parts.get("work") else { panic!("{saved:?}") };
+    assert_eq!(boxes[0], SavedBox { width: Some(200.0), tabs: vec!["files".to_string()], hidden: vec!["files".to_string()], ..SavedBox::default() });
+    let mut next = Fx::loaded(WORK);
+    next.rt.restore_layout(&next.page, &saved);
+    next.open(&["a.rs"]);
+    next.frame();
+    assert_eq!(next.rect_of(next.pane_of("a.rs")).x.0, 0.0);
+    assert_eq!(next.rt.save_layout(&next.page), saved);
+    let files: NodeId = next.id("files");
+    next.set_visible(files, true);
+    assert_eq!(next.rect("files").w.0, 200.0);
+    next.set_visible(files, false);
+    next.rt.reset_layout(&next.page);
+    next.frame();
+    assert_eq!(next.rect("files").w.0, 200.0, "the file shows it");
+
+    let hidden: String = WORK.replace("Pane outline title=\"Outline\"", "Pane outline title=\"Outline\", visibility=gone");
+    let mut fx = Fx::new(&hidden);
+    let outline: NodeId = fx.id("outline");
+    assert!(fx.rt.is_pane_hidden(outline));
+    assert_eq!(fx.rect("problems"), RectEpx::new(702.0, 30.0, 300.0, 371.0));
+    assert!(fx.rt.save_layout(&fx.page).is_empty());
+    let mut older = SavedLayout::default();
+    older.parts.insert("work".to_string(), SavedPart::Row(vec![SavedBox { tabs: vec!["files".to_string()], ..SavedBox::default() }]));
+    fx.rt.restore_layout(&fx.page, &older);
+    fx.frame();
+    assert!(fx.rt.is_pane_hidden(outline), "the file's word, for a pane the saved layout does not name");
+    fx.set_visible(outline, true);
+    assert!(fx.rect("outline").w.0 > 0.0);
+}
+
+/// A drag counts the tabs that show: beside a hidden one a drop that would
+/// change nothing has no mark, and one past it goes past it. A tab hidden
+/// while it is dragged drops nowhere.
+#[test]
+fn a_drag_passes_over_hidden_panes() {
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let [a, b, c]: [NodeId; 3] = ["a.rs", "b.rs", "c.rs"].map(|path| fx.pane_of(path));
+    fx.set_visible(b, false);
+    let left_of_c: (f32, f32) = (fx.rect_of(fx.tab(c)).x.0 + 2.0, 15.0);
+    let from: (f32, f32) = tab_center(&fx, a);
+    let (mark, _) = fx.drag(from, left_of_c);
+    assert_eq!(mark, None, "it is there already");
+    let right_of_a: (f32, f32) = (fx.rect_of(fx.tab(a)).right().0 - 2.0, 15.0);
+    let (mark, _) = fx.drag(tab_center(&fx, c), right_of_a);
+    assert_eq!(mark, None, "it is there already");
+    let right_of_c: (f32, f32) = (fx.rect_of(fx.tab(c)).right().0 - 2.0, 15.0);
+    let (mark, _) = fx.drag(from, right_of_c);
+    assert!(mark.is_some());
+    fx.set_visible(b, true);
+    let lefts: Vec<f32> = fx.lefts(&["b.rs", "c.rs", "a.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "{lefts:?}");
+    // The one tab that shows has no side of its own group to go to.
+    fx.set_visible(b, false);
+    fx.set_visible(c, false);
+    let (mark, _) = fx.drag(tab_center(&fx, a), (210.0, 200.0));
+    assert_eq!(mark, None);
+    let before: Vec<RectEpx> = fx.kept.rects().to_vec();
+    let at: (f32, f32) = tab_center(&fx, a);
+    fx.touch(Phase::Down, at.0, at.1);
+    fx.touch(Phase::Move, 850.0, 150.0);
+    assert!(fx.mark().is_some());
+    fx.set_visible(a, false);
+    fx.touch(Phase::Move, 850.0, 151.0);
+    assert_eq!(fx.mark(), None);
+    fx.touch(Phase::Up, 850.0, 151.0);
+    fx.set_visible(a, true);
+    assert_eq!(fx.kept.rects(), before);
+    // Hidden in the same frame as the lift.
+    fx.touch(Phase::Down, at.0, at.1);
+    fx.touch(Phase::Move, 850.0, 150.0);
+    fx.rt.set_visible(&mut fx.page, a, false);
+    fx.touch(Phase::Up, 850.0, 150.0);
+    fx.set_visible(a, true);
+    assert_eq!(fx.kept.rects(), before);
+}
+
+/// What is hidden has no say in how the rest is sized: a drop halves the
+/// place as it shows, and a bar goes to the least size of the panes that
+/// show.
+#[test]
+fn a_hidden_pane_has_no_say_in_sizes() {
+    let dock = |layout: &str| -> String { format!("View v {{ Dock work width=fill, height=fill {{ template Tab $title=\"\" {{ Label text=$title }} layout Row {{ {layout} }} }} }}") };
+    let mut fx = Fx::new(&dock("Pane a title=\"A\", width=200 { } Pane c title=\"C\", width=300 { } Pane b title=\"B\" { }"));
+    let (a, b): (NodeId, NodeId) = (fx.id("a"), fx.id("b"));
+    fx.set_visible(b, false);
+    assert_eq!(fx.rect("c").w.0, 801.0, "the last one that shows takes what is left");
+    let (mark, _) = fx.drag(tab_center(&fx, a), (985.0, 200.0));
+    assert!(mark.is_some());
+    assert!((fx.rect("c").w.0 - fx.rect("a").w.0).abs() <= 1.0, "{:?} {:?}", fx.rect("c"), fx.rect("a"));
+
+    let mut fx = Fx::new(&dock("Tabs t width=500 { Pane a title=\"A\", min_width=50 { } Pane b title=\"B\", min_width=400 { } } Pane c title=\"C\" { }"));
+    let b: NodeId = fx.id("b");
+    fx.set_visible(b, false);
+    fx.touch(Phase::Down, 500.0, 200.0);
+    fx.touch(Phase::Up, 60.0, 200.0);
+    assert_eq!(fx.rect("a").w.0, 60.0);
+    fx.set_visible(b, true);
+    assert_eq!(fx.rect("a").w.0, 400.0, "its least size counts again");
+}
+
+/// A hot reload keeps a hidden pane hidden, and the same call again lays out
+/// nothing.
+#[test]
+fn a_hidden_pane_stays_hidden_after_a_reload() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let files: NodeId = fx.id("files");
+    fx.set_visible(files, false);
+    fx.frame();
+    fx.set_visible(files, false);
+    let stats = fx.rt.debug_layout_stats();
+    assert!(!stats.full && stats.placed == 0, "{stats:?}");
+    let mut page: Page = compile(WORK, &|_| None).page;
+    let rt: Runtime = fx.rt.carried_to(&fx.page, &mut page).expect("the same node list");
+    (fx.page, fx.rt, fx.kept) = (page, rt, KeptFrame::default());
+    fx.frame();
+    assert!(fx.rt.is_pane_hidden(files));
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")).x.0, 0.0);
+}
+
 /// The middle of the tab of `pane`.
 fn tab_center(fx: &Fx, pane: NodeId) -> (f32, f32) {
     let at: PointEpx = fx.rect_of(fx.tab(pane)).center();
@@ -802,6 +1045,23 @@ fn a_bar_step_lays_out_its_own_split() {
     assert!(!stats.full && stats.roots == 1 && stats.placed < 30, "{stats:?} of {} nodes", fx.page.nodes.len());
 }
 
+/// A Dock that fills a widget's `slot` is the page's own: a widget with a
+/// frame around it needs no Dock in its body.
+#[test]
+fn a_dock_fills_a_widgets_slot() {
+    let body: &str = WORK.strip_prefix("View v {").and_then(|rest| rest.trim_end().strip_suffix('}')).expect("one View");
+    let mut fx = Fx::new(&format!("widget Frame {{ Panel around width=fill, height=fill, padding=10 {{ slot body width=fill, height=fill }} }}\nView v {{ Frame frame width=fill, height=fill {{ slot body {{ {body} }} }} }}"));
+    fx.open(&["a.rs"]);
+    fx.frame();
+    assert_eq!(fx.rect("files"), RectEpx::new(10.0, 40.0, 200.0, 351.0));
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")).x.0, 211.0);
+    let files: NodeId = fx.id("files");
+    fx.set_visible(files, false);
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")).x.0, 10.0);
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    assert!(saved.parts.contains_key("work"), "{saved:?}");
+}
+
 /// What the build refuses, and that it says what to write.
 #[test]
 fn the_build_refuses_what_a_dock_cannot_be() {
@@ -816,7 +1076,8 @@ fn the_build_refuses_what_a_dock_cannot_be() {
         (dock("layout Row { Pane a width=hug { } }"), "number"),
         (dock("layout Row { Pane { } }"), "needs a name"),
         (dock("layout Row { Pane a name=\"x\" { } }"), "no word of a Pane"),
-        (dock("layout Row { Pane a visibility=gone { } }"), "while its tab is picked"),
+        (dock("layout Row { Pane a visibility=space_only { } }"), "keeps no room"),
+        (dock("layout Row { Tabs t { repeat r by $item.id { Pane a visibility=gone { } } } }"), "hide every one"),
         (dock("layout Row { Tabs t background=#FFFFFF { Pane a { } } }"), "template Tabs"),
         (dock("layout Row { Tabs { Pane a { } } }"), "needs a name"),
         (dock("layout Row { Tabs t { Tab a } }"), "write a `Pane`"),
@@ -825,6 +1086,9 @@ fn the_build_refuses_what_a_dock_cannot_be() {
         (dock("layout Row { Label text=\"x\" }"), "inside a `Pane`"),
         ("View v { Pane a { } }".to_string(), "of a `Dock`"),
     ];
+    // A `when` has no say in it: the Dock keeps what is hidden.
+    let by_when: Vec<String> = messages("View v { Dock work { template Tab $title=\"\" { Label text=$title } layout Row { Pane a title=\"A\" { } } }\n when screen.portrait { a.visibility = gone } }");
+    assert!(by_when.iter().any(|message| message.contains("`visibility=` is not a Pane word")), "{by_when:#?}");
     for (src, says) in &refused {
         let messages: Vec<String> = messages(src);
         assert!(messages.iter().any(|message| message.starts_with("G7028") && message.contains(says)), "{src}\nwanted `{says}` in {messages:#?}");

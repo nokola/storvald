@@ -150,7 +150,7 @@ impl Runtime {
     pub(crate) fn dragged_at(&self, page: &Page, node: NodeId) -> Option<(NodeId, Dragged)> {
         if page.nodes[node].kind == Kind::Tabs {
             let (dock, _) = self.docks.iter().find_map(|dock| dock.group_of_strip(page, node).map(|group| (dock, group)))?;
-            return (dock.group_count() > 1).then_some((page.docks[dock.plan].dock, Dragged::Group(node)));
+            return (dock.group_count(page) > 1).then_some((page.docks[dock.plan].dock, Dragged::Group(node)));
         }
         if page.nodes[node].kind != Kind::Tab {
             return None;
@@ -245,9 +245,10 @@ impl Runtime {
 }
 
 impl Dock {
-    fn group_count(&self) -> usize {
+    /// How many groups have room on screen.
+    fn group_count(&self, page: &Page) -> usize {
         let mut count: usize = 0;
-        self.root.each(&mut |part| count += usize::from(part.group().is_some()));
+        self.root.each_open(page, &mut |part| count += usize::from(part.group().is_some()));
         count
     }
 
@@ -269,7 +270,12 @@ impl Dock {
         let (source, from, is_all): (u32, usize, bool) = match what {
             Dragged::Tab(tab) => {
                 let (id, from) = self.place_of(tab)?;
-                (id, from, self.group(id)?.tabs.len() == 1)
+                let group: &Group = self.group(id)?;
+                // Hidden while it was dragged: it drops nowhere.
+                if !group.tabs[from].is_here() {
+                    return None;
+                }
+                (id, from, group.tabs.iter().filter(|tab| tab.is_here()).count() == 1)
             }
             Dragged::Group(strip) => (self.group_of_strip(page, strip)?, 0, true),
         };
@@ -282,17 +288,18 @@ impl Dock {
             if matches!(what, Dragged::Group(_)) {
                 return (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: room });
             }
-            // A pane whose item has not come has no tab to show a line at.
-            let tabs: Vec<usize> = (0..group.tabs.len()).filter(|at| group.tabs[*at].tab != NO_NODE).collect();
+            // A pane that is hidden, or whose item has not come, has no tab
+            // to show a line at.
+            let tabs: Vec<usize> = (0..group.tabs.len()).filter(|at| group.tabs[*at].is_here()).collect();
             let nodes: Vec<NodeId> = tabs.iter().map(|at| group.tabs[*at].tab).collect();
             let (place, mark) = place_between(rects, rects[strip], &nodes, lies_down(page, res, strip), at)?;
+            let is_same: bool = part.id == source && tabs.iter().position(|at| *at == from).is_some_and(|from| place == from || place == from + 1);
             let place: usize = tabs.get(place).copied().unwrap_or(group.tabs.len());
-            let is_same: bool = part.id == source && (place == from || place == from + 1);
             return (!is_same).then_some(Landing { drop: TabDrop::Strip { group: part.id, at: place }, mark });
         }
         // After the strips: the tabs of the topmost groups lie at the Dock's
         // edge, and a drag along them is for a place between them.
-        if self.group_count() > 1 {
+        if self.group_count(page) > 1 {
             let near = [(Side::Left, at.x - whole.x), (Side::Right, whole.right() - at.x), (Side::Top, at.y - whole.y), (Side::Bottom, whole.bottom() - at.y)];
             let nearest = near.into_iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|(_, distance)| *distance < DOCK_EDGE_EPX);
             if let Some((side, _)) = nearest {
@@ -362,8 +369,8 @@ impl Dock {
                 let id: u32 = self.new_id();
                 let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home, tabs, picked }) };
                 match drop {
-                    TabDrop::Beside(beside, side) => self.put_beside(beside, side, made),
-                    TabDrop::Edge(side, size) => self.put_at_edge(side, size, made),
+                    TabDrop::Beside(beside, side) => self.put_beside(page, beside, side, made),
+                    TabDrop::Edge(side, size) => self.put_at_edge(page, side, size, made),
                     TabDrop::Strip { .. } | TabDrop::Join(_) => {}
                 }
                 // What opened in the group it was opens in the one it is.
@@ -385,7 +392,7 @@ impl Dock {
 
     /// Puts `made` at the side `side` of the group `id`, which gives it half
     /// of its room.
-    fn put_beside(&mut self, id: u32, side: Side, mut made: Part) {
+    fn put_beside(&mut self, page: &Page, id: u32, side: Side, mut made: Part) {
         if self.root.id == id {
             self.wrap_root(side.is_sideways());
         }
@@ -394,7 +401,7 @@ impl Dock {
         let Some(Holds::Split { is_sideways, parts }) = around.map(|part| &mut part.holds) else { return };
         let Some(at) = parts.iter().position(|part| part.id == id) else { return };
         if *is_sideways == side.is_sideways() {
-            give_rest_to_last(parts);
+            give_rest_to_last(page, parts);
             let half: Len = match parts[at].size {
                 Len::Exact(size) => Len::Exact(size * 0.5),
                 Len::Fill(share) => Len::Fill(share * 0.5),
@@ -413,22 +420,23 @@ impl Dock {
     }
 
     /// Puts `made`, `size` large, at the side `side` of everything.
-    fn put_at_edge(&mut self, side: Side, size: Epx, mut made: Part) {
+    fn put_at_edge(&mut self, page: &Page, side: Side, size: Epx, mut made: Part) {
         if !matches!(&self.root.holds, Holds::Split { is_sideways, .. } if *is_sideways == side.is_sideways()) {
             self.wrap_root(side.is_sideways());
         }
         let Holds::Split { parts, .. } = &mut self.root.holds else { return };
-        give_rest_to_last(parts);
+        give_rest_to_last(page, parts);
         made.size = Len::Exact(size);
         parts.insert(if side.is_before() { 0 } else { parts.len() }, made);
     }
 }
 
-/// With no `fill` box among `parts` the last one is shown as large as what is
-/// left: makes it `fill`, so it goes on taking that when it is no longer the
-/// last.
-fn give_rest_to_last(parts: &mut [Part]) {
-    if !parts.iter().any(|part| matches!(part.size, Len::Fill(_))) && let Some(last) = parts.last_mut() {
+/// With no `fill` box among those of `parts` that show, the last one is shown
+/// as large as what is left: makes it `fill`, so it goes on taking that when
+/// it is no longer the last.
+fn give_rest_to_last(page: &Page, parts: &mut [Part]) {
+    let has_share: bool = parts.iter().any(|part| matches!(part.size, Len::Fill(_)) && !part.is_folded(page));
+    if !has_share && let Some(last) = parts.iter_mut().rfind(|part| !part.is_folded(page)) {
         last.size = Len::Fill(1.0);
     }
 }

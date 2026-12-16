@@ -3049,7 +3049,8 @@ Dock work width=fill, height=fill {
 ```
 
 A `Dock` in a widget's body, or in a row of a `repeat`, is not built yet
-and is refused with this code too.
+and is refused with this code too. A widget with a `slot` can hold one:
+the page writes the Dock in its fill of the slot.
 
 ## G8001 — a translation key carries different English
 

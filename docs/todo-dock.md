@@ -54,6 +54,10 @@ sub-line.
 | DK9: Questions for the user | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): yes to all three | DESIGN | — |
 | DK10: Less to write: bars, saving, opening | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | each program writes its own saving |
 | DK11: How it is built inside gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | — |
+| DK12: Hide and show a pane from code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | no key or button can put the file list away |
+| DK13: A `Dock` in a widget's body | P3 | <span style='color:orange'>LATER</span> PROPOSED: a `slot` does it today | DESIGN | a widget that brings its own panes does not build |
+| DK14: A pane in a window of its own | P2 | <span style='color:red'>TODO</span> PROPOSED, the user's call | DESIGN | a pane cannot go to a second monitor |
+| DK15: No drop above everything | P3 | <span style='color:red'>TODO</span> PROPOSED, the user's call | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 
 ## What others do
 
@@ -366,6 +370,7 @@ sub-line.
      a `Tabs` is saved with its name, so its `empty` block is found again.
   Not in it, LATER: hiding a written pane from code (a side bar that
   toggles); a Dock in a widget's body or in a `repeat`'s row.
+  - 2026-12-15: the first is DK12, built; the second is DK13.
   - 2026-12-15, where it stands: the kinds, the layout, the bars, the
     groups, the picks, saving and the build's enum work
     (`crates/gogo-ui/src/dock.rs`, `src/compile/dock.rs`,
@@ -377,3 +382,82 @@ sub-line.
     widget of its own any more: `Dock`, `Pane`. Changed for programs:
     `Runtime::reset_layout` takes the page; `SavedPart` has `Row` and
     `Column` and is no longer `Copy`.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK12: Hide and show a pane from code.**
+  The user, 2026-12-15: "Hide/show pane from code - implement. Will likely
+  be needed".
+  - BUILT 2026-12-15. No new word and no call of its own:
+    `host.ui.set_visible(NAMES.files, false)` built before too, and left a
+    lit tab over an empty place. Now a pane's `visibility` is the Dock's to
+    keep: the pane goes with its tab, a place with nothing else in it folds
+    with its bar, and shown again it is where it was. One new question,
+    `is_pane_hidden`, for a key that does both. `visibility=gone` on the
+    `Pane` line hides it at the start; `pick_tab` on a hidden pane shows
+    it. Saved as `hidden` in the pane's `SavedBox`.
+    Why one place in the code is enough: every write of a property ends in
+    `Runtime::write_prop_by_id`, so `set_visible`, `show`, `set_visibility`
+    and `set_prop` all do this.
+    Checks: `dock::a_hidden_pane_leaves_its_place_and_comes_back`,
+    `a_split_of_hidden_panes_folds`, `a_hidden_pane_of_a_group_gives_way`,
+    `a_hidden_pane_is_saved`, `a_drag_passes_over_hidden_panes`,
+    `a_hidden_pane_has_no_say_in_sizes`,
+    `a_hidden_pane_stays_hidden_after_a_reload`, the tour's
+    `the_summary_hides_and_comes_back`.
+    Not in Storvald yet: no key of it hides the file list.
+
+- P3 · <span style='color:orange'>LATER</span> · **DK13: A `Dock` in a widget's body.**
+  The user, 2026-12-15: "Dock inside widget - how easy is it to implement?"
+  What works today, checked: a widget with a `slot` and the Dock in the
+  page's fill of it (`dock::a_dock_fills_a_widgets_slot`), and a Dock in a
+  child page, as each Storvald project has.
+  What a Dock in the body itself needs:
+  1. In the compiler, small: a Dock's lines are found again by its name;
+     in a body the name has the widget's in front, one a copy.
+  2. In the written Rust, the larger part: the panes' enum and the
+     handlers that carry it are a page's today; a widget needs its own,
+     and a widget with code hears `Handler::PaneClosed(…)`. The same work
+     lifts the same limit of `Tabs` (G9020).
+  3. Saving, nearly nothing: the part is named `frame/work`.
+  A Dock in a `repeat`'s row is another matter: rows are used again for
+  other items, so each layout would have to be kept by the item's key.
+  Claude: not now; with the next work on `Tabs` in a widget.
+  DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **DK14: A pane in a window of its own.**
+  The user, 2026-12-15: "Tab as own windows sounds intriguing, what would
+  it take?" PROPOSED by Claude, read in the source, nothing built.
+  The way in: the panes stay in the one page, and the second window shows
+  another part of it. A Dock already says where each pane lies; a window is
+  one more place, a rectangle beside the page that only that window draws.
+  So a pane keeps its text, its caret and its scroll place, and a drag from
+  one window to the other is the drag there is.
+  The other way, a page stack a window, moves only panes filled by a child
+  page, and a `Pane` written in the file could not leave.
+  1. TurboDot, the largest part: `Loop` holds one window, one surface, one
+     size, one cursor, one text input, and takes no notice of which window
+     an event is for (`window_event(.., _id, ..)`). What belongs to a
+     window goes into a struct of its own. The GPU device and the letters
+     it keeps are shared.
+  2. gogo: a layout with more than one root rectangle, and a list of draws
+     for each. The open question is two monitors with another scale each:
+     a page has one number of pixels an epx today.
+  3. The Dock: a drop outside every window opens one at the pointer; the
+     last pane out closes it; closing it brings its panes back; saved with
+     the window's place (`SavedLayout`), and held to the monitors there
+     are, as the main window's is.
+  Limits from outside: Wayland tells no program where its windows are, so
+  there a pane could leave by a command and not by a drag; Android has no
+  second window. Where windows overlap winit does not say which is on top:
+  on Windows the system has to be asked.
+  Order: 1 alone first (a second window from code, with a page of its own,
+  is useful by itself), then 2 with a command, then the drag.
+  DESIGN, confidence medium; step 2's two scales are the risk.
+
+- P3 · <span style='color:red'>TODO</span> · **DK15: No drop above everything.**
+  The user, 2026-12-15: "Drop above everything- what do you mean?" A drop at
+  the Dock's left, right or bottom edge lays the pane along that whole
+  side. At the top edge lie the tabs, and a drop there is a place between
+  two of them (DK6), so no drop lays a pane along the whole top.
+  PROPOSED: a pointer that is dragged out over the Dock's top edge (in
+  Storvald: onto the strip of project tabs) means that side.
+  DESIGN, confidence medium.

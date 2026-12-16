@@ -42,6 +42,9 @@ View page {
   edge beside everything. Escape puts it back.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
+- `host.ui.set_visible(NAMES.files, false)` hides a pane with its tab and
+  its place; `true` puts it back. `visibility=gone` on its line hides it
+  at the start.
 - `host.ui.save_layout()` gives the layout the person made;
   `host.ui.restore_layout(&saved)` puts it back,
   `host.ui.reset_layout()` goes back to the file's.

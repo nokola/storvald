@@ -5059,6 +5059,7 @@ View deskPage {
         layout Row {
             Pane list title="Notes", close_button=gone, width=140, min_width=100 {
                 Button trip text="Trip", on:activate=OpenTrip
+                Button toggle text="Summary", on:activate=ToggleSummary
             }
             Tabs editors {
                 repeat notes by $item.title {
@@ -5068,7 +5069,7 @@ View deskPage {
                 }
                 empty { Label hint text="Open a note" }
             }
-            Pane summary title="Summary", close_button=gone, width=120 {
+            Pane summary title="Summary", width=120 {
                 Label count text=""
             }
         }
@@ -5128,6 +5129,22 @@ takes the note out of its list:
                     self.show_notes(host);
                 }
 ```
+
+The summary is written in the file, so there is no item to take out. Its
+close button hides it, and the list's button shows it again:
+
+```rust
+                // Written in the file, so it is hidden: it keeps its place.
+                Handler::PaneClosed(DeskPane::Summary) => host.ui.set_visible(NAMES.summary, false),
+                Handler::PaneClosed(DeskPane::List) => {}
+                Handler::ToggleSummary => {
+                    let is_hidden: bool = host.ui.is_pane_hidden(NAMES.summary);
+                    host.ui.set_visible(NAMES.summary, is_hidden);
+                }
+```
+
+The notes get the room while it is hidden, and it comes back where it was,
+as wide as it was. Keep no `bool` of your own: the saved layout has it.
 
 To find it all as it was left, keep the layout with what your program
 saves:

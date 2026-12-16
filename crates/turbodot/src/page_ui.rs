@@ -440,6 +440,9 @@ impl PageUi {
     }
 
     /// Shows or hides `node`. Hidden node takes no space and no touch.
+    ///
+    /// A `Pane` of a `Dock` goes with its tab, and its place with it when
+    /// nothing else shows there; shown again it is where it was.
     #[inline]
     pub fn set_visible(&mut self, node: impl NodeName, is_visible: bool) {
         self.set_visible_by_id(node.node(), is_visible)
@@ -578,7 +581,8 @@ impl PageUi {
     /// event.
     ///
     /// A tab of the `repeat` whose row is not there yet is picked when
-    /// `set_items` brings its row.
+    /// `set_items` brings its row. A hidden pane of a `Dock` shows again
+    /// when it is picked.
     ///
     /// Returns true when the picked tab changed now.
     pub fn pick_tab<T: TabName>(&mut self, tabs: TabsName<T>, tab: &T) -> bool {
@@ -593,6 +597,17 @@ impl PageUi {
     /// Returns `None` for a `Tabs` with no tab.
     pub fn picked_tab<T: TabName>(&self, tabs: TabsName<T>) -> Option<T> {
         self.runtime.picked_tab(&self.page, tabs)
+    }
+
+    /// Whether `pane`, a `Pane` of a `Dock`, is hidden: by
+    /// `set_visible(pane, false)`, or by `visibility=gone` on its line.
+    ///
+    /// Needed for a key or a button that hides a pane and shows it again:
+    /// `host.ui.set_visible(NAMES.files, host.ui.is_pane_hidden(NAMES.files))`.
+    ///
+    /// Gotcha: a pane behind another tab is not hidden: its tab shows.
+    pub fn is_pane_hidden(&self, pane: impl NodeName) -> bool {
+        self.runtime.is_pane_hidden(pane)
     }
 
     /// Keys of the rows of a Tree that are open, in the order they
