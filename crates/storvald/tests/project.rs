@@ -1681,6 +1681,34 @@ fn a_file_of_widgets_shows_its_widgets() {
     assert_eq!(previewed(&mut program, "ui/look.gogo", "name0"), (Some("No View or widget to show.".to_string()), None));
 }
 
+/// A widget's text that wraps wraps at the width the preview shows, as a
+/// page's does: the list of a file's widgets pans down only.
+///
+/// Red when the list pans sideways too: a widget is then as wide as its
+/// longest line, and a text that wraps shows as one line cut at the
+/// preview's edge.
+#[test]
+fn a_widgets_wrapping_text_wraps_at_the_previews_width() {
+    let folder: PathBuf = project("widget_wraps");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let words: String = "a few words that wrap ".repeat(20);
+    std::fs::write(folder.join("ui/blurb.gogo"), format!("widget Blurb {{\n    Panel plate width=fill {{\n        Label about text=\"{words}\", wrap=true\n    }}\n}}\n")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/blurb.gogo");
+    assert_eq!(previewed(&mut program, "ui/blurb.gogo", "name0"), (None, Some("Blurb".to_string())));
+    let (list, about): (RectEpx, RectEpx) = in_preview(&mut program, "ui/blurb.gogo", |_, host| {
+        let mut rects: Option<(RectEpx, RectEpx)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let page = &host.ui.page;
+            rects = Some((rect(host.ui, page.find("all").expect("the list")), rect(host.ui, page.find("widget0/about").expect("the widget's text"))));
+        });
+        rects.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    assert!(about.right() <= list.right(), "inside the preview's width: {about:?} in {list:?}");
+    assert!(about.h > Epx(40.0), "on more than one line: {about:?}");
+}
+
 /// A `.gogo` file open at a start shows its page beside its text: the
 /// file's page makes its preview however it was made.
 ///

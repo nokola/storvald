@@ -188,11 +188,18 @@ fn declares(text: &str, name: &str) -> bool {
 
 /// A page that shows each widget of `names`, declared in the file `file`
 /// (`menu_widgets.gogo`), one under another with its name over it, in a
-/// list that scrolls.
+/// list that scrolls down.
+///
+/// Needed so a widget is laid out at the width the preview shows, as a
+/// page is: a list that also pans sideways offers its widgets endless
+/// width, and a text that wraps shows as one line cut at the edge.
+///
+/// Gotcha: a widget wider than the preview is cut at its edge, as a page
+/// is.
 ///
 /// Returns the page's text, and the line of each widget in it.
 fn widgets_page(file: &str, names: &[&str]) -> (String, Vec<(u32, String)>) {
-    let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
+    let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
     let mut lines: Vec<(u32, String)> = Vec::with_capacity(names.len());
     for (at, name) in names.iter().enumerate() {
         text.push_str(&format!("            Column shown{at} width=fill, spacing=4 {{\n                Label name{at} text=\"{name}\", font_size=11, font_color=#8A8F98\n"));
