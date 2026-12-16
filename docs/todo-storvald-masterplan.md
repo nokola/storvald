@@ -1070,6 +1070,25 @@ no folder dialog, no sound, no setting it saves.
       widgets (GT29); every warning's words audited, before and after,
       in a table for the user.
     - PENDING - the build.
+    - PLAN 2026-12-16 (Claude's, for review; nothing built yet):
+      - The split: `file_page.gogo` holds the code Document in a Row
+        `text` with a `Splitter split` and a `ChildPage preview` beside
+        it, both `fill` (half and half; the bar trades them), shown for a
+        `.gogo` file only. Each file's page makes its own `PreviewPage` at
+        its first show. The project's page tells every open file's page
+        of each change, so a page is compiled again when a file it
+        `uses` is saved. The Dock's preview pane, the Preview button,
+        `PreviewPressed` and `OpenProject::preview_file` go; the path line
+        over a file is as it was before the button. The edit is written
+        and not applied: the session's scratch `reader/s4.py`.
+      - The project's own pictures and fonts: the file compiled alone
+        (its own tables), not against Storvald's build, so G2021 and
+        G8004 no longer come up in a preview. The compile's thread reads
+        each `res://` picture and font of the page from the project's
+        resource folder; TurboDot takes the bytes when it makes the page.
+        How TurboDot takes them is being looked up.
+      - The preview's tools (GT2 to GT10) sit on a toolbar over the page:
+        the first use of MP26's Toolbar control.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
