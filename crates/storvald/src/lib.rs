@@ -11,6 +11,7 @@
 //! - [`home_page`]: the first tab's page, a menu over stars
 //!   (`ui/home_page.gogo`).
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
+//! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills, read from the `SKILL.md` files under
 //!   `skills/` when the program is built.
 //! - [`skills_page`]: the page that lists them (`ui/skills_page.gogo`).
@@ -33,6 +34,7 @@ use turbodot::{AppHost, IntoPage, Program};
 
 pub mod about_page;
 pub mod call;
+pub mod file_page;
 pub mod home_page;
 pub mod open_tabs;
 pub mod project_files;

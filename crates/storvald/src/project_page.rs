@@ -12,8 +12,9 @@
 //! at any depth, once the project was looked through: a moment after the
 //! page's first frame, on a thread (`project_files`).
 //!
-//! A file that is pressed opens in a pane of its own, beside the tree. The
-//! panes are a Dock's: the person sizes them.
+//! A file that is pressed shows in a pane beside the tree (`file_page`). The
+//! next one takes its place, so a look through ten files leaves one tab; a
+//! double click keeps it. The panes are a Dock's: the person sizes them.
 //!
 //! The page opens as it was left (`open_tabs`): its open folders, its open
 //! files, where each pane is, and where the tree was scrolled to.
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
@@ -122,6 +124,10 @@ pub struct ProjectPage {
     /// The files that are open, by their paths, in the order they were
     /// opened.
     open_files: Vec<String>,
+    /// The one of them the next file takes the place of.
+    temporary_file: Option<String>,
+    /// Those whose pane showed, so it has the file's page (`FilePage`).
+    files_with_page: HashSet<String>,
 }
 
 impl ProjectPage {
@@ -142,6 +148,8 @@ impl ProjectPage {
             has_waited: false,
             saved_since: HashSet::new(),
             open_files: Vec::new(),
+            temporary_file: None,
+            files_with_page: HashSet::new(),
         }
     }
 
@@ -249,6 +257,16 @@ impl ProjectPage {
         self.show_open_files(host);
     }
 
+    /// The open files, by their paths, in the order they were opened.
+    pub fn open_files(&self) -> &[String] {
+        &self.open_files
+    }
+
+    /// The open file the next one takes the place of.
+    pub fn temporary_file(&self) -> Option<&str> {
+        self.temporary_file.as_deref()
+    }
+
     /// Hands the Dock a pane for each open file.
     fn show_open_files(&self, host: &mut Host<AppState>) {
         let items: Vec<Item> = self
@@ -256,19 +274,89 @@ impl ProjectPage {
             .iter()
             .map(|path| {
                 let tracked: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())), ("items".to_string(), ItemValue::Str(tracked))])
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
     }
 
-    /// Opens the file at `path` in a pane, or picks the pane it has.
+    /// Gives each pane that shows and has no page yet its file's page.
+    ///
+    /// Needed at the page's start and at each frame, not when a file opens:
+    /// a page is made when its pane first shows, so a start with twenty
+    /// files open makes one. A pane comes to show in many ways: its tab is
+    /// picked, the one before it is closed or dragged away.
+    fn show_file_pages(&mut self, host: &mut Host<AppState>) {
+        for path in &self.open_files {
+            if self.files_with_page.contains(path) {
+                continue;
+            }
+            if let Some(content) = ProjectPage::box_of(host, path).filter(|(pane, _)| host.ui.is_pane_shown(*pane)).map(|(_, content)| content) {
+                let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
+                host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file));
+                self.files_with_page.insert(path.clone());
+            }
+        }
+    }
+
+    /// The pane of the open file at `path`, and the box in it that the
+    /// file's page shows in.
+    fn box_of(host: &Host<AppState>, path: &str) -> Option<(NodeId, NodeId)> {
+        host.ui.row_for_key(NAMES.panes, &ItemKey::from(path)).map(|pane| (pane, NAMES.open_files.at(pane).content))
+    }
+
+    /// Frees the page of the open file at `path`, before its pane goes.
+    fn free_page(&mut self, host: &mut Host<AppState>, path: &str) {
+        if self.files_with_page.remove(path)
+            && let Some((_, content)) = ProjectPage::box_of(host, path)
+        {
+            host.nav.close_child_page(content, path);
+        }
+    }
+
+    /// Opens the file at `path` in a pane, or picks the pane it has. A new
+    /// one is temporary: it takes the place of the one that was, and the
+    /// next file takes its place, unless it is kept (`keep_file`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
         if !self.open_files.contains(&path) {
-            self.open_files.push(path.clone());
+            let before: Option<usize> = self.temporary_file.take().and_then(|before| self.open_files.iter().position(|open| *open == before));
+            match before {
+                Some(at) => {
+                    let before: String = std::mem::replace(&mut self.open_files[at], path.clone());
+                    self.free_page(host, &before);
+                }
+                None => self.open_files.push(path.clone()),
+            }
+            self.temporary_file = Some(path.clone());
             self.show_open_files(host);
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
+    }
+
+    /// Opens the file at `path` that a link in an open one leads to, when
+    /// the project has it.
+    pub fn open_link(&mut self, host: &mut Host<AppState>, path: String) {
+        if self.folder.join(&path).is_file() {
+            self.open_file(host, path);
+        }
+    }
+
+    /// Keeps the open file at `path`: no other takes its place.
+    fn keep_file(&mut self, host: &mut Host<AppState>, path: &str) {
+        if self.temporary_file.as_deref() == Some(path) {
+            self.temporary_file = None;
+            self.show_open_files(host);
+        }
+    }
+
+    /// Tells the pages of the open files that `key`, a file or a folder, has
+    /// changed on the disk ("": anything may have).
+    fn tell_open_files(&self, host: &mut Host<AppState>, key: &str) {
+        for path in self.open_files.iter().filter(|path| is_in(path, key)) {
+            if let Some((_, content)) = ProjectPage::box_of(host, path) {
+                host.with_child_page(content, |file: &mut FilePage, _| file.file_changed());
+            }
+        }
     }
 
     /// Takes what a read brought: its rows, if the tree still shows the
@@ -320,7 +408,7 @@ impl ProjectPage {
         let selected: Option<String> = host.ui.selected_keys(NAMES.files).into_iter().find_map(|key| if let ItemKey::Str(path) = key { Some(path) } else { None });
         let is_scrolled: bool = host.ui.scroll_of(NAMES.files).y > Epx::ZERO;
         let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.files).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(path) = at.key { Some(TopRow { path, hidden_epx: at.hidden.0 }) } else { None });
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, open_files: self.open_files.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -349,19 +437,23 @@ impl Page<AppState> for ProjectPage {
             host.ui.set_opened_keys(NAMES.files, &open);
             host.ui.restore_layout(&left.layout);
             self.open_files = left.open_files.iter().filter(|path| self.folder.join(path).is_file()).cloned().collect();
+            self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
             self.show_open_files(host);
+            self.show_file_pages(host);
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| Some(left.top_row.as_ref()?.path.clone()));
         self.reading = Some((Reading::shown(self.folder.clone(), ProjectPage::open_folders(host), top), self.reads_of_rows));
         host.files.watch(&self.folder);
     }
 
-    /// Takes what was read, looks through the whole project when that is
+    /// Gives the panes that came to show their files' pages, takes what was
+    /// read, looks through the whole project when that is
     /// due, and counts the saved files a frame had no time for yet.
     ///
     /// The first frame waits for the first rows, so the page opens with its
     /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.show_file_pages(host);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let wait: Duration = if self.has_waited { Duration::ZERO } else { WAIT_FOR_ROWS };
             self.has_waited = true;
@@ -396,6 +488,7 @@ impl Page<AppState> for ProjectPage {
         let mut is_file_gone: bool = false;
         for path in changed {
             let Some(key) = key_of(&self.folder, path) else { continue };
+            self.tell_open_files(host, &key);
             // The project's own folder: the watch has begun, or the OS lost
             // count of what changed.
             if key.is_empty() {
@@ -495,9 +588,16 @@ impl Page<AppState> for ProjectPage {
                 }
             }
             Handler::FilePressed(_) => {}
+            // The second press of two on a row: the first opened the file.
+            Handler::FileKept(ItemKey::Str(path)) | Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
+            Handler::FileKept(_) | Handler::PaneKept(_) => {}
             // A tab's own button, Ctrl+W, the mouse's middle button.
             Handler::PaneClosed(Pane::File(key)) => {
+                if let ItemKey::Str(path) = &key {
+                    self.free_page(host, path);
+                }
                 self.open_files.retain(|path| ItemKey::from(path.as_str()) != key);
+                self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
                 self.show_open_files(host);
             }
             // The tree never closes.

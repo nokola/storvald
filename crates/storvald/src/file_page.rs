@@ -1,0 +1,316 @@
+//! An open file, as its pane of a project's page shows it: Markdown as it
+//! reads, any other text in letters all one width, a picture fitted to the
+//! pane, and of any other file what it is and how large. Picture:
+//! `ui/file_page.gogo`.
+//!
+//! The file is only read, never written. It is read on a thread when the
+//! page is made, which is when its pane first shows, and again when it
+//! changes on the disk: what it says now shows with no press, and the
+//! reader's place in it stays.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+use turbodot::gogo::WholeSizePx;
+use turbodot::prelude::*;
+
+use crate::AppState;
+use crate::project_files::folder_of;
+use crate::project_page::ProjectPage;
+use crate::ui::file_page::{Handler, NAMES, PAGE};
+
+/// How long a page that is made waits for its file: most are read in
+/// less than a millisecond, and the pane opens with its words in it. A
+/// large one, and a drive that is asleep, come a few frames later.
+const WAIT_FOR_FILE: Duration = Duration::from_millis(10);
+
+/// The largest text that shows. Its words are laid out near the view only,
+/// but all of it is read into blocks on the window's thread.
+const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The largest picture file that is read.
+const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// How much of a file is looked at to tell text from anything else.
+const LOOKED_AT_BYTES: usize = 8 * 1024;
+
+/// What a file that is not there says: the words of a folder that is gone.
+const GONE_NOTE: &str = "Missing file";
+
+/// What a file holds, as its page shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileContent {
+    Markdown(String),
+    Text(String),
+    /// Its size, then four bytes a pixel.
+    Picture(WholeSizePx, Vec<u8>),
+    /// A file that does not show: what it is, in words.
+    Note(String),
+}
+
+/// `1.2 MB`, `340 KB`, `12 bytes`.
+fn size_in_words(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    let bytes_f: f64 = bytes as f64;
+    match bytes {
+        0..1024 => format!("{bytes} {}", if bytes == 1 { "byte" } else { "bytes" }),
+        1024..1_048_576 => format!("{:.0} KB", bytes_f / KB),
+        _ => format!("{:.1} MB", bytes_f / KB / KB),
+    }
+}
+
+/// The ending of the name of the file at `path`, small letters (`md`), ""
+/// when it has none.
+fn ending_of(path: &Path) -> String {
+    path.extension().map(|ending| ending.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// `bytes` as text, when they are text: UTF-8, or UTF-16 that says so in its
+/// first two bytes, as Windows' own programs write it.
+///
+/// Needed by what a file holds, not by its name: `LICENSE` and
+/// `.gitignore` have no ending that says it. A byte 0 among the first says
+/// no text, as git tells the two apart.
+///
+/// Gotcha: letters that are no UTF-8 (a text in an old code page) show as
+/// `�`.
+fn text_of(bytes: Vec<u8>) -> Option<String> {
+    let utf_16 = |read: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|pair| read(*pair)).collect::<Vec<u16>>());
+    match bytes.as_slice() {
+        [0xFF, 0xFE, ..] => return Some(utf_16(u16::from_le_bytes)),
+        [0xFE, 0xFF, ..] => return Some(utf_16(u16::from_be_bytes)),
+        _ => {}
+    }
+    if bytes[..bytes.len().min(LOOKED_AT_BYTES)].contains(&0) {
+        return None;
+    }
+    let text: String = String::from_utf8(bytes).unwrap_or_else(|not_utf_8| String::from_utf8_lossy(not_utf_8.as_bytes()).into_owned());
+    // A mark some programs put before UTF-8, no letter of the text.
+    Some(text.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(text))
+}
+
+/// Reads the file at `path` and says what it holds.
+///
+/// WARNING: reads the disk and decodes pictures: call it on a thread.
+pub fn read_file(path: &Path) -> FileContent {
+    let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return FileContent::Note(GONE_NOTE.to_string()) };
+    let ending: String = ending_of(path);
+    let size: String = size_in_words(length);
+    let is: String = if ending.is_empty() { size.clone() } else { format!("{} file, {size}", ending.to_uppercase()) };
+    let is_picture: bool = matches!(ending.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
+    let most: u64 = if is_picture { MAX_PICTURE_BYTES } else { MAX_TEXT_BYTES };
+    if length > most {
+        return FileContent::Note(format!("{is}\nToo large to show: {} at most.", size_in_words(most)));
+    }
+    let bytes: Vec<u8> = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(why) => return FileContent::Note(format!("{is}\nCannot be read: {why}")),
+    };
+    if is_picture {
+        return match turbodot::pictures::decode_picture(&bytes) {
+            Ok((size, rgba)) => FileContent::Picture(size, rgba),
+            Err(why) => FileContent::Note(format!("{is}\nCannot be shown: {why}")),
+        };
+    }
+    match text_of(bytes) {
+        Some(text) if text.is_empty() => FileContent::Note("This file is empty.".to_string()),
+        Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(text),
+        Some(text) => FileContent::Text(text),
+        None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file.")),
+    }
+}
+
+/// The file a link in the file at `path` leads to, both from the project's
+/// folder: `todo-dock.md#words` in `docs/plan.md` is `docs/todo-dock.md`.
+/// One that starts with `/` is read from the project's folder, as GitHub
+/// reads it.
+///
+/// Returns `None` for an address that is no file's (`https://…`, `C:\…`), a
+/// place in the file itself (`#words`), and a file outside the project.
+pub fn linked_file(path: &str, link: &str) -> Option<String> {
+    let file: &str = link.split(['#', '?']).next().unwrap_or(link);
+    if file.is_empty() || file.contains([':', '\\']) {
+        return None;
+    }
+    let file: String = without_percent_codes(file);
+    let mut parts: Vec<&str> = if file.starts_with('/') { Vec::new() } else { folder_of(path).split('/').filter(|part| !part.is_empty()).collect() };
+    for part in file.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// `link` with each `%20` and its like as the letter it stands for.
+fn without_percent_codes(link: &str) -> String {
+    let mut bytes: Vec<u8> = Vec::with_capacity(link.len());
+    let mut rest: &[u8] = link.as_bytes();
+    while let [first, after @ ..] = rest {
+        let code: Option<u8> = if *first == b'%' { after.get(..2).and_then(|digits| std::str::from_utf8(digits).ok()).filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit())).and_then(|digits| u8::from_str_radix(digits, 16).ok()) } else { None };
+        bytes.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The page of one open file.
+pub struct FilePage {
+    /// The project's folder.
+    folder: PathBuf,
+    /// The file, from there.
+    path: String,
+    /// The file is to be read (again): it never was, or it changed.
+    is_read_due: bool,
+    /// The read that runs.
+    reading: Option<Receiver<FileContent>>,
+}
+
+impl FilePage {
+    /// The page of the file at `path` of the project in `folder`.
+    pub fn new(folder: PathBuf, path: String) -> FilePage {
+        FilePage { folder, path, is_read_due: true, reading: None }
+    }
+
+    /// The file changed on the disk: it is read again at the pane's next
+    /// frame. The project's page calls it, which hears of the changes.
+    ///
+    /// Gotcha: a pane behind a tab has no frames, so its file is read once
+    /// when it shows, however often it was saved meanwhile.
+    pub fn file_changed(&mut self) {
+        self.is_read_due = true;
+    }
+
+    /// Whether what shows may not be what the file holds.
+    pub fn is_reading(&self) -> bool {
+        self.is_read_due || self.reading.is_some()
+    }
+
+    fn start_reading(&mut self) {
+        let (to_page, of_thread) = mpsc::channel();
+        let file: PathBuf = self.folder.join(&self.path);
+        // An error: the OS has no thread to give. The page then hears that
+        // the read ended with nothing.
+        let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
+            // An error: the page is gone.
+            let _ = to_page.send(read_file(&file));
+        });
+        self.reading = Some(of_thread);
+    }
+
+    /// Starts a read that is due and shows what a read brought, waiting for
+    /// it no longer than `wait`.
+    fn follow_file(&mut self, host: &mut Host<AppState>, wait: Duration) {
+        // One at a time: a file saved while it is read is read again after.
+        if self.is_read_due && self.reading.is_none() {
+            self.is_read_due = false;
+            self.start_reading();
+        }
+        let Some(reading) = &self.reading else { return };
+        let content: FileContent = match reading.recv_timeout(wait) {
+            Ok(content) => content,
+            Err(RecvTimeoutError::Timeout) => return,
+            Err(RecvTimeoutError::Disconnected) => FileContent::Note("This file cannot be read now.".to_string()),
+        };
+        self.reading = None;
+        self.show_content(host, content);
+    }
+
+    /// Shows `content` in its box and hides the others.
+    fn show_content(&self, host: &mut Host<AppState>, content: FileContent) {
+        host.ui.set_visible(NAMES.markdown, matches!(content, FileContent::Markdown(_)));
+        host.ui.set_visible(NAMES.code, matches!(content, FileContent::Text(_)));
+        host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
+        host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
+        match content {
+            FileContent::Markdown(text) => {
+                // Its pictures lie beside it.
+                let folder: PathBuf = self.folder.join(folder_of(&self.path));
+                host.ui.set_markdown_in(NAMES.markdown, &text, &folder);
+            }
+            FileContent::Text(text) => host.ui.set_text(NAMES.code, &text),
+            FileContent::Picture(size, rgba) => {
+                host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
+                host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
+                host.ui.set_picture(NAMES.picture, size, rgba);
+            }
+            FileContent::Note(words) => host.ui.set_text(NAMES.note, &words),
+        }
+    }
+}
+
+impl Page<AppState> for FilePage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+
+    /// Reads the file, so the pane's first frame has its words in it.
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.follow_file(host, WAIT_FOR_FILE);
+    }
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.follow_file(host, Duration::ZERO);
+    }
+
+    fn needs_frames(&self, _app: &AppState) -> bool {
+        self.is_reading()
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            // A web page opens in the browser, a mail in the mail program:
+            // TurboDot does both. A file of the project opens in a pane.
+            // Nothing else opens: a file from elsewhere may link to a
+            // program, and the OS would run it.
+            Handler::LinkPressed(link) => {
+                let Some(address) = host.ui.link_url(NAMES.markdown, link).map(str::to_string) else { return };
+                if ["https://", "http://", "mailto:"].iter().any(|start| address.get(..start.len()).is_some_and(|begins| begins.eq_ignore_ascii_case(start))) {
+                    return;
+                }
+                event.prevent_default();
+                if let Some(path) = linked_file(&self.path, &address) {
+                    host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_leads_to_a_file_of_the_project() {
+        let from = |link: &str| linked_file("docs/cards/Dock.md", link);
+        assert_eq!(from("Tabs.md"), Some("docs/cards/Tabs.md".to_string()));
+        assert_eq!(from("./Tabs.md#a-place"), Some("docs/cards/Tabs.md".to_string()));
+        assert_eq!(from("../../src/main.rs#L42"), Some("src/main.rs".to_string()));
+        assert_eq!(from("/README.md"), Some("README.md".to_string()));
+        assert_eq!(from("my%20notes%2.md"), Some("docs/cards/my notes%2.md".to_string()));
+        assert_eq!(linked_file("README.md", "docs/a.md"), Some("docs/a.md".to_string()));
+        for elsewhere in ["#a-place", "", "../../../secret.txt", "https://example.com/a.md", "file:///C:/a.exe", "C:/a.exe", "\\\\server\\a.exe", "../.."] {
+            assert_eq!(from(elsewhere), None, "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn text_is_told_by_what_a_file_holds() {
+        assert_eq!(text_of(b"a\tb\r\n".to_vec()), Some("a\tb\r\n".to_string()));
+        assert_eq!(text_of(vec![0xEF, 0xBB, 0xBF, b'a']), Some("a".to_string()));
+        assert_eq!(text_of(vec![0xFF, 0xFE, b'a', 0, 0xE9, 0]), Some("aé".to_string()));
+        assert_eq!(text_of(vec![0xFE, 0xFF, 0, b'a']), Some("a".to_string()));
+        assert_eq!(text_of(vec![b'a', 0xE9]), Some("a\u{FFFD}".to_string()));
+        assert_eq!(text_of(vec![b'M', b'Z', 0, 1]), None);
+    }
+
+    #[test]
+    fn a_size_is_said_in_words() {
+        assert_eq!([1, 900, 2048, 1_300_000].map(size_in_words), ["1 byte", "900 bytes", "2 KB", "1.2 MB"]);
+    }
+}

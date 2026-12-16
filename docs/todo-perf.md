@@ -193,6 +193,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF14: The CPU does not draw pictures, gradients, arcs, carets, or anything turned | P2 | <span style='color:orange'>LATER</span> 2026-12-10 (the user: "can stay open for now - good enough at this time, but may need attention later"); was TODO | DESIGN | a page with any of them shows them only with the GPU's first frame, 370 ms after the rest |
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
+| PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:red'>TODO</span> found 2026-12-16; the user: "yes, investigate per your suggestion" | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1662,3 +1663,18 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
   at a start.
 - The window is shown at its own size once (made hidden, shown after
   it is sized).
+
+- P2 · <span style='color:red'>TODO</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
+  Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
+  first layout of `docs/todo-richtext.md` (280 KB) takes 6.2 ms and reading
+  its Markdown 3.2 ms; `compile.rs` (1 MB, plain text) takes 1.7 and 1.1.
+  The suspect, not proven yet: `DocumentView::table_columns` measures
+  every cell of a table, twice each, when its first row is laid out, so a
+  table costs all its rows and not the rows in view.
+  USER SEES: a project with such a file open comes on screen about 15 ms
+  later than one with an empty pane, and a click on the file answers that
+  much later.
+  Check: the layout timed apart, before and after, and a test that counts
+  the texts measured for a long table's first show.
+  The user, 2026-12-16: "for the perf layout 6ms - yes, investigate per
+  your suggestion".

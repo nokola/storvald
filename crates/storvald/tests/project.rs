@@ -3,13 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
+use storvald::file_page::FilePage;
 use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
-use storvald::ui::{home_page, project_page, shell_page};
+use storvald::ui::{file_page, home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
-use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{FilesAsk, Gpu, Picture, PlatformAsk, Program};
+use turbodot::gogo::{Buttons, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value};
+use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
+use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FilesAsk, Gpu, Picture, PlatformAsk, Program};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -17,6 +18,8 @@ const SHELL: shell_page::Names = shell_page::NAMES;
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of a project's page.
 const PROJECT: project_page::Names = project_page::NAMES;
+/// Nodes of an open file's page.
+const FILE: file_page::Names = file_page::NAMES;
 
 /// One frame at size window opens at, `dt` seconds after last.
 fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
@@ -122,6 +125,67 @@ fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
     tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
 }
 
+/// Where `node` of the page `ui` is in the window.
+fn rect(ui: &PageUi, node: impl NodeName) -> RectEpx {
+    ui.layout().expect("laid out").rect(node)
+}
+
+/// Two presses in a row on the tree's row for `path`.
+fn double_tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
+    tap_file(program, path, t);
+    tap_file(program, path, t + 0.2);
+}
+
+/// Calls `call` with the page of the open file at `path`.
+fn in_file<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
+    let mut answer: Option<R> = None;
+    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
+        host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
+    });
+    answer.unwrap_or_else(|| panic!("no page for `{path}`"))
+}
+
+/// Whether the pane of the open file at `path` has the file's page.
+fn has_page(program: &mut Program<AppState>, path: &str) -> bool {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane");
+    let mut has: bool = false;
+    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| has = host.with_child_page(PROJECT.open_files.at(pane).content, |_: &mut FilePage, _| {}));
+    has
+}
+
+/// Frames until the page of the open file at `path` has read it.
+fn read_file_to_the_end(program: &mut Program<AppState>, path: &str) {
+    let started: std::time::Instant = std::time::Instant::now();
+    while in_file(program, path, |file, _| file.is_reading()) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(program, 1.0 / 60.0);
+    }
+    frame(program, 1.0 / 60.0);
+}
+
+/// The box that shows in the page of the open file at `path`, by its name,
+/// with its words (a picture has none).
+fn file_shows(program: &mut Program<AppState>, path: &str) -> (&'static str, String) {
+    read_file_to_the_end(program, path);
+    in_file(program, path, |_, host| {
+        let layout = host.ui.layout().expect("laid out");
+        let shown: Vec<(&'static str, String)> = [
+            ("markdown", FILE.markdown.node(), host.ui.source_of(FILE.markdown)),
+            ("code", FILE.code.node(), host.ui.source_of(FILE.code)),
+            ("picture", FILE.picture.node(), None),
+            ("note", FILE.note.node(), host.ui.text_of(FILE.note.node())),
+        ]
+        .into_iter()
+        .filter(|(_, node, _)| layout.rect(*node).h > Epx::ZERO)
+        .map(|(name, _, words)| (name, words.unwrap_or_default().to_string()))
+        .collect();
+        assert_eq!(shown.len(), 1, "one box shows: {shown:?}");
+        shown[0].clone()
+    })
+}
+
 /// A project's page lists what lies in the project's folder: folders
 /// first, each list by name with no notice of capitals, and git's own
 /// folder left out. No folder is open, so no file inside one is read.
@@ -178,7 +242,7 @@ fn a_press_on_a_file_opens_it() {
     assert_eq!(shown_path(&program), None);
     tap_file(&mut program, "src", 2.0);
     assert_eq!(shown_path(&program), None, "a folder is no file");
-    tap_file(&mut program, "src/main.rs", 3.0);
+    double_tap_file(&mut program, "src/main.rs", 3.0);
     assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
     assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/main.rs")]);
     tap_file(&mut program, "readme.md", 4.0);
@@ -525,4 +589,214 @@ fn a_row_is_lit_from_edge_to_edge() {
     check(&mut program, "pressed", [0x2F, 0x4C, 0x7A, 0xFF]);
     program.mouse_button(Buttons::PRIMARY, false, at, 5.0, Mods::NONE);
     check(&mut program, "picked", [0x2F, 0x4C, 0x7A, 0xFF]);
+}
+
+/// What an open file's pane shows is what the file holds: Markdown as it
+/// reads, any other text as text, whatever its name, a picture's pixels,
+/// and of any other file what it is and how large.
+#[test]
+fn an_open_file_shows_what_it_holds() {
+    let folder: PathBuf = project("holds");
+    Picture { width: 40, height: 20, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: [200, 100, 50, 255].repeat(800).into_boxed_slice() } }.save_png(&folder.join("art.png")).expect("the picture can be written");
+    let png: Vec<u8> = std::fs::read(folder.join("art.png")).expect("the picture can be read");
+    std::fs::write(folder.join("broken.png"), &png[..40]).expect("the file can be written");
+    std::fs::write(folder.join("tool.exe"), [b'M', b'Z', 0, 0].repeat(512)).expect("the file can be written");
+    std::fs::write(folder.join("LICENSE"), "Do as you like").expect("the file can be written");
+    std::fs::write(folder.join("none.txt"), "").expect("the file can be written");
+    let mut program: Program<AppState> = opened(&folder);
+    let mut t: f64 = 2.0;
+    let mut shows = |program: &mut Program<AppState>, path: &str| -> (&'static str, String) {
+        t += 1.0;
+        tap_file(program, path, t);
+        assert_eq!(shown_path(program), Some(path.to_string()));
+        file_shows(program, path)
+    };
+    assert_eq!(shows(&mut program, "readme.md"), ("markdown", "# Moon Lander".to_string()));
+    assert_eq!(shows(&mut program, "Cargo.toml"), ("code", "[package]".to_string()));
+    assert_eq!(shows(&mut program, "LICENSE"), ("code", "Do as you like".to_string()));
+    assert_eq!(shows(&mut program, "none.txt"), ("note", "This file is empty.".to_string()));
+    assert_eq!(shows(&mut program, "tool.exe"), ("note", "EXE file, 2 KB\nStorvald does not show this kind of file.".to_string()));
+    let (kind, words) = shows(&mut program, "broken.png");
+    assert!(kind == "note" && words.starts_with("PNG file, 40 bytes\nCannot be shown: "), "{words}");
+    // No larger than it is, in a pane with more room.
+    assert_eq!(shows(&mut program, "art.png").0, "picture");
+    let picture: RectEpx = in_file(&mut program, "art.png", |_, host| rect(host.ui, FILE.picture));
+    assert_eq!((picture.w, picture.h), (Epx(40.0), Epx(20.0)));
+}
+
+/// A press shows a file in the one temporary pane; a double press keeps it,
+/// and the next file then gets a pane of its own. A double press on the
+/// pane's tab keeps it too, and its name is in italic until then.
+#[test]
+fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
+    let folder: PathBuf = project("look");
+    let mut program: Program<AppState> = opened(&folder);
+    let open = |program: &Program<AppState>| -> (Vec<String>, Option<String>) {
+        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        (page.open_files().to_vec(), page.temporary_file().map(str::to_string))
+    };
+    let both = |files: &[&str], temporary: Option<&str>| (files.iter().map(|file| file.to_string()).collect::<Vec<String>>(), temporary.map(str::to_string));
+    tap_file(&mut program, "readme.md", 2.0);
+    assert_eq!(open(&program), both(&["readme.md"], Some("readme.md")));
+    tap_file(&mut program, "Cargo.toml", 3.0);
+    assert_eq!(open(&program), both(&["Cargo.toml"], Some("Cargo.toml")), "the same pane");
+    assert_eq!(shown_path(&program), Some("Cargo.toml".to_string()));
+    assert_eq!(file_shows(&mut program, "Cargo.toml").1, "[package]", "with the new file in it");
+    double_tap_file(&mut program, "Cargo.toml", 4.0);
+    assert_eq!(open(&program), both(&["Cargo.toml"], None));
+    tap_file(&mut program, "readme.md", 5.0);
+    assert_eq!(open(&program), both(&["Cargo.toml", "readme.md"], Some("readme.md")));
+
+    // The tab of `readme.md`: the one whose title is in italic.
+    let titles = |program: &Program<AppState>| -> Vec<(String, bool, RectEpx)> {
+        let ui: &PageUi = content(program);
+        (0..ui.page.nodes.len())
+            .map(NodeId::from_index)
+            .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
+            .filter(|node| rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.file_tree).y)
+            .map(|node| (ui.text_of(node).unwrap_or_default().to_string(), ui.kept.frame().look().prop(&ui.page, node, PropKey::Italic) == Some(Value::VBool(true)), rect(ui, node)))
+            .collect()
+    };
+    let is_italic = |program: &Program<AppState>, name: &str| titles(program).into_iter().find(|(title, ..)| title == name).unwrap_or_else(|| panic!("a tab named {name}: {:?}", titles(program))).1;
+    assert!(is_italic(&program, "readme.md") && !is_italic(&program, "Cargo.toml"));
+    let tab: PointEpx = titles(&program).into_iter().find(|(title, ..)| title == "readme.md").expect("a tab").2.center();
+    tap_at(&mut program, tab, 6.0);
+    tap_at(&mut program, tab, 6.2);
+    assert_eq!(open(&program), both(&["Cargo.toml", "readme.md"], None));
+    assert!(!is_italic(&program, "readme.md"));
+}
+
+/// A file saved by another program shows what it says now, with nothing
+/// pressed, and the reader's place in it stays. One behind a tab is read
+/// when its tab is picked, one that is deleted says so and comes back.
+#[test]
+fn an_open_file_follows_the_disk() {
+    let folder: PathBuf = project("saved");
+    let long: String = (0..400).map(|line| format!("line {line}\n")).collect();
+    std::fs::write(folder.join("long.txt"), &long).expect("the file can be written");
+    let mut program: Program<AppState> = opened(&folder);
+    double_tap_file(&mut program, "long.txt", 2.0);
+    assert_eq!(file_shows(&mut program, "long.txt"), ("code", long.clone()));
+    in_file(&mut program, "long.txt", |_, host| host.ui.set_scroll(FILE.code, PointEpx { x: Epx(0.0), y: Epx(2000.0) }));
+    rest(&mut program);
+    let place = |program: &mut Program<AppState>| in_file(program, "long.txt", |_, host| host.ui.scroll_of(FILE.code).y);
+    let was: Epx = place(&mut program);
+    assert!(was > Epx(1500.0), "{was:?}");
+    let grown: String = format!("new first line\n{long}");
+    save(&mut program, &folder, "long.txt", &grown);
+    assert_eq!(file_shows(&mut program, "long.txt").1, grown);
+    let line: Epx = place(&mut program) - was;
+    assert!(line > Epx(10.0) && line < Epx(25.0), "scrolled on by the line that came above: {line:?}");
+
+    tap_file(&mut program, "readme.md", 4.0);
+    assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
+    save(&mut program, &folder, "long.txt", "short");
+    assert!(in_file(&mut program, "long.txt", |file, _| file.is_reading()), "its pane does not show: nothing is read");
+    tap_file(&mut program, "long.txt", 5.0);
+    assert_eq!(file_shows(&mut program, "long.txt").1, "short");
+
+    std::fs::remove_file(folder.join("long.txt")).expect("the file can be deleted");
+    assert!(program.files_changed(&[folder.join("long.txt")]));
+    rest(&mut program);
+    assert_eq!(file_shows(&mut program, "long.txt"), ("note", "Missing file".to_string()));
+    save(&mut program, &folder, "long.txt", "back");
+    assert_eq!(file_shows(&mut program, "long.txt"), ("code", "back".to_string()));
+}
+
+/// A link in a Markdown file opens the file it names in a pane. A link to a
+/// web page goes to the browser. One to a file that is not the project's
+/// opens nothing: it may be a program.
+#[test]
+fn a_link_opens_the_file_it_names() {
+    let folder: PathBuf = project("links");
+    std::fs::write(folder.join("docs/plan.md"), "[art](Art.md#top)\n\n[web](https://example.com)\n\n[tool](file:///C:/tool.exe)\n\n[gone](gone.md)").expect("the file can be written");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "docs", 2.0);
+    double_tap_file(&mut program, "docs/plan.md", 3.0);
+    read_file_to_the_end(&mut program, "docs/plan.md");
+    let mut t: f64 = 4.0;
+    let mut press = |program: &mut Program<AppState>, link: usize| {
+        // The links are a line each, from the text's top.
+        let text: RectEpx = in_file(program, "docs/plan.md", |_, host| rect(host.ui, FILE.markdown));
+        t += 1.0;
+        tap_at(program, PointEpx { x: text.x + Epx(32.0), y: text.y + Epx(24.0 + 8.0) + Epx(28.0) * link as f32 }, t);
+        rest(program);
+    };
+    while program.take_platform_ask().is_some() {}
+    for link in [3, 2] {
+        press(&mut program, link);
+        assert_eq!((shown_path(&program), program.take_platform_ask().is_none()), (Some("docs/plan.md".to_string()), true), "link {link} opens nothing");
+    }
+    press(&mut program, 1);
+    assert!(matches!(program.take_platform_ask(), Some(PlatformAsk::OpenUrl { url }) if url == "https://example.com"));
+    press(&mut program, 0);
+    assert_eq!(shown_path(&program), Some("docs/Art.md".to_string()));
+    assert_eq!(file_shows(&mut program, "docs/Art.md"), ("markdown", "# Art".to_string()));
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").temporary_file(), Some("docs/Art.md"));
+}
+
+/// The open files come back at the next start, the temporary one as
+/// temporary, and only the one that shows is read.
+#[test]
+fn open_files_come_back_and_the_one_in_view_is_read() {
+    let folder: PathBuf = project("back");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        program
+    };
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","readme.md"],"temporary_file":"readme.md"}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    // Several starts: a page waits 10 ms for its file, and on a machine busy
+    // with other tests one read can take longer.
+    let has_words_at_once = |program: &mut Program<AppState>| !in_file(program, "Cargo.toml", |file, _| file.is_reading());
+    assert!((0..20).any(|_| has_words_at_once(&mut start())), "in the first frame");
+    let mut program: Program<AppState> = start();
+    assert_eq!(shown_path(&program), Some("Cargo.toml".to_string()));
+    read_file_to_the_end(&mut program, "Cargo.toml");
+    assert_eq!(file_shows(&mut program, "Cargo.toml").1, "[package]");
+    assert_eq!(content(&program).rows(PROJECT.open_files).len(), 2, "both have a tab");
+    assert!(!has_page(&mut program, "readme.md"), "no page, and nothing read: it is behind a tab");
+    read_to_the_end(&mut program);
+    tap_file(&mut program, "readme.md", 2.0);
+    assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
+    program.quitting();
+    let mut program: Program<AppState> = start();
+    let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+    assert_eq!((page.open_files().len(), page.temporary_file()), (2, Some("readme.md")));
+    assert_eq!(shown_path(&program), Some("readme.md".to_string()));
+    assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
+}
+
+/// Draws this repository's own files in the pane, for a look by eye:
+/// `target/pictures/file_*.png`.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn files_are_drawn() {
+    let folder: PathBuf = project("drawn");
+    let repository: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let files = [("docs/todo-gogo-tools.md", "todo-tools.md"), ("crates/storvald/ui/project_page.gogo", "project_page.gogo"), ("website/images/storvald.png", "art.png")];
+    std::fs::write(folder.join("tabs.rs"), "fn main() {\n\tif true {\n\t\tprintln!(\"a\");\n\t}\n\tlet a\t= 1;\n\tlet bcd\t= 2;\n}\n").expect("the file can be written");
+    for (from, to) in files {
+        if let Ok(bytes) = std::fs::read(repository.join(from)) {
+            std::fs::write(folder.join(to), bytes).expect("the file can be written");
+        }
+    }
+    let mut program: Program<AppState> = opened(&folder);
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let mut t: f64 = 2.0;
+    for (name, is_kept) in [("todo-tools.md", true), ("project_page.gogo", true), ("tabs.rs", true), ("art.png", false)] {
+        if !folder.join(name).is_file() {
+            continue;
+        }
+        t += 2.0;
+        if is_kept { double_tap_file(&mut program, name, t) } else { tap_file(&mut program, name, t) }
+        assert_ne!(file_shows(&mut program, name).0, "note");
+        rest(&mut program);
+        let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+        picture.save_png(&repository.join("target/pictures").join(format!("file_{name}.png"))).expect("the picture is saved");
+    }
 }

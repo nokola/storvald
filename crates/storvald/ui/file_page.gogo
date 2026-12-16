@@ -1,0 +1,24 @@
+// An open file, in its pane of a project's page: one page a file. One of
+// the four boxes shows, by what the file is (`src/file_page.rs`).
+uses "look.gogo"
+
+// Code in letters all one width, in a Markdown file too.
+text_theme FileText {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+}
+
+View filePage background=$back {
+    // A Markdown file, as it reads.
+    Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
+        text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+    // Any other text, a line a line.
+    Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
+        font_size=13, font_color=$ink, visibility=gone
+    // A picture, whole: made smaller to the pane, never larger than it is.
+    // The code writes its size into the two `max_` words.
+    Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, margin=16,
+        halign=center, valign=center, visibility=gone
+    // What a file is that shows in none of them.
+    Label note text="", width=fill, padding=32, wrap=true, font_size=14, font_color=$dim, visibility=gone
+}

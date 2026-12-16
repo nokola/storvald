@@ -1,16 +1,18 @@
 // A project's page: what the window shows under its strip while the
 // project's tab is picked. Its panes are a Dock's: the project's folders
 // and files at the left, a folder's read when it opens, and the open files
-// beside them, each under a tab of its own. The person sizes the panes; the
+// beside them, each a page of its own under a tab (`file_page.gogo`). The person sizes the panes; the
 // page opens with them as they were left (`src/project_page.rs`).
 uses "look.gogo"
 uses "progress_bar.gogo"
 
 View projectPage background=$back {
-    Dock panes width=fill, height=fill, on:close=PaneClosed {
-        template Tab $title="", $close_button=visible {
+    Dock panes width=fill, height=fill, on:close=PaneClosed, on:double_click=PaneKept {
+        // In italic: a file that was looked at. The next one takes its
+        // place, until a double click here or in the tree keeps it.
+        template Tab $title="", $close_button=visible, $is_temporary=false {
             Row spacing=8, height=fill, padding_left=10, padding_right=10 {
-                Label title text=$title, font_size=13, font_color=$ink, valign=center
+                Label title text=$title, italic=$is_temporary, font_size=13, font_color=$ink, valign=center
                 Button close .TabClose text="x", visibility=$close_button, valign=center, on:activate=PaneClosed
             }
             when hovered background=$hover
@@ -41,7 +43,7 @@ View projectPage background=$back {
                     // names of a folder and a file start in one line.
                     // `row_height=`: rows are made for the files in view only, so a
                     // folder of thousands opens as fast as a small one.
-                    Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:open=FolderOpened {
+                    Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:double_click=FileKept, on:open=FolderOpened {
                         // A todo file (`todo*.md`) with items that have a status (TODO,
                         // DONE, …): how much of them is completed, and what is left. The
                         // page counts again as the file is saved.
@@ -87,13 +89,16 @@ View projectPage background=$back {
             }
             Tabs editors {
                 repeat openFiles by $item.path {
-                    Pane file title=$item.name, min_width=200 {
-                        Column width=fill, padding=32, spacing=10 {
-                            Label filePath text=$item.path, width=fill, wrap=true, font_size=20, font_color=$ink
-                            // What a tracker's items say, every status of
-                            // them.
-                            Label fileItems text=$item.items, width=fill, wrap=true, font_size=14, font_color=$ink
-                            Label fileNote text="Storvald cannot show a file yet: that is its next step.", wrap=true, width=fill, font_size=14, font_color=$dim
+                    Pane file title=$item.name, is_temporary=$item.is_temporary, min_width=200 {
+                        Column width=fill, height=fill {
+                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=16 {
+                                // Where it lies: two files may have one name.
+                                Label filePath text=$item.path, width=fill, clip_text=true, font_size=11, font_color=$dim
+                                // What a tracker's items say, every status
+                                // of them.
+                                Label fileItems text=$item.items, font_size=11, font_color=$dim
+                            }
+                            ChildPage content width=fill, height=fill
                         }
                     }
                 }

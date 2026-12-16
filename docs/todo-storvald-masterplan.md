@@ -119,7 +119,7 @@ no folder dialog, no sound, no setting it saves.
 | MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets nothing yet ([todo-ai-dev.md](todo-ai-dev.md) AD13). A project opened gets its tab since 2026-12-15 (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
 | MP6 | Recent projects are kept between runs | <span style='color:orange'>PENDING</span> - a row cannot be taken off the list, and a folder that is gone is not dimmed (it says so when pressed). Built 2026-12-14: `settings.json`, read before the first frame |
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
-| MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
+| MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. First step built 2026-12-16 |
 | MP9 | A bar between the list and the preview that the mouse drags | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-splitter.md](todo-splitter.md) |
 | MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. The tracker control is built 2026-12-15, as the `.md` file's own row (todo-tree.md TR25). Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
 | MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
@@ -136,7 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
-| MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> PROPOSED, the user's call |
+| MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
 
@@ -512,7 +512,7 @@ no folder dialog, no sound, no setting it saves.
     built one tab a project (opening an open project picks its tab)
     and tabs that do NOT come back at the next start.
 
-- <span style='color:red'>TODO</span> **MP8: A project tab lists the folder's files; a click on one previews it at the right.**
+- <span style='color:orange'>PENDING</span> **MP8: A project tab lists the folder's files; a click on one previews it at the right.**
   The user: "Show folder list of files - flat list for now, clicking
   on a file opens preview to the right for supported files (md, rs,
   other text. images render)".
@@ -556,6 +556,46 @@ no folder dialog, no sound, no setting it saves.
   - LATER, each a step of its own: coloring of code
     ([todo-richtext.md](todo-richtext.md) RT12), sideways scroll and line
     numbers, search in a file, editing.
+  - BUILT 2026-12-16 as decided (`src/file_page.rs`, `ui/file_page.gogo`):
+    each open file is a page of its own in its pane, made and read when
+    the pane first shows. A line over the file says where it lies and what
+    a todo file's items say, as the empty pane did.
+    Claude's choices, for the user's review:
+    1. A file that a link opens is temporary too.
+    2. A link opens files of the project, web pages and mails, and nothing
+       else: the OS would run a program that a file from elsewhere links
+       to. A link's place in a file (`#words`, `#L42`) is not gone to yet.
+    3. Text of more than 8 MB and pictures of more than 64 MB say that they
+       are too large. What is text is told by what the file holds, not by
+       its name.
+    4. Pictures: png and jpeg. webp, bmp, gif and svg do not show as
+       pictures (svg shows as text).
+    5. A tab goes to the next of the columns 4 letters apart.
+    gogo got for it: `on:double_click=`, colored `<span>`s in Markdown, tab
+    stops, a Document whose view stays still when lines come or go above
+    it, `is_pane_shown`. TurboDot: `host.with_parent_page`,
+    `pictures::decode_picture`.
+    Start, from the process's making to the first picture on screen, the
+    middle of 11 starts, old and new in turns: Home 50 and 48 ms; a project
+    with no file open 54 and 52; with `docs/todo-richtext.md` (280 KB) open
+    54 and 69; with `compile.rs` (1 MB) open 54 and 65; ten files open 55
+    and 63. The 8 to 15 ms are the file's words, laid out and drawn in that
+    first picture where an empty pane was; the disk takes less than 1 of
+    them. The other way is a first picture as early as before with the pane
+    empty in it, and the words a refresh later: the user's call.
+    Both were built for the user to try (the same day). The middle of 11
+    starts with `docs/todo-richtext.md` open: words in the first picture,
+    70 and 74 ms in two rounds; words after it, 54 and 60 ms, and the words
+    are handed to the page at 85 ms.
+  - DECIDED 2026-12-16 (the user: "I agree no need for os"): Windows does
+    not draw the first pictures' words. Its letters and line breaks would
+    not be TurboDot's, so the text would jump when the GPU takes over, and
+    the reading and laying out stay the same work. What takes the time is
+    looked into instead ([todo-perf.md](todo-perf.md) PF18).
+    Checks: five tests in `tests/project.rs`, from
+    `an_open_file_shows_what_it_holds` on, and
+    `a_text_changed_above_the_view_keeps_the_view_still` in gogo. Looked at
+    in pictures a test drew (`files_are_drawn`), not in the window.
 
 - <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).
@@ -909,6 +949,13 @@ no folder dialog, no sound, no setting it saves.
   measure: the exe's size.
   The other way: a switch Text / Preview in the file's own tab. Less room,
   but never both at once.
+  - DECIDED 2026-12-15 (the user, "yes" to both): one preview pane beside
+    the text that follows the file being looked at; built right after
+    MP8's first step, before code coloring.
+  - The same day the user asked what the Godot addon's editor panel had:
+    [todo-gogo-tools.md](todo-gogo-tools.md), GT1 to GT28. GT1 to GT10 go
+    with the preview. GT5 takes away a limit named above: a list can show
+    made-up rows.
 
 ## Questions for the user
 

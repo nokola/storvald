@@ -1,0 +1,95 @@
+# gogo tools — what Storvald gives a person who works on a `.gogo` file (2026-12-15)
+
+Why this file exists: the user, 2026-12-15: "look at Godot's
+implementation […] for developer tool capabilities and quality of life for
+.gogo - toolbars, code, etc. add useful stuff to tracker". gogo's first
+home was an addon for the Godot editor, whose panel had a toolbar, a text
+editor, a live preview and the docs beside them. This file keeps what is
+worth having in Storvald, in the order it can be built.
+
+How it was produced: the addon's editor code and the names of its panel
+tests were read whole on 2026-12-15. Nothing was run. Places are in the
+addon: "panel" is its `editor/gogo_editor_panel.gd`, "assist" its
+`editor/gogo_assist.gd`. The order, and every row marked NEW (the addon had
+no such thing), is Claude's proposal.
+
+Sources of truth: [todo-storvald-masterplan.md](todo-storvald-masterplan.md)
+MP8 (a file shows in a tab) and MP25 (the preview beside it).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Words
+
+- **Text**: the `.gogo` file in its tab.
+- **Preview**: the page that file makes, drawn by gogo in a pane beside the
+  text.
+
+## 1. With the preview (MP25)
+
+| id | What the person gets | Status |
+|---|---|---|
+| GT1 | **The last good page stays** when a save has a mistake, with a line over it that says so, and the error with its line (panel:2743) | <span style='color:red'>TODO</span> |
+| GT2 | **Click in the preview, land on its line**: a "Pick" button for one click, Alt+click at any time. The box under the mouse gets an outline first. A part a widget brings opens the widget's own file (panel:4595, 4874) | <span style='color:red'>TODO</span> |
+| GT3 | **Click a line, see its box**: the box that line makes gets an outline in the preview, and follows it as it moves. Off while the file has a mistake, for the lines no longer match (panel:3791) | <span style='color:red'>TODO</span> |
+| GT4 | **Sizes**: fill the pane, or a phone, a tablet, a window, scaled to fit. The size picks the file's `when screen.…` looks as on a device (panel:4624, 4696) | <span style='color:red'>TODO</span> |
+| GT5 | **Test data for lists**: 0, 3 or 10 made-up rows for each `repeat`, made from the `$item.…` words its row uses. Without it a list is empty, for its rows come from Rust (panel:4233) | <span style='color:red'>TODO</span> |
+| GT6 | **Arrangements**: a menu with the file's own, shown when it has any; a pick moves the page as `go()` does (panel:4719) | <span style='color:red'>TODO</span> |
+| GT7 | **A save keeps what you did in the preview**: a slider's value, a typed text, a switch, the arrangement (panel:2668) | <span style='color:red'>TODO</span> |
+| GT8 | **Entrance animations on or off**, kept between runs. On, each save plays them again, which is how one is tuned (panel:208) | <span style='color:red'>TODO</span> |
+| GT9 | NEW **Force a state**: show the picked box `hovered`, `held`, `focused`, `selected` or `disabled` with no mouse on it | <span style='color:red'>TODO</span> |
+| GT10 | NEW **Theme variant and language**: a menu for each when the project has more than one (light and dark; a long German text) | <span style='color:red'>TODO</span> |
+
+## 2. Looking closer
+
+| id | What the person gets | Status |
+|---|---|---|
+| GT11 | **What takes the mouse**: a tint over each box that takes input, so a dead button is seen at once (`gogo_input_overlay.gd`) | <span style='color:red'>TODO</span> |
+| GT12 | **What each control holds**: a badge with its name, value and states, live: "volume · 0.42 · held" (`gogo_contract_overlay.gd`) | <span style='color:red'>TODO</span> |
+| GT13 | **Why is it this size, here?** For the picked box: its size, what its parent gives it, which line or `when` says each property (panel:3778) | <span style='color:red'>TODO</span> |
+| GT14 | **A notch**: a few cutout shapes, drawn as bars, that `padding=safe` makes room for (panel:4611) | <span style='color:red'>TODO</span> |
+
+## 3. Reading the text, before it can be edited
+
+| id | What the person gets | Status |
+|---|---|---|
+| GT15 | **Colored code** by what a word is: a kind, a keyword, a style, a property, a `$name`, a number. Any program's code: [todo-richtext.md](todo-richtext.md) RT12 (`editor/gogo_highlight.gd`) | <span style='color:red'>TODO</span> |
+| GT16 | **A color's own color** beside it, for `#5B8CFF` and for `$accent` (panel:2107) | <span style='color:red'>TODO</span> |
+| GT17 | **Ctrl+click goes to where it is written**: a `$name`, a `.Style`, a widget, a `uses` file, in another file too (assist:350) | <span style='color:red'>TODO</span> |
+| GT18 | **The docs of the word you are on**, in a pane: gogo's cards (`docs/cards`), an example, and for an error its page of `docs/gogo-errors.md`. What you open by a link stays until you go back (panel:2777, 4374) | <span style='color:red'>TODO</span> |
+| GT19 | **Find in the file** (Ctrl+F): how many, next, previous; the selected words are looked for first (panel:2025). For any text file | <span style='color:red'>TODO</span> |
+| GT20 | **Open a file by a part of its name**, the last ones opened first (panel:2542). For any file | <span style='color:red'>TODO</span> |
+
+## 4. Once a file can be edited
+
+| id | What the person gets | Status |
+|---|---|---|
+| GT21 | **The preview follows the typing**, 0.15 s after a key, unsaved text of the files it `uses` too. An error waits for 1.5 s with no key, so the `But` of `Button` is no news; a text that is right again shows at once (panel:778) | <span style='color:orange'>LATER</span> |
+| GT22 | **Completion** that knows the place: a kind's own properties first, then the rest; a property's words; the file's own styles, colors and animations; file names in `uses` (assist:555) | <span style='color:orange'>LATER</span> |
+| GT23 | **A color picker** that writes into the text as the color was written: a name stays a name when its opacity alone changes, and a whole drag is one undo. The file's own colors are beside it (panel:2276) | <span style='color:orange'>LATER</span> |
+| GT24 | **Format** moves the starts of lines only, at each save and paste. What was lined up by hand inside a line stays (`editor/gogo_format.gd`) | <span style='color:orange'>LATER</span> |
+| GT25 | **Apply a fix** an error offers, as one undo (panel:4153) | <span style='color:orange'>LATER</span> |
+| GT26 | **The file changed on disk** while it has unsaved changes: a bar asks which to keep. With none, the new text shows with no question (panel:1669). Needed most with an AI that writes the same files. For any text file | <span style='color:orange'>LATER</span> |
+| GT27 | **Where a new line would land**: on an empty line, a mark in the preview between the two boxes around it (panel:3838) | <span style='color:orange'>LATER</span> |
+| GT28 | **Put a card's example into the file** at the line you are on (panel:4333) | <span style='color:orange'>LATER</span> |
+
+## Left out
+
+- <span style='color:gray'>CUT</span> "Drag & Drop to Script View", the text
+  kept the same in Godot's own editor tab, the import: Godot needed them.
+- <span style='color:gray'>CUT</span> The panel in a window of its own: that
+  is [todo-dock.md](todo-dock.md) DK14, for every pane.
+
+## Learned there, kept here
+
+Each was a report of the user's on the addon:
+- The preview must look as the running program does: it takes none of the
+  editor's own theme.
+- A pane's width changes only when the person drags it.
+- No warning sign that comes and goes with each key.
+- A picker or a menu must not take the keyboard from the text.
