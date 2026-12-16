@@ -213,48 +213,46 @@ fn in_words(diag: &Diagnostic) -> String {
     }
 }
 
-/// The folders `res://` may mean for the `.gogo` file at `path` of the
-/// project in `folder`, nearest first: each one at or above the file's
-/// that has a `Cargo.toml`, then the project's folder.
-///
-/// Needed because each program says in its own build where its pictures
-/// and fonts are: Storvald reads them from its crate's folder, FanRust
-/// from its workspace's (`crates/app/../..`), and a tool cannot read a
-/// `build.rs`.
-fn res_folders_of(folder: &Path, path: &str) -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = Vec::new();
-    let mut place: &str = folder_of(path);
-    loop {
-        let at: PathBuf = folder.join(place);
-        if at.join("Cargo.toml").is_file() {
-            folders.push(at);
-        }
-        if place.is_empty() {
-            break;
-        }
-        place = folder_of(place);
-    }
-    if !folders.iter().any(|at| at.as_path() == folder) {
-        folders.push(folder.to_path_buf());
-    }
-    folders
+/// Where the `res://` paths of a `.gogo` file of a project are looked for.
+struct ResFolders {
+    /// The folders tried, in order: each file is read from the first that
+    /// has it.
+    folders: Vec<PathBuf>,
+    /// The folder of the file's workspace, when it lies above the
+    /// project's: it is not looked in, and the preview says to open it.
+    workspace_above: Option<PathBuf>,
 }
 
-/// The folder of `folders` (`res_folders_of`) that `res://` means for the
-/// page `compiled`: the one that has the most of the picture and font
-/// files the page names, the nearest when two have as many.
-fn res_folder_for<'a>(folders: &'a [PathBuf], compiled: &Compiled) -> &'a Path {
-    let fonts: Vec<&str> = compiled.page.font_files();
-    let names: Vec<&str> = compiled.images.names.iter().map(String::as_str).chain(fonts).filter_map(|name| name.strip_prefix("res://")).collect();
-    let found = |at: &Path| names.iter().filter(|name| at.join(name).is_file()).count();
-    let mut best: (&Path, usize) = (folders[0].as_path(), found(&folders[0]));
-    for at in &folders[1..] {
-        let count: usize = found(at);
-        if count > best.1 {
-            best = (at.as_path(), count);
-        }
-    }
-    best.0
+/// Where the `res://` paths of the `.gogo` file at `path` of the project
+/// in `folder` are looked for: from the folder of its Cargo workspace (the
+/// nearest at or above the file's whose `Cargo.toml` says `[workspace]`,
+/// else the nearest with a `Cargo.toml`) down to its crate's, each folder
+/// with a `Cargo.toml`; never above the workspace's folder nor the
+/// project's. A file in no crate: the project's folder.
+///
+/// Needed because a program's build says where its pictures and fonts are,
+/// and the rule here is its workspace's top: FanRust reads them from
+/// `FanRust/` (`crates/app/../..`). A folder above that may hold another
+/// program's files of the same names: `PaintTest1/Assets`, Unity's, has
+/// hundreds of FanRust's pictures in older versions.
+fn res_folders_of(folder: &Path, path: &str) -> ResFolders {
+    let start: PathBuf = folder.join(folder_of(path));
+    // Each folder with a `Cargo.toml`, from the file's up, nearest first.
+    let crates: Vec<&Path> = start.ancestors().filter(|at| at.join("Cargo.toml").is_file()).collect();
+    let Some(workspace) = crates.iter().copied().find(|at| declares_workspace(at)).or_else(|| crates.first().copied()) else {
+        return ResFolders { folders: vec![folder.to_path_buf()], workspace_above: None };
+    };
+    let is_above: bool = !workspace.starts_with(folder);
+    let top: &Path = if is_above { folder } else { workspace };
+    let mut folders: Vec<PathBuf> = vec![top.to_path_buf()];
+    folders.extend(crates.iter().rev().filter(|at| at.starts_with(top) && **at != top).map(|at| at.to_path_buf()));
+    ResFolders { folders, workspace_above: is_above.then(|| workspace.to_path_buf()) }
+}
+
+/// Whether the `Cargo.toml` in `folder` makes it a workspace's: a
+/// `[workspace]` table, or one of its parts (`[workspace.dependencies]`).
+fn declares_workspace(folder: &Path) -> bool {
+    std::fs::read_to_string(folder.join("Cargo.toml")).is_ok_and(|text| text.lines().any(|line| line.trim_start().starts_with("[workspace")))
 }
 
 /// Compiles the `.gogo` file at `path` of the project in `folder`, and
@@ -290,7 +288,8 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
         found.map(|(text, _)| text)
     };
     let name: &str = path.rsplit('/').next().unwrap_or(path);
-    let res_folders: Vec<PathBuf> = res_folders_of(folder, path);
+    let res: ResFolders = res_folders_of(folder, path);
+    let res_folders: &[PathBuf] = &res.folders;
     // What an `atlas` line reads: its picture's header, a packer's list.
     let read_asset = |key: &str| -> Result<Vec<u8>, String> {
         let name: &str = key.strip_prefix("res://").unwrap_or(key);
@@ -329,9 +328,10 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     let variants: Vec<String> = variants_of(&compiled);
     let shape: u64 = shape_of(&compiled);
     let has_repeats: bool = !compiled.page.repeats.is_empty();
-    let res_folder: PathBuf = res_folder_for(&res_folders, &compiled).to_path_buf();
-    let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
-    let mut problem: Option<String> = None;
+    let page: PageWithFiles = PageWithFiles::read(compiled, res_folders);
+    // Its pictures and fonts are its workspace's, which is not open: some
+    // may not be found, or be other files of the same names.
+    let mut problem: Option<String> = res.workspace_above.filter(|_| page.files().next().is_some()).map(|workspace| format!("Open {}, its workspace, to find its pictures and fonts.", workspace.display()));
     for file in page.files() {
         file.stamp.hash(&mut stamp);
         if let Ok(inside) = file.path.strip_prefix(folder) {

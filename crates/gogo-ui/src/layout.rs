@@ -1227,6 +1227,44 @@ impl<'a> Lay<'a> {
         content
     }
 
+    /// Whether `id` is as big as its content and at most the room its
+    /// parent leaves it on `axis` (`width=fit`: `hug` with
+    /// `max_width=fill`).
+    #[inline]
+    fn fits(&self, id: NodeId, axis: Axis) -> bool {
+        let p: &Placement = self.placement(id);
+        match axis {
+            Axis::X => p.max_width_fill && matches!(p.width, Len::Hug(_) | Len::Unset),
+            Axis::Y => p.max_height_fill && matches!(p.height, Len::Hug(_) | Len::Unset),
+        }
+    }
+
+    /// Takes room from the children of a stack that fit (`width=fit`)
+    /// when its children's content asks more than `room`: each gives way
+    /// by its part of their sizes, down to nothing, before any other
+    /// child is pushed past the stack's end. `slots` are the children's
+    /// (floor, share), as `place_stack` split them.
+    ///
+    /// Needed for a box that is as wide as its words but no wider than
+    /// what the others leave: a file's long path cut short, with the
+    /// button after it still in view.
+    fn give_way(&self, axis: Axis, room: Epx, children: &[NodeId], slots: &mut [(Epx, f32)]) {
+        let used: Epx = slots.iter().map(|(floor, _)| *floor).sum();
+        if used <= room {
+            return;
+        }
+        let fitting: Epx = children.iter().zip(slots.iter()).filter(|(c, _)| self.fits(**c, axis)).map(|(_, (floor, _))| *floor).sum();
+        if fitting <= Epx::ZERO {
+            return;
+        }
+        let cut: Epx = (used - room).min(fitting);
+        for (c, (floor, _)) in children.iter().zip(slots.iter_mut()) {
+            if self.fits(*c, axis) {
+                *floor -= cut * (floor.0 / fitting.0);
+            }
+        }
+    }
+
     /// The slot of `id` along its stack when it is a pane beside a
     /// `Splitter`: its size (or the least one, for a share), and its share.
     ///
@@ -1654,8 +1692,9 @@ impl<'a> Lay<'a> {
                 let (w, h) = self.text_extent(id, self.shown_text(id), avail_w, inset[0] + inset[2]);
                 // A `clip_text=true` label demands no width — it cuts
                 // itself to whatever it gets (the effect captions in
-                // tiles).
-                let w: Epx = if self.res.bool(self.page, id, PropKey::ClipText).unwrap_or(false) { Epx::ZERO } else { w };
+                // tiles). One that fits (`width=fit`) asks for its words'
+                // width, and its parent cuts it when room runs short.
+                let w: Epx = if !self.fits(id, Axis::X) && self.res.bool(self.page, id, PropKey::ClipText).unwrap_or(false) { Epx::ZERO } else { w };
                 (w, h)
             }
             // A seat's minimum is its occupant's, margins never counted (the
@@ -1984,6 +2023,10 @@ impl<'a> Lay<'a> {
         let (mut main, mut cross) = (Epx::ZERO, Epx::ZERO);
         for (i, c) in self.sizing_children(id).enumerate() {
             let node = self.node(c);
+            // A child that fits (`width=fit`) gives way to nothing: it
+            // asks no room of the stack's own axis, or one long path in a
+            // Row would push the Row past its parent.
+            let fits: bool = self.fits(c, axis);
             // A parent that is asking its children how wide to be: every
             // child, fill included, answers with its content. (A parent
             // that was told its size splits it in `place_stack`.)
@@ -2007,6 +2050,7 @@ impl<'a> Lay<'a> {
                 let (w, h) = self.bare_image_in_column(c, asked).unwrap_or_else(|| self.size_at(c, asked));
                 if axis == Axis::Y { (h, w) } else { (w, h) }
             };
+            let m: Epx = if fits { Epx::ZERO } else { m };
             main += m;
             if i > 0 {
                 main += spacing;
@@ -2341,6 +2385,7 @@ impl<'a> Lay<'a> {
         }
         let room: Epx = extent - spacing * lists.children.len().saturating_sub(1) as f32;
         self.narrow_panes(axis, room, &lists.children, &mut lists.slots);
+        self.give_way(axis, room, &lists.children, &mut lists.slots);
         star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
         let mut cursor = if axis == Axis::Y { inner.y } else { inner.x };
         for i in 0..lists.children.len() {

@@ -2007,7 +2007,7 @@ impl FileOnlyPage {
     /// ```ignore
     /// // On a thread: the compile and the reads.
     /// let compiled = gogo::compile_with(&text, &loader, CompileOptions { source_name: "menu.gogo", ..CompileOptions::default() });
-    /// let page = PageWithFiles::read(compiled, &crate_folder);
+    /// let page = PageWithFiles::read(compiled, &[crate_folder]);
     /// // Then, in the page that shows it:
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```

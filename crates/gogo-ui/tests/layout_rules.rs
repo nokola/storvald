@@ -82,6 +82,61 @@ fn rect(src: &str, name: &str) -> RectEpx {
     Fx::new(src).rect(name)
 }
 
+// ----- `width=fit` ----------------------------------------------------------
+
+/// A Row of a path that fits, a button after it, and a number at the end.
+fn path_row(path: &str) -> String {
+    format!("View v {{\n    Column {{\n        Row r width=fill, spacing=8 {{\n            Label path text=\"{path}\", width=fit, clip_text=true\n            Button copy text=\"Copy\"\n            gap fill\n            Label count text=\"78%\"\n        }}\n    }}\n}}")
+}
+
+/// `width=fit`: a short text is as wide as its words, with the button
+/// right after it; a long one gives way at the Row's end, and the button
+/// and the number after it stay in the Row.
+///
+/// Red when a fitting `clip_text` label asks for no width, keeps its
+/// whole width and pushes the button out, or pushes the Row past its
+/// window.
+#[test]
+fn a_fitting_label_is_as_wide_as_its_words_and_gives_way_at_the_rows_end() {
+    let mut short = Fx::new(&path_row("src/main.rs"));
+    let (path, copy) = (short.rect("path"), short.rect("copy"));
+    assert_eq!(path.w, Epx(11.0 * LETTER), "its words' width");
+    assert_eq!(copy.x, path.x + path.w + Epx(8.0), "the button right after it");
+    let mut long = Fx::new(&path_row(&"a".repeat(90)));
+    let (row, path, copy, count) = (long.rect("r"), long.rect("path"), long.rect("copy"), long.rect("count"));
+    assert_eq!(row.w, Epx(400.0), "the Row is not pushed past the window");
+    assert!(path.w > Epx::ZERO && path.w < Epx(90.0 * LETTER), "cut short: {path:?}");
+    assert_eq!(copy.x, path.x + path.w + Epx(8.0));
+    assert_eq!(count.x + count.w, Epx(400.0), "the number still at the Row's end");
+}
+
+/// `height=fit` down a Column: as tall as its content while there is
+/// room, and the box that gives way when the others take it.
+///
+/// Red when a fitting box keeps its content's height and pushes the box
+/// after it out of the Column.
+#[test]
+fn a_fitting_box_gives_way_down_a_column() {
+    let column = |height: u32| format!("View v {{\n    Column c height={height}, valign=top {{\n        Rectangle a width=10, height=150\n        Panel p height=fit {{\n            Rectangle inside width=10, height=100\n        }}\n        Rectangle b width=10, height=40\n    }}\n}}");
+    let mut roomy = Fx::new(&column(400));
+    assert_eq!(roomy.rect("p").h, Epx(100.0), "its content's height");
+    let mut tight = Fx::new(&column(200));
+    let (p, b) = (tight.rect("p"), tight.rect("b"));
+    assert_eq!(p.h, Epx(10.0), "what the others leave");
+    assert_eq!(b.y, p.y + p.h, "the box after it in the Column");
+}
+
+/// `fit` is a size word, also on a Row's own axis; a cap that reads the
+/// Row's room on a `fill` or an exact box has nothing to read there
+/// (G1002), and a word that is no size names `fit` among the sizes.
+#[test]
+fn fit_is_a_size_and_a_room_cap_on_a_fill_or_exact_box_is_refused() {
+    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=fit\n    }\n}").is_empty());
+    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=40, max_width=fill\n    }\n}").contains(&"G1002".to_string()));
+    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=fill, max_width=40\n    }\n}").contains(&"G1002".to_string()));
+    assert!(messages("View v {\n    Label a text=\"a\", width=fits\n}").contains("`fit`"), "{}", messages("View v {\n    Label a text=\"a\", width=fits\n}"));
+}
+
 // ----- Tiles and `cells=` ---------------------------------------------------
 
 /// `t.cells = natural` in a `when`: the layout kept between frames packs

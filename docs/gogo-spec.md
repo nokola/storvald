@@ -678,8 +678,12 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       clipped in the picture and takes no taps — a button's clipped half
       is neither drawn nor pressable (GPAR37). The cap holds for any box
       under any parent: a box never reports more than its cap. One refusal
-      remains (G1002): a cap that reads the parent's space on a stack's OWN
-      stacking axis is circular — cap the stack itself. On `List` the caps
+      remains (G1002): a cap that reads the parent's space for a `fill` or
+      an exact box on a stack's OWN stacking axis is circular — cap the
+      stack itself. On a box that hugs there, `max_width=fill` is the room
+      the other children leave it, written **`width=fit`** (defined sugar
+      for `width=hug, max_width=fill`): natural size, and the first to give
+      way, down to nothing, when the stack's room runs short. On `List` the caps
       keep their D124 meaning (grow with the items, scroll past the cap).
       Text that wraps is a `Label`'s, or the own text of a Button, a
       Check, a Radio or a Toggle with `wrap=true`.

@@ -2788,7 +2788,22 @@ required: with no side written the column centers, as WPF does.
 
 On a stack's own stacking axis (a width cap in a `Row`, a height cap in a
 `Column`) a cap on a `fill` axis is refused (G1002: the slot is the frame
-there) — cap the stack itself. Margins
+there) — cap the stack itself. A box as wide as its content but never
+wider than what the Row leaves it is `width=fit`:
+
+```kdl
+View v {
+    Row width=fill, spacing=4 {
+        Label path text="FanRust/crates/app/ui/effect_select.gogo", width=fit, clip_text=true
+        Button copy text="Copy"
+        gap fill
+        Label done text="78%"
+    }
+}
+```
+
+The path is as wide as its words, "Copy" sits right after it, and in a
+narrow window the path is cut short first, so the button stays in view. Margins
 inset the measuring space, and rigid content wider than the cap is cut at
 it (the cap is a hard edge, the same as the hug cap).
 

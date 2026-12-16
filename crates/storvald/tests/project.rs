@@ -1570,11 +1570,11 @@ fn longer_text_shows_a_page_in_a_made_up_language() {
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
 }
 
-/// "Copy" beside the line over a file puts the file's path on the
+/// "Copy" right after the path over a file puts the file's path on the
 /// clipboard: the path of the file whose pane shows, with two open.
 ///
-/// Red when the button asks nothing of the device, or copies another
-/// file's path.
+/// Red when the button is not right after the path, asks nothing of the
+/// device, or copies another file's path.
 #[test]
 fn copy_puts_a_files_path_on_the_clipboard() {
     let folder: PathBuf = project("copy_path");
@@ -1586,22 +1586,41 @@ fn copy_puts_a_files_path_on_the_clipboard() {
     let copy: PointEpx = {
         let ui: &PageUi = content(&program);
         let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|pane| rect(ui, *pane).w > Epx::ZERO).expect("a pane shows");
-        rect(ui, PROJECT.open_files.at(pane).copy_path).center()
+        let (path, copy): (RectEpx, RectEpx) = (rect(ui, PROJECT.open_files.at(pane).file_path), rect(ui, PROJECT.open_files.at(pane).copy_path));
+        // "readme.md" in letters 11 tall is some 60 wide.
+        assert!(path.w > Epx::ZERO && path.w < Epx(120.0), "as wide as its words: {path:?}");
+        assert_eq!(copy.x, path.x + path.w + Epx(4.0), "right after the path");
+        copy.center()
     };
     while program.take_platform_ask().is_some() {}
     tap_at(&mut program, copy, 5.0);
     assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: "readme.md".to_string() }));
 }
 
+/// The file the picture `moon` of the page beside the open `.gogo` file at
+/// `path` was read from, with the hash of what it holds.
+fn read_from_in(program: &mut Program<AppState>, path: &str) -> String {
+    let moon: Value = in_preview(program, path, |_, host| {
+        let mut moon: Option<Value> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| moon = host.ui.page.prop(host.ui.page.find("moon").expect("an Image"), PropKey::Source));
+        moon.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    let Value::VImage(moon) = moon else { panic!("{moon:?}") };
+    program.assets().images.name(moon).to_string()
+}
+
 /// A page of a crate in a workspace finds its pictures in the
-/// workspace's folder when its crate's folder has none of them, as
-/// FanRust's build reads them; when both have them, the crate's.
+/// workspace's folder first, as FanRust's build reads them, then in its
+/// crate's. With the crate's folder open alone, the workspace's is not
+/// looked in, and the preview says to open it.
 ///
-/// Red when `res://` is read from the crate's folder alone, or the
-/// workspace's wins over the crate's.
+/// Red when `res://` is read from the crate's folder first, or from above
+/// the open folder, or the preview says nothing of the workspace.
 #[test]
 fn a_pages_pictures_are_found_where_its_workspace_keeps_them() {
     let folder: PathBuf = project("res_workspace");
+    std::fs::write(folder.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/app\"]\n").expect("written");
     let app: PathBuf = folder.join("crates/app");
     std::fs::create_dir_all(app.join("ui")).expect("the folder can be made");
     std::fs::write(app.join("Cargo.toml"), "[package]").expect("written");
@@ -1613,24 +1632,22 @@ fn a_pages_pictures_are_found_where_its_workspace_keeps_them() {
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "crates/app/ui/menu.gogo");
     assert_eq!(previewed(&mut program, "crates/app/ui/menu.gogo", "hello"), (None, Some("Moon".to_string())), "found in the workspace's folder");
-    // The file the page's picture was read from.
-    let read_from = |program: &mut Program<AppState>| -> String {
-        let moon: Value = in_preview(program, "crates/app/ui/menu.gogo", |_, host| {
-            let mut moon: Option<Value> = None;
-            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| moon = host.ui.page.prop(host.ui.page.find("moon").expect("an Image"), PropKey::Source));
-            moon.expect("a page shows")
-        })
-        .expect("the file has a preview");
-        let Value::VImage(moon) = moon else { panic!("{moon:?}") };
-        program.assets().images.name(moon).to_string()
-    };
+    let read_from = |program: &mut Program<AppState>| read_from_in(program, "crates/app/ui/menu.gogo");
     assert!(read_from(&mut program).starts_with(&folder.join("assets/moon.png").display().to_string()));
     std::fs::create_dir_all(app.join("assets")).expect("the folder can be made");
-    picture(10).save_png(&app.join("assets/moon.png")).expect("the picture can be written");
-    std::fs::write(app.join("ui/menu.gogo"), text.replace("Moon", "Both")).expect("written");
+    picture(10).save_png(&app.join("assets/sun.png")).expect("the picture can be written");
+    picture(20).save_png(&app.join("assets/moon.png")).expect("the picture can be written");
+    std::fs::write(app.join("ui/menu.gogo"), text.replace("Moon", "Both").replace("}\n", "    Image sun source=\"res://assets/sun.png\"\n}\n")).expect("written");
     assert!(program.files_changed(&[app.join("ui/menu.gogo")]));
-    assert_eq!(previewed(&mut program, "crates/app/ui/menu.gogo", "hello"), (None, Some("Both".to_string())));
-    assert!(read_from(&mut program).starts_with(&app.join("assets/moon.png").display().to_string()), "both have it: the crate's");
+    assert_eq!(previewed(&mut program, "crates/app/ui/menu.gogo", "hello"), (None, Some("Both".to_string())), "the sun: the crate's");
+    assert!(read_from(&mut program).starts_with(&folder.join("assets/moon.png").display().to_string()), "both have the moon: the workspace's first");
+    // The crate's folder open alone: its workspace lies above it.
+    let mut alone: Program<AppState> = opened(&app);
+    open(&mut alone, "ui/menu.gogo");
+    let (problem, words): (Option<String>, Option<String>) = previewed(&mut alone, "ui/menu.gogo", "hello");
+    assert_eq!(words.as_deref(), Some("Both"));
+    assert_eq!(problem, Some(format!("Open {}, its workspace, to find its pictures and fonts.", folder.display())));
+    assert!(read_from_in(&mut alone, "ui/menu.gogo").starts_with(&app.join("assets/moon.png").display().to_string()), "the open folder's, never above it");
 }
 
 /// A `.gogo` file of widgets shows each widget it declares, one under

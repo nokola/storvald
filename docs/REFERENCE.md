@@ -1268,6 +1268,12 @@ Layers screen {
   size opts out with `width=hug, height=hug`.
 - **The triad**: `width=200` is exactly 200 epx (its content neither grows nor shrinks it);
   `width=hug` is natural content size; `width=fill` takes the leftover space.
+  A fourth word, **`width=fit`**, is natural content size but never more
+  than the room its parent leaves it: in a `Row` it gives way first when
+  the others need the room, down to nothing, and a `clip_text=true` text
+  in it is cut short (a file's path with a "Copy" button after it, the
+  button still in view in a narrow pane). It is defined sugar for
+  `width=hug, max_width=fill`; `height=fit` is its twin down a `Column`.
   (`width=host` / `height=host`, the Godot version's word for an axis the
   host's code sizes, are gone — build error G0055; the host program sizes a
   page by the rectangle it lays it out in.) `min_width` is the "at least 200, still stretchy" spelling. Hug means
@@ -1303,9 +1309,11 @@ Layers screen {
   under `max_height` comes out sheared mid-glyph). Two children are let
   through: one that hangs out by a negative margin, and an
   `overlay=true` one. Two refusals remain (G1002): a cap that reads the
-  parent's space on a stack's OWN stacking axis (`max_width=fill` in a
-  `Row`, or any cap on a `fill` slot there) is circular — cap the stack
-  itself; and `max_width=fill` / `max_height=fill` on a child of a `Flow`,
+  parent's space for a `fill` or an exact box on a stack's OWN stacking
+  axis (any cap on a `fill` slot there, or `max_width=fill` on `width=40`)
+  is circular — cap the stack itself; on a box that hugs there it is the
+  room the other children leave (`width=fit`). And `max_width=fill` /
+  `max_height=fill` on a child of a `Flow`,
   which has no frame to read — cap at a number. Text that wraps is a
   `Label`'s, or the own text of a Button, a Check, a Radio or a Toggle
   with `wrap=true`.

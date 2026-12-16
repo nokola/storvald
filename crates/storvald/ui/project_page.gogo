@@ -91,13 +91,14 @@ View projectPage background=$back {
                 repeat openFiles by $item.path {
                     Pane file title=$item.name, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
-                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=16 {
-                                // Puts the path beside it on the clipboard.
-                                // Before the path: one as long as the room
-                                // would push a button after it out of view.
-                                Button copyPath .ToolPick, text="Copy", font_size=11, font_color=$dim, padding=0, padding_left=6, padding_right=6, valign=center, on:activate=PathCopied
+                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4 {
                                 // Where it lies: two files may have one name.
-                                Label filePath text=$item.path, width=fill, clip_text=true, font_size=11, font_color=$dim, valign=center
+                                // As wide as the path, cut short when the
+                                // pane is narrow, so "Copy" stays in view.
+                                Label filePath text=$item.path, width=fit, clip_text=true, font_size=11, font_color=$dim, valign=center
+                                // Puts the path on the clipboard.
+                                Button copyPath .ToolPick, text="Copy", font_size=11, font_color=$dim, padding=0, padding_left=6, padding_right=6, valign=center, on:activate=PathCopied
+                                gap fill
                                 // What a tracker's items say, every status
                                 // of them.
                                 Label fileItems text=$item.items, font_size=11, font_color=$dim

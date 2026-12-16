@@ -47,18 +47,19 @@ pub struct PageFile {
 }
 
 impl PageWithFiles {
-    /// Reads the files of the pictures and fonts `compiled` names, with
-    /// `res://` meaning `res_folder`: for a program's own pages, its crate's
-    /// folder (the one with its `Cargo.toml`). A font named without
-    /// `res://` is a face the program has, and is read from nowhere. Its
-    /// texts lose their translation keys and show as written, in any
-    /// language the program is in (`Page::drop_translation_keys`).
+    /// Reads the files of the pictures and fonts `compiled` names, each
+    /// `res://` path from the first of `res_folders` that has the file: a
+    /// program's own pages read them from the folder its build names (a
+    /// crate's, or its workspace's). A font named without `res://` is a
+    /// face the program has, and is read from nowhere. Its texts lose
+    /// their translation keys and show as written, in any language the
+    /// program is in (`Page::drop_translation_keys`).
     ///
     /// WARNING: reads every file, and hashes what each holds: call it on a
     /// thread.
-    pub fn read(compiled: Compiled, res_folder: &Path) -> PageWithFiles {
-        let pictures: Vec<FileRead<Arc<[u8]>>> = compiled.images.names.iter().map(|name| read_file(name, res_folder, Arc::from)).collect();
-        let fonts: Vec<FileRead<Vec<u8>>> = compiled.page.font_files().into_iter().filter(|name| name.starts_with("res://")).map(|name| read_file(name, res_folder, |bytes| bytes)).collect();
+    pub fn read<P: AsRef<Path>>(compiled: Compiled, res_folders: &[P]) -> PageWithFiles {
+        let pictures: Vec<FileRead<Arc<[u8]>>> = compiled.images.names.iter().map(|name| read_file(name, res_folders, Arc::from)).collect();
+        let fonts: Vec<FileRead<Vec<u8>>> = compiled.page.font_files().into_iter().filter(|name| name.starts_with("res://")).map(|name| read_file(name, res_folders, |bytes| bytes)).collect();
         let mut page: Page = compiled.page;
         page.drop_translation_keys();
         PageWithFiles { page, pictures, fonts }
@@ -96,12 +97,16 @@ impl PageWithFiles {
     }
 }
 
-/// Reads the file `name` (`res://assets/a.png`) names under `res_folder`,
-/// and names what it holds: its path with a hash of its bytes, so a file
-/// saved again gets a name of its own. `keep` makes the bytes what the
-/// caller keeps.
-fn read_file<B>(name: &str, res_folder: &Path, keep: impl FnOnce(Vec<u8>) -> B) -> FileRead<B> {
-    let path: PathBuf = res_folder.join(name.strip_prefix("res://").unwrap_or(name));
+/// Reads the file `name` (`res://assets/a.png`) names under the first of
+/// `res_folders` that has it, and names what it holds: its path with a
+/// hash of its bytes, so a file saved again gets a name of its own. `keep`
+/// makes the bytes what the caller keeps. A file no folder has is looked
+/// for in the first.
+fn read_file<B, P: AsRef<Path>>(name: &str, res_folders: &[P], keep: impl FnOnce(Vec<u8>) -> B) -> FileRead<B> {
+    let inside: &str = name.strip_prefix("res://").unwrap_or(name);
+    let mut places = res_folders.iter().map(|folder| folder.as_ref().join(inside));
+    let first: PathBuf = places.next().unwrap_or_else(|| PathBuf::from(inside));
+    let path: PathBuf = if first.is_file() { first } else { places.find(|place| place.is_file()).unwrap_or(first) };
     let Ok(bytes) = std::fs::read(&path) else {
         return (PageFile { name: name.to_string(), path, stamp: None }, None);
     };
@@ -126,7 +131,7 @@ mod tests {
     fn a_page_read_with_its_files_has_no_translation_keys() {
         let compiled: Compiled = gogo_ui::compile("View v {\n    Label hello text=\"Hello\"/hello\n}", &|_| None);
         assert!(!gogo_ui::has_errors(&compiled.diags), "{:#?}", compiled.diags);
-        let read: PageWithFiles = PageWithFiles::read(compiled, Path::new("no folder"));
+        let read: PageWithFiles = PageWithFiles::read(compiled, &[Path::new("no folder")]);
         let hello = read.page().find("hello").expect("a Label");
         assert!(matches!(read.page().prop(hello, PropKey::Text), Some(Value::VText { key: NO_KEY, .. })), "{:?}", read.page().prop(hello, PropKey::Text));
     }

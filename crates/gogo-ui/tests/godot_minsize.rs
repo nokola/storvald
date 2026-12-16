@@ -86,8 +86,8 @@ fn hug_plate_under_a_fill_cap_holds_one_line_when_the_text_fits() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 800.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let msg = rect(&page, &rects, "msg");
-    let plate = rect(&page, &rects, "plate");
+    let msg = rect(&page, rects, "msg");
+    let plate = rect(&page, rects, "plate");
     // 71 chars × 8.8 = 624.8 fits the 800 frame: exactly one 20-epx line.
     assert!(near(msg.h, Epx(20.0)), "one line: {msg:?}");
     assert!(near(msg.w, Epx(624.8)), "as wide as its unwrapped text: {msg:?}");
@@ -106,8 +106,8 @@ fn hug_chain_with_a_layers_hop_keeps_one_line() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
-    let msg = rect(&page, &rects, "msg");
+    let plate = rect(&page, rects, "plate");
+    let msg = rect(&page, rects, "msg");
     // 35 chars × 8.8 = 308 + 2 × 10 padding.
     assert!(near(plate.w, Epx(328.0)), "{plate:?}");
     assert!(near(msg.h, Epx(20.0)), "one line: {msg:?}");
@@ -134,8 +134,8 @@ fn chain_hug_wrap_label_raises_no_g1004_because_it_binds_at_the_frame() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let msg = rect(&page, &rects, "msg");
-    let plate = rect(&page, &rects, "plate");
+    let msg = rect(&page, rects, "msg");
+    let plate = rect(&page, rects, "plate");
     assert!(near(msg.h, Epx(40.0)), "two lines: {msg:?}");
     assert!(plate.w <= Epx(700.0) && plate.w > Epx(600.0), "the plate stops inside the frame: {plate:?}");
 }
@@ -158,13 +158,13 @@ fn seat_measures_its_occupant_by_declared_width_intent() {
     let (_, rects) = (f.look(), f.rects());
     // 33 chars × 8.25 = 272.25 unwrapped.
     let unwrapped: Epx = Epx(272.25);
-    let hug_seat = rect(&page, &rects, "hugSeat");
+    let hug_seat = rect(&page, rects, "hugSeat");
     assert!(near(hug_seat.w, unwrapped), "hug occupant: seat = unwrapped {hug_seat:?}");
-    let hugn_seat = rect(&page, &rects, "hugnSeat");
+    let hugn_seat = rect(&page, rects, "hugnSeat");
     assert!(near(hugn_seat.w, unwrapped), "hug(2) occupant is still hug: {hugn_seat:?}");
     // The fill occupant wraps at the 100-wide socket: three lines.
-    let fill_seat = rect(&page, &rects, "fillSeat");
-    let fill_lbl = rect(&page, &rects, "fillLbl");
+    let fill_seat = rect(&page, rects, "fillSeat");
+    let fill_lbl = rect(&page, rects, "fillLbl");
     assert!(fill_seat.h > Epx(18.75 * 1.8), "folded lines counted: {fill_seat:?}");
     assert!(near(fill_lbl.h, Epx(3.0 * 18.75)), "{fill_lbl:?}");
 }
@@ -186,7 +186,7 @@ fn a_fill_occupant_in_a_row_seat_reports_wrapped() {
     rt.go_id(gogo_ui::ArrangementId::new(0));
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    let fill_seat = rect(&page, &rects, "fillSeat");
+    let fill_seat = rect(&page, rects, "fillSeat");
     assert!(fill_seat.w < Epx(272.25 * 0.5), "fill occupant should wrap: {fill_seat:?}");
 }
 
@@ -217,9 +217,9 @@ fn a_posed_exact_width_binds_wrap_while_seated_and_fill_returns_after() {
     rt.set_screen(&page, Orientation::Landscape, ScreenClass::LandscapeSmall);
     let f = lay(&page, &rt, 680.0, 320.0);
     let (_, rects) = (f.look(), f.rects());
-    let seat = rect(&page, &rects, "infoSeat");
-    let occ = rect(&page, &rects, "occ");
-    let blurb = rect(&page, &rects, "blurb");
+    let seat = rect(&page, rects, "infoSeat");
+    let occ = rect(&page, rects, "occ");
+    let blurb = rect(&page, rects, "blurb");
     assert!(near(seat.w, Epx(120.0)), "{seat:?}");
     assert_eq!(occ, seat, "the occupant fills its socket");
     // 51 chars × 8.8 = 448.8 unwrapped (> 150); bound at 120 it folds.
@@ -227,8 +227,8 @@ fn a_posed_exact_width_binds_wrap_while_seated_and_fill_returns_after() {
     rt.set_screen(&page, Orientation::Portrait, ScreenClass::PortraitMedium);
     let f = lay(&page, &rt, 360.0, 740.0);
     let (_, rects) = (f.look(), f.rects());
-    let occ = rect(&page, &rects, "occ");
-    let seat = rect(&page, &rects, "infoSeat");
+    let occ = rect(&page, rects, "occ");
+    let seat = rect(&page, rects, "infoSeat");
     assert!(near(occ.w, Epx(140.0)) && near(occ.y, Epx(200.0)), "home again at fill width: {occ:?}");
     assert!(near(seat.w, Epx(0.0)), "the socket is empty: {seat:?}");
 }
@@ -248,7 +248,7 @@ fn a_wrap_label_on_a_rows_main_axis_gets_its_whole_line() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    let s = rect(&page, &rects, "s");
+    let s = rect(&page, rects, "s");
     // 22 chars × 8.25 = 181.5, one line.
     assert!(near(s.w, Epx(181.5)) && near(s.h, Epx(18.75)), "{s:?}");
 }
@@ -265,7 +265,7 @@ fn a_floored_button_gives_its_fill_wrap_label_the_floor() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    let cap = rect(&page, &rects, "cap");
+    let cap = rect(&page, rects, "cap");
     assert!(near(cap.w, Epx(88.0)), "{cap:?}");
     assert!(near(cap.h, Epx(3.0 * 18.75)), "wraps at the floor: {cap:?}");
 }
@@ -284,7 +284,7 @@ fn a_fill_wrap_label_under_a_hug_chain_is_warned_about() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let cap = rect(&page, &rects, "cap");
+    let cap = rect(&page, rects, "cap");
     assert!(c.diags.iter().any(|d| d.code == "G1004"), "no G1004; label landed at {cap:?}; diags {:#?}", c.diags);
 }
 
@@ -300,7 +300,7 @@ fn a_bound_fill_chain_gives_the_wrap_label_the_host_width() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let cap = rect(&page, &rects, "cap");
+    let cap = rect(&page, rects, "cap");
     assert!(near(cap.w, Epx(360.0)), "{cap:?}");
 }
 
@@ -316,8 +316,8 @@ fn a_cap_gives_wrap_a_width_to_bind_at() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
-    let msg = rect(&page, &rects, "msg");
+    let plate = rect(&page, rects, "plate");
+    let msg = rect(&page, rects, "msg");
     assert!(near(plate.w, Epx(200.0)), "{plate:?}");
     assert!(near(msg.h, Epx(2.0 * 18.75)), "two lines: {msg:?}");
 }
@@ -333,7 +333,7 @@ fn a_bare_hug_plate_is_silent_and_one_line() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
+    let plate = rect(&page, rects, "plate");
     // 29 chars × 8.25 = 239.25, one line.
     assert!(near(plate.w, Epx(239.25)) && near(plate.h, Epx(18.75)), "{plate:?}");
 }
@@ -351,13 +351,13 @@ fn hug_under_a_column_takes_natural_floor_and_cap() {
     let mut rt = Runtime::new(&page);
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let cplate = rect(&page, &rects, "cplate");
-    let cmsg = rect(&page, &rects, "cmsg");
+    let cplate = rect(&page, rects, "cplate");
+    let cmsg = rect(&page, rects, "cmsg");
     // 36 chars × 8.8 = 316.8 + 20 padding.
     assert!(near(cplate.w, Epx(336.8)) && near(cmsg.h, Epx(20.0)), "{cplate:?} {cmsg:?}");
-    assert!(near(rect(&page, &rects, "cfloor").w, Epx(400.0)), "{:?}", rect(&page, &rects, "cfloor"));
-    let ccap = rect(&page, &rects, "ccap");
-    let capmsg = rect(&page, &rects, "capmsg");
+    assert!(near(rect(&page, rects, "cfloor").w, Epx(400.0)), "{:?}", rect(&page, rects, "cfloor"));
+    let ccap = rect(&page, rects, "ccap");
+    let capmsg = rect(&page, rects, "capmsg");
     assert!(near(ccap.w, Epx(120.0)), "{ccap:?}");
     assert!(capmsg.h >= Epx(40.0), "wraps past the cap: {capmsg:?}");
     // Live: a longer text re-widens the plate.
@@ -365,7 +365,7 @@ fn hug_under_a_column_takes_natural_floor_and_cap() {
     rt.set_text(&mut page, cmsg_id, "a hint line that would have slivered, now grown even longer");
     let f = lay(&page, &rt, 700.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let grown = rect(&page, &rects, "cplate");
+    let grown = rect(&page, rects, "cplate");
     // 59 chars × 8.8 = 519.2 + 20.
     assert!(near(grown.w, Epx(539.2)) && grown.w > cplate.w + Epx(10.0), "{grown:?}");
 }
@@ -395,7 +395,7 @@ fn a_hug_cap_binds_under_a_column() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 300.0, 200.0);
     let (_, rects) = (f.look(), f.rects());
-    let p = rect(&page, &rects, "p");
+    let p = rect(&page, rects, "p");
     assert!(near(p.w, Epx(100.0)), "the cap binds: {p:?}");
 }
 
@@ -411,25 +411,25 @@ fn hug_cap_hugs_under_binds_at_and_shrinks_back() {
     let mut rt = Runtime::new(&page);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
+    let plate = rect(&page, rects, "plate");
     // "hi" = 2 × 8.8 = 17.6 + 24 padding.
     let expect: Epx = Epx(41.6);
     assert!(near(plate.w, expect) && plate.w < Epx(200.0), "{plate:?}");
     assert!(near(plate.x + plate.w / 2.0, Epx(180.0)), "centered: {plate:?}");
-    let bare = rect(&page, &rects, "bare");
+    let bare = rect(&page, rects, "bare");
     assert!(near(bare.w, Epx(90.0)) && near(bare.x, Epx(0.0)), "bare cap binds flush left: {bare:?}");
     let msg = page.find("msg").unwrap();
     rt.set_text(&mut page, msg, "this toast line is long enough to overflow the two hundred epx cap comfortably");
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
-    let msg_r = rect(&page, &rects, "msg");
+    let plate = rect(&page, rects, "plate");
+    let msg_r = rect(&page, rects, "msg");
     assert!(near(plate.w, Epx(200.0)), "{plate:?}");
     assert!(msg_r.h > Epx(20.0), "wraps: {msg_r:?}");
     rt.set_text(&mut page, msg, "hi");
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let plate = rect(&page, &rects, "plate");
+    let plate = rect(&page, rects, "plate");
     assert!(near(plate.w, expect), "shrinks back: {plate:?}");
 }
 
@@ -444,8 +444,8 @@ fn a_written_cap_holds_over_rigid_content_and_clips() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 360.0, 600.0);
     let rects = f.rects();
-    let rigid = rect(&page, &rects, "rigid");
-    let tall = rect(&page, &rects, "tall");
+    let rigid = rect(&page, rects, "rigid");
+    let tall = rect(&page, rects, "tall");
     assert!(near(rigid.w, Epx(90.0)), "{rigid:?}");
     assert!(near(tall.h, Epx(50.0)), "{tall:?}");
     let draws = draw(&page, f.frame());
@@ -467,35 +467,35 @@ fn an_uncapped_hug_box_follows_hides_and_text_both_ways() {
     let span = |r: RectEpx| near(r.x, Epx(10.0)) && near(r.w, Epx(340.0));
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let base = rect(&page, &rects, "lpanel");
+    let base = rect(&page, rects, "lpanel");
     assert!(base.h >= Epx(120.0) && near(base.h, Epx(120.0)), "{base:?}");
     assert!(span(base), "{base:?}");
     let lrow2 = page.find("lrow2").unwrap();
     rt.set_visible(&mut page, lrow2, false);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let hidden = rect(&page, &rects, "lpanel");
+    let hidden = rect(&page, rects, "lpanel");
     assert!(near(hidden.h, base.h - Epx(40.0)), "{hidden:?} baseline {base:?}");
     assert!(span(hidden), "{hidden:?}");
     rt.set_visible(&mut page, lrow2, true);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let back = rect(&page, &rects, "lpanel");
+    let back = rect(&page, rects, "lpanel");
     assert!(near(back.h, base.h) && span(back), "{back:?}");
     // Text on an uncapped hug: shorter shrinks, longer grows back.
-    let w0 = rect(&page, &rects, "ltext").w;
+    let w0 = rect(&page, rects, "ltext").w;
     // 27 chars × 8.8 = 237.6 + 8 padding.
     assert!(near(w0, Epx(245.6)), "{w0}");
     let ltlabel = page.find("ltlabel").unwrap();
     rt.set_text(&mut page, ltlabel, "hi");
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let short = rect(&page, &rects, "ltext");
+    let short = rect(&page, rects, "ltext");
     assert!(short.w < w0 - Epx(20.0), "{short:?} w0={w0}");
     rt.set_text(&mut page, ltlabel, "a much longer declared line");
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let grown = rect(&page, &rects, "ltext");
+    let grown = rect(&page, rects, "ltext");
     assert!(near(grown.w, w0), "{grown:?} w0={w0}");
 }
 
@@ -557,11 +557,11 @@ fn aspect_derives_the_unspelled_axis() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 300.0);
     let (_, rects) = (f.look(), f.rects());
-    let fd = rect(&page, &rects, "fixed_drive");
+    let fd = rect(&page, rects, "fixed_drive");
     assert_eq!((fd.w, fd.h), (Epx(200.0), Epx(100.0)), "{fd:?}");
-    let fl = rect(&page, &rects, "fill_drive");
+    let fl = rect(&page, rects, "fill_drive");
     assert_eq!((fl.w, fl.h), (Epx(360.0), Epx(90.0)), "{fl:?}");
-    let fb = rect(&page, &rects, "fitbox");
+    let fb = rect(&page, rects, "fitbox");
     assert_eq!((fb.w, fb.h), (Epx(300.0), Epx(300.0)), "{fb:?}");
     assert_eq!(fb.x, Epx(50.0), "the fit box centers: {fb:?}");
 }
@@ -580,8 +580,8 @@ fn border_insets_content_in_layout_on_every_kind() {
     rt.set_count(&mut page, rep, 1);
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    let li = rect(&page, &rects, "t/0/li");
-    let r = rect(&page, &rects, "t/0/r");
+    let li = rect(&page, rects, "t/0/li");
+    let r = rect(&page, rects, "t/0/r");
     assert_eq!(r.x - li.x, Epx(8.0), "border 3 + padding 5: li={li:?} r={r:?}");
     assert_eq!(r.y - li.y, Epx(8.0), "li={li:?} r={r:?}");
 }
@@ -600,9 +600,9 @@ fn aligned_capped_margins_count_once() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 400.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    assert_eq!(rect(&page, &rects, "a").x, Epx(12.0), "{:?}", rect(&page, &rects, "a"));
-    assert_eq!(rect(&page, &rects, "b").right(), Epx(388.0), "{:?}", rect(&page, &rects, "b"));
-    let c = rect(&page, &rects, "c");
+    assert_eq!(rect(&page, rects, "a").x, Epx(12.0), "{:?}", rect(&page, rects, "a"));
+    assert_eq!(rect(&page, rects, "b").right(), Epx(388.0), "{:?}", rect(&page, rects, "b"));
+    let c = rect(&page, rects, "c");
     assert!(near(c.x + c.w / 2.0, Epx(210.0)), "midpoint shifts by (30-10)/2: {c:?}");
 }
 
@@ -653,11 +653,11 @@ fn the_min_max_band_clamps_natural_size() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 600.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    assert!(near(rect(&page, &rects, "floorp").w, Epx(100.0)), "{:?}", rect(&page, &rects, "floorp"));
-    assert!(near(rect(&page, &rects, "midp").w, Epx(108.0)), "{:?}", rect(&page, &rects, "midp"));
-    let capp = rect(&page, &rects, "capp");
+    assert!(near(rect(&page, rects, "floorp").w, Epx(100.0)), "{:?}", rect(&page, rects, "floorp"));
+    assert!(near(rect(&page, rects, "midp").w, Epx(108.0)), "{:?}", rect(&page, rects, "midp"));
+    let capp = rect(&page, rects, "capp");
     assert!(near(capp.w, Epx(120.0)), "{capp:?}");
-    let caplbl = rect(&page, &rects, "caplbl");
+    let caplbl = rect(&page, rects, "caplbl");
     assert!(caplbl.h > Epx(20.0), "wraps under the cap: {caplbl:?}");
 }
 
@@ -673,7 +673,7 @@ fn in_the_band_the_written_cap_beats_rigid_content() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 600.0, 600.0);
     let rects = f.rects();
-    let rigidp = rect(&page, &rects, "rigidp");
+    let rigidp = rect(&page, rects, "rigidp");
     assert!(near(rigidp.w, Epx(120.0)), "{rigidp:?}");
     assert!(clips_at(&draw(&page, f.frame()), rigidp));
 }
@@ -695,12 +695,12 @@ fn a_fill_cap_hugs_under_and_margins_shift_the_midpoint() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let fplate = rect(&page, &rects, "fplate");
+    let fplate = rect(&page, rects, "fplate");
     assert!(near(fplate.w, Epx(41.6)) && fplate.w < Epx(336.0), "{fplate:?}");
-    let skew = rect(&page, &rects, "skew");
+    let skew = rect(&page, rects, "skew");
     // The centering frame is 30..350: midpoint 190.
     assert!(near(skew.x + skew.w / 2.0, Epx(190.0)), "{skew:?}");
-    assert!(near(rect(&page, &rects, "vfill").h, Epx(128.0)), "{:?}", rect(&page, &rects, "vfill"));
+    assert!(near(rect(&page, rects, "vfill").h, Epx(128.0)), "{:?}", rect(&page, rects, "vfill"));
 }
 
 /// `_max_fill_cap_tests` 1169-1180 (cap.fill-binds, cap.fill-resize).
@@ -722,10 +722,10 @@ fn a_fill_cap_binds_at_the_live_frame_when_the_text_is_long() {
     rt.set_text(&mut page, fmsg, "this toast line is long enough to overflow the live frame width comfortably and then some");
     let f = lay(&page, &rt, 360.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let at360 = rect(&page, &rects, "fplate");
+    let at360 = rect(&page, rects, "fplate");
     let f = lay(&page, &rt, 300.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let at300 = rect(&page, &rects, "fplate");
+    let at300 = rect(&page, rects, "fplate");
     let root300 = rects[0];
     assert!(near(at360.w, Epx(336.0)), "binds at 360 - 24: {at360:?}; at 300: {at300:?} root {root300:?}");
     assert!(near(at300.w, Epx(276.0)), "re-caps at 300 - 24: {at300:?} root {root300:?}");
@@ -771,7 +771,7 @@ fn a_capped_fill_centers_on_a_columns_cross_axis() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 300.0, 200.0);
     let (_, rects) = (f.look(), f.rects());
-    let p = rect(&page, &rects, "p");
+    let p = rect(&page, rects, "p");
     assert!(near(p.w, Epx(100.0)) && near(p.x, Epx(100.0)), "capped, centered: {p:?}");
 }
 
@@ -789,22 +789,22 @@ fn a_capped_fill_fills_narrow_and_sides_when_the_cap_binds() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 150.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let band = rect(&page, &rects, "band");
+    let band = rect(&page, rects, "band");
     assert!(near(band.w, Epx(150.0)) && near(band.x, Epx(0.0)), "{band:?}");
-    let mband = rect(&page, &rects, "mband");
+    let mband = rect(&page, rects, "mband");
     assert!(near(mband.w, Epx(90.0)) && near(mband.x, Epx(20.0)), "{mband:?}");
     let f = lay(&page, &rt, 600.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    let band = rect(&page, &rects, "band");
+    let band = rect(&page, rects, "band");
     assert!(near(band.w, Epx(200.0)) && near(band.x, Epx(200.0)), "{band:?}");
-    let lband = rect(&page, &rects, "lband");
+    let lband = rect(&page, rects, "lband");
     assert!(near(lband.w, Epx(200.0)) && near(lband.x, Epx(0.0)) && near(lband.y, Epx(60.0)), "{lband:?}");
-    let mband = rect(&page, &rects, "mband");
+    let mband = rect(&page, rects, "mband");
     assert!(near(mband.w, Epx(200.0)) && near(mband.x, Epx(190.0)), "{mband:?}");
-    assert!(near(rect(&page, &rects, "vband").h, Epx(50.0)), "{:?}", rect(&page, &rects, "vband"));
+    assert!(near(rect(&page, rects, "vband").h, Epx(50.0)), "{:?}", rect(&page, rects, "vband"));
     let f = lay(&page, &rt, 150.0, 600.0);
     let (_, rects) = (f.look(), f.rects());
-    assert!(near(rect(&page, &rects, "band").w, Epx(150.0)), "{:?}", rect(&page, &rects, "band"));
+    assert!(near(rect(&page, rects, "band").w, Epx(150.0)), "{:?}", rect(&page, rects, "band"));
 }
 
 /// `_capped_fill_tests` 1283-1303 (fcap.floor-ok, fcap.yields-to-min).
@@ -817,7 +817,7 @@ fn a_capped_fill_keeps_its_cap_over_rigid_content() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 600.0, 200.0);
     let rects = f.rects();
-    let floored = rect(&page, &rects, "floored");
+    let floored = rect(&page, rects, "floored");
     assert!(near(floored.w, Epx(100.0)), "{floored:?}");
     assert!(clips_at(&draw(&page, f.frame()), floored));
 }
@@ -839,7 +839,7 @@ fn a_capped_layers_under_a_column_follows_content_between_floor_and_cap() {
     let row_and_below = |rt: &Runtime| {
         let f = lay(&page, rt, 40.0, 120.0);
         let (_, rects) = (f.look(), f.rects());
-        (rect(&page, &rects, "ccRow").h, rect(&page, &rects, "ccBelow").y)
+        (rect(&page, rects, "ccRow").h, rect(&page, rects, "ccBelow").y)
     };
     let (h, y) = row_and_below(&rt);
     assert!(near(h, Epx(30.0)) && near(y, Epx(30.0)), "floor: row={h} below={y}");
@@ -866,8 +866,8 @@ fn content_past_a_container_cap_is_clipped_not_overdrawn() {
     rt.go_id(gogo_ui::ArrangementId::new(1));
     let f = lay(&page, &rt, 40.0, 120.0);
     let rects = f.rects();
-    let row = rect(&page, &rects, "ccRow");
-    let content = rect(&page, &rects, "ccContent");
+    let row = rect(&page, rects, "ccRow");
+    let content = rect(&page, rects, "ccContent");
     assert!(content.h > row.h + Epx(20.0), "content={content:?} row={row:?}");
     assert!(clips_at(&draw(&page, f.frame()), row), "{:#?}", draw(&page, f.frame()));
 }
@@ -876,8 +876,10 @@ fn content_past_a_container_cap_is_clipped_not_overdrawn() {
 /// ccap.err-fill-cap) — FLIP (E10, the cap law, 2026-09-01): a NUMBER
 /// caps any hugging box, the stacking axis included — the Panel's tall
 /// content stops reporting at 60 and the next sibling stacks right
-/// below. The one refusal kept: `max_*=fill` ON the stacking axis (the
-/// slot IS the frame there — nothing separate to read).
+/// below. The refusal kept: `max_*=fill` ON the stacking axis on an
+/// exact box (the slot IS the frame there — nothing separate to read). On
+/// a hugging box it is `height=fit` (2026-12-16): the room the other
+/// children leave.
 #[test]
 fn stacking_axis_number_cap_binds_and_fill_cap_refuses() {
     let c = ok("View v { Column col width=100, halign=left, valign=top { Panel p height=hug, max_height=60 { Rectangle r 10x200, color=red }; Rectangle after 10x10, color=red } }");
@@ -885,11 +887,12 @@ fn stacking_axis_number_cap_binds_and_fill_cap_refuses() {
     let rt = Runtime::new(&page);
     let f = lay(&page, &rt, 100.0, 400.0);
     let (_, rects) = (f.look(), f.rects());
-    let p = rect(&page, &rects, "p");
-    let after = rect(&page, &rects, "after");
+    let p = rect(&page, rects, "p");
+    let after = rect(&page, rects, "after");
     assert!(near(p.h, Epx(60.0)), "the number binds on the stacking axis: {p:?}");
     assert!(near(after.y, Epx(60.0)), "the sibling stacks below the cap: {after:?}");
-    assert!(errs("View v { Column { Layers l height=hug, max_height=fill { Rectangle q 10x10 } } }"), "a fill cap on the stacking axis is circular");
+    assert!(errs("View v { Column { Layers l height=40, max_height=fill { Rectangle q 10x10 } } }"), "a fill cap on an exact box on the stacking axis is circular");
+    assert!(!errs("View v { Column { Layers l height=hug, max_height=fill { Rectangle q 10x10 } } }"), "on a hugging box it gives way, as `height=fit`");
 }
 
 // ------------------------------------------------------- container seat
@@ -906,12 +909,12 @@ fn a_seated_glyph_stays_put_when_its_minimum_changes() {
     let mut rt = Runtime::new(&page);
     let f = lay(&page, &rt, 200.0, 200.0);
     let (_, rects) = (f.look(), f.rects());
-    let glyph = rect(&page, &rects, "seatGlyph");
+    let glyph = rect(&page, rects, "seatGlyph");
     assert!(near(glyph.x, Epx(17.0)) && near(glyph.y, Epx(43.0)), "{glyph:?}");
     rt.go_id(gogo_ui::ArrangementId::new(0));
     let f = lay(&page, &rt, 200.0, 200.0);
     let (_, rects) = (f.look(), f.rects());
-    let glyph = rect(&page, &rects, "seatGlyph");
+    let glyph = rect(&page, rects, "seatGlyph");
     assert!(near(glyph.x, Epx(17.0)) && near(glyph.y, Epx(43.0)) && near(glyph.h, Epx(4.0)), "{glyph:?}");
 }
 

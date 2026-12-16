@@ -1263,6 +1263,30 @@ no folder dialog, no sound, no setting it saves.
     narrow pane. So it sits before the path. A gogo word for that box
     (a Row's text that gives way first) is a design for the user.
   - PENDING - the user's eyes on it.
+  - DECIDED 2026-12-16 (the user: "Add width=fit"): a new gogo size
+    word, `width=fit` (and `height=fit`), as CSS's fit-content: as wide
+    as its content, at most the room its Row or Column leaves it; a
+    text past that is cut (`clip_text=true`). "Copy" then sits right
+    after the path. PENDING - the build.
+  - BUILT 2026-12-16: gogo `width=fit` / `height=fit`, defined sugar for
+    `width=hug, max_width=fill`, which a Row (a Column for the height)
+    now takes on its own axis: natural size, and the first to give way,
+    down to nothing, when the Row's room runs short; a `clip_text` text
+    in it asks for its words' width (a plain `clip_text` text still asks
+    for none). A Row's own minimum counts a fitting child as nothing, so
+    a long path never pushes its pane wider. G1002 still refuses a room
+    cap on a `fill` or an exact box there. The path line: the path with
+    `width=fit`, "Copy" right after it, then the tracker's count at the
+    end. Tests `a_fitting_label_is_as_wide_as_its_words_and_gives_way_at_the_rows_end`,
+    `a_fitting_box_gives_way_down_a_column`,
+    `fit_is_a_size_and_a_room_cap_on_a_fill_or_exact_box_is_refused`,
+    `copy_puts_a_files_path_on_the_clipboard` (Copy right after the
+    path); seven red checks went red. One old test changed its
+    expectation: `stacking_axis_number_cap_binds_and_fill_cap_refuses`
+    refused `height=hug, max_height=fill` in a Column, which is now
+    `height=fit`; it refuses `height=40, max_height=fill` instead.
+    Docs: REFERENCE (the size words, the cap rule), gogo-spec, COOKBOOK
+    (a path with a button after it).
 
 ## Questions for the user
 

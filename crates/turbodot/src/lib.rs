@@ -62,7 +62,7 @@
 //!   code, so its buttons do nothing; it shows its root even when its
 //!   file opens it hidden. A file the program was not built with, as a
 //!   tool's preview of a `.gogo` file being written, is one too:
-//!   `FileOnlyPage::with_files(PageWithFiles::read(compiled, &res_folder))`,
+//!   `FileOnlyPage::with_files(PageWithFiles::read(compiled, &[res_folder]))`,
 //!   the page compiled alone with the pictures and fonts it names read
 //!   from its own folders.
 //! - One page behind several others (a painting, a game's world) is the
