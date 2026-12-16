@@ -1,4 +1,4 @@
-# `open_list_page` at commit dd9d2e01cbfdd66ae617d124f03c2babfbe49586: instructions by function, 1793162 in all.
+# `open_list_page` at commit 8ade9d33791a713b8db5b8eec49abd95c8b81036: instructions by function, 1791016 in all.
 # A function's own code only: what it calls is counted at the called function.
 247548 _int_malloc
 168223 __memcpy_avx_unaligned_erms
@@ -12,9 +12,9 @@
 43355 __libc_malloc2
 42202 free
 41300 alloc::fmt::format::format_inner
-35450 __memcmp_avx2_movbe
 34900 <gogo_ui::runtime::Runtime>::bind_slot
 33600 core::fmt::write
+33304 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 28800 gogo_ui::runtime::item_refusal
@@ -111,7 +111,7 @@
 186 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
 180 gogo_ui::draw::shows_a_part
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-170 0x00000000050dc680
+170 0x00000000050dd680
 165 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 161 <gogo_ui::runtime::Runtime>::play_action
 152 gogo_ui::input::is_out_of_sight
@@ -213,8 +213,8 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open_over_top::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x00000000050dc430
-2 0x00000000050dc4c0
+2 0x00000000050dd430
+2 0x00000000050dd4c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::keeps_state
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
