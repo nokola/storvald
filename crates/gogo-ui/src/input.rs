@@ -2901,7 +2901,7 @@ impl Input {
         let Some(n) = node else { return };
         self.focus = Some(n);
         self.tell_kept(rt);
-        rt.note_dock_use(page, n);
+        self.tell_dock_use(page, rt, n, events);
         // D129 modality: a key grant shows the ring, a pointer press
         // turns it off — re-tapping an already-focused box clears a
         // ring earlier keys put there.
@@ -3171,6 +3171,29 @@ impl Input {
             }
         };
         (target != row).then_some(target)
+    }
+
+    /// Notes that the person uses the group of a Dock that `node` is in, as
+    /// a press there does: the tab keys act on it, a new pane opens in it,
+    /// and the Dock's `change` says so when another pane is in use now.
+    ///
+    /// Needed by a host that shows another page in a box of this one
+    /// (`ChildPage`): a press there goes to that page, and this one hears
+    /// nothing of it. gogo's input does it for every press of its own.
+    ///
+    /// Returns the Dock's `change`, on the tab of the pane in use, when
+    /// that pane is another now; no event otherwise.
+    pub fn note_dock_use(&self, page: &Page, rt: &mut Runtime, node: NodeId) -> EventList {
+        let mut events: EventList = EventList::new();
+        self.tell_dock_use(page, rt, node, &mut events);
+        events
+    }
+
+    /// `note_dock_use`, its event pushed to `events`.
+    fn tell_dock_use(&self, page: &Page, rt: &mut Runtime, node: NodeId, events: &mut EventList) {
+        if let Some(tab) = rt.note_dock_use(page, node) {
+            self.push_event(page, rt, events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
+        }
     }
 
     /// Picks the tab `tab` as a tap or Enter does: `change` when the
@@ -4009,7 +4032,7 @@ impl Input {
         // `Down` of a pointer that already presses: another button of the
         // mouse went down. It is a move with another `buttons`.
         let t: Touch = if t.phase == Phase::Down && press.is_some() { Touch { phase: Phase::Move, ..t } } else { t };
-        let events: EventList = self.touch_press(page, rt, f, measure, t, &mut press);
+        let mut events: EventList = self.touch_press(page, rt, f, measure, t, &mut press);
         if let Some(p) = press {
             self.presses.put(p);
         }
@@ -4019,7 +4042,7 @@ impl Input {
             && !rt.docks.is_empty()
             && let Some(node) = crate::draw::hit(page, f, t.at, true)
         {
-            rt.note_dock_use(page, node);
+            self.tell_dock_use(page, rt, node, &mut events);
         }
         self.tell_kept(rt);
         events

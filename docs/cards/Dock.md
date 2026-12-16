@@ -42,6 +42,10 @@ View page {
   edge beside everything. Escape puts it back.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
+- The pane in use is the picked pane of the group pressed last:
+  `host.ui.picked_tab(NAMES.work)` gives it. `on:change=` comes each time
+  it is another: a tab picked, a press in another group's pane or on its
+  picked tab.
 - `host.ui.set_visible(NAMES.files, false)` hides a pane with its tab and
   its place; `true` puts it back. `visibility=gone` on its line hides it
   at the start.

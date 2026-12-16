@@ -58,6 +58,7 @@ sub-line.
 | DK13: A `Dock` in a widget's body | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, a `Tabs` there too | DESIGN | a widget that brings its own panes does not build |
 | DK14: A pane in a window of its own | P2 | <span style='color:orange'>LATER</span> the user 2026-12-15: "later" | DESIGN | a pane cannot go to a second monitor |
 | DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
+| DK16: A click in another group does not say which pane is in use | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-16 | SILENT-DROP | with two groups, a click on the other group's picked tab, or inside its pane, leaves Storvald's tree on the file of the group before |
 
 ## What others do
 
@@ -488,3 +489,50 @@ sub-line.
   Storvald: onto the strip of project tabs) means that side.
   DESIGN, confidence medium.
   - DECIDED 2026-12-15 (the user): "above everything - not needed yet".
+
+- P1 · <span style='color:red'>TODO</span> · **DK16: A click in another group does not say which pane is in use.**
+  The user, 2026-12-16: "if I click on ic_launcher_background.png tab or
+  inside the tab, tree does not select file on left" (a picture over a
+  group of three tabs, the tree on the lower group's picked file).
+  A Dock keeps the group used last (`Dock::active`, `dock.rs`): a press
+  anywhere in a group makes it so (`note_dock_use`), and
+  `host.ui.picked_tab(dock)` gives that group's picked pane. `on:change=`
+  fires only when a pick shows another pane in its group
+  (`Dock::pick`). A press on a group's tab that is already picked, or
+  inside its pane, changes the pane in use and says nothing.
+  USER SEES: the tree stays on the file of the other group.
+  Check: a test with two groups, red when a click on the other group's
+  picked tab or inside its pane sends no `on:change=`.
+  PROPOSED (Claude's, for review): `on:change=` of a Dock fires when the
+  pane in use changes, the one `picked_tab` gives: a pick in a group, a
+  pick of the picked tab of another group, and a press or the keyboard's
+  cursor anywhere in another group's pane. A press on a tab says it at
+  its lift, when the tab is picked, not twice. As VS Code's file list
+  follows the editor group a click goes into.
+  SILENT-DROP, confidence high.
+  - BUILT 2026-12-16 as proposed (Claude's, for review). PENDING - the
+    user's eyes on it in the window.
+    - gogo: `on:change=` of a Dock comes each time the pane in use is
+      another (`Dock::tab_in_use`). A press on a tab of a group's strip
+      notes nothing at the press; the tab's pick at the lift says it, once.
+      A press on a strip's empty room puts its group in use.
+    - TurboDot hands a page the Dock's `change` when a press went to a
+      page shown in one of its panes (the picture, the text of an open
+      file).
+    - Storvald: the tree selects the file of a pane put in use when that
+      is another file than the one put in use before. A press in the
+      tree, then in the same file's pane, leaves the tree where the person
+      put it (as VS Code, which follows the editor in use, not each click
+      in it). At a start, the file the tree was left on counts as in use.
+    - BREAK: `Runtime::note_dock_use` is gogo's own now; a host calls
+      `Input::note_dock_use(&page, &mut rt, node)` and hands the page the
+      events it returns. `pick_tab` of a Dock returns whether the Dock's
+      picked pane changed (the one in use), not whether its group showed
+      another. Neither is used in FanRust.
+    - Tests: `another_pane_in_use_is_said` (gogo),
+      `a_click_in_another_group_selects_its_file_in_the_tree` (Storvald).
+      Six red checks went red: the picked tab of another group says
+      nothing (both tests), a press in a pane says nothing, a press on a
+      tab says the pane its group showed first, a press in a child page
+      not handed to its page, a click back in the same file's pane moves
+      the tree.

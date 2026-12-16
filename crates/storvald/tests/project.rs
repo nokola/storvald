@@ -774,6 +774,19 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
 }
 
+/// The middle of the tab named `name`, as it shows above an open file's
+/// pane: right of the tree, whose rows have titles too.
+fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {
+    let ui: &PageUi = content(program);
+    let tree: RectEpx = rect(ui, PROJECT.file_tree);
+    (0..ui.page.nodes.len())
+        .map(NodeId::from_index)
+        .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
+        .find(|node| ui.text_of(*node) == Some(name) && rect(ui, *node).w > Epx::ZERO && rect(ui, *node).x > tree.x + tree.w)
+        .map(|node| rect(ui, node).center())
+        .unwrap_or_else(|| panic!("a tab named {name}"))
+}
+
 /// A tab picked by a click selects its file in the tree, the folders it
 /// lies in opened and its row in view; a closed tab's place goes to the
 /// next tab, and the tree shows that one's file.
@@ -793,16 +806,6 @@ fn a_picked_tab_selects_its_file_in_the_tree() {
     read_to_the_end(&mut program);
     let docs: ItemKey = ItemKey::from("docs");
     assert!(!content(&program).is_opened(PROJECT.files, &docs), "closed at the start");
-    // A tab by its title, as it shows above the panes.
-    let tab_of = |program: &Program<AppState>, name: &str| -> PointEpx {
-        let ui: &PageUi = content(program);
-        (0..ui.page.nodes.len())
-            .map(NodeId::from_index)
-            .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
-            .find(|node| ui.text_of(*node) == Some(name) && rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.file_tree).y)
-            .map(|node| rect(ui, node).center())
-            .unwrap_or_else(|| panic!("a tab named {name}"))
-    };
     let at: PointEpx = tab_of(&program, "plan.md");
     tap_at(&mut program, at, 2.0);
     rest(&mut program);
@@ -821,6 +824,55 @@ fn a_picked_tab_selects_its_file_in_the_tree() {
     rest(&mut program);
     assert_eq!(shown_path(&program), Some("docs/plan.md".to_string()));
     assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+}
+
+/// With two groups of tabs one over the other, a click on the picked tab
+/// of the other group, or in its file's page, selects that file in the
+/// tree. A click back in the pane of the file the tree showed last leaves
+/// the tree where the person put it.
+///
+/// Red when a click on the other group's picked tab or in its page leaves
+/// the tree on the file before, or a click back in the same file's pane
+/// moves the tree.
+#[test]
+fn a_click_in_another_group_selects_its_file_in_the_tree() {
+    let folder: PathBuf = project("groups");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let layout: &str = r#"{"panes":{"row":[{"width":300.0,"tabs":["fileTree"]},{"fill":1.0,"column":[{"fill":1.0,"name":"editors","tabs":["file:Cargo.toml"]},{"fill":1.0,"tabs":["file:docs/plan.md","file:readme.md"]}]}]}}"#;
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","docs/plan.md","readme.md"],"layout":{layout}}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    let selected = |program: &Program<AppState>| -> Vec<ItemKey> { content(program).selected_keys(PROJECT.files) };
+    let inside = |program: &Program<AppState>, path: &str| -> PointEpx {
+        let ui: &PageUi = content(program);
+        let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
+        rect(ui, PROJECT.open_files.at(pane).content).center()
+    };
+    let cargo: PointEpx = tab_of(&program, "Cargo.toml");
+    let plan: PointEpx = tab_of(&program, "plan.md");
+    assert!(cargo.y < plan.y, "one group over the other");
+    tap_at(&mut program, plan, 2.0);
+    rest(&mut program);
+    assert_eq!(selected(&program), [ItemKey::from("docs/plan.md")]);
+    tap_at(&mut program, cargo, 3.0);
+    rest(&mut program);
+    assert_eq!(selected(&program), [ItemKey::from("Cargo.toml")], "the picked tab of the other group");
+    let at: PointEpx = inside(&program, "docs/plan.md");
+    tap_at(&mut program, at, 4.0);
+    rest(&mut program);
+    assert_eq!(selected(&program), [ItemKey::from("docs/plan.md")], "a click in the other group's page");
+    // A folder's row in the tree, then the same file's page again.
+    tap_file(&mut program, "src", 5.0);
+    rest(&mut program);
+    assert_eq!(selected(&program), [ItemKey::from("src")]);
+    let at: PointEpx = inside(&program, "docs/plan.md");
+    tap_at(&mut program, at, 6.0);
+    rest(&mut program);
+    assert_eq!(selected(&program), [ItemKey::from("src")], "the tree stays where the person put it");
 }
 
 /// Draws this repository's own files in the pane, for a look by eye:

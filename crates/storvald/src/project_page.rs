@@ -128,6 +128,12 @@ pub struct ProjectPage {
     temporary_file: Option<String>,
     /// Those whose pane showed, so it has the file's page (`FilePage`).
     files_with_page: HashSet<String>,
+    /// The open file whose pane was put in use last, by a press, a key or
+    /// code: the tree selects a file when another one's pane is put in use.
+    ///
+    /// Needed so a press in the tree, then one in the pane of the same
+    /// file, leaves the tree where the person put it.
+    file_in_use: Option<String>,
 }
 
 impl ProjectPage {
@@ -150,6 +156,7 @@ impl ProjectPage {
             open_files: Vec::new(),
             temporary_file: None,
             files_with_page: HashSet::new(),
+            file_in_use: None,
         }
     }
 
@@ -330,7 +337,8 @@ impl ProjectPage {
             self.temporary_file = Some(path.clone());
             self.show_open_files(host);
         }
-        host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
+        host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
+        self.file_in_use = Some(path);
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when
@@ -348,6 +356,7 @@ impl ProjectPage {
     /// Needed so the tree shows where the file in view lies, as VS Code's
     /// list of files follows its picked tab.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
+        self.file_in_use = Some(path.to_string());
         let mut is_folder_opened: bool = false;
         for (end, _) in path.match_indices('/') {
             is_folder_opened |= host.ui.set_opened(NAMES.files, &ItemKey::from(&path[..end]), true);
@@ -461,6 +470,9 @@ impl Page<AppState> for ProjectPage {
             host.ui.restore_layout(&left.layout);
             self.open_files = left.open_files.iter().filter(|path| self.folder.join(path).is_file()).cloned().collect();
             self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
+            // The tree comes back on the file it was left on: a press in
+            // that file's pane leaves it there.
+            self.file_in_use = left.selected.clone();
             self.show_open_files(host);
             self.show_file_pages(host);
         }
@@ -614,8 +626,14 @@ impl Page<AppState> for ProjectPage {
             // The second press of two on a row: the first opened the file.
             Handler::FileKept(ItemKey::Str(path)) | Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::FileKept(_) | Handler::PaneKept(_) => {}
-            // A tab picked by a click or a key: the tree shows its file.
-            Handler::PanePicked(Pane::File(ItemKey::Str(path))) => self.show_in_tree(host, &path),
+            // Another pane put in use: a tab picked by a click or a key, a
+            // press in the pane or on its picked tab in another group. The
+            // tree shows its file when that is another file.
+            Handler::PanePicked(Pane::File(ItemKey::Str(path))) => {
+                if self.file_in_use.as_ref() != Some(&path) {
+                    self.show_in_tree(host, &path);
+                }
+            }
             Handler::PanePicked(_) => {}
             // A tab's own button, Ctrl+W, the mouse's middle button. The
             // tree shows the file whose tab is picked in its place.

@@ -2287,13 +2287,16 @@ impl<A: App> Program<A> {
         }
     }
 
-    /// Tells each Dock under a press at `at` which of its panes is in use.
-    /// `taker`: the page that takes the press.
+    /// Tells each Dock under a press at `at` which of its panes is in use,
+    /// and hands its page the Dock's `change` when that pane is another
+    /// now. `taker`: the page that takes the press.
     ///
     /// Needed because a press in a pane is often not its page's: a page
     /// shown in the pane takes it, or none does (a press on plain words).
-    /// Ctrl+W after it must close that pane and no other.
+    /// Ctrl+W after it must close that pane and no other, and a list of
+    /// files that follows the pane in use must hear of it.
     fn note_dock_use(&mut self, at: PointEpx, taker: Option<PageId>) {
+        let mut told: Vec<(PageId, EventList)> = Vec::new();
         let mut taken_by: Option<PageId> = None;
         for place in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[place];
@@ -2304,13 +2307,19 @@ impl<A: App> Program<A> {
             if is_passed || self.is_leaving(id) || !self.stack.get(id).covers(at) {
                 continue;
             }
-            let PageUi { page, runtime, kept, is_modal, .. } = self.stack.get_mut(id);
+            let PageUi { page, runtime, kept, input, is_modal, .. } = self.stack.get_mut(id);
             if !page.docks.is_empty() && let Some(node) = gogo_ui::hit(page, kept.frame(), at, true) {
-                runtime.note_dock_use(page, node);
+                let events: EventList = input.note_dock_use(page, runtime, node);
+                if !events.is_empty() {
+                    told.push((id, events));
+                }
             }
             if taken_by.is_none() && (taker == Some(id) || *is_modal) {
                 taken_by = Some(id);
             }
+        }
+        for (id, events) in told {
+            self.hand_events(id, &events);
         }
     }
 

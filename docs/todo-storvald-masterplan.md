@@ -618,6 +618,7 @@ no folder dialog, no sound, no setting it saves.
     ic_launcher_background.png tab or inside the tab, tree does not
     select file on left", with two groups of tabs one over the other.
     PENDING - the fix, in the Dock: [todo-dock.md](todo-dock.md) DK16.
+    - BUILT 2026-12-16 (DK16 says how). PENDING - the user's eyes on it.
 
 - <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).

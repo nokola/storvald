@@ -452,6 +452,14 @@ impl Dock {
         Some((part.id, part.group()?.tabs.iter().position(|of| of.tab == tab)?))
     }
 
+    /// The tab of the pane in use: the one the group used last shows.
+    /// `picked_tab` of a Dock gives it, and its `on:change=` says when it
+    /// is another.
+    fn tab_in_use(&self) -> Option<NodeId> {
+        let group: &Group = self.group(self.active)?;
+        group.shown().map(|at| group.tabs[at].tab)
+    }
+
     /// Notes that the group `id` is in use, with the pane it shows.
     pub(crate) fn note_use(&mut self, id: u32) {
         self.active = id;
@@ -607,12 +615,15 @@ impl Dock {
         is_changed
     }
 
-    /// Picks the pane whose tab is `tab` in its group, and shows it there
-    /// when it was hidden.
+    /// Picks the pane whose tab is `tab` in its group, shows it there when
+    /// it was hidden, and puts the group in use.
     ///
-    /// Returns whether another pane showed there.
-    fn pick(&mut self, tab: NodeId) -> bool {
-        let Some((id, at)) = self.place_of(tab) else { return false };
+    /// Returns whether another pane showed in the group, then whether
+    /// another pane is in use (`tab_in_use`): a pick of the picked tab of
+    /// another group is only the second.
+    fn pick(&mut self, tab: NodeId) -> (bool, bool) {
+        let Some((id, at)) = self.place_of(tab) else { return (false, false) };
+        let was_in_use: Option<NodeId> = self.tab_in_use();
         let mut was: Option<usize> = None;
         let mut was_hidden: bool = false;
         if let Some((_, group)) = self.group_mut(|part, _| part.id == id) {
@@ -622,7 +633,7 @@ impl Dock {
         }
         self.is_stale |= was_hidden;
         self.note_use(id);
-        was != Some(at)
+        (was != Some(at), was_in_use != Some(tab))
     }
 
     /// Gives each box a node of its pool, and shows those and no others.
@@ -1011,13 +1022,16 @@ impl Runtime {
         true
     }
 
-    /// Picks the pane whose tab is `tab`, as a tap does or code.
+    /// Picks the pane whose tab is `tab`, as a tap does or code, and puts
+    /// its group in use.
     ///
-    /// Returns whether another pane showed in its group.
+    /// Returns whether the Dock's picked pane is another now: the one
+    /// `picked_tab` gives, of the group in use.
     pub(crate) fn pick_dock_tab(&mut self, page: &Page, dock: NodeId, tab: NodeId) -> bool {
         let Some(at) = self.dock_at(page, dock) else { return false };
-        if !self.docks[at].pick(tab) {
-            return false;
+        let (is_shown_now, is_in_use_now): (bool, bool) = self.docks[at].pick(tab);
+        if !is_shown_now {
+            return is_in_use_now;
         }
         self.docks[at].is_changed = true;
         let docks: Vec<Dock> = std::mem::take(&mut self.docks);
@@ -1029,7 +1043,7 @@ impl Runtime {
         }
         self.docks = docks;
         self.dirty = true;
-        true
+        is_in_use_now
     }
 
     /// The tabs of `tabs`, a Dock or the strip of one of its groups, as they
@@ -1127,26 +1141,34 @@ impl Runtime {
     }
 
     /// Notes that the person uses the group of a Dock that `node` is in: the
-    /// tab keys act on it, and a new pane opens in it.
+    /// tab keys act on it, and a new pane opens in it. A press on a tab of
+    /// the group's strip notes nothing: the tab's pick at the lift does
+    /// (`pick_dock_tab`), so a press on another tab does not say first the
+    /// pane the group shows.
     ///
-    /// Needed by a host that shows another page in a box of this one
-    /// (`ChildPage`): a press there goes to that page, and this one hears
-    /// nothing of it. gogo's input calls it for every press of its own.
-    pub fn note_dock_use(&mut self, page: &Page, node: NodeId) {
+    /// Returns the tab of the pane in use when that pane is another now.
+    pub(crate) fn note_dock_use(&mut self, page: &Page, node: NodeId) -> Option<NodeId> {
         if self.docks.is_empty() || self.resolved().seat.len() != page.nodes.len() {
-            return;
+            return None;
         }
         let mut at: NodeId = node;
+        let mut is_on_tab: bool = false;
         while at != NO_NODE {
+            is_on_tab |= page.nodes[at].kind == Kind::Tab;
+            if is_on_tab && is_strip(page, at) {
+                return None;
+            }
             for dock in &mut self.docks {
                 let found: Option<u32> = dock.root.find(&|part| part.node == at && part.group().is_some()).map(|part| part.id);
                 if let Some(id) = found {
+                    let was: Option<NodeId> = dock.tab_in_use();
                     dock.note_use(id);
-                    return;
+                    return dock.tab_in_use().filter(|now| was != Some(*now));
                 }
             }
             at = self.resolved().placed_parent(page, at);
         }
+        None
     }
 
     /// Takes the size a bar gave `node` into its Dock's layout.

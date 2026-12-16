@@ -329,6 +329,49 @@ fn a_new_pane_opens_where_the_last_one_was_used() {
     assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w.0, 801.0, "the other group gave its room");
 }
 
+/// The Dock's `change` says which pane is in use whenever that is another
+/// pane: a pick in a group, a tap on the picked tab of another group, a
+/// press anywhere in another group's pane. A press on a tab says it once,
+/// at its lift.
+///
+/// Red when a tap on another group's picked tab, or a press in its pane,
+/// says nothing, or a press on a tab first says the pane its group showed.
+#[test]
+fn another_pane_in_use_is_said() {
+    let tabs = |tabs: &[&str]| -> SavedBox { SavedBox { tabs: tabs.iter().map(|tab| tab.to_string()).collect(), ..SavedBox::default() } };
+    let changes = |fx: &Fx, events: EventList| -> Vec<WorkPane> { events.into_iter().filter(|event| matches!(event.kind, EventKind::Change(Value::VPick(_)))).filter_map(|event| fx.rt.tab_of(&fx.page, event.node)).filter_map(|(place, key)| WorkPane::from_tab(place, key)).collect() };
+    let mut fx = Fx::loaded(WORK);
+    let mut saved = SavedLayout::default();
+    saved.parts.insert("work".to_string(), SavedPart::Row(vec![SavedBox { name: Some("editors".to_string()), ..tabs(&["file:a.rs"]) }, tabs(&["file:b.rs", "file:c.rs"]), SavedBox { width: Some(200.0), ..tabs(&["files", "outline", "problems"]) }]));
+    fx.rt.restore_layout(&fx.page, &saved);
+    fx.open(&["a.rs", "b.rs", "c.rs"]);
+    fx.frame();
+    let tree: PointEpx = fx.rect("tree").center();
+    let events: EventList = fx.touch(Phase::Down, tree.x.0, tree.y.0);
+    fx.touch(Phase::Up, tree.x.0, tree.y.0);
+    assert_eq!(changes(&fx, events), [WorkPane::Files], "a press in another group's pane");
+    let events: EventList = fx.tap_tab(fx.pane_of("b.rs"));
+    assert_eq!(changes(&fx, events), [file("b.rs")], "the picked tab of another group");
+    let (x, y): (f32, f32) = tab_center(&fx, fx.pane_of("a.rs"));
+    let pressed: EventList = fx.touch(Phase::Down, x, y);
+    assert_eq!(changes(&fx, pressed), [], "a tab says it at its lift");
+    let lifted: EventList = fx.touch(Phase::Up, x, y);
+    assert_eq!(changes(&fx, lifted), [file("a.rs")], "the one tab of another group");
+    let inside: PointEpx = fx.rect_of(fx.pane_of("b.rs")).center();
+    let pressed: EventList = fx.touch(Phase::Down, inside.x.0, inside.y.0);
+    assert_eq!(changes(&fx, pressed), [file("b.rs")], "a press in another group's pane");
+    let lifted: EventList = fx.touch(Phase::Up, inside.x.0, inside.y.0);
+    assert_eq!(changes(&fx, lifted), []);
+    let again: EventList = fx.touch(Phase::Down, inside.x.0, inside.y.0);
+    fx.touch(Phase::Up, inside.x.0, inside.y.0);
+    assert_eq!(changes(&fx, again), [], "the same pane again");
+    let (x, y): (f32, f32) = tab_center(&fx, fx.pane_of("c.rs"));
+    let pressed: EventList = fx.touch(Phase::Down, x, y);
+    let lifted: EventList = fx.touch(Phase::Up, x, y);
+    assert_eq!((changes(&fx, pressed), changes(&fx, lifted)), (vec![], vec![file("c.rs")]));
+    assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("c.rs")));
+}
+
 /// Two numbers and no `fill`: the last box takes what is left.
 #[test]
 fn the_last_box_takes_what_is_left() {
