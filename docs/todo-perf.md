@@ -1743,6 +1743,26 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     hinted from the first picture, as before.
   - The user, the same day, on 1: "create exe to test draw on several
     threads and time it. I'd like to see". A trial is built for that.
+  - TRIED 2026-12-16 (a copy of the sources, not in the repository):
+    before the CPU draws a frame, a pass shapes its texts and notes the
+    letters not drawn yet; they are drawn on up to 8 threads, each with
+    its own swash context, then packed as before; finding where links are
+    draws no letters. The first picture on screen, the middle of 11 starts
+    in turns against today's build (a busier machine than the rounds
+    above: today's took 62 ms with no file, where it took 56):
+    `compile.rs` open 73 and 67 ms; the tracker 75 and 75; ten files 71
+    and 69; no file 62 and 61. Found on the way:
+    - 408 letters of `compile.rs`: about 10 ms on one thread at a real
+      start, 3 to 5 ms on 8. A thread's first letter costs no more than
+      the rest (0.1 to 0.2 ms): preparing a font's hinting is cheap.
+      Starting the threads one after another takes about 1 ms, and a
+      letter takes about twice as long while 8 are drawn at once.
+    - Threads by font (a font's letters to one thread) were slower: the
+      code font's letters cost twice as much, and one thread got most
+      of them.
+    - Left out of the trial: a file opened after the start (the GPU's
+      frames draw letters on one thread, as before); threads kept
+      between frames; a text's shaping kept between the two passes.
   - DECIDED 2026-12-16 (the user: "2. yes, looks good"), the design of
     2, reading a Document's text on another thread, Claude's:
 
