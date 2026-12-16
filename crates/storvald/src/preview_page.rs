@@ -391,7 +391,7 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("This file cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new() },
+            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("Cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0, lines: Vec::new() },
         };
         self.compiling = None;
         self.show(host, preview);
@@ -417,7 +417,7 @@ impl PreviewPage {
                 self.lines = preview.lines;
                 self.hovered = None;
             }
-            None if self.shown_stamp.is_some() => problem.push_str(" The page below is from before it."),
+            None if self.shown_stamp.is_some() => problem.push_str(" Showing the last good page."),
             None => {}
         }
         host.ui.set_visible(NAMES.problem, !problem.is_empty());

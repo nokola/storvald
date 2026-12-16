@@ -1168,6 +1168,16 @@ no folder dialog, no sound, no setting it saves.
       the rows of [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.
       Found on the way: Q12 holds for a toggle Button too (`Pick`
       reports its press beside its `on:change=`).
+    - DONE 2026-12-16, the warnings' words (Claude's, for review): the
+      two notes of a picture and a translation key Storvald was not
+      built with are gone (a file compiled alone has its own); "This
+      file has no View, so it makes no page." gave way to the file's
+      widgets, or "No View or widget to show."; " The page below is
+      from before it." is now " Showing the last good page."; "This
+      file cannot be compiled now." is now "Cannot be compiled now.".
+      The compiler's own words show as they are; G0049's list of events
+      had fallen behind (no `run_activate`, `task_toggle`, `select`, …)
+      and is now made from the list the compiler checks.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll

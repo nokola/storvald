@@ -995,7 +995,7 @@ fn a_gogo_files_page_shows_beside_its_text() {
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Wrong\", font_colr=$ink\n}\n");
     let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/menu.gogo", "hello");
     let problem: String = problem.expect("the mistake shows");
-    assert!(problem.starts_with("Line 3: ") && problem.ends_with("The page below is from before it."), "{problem}");
+    assert!(problem.starts_with("Line 3: ") && problem.ends_with("Showing the last good page."), "{problem}");
     assert_eq!(words, Some("Saved".to_string()), "the last good page stays");
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Fixed\", font_color=$ink\n}\n");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Fixed".to_string())));

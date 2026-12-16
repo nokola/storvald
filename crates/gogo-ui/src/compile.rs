@@ -9508,7 +9508,7 @@ impl<'a> Compiler<'a> {
                 _ => "",
             };
             if hint.is_empty() {
-                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are activate, double_click, press, release, change, edit, show, hide, pointer, hover, wheel, arrangement_settled; a widget's signals are wired on the line that places it"));
+                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are {}; a widget's signals are wired on the line that places it", EVENTS.join(", ")));
             } else {
                 self.error("G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
             }
