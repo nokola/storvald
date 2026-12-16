@@ -1336,6 +1336,16 @@ pub(crate) trait PageObject<A> {
     /// (`Page::HINT_PRELOAD`).
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     fn hints_preload(&self) -> bool;
+    /// Whether the page takes the state of the page it replaces in a box
+    /// when both have the same boxes (`FileOnlyPage::keeping_state`).
+    fn keeps_state(&self) -> bool {
+        false
+    }
+    /// Whether its boxes' `on:show` entrances play when it shows
+    /// (`FileOnlyPage::without_entrances`).
+    fn plays_entrances(&self) -> bool {
+        true
+    }
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>);
     fn draw_surface(&self, app: &A, surface: CommandSurface, out: &mut SurfaceCommands<'_>);
@@ -1964,6 +1974,10 @@ pub struct FileOnlyPage {
     /// The theme variant it starts with (`with_theme_variant`); `None`:
     /// the theme's defaults.
     variant: Option<String>,
+    /// It takes the state of the page it replaces (`keeping_state`).
+    keeps_state: bool,
+    /// Its entrances play when it shows (`without_entrances`).
+    plays_entrances: bool,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -1976,7 +1990,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -1995,7 +2009,7 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true }
     }
 
     /// The page, in the arrangement `name` its file declares from its
@@ -2017,6 +2031,28 @@ impl FileOnlyPage {
     /// again when its file is saved.
     pub fn with_theme_variant(mut self, name: &str) -> FileOnlyPage {
         self.variant = Some(name.to_string());
+        self
+    }
+
+    /// The page, taking the state of the page it replaces in its box
+    /// (`Nav::set_child_page`) when both have the same boxes, as a hot
+    /// reload keeps it: a slider's value, a typed text, a switch, a
+    /// scroll, the arrangement. A page of other boxes starts as new.
+    ///
+    /// Needed by a tool that makes a page again at each save of its file:
+    /// what the person did in it stays.
+    pub fn keeping_state(mut self) -> FileOnlyPage {
+        self.keeps_state = true;
+        self
+    }
+
+    /// The page, with no `on:show` entrance played when it shows: every
+    /// box is in place at once.
+    ///
+    /// Needed by a tool that makes a page again at each save of its file
+    /// and lets the person switch the entrances off.
+    pub fn without_entrances(mut self) -> FileOnlyPage {
+        self.plays_entrances = false;
         self
     }
 }
@@ -2057,6 +2093,12 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     }
     fn hints_preload(&self) -> bool {
         false
+    }
+    fn keeps_state(&self) -> bool {
+        self.keeps_state
+    }
+    fn plays_entrances(&self) -> bool {
+        self.plays_entrances
     }
     fn before_draw(&mut self, _host: &mut Host<'_, A>, _gpu: &mut PageGpu<'_>) {}
     fn draw_surface(&self, _app: &A, _surface: CommandSurface, _out: &mut SurfaceCommands<'_>) {}

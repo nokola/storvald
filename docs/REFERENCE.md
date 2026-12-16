@@ -5739,6 +5739,10 @@ joins the program's table (`ImageTable::add_file`), each font its text
 engine. `.in_arrangement("open")` and `.with_theme_variant("dark")` on it
 start the page in that arrangement and that variant, in its first frame
 with no motion: a tool that makes the page again at each save keeps them.
+`.keeping_state()` takes the state of the page it replaces in its box
+when both have the same boxes, as a hot reload keeps it (a value, a typed
+text, a switch, a scroll); `.without_entrances()` plays no `on:show`
+entrance when it shows.
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws

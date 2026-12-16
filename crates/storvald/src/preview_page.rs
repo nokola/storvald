@@ -459,7 +459,12 @@ impl PreviewPage {
                 // A pick the file still has stays.
                 self.arrangement = self.arrangement.take().filter(|picked| preview.arrangements.contains(picked));
                 self.variant = self.variant.take().filter(|picked| preview.variants.contains(picked));
-                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page);
+                // What was done in the page that shows stays, when the new
+                // one has the same boxes.
+                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state();
+                if !host.app.settings.plays_preview_entrances {
+                    shown = shown.without_entrances();
+                }
                 if let Some(arrangement) = &self.arrangement {
                     shown = shown.in_arrangement(arrangement);
                 }
@@ -489,6 +494,7 @@ impl Page<AppState> for PreviewPage {
 
     /// Compiles the file, so the pane's first frame has its page in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_checked(NAMES.entrances, host.app.settings.plays_preview_entrances);
         self.follow_file(host, WAIT_FOR_PAGE);
     }
 
@@ -504,6 +510,17 @@ impl Page<AppState> for PreviewPage {
         match event.handler {
             Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
             Handler::PickToggled(is_on) => self.set_picking(host, is_on),
+            // An error: the settings file cannot be written; the switch
+            // holds for this run.
+            Handler::EntrancesToggled(plays) => {
+                let _ = host.app.set_preview_entrances(plays);
+                // Turned on: the page is made again from its file, and
+                // its entrances play, as at a save.
+                if plays && self.shown_stamp.is_some() {
+                    self.shown_stamp = None;
+                    self.is_compile_due = true;
+                }
+            }
             Handler::PickHovered => {
                 let hovered: Option<NodeId> = match event.kind {
                     EventKind::Hover(HoverPhase::Over, sample) => self.box_with_line(host, picker_origin(host) + sample.at),

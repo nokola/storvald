@@ -26,6 +26,9 @@ page {
                 // On: the box under the mouse has an outline, and a click
                 // lands on the line that wrote it. One pick turns it off.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled
+                // On: the page's `on:show` entrances play when it shows and
+                // at each save; kept between runs. Turned on, they play now.
+                Button entrances .ToolPick, text="Entrances", font_size=12, font_color=$ink, toggle=true, on:change=EntrancesToggled
                 // The file's own arrangements, its base first: a pick moves
                 // the page as `go()` does. Shown when it has any.
                 Row arrangementTools spacing=2, visibility=gone {

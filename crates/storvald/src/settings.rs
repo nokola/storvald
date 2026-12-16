@@ -24,12 +24,16 @@ pub struct Settings {
     pub recent_projects: Vec<PathBuf>,
     /// Side of the music switch.
     pub is_music_on: bool,
+    /// Side of the "Entrances" switch over a `.gogo` file's page: whether
+    /// its `on:show` entrances play when it shows and at each save.
+    pub plays_preview_entrances: bool,
 }
 
-/// A first start's settings: no recent project, and the music off.
+/// A first start's settings: no recent project, the music off, and a
+/// page's entrances playing, as its program plays them.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), is_music_on: false }
+        Settings { recent_projects: Vec::new(), is_music_on: false, plays_preview_entrances: true }
     }
 }
 
@@ -100,7 +104,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

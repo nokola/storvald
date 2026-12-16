@@ -162,6 +162,15 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Keeps the side of the "Entrances" switch over a `.gogo` file's page
+    /// and writes the settings.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_preview_entrances(&mut self, plays: bool) -> Result<(), String> {
+        self.settings.plays_preview_entrances = plays;
+        self.write_settings()
+    }
+
     /// Writes the settings into their file, when there is one.
     fn write_settings(&self) -> Result<(), String> {
         match &self.data_folder {

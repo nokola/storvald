@@ -1338,7 +1338,7 @@ impl<A: App> Program<A> {
         if !self.stack.contains(keeper) {
             return; // asking page was freed before its request's turn
         }
-        let id: PageId = self.make(page, true, None);
+        let id: PageId = self.make(page, true, None, None);
         self.stack.order_remove(id);
         self.parent_of[id.index()] = Some((keeper, NO_NODE));
         self.kept_off_screen.push(KeptOffScreen { handle, page: id, keeper, size });
@@ -2052,7 +2052,7 @@ impl<A: App> Program<A> {
             self.order_remove_with_children(before);
             self.free(before);
         }
-        let id: PageId = self.make(page, true, None);
+        let id: PageId = self.make(page, true, None, None);
         self.backdrop = Some(id);
         self.order_drawn_pages();
         self.call(id, |page, host| page.show(host));
@@ -2060,7 +2060,7 @@ impl<A: App> Program<A> {
 
     /// Makes `page` a layer above every page.
     fn add_layer_object(&mut self, page: Box<dyn PageObject<A>>) {
-        let id: PageId = self.make(page, true, None);
+        let id: PageId = self.make(page, true, None, None);
         // A layer never keeps a touch beside its nodes: one that did
         // would leave every page under it dead.
         self.stack.get_mut(id).is_modal = false;
@@ -2075,8 +2075,18 @@ impl<A: App> Program<A> {
         if !self.stack.contains(parent) {
             return; // asking page was freed before its request's turn
         }
+        // The page shown in the box, when the new one takes its state
+        // (`FileOnlyPage::keeping_state`): out of the box first, so the
+        // new page is made from it, then freed.
+        let replaced: Option<PageId> = if page.keeps_state() { self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && !is_set(&self.is_asleep, *id)) } else { None };
+        if let Some(old) = replaced {
+            self.parent_of[old.index()] = None;
+        }
         self.remove_child_page(parent, node);
-        let id: PageId = self.make(page, true, Some((parent, node)));
+        let id: PageId = self.make(page, true, Some((parent, node)), replaced);
+        if let Some(old) = replaced {
+            self.end_child_page(old);
+        }
         self.child_order.push(id);
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
@@ -2150,7 +2160,7 @@ impl<A: App> Program<A> {
             restore(saved.saved, &mut self.app)
         });
         let page: Box<dyn PageObject<A>> = restored.unwrap_or_else(make);
-        let id: PageId = self.make(page, true, Some((parent, node)));
+        let id: PageId = self.make(page, true, Some((parent, node)), None);
         *slot_of(&mut self.kept_key, id) = Some(key);
         self.child_order.push(id);
         if self.stack.is_ordered(parent) {
@@ -3751,15 +3761,25 @@ impl<A: App> Program<A> {
     /// ahead of its first open. `parent`: parent page and box of a child
     /// page, written before `loaded` so a signal child page raises there
     /// reaches its parent page (`Host::emit`).
-    fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool, parent: Option<(PageId, NodeId)>) -> PageId {
+    fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool, parent: Option<(PageId, NodeId)>, state_of: Option<PageId>) -> PageId {
         let mut page_ui: PageUi = PageUi::new(page.open_page(&mut self.reload, &mut self.assets));
+        // The state of `state_of`, the page it replaces, when both have
+        // the same boxes, as a hot reload carries it.
+        if let Some(old) = state_of.filter(|old| self.stack.contains(*old)) {
+            let old: &PageUi = self.stack.get(old);
+            if gogo_ui::reload::same_shape(&old.page, &page_ui.page).is_ok()
+                && let Ok(runtime) = old.runtime.carried_to(&old.page, &mut page_ui.page)
+            {
+                page_ui.runtime = runtime;
+            }
+        }
         page.read_handler_names(&page_ui);
         // Root's slide moves the page's finished picture (`PageUi::pose`):
         // page is not drawn again on each frame of it.
         page_ui.runtime.is_root_posed_by_host = true;
         // Plays each visible node's `on:show` once. Page nobody sees
         // yet plays them at its first open: they would play unseen.
-        if is_shown_now {
+        if is_shown_now && page.plays_entrances() {
             page_ui.runtime.play_entrances(&page_ui.page);
         }
         page_ui.is_modal = page.takes_every_touch();
@@ -3987,7 +4007,7 @@ impl<A: App> Program<A> {
                 id
             }
             None => {
-                let id: PageId = self.make(fresh, arrival == Arrival::Plays, None);
+                let id: PageId = self.make(fresh, arrival == Arrival::Plays, None, None);
                 if arrival == Arrival::InPlace {
                     // Its nodes never play their `on:show`: the page was
                     // on screen when the user left the program.
@@ -4014,7 +4034,7 @@ impl<A: App> Program<A> {
         if !self.nav.is_page_cache_enabled || is_alive {
             return;
         }
-        let id: PageId = self.make(page, false, None);
+        let id: PageId = self.make(page, false, None, None);
         self.order_remove_with_children(id);
         self.cached.push(id);
     }

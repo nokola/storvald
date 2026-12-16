@@ -1372,6 +1372,61 @@ fn a_preview_tries_its_arrangements_and_theme_variants() {
     assert!(tools(&mut program).is_empty(), "no arrangement and no variant: no group");
 }
 
+/// The state of the page beside the open `.gogo` file at `path`: whether
+/// its Button `pin` is on, and whether something of it moves (its
+/// entrance).
+fn page_state(program: &mut Program<AppState>, path: &str) -> (bool, bool) {
+    in_preview(program, path, |_, host| {
+        let mut state: Option<(bool, bool)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let pin: NodeId = host.ui.page.find("pin").expect("the page has its Button");
+            state = Some((host.ui.is_checked(pin), host.ui.runtime.is_moving()));
+        });
+        state.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// A save keeps what was done in a `.gogo` file's page when the new page
+/// has the same boxes: a Button turned on stays on. A save that adds a box
+/// starts the page as new. The "Entrances" switch says whether the page's
+/// `on:show` entrances play: on, they play when it shows and at each save;
+/// off, every box is in place at once; turned on again, they play at once.
+///
+/// Red when a save turns the Button off, a page of other boxes keeps it
+/// on, the entrances play with the switch off, or turning it on plays
+/// nothing.
+#[test]
+fn a_save_keeps_what_was_done_in_the_page() {
+    let folder: PathBuf = project("keep_state");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |words: &str, more: &str| format!("anim fadeIn {{ fade.opacity from=0, to=1, duration=5 }}\nView menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\"\n        Button pin text=\"Pin\", toggle=true, width=200, height=60\n        Label fade text=\"Fade\", on:show=play(fadeIn)\n{more}    }}\n}}\n");
+    let save = |program: &mut Program<AppState>, words: &str, more: &str| {
+        std::fs::write(folder.join("ui/menu.gogo"), text(words, more)).expect("written");
+        assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+        assert_eq!(previewed(program, "ui/menu.gogo", "hello"), (None, Some(words.to_string())));
+    };
+    std::fs::write(folder.join("ui/menu.gogo"), text("One", "")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("One".to_string())));
+    assert_eq!(page_state(&mut program, "ui/menu.gogo"), (false, true), "its entrance plays");
+    let pin: PointEpx = shown_at(&mut program, "ui/menu.gogo", "pin");
+    tap_at(&mut program, pin, 2.0);
+    assert!(page_state(&mut program, "ui/menu.gogo").0, "turned on");
+    save(&mut program, "Two", "");
+    assert_eq!(page_state(&mut program, "ui/menu.gogo"), (true, true), "the same boxes: still on, and the entrance plays again");
+    save(&mut program, "Three", "        Label more text=\"More\"\n");
+    assert!(!page_state(&mut program, "ui/menu.gogo").0, "another box: a new page");
+    let entrances: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.entrances).center()).expect("the file has a preview");
+    tap_at(&mut program, entrances, 3.0);
+    save(&mut program, "Four", "");
+    assert_eq!(page_state(&mut program, "ui/menu.gogo").1, false, "the switch off: in place at once");
+    tap_at(&mut program, entrances, 4.0);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Four".to_string())));
+    assert_eq!(page_state(&mut program, "ui/menu.gogo").1, true, "turned on: they play at once");
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.
