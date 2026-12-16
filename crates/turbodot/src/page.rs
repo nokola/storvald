@@ -1542,6 +1542,8 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
     };
     let Some(url) = url else { return };
     if !crate::platform::is_web_or_mail(url) {
+        // `log` comes with the `gpu` feature.
+        #[cfg(feature = "gpu")]
         log::info!("TURBODOT_PLATFORM a pressed link not opened: not a web page or a mail");
         return;
     }
