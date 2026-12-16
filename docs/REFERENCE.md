@@ -5732,7 +5732,9 @@ each font file (`page.font_files()`). In TurboDot,
 `PageWithFiles::read(compiled, &crate_folder)` reads those files on a
 thread, and `FileOnlyPage::with_files(page)` shows the page: each picture
 joins the program's table (`ImageTable::add_file`), each font its text
-engine.
+engine. `.in_arrangement("open")` and `.with_theme_variant("dark")` on it
+start the page in that arrangement and that variant, in its first frame
+with no motion: a tool that makes the page again at each save keeps them.
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws

@@ -26,6 +26,24 @@ page {
                 // On: the box under the mouse has an outline, and a click
                 // lands on the line that wrote it. One pick turns it off.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled
+                // The file's own arrangements, its base first: a pick moves
+                // the page as `go()` does. Shown when it has any.
+                Row arrangementTools spacing=2, visibility=gone {
+                    Rectangle width=1, height=16, color=$rule
+                    gap 2
+                    repeat arrangements by $item.name {
+                        Button .ToolPick text=$item.label, font_size=12, font_color=$ink, on:activate=ArrangementPicked
+                    }
+                }
+                // The file's own theme variants, its defaults first. Shown
+                // when it has any.
+                Row variantTools spacing=2, visibility=gone {
+                    Rectangle width=1, height=16, color=$rule
+                    gap 2
+                    repeat variants by $item.name {
+                        Button .ToolPick text=$item.label, font_size=12, font_color=$ink, on:activate=VariantPicked
+                    }
+                }
             }
             // The mistake and its line. The page under it is the last one the
             // file made with none.

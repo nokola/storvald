@@ -1958,6 +1958,12 @@ pub struct AsFileOnlyPage;
 /// its file looks right and does nothing.
 pub struct FileOnlyPage {
     file: FileOnly,
+    /// The arrangement of its file it starts in (`in_arrangement`);
+    /// `None`: its base.
+    arrangement: Option<String>,
+    /// The theme variant it starts with (`with_theme_variant`); `None`:
+    /// the theme's defaults.
+    variant: Option<String>,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -1970,7 +1976,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built) }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -1989,7 +1995,29 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))) }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None }
+    }
+
+    /// The page, in the arrangement `name` its file declares from its
+    /// first frame on, with no motion. A name the file does not declare
+    /// leaves it in its base.
+    ///
+    /// Needed by a tool that shows a page in an arrangement and makes the
+    /// page again when its file is saved: the new page keeps the pose.
+    pub fn in_arrangement(mut self, name: &str) -> FileOnlyPage {
+        self.arrangement = Some(name.to_string());
+        self
+    }
+
+    /// The page, with the theme variant `name` from its first frame on
+    /// (`Runtime::set_theme_variant`): its `theme <name> { … }` lines win
+    /// over the defaults.
+    ///
+    /// Needed by a tool that shows a page in a variant and makes the page
+    /// again when its file is saved.
+    pub fn with_theme_variant(mut self, name: &str) -> FileOnlyPage {
+        self.variant = Some(name.to_string());
+        self
     }
 }
 
@@ -2041,6 +2069,13 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         let ui: &mut PageUi = &mut *host.ui;
         ui.runtime.set_visible(&mut ui.page, NodeId::new(0), true);
+        if let Some(variant) = &self.variant {
+            ui.runtime.set_theme_variant(&ui.page, variant);
+        }
+        let declared: Option<usize> = self.arrangement.as_deref().and_then(|name| ui.page.arrangements.iter().position(|id| ui.page.str(*id) == name));
+        if let Some(at) = declared {
+            ui.runtime.go_instant_id(gogo_ui::ArrangementId::from_index(at));
+        }
     }
     fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) {}
     fn needs_frames(&mut self, _app: &A) -> bool {

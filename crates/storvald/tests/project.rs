@@ -1315,6 +1315,63 @@ fn a_lines_box_is_outlined_on_the_screen() {
     assert!(red < 40 && green < 40 && blue < 40, "the page's own black inside it: ({red}, {green}, {blue})");
 }
 
+/// What the page beside the open `.gogo` file at `path` shows of its
+/// arrangement and its theme variant: whether `wide` (shown in `open`)
+/// shows, and whether `hello`'s letters are large (`$size`, 40 in `dark`).
+fn posed(program: &mut Program<AppState>, path: &str) -> (bool, bool) {
+    in_preview(program, path, |_, host| {
+        let mut posed: Option<(bool, bool)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let at = |name: &str| host.ui.page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"));
+            posed = Some((rect(host.ui, at("wide")).h > Epx::ZERO, rect(host.ui, at("hello")).h > Epx(30.0)));
+        });
+        posed.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// The preview's toolbar lists a `.gogo` file's arrangements and theme
+/// variants, its base and its defaults first, and a pick moves the page.
+/// A save keeps the picks in the new page from its first frame, while the
+/// file has them; a file with none shows neither group.
+///
+/// Red when a group is missing or shows for a file with none, a pick moves
+/// nothing, or a save takes the page back to its base or its defaults.
+#[test]
+fn a_preview_tries_its_arrangements_and_theme_variants() {
+    let folder: PathBuf = project("arrangements");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text = |words: &str| format!("$size = 10\ntheme dark {{ $size = 40 }}\narrangement open\nwhen open {{\n    wide.visibility = visible\n}}\nView menu {{\n    Column width=fill {{\n        Label hello text=\"{words}\", font_size=$size\n        Label wide text=\"Wide\", visibility=gone\n    }}\n}}\n");
+    std::fs::write(folder.join("ui/menu.gogo"), text("Hello")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    assert_eq!(posed(&mut program, "ui/menu.gogo"), (false, false), "its base and its defaults");
+    // The tools of each group, left to right, and whether each is lit.
+    let tools = |program: &mut Program<AppState>| -> Vec<(PointEpx, bool)> {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let shown: Vec<NodeId> = [PREVIEW.arrangements.node(), PREVIEW.variants.node()].into_iter().flat_map(|repeat| host.ui.rows(repeat)).filter(|row| rect(host.ui, *row).w > Epx::ZERO).collect();
+            shown.into_iter().map(|row| (rect(host.ui, row).center(), host.ui.is_checked(row))).collect()
+        })
+        .expect("the file has a preview")
+    };
+    let shown: Vec<(PointEpx, bool)> = tools(&mut program);
+    assert_eq!(shown.iter().map(|(_, is_lit)| *is_lit).collect::<Vec<bool>>(), vec![true, false, true, false], "base, open, default, dark: the base and the defaults lit");
+    tap_at(&mut program, shown[1].0, 2.0);
+    tap_at(&mut program, shown[3].0, 3.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(posed(&mut program, "ui/menu.gogo"), (true, true), "open, and dark");
+    assert_eq!(tools(&mut program).iter().map(|(_, is_lit)| *is_lit).collect::<Vec<bool>>(), vec![false, true, false, true]);
+    std::fs::write(folder.join("ui/menu.gogo"), text("Saved")).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
+    assert_eq!(posed(&mut program, "ui/menu.gogo"), (true, true), "the new page keeps both picks");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Plain\"\n    Label wide text=\"Wide\"\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Plain".to_string())));
+    assert!(tools(&mut program).is_empty(), "no arrangement and no variant: no group");
+}
+
 /// A `.gogo` file of widgets shows each widget it declares, one under
 /// another with its name over it, and not those of a file it `uses`; a file
 /// of `$values` alone says it has nothing to show.

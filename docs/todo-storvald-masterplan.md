@@ -1178,6 +1178,9 @@ no folder dialog, no sound, no setting it saves.
       The compiler's own words show as they are; G0049's list of events
       had fallen behind (no `run_activate`, `task_toggle`, `select`, …)
       and is now made from the list the compiler checks.
+    - BUILT 2026-12-16, GT6 (arrangements) and GT10's theme variants
+      (not pushed yet); the rows of
+      [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
