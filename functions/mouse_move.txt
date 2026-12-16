@@ -1,6 +1,6 @@
-# `mouse_move` at commit 6625e8a3d69a58fab6c391ee893cc6b6d841c112: instructions by function, 116048 in all.
+# `mouse_move` at commit c287eafdb92ab82ff9002e80e0f4ccd60f2010c0: instructions by function, 116050 in all.
 # A function's own code only: what it calls is counted at the called function.
-16274 gogo_ui::runtime::resolve_into
+16278 gogo_ui::runtime::resolve_into
 15420 gogo_ui::draw::walk'2
 15005 <gogo_ui::page::Page>::kind_default::{closure#0}
 10668 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -22,7 +22,7 @@
 657 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 446 <gogo_ui::input::Input>::apply_hover
-441 gogo_ui::runtime::settle_seats
+442 gogo_ui::runtime::settle_seats
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 402 gogo_ui::runtime::find_rule
 374 gogo_ui::draw::own_opacity
@@ -73,13 +73,13 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
-69 <gogo_ui::runtime::Runtime>::compose_motion
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
+66 <gogo_ui::runtime::Runtime>::compose_motion
+66 gogo_ui::draw::hit_reaching
 64 <gogo_ui::runtime::Resolved>::num_by_id
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
-62 gogo_ui::draw::hit_reaching
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
@@ -104,8 +104,8 @@
 35 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 33 <turbodot::pages::PageStack>::get
-29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 gogo_ui::input::cursor_over
+25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get_mut
