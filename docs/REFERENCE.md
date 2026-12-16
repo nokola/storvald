@@ -5653,6 +5653,15 @@ of, which need no feature: `reload::recompile` (a file compiled against
 a build's tables), `reload::same_shape`, `reload::swap` and
 `rt.carried_to`.
 
+A tool that shows a page the program was not built with, as a preview of
+a `.gogo` file someone writes, compiles it with
+`reload::compile_for_build(text, name, &loader, ui::BUILT.tables)`. Each
+picture and key of the build means what it means in the build's pages. A
+picture the build lacks shows nothing and a key it lacks shows its
+English: each is an error at its line (G2021, G8004), and the page is
+whole besides. In TurboDot the page shows as
+`FileOnlyPage::compiled(compiled.page)`.
+
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws
 nothing itself and measures no text: the host passes a `TextMeasure` and

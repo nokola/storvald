@@ -1,0 +1,19 @@
+// The page a `.gogo` file makes, in the preview pane of a project's page:
+// the file's path over it, and what is wrong with the file when a save has
+// a mistake (`src/preview_page.rs`).
+uses "look.gogo"
+
+View previewPage background=$back {
+    Column width=fill, height=fill {
+        Column width=fill, padding=6, padding_left=16, padding_right=16, spacing=4 {
+            // Where it lies: two files may have one name.
+            Label filePath text="", width=fill, clip_text=true, font_size=11, font_color=$dim
+            // The mistake and its line. The page under it is the last one
+            // the file made with none.
+            Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
+        }
+        // The file's page, drawn by gogo: the mouse, a press and an
+        // animation work in it, and none of it reaches code.
+        ChildPage page width=fill, height=fill
+    }
+}

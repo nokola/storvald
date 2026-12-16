@@ -91,12 +91,15 @@ View projectPage background=$back {
                 repeat openFiles by $item.path {
                     Pane file title=$item.name, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
-                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=16 {
+                            // As tall with a Preview button as without.
+                            Row width=fill, height=26, padding_left=16, padding_right=16, spacing=16 {
                                 // Where it lies: two files may have one name.
-                                Label filePath text=$item.path, width=fill, clip_text=true, font_size=11, font_color=$dim
+                                Label filePath text=$item.path, width=fill, clip_text=true, font_size=11, font_color=$dim, valign=center
                                 // What a tracker's items say, every status
                                 // of them.
-                                Label fileItems text=$item.items, font_size=11, font_color=$dim
+                                Label fileItems text=$item.items, font_size=11, font_color=$dim, valign=center
+                                // A `.gogo` file's: its page in the preview pane.
+                                Button previewButton .QuietButton text="Preview", visibility=$item.preview, font_size=11, padding=2, padding_left=8, padding_right=8, valign=center, on:activate=PreviewPressed
                             }
                             ChildPage content width=fill, height=fill
                         }
@@ -105,6 +108,12 @@ View projectPage background=$back {
                 empty {
                     Label noneOpen text="Press a file to open it here.", halign=center, valign=center, font_size=14, font_color=$dim
                 }
+            }
+            // The page the `.gogo` file looked at last makes, beside its
+            // text (`src/preview_page.rs`). Hidden until such a file's
+            // Preview button is pressed.
+            Pane preview title="Preview", width=480, min_width=200, visibility=gone {
+                ChildPage previewPage width=fill, height=fill
             }
         }
     }

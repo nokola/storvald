@@ -8,6 +8,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{ChildPageName, CommandSurface, Event, EventKind, FontKey, HandlerName, Kind, NodeId, Signals, StaticPage, StrId, SurfaceCommands, WidgetSet};
 
 use crate::pages::{PageId, PageUi};
+use gogo_ui::reload::Reloader;
 use crate::page_ui::Layout;
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
@@ -1307,7 +1308,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
 /// Needed because a program's pages are structs of different types, kept
 /// in one list.
 pub(crate) trait PageObject<A> {
-    fn built(&self) -> &'static BuiltPage;
+    /// The page's picture, as the program shows it from then on: its
+    /// built file's, through `reload`, which keeps it in step with the
+    /// file while hot reload is on; or one compiled while the program
+    /// runs (`FileOnlyPage::compiled`). Called once, when the page is
+    /// made.
+    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page;
     /// Type of client's struct.
     fn page_type(&self) -> TypeId;
     /// Name of client's struct's type (`std::any::type_name`), for a
@@ -1553,8 +1559,8 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
 
 impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
-    fn built(&self) -> &'static BuiltPage {
-        P::PAGE
+    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+        reload.open(P::PAGE)
     }
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
@@ -1701,8 +1707,8 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
 pub(crate) struct Cached<P, H>(pub P, pub HandlerTable<H>);
 
 impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
-    fn built(&self) -> &'static BuiltPage {
-        P::PAGE
+    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+        reload.open(P::PAGE)
     }
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
@@ -1951,13 +1957,41 @@ pub struct AsFileOnlyPage;
 /// Gotchas: its handler names reach no code, and a widget with code in
 /// its file looks right and does nothing.
 pub struct FileOnlyPage {
-    built: &'static BuiltPage,
+    file: FileOnly,
+}
+
+/// Where a `FileOnlyPage`'s picture comes from.
+enum FileOnly {
+    Built(&'static BuiltPage),
+    /// Taken out when the page is made (`PageObject::open_page`).
+    Compiled(Option<Box<gogo_ui::Page>>),
 }
 
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { built }
+        FileOnlyPage { file: FileOnly::Built(built) }
+    }
+
+    /// The page of a file compiled while the program runs: the preview of
+    /// a `.gogo` file someone writes, as a tool for pages shows it.
+    ///
+    /// Needed for a file the program was not built with: it has no `PAGE`
+    /// to name.
+    ///
+    /// Gotcha: compile it for the program's build
+    /// (`gogo::reload::compile_for_build` with `ui::BUILT.tables`): a page
+    /// compiled alone numbers its pictures in a table of its own, and the
+    /// program's pictures with those numbers would show in their place.
+    ///
+    /// ```ignore
+    /// let compiled = gogo::reload::compile_for_build(&text, "menu.gogo", &loader, ui::BUILT.tables);
+    /// if !gogo::has_errors(&compiled.diags) {
+    ///     host.nav.set_child_page(NAMES.preview, FileOnlyPage::compiled(compiled.page));
+    /// }
+    /// ```
+    pub fn compiled(page: gogo_ui::Page) -> FileOnlyPage {
+        FileOnlyPage { file: FileOnly::Compiled(Some(Box::new(page))) }
     }
 }
 
@@ -1970,8 +2004,11 @@ impl<A: 'static> IntoPage<A, AsFileOnlyPage> for FileOnlyPage {
 }
 
 impl<A: 'static> PageObject<A> for FileOnlyPage {
-    fn built(&self) -> &'static BuiltPage {
-        self.built
+    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+        match &mut self.file {
+            FileOnly::Built(built) => reload.open(built),
+            FileOnly::Compiled(page) => *page.take().expect("a page is made once from its compiled file"),
+        }
     }
     fn page_type(&self) -> TypeId {
         TypeId::of::<FileOnlyPage>()

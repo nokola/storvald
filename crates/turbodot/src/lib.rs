@@ -60,7 +60,11 @@
 //!   an app's pages picks one by its name, is a [`FileOnlyPage`]:
 //!   `host.nav.go(FileOnlyPage::new(&ui::help_page::PAGE))`. It has no
 //!   code, so its buttons do nothing; it shows its root even when its
-//!   file opens it hidden.
+//!   file opens it hidden. A file the program was not built with, as a
+//!   tool's preview of a `.gogo` file being written, is one too:
+//!   `FileOnlyPage::compiled(page)`, the page compiled for the program's
+//!   build (`gogo::reload::compile_for_build`) so its pictures are the
+//!   program's.
 //! - One page behind several others (a painting, a game's world) is the
 //!   backdrop page: `host.nav.set_backdrop(..)` says which. A page drawn
 //!   on it says `backdrop` in its file (`page { backdrop  View root

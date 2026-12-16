@@ -43,7 +43,7 @@
 
 use std::cell::RefCell;
 
-use crate::compile::{BuiltNumbers, CompileOptions, Loader, compile_keeping_numbers};
+use crate::compile::{BuiltNumbers, CompileOptions, Compiled, Loader, compile_keeping_numbers, compile_with};
 use crate::diag::{Diagnostic, Severity, has_errors};
 use crate::locale::Keys;
 use crate::page::{AtlasDecl, AtlasShape, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, NodeId, Page, StaticPage};
@@ -174,9 +174,32 @@ impl TextStamp {
     }
 }
 
-/// `recompile`, also handing back the files the compile read through
-/// `uses`.
-fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>) -> Result<(Page, Vec<String>), Vec<Diagnostic>> {
+/// Compiles `source` (called `source_name` in diagnostics; `loader` reads
+/// its `uses` targets) into a page that a running program shows and was
+/// not built with: the preview of a `.gogo` file someone writes. Each key,
+/// picture and atlas slice of the build means there what it means in the
+/// build's pages.
+///
+/// Needed because a page compiled alone numbers its pictures and keys in
+/// tables of its own (`compile`), and the program would draw its own
+/// pictures and words in their place.
+///
+/// Gotchas: a picture the build does not have shows nothing, and a key it
+/// does not have shows its English: each is an error at its line (G2021,
+/// G8004) among the diagnostics, and the page is whole besides. A widget
+/// with code looks right and does nothing. Strings with no translation key
+/// are no error, even when the build wants them.
+///
+/// Returns the whole compile: the page, every diagnostic, and the files it
+/// read through `uses`, which a preview follows too.
+pub fn compile_for_build(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>) -> Compiled {
+    let (keys, images): (RefCell<Keys>, RefCell<Images>) = tables_of(baked);
+    let options: CompileOptions<'_> = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), source_name, refuse_new_keys_and_pictures: true, ..CompileOptions::default() };
+    compile_with(source, loader, options)
+}
+
+/// The build's key and picture tables, as a compile writes into them.
+fn tables_of(baked: &BuildTables<'_>) -> (RefCell<Keys>, RefCell<Images>) {
     let keys = RefCell::new(Keys::from_table(baked.keys));
     let mut images: Images = Images::from_names(baked.images.iter().map(|(name, _)| *name));
     images.slices = baked.slices.to_vec();
@@ -192,7 +215,13 @@ fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &
             AtlasDecl { name: a.name.to_string(), shape, origin: String::new(), said: a.said.to_vec() }
         })
         .collect();
-    let images = RefCell::new(images);
+    (keys, RefCell::new(images))
+}
+
+/// `recompile`, also handing back the files the compile read through
+/// `uses`.
+fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>) -> Result<(Page, Vec<String>), Vec<Diagnostic>> {
+    let (keys, images): (RefCell<Keys>, RefCell<Images>) = tables_of(baked);
     let options = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), require_keys: baked.require_keys, source_name, refuse_new_keys_and_pictures: true, built_widget_code: Some(baked.widgets_with_code), ..CompileOptions::default() };
     // Built page of this file: its strings and arrangements keep their
     // numbers, which program's code holds (`Anim`, `Theme`,

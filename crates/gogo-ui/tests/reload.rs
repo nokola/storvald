@@ -84,6 +84,27 @@ fn a_new_key_a_new_picture_and_a_typo_are_refused_at_their_line() {
     assert!(errs[0].code.starts_with('G'), "{}", errs[0]);
 }
 
+/// A file the build never had, compiled for it to show (a preview's,
+/// `compile_for_build`): a picture of the build keeps the build's id; a
+/// picture and a key the build lacks are errors at their lines, and the
+/// picture gets no id, so the program's own picture with that number does
+/// not show; the page is whole besides, and a string needs no key.
+///
+/// Red when the page numbers its pictures in a table of its own, or a
+/// string with no key stops it.
+#[test]
+fn a_file_compiled_for_a_build_has_the_builds_pictures() {
+    let kit = plain();
+    let built: Page = kit.page("page.gogo");
+    let other: &str = "uses \"theme.gogo\"\nView other {\n    Image known source=\"res://a.png\"\n    Image unknown source=\"res://b.png\"\n    Label words text=\"New\"/brandNew\n    Label plain text=\"no key\"\n}\n";
+    let compiled = gogo_ui::reload::compile_for_build(other, "other.gogo", &kit.loader(), kit.tables);
+    let errors: Vec<(&str, u32)> = compiled.diags.iter().filter(|d| d.severity == gogo_ui::Severity::Error).map(|d| (d.code.as_str(), d.line)).collect();
+    assert_eq!(errors, [("G2021", 4), ("G8004", 5)]);
+    assert_eq!(prop(&compiled.page, "known", PropKey::Source), prop(&built, "icon", PropKey::Source), "the build's own id");
+    assert_eq!(prop(&compiled.page, "unknown", PropKey::Source), Value::VImage(gogo_ui::NO_IMAGE));
+    assert_eq!(compiled.uses, ["theme.gogo"]);
+}
+
 #[test]
 fn a_changed_node_list_is_refused_naming_the_node() {
     let kit = plain();

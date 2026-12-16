@@ -29,6 +29,7 @@ use crate::AppState;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
+use crate::preview_page::{PreviewPage, is_gogo};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
@@ -128,6 +129,12 @@ pub struct ProjectPage {
     temporary_file: Option<String>,
     /// Those whose pane showed, so it has the file's page (`FilePage`).
     files_with_page: HashSet<String>,
+    /// The `.gogo` file the preview pane follows: the one whose Preview
+    /// button was pressed, then each such file whose tab is picked while
+    /// the pane shows. `None` while the pane never showed.
+    preview_file: Option<String>,
+    /// The preview pane has its page (`PreviewPage`).
+    has_preview_page: bool,
 }
 
 impl ProjectPage {
@@ -150,6 +157,8 @@ impl ProjectPage {
             open_files: Vec::new(),
             temporary_file: None,
             files_with_page: HashSet::new(),
+            preview_file: None,
+            has_preview_page: false,
         }
     }
 
@@ -274,7 +283,8 @@ impl ProjectPage {
             .iter()
             .map(|path| {
                 let tracked: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                let preview: &str = if is_gogo(path) { "visible" } else { "gone" };
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path))), ("preview".to_string(), ItemValue::Str(preview.to_string()))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -330,7 +340,32 @@ impl ProjectPage {
             self.temporary_file = Some(path.clone());
             self.show_open_files(host);
         }
+        self.preview_follows(host, &path);
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
+    }
+
+    /// Shows the page the `.gogo` file at `path` makes in the preview
+    /// pane, the pane's page made at its first show.
+    fn preview(&mut self, host: &mut Host<AppState>, path: String) {
+        self.preview_file = Some(path.clone());
+        if self.has_preview_page {
+            host.with_child_page(NAMES.preview_page, |preview: &mut PreviewPage, host| preview.follow(host, &path));
+        } else {
+            let folder: PathBuf = self.folder.clone();
+            host.nav.show_child_page(NAMES.preview_page, "preview", move || PreviewPage::new(folder, path));
+            self.has_preview_page = true;
+        }
+    }
+
+    /// The preview pane follows the file at `path` when that is a `.gogo`
+    /// file and the pane shows: its tab was picked, or it opened.
+    ///
+    /// Needed so the preview is of the file being looked at, as the tree's
+    /// selection is (`show_in_tree`).
+    fn preview_follows(&mut self, host: &mut Host<AppState>, path: &str) {
+        if is_gogo(path) && self.has_preview_page && !host.ui.is_pane_hidden(NAMES.preview) {
+            self.preview(host, path.to_string());
+        }
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when
@@ -377,6 +412,9 @@ impl ProjectPage {
             if let Some((_, content)) = ProjectPage::box_of(host, path) {
                 host.with_child_page(content, |file: &mut FilePage, _| file.file_changed());
             }
+        }
+        if self.has_preview_page {
+            host.with_child_page(NAMES.preview_page, |preview: &mut PreviewPage, _| preview.file_changed(key));
         }
     }
 
@@ -429,7 +467,7 @@ impl ProjectPage {
         let selected: Option<String> = host.ui.selected_keys(NAMES.files).into_iter().find_map(|key| if let ItemKey::Str(path) = key { Some(path) } else { None });
         let is_scrolled: bool = host.ui.scroll_of(NAMES.files).y > Epx::ZERO;
         let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.files).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(path) = at.key { Some(TopRow { path, hidden_epx: at.hidden.0 }) } else { None });
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout(), preview_file: self.preview_file.clone() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -459,8 +497,17 @@ impl Page<AppState> for ProjectPage {
             host.ui.restore_layout(&left.layout);
             self.open_files = left.open_files.iter().filter(|path| self.folder.join(path).is_file()).cloned().collect();
             self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
+            let preview_file: Option<String> = left.preview_file.clone().filter(|path| self.folder.join(path).is_file());
             self.show_open_files(host);
             self.show_file_pages(host);
+            // The preview pane comes back with the file it followed.
+            if let Some(path) = preview_file {
+                if host.ui.is_pane_hidden(NAMES.preview) {
+                    self.preview_file = Some(path);
+                } else {
+                    self.preview(host, path);
+                }
+            }
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| Some(left.top_row.as_ref()?.path.clone()));
         self.reading = Some((Reading::shown(self.folder.clone(), ProjectPage::open_folders(host), top), self.reads_of_rows));
@@ -612,9 +659,20 @@ impl Page<AppState> for ProjectPage {
             // The second press of two on a row: the first opened the file.
             Handler::FileKept(ItemKey::Str(path)) | Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::FileKept(_) | Handler::PaneKept(_) => {}
-            // A tab picked by a click or a key: the tree shows its file.
-            Handler::PanePicked(Pane::File(ItemKey::Str(path))) => self.show_in_tree(host, &path),
+            // A tab picked by a click or a key: the tree shows its file,
+            // and the preview its page.
+            Handler::PanePicked(Pane::File(ItemKey::Str(path))) => {
+                self.show_in_tree(host, &path);
+                self.preview_follows(host, &path);
+            }
             Handler::PanePicked(_) => {}
+            // A `.gogo` file's button: its page in the preview pane, the
+            // pane shown and picked.
+            Handler::PreviewPressed(ItemKey::Str(path)) => {
+                host.ui.pick_tab(NAMES.panes, &Pane::Preview);
+                self.preview(host, path);
+            }
+            Handler::PreviewPressed(_) => {}
             // A tab's own button, Ctrl+W, the mouse's middle button. The
             // tree shows the file whose tab is picked in its place.
             Handler::PaneClosed(Pane::File(key)) => {
@@ -626,10 +684,13 @@ impl Page<AppState> for ProjectPage {
                 self.show_open_files(host);
                 if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
                     self.show_in_tree(host, &path);
+                    self.preview_follows(host, &path);
                 }
             }
             // The tree never closes.
             Handler::PaneClosed(Pane::FileTree) => {}
+            // The preview hides, and keeps its page for the next show.
+            Handler::PaneClosed(Pane::Preview) => host.ui.set_visible(NAMES.preview, false),
         }
     }
 }

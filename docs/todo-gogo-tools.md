@@ -34,7 +34,7 @@ sub-line.
 
 | id | What the person gets | Status |
 |---|---|---|
-| GT1 | **The last good page stays** when a save has a mistake, with a line over it that says so, and the error with its line (panel:2743) | <span style='color:red'>TODO</span> |
+| GT1 | **The last good page stays** when a save has a mistake, with a line over it that says so, and the error with its line (panel:2743) | <span style='color:red'>TODO</span> BUILT 2026-12-16 with MP25's first step (the master plan's MP25 says how); PENDING - the user's eyes on it |
 | GT2 | **Click in the preview, land on its line**: a "Pick" button for one click, Alt+click at any time. The box under the mouse gets an outline first. A part a widget brings opens the widget's own file (panel:4595, 4874) | <span style='color:red'>TODO</span> |
 | GT3 | **Click a line, see its box**: the box that line makes gets an outline in the preview, and follows it as it moves. Off while the file has a mistake, for the lines no longer match (panel:3791) | <span style='color:red'>TODO</span> |
 | GT4 | **Sizes**: fill the pane, or a phone, a tablet, a window, scaled to fit. The size picks the file's `when screen.…` looks as on a device (panel:4624, 4696) | <span style='color:red'>TODO</span> |

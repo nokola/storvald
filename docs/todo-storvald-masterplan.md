@@ -136,7 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
-| MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
+| MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
 
@@ -973,6 +973,82 @@ no folder dialog, no sound, no setting it saves.
     [todo-gogo-tools.md](todo-gogo-tools.md), GT1 to GT28. GT1 to GT10 go
     with the preview. GT5 takes away a limit named above: a list can show
     made-up rows.
+  - The user, 2026-12-16, before a night away: "do the reader and gogo
+    preview. keep things in trackers asap [...] mark down decisions you
+    made then at the end summarize for review".
+  - BUILT 2026-12-16, the first step (Claude's; every choice below is
+    for the user's review). PENDING - the user's eyes on it in the
+    window, and the next steps below.
+    - **What it is**: a "Preview" button at the right of a `.gogo`
+      file's path line, over its text. It shows the preview pane, at the
+      right of the open files (480 wide, a Dock pane like the others:
+      dragged anywhere, sized, its tab's x hides it). The pane shows the
+      page the file makes, drawn by gogo: hover, press and animations
+      work, and nothing reaches code.
+    - **It follows** the `.gogo` file whose tab is picked while the
+      pane shows; another file's tab leaves the last page up. A save of
+      the file, or of a file it `uses`, shows the new page.
+    - **A mistake** (GT1): the page the file made last stays, and a line
+      over it says "Line 3: ... The page below is from before it."; a
+      mistake in a file it `uses` names that file ("look.gogo, line 2:
+      ..."). A file with no `View` says so.
+    - **Pictures and words**: the file is compiled against Storvald's
+      own build, as a hot reload is, so a picture Storvald was built with
+      shows, and one it was not shows nothing, with a line over the page
+      that says so (G2021); a translation key Storvald lacks shows its
+      English (G8004). A page compiled alone would have shown Storvald's
+      own pictures in the place of the file's.
+    - **`uses`**: a file it names is looked for in the file's folder,
+      then in each folder above it up to the project's.
+    - **Comes back** at the next start with the file it followed; a
+      closed preview stays closed and nothing is compiled for it.
+    - **Speed**: the compile runs on a thread. The pane's first frame
+      waits up to 30 ms for it (`WAIT_FOR_PAGE`); a save's compile is not
+      waited for, the page before stays until it comes. A start with the
+      preview open waits for it too (timed below).
+    - **A change that changed nothing** keeps the page: the watch of the
+      project's folder says "anything may have changed" a moment after
+      each start, and the page compiled again from the same texts is
+      dropped, not swapped in (it would play its animations again).
+      Found by a probe in the timed exe: the page was made twice, 89 ms
+      apart.
+    - Timed 2026-12-16, `start_lines` of `9d317b3` against this build
+      (the Markdown reader in it too), the middle of 11 starts in turns,
+      ms to the first picture on screen: no file 54.0 and 54.4; the 280
+      KB tracker 69.9 and 68.9; `compile.rs` 67.0 and 66.4; ten files
+      63.7 and 65.4, then 63.7 and 63.7 in 21 starts; a `.gogo` file open
+      65.6, and with its preview open as well 64.9. A probe showed the
+      preview's page made before the first picture. Storvald's exe:
+      29,867,008 bytes before, 29,930,496 after (+62 KB: gogo's
+      compiler was in it already).
+    - Checks 2026-12-16, round `preview1`: Storvald's workspace 2572
+      passed, 1 failed (the Home test red since the user's `b4ef309`);
+      its packages 2039 and 1 (the same); FanRust 3132 passed, 0 failed;
+      the perf counts written, none moved; clippy exit 0, no warning in
+      a touched file. New tests: `a_gogo_files_page_shows_in_the_preview`
+      and `the_preview_comes_back_with_its_file` (Storvald),
+      `a_file_compiled_for_a_build_has_the_builds_pictures` (gogo). Eleven
+      red checks went red: the button does nothing, a save or a `uses`
+      file's save not followed, a mistake takes the page away or says no
+      line, a Markdown file has the button, a page compiled alone, the
+      followed file not kept or not restored, the tab's x does not hide
+      the pane, a change that changed nothing makes the page again. Not
+      run: the user's eyes on the window.
+    - Names: gogo `reload::compile_for_build`; TurboDot
+      `FileOnlyPage::compiled`; Storvald `PreviewPage`
+      (`preview_page.rs`, `ui/preview_page.gogo`), the Dock's
+      `Pane preview`, `previewButton`, `PreviewPressed`,
+      `OpenProject::preview_file`, `$warn` in `look.gogo`.
+    - Breaks: none of a public API. TurboDot's own `PageObject::built`
+      became `open_page` (crate-private).
+    - Visible differences: the path line over an open file is 26 high
+      in every pane, written (it took its height from its words and
+      padding: the same 26); a `.gogo` file's has the button.
+    - Not built yet, in the order proposed: a project's own pictures
+      and fonts from its folder (today only Storvald's own show); GT4
+      sizes; GT2 and GT3, a click in the page to its line and back (the
+      text cannot select a line yet); GT5 made-up rows for a list; GT6
+      to GT10.
 
 ## Questions for the user
 

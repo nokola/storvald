@@ -12,6 +12,8 @@ $hover = #272A33
 $pick = #2F4C7A
 $accent = #5B8CFF
 $space = #05060B
+// What is wrong: a file's mistake.
+$warn = #F2B35A
 
 // Every Button of Storvald has three looks: as it lies, under the mouse,
 // and pressed. No look of Storvald blends into the next (no
