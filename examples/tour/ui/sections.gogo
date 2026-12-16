@@ -1,0 +1,17 @@
+// A strip of two tabs: a widget with no code that holds a `Tabs`. Its signal
+// tells the page which tab was picked.
+uses "look.gogo"
+
+widget Sections {
+    signal picked
+    Tabs tabs width=fill, height=40, on:change=emit(picked) {
+        template Tab $title="" {
+            Label title text=$title, font_color=$ink, padding=10
+            when selected background=$plate
+        }
+        layout Row {
+            Tab work title="Work"
+            Tab home title="Home"
+        }
+    }
+}

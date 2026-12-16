@@ -55,9 +55,9 @@ sub-line.
 | DK10: Less to write: bars, saving, opening | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | each program writes its own saving |
 | DK11: How it is built inside gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | — |
 | DK12: Hide and show a pane from code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | no key or button can put the file list away |
-| DK13: A `Dock` in a widget's body | P3 | <span style='color:orange'>LATER</span> PROPOSED: a `slot` does it today | DESIGN | a widget that brings its own panes does not build |
-| DK14: A pane in a window of its own | P2 | <span style='color:red'>TODO</span> PROPOSED, the user's call | DESIGN | a pane cannot go to a second monitor |
-| DK15: No drop above everything | P3 | <span style='color:red'>TODO</span> PROPOSED, the user's call | DESIGN | a pane across the whole top takes several drags, or cannot be made |
+| DK13: A `Dock` in a widget's body | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, a `Tabs` there too | DESIGN | a widget that brings its own panes does not build |
+| DK14: A pane in a window of its own | P2 | <span style='color:orange'>LATER</span> the user 2026-12-15: "later" | DESIGN | a pane cannot go to a second monitor |
+| DK15: No drop above everything | P3 | <span style='color:orange'>LATER</span> the user 2026-12-15: "not needed yet" | DESIGN | a pane across the whole top takes several drags, or cannot be made |
 
 ## What others do
 
@@ -404,8 +404,10 @@ sub-line.
     `a_hidden_pane_stays_hidden_after_a_reload`, the tour's
     `the_summary_hides_and_comes_back`.
     Not in Storvald yet: no key of it hides the file list.
+    DECIDED the same day (the user, asked about Ctrl+B for it): "no,
+    leave as-is".
 
-- P3 · <span style='color:orange'>LATER</span> · **DK13: A `Dock` in a widget's body.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK13: A `Dock` in a widget's body.**
   The user, 2026-12-15: "Dock inside widget - how easy is it to implement?"
   What works today, checked: a widget with a `slot` and the Dock in the
   page's fill of it (`dock::a_dock_fills_a_widgets_slot`), and a Dock in a
@@ -422,8 +424,28 @@ sub-line.
   other items, so each layout would have to be kept by the item's key.
   Claude: not now; with the next work on `Tabs` in a widget.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-15 (the user): "Dock inside a widget - do it".
+    Claude's choices before the first line of code: the enum is the
+    build's, one a widget, named as a `choice`'s there (`Dock work` in
+    `widget Frame` gives `FrameWorkPane`); a widget with code hears
+    `FrameHandler::PaneClosed(FrameWorkPane)`, one without passes it out
+    with its signal; a widget whose body IS the Dock has it as
+    `names.work`; a copy with no name is refused, for its layout could not
+    be saved. `Tabs` gets all of it too.
+  - BUILT 2026-12-15, as those choices say. A page hears the pane of a
+    widget with no code through the signal its Dock raises
+    (`Handler::LeftClosed(FrameWorkPane)`); the `signal` line says nothing
+    of it. A Dock in a `repeat`'s row stays refused, for the reason
+    above.
+    Found on the way and fixed: since the Dock came (`7e221b0`) a `repeat`
+    in a widget's copy with no name got no row type written, and such a
+    page's Rust did not compile.
+    Checks: `crates/gogo-ui/tests/tabs_in_widgets.rs` (9 tests), the
+    tour's `two_workbenches_keep_their_own_panes`, whose page is compiled
+    by Rust with a widget with code (`workbench.gogo`) and one without
+    (`sections.gogo`).
 
-- P2 · <span style='color:red'>TODO</span> · **DK14: A pane in a window of its own.**
+- P2 · <span style='color:orange'>LATER</span> · **DK14: A pane in a window of its own.**
   The user, 2026-12-15: "Tab as own windows sounds intriguing, what would
   it take?" PROPOSED by Claude, read in the source, nothing built.
   The way in: the panes stay in the one page, and the second window shows
@@ -452,8 +474,12 @@ sub-line.
   Order: 1 alone first (a second window from code, with a page of its own,
   is useful by itself), then 2 with a command, then the drag.
   DESIGN, confidence medium; step 2's two scales are the risk.
+  - ASKED 2026-12-15 (the user): "part 1 for own window - what's the
+    benefit, if any?" Claude: none for Storvald by itself; it pays with the
+    first window that is no pane (settings, a session on another monitor).
+  - DECIDED the same day (the user): "2nd window - later".
 
-- P3 · <span style='color:red'>TODO</span> · **DK15: No drop above everything.**
+- P3 · <span style='color:orange'>LATER</span> · **DK15: No drop above everything.**
   The user, 2026-12-15: "Drop above everything- what do you mean?" A drop at
   the Dock's left, right or bottom edge lays the pane along that whole
   side. At the top edge lie the tabs, and a drop there is a place between
@@ -461,3 +487,4 @@ sub-line.
   PROPOSED: a pointer that is dragged out over the Dock's top edge (in
   Storvald: onto the strip of project tabs) means that side.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-15 (the user): "above everything - not needed yet".

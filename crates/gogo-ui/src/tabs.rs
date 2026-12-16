@@ -90,6 +90,12 @@ impl<T: TabName> TabsName<T> {
     pub fn bind(page: &Page, name: &str) -> Option<TabsName<T>> {
         Some(TabsName { node: page.find(name)?, tab: PhantomData })
     }
+
+    /// The same `Tabs` in a subtree cloned from `from` to `to`. Every name
+    /// of a widget's body has this call, for a widget in a `repeat`'s row.
+    pub const fn rebase(self, from: NodeId, to: NodeId) -> TabsName<T> {
+        TabsName { node: self.node.rebase(from, to), tab: PhantomData }
+    }
 }
 
 impl<T> NodeName for TabsName<T> {

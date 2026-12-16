@@ -268,10 +268,28 @@ fn one_of(name: &str, word: &str) -> String {
     }
 }
 
-/// The enum of `tabs`, a `Tabs` or a `Dock`.
+/// The widget whose body holds `tabs`, a `Tabs` or a `Dock` (empty on a
+/// page itself), and the name its own line gives it.
+fn tabs_home(page: &Page, tabs: NodeId) -> (&str, &str) {
+    let node: &Node = &page.nodes[tabs];
+    let name: &str = page.str(node.name);
+    // It is the widget's whole body: its node has the copy's name.
+    if node.widget != NO_STR {
+        let own: &str = page.tabs_roots.iter().find(|(of, _)| *of == node.name).map_or(name, |(_, own)| page.str(*own));
+        return (page.str(node.widget), own);
+    }
+    let Some((copy, own)) = name.rsplit_once('/') else { return ("", name) };
+    (page.find(copy).map_or("", |copy| page.str(page.nodes[copy].widget)), own)
+}
+
+/// The enum of `tabs`, a `Tabs` or a `Dock`, as a page's module writes it:
+/// `WorkPane` beside the page's names, `super::FrameWorkPane` for one in the
+/// body of the widget `Frame`: one enum for the build, as a `choice`'s there
+/// is (`pick_type`).
 fn enum_of(page: &Page, tabs: NodeId) -> String {
-    let name: &str = page.str(page.nodes[tabs].name);
-    if page.nodes[tabs].kind == Kind::Dock { dock_enum_name(name) } else { tabs_enum_name(name) }
+    let (widget, name): (&str, &str) = tabs_home(page, tabs);
+    let own: String = if page.nodes[tabs].kind == Kind::Dock { dock_enum_name(name) } else { tabs_enum_name(name) };
+    if widget.is_empty() { own } else { format!("super::{}{own}", pascal_case(widget)) }
 }
 
 /// `variant` with the tab of `tabs` first, in place of a row's number,
@@ -803,9 +821,14 @@ pub enum NameEntry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabsShape {
     pub node: NodeId,
+    /// The widget whose body holds it; empty on a page.
+    pub owner: String,
+    /// It is that widget's whole body: its node is the copy's root.
+    pub is_root: bool,
     /// The `Tabs`' name as the file writes it (`tabs`).
     pub name: String,
-    /// The enum of its tabs (`Tab`): `tabs_enum_name`, `dock_enum_name`.
+    /// The enum of its tabs as a page's module writes it (`Tab`,
+    /// `super::FrameTab`): `enum_of`.
     pub tab: String,
     /// It is a `Dock`, and its lines are `Pane`s.
     pub is_dock: bool,
@@ -861,10 +884,10 @@ fn node_entry(page: &Page, id: NodeId) -> NameEntry {
 /// Returns `Err` when two lines spell one variant (`fileOpen` /
 /// `file_open`).
 fn tabs_shape(page: &Page, tabs: NodeId) -> Result<TabsShape, String> {
-    let name: &str = page.str(page.nodes[tabs].name);
+    let (owner, name): (&str, &str) = tabs_home(page, tabs);
     let mut by_place: Vec<(u16, NodeId)> = page.nodes.iter().enumerate().filter(|(i, n)| n.kind == Kind::Tab && tabs_above(page, NodeId::from_index(*i)) == Some(tabs)).map(|(i, n)| (n.choice_place, NodeId::from_index(i))).collect();
     by_place.sort_by_key(|(place, _)| *place);
-    let mut shape = TabsShape { node: tabs, name: name.to_string(), tab: enum_of(page, tabs), is_dock: page.nodes[tabs].kind == Kind::Dock, lines: Vec::new() };
+    let mut shape = TabsShape { node: tabs, owner: owner.to_string(), is_root: page.nodes[tabs].widget != NO_STR, name: name.to_string(), tab: enum_of(page, tabs), is_dock: page.nodes[tabs].kind == Kind::Dock, lines: Vec::new() };
     for (_, tab) in by_place {
         // A pane's tab has the pane's name.
         let parent: NodeId = page.declared_parent(tab);
@@ -888,10 +911,12 @@ fn tabs_shape(page: &Page, tabs: NodeId) -> Result<TabsShape, String> {
 /// variant the Rust compiler checks: a tab the code does not name, or a
 /// name the file lost, stops the build.
 fn tabs_enum(shape: &TabsShape, indent: &str) -> String {
-    let e: &str = &shape.tab;
+    let tab: String = plain_type(&shape.tab);
+    let e: &str = &tab;
+    let whose: String = if shape.owner.is_empty() { "the page's".to_string() } else { format!("widget `{}`'s", shape.owner) };
     // A `Tabs` with no `repeat` has no key to hold: its enum is `Copy`.
     let derive: &str = if shape.lines.iter().any(|(.., is_repeated)| *is_repeated) { "Clone, Debug, PartialEq, Eq, Hash" } else { "Clone, Copy, Debug, PartialEq, Eq, Hash" };
-    let says: String = if shape.is_dock { format!("The panes of the page's `Dock {}`: one per `Pane` line, in the order the file writes them; a `repeat`'s holds its item's key.", shape.name) } else { format!("The tabs of the page's `Tabs {}`: one per `Tab` line, in the order the file writes them; the `repeat`'s holds its row's key.", shape.name) };
+    let says: String = if shape.is_dock { format!("The panes of {whose} `Dock {}`: one per `Pane` line, in the order the file writes them; a `repeat`'s holds its item's key.", shape.name) } else { format!("The tabs of {whose} `Tabs {}`: one per `Tab` line, in the order the file writes them; the `repeat`'s holds its row's key.", shape.name) };
     let mut s = format!("{indent}/// {says}\n{indent}#[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n{indent}#[derive({derive})]\n{indent}pub enum {e} {{\n");
     for (variant, _, is_repeated) in &shape.lines {
         s.push_str(&if *is_repeated { format!("{indent}    {variant}(gogo_ui::ItemKey),\n") } else { format!("{indent}    {variant},\n") });
@@ -1301,7 +1326,17 @@ fn page_picks(entries: &[(String, NameEntry)], slot_types: &[String], out: &mut 
 /// The entry of widget instance `root`: its body's names under its own.
 fn instance_entry(page: &Page, root: NodeId) -> Result<NameEntry, String> {
     let node: &Node = &page.nodes[root];
-    let body = name_entries(page, page.str(node.name))?;
+    let mut body = name_entries(page, page.str(node.name))?;
+    // A `Tabs` or a `Dock` that is the whole body: `root` is a plain node,
+    // and code picks its tabs by the name its line gives.
+    if matches!(node.kind, Kind::Tabs | Kind::Dock) {
+        let shape: TabsShape = tabs_shape(page, root)?;
+        let field: String = field_name(&shape.name);
+        if body.iter().any(|(f, _)| *f == field) {
+            return Err(format!("widget `{}`: `{}` and a node in it both become the field `{field}` — rename one\n", shape.owner, shape.name));
+        }
+        body.insert(0, (field, NameEntry::Tabs(Box::new(shape))));
+    }
     if body.iter().any(|(f, _)| f == "root") {
         return Err(format!("widget `{}`: a body node named `root` clashes with the instance's `root` field — rename it\n", page.str(node.widget)));
     }
@@ -1485,8 +1520,7 @@ fn bind_expr(entry: &NameEntry, local: &str, base: &str) -> String {
             let radios: Vec<String> = shape.locals.iter().map(|radio| format!("format!(\"{{{base}}}/{radio}\").as_str()")).collect();
             format!("gogo_ui::Choice::bind(page, [{}])?", radios.join(", "))
         }
-        // A `Tabs` is a name of a page's own file (a build error in a
-        // widget's body and in a row): this is never written.
+        NameEntry::Tabs(shape) if shape.is_root => format!("gogo_ui::TabsName::bind(page, {base})?"),
         NameEntry::Tabs(_) => format!("gogo_ui::TabsName::bind(page, {path})?"),
     }
 }
@@ -1507,6 +1541,42 @@ struct Shapes {
     /// The `<Widget><Choice>` enum of each named choice in a widget's
     /// body: the enum, the widget, the choice's name, its variants.
     picks: Vec<(String, String, String, Vec<String>)>,
+    /// Each `Tabs` and `Dock` in a widget's body, for its enum.
+    tabs: Vec<TabsShape>,
+}
+
+/// Adds the enums of the `Tabs` and `Dock`s in the bodies of `page`'s
+/// widgets.
+///
+/// Needed from the nodes and not from the names: a handler written on one
+/// carries its enum also where no name reaches it.
+///
+/// Returns `Err` when two of them would be one enum, or two copies of one
+/// widget list other tabs.
+fn collect_tabs(page: &Page, shapes: &mut Shapes, where_: &str) -> Result<(), String> {
+    for index in 0..page.nodes.len() {
+        let at: NodeId = NodeId::from_index(index);
+        if !matches!(page.nodes[at].kind, Kind::Tabs | Kind::Dock) || crate::dock::is_strip(page, at) || tabs_home(page, at).0.is_empty() {
+            continue;
+        }
+        let shape: TabsShape = tabs_shape(page, at).map_err(|e| format!("{where_}: {e}"))?;
+        let plain: String = plain_type(&shape.tab);
+        let word = |is_dock: bool| -> &str { if is_dock { "Dock" } else { "Tabs" } };
+        if WIDGET_TYPE_SUFFIXES.iter().any(|suffix| plain == format!("{}{suffix}", pascal_case(&shape.owner))) {
+            return Err(format!("widget `{}`: its `{} {}` would make the enum `{plain}`, the name of another type the build writes for the widget — rename it\n", shape.owner, word(shape.is_dock), shape.name));
+        }
+        match shapes.tabs.iter().find(|have| have.tab == shape.tab) {
+            Some(have) if have.owner != shape.owner || have.name != shape.name || have.is_dock != shape.is_dock => {
+                return Err(format!("widget `{}`'s `{} {}` and widget `{}`'s `{} {}` both make the enum `{plain}` — rename one\n", shape.owner, word(shape.is_dock), shape.name, have.owner, word(have.is_dock), have.name));
+            }
+            Some(have) if have.lines != shape.lines => {
+                return Err(format!("widget `{}`: its copies do not list the same tabs in `{} {}` (see {where_}) — `{plain}` cannot be one enum\n", shape.owner, word(shape.is_dock), shape.name));
+            }
+            Some(_) => {}
+            None => shapes.tabs.push(shape),
+        }
+    }
+    Ok(())
 }
 
 /// The widget structs a page's instances need, and the row structs of
@@ -1621,6 +1691,7 @@ pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
     for (module, page) in pages {
         let entries = name_entries(page, "").map_err(|e| format!("{module}: {e}"))?;
         collect_widget_shapes(page, &entries, &mut shapes, module)?;
+        collect_tabs(page, &mut shapes, module)?;
         // A widget placed only inside a repeat's template still needs its
         // struct: the row is typed through it (`RepeatNames::at`).
         for (_, template) in repeat_templates(page) {
@@ -1652,6 +1723,13 @@ pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
             return Err(format!("widget `{widget}`: its `choice {choice}` would make the enum `{name}`, the name of another type the build writes — rename the choice\n"));
         }
         out.push_str(&pick_enum(name, &format!("`choice {choice}` in widget `{widget}`"), variants, ""));
+    }
+    for shape in &shapes.tabs {
+        let name: String = plain_type(&shape.tab);
+        if shapes.widgets.iter().any(|(w, _)| widget_struct(w) == name) || shapes.slots.iter().any(|(slot, ..)| *slot == name) || shapes.picks.iter().any(|(pick, ..)| *pick == name) {
+            return Err(format!("widget `{}`: its `{} {}` would make the enum `{name}`, the name of another type the build writes — rename it\n", shape.owner, if shape.is_dock { "Dock" } else { "Tabs" }, shape.name));
+        }
+        out.push_str(&tabs_enum(shape, ""));
     }
     if !shapes.widgets.is_empty() {
         out = format!("use gogo_ui::NodeId;\n\n{out}");
@@ -1729,9 +1807,10 @@ fn row_names_impl(struct_name: &str, root: &str, indent: &str) -> String {
 
 /// Every repeat on the page with its template's name prefix
 /// (`<repeat>/item`): (repeat node, prefix). A Dock's own, which no file
-/// writes, are left out: their names have a `#`.
+/// writes, are left out.
 fn repeat_templates(page: &Page) -> Vec<(NodeId, String)> {
-    page.repeats.iter().filter(|r| !page.str(page.nodes[r.node].name).contains('#')).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
+    let is_docks = |node: NodeId| -> bool { page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.bars].contains(&node)) };
+    page.repeats.iter().filter(|r| !is_docks(r.node)).map(|r| (r.node, format!("{}/item", page.str(page.nodes[r.node].name)))).collect()
 }
 
 /// The Rust source of `pub mod <module>`. `Err` for a name clash the
@@ -2681,9 +2760,14 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
                 continue;
             }
             if let (Action::Named(_), Some(v)) = (h.action, node_variant(page, h, in_repeat_row(page, id, root), (&widget_arrangement_enum(widget), "gogo_ui::WidgetArrangementName"))) {
-                // A Tree in the widget's body: a handler of its row
-                // carries the row's key, as on a page.
-                add_variant(&mut list, with_key(v, takes_row_key(page, id, page.str(h.event))), &level)?;
+                // A Tabs or a Dock in the widget's body: a handler of its
+                // tab carries the tab, and one of a Tree's row the row's
+                // key, as on a page. Not one around the widget: a copy in
+                // a page's tab knows nothing of that tab.
+                let tabs: Option<NodeId> = tabs_of_handler(page, id, page.str(h.event)).filter(|tabs| *tabs == root || page.is_under(*tabs, root));
+                let mut v: HandlerVariant = with_key(with_tab(page, v, tabs), takes_row_key(page, id, page.str(h.event)));
+                v.tab = v.tab.map(|tab| plain_type(&tab));
+                add_variant(&mut list, v, &level)?;
             }
         }
     }
@@ -2701,7 +2785,10 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
         let is_own: bool = page.is_under(radio, root) && !inner_roots.iter().any(|inner| page.is_under(radio, *inner));
         if let (true, Some(Action::Named(id))) = (is_own, c.action) {
             let pick: Option<String> = if c.reports_pick { pick_type(page, index).map(|t| plain_type(&t)) } else { None };
-            add_variant(&mut list, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None, takes_key: false }, &level)?;
+            let tabs: Option<NodeId> = tabs_of_handler(page, radio, "change").filter(|tabs| *tabs == root || page.is_under(*tabs, root));
+            let mut v: HandlerVariant = with_tab(page, HandlerVariant { name: page.str(id).to_string(), is_pick: pick.is_some(), ty: pick, from_event: true, in_row: in_repeat_row(page, radio, root), arrangement_trait: None, tab: None, takes_key: false }, tabs);
+            v.tab = v.tab.map(|tab| plain_type(&tab));
+            add_variant(&mut list, v, &level)?;
         }
     }
     Ok(list)
@@ -2793,7 +2880,7 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         out.push_str("}\n\n");
         // Made from an event's handler name.
         out.push_str(&format!("impl {handler_enum} {{\n    /// The variant named `name`, with the value `kind` carries when it carries one; `None` for a name the file does not give.\n    #[allow(unused_variables)]\n    pub fn from_event(name: &str, kind: &gogo_ui::EventKind) -> Option<{handler_enum}> {{\n        match name {{\n"));
-        for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row && !h.takes_key) {
+        for h in handlers.iter().filter(|h| h.ty.is_none() && !h.in_row && h.tab.is_none() && !h.takes_key) {
             out.push_str(&format!("            {:?} => Some({handler_enum}::{}),\n", h.name, h.variant()));
         }
         out.push_str(&from_event_arms(&handlers, &handler_enum, "            "));
@@ -2801,6 +2888,10 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         let row_arms: String = from_row_event_arms(&handlers, &handler_enum, "            ");
         if !row_arms.is_empty() {
             out.push_str(&format!("\n    /// The variant named `name`, written in a row of the widget's own repeat: `row` first, then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_row_event(name: &str, kind: &gogo_ui::EventKind, row: usize) -> Option<{handler_enum}> {{\n        match name {{\n{row_arms}            _ => None,\n        }}\n    }}\n"));
+        }
+        let tab_arms: String = from_tab_event_arms(&handlers, &handler_enum, "            ");
+        if !tab_arms.is_empty() {
+            out.push_str(&format!("\n    /// The variant named `name`, of the widget's own `Tabs` or `Dock` or written in a tab of it: the tab first (its place, its item's key), then the value `kind` carries when it carries one.\n    #[allow(unused_variables)]\n    pub fn from_tab_event(name: &str, kind: &gogo_ui::EventKind, tab_place: u16, tab_key: Option<gogo_ui::ItemKey>) -> Option<{handler_enum}> {{\n        match name {{\n{tab_arms}            _ => None,\n        }}\n    }}\n"));
         }
         let key_arms: String = from_key_event_arms(&handlers, &handler_enum, "            ");
         if !key_arms.is_empty() {
@@ -2861,12 +2952,13 @@ pub fn emit_widget_code(pages: &[(&str, &Page)], code: &WidgetCode<'_>) -> Resul
         out.push_str(&format!("impl gogo_ui::WidgetShape for {path} {{\n    type Names = {names_struct};\n    type Signal = {signal_enum};\n    type Handler = {handler_enum};\n\n"));
         out.push_str(&inside_route);
         // A handler of a row is made with the row: its place for a
-        // repeat's, its key for a Tree's. Asked only for a name that is
+        // repeat's, its key for a Tree's; one of a tab with the tab. Asked only for a name that is
         // no plain handler.
         let by_row: &str = if row_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.row_of(page, event.node).and_then(|row| HANDLER::from_row_event(page.str(id), &event.kind, row)))" };
         let by_key: &str = if key_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.item_key(page, event.node).cloned().and_then(|key| HANDLER::from_key_event(page.str(id), &event.kind, key)))" };
-        let rt_name: &str = if by_row.is_empty() && by_key.is_empty() { "_rt" } else { "rt" };
-        let asks: String = format!("{by_row}{by_key}").replace("HANDLER", &handler_enum);
+        let by_tab: &str = if tab_names(&handlers).is_empty() { "" } else { ".or_else(|| rt.tab_of(page, event.node).and_then(|(place, key)| HANDLER::from_tab_event(page.str(id), &event.kind, place, key)))" };
+        let rt_name: &str = if by_row.is_empty() && by_key.is_empty() && by_tab.is_empty() { "_rt" } else { "rt" };
+        let asks: String = format!("{by_row}{by_key}{by_tab}").replace("HANDLER", &handler_enum);
         out.push_str(&format!("    fn handler_of(page: &gogo_ui::Page, {rt_name}: &gogo_ui::Runtime, event: &gogo_ui::Event) -> Option<{handler_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Named(id)) => {handler_enum}::from_event(page.str(id), &event.kind){asks},\n            _ => None,\n        }}\n    }}\n\n"));
         out.push_str(&format!("    fn signal_of(page: &gogo_ui::Page, event: &gogo_ui::Event) -> Option<{signal_enum}> {{\n        match event.action {{\n            Some(gogo_ui::page::Action::Emit(id)) => {}_signal_of(page.str(id), &event.kind),\n            _ => None,\n        }}\n    }}\n\n", snake_case(widget)));
         out.push_str(&inside_rest);

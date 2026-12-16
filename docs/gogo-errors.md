@@ -3048,9 +3048,9 @@ Dock work width=fill, height=fill {
 }
 ```
 
-A `Dock` in a widget's body, or in a row of a `repeat`, is not built yet
-and is refused with this code too. A widget with a `slot` can hold one:
-the page writes the Dock in its fill of the slot.
+A `Dock` in a row of a `repeat` is not built yet and is refused with this
+code too. So is one in a widget's copy that has no name: code and a saved
+layout find the Dock by that name. Write `MyWidget left`, not `MyWidget`.
 
 ## G8001 — a translation key carries different English
 
@@ -3451,8 +3451,9 @@ down a side (`layout Column`). A `Tabs` needs a name, and so does each
 `Tab home` gives `Tab::Home`). One tab is picked at the start, so at
 most one says `selected=true`, and the `repeat`'s `Tab` never does. A
 `Tabs` has no `empty { }`. A `Tab` is written nowhere but in a Tabs'
-`layout` block. A `Tabs` in a widget's body or in a repeat's row is not
-built yet.
+`layout` block. A `Tabs` in a repeat's row is not built yet, and one in a
+widget's body needs a name on each copy of the widget (`Sections top`),
+for code finds it by that name.
 
 Wrong: the tabs are written in the Tabs' body, so nothing says how they
 lie.

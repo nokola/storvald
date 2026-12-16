@@ -3064,6 +3064,13 @@ pub struct Page {
     /// The `Pane` lines of each Dock, in the order the file writes them
     /// (`DockPart::panes`).
     pub dock_panes: Vec<DockPane>,
+    /// For each `Tabs` and `Dock` that is the whole body of a widget: its
+    /// node's name, which is the widget's copy's (`frame`), and the one its
+    /// own line gives (`work`).
+    ///
+    /// Needed by the build alone, to name the enum of its tabs and its field
+    /// in the widget's names. Empty on a page the build wrote.
+    pub tabs_roots: Vec<(StrId, StrId)>,
     /// True when file says `backdrop` in its `page` block: page is drawn
     /// on the program's backdrop page (a painting, a game's world).
     ///
@@ -3456,6 +3463,7 @@ impl Page {
             docks: s.docks.to_vec(),
             dock_parts: s.dock_parts.to_vec(),
             dock_panes: s.dock_panes.to_vec(),
+            tabs_roots: Vec::new(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,
             backdrop_page: s.backdrop_page,

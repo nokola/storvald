@@ -2006,7 +2006,10 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   get, and nothing is laid out before the drop (`src/tab_drag.rs`).
   Code's write of a pane's `visibility` (`Runtime::set_visible`) hides it
   with its tab, and its place when nothing else shows there; the pane
-  keeps its place in the layout.
+  keeps its place in the layout. In a widget's body each copy has a
+  layout of its own, and the build writes one enum for all of them
+  (`Dock work` in `widget Frame` gives `FrameWorkPane`), as for a
+  `choice` there; the same holds for a `Tabs`.
   `Runtime::save_layout` gives the layout a person made with the sizes of the page's Splitters. A line that does not fit
   this is G7028.
 - **`Document`** — a long text code writes (`set_markdown`, `set_text`,

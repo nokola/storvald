@@ -5176,6 +5176,10 @@ saves:
 - **The strips and the bars** take their looks from two more lines in the
   Dock: `template Tabs height=34, background=#24262E` and `template
   Splitter color=#3A3D46`.
+- **The same panes in more than one place?** Write the Dock in a widget.
+  Each copy has its own panes and layout, and a widget with code opens and
+  closes them itself: the tour's `examples/tour/ui/workbench.gogo`, placed
+  twice by `benches_page.gogo`.
 - **Only two panes, and they stay where they are?** A `Splitter` between
   them is less to write: the recipe above.
 

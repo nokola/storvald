@@ -13,6 +13,12 @@ use crate::units::Epx;
 /// A Dock whose lines are read, kept until its nodes have their ids.
 pub(super) struct DockDraft {
     name: String,
+    /// The names of the widget copies and rows it is written in, as a path
+    /// (`frame`); empty on the page itself.
+    ///
+    /// Needed because the nodes made from its lines have it in front of
+    /// their names, one set of nodes a copy.
+    scope: String,
     parts: Vec<PartDraft>,
 }
 
@@ -134,7 +140,7 @@ impl Compiler<'_> {
                 Vec::new()
             }
         };
-        let mut draft = DockDraft { name: name.clone(), parts: Vec::new() };
+        let mut draft = DockDraft { name: name.clone(), scope: self.prefix.join("/"), parts: Vec::new() };
         let mut panes: Vec<AstNode> = Vec::new();
         self.dock_stack(layout, layout.name.as_deref() == Some("Row"), (NO_PART, Len::Fill(1.0)), &params, &mut draft, &mut panes);
         if draft.parts.iter().all(|part| part.panes.is_empty()) {
@@ -362,27 +368,53 @@ impl Compiler<'_> {
         self.page.children(pane).find(|child| self.page.nodes[*child].kind == Kind::Tab)
     }
 
+    /// Refuses the `Dock` or `Tabs` `at` in a place its tabs cannot be told
+    /// apart: a row of a `repeat`, and a widget's copy with no name.
+    pub(super) fn refuse_tabs_place(&mut self, at: NodeId, code: &str) {
+        let (what, line): (&str, u32) = (kind_name(self.page.nodes[at].kind), self.page.nodes[at].line);
+        let mut above: NodeId = at;
+        while above != NO_NODE {
+            if self.page.repeats.iter().any(|r| r.template == above) {
+                self.error_at(at.index(), code, line, format!("a `{what}` in a repeat's row is not built yet — write it outside the `repeat`"));
+                return;
+            }
+            above = self.page.nodes[above].parent;
+        }
+        let name: StrId = self.page.nodes[at].name;
+        let is_found: bool = name != NO_STR && match self.page.str(name).rsplit_once('/') {
+            Some((copy, _)) => self.page.find(copy).is_some(),
+            None => true,
+        };
+        if !is_found {
+            self.error_at(at.index(), code, line, format!("a `{what}` in a widget's copy that has no name — code and a saved layout find it by that name: `MyWidget left`, not `MyWidget`"));
+        }
+    }
+
     /// Lists each Dock with the nodes it is made of (`Page::docks`), gives
     /// each pane's tab its place in the Dock's enum, and refuses a Dock or a
     /// Pane where none can be.
     pub(super) fn list_docks(&mut self) {
         for draft in std::mem::take(&mut self.dock_drafts) {
-            let Some(dock) = self.page.find(&draft.name).filter(|node| self.page.nodes[*node].kind == Kind::Dock) else {
-                // In a widget's body or a row its name has a path.
-                if let Some(at) = self.page.nodes.iter().position(|node| node.kind == Kind::Dock) {
-                    self.error_at(at, "G7028", self.page.nodes[at].line, "a `Dock` in a widget's body or in a `repeat`'s row is not built yet — write it on the page itself; a widget around it takes it in a `slot`");
-                }
-                continue;
-            };
-            let pool = |pool: &str| -> NodeId { self.page.find(&format!("{}#{pool}", draft.name)).unwrap_or(NO_NODE) };
+            // The name of a node made from a line of the Dock.
+            let full = |name: &str| -> String { if draft.scope.is_empty() { name.to_string() } else { format!("{}/{name}", draft.scope) } };
+            let pool = |pool: &str| -> NodeId { self.page.find(&full(&format!("{}#{pool}", draft.name))).unwrap_or(NO_NODE) };
             let (groups, rows, columns, bars): (NodeId, NodeId, NodeId, NodeId) = (pool("groups"), pool("rows"), pool("columns"), pool("bars"));
+            // By its boxes: a Dock that is the whole body of a widget has the
+            // name of the widget's copy. None for a line that was refused.
+            if [groups, rows, columns, bars].contains(&NO_NODE) {
+                continue;
+            }
+            let dock: NodeId = self.page.nodes[groups].parent;
+            // Refused, it is listed all the same: the build has failed, and
+            // its boxes would each be reported as lost ones.
+            self.refuse_tabs_place(dock, "G7028");
             let first: u32 = self.page.dock_parts.len() as u32;
             let mut place: u16 = 0;
             for part in &draft.parts {
                 let first_pane: u32 = self.page.dock_panes.len() as u32;
                 let mut has_start: bool = false;
                 for pane in &part.panes {
-                    let Some(node) = self.page.find(&pane.node) else { continue };
+                    let Some(node) = self.page.find(&full(&pane.node)) else { continue };
                     let of: Option<NodeId> = if pane.is_repeat { self.page.repeats.iter().find(|r| r.node == node).map(|r| r.template) } else { Some(node) };
                     let Some(tab) = of.and_then(|of| self.tab_of_pane(of)) else { continue };
                     self.page.nodes[tab].choice_place = place;
@@ -398,7 +430,7 @@ impl Compiler<'_> {
                 }
                 let panes: (u32, u32) = (first_pane, self.page.dock_panes.len() as u32 - first_pane);
                 let name: StrId = part.name.as_ref().map_or(NO_STR, |name| self.intern(name));
-                let empty: NodeId = part.empty.as_ref().and_then(|name| self.page.find(name)).unwrap_or(NO_NODE);
+                let empty: NodeId = part.empty.as_ref().and_then(|name| self.page.find(&full(name))).unwrap_or(NO_NODE);
                 let parent: u32 = if part.parent == NO_PART { NO_PART } else { first + part.parent };
                 self.page.dock_parts.push(DockPart { parent, kind: part.kind, size: part.size, name, empty, panes });
             }

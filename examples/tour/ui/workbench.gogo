@@ -1,0 +1,32 @@
+// Notes in panes: a widget with code whose whole body is a Dock. It opens
+// and closes its notes itself (`src/lib.rs`, module `workbench`), and tells
+// the page that places it how many are open.
+uses "look.gogo"
+
+widget Workbench {
+    code crate::workbench::Workbench
+    signal count_changed(usize)
+    Dock panes width=fill, height=fill, on:close=PaneClosed {
+        template Tab $title="", $close_button=visible {
+            Row spacing=8, padding=8 {
+                Label title text=$title, font_color=$ink
+                Button close text="x", font_color=$ink, visibility=$close_button, on:activate=PaneClosed
+            }
+            when selected background=$plate
+        }
+        layout Row {
+            Pane list title="Notes", close_button=gone, width=140, min_width=100 {
+                Column width=fill, height=fill, padding=12, spacing=8 {
+                    Button trip .Plain text="Trip", width=fill, on:activate=OpenTrip
+                    Button ideas .Plain text="Ideas", width=fill, on:activate=OpenIdeas
+                }
+            }
+            Tabs editors {
+                repeat notes by $item.title {
+                    Pane note title=$item.title { Label body text=$item.title, font_color=$ink, padding=12 }
+                }
+                empty { Label hint text="Open a note", font_color=$ink, halign=center, valign=center }
+            }
+        }
+    }
+}

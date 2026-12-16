@@ -1,0 +1,15 @@
+// Two workbenches, one behind each tab: each copy of the widget has its own
+// panes and its own layout. `src/lib.rs` (module `benches`) shows the one
+// that is picked.
+uses "look.gogo"
+uses "sections.gogo"
+uses "workbench.gogo"
+
+View benchesPage background=$back {
+    Column width=fill, height=fill {
+        Sections sections on:picked=SectionPicked
+        Workbench work on:count_changed=WorkCounted
+        Workbench home visibility=gone, on:count_changed=HomeCounted
+        Label counts text="Work: 0, home: 0", font_color=$ink, padding=12
+    }
+}

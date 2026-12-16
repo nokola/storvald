@@ -1282,6 +1282,110 @@ pub mod desk {
     }
 }
 
+/// The code of a widget whose whole body is a Dock (`ui/workbench.gogo`):
+/// a list of notes, and the open ones as panes. The page `benches` places
+/// two.
+pub mod workbench {
+    use turbodot::gogo::{Page, Runtime, Widget, WidgetCx, WidgetEvent};
+    use turbodot::prelude::*;
+
+    use crate::ui::{WorkbenchHandler, WorkbenchNames, WorkbenchPane, WorkbenchSignal};
+
+    /// One placed Workbench, with its open notes.
+    pub struct Workbench {
+        names: WorkbenchNames,
+        open: Vec<String>,
+    }
+
+    impl Workbench {
+        /// Hands the Dock a pane a note.
+        fn show(&self, page: &mut Page, rt: &mut Runtime) {
+            let items: Vec<Item> = self.open.iter().map(|title| Item::Record(vec![("title".to_string(), ItemValue::Str(title.clone()))])).collect();
+            rt.set_items(page, self.names.notes, &items).expect("a title a note");
+        }
+
+        /// Opens `title`, or picks its pane when it is open.
+        fn open_note(&mut self, cx: &mut WidgetCx<'_, WorkbenchSignal>, title: &str) {
+            if !self.open.iter().any(|open| open == title) {
+                self.open.push(title.to_string());
+                self.show(cx.page, cx.rt);
+                cx.emit(WorkbenchSignal::CountChanged(self.open.len()));
+            }
+            cx.rt.pick_tab(cx.page, self.names.panes, &WorkbenchPane::Note(title.into()));
+        }
+    }
+
+    impl Widget for Workbench {
+        fn new(names: &WorkbenchNames) -> Workbench {
+            Workbench { names: *names, open: Vec::new() }
+        }
+
+        fn handle(&mut self, cx: &mut WidgetCx<'_, WorkbenchSignal>, event: WidgetEvent<WorkbenchHandler>) {
+            match event.handler {
+                WorkbenchHandler::OpenTrip => self.open_note(cx, "Trip"),
+                WorkbenchHandler::OpenIdeas => self.open_note(cx, "Ideas"),
+                WorkbenchHandler::PaneClosed(WorkbenchPane::Note(key)) => {
+                    self.open.retain(|title| ItemKey::from(title.as_str()) != key);
+                    self.show(cx.page, cx.rt);
+                    cx.emit(WorkbenchSignal::CountChanged(self.open.len()));
+                }
+                WorkbenchHandler::PaneClosed(WorkbenchPane::List) => {}
+            }
+        }
+    }
+}
+
+/// Two workbenches behind the tabs of a widget with no code
+/// (`ui/benches_page.gogo`).
+pub mod benches {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::SectionsTab;
+    use crate::ui::benches_page::{Handler, NAMES, PAGE, Widgets};
+
+    /// How many notes are open at work and at home.
+    #[derive(Default)]
+    pub struct BenchesPage {
+        widgets: Widgets,
+        pub counts: (usize, usize),
+    }
+
+    impl BenchesPage {
+        fn show_counts(&self, host: &mut Host<AppState>) {
+            host.ui.set_text(NAMES.counts, &format!("Work: {}, home: {}", self.counts.0, self.counts.1));
+        }
+    }
+
+    impl Page<AppState> for BenchesPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn widgets(&mut self) -> Option<&mut dyn WidgetSet<Handler>> {
+            Some(&mut self.widgets)
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                // The signal of `Sections` carries the tab, for it comes
+                // from its `Tabs`.
+                Handler::SectionPicked(tab) => {
+                    host.ui.set_visible(NAMES.work.root, tab == SectionsTab::Work);
+                    host.ui.set_visible(NAMES.home.root, tab == SectionsTab::Home);
+                }
+                Handler::WorkCounted(count) => {
+                    self.counts.0 = count;
+                    self.show_counts(host);
+                }
+                Handler::HomeCounted(count) => {
+                    self.counts.1 = count;
+                    self.show_counts(host);
+                }
+            }
+        }
+    }
+}
+
 /// A widget with code in a Tree's rows (`ui/tree_counts_page.gogo`):
 /// each row holds a `CustomStepperWithInt32` of its own, and the page
 /// hears each step with the row's key.
@@ -1838,6 +1942,7 @@ mod tests {
     use crate::gallery::GalleryPage;
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
+    use crate::benches::BenchesPage;
     use crate::desk::DeskPage;
     use crate::panes::PanesPage;
     use crate::tabs::TabsPage;
@@ -1868,6 +1973,7 @@ mod tests {
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
     const PANES: ui::panes_page::Names = ui::panes_page::NAMES;
     const DESK: ui::desk_page::Names = ui::desk_page::NAMES;
+    const BENCHES: ui::benches_page::Names = ui::benches_page::NAMES;
     const TREE: ui::tree_page::Names = ui::tree_page::NAMES;
     const COUNTS: ui::tree_counts_page::Names = ui::tree_counts_page::NAMES;
 
@@ -2047,6 +2153,46 @@ mod tests {
         program.tap(DESK.toggle, 6.0);
         frame(&mut program, 0.016);
         assert!(program.ui().is_pane_hidden(DESK.summary));
+    }
+
+    /// Each workbench keeps its own notes and its own layout: its code hears
+    /// its panes, the page hears the counts, and the tab that was picked in
+    /// the widget that holds the strip.
+    #[test]
+    fn two_workbenches_keep_their_own_panes() {
+        use crate::ui::{SectionsTab, WorkbenchPane};
+        let mut program: Program<AppState> = started();
+        program.go(BenchesPage::default());
+        let_the_slides_end(&mut program);
+        let rect = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        let counts = |program: &mut Program<AppState>| -> (usize, usize) {
+            let mut counts: (usize, usize) = (0, 0);
+            assert!(program.with_page::<BenchesPage>(|page, _| counts = page.counts));
+            counts
+        };
+        program.tap(BENCHES.work.trip, 1.0);
+        frame(&mut program, 0.016);
+        program.tap(BENCHES.work.ideas, 2.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().picked_tab(BENCHES.work.panes), Some(WorkbenchPane::Note("Ideas".into())));
+        assert_eq!((counts(&mut program), program.ui().text_of(BENCHES.counts)), ((2, 0), Some("Work: 2, home: 0")));
+        assert_eq!(rect(&program, BENCHES.home.root).w, Epx(0.0));
+        // The other tab of the strip.
+        program.tap(BENCHES.sections.home, 3.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().picked_tab(BENCHES.sections.tabs), Some(SectionsTab::Home));
+        assert_eq!((rect(&program, BENCHES.work.root).w, rect(&program, BENCHES.home.root).w), (Epx(0.0), Epx(480.0)));
+        assert_eq!(program.ui().picked_tab(BENCHES.home.panes), Some(WorkbenchPane::List), "its own panes");
+        program.tap(BENCHES.home.trip, 4.0);
+        frame(&mut program, 0.016);
+        assert_eq!(counts(&mut program), (2, 1));
+        // Ctrl+W asks the code of the one that shows to close its pane.
+        program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+        frame(&mut program, 0.016);
+        assert_eq!(counts(&mut program), (2, 0));
+        // Each is saved under its own name.
+        assert!(program.with_page::<BenchesPage>(|_, host| host.ui.set_visible(BENCHES.home.list, false)));
+        assert!(program.with_page::<BenchesPage>(|_, host| assert_eq!(host.ui.save_layout().parts.keys().collect::<Vec<_>>(), ["home", "work"])));
     }
 
     /// What the tabs page shows under its strip.

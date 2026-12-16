@@ -45,6 +45,9 @@ View page {
 - `host.ui.set_visible(NAMES.files, false)` hides a pane with its tab and
   its place; `true` puts it back. `visibility=gone` on its line hides it
   at the start.
+- In a widget, each copy has its own panes and layout. The enum has the
+  widget's name in front: `FrameWorkPane` for `Dock work` in `widget
+  Frame`.
 - `host.ui.save_layout()` gives the layout the person made;
   `host.ui.restore_layout(&saved)` puts it back,
   `host.ui.reset_layout()` goes back to the file's.

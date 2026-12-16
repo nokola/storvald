@@ -1102,6 +1102,8 @@ that one failure, twice (workspace run and packages run).
     10. Not in this step: a `Tabs` in a widget's body or in a repeat's
         row (a build error for now), `overflow=` (TB7), drag to
         reorder (TB10).
+        - 2026-12-15: in a widget's body it is built (todo-dock.md
+          DK13); in a repeat's row it stays a build error.
     11. A `Tab`'s name says which tab it is (`Tab home` is
         `Tab::Home`), so it is no handler name: a tap on a tab with no
         `on:activate=` reports its `Tabs`' change and nothing else. A

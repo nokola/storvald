@@ -25,6 +25,7 @@ use turbodot_example_tour::settings::SettingsPage;
 use turbodot_example_tour::shop::ShopPage;
 use turbodot_example_tour::tabs::TabsPage;
 use turbodot_example_tour::panes::PanesPage;
+use turbodot_example_tour::benches::BenchesPage;
 use turbodot_example_tour::desk::DeskPage;
 use turbodot_example_tour::tree::TreePage;
 use turbodot_example_tour::tree_counts::TreeCountsPage;
@@ -59,6 +60,7 @@ impl Page<AppState> for TourListPage {
             Handler::Tree => host.nav.go(TreePage::default()),
             Handler::Panes => host.nav.go(PanesPage),
             Handler::Desk => host.nav.go(DeskPage::default()),
+            Handler::Benches => host.nav.go(BenchesPage::default()),
             Handler::TreeCounts => host.nav.go(TreeCountsPage::default()),
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
         }

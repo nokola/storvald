@@ -777,6 +777,9 @@ impl Widget for CustomStepperWithInt32 {
   its rows reaches the code with the row first
   (`PickerHandler::OptionPicked(2)`), and the widget's names carry the
   repeat with its row (`self.names.options.at(root)`, Repeat).
+- A widget with code may hold a `Tabs` or a `Dock`: a handler of a tab
+  reaches the code with the tab first
+  (`WorkbenchHandler::PaneClosed(WorkbenchPane)`; Dock, "In a widget").
 - Refused at build: an instance with code that has no name, a row that is
   itself a widget with code (put it inside a node of the row), and a
   widget with code in a row of a `repeat` that sits inside another widget
@@ -3208,8 +3211,11 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   (`background=`, `padding=`, `corner_radius=`, `border_*=`), with a
   ListItem's default looks for `selected`, `focused` and `held`; a
   `when selected` the file writes replaces that state's default.
-- **Not built yet**: a `Tabs` in a widget's body or in a repeat's row
-  (G9020), tabs that shrink to fit or a menu of the ones out of view,
+- **In a widget**: each copy of the widget has its own tabs, and the enum
+  is the build's, with the widget's name in front (`Tabs tabs` in `widget
+  Sections` gives `SectionsTab`). See Dock, "In a widget".
+- **Not built yet**: a `Tabs` in a repeat's row (G9020), tabs that shrink
+  to fit or a menu of the ones out of view,
   and a strip that scrolls while a tab is held at its end.
 
 ## Dock (panes a person arranges)
@@ -3340,11 +3346,42 @@ View page {
   - `save_layout` keeps which panes are hidden.
   - A `Tabs` with an `empty { }` stays when all its panes are hidden, and
     shows that block.
-- **In a widget**: a `Dock` is not written in a widget's body. Give the
-  widget a `slot`, and write the Dock in the page's fill of it.
+- **In a widget** (a `Tabs` too): each copy has its own panes and its own
+  layout. A saved layout finds it by the copy's name, so the copy needs
+  one (G7028).
+
+  ```kdl
+  widget Frame {
+      signal closed
+      Panel around width=fill, height=fill, padding=10 {
+          Dock work width=fill, height=fill, on:close=emit(closed) {
+              template Tab $title="" { Label text=$title }
+              layout Row {
+                  Pane files title="Files", width=200 { }
+                  Tabs editors { repeat open by $item.path { Pane file title=$item.path { } } }
+              }
+          }
+      }
+  }
+  View page {
+      Frame left width=fill, height=fill, on:closed=LeftClosed
+  }
+  ```
+
+  - The panes' enum is the build's, one for all copies, with the widget's
+    name in front: `FrameWorkPane`, and `FramePane` for a `Dock panes`.
+    Code names it `crate::ui::FrameWorkPane`.
+  - The names have the copy first: `NAMES.left.work` is the Dock,
+    `NAMES.left.files` its pane, `NAMES.left.open` the `repeat`. A Dock
+    that is the widget's whole body has its name there too, beside `root`.
+  - A signal raised on the Dock or in a tab carries the pane to the page:
+    `Handler::LeftClosed(FrameWorkPane)`. The `signal` line says nothing
+    of it.
+  - A widget with code hears it itself: `on:close=PaneClosed` is
+    `FrameHandler::PaneClosed(FrameWorkPane)`. The tour's
+    `examples/tour/ui/workbench.gogo` is one.
 - **Not built yet**: a pane in a window of its own, a `Dock` in a
-  widget's body or in a `repeat`'s row, a pane that folds away when it is
-  dragged small.
+  `repeat`'s row, a pane that folds away when it is dragged small.
 
 ## Tree (rows that open and close)
 

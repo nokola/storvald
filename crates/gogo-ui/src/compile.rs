@@ -7153,6 +7153,10 @@ impl<'a> Compiler<'a> {
                 &body_baked
             };
             let mut t = self.node(body, parent_kind, Some(n));
+            if matches!(t.node.kind, Kind::Tabs | Kind::Dock) && t.node.name != NO_STR && let Some(own) = &def.body.name {
+                let own: StrId = self.intern(own);
+                self.page.tabs_roots.push((t.node.name, own));
+            }
             if let Some(show) = &def.template {
                 self.show_template_by_layout(&mut t, show, n.line);
                 t.row_body = show.body;
@@ -11271,7 +11275,6 @@ impl<'a> Compiler<'a> {
             }
             if node.kind == Kind::Tabs {
                 let tabs = NodeId::from_index(i);
-                let above: NodeId = node.parent;
                 self.check_layout_writes(tabs);
                 if let Some(rows) = crate::layout::rows_box(&self.page, tabs) {
                     for r in self.page.children(rows).filter(|c| self.page.nodes[*c].kind == Kind::Repeat).collect::<Vec<NodeId>>() {
@@ -11287,19 +11290,7 @@ impl<'a> Compiler<'a> {
                         }
                     }
                 }
-                // A Tabs in a repeat's row, or in a widget's body: its
-                // tabs' enum would be one per row, or per widget.
-                let mut a: NodeId = above;
-                while a != NO_NODE {
-                    if self.page.repeats.iter().any(|r| r.template == a) {
-                        self.error_at(i, "G9020", line, "a `Tabs` in a repeat's row is not built yet — write it outside the `repeat`");
-                        break;
-                    }
-                    a = self.page.nodes[a].parent;
-                }
-                if self.page.str(self.page.nodes[tabs].name).contains('/') {
-                    self.error_at(i, "G9020", line, "a `Tabs` in a widget's body is not built yet — write it on the page, and give the widget a `slot` for it");
-                }
+                self.refuse_tabs_place(tabs, "G9020");
                 continue;
             }
             if !node.kind.selects_rows() {
