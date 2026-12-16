@@ -9,26 +9,26 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-16T01:13:53Z, commit [8adbd0f](https://github.com/nokola/storvald/commit/8adbd0f0fd1a9ca7022227d0e4d33ad3f36b6050), rustc 1.100.1, machine `github-ubuntu26`. 272 runs so far.
+2026-12-16T01:15:58Z, commit [8adbd0f](https://github.com/nokola/storvald/commit/8adbd0f0fd1a9ca7022227d0e4d33ad3f36b6050), rustc 1.100.1, machine `github-ubuntu26`. 273 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,059,320 | +0.0 % | 3,290 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 741,152 | +0.1 % | 248 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 171,534 | +2.9 % | 69 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,299,631 | -0.1 % | 386 | 115 | 253 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,786,093 | +0.3 % | 2,563 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 16,864,374 | -3.7 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,778,833 | +0.3 % | 2,557 | 0 | 0 |
-| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,072,128 | -7.5 % | 599 | 413 | 710 |
-| `draw_list_of_list_page` | draw list of the list page, walked whole | 2,675,938 | -0.5 % | 7 | 0 | 0 |
-| `still_frame` | frame of the controls page while nothing changes | 1,999 | +5.2 % | 0 | 0 | 0 |
-| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 115,842 | +2.9 % | 0 | 0 | 0 |
-| `scroll_step` | finger pans the list one step, and the frame after | 3,320,086 | -0.3 % | 0 | 0 | 0 |
-| `slider_drag_step` | finger drags a slider one step, and the frame after | 61,573 | -0.2 % | 0 | 0 | 0 |
-| `text_change` | code writes a new text to one label, and the frame after | 67,071 | -0.2 % | 3 | 0 | 2 |
-| `slide_frame` | frame while the controls page slides in | 2,652 | +3.6 % | 0 | 0 | 0 |
-| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 105,598 | +1.4 % | 0 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,059,234 | -0.0 % | 3,290 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 741,152 | +0.0 % | 248 | 6 | 8 |
+| `open_controls_page` | tap that opens the controls page: page is made | 171,534 | +0.0 % | 69 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,299,631 | +0.0 % | 386 | 115 | 253 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,786,093 | +0.0 % | 2,563 | 0 | 0 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 16,864,374 | +0.0 % | 1,009 | 413 | 710 |
+| `open_list_page_again` | same tap, at page's second open | 1,778,865 | +0.0 % | 2,557 | 0 | 0 |
+| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,072,128 | +0.0 % | 599 | 413 | 710 |
+| `draw_list_of_list_page` | draw list of the list page, walked whole | 2,675,938 | +0.0 % | 7 | 0 | 0 |
+| `still_frame` | frame of the controls page while nothing changes | 1,999 | +0.0 % | 0 | 0 | 0 |
+| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 115,842 | +0.0 % | 0 | 0 | 0 |
+| `scroll_step` | finger pans the list one step, and the frame after | 3,320,038 | -0.0 % | 0 | 0 | 0 |
+| `slider_drag_step` | finger drags a slider one step, and the frame after | 61,573 | +0.0 % | 0 | 0 | 0 |
+| `text_change` | code writes a new text to one label, and the frame after | 67,071 | +0.0 % | 3 | 0 | 2 |
+| `slide_frame` | frame while the controls page slides in | 2,652 | +0.0 % | 0 | 0 | 0 |
+| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 105,598 | +0.0 % | 0 | 0 | 0 |
 
 ## Numbers that moved
 
