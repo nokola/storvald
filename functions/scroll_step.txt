@@ -1,4 +1,4 @@
-# `scroll_step` at commit cbca9f0302861e61ca6f4dd55db98959353ae3e0: instructions by function, 3320419 in all.
+# `scroll_step` at commit 7f6bec091b5a8a79917177f0234fc98fc4c6a4b9: instructions by function, 3320425 in all.
 # A function's own code only: what it calls is counted at the called function.
 686046 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -51,8 +51,8 @@
 293 <gogo_ui::input::Input>::touch_press
 256 <gogo_ui::runtime::Runtime>::tick
 245 <turbodot::program::Program<storvald_perf::AppState>>::frame
-224 <gogo_ui::input::Input>::tick
-224 <gogo_ui::runtime::Runtime>::frame_retained
+225 <gogo_ui::input::Input>::tick
+225 <gogo_ui::runtime::Runtime>::frame_retained
 216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
 168 <gogo_ui::draw::DrawCache>::remember
@@ -63,7 +63,7 @@
 160 gogo_ui::layout::scroll_axes_of
 153 <gogo_ui::layout::LayoutCache>::run
 146 <gogo_ui::input::Input>::touch
-136 __memcmp_avx2_movbe
+140 __memcmp_avx2_movbe
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 110 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>

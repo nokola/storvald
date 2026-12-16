@@ -1,6 +1,6 @@
-# `mouse_move` at commit cbca9f0302861e61ca6f4dd55db98959353ae3e0: instructions by function, 116283 in all.
+# `mouse_move` at commit 7f6bec091b5a8a79917177f0234fc98fc4c6a4b9: instructions by function, 116304 in all.
 # A function's own code only: what it calls is counted at the called function.
-16278 gogo_ui::runtime::resolve_into
+16279 gogo_ui::runtime::resolve_into
 15420 gogo_ui::draw::walk'2
 15005 <gogo_ui::page::Page>::kind_default::{closure#0}
 10668 <gogo_ui::runtime::Resolved>::prop_by_id
@@ -18,7 +18,7 @@
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 890 gogo_ui::draw::clips
 792 gogo_ui::runtime::when_writes
-756 <gogo_ui::runtime::Runtime>::write_state
+774 <gogo_ui::runtime::Runtime>::write_state
 657 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 446 <gogo_ui::input::Input>::apply_hover
@@ -36,13 +36,13 @@
 245 <turbodot::program::Program<storvald_perf::AppState>>::frame
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
-217 <gogo_ui::input::Input>::tick
+218 <gogo_ui::input::Input>::tick
 216 gogo_ui::draw::push_shown
 213 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
 199 <gogo_ui::layout::LayoutCache>::patch
 187 <gogo_ui::draw::DrawCache>::emit
-185 <gogo_ui::runtime::Runtime>::frame_retained
+186 <gogo_ui::runtime::Runtime>::frame_retained
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
 164 <turbodot::pages::PageUi>::frame
