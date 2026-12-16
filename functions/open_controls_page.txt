@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 8ade9d33791a713b8db5b8eec49abd95c8b81036: instructions by function, 176928 in all.
+# `open_controls_page` at commit 80e85b0c6e6658fc3388f32aa678c4fad23d67ab: instructions by function, 177038 in all.
 # A function's own code only: what it calls is counted at the called function.
-64003 __memcpy_avx_unaligned_erms
+64065 __memcpy_avx_unaligned_erms
 10593 <gogo_ui::tree::PlacedTree>::build
 8701 gogo_ui::runtime::ladder_node::<false>
 7840 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -25,8 +25,8 @@
 1352 <gogo_ui::runtime::Runtime>::set_screen
 1319 malloc
 1287 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
+946 __memcmp_avx2_movbe
 903 gogo_ui::draw::hit_walk::<false, false>
-898 __memcmp_avx2_movbe
 896 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 648 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 616 <gogo_ui::runtime::Resolved>::gone_by_id

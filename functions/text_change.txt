@@ -1,10 +1,10 @@
-# `text_change` at commit 8ade9d33791a713b8db5b8eec49abd95c8b81036: instructions by function, 67256 in all.
+# `text_change` at commit 80e85b0c6e6658fc3388f32aa678c4fad23d67ab: instructions by function, 67539 in all.
 # A function's own code only: what it calls is counted at the called function.
-13907 gogo_ui::draw::walk'2
-8086 <gogo_ui::page::Page>::kind_default::{closure#0}
-6425 <gogo_ui::runtime::Resolved>::override_of_by_id
-5563 <gogo_ui::page::Page>::prop_by_id
-5215 <gogo_ui::runtime::Resolved>::prop_by_id
+13916 gogo_ui::draw::walk'2
+8185 <gogo_ui::page::Page>::kind_default::{closure#0}
+6489 <gogo_ui::runtime::Resolved>::override_of_by_id
+5613 <gogo_ui::page::Page>::prop_by_id
+5271 <gogo_ui::runtime::Resolved>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3083 __memcpy_avx_unaligned_erms
 2119 gogo_ui::runtime::resolve_into
@@ -27,7 +27,7 @@
 260 <gogo_ui::layout::Lay>::text_extent
 256 <gogo_ui::runtime::Runtime>::tick
 256 gogo_text::parley_parts::layout_key
-235 <gogo_ui::layout::Lay>::content_min
+225 <gogo_ui::layout::Lay>::content_min
 213 <gogo_ui::input::Input>::tell_kept
 204 gogo_ui::draw::own_opacity
 194 <gogo_ui::input::Input>::tick
@@ -110,6 +110,7 @@
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts
 19 <gogo_ui::runtime::Runtime>::show_windows
+15 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 15 alloc_perturb
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout

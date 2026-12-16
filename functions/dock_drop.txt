@@ -1,14 +1,14 @@
-# `dock_drop` at commit 8ade9d33791a713b8db5b8eec49abd95c8b81036: instructions by function, 2199041 in all.
+# `dock_drop` at commit 80e85b0c6e6658fc3388f32aa678c4fad23d67ab: instructions by function, 2208554 in all.
 # A function's own code only: what it calls is counted at the called function.
-721305 <gogo_ui::runtime::Runtime>::play_action
-227662 <gogo_ui::page::Page>::kind_default::{closure#0}
-169493 <gogo_ui::runtime::Resolved>::override_of_by_id
-165456 gogo_ui::runtime::resolve_into
-146673 <gogo_ui::runtime::Resolved>::prop_by_id
-121417 <gogo_ui::page::Page>::prop_by_id
-119414 __memcpy_avx_unaligned_erms
-115886 __memcmp_avx2_movbe
-45888 gogo_ui::draw::walk'2
+723735 <gogo_ui::runtime::Runtime>::play_action
+228256 <gogo_ui::page::Page>::kind_default::{closure#0}
+169814 <gogo_ui::runtime::Resolved>::override_of_by_id
+165455 gogo_ui::runtime::resolve_into
+147009 <gogo_ui::runtime::Resolved>::prop_by_id
+121727 <gogo_ui::page::Page>::prop_by_id
+121514 __memcmp_avx2_movbe
+119442 __memcpy_avx_unaligned_erms
+45942 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
 27026 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -28,23 +28,23 @@
 5080 <gogo_ui::layout::Lay>::show_all
 5000 <gogo_ui::tree::PlacedTree>::write_paint_order
 4323 __memset_avx2_unaligned_erms
-4280 <gogo_ui::layout::Lay>::place_stack'2
 4163 <gogo_ui::layout::Lay>::size_at_flag'2
 4162 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
+4154 <gogo_ui::layout::Lay>::place_stack'2
 4030 <gogo_ui::layout::Lay>::inner_inset
 3800 <gogo_ui::layout::Lay>::size_at_flag
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-3354 <gogo_ui::layout::Lay>::stack_min'2
-3034 <gogo_ui::layout::Lay>::content_min'2
+3268 <gogo_ui::layout::Lay>::stack_min'2
+3004 <gogo_ui::layout::Lay>::content_min'2
 2904 <gogo_ui::runtime::Resolved>::kind_default_of
 2651 <gogo_ui::layout::Lay>::place_children'2
 2560 gogo_text::parley_parts::layout_key
 2256 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 2224 <gogo_ui::layout::Lay>::text_extent
 2104 <gogo_ui::layout::Lay>::seat
-1917 <gogo_ui::layout::Lay>::content_min
+1879 <gogo_ui::layout::Lay>::content_min
 1744 gogo_ui::draw::walk
-1666 <gogo_ui::layout::LayoutCache>::full
+1669 <gogo_ui::layout::LayoutCache>::full
 1660 gogo_ui::runtime::settle_seats
 1654 gogo_ui::layout::star_split
 1328 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -56,10 +56,10 @@
 1208 <gogo_ui::runtime::Runtime>::write_prop_by_id
 1194 gogo_ui::runtime::shown_for_key
 1170 gogo_ui::layout::rows_box
-1149 <gogo_ui::layout::Lay>::stack_min
 1148 <gogo_ui::layout::Lay>::bare_image_in_column
 1094 <gogo_ui::layout::Lay>::main_min
-1060 <gogo_ui::layout::Lay>::place_stack
+1053 <gogo_ui::layout::Lay>::place_stack
+1002 <gogo_ui::layout::Lay>::stack_min
 986 gogo_ui::draw::own_opacity
 933 gogo_ui::runtime::kind_visual_default
 780 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
@@ -73,11 +73,11 @@
 640 roundf
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded
+567 <gogo_ui::page::Placement>::write
+552 <gogo_ui::dock::Dock>::landing_at
 535 <gogo_ui::layout::Lay>::narrow_panes
-524 <gogo_ui::dock::Dock>::landing_at
 493 <gogo_ui::dock::Dock>::line_of
 470 gogo_ui::dock::show_group
-441 <gogo_ui::page::Placement>::write
 415 gogo_ui::runtime::deref
 415 gogo_ui::runtime::ladder_motion_and_seat
 413 <gogo_ui::dock::Part>::each::<<gogo_ui::dock::Dock>::write_looks::{closure#0}>
@@ -144,6 +144,7 @@
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::dock::Dock>::give_nodes
 90 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>'2
+90 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 88 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>

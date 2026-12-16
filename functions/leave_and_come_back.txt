@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 8ade9d33791a713b8db5b8eec49abd95c8b81036: instructions by function, 107525 in all.
+# `leave_and_come_back` at commit 80e85b0c6e6658fc3388f32aa678c4fad23d67ab: instructions by function, 107758 in all.
 # A function's own code only: what it calls is counted at the called function.
 10616 _int_free_merge_chunk
 7823 free
@@ -14,7 +14,7 @@
 2438 __memcpy_avx_unaligned_erms
 2296 <turbodot::pages::PageUi>::frame
 2278 _int_free_chunk
-2022 __memcmp_avx2_movbe
+2255 __memcmp_avx2_movbe
 1981 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1951 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
