@@ -135,7 +135,7 @@ no folder dialog, no sound, no setting it saves.
 | MP21 | Storvald opens as it was left: window, tabs, each tab's tree | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
-| MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:red'>TODO</span> panes, tabs and saving built 2026-12-15; the drag is next, [todo-dock.md](todo-dock.md) |
+| MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
 
 ## The points
 
@@ -673,6 +673,19 @@ no folder dialog, no sound, no setting it saves.
     - Risk: this repository is public, so a memory checked in is
       published. AI memory needs a look before a commit, and a place
       Git ignores for what is private.
+  - <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): "two files as one are ok. rules
+    apply right away."
+    - The person's rules and the shared rules are two files at each
+      level (`rules-project.md`, `rules-project-ai.md`), and Storvald
+      shows them as one page. This replaces the one file with two
+      headings proposed first.
+    - A rule the AI writes applies at once, with no accept step. As
+      proposed with the question: each carries its date and the
+      person's words it came from, so a passing remark that became a
+      rule is easy to find and delete.
+    - The other points above (the order when two disagree, session
+      notes out of Git, the layer on top of the system rules, how each
+      part reaches Claude) are still PROPOSED.
 
 - <span style='color:orange'>LATER</span> **MP14: A project runs live; Rust reloads through Rinko.**
   The user: "Ideally we'll have each project run live either in new
@@ -840,7 +853,7 @@ no folder dialog, no sound, no setting it saves.
     `the_trees_scroll_bar_is_dragged`. PENDING - the user's eyes on the
     real window.
 
-- <span style='color:red'>TODO</span> **MP24: Panes the user docks by dragging.**
+- <span style='color:orange'>PENDING</span> **MP24: Panes the user docks by dragging.**
   The user, 2026-12-15: "splitter- what's the best ergo long term
   solution? also for docking panes, similar to VS code drag-drop docking
   with tabs, panes etc etc. and save/restore. what do other ui frameworks
@@ -849,6 +862,8 @@ no folder dialog, no sound, no setting it saves.
   - 2026-12-15: a project's page is a Dock: its files at the left, each
     open file a pane with a tab beside them, the layout kept a project.
     Built: the bars, the tabs, saving. To build: the drag (DK6 there).
+  - 2026-12-15: the drag is built, and project tabs drag along their strip.
+    Left: the user's eyes on it.
 
 ## Questions for the user
 
@@ -895,6 +910,8 @@ no folder dialog, no sound, no setting it saves.
   storvald.dev, something else?
 - Q9 (MP13): are a project's rules files part of the project's Git?
   How should a Claude session get them?
+  - ANSWERED 2026-12-15 (the user), the first half: yes, checked into
+    the project's repository. The second half has a proposal in MP13.
 - Q10 (MP7): can a project open twice (two tabs), and do open tabs
   come back at the next start?
 - Q11 (MP2): which picture is Storvald's icon? Home shows two circles

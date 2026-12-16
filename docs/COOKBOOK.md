@@ -824,7 +824,7 @@ data. One tab is always picked; a tap, the arrows with Enter, and
 Ctrl+Tab pick another, and the strip pans when the tabs do not fit.
 
 ```kdl
-Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=TabMoved {
     template Tab $title="" {
         Row spacing=8, padding=8 {
             Label title text=$title
@@ -871,6 +871,15 @@ gets the tab first:
                 }
                 // "All notes" stays.
                 Handler::TabClosed(_) => {}
+                // A tab was dragged: the strip's order is the page's list.
+                Handler::TabMoved(Tab::Note(ItemKey::Int(id)), place) => {
+                    if let Some(from) = self.open.iter().position(|(open, _)| *open == id) {
+                        let note: (i64, String) = self.open.remove(from);
+                        self.open.insert(place, note);
+                        self.show_tabs(host);
+                    }
+                }
+                Handler::TabMoved(..) => {}
                 Handler::SidePicked(side) => self.side = side,
             }
 ```
@@ -903,6 +912,9 @@ the picked tab when it shows what belongs to it:
   &Tab::All)`. It raises no event.
 - **Tabs that overlap**, as a browser's do: `layout Row spacing=-10`.
   The picked tab lies over its neighbours.
+- **Tabs the user drags to another place** are `on:reorder=TabMoved`: the
+  handler above gets the tab and its new place, and moves the note in its
+  list. Without the line no tab drags.
 - **A strip that turns into side tabs** on a wide window: a `when` that
   writes `tabs.layout = Column`, and a `template Tab for_layout=Column`
   for how a side tab looks (see "List", `template`, in the reference).
@@ -5026,8 +5038,9 @@ fn left(&mut self, host: &mut Host<AppState>) {
 
 ## How does the person arrange the panes of a page?
 
-Put the panes in a `Dock`. The person moves the bars between them and
-picks their tabs; the file says where everything is at the start. This is
+Put the panes in a `Dock`. The person drags a pane by its tab to any
+other place, moves the bars between them and picks their tabs; the file
+says where everything is at the start. This is
 the tour's desk page (`examples/tour/ui/desk_page.gogo`), a list of notes
 with the open ones beside it:
 
@@ -5141,6 +5154,8 @@ saves:
 - **A pane you add to the file later** shows for everyone, at the place
   the file gives it, also for a person with a saved layout.
 - **"Reset layout"** is `host.ui.reset_layout()`.
+- **Nothing to write for the drag.** A tint shows where the pane will go,
+  Escape puts it back, and `save_layout` has the new place.
 - **The strips and the bars** take their looks from two more lines in the
   Dock: `template Tabs height=34, background=#24262E` and `template
   Splitter color=#3A3D46`.

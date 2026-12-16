@@ -83,6 +83,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::TaskToggle(toggle) => format!("task_toggle:{}", toggle.index),
             EventKind::Close => "close".to_string(),
             EventKind::Open(on) => format!("open({on})"),
+            EventKind::Reorder(place) => format!("reorder {place}"),
         })
         .collect()
 }

@@ -3455,6 +3455,11 @@ impl<A: App> Program<A> {
     /// it. Phone then puts program in background, PC does nothing.
     pub fn back(&mut self) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
+        // A tab or a bar the mouse drags goes back to its place, and the
+        // page stays.
+        if self.stack.cancel_drag() {
+            return true;
+        }
         // A Document's selection goes first, as on a phone: the back key
         // drops it, and the page stays.
         if self.stack.drop_selection() {
@@ -4299,6 +4304,11 @@ impl<A> Program<A> {
             last = Some(place);
         }
         self.list_part(page, listed_to..page.draws.len(), f);
+        // The mark of a tab that is dragged, over the child pages too: a
+        // pane is often one.
+        if let Some(mark) = page.runtime.drop_mark(&page.page) {
+            f(&[page.pose.map_or(mark, |pose| mark.posed(pose.offset_x, pose.offset_y, pose.alpha))], &page.page);
+        }
     }
 
     /// Hands `f` commands `part` of `page`'s list, moved and faded as

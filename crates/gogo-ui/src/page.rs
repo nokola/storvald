@@ -2382,6 +2382,8 @@ pub enum HandlerValue {
     ValueLink,
     /// The task an `on:task_toggle=` tap flipped (`TaskToggle`).
     ValueTask,
+    /// The new place of a tab that was dragged (`on:reorder=`).
+    ValuePlace,
 }
 
 impl HandlerValue {
@@ -2395,6 +2397,7 @@ impl HandlerValue {
             HandlerValue::ValueBool => Some("bool"),
             HandlerValue::ValueLink => Some("gogo_ui::LinkId"),
             HandlerValue::ValueTask => Some("gogo_ui::TaskToggle"),
+            HandlerValue::ValuePlace => Some("usize"),
         }
     }
 

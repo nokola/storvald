@@ -1,6 +1,7 @@
 // Storvald's window: a strip of tabs on top, and the picked tab's page
 // under it. Home is the first tab and never closes; each open project
-// has a tab after it, in the order the projects were opened.
+// has a tab after it, in the order the projects were opened, until the
+// person drags one to another place.
 //
 // The page's code (`src/shell_page.rs`) hands the strip its project
 // tabs and shows the picked tab's page in the box under the strip. The
@@ -9,7 +10,7 @@ uses "look.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
-        Tabs tabs width=fill, height=hug, background=$side, on:change=TabPicked, on:close=TabClosed {
+        Tabs tabs width=fill, height=hug, background=$side, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
             // A project's tab: its folder's name, and a button that
             // closes it. Picked, it has the color of a project's page.
             template Tab $title="" {

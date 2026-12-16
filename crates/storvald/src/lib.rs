@@ -121,6 +121,16 @@ impl AppState {
         self.write_tabs();
     }
 
+    /// Puts the tab of `folder` at `place` among the open projects.
+    pub fn move_project(&mut self, folder: &Path, place: usize) {
+        let projects: &mut Vec<OpenProject> = &mut self.tabs.projects;
+        if let Some(from) = projects.iter().position(|open| open.folder == folder) {
+            let project: OpenProject = projects.remove(from);
+            projects.insert(place.min(projects.len()), project);
+            self.write_tabs();
+        }
+    }
+
     /// Keeps how a project's page is now, for the next start. Nothing for
     /// a project whose tab is closed.
     pub fn keep_project(&mut self, project: OpenProject) {

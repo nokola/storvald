@@ -110,6 +110,39 @@ fn tab_folders(program: &Program<AppState>) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The tab of a project dragged before another is there at the next start
+/// too; Home stays the first.
+#[test]
+fn a_projects_tab_is_dragged_to_another_place() {
+    let folder: PathBuf = test_folder("dragged_tab");
+    let projects: Vec<PathBuf> = ["one", "two", "three"].map(|name| project_in(&folder, name)).to_vec();
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        program
+    };
+    let mut program: Program<AppState> = start();
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    for (at, project) in projects.iter().enumerate() {
+        tap_tab(&mut program, SHELL.home, 2.0 + at as f64);
+        open(&mut program, project, 2.5 + at as f64);
+    }
+    let rect = |program: &Program<AppState>, tab: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(tab) };
+    let (from, to): (RectEpx, RectEpx) = (rect(&program, project_tab(&program, 2)), rect(&program, project_tab(&program, 0)));
+    for (phase, x) in [(Phase::Down, from.x + Epx(12.0)), (Phase::Move, to.x + Epx(3.0)), (Phase::Up, to.x + Epx(3.0))] {
+        program.touch(phase, PointEpx { x, y: to.center().y }, 9.0);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let moved: Vec<PathBuf> = vec![projects[2].clone(), projects[0].clone(), projects[1].clone()];
+    assert_eq!(tab_folders(&program), moved);
+    assert_eq!(picked(&program), Some(tab_of(&projects[2])));
+    assert!(rect(&program, SHELL.home).x < rect(&program, project_tab(&program, 0)).x);
+    program.quitting();
+    assert_eq!(tab_folders(&start()), moved);
+}
+
 /// The folder of the project whose page shows under the tabs. `None`
 /// while Home shows there.
 fn shown_project(program: &Program<AppState>) -> Option<PathBuf> {

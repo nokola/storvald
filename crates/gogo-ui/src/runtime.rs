@@ -1011,6 +1011,9 @@ pub struct Runtime {
     /// The Splitter the mouse came over, and the seconds until its
     /// `hovered` is true (`splitter::HOVER_DELAY_SEC`).
     pub(crate) bar_lights_in: Option<(NodeId, f32)>,
+    /// Where a tab that is dragged goes when the pointer lifts
+    /// (`Runtime::drop_mark`).
+    pub(crate) drop_mark: Option<crate::tab_drag::DropMark>,
     /// `reset_view_state` asked the input machine to forget its focus
     /// owner; `Input::tick` reads and clears it. The owner lives on
     /// `Input`, the focus bits and caret here — so the reset has two
@@ -1497,6 +1500,7 @@ impl Runtime {
             dock_seats: Vec::new(),
             dock_bars: Vec::new(),
             bar_lights_in: None,
+            drop_mark: None,
             focus_reset_pending: false,
             last_seat: Vec::new(),
             // GP33: each driven slot's fraction at rest starts at the
@@ -1837,6 +1841,7 @@ impl Runtime {
             dock_seats: _,
             dock_bars: _,
             bar_lights_in: _,
+            drop_mark: _,
             focus_reset_pending: _,
             auto_glides: _,
             raised: _,

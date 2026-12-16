@@ -32,6 +32,7 @@ use crate::document::{SelectAsk, SelectUnit};
 use crate::prop::{Bars, PropValue};
 use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
 use crate::splitter::{KeyStep, LastKeyStep, Panes, SplitDrag, SplitStep};
+use crate::tab_drag::{Dragged, Landing, TabDrag, TabDrop};
 use crate::rich::{LinkId, Tap};
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
@@ -557,6 +558,12 @@ pub enum EventKind {
     /// folded away already; a write from code
     /// (`Runtime::set_opened`) raises none.
     Open(bool),
+    /// A tab of a `Tabs` was dragged to another place in its strip
+    /// (`on:reorder=`), on the `Tab`: its new place among the tabs its
+    /// `repeat` makes, from 0. Nothing has moved yet: the page's code takes
+    /// the tab's item out of its list, puts it back in at that place and
+    /// hands the `repeat` its items.
+    Reorder(usize),
 }
 
 /// What happened, on which node, and the `on:` action the file names for
@@ -592,6 +599,7 @@ impl Event {
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
             EventKind::Close => event_action(page, node, "close"),
             EventKind::Open(_) => event_action(page, node, "open"),
+            EventKind::Reorder(_) => event_action(page, node, "reorder"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
             EventKind::RunActivate(_) => event_action(page, node, "run_activate"),
@@ -692,7 +700,7 @@ impl Page {
         match event.kind {
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close | EventKind::Open(_) => true,
+            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
@@ -940,6 +948,8 @@ struct Press {
     /// lift on the same link sends its `run_activate`, one on the same
     /// task's words ticks the task.
     tap: Option<Tap>,
+    /// When it landed (`Touch::t`): a finger that held a tab still drags it.
+    began_at: f64,
 }
 
 /// A Button held down that repeats while held: when its next repeat is
@@ -1217,6 +1227,8 @@ pub struct Input {
     split_drag: Option<SplitDrag>,
     /// The last step a key made on a Splitter.
     split_key: Option<LastKeyStep>,
+    /// The tab a pointer drags.
+    tab_drag: Option<TabDrag>,
     /// The cursor the mouse shows where it hovers (`mouse_cursor`).
     mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
@@ -2212,7 +2224,7 @@ impl Input {
     /// True while any pointer presses on this page, or drags a scroll bar
     /// of it.
     pub fn is_pressed(&self) -> bool {
-        !self.presses.is_empty() || self.bar_drag.is_some() || self.split_drag.is_some()
+        !self.presses.is_empty() || self.bar_drag.is_some() || self.split_drag.is_some() || self.tab_drag.is_some()
     }
 
     /// True when a pointer already holds `node`: presses on it, or pans
@@ -2223,7 +2235,7 @@ impl Input {
     /// Press of the pointer being handled is taken out of `presses` for
     /// the call, so it never counts against itself.
     fn is_held(&self, node: NodeId) -> bool {
-        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node))) || self.bar_drag.is_some_and(|drag| drag.node == node) || self.split_drag.is_some_and(|drag| drag.bar() == node)
+        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node))) || self.bar_drag.is_some_and(|drag| drag.node == node) || self.split_drag.is_some_and(|drag| drag.bar() == node) || self.tab_drag.is_some_and(|drag| drag.what.node() == node)
     }
 
     /// The box that gets a finger touching `touched` by the two-finger
@@ -2281,7 +2293,7 @@ impl Input {
                 self.release(page, rt, events, &mut p);
             }
             self.push_event(page, rt, events, multi_box, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant: true, ..PointerSample::of(&at, self.px_per_epx, rects[multi_box], PointEpx::ZERO) }), Some(action));
-            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true, tap: None });
+            self.presses.put(Press { node: multi_box, kind: page.nodes[multi_box].kind, id: p.id, start: p.last, scroll: None, panning: false, last: p.last, last_px: p.last_px, last_t: now, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: Some(action), started_on_descendant: true, tap: None, began_at: p.began_at });
         }
     }
 
@@ -2474,6 +2486,7 @@ impl Input {
             drag.put_back(rt);
             rt.set_state(drag.bar(), HELD, false);
         }
+        self.let_go_of_tab(rt);
         // Every pointer's press: page's rects are gone for all of them.
         while let Some(mut p) = self.presses.take_any() {
             self.restore_press(page, rt, &mut p);
@@ -2499,6 +2512,7 @@ impl Input {
         if let Some(drag) = self.split_drag.take() {
             rt.set_state(drag.bar(), HELD, false);
         }
+        self.let_go_of_tab(rt);
         rt.bar_lights_in = None;
         rt.scroll_bars = ScrollBars::default();
         while self.flings.take_any().is_some() {}
@@ -3855,6 +3869,80 @@ impl Input {
         true
     }
 
+    /// The mark of the tab that is dragged follows the pointer that holds
+    /// it, and the lift drops the tab there.
+    ///
+    /// Returns the events of the drop: in a Dock `change` on the tab of a
+    /// pane that shows now and did not before, in a `Tabs` `reorder`.
+    #[cold]
+    #[inline(never)]
+    fn drag_tab(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, drag: TabDrag, t: &Touch) -> EventList {
+        let mut events: EventList = EventList::new();
+        let node: NodeId = drag.what.node();
+        self.tab_drag = Some(drag);
+        if t.phase == Phase::Cancel || rt.disabled(page, node) || is_out_of_sight(page, f.look(), node) {
+            self.let_go_of_tab(rt);
+            return events;
+        }
+        let at: PointEpx = place_in_layout(page, f, drag.holder, t.at);
+        let landing: Option<Landing> = rt.landing_at(page, f.look(), f.rects(), &drag, at);
+        if t.phase != Phase::Up {
+            rt.show_drop_mark(drag.holder, landing);
+            self.tell_kept(rt);
+            return events;
+        }
+        self.let_go_of_tab(rt);
+        if t.id == MOUSE_ID {
+            self.hover_last = t.at;
+        }
+        match (landing.map(|landing| landing.drop), drag.what) {
+            // A press that shook: the tab is where it was.
+            (None, Dragged::Tab(tab)) if crate::draw::drawn_contains(page, f, tab, t.at) => self.pick_tab(page, rt, tab, &mut events),
+            (None, _) => {}
+            (Some(TabDrop::Strip { at, .. }), Dragged::Tab(tab)) if page.nodes[drag.holder].kind == Kind::Tabs => {
+                if let Some(place) = rt.place_after_drop(page, tab, at) {
+                    self.push_event(page, rt, &mut events, tab, EventKind::Reorder(place), event_action(page, tab, "reorder"));
+                }
+            }
+            (Some(drop), what) => {
+                if let Some(tab) = rt.drop_in_dock(page, drag.holder, what, drop) {
+                    self.push_event(page, rt, &mut events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
+                }
+            }
+        }
+        events
+    }
+
+    /// The pointer no longer holds the tab it dragged.
+    fn let_go_of_tab(&mut self, rt: &mut Runtime) {
+        let Some(drag) = self.tab_drag.take() else { return };
+        rt.set_state(drag.what.node(), HELD, false);
+        rt.show_drop_mark(drag.holder, None);
+        rt.is_hover_owed = true;
+        rt.dirty = true;
+    }
+
+    /// Puts back what a pointer drags: the tab to its place, the bar of a
+    /// `Splitter` to where it stood. The pointer holds nothing after it,
+    /// until it presses again.
+    ///
+    /// Needed for Escape: a host asks here before it takes the key as a
+    /// request to go back.
+    ///
+    /// Returns whether something was dragged.
+    pub fn cancel_drag(&mut self, rt: &mut Runtime) -> bool {
+        if let Some(drag) = self.split_drag.take() {
+            drag.put_back(rt);
+            rt.set_state(drag.bar(), HELD, false);
+            rt.is_hover_owed = true;
+            rt.dirty = true;
+            return true;
+        }
+        let is_dragged: bool = self.tab_drag.is_some();
+        self.let_go_of_tab(rt);
+        is_dragged
+    }
+
     /// Feeds one touch sample; returns the events it completed.
     pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, t: Touch) -> EventList {
         if !rt.scroll_shifts.is_empty() {
@@ -3879,6 +3967,9 @@ impl Input {
         }
         if let Some(drag) = self.split_drag.filter(|drag| drag.id == t.id) {
             return self.drag_splitter(page, rt, f, drag, &t);
+        }
+        if let Some(drag) = self.tab_drag.filter(|drag| drag.id == t.id) {
+            return self.drag_tab(page, rt, f, drag, &t);
         }
         if t.phase == Phase::Down {
             rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
@@ -3921,6 +4012,9 @@ impl Input {
     /// (`Runtime::lost_presses`): the finger still scrolls the List, and
     /// its lift taps nothing.
     fn follow_runtime(&mut self, page: &Page, rt: &mut Runtime) {
+        if self.tab_drag.is_some_and(|drag| rt.lost_presses.contains(&drag.what.node())) {
+            self.let_go_of_tab(rt);
+        }
         for node in rt.lost_presses.drain(..) {
             self.autorepeats.retain(|repeat| repeat.node != node);
             let Some(list) = list_ancestor(page, node) else { continue };
@@ -3950,6 +4044,7 @@ impl Input {
         rt.kept_nodes.clear();
         rt.kept_nodes.extend(self.focus);
         rt.kept_nodes.extend(self.presses.iter().map(|press| press.node));
+        rt.kept_nodes.extend(self.tab_drag.map(|drag| drag.what.node()));
         // Hover stands still while something presses: so does its row.
         if !self.presses.is_empty() {
             rt.kept_nodes.extend(self.hover);
@@ -3979,7 +4074,7 @@ impl Input {
                     self.drag_handle = Some(is_end);
                     self.selecting = Some(t.id);
                     rt.ask_select(document, SelectAsk::Grab { is_end });
-                    *press = Some(Press { node: document, kind: Kind::Document, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None });
+                    *press = Some(Press { node: document, kind: Kind::Document, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None, began_at: t.t });
                     return events;
                 }
                 // A selection handle grab comes FIRST: the circles hang
@@ -4008,7 +4103,7 @@ impl Input {
                         return events;
                     }
                     self.drag_handle = Some(hi_end);
-                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None });
+                    *press = Some(Press { node: f, kind: Kind::Input, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: false, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw: None, started_on_descendant: false, tap: None, began_at: t.t });
                     return events;
                 }
                 // A glide is stopped only by a touch that lands ON the
@@ -4170,7 +4265,7 @@ impl Input {
                 }
                 if let Some(action) = raw {
                     self.push_event(page, rt, &mut events, node, EventKind::Pointer(Phase::Down, PointerSample { started_on_descendant, ..PointerSample::of(&t, self.px_per_epx, rects[node], PointEpx::ZERO) }), Some(action));
-                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, tap: None });
+                    *press = Some(Press { node, kind, id: t.id, start: t.at, scroll: None, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum: [Epx(0.0); 2], caught_raw: None, value_from: 0.0, behavior: None, registered: 0, toggle_moved: false, release_owed: false, raw, started_on_descendant, tap: None, began_at: t.t });
                     return events;
                 }
                 let scroll = if kind.is_scroller() { Some(node) } else { scroll_ancestor(page, res, node) };
@@ -4226,7 +4321,7 @@ impl Input {
                     (Some(s), _) => rt.scroll[s].to_array(),
                     (None, _) => [Epx::ZERO; 2],
                 };
-                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false, tap });
+                *press = Some(Press { node, kind, id: t.id, start: t.at, scroll, panning: false, last: t.at, last_px: t.window_px, last_t: t.t, samples: Samples::EMPTY, caught_fling: caught, accum, caught_raw: caught_accum, value_from, behavior, registered, toggle_moved: false, release_owed: pressed, raw: None, started_on_descendant: false, tap, began_at: t.t });
             }
             Phase::Move => {
                 let Some(mut p) = *press else { return events };
@@ -4263,6 +4358,22 @@ impl Input {
                     p.last_px = t.window_px;
                     p.last_t = t.t;
                     *press = Some(p);
+                    return events;
+                }
+                // Before a pan of the strip, which the mouse's drag and a
+                // finger's that waited would start as well.
+                if matches!(p.kind, Kind::Tab | Kind::Tabs)
+                    && !p.panning
+                    && !p.caught_fling
+                    && (if t.id == MOUSE_ID { (t.at - p.start).length() > rt.dead_zone(DeadZone::Tap, t.tool) } else { p.scroll.is_some() && t.t - p.began_at >= LONG_PRESS_S as f64 })
+                    && let Some((holder, what)) = rt.dragged_at(page, p.node)
+                {
+                    self.restore_press(page, rt, &mut p);
+                    self.release(page, rt, &mut events, &mut p);
+                    *press = None;
+                    // Looks held for as long as the pointer has it.
+                    rt.set_state(p.node, HELD, true);
+                    events.extend(self.drag_tab(page, rt, f, TabDrag { id: t.id, holder, what }, &t));
                     return events;
                 }
                 let dt = (t.t - p.last_t).max(1e-4) as f32;

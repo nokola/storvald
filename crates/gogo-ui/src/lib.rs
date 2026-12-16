@@ -48,6 +48,7 @@ mod saved_layout;
 mod scroll_bar;
 pub mod sentence;
 pub mod splitter;
+mod tab_drag;
 pub mod surface;
 pub mod tabs;
 pub mod tree;

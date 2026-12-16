@@ -1736,6 +1736,16 @@ impl PageStack {
         page.input.drop_selection(&page.page, &mut page.runtime)
     }
 
+    /// Puts back what a pointer drags on any page (`Input::cancel_drag`).
+    ///
+    /// Returns whether something was dragged.
+    pub(crate) fn cancel_drag(&mut self) -> bool {
+        self.touched.iter().map(|(_, id)| *id).collect::<Vec<PageId>>().into_iter().any(|id| {
+            let page: &mut PageUi = self.get_mut(id);
+            page.input.cancel_drag(&mut page.runtime)
+        })
+    }
+
     /// Selects all the text of the field that has the keyboard.
     pub fn select_all_focused(&mut self) {
         if let Some(id) = self.focused() {

@@ -1,0 +1,434 @@
+//! A tab that a pointer drags: to another place in its strip, or, in a
+//! `Dock`, into another group or to a side of one.
+//!
+//! Nothing moves until the pointer lifts. While it drags, a mark says what
+//! the drop will do: a line between two tabs, or a tint of the room the pane
+//! will get. So a step of a drag lays out nothing.
+
+use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, Part, is_strip, strip_in};
+use crate::draw::{Draw, mul_alpha};
+use crate::input::event_action;
+use crate::layout::{RectEpx, laying_kind, rows_box};
+use crate::page::{Kind, Len, NO_NODE, NodeId, Page, PropKey, palette_color};
+use crate::runtime::{Resolved, Runtime};
+use crate::units::{Epx, PointEpx};
+
+/// How near an edge of the whole Dock a drop lands beside everything in it.
+const DOCK_EDGE_EPX: Epx = Epx(8.0);
+/// The part of a group, from each side, where a drop splits it.
+const SPLIT_PART: f32 = 0.1;
+/// The least width of that part: a tenth of a narrow group is hard to hit.
+const SPLIT_LEAST_EPX: Epx = Epx(20.0);
+/// The part of the Dock a pane gets that is dropped at the Dock's own edge.
+const DOCK_EDGE_SHARE: f32 = 1.0 / 3.0;
+/// A group narrower than this has no room for two.
+const SPLIT_ROOM_EPX: Epx = Epx(80.0);
+const LINE_EPX: Epx = Epx(2.0);
+const TINT_OPACITY: f32 = 0.25;
+
+/// What a pointer drags.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Dragged {
+    Tab(NodeId),
+    /// A whole group of a Dock, by the empty room of its strip, this node.
+    Group(NodeId),
+}
+
+impl Dragged {
+    pub fn node(self) -> NodeId {
+        match self {
+            Dragged::Tab(node) | Dragged::Group(node) => node,
+        }
+    }
+}
+
+/// A tab or a group that a pointer holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TabDrag {
+    /// The pointer that holds it.
+    pub id: u64,
+    /// The `Tabs` or the `Dock` it is dragged in.
+    pub holder: NodeId,
+    pub what: Dragged,
+}
+
+/// A side of a box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    fn is_sideways(self) -> bool {
+        matches!(self, Side::Left | Side::Right)
+    }
+
+    fn is_before(self) -> bool {
+        matches!(self, Side::Left | Side::Top)
+    }
+
+    /// The part `share` of `rect` at this side.
+    fn part_of(self, rect: RectEpx, share: f32) -> RectEpx {
+        let (w, h): (Epx, Epx) = if self.is_sideways() { (rect.w * share, rect.h) } else { (rect.w, rect.h * share) };
+        match self {
+            Side::Left | Side::Top => RectEpx { w, h, ..rect },
+            Side::Right => RectEpx { x: rect.right() - w, w, h, ..rect },
+            Side::Bottom => RectEpx { y: rect.bottom() - h, w, h, ..rect },
+        }
+    }
+}
+
+/// Where a drop lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TabDrop {
+    /// In a strip, before its tab `at` (its tab count: after the last one).
+    /// `group`: the Dock's group, 0 for a `Tabs`.
+    Strip { group: u32, at: usize },
+    /// In a group, after its tabs.
+    Join(u32),
+    /// Beside a group, which gives it half of its room.
+    Beside(u32, Side),
+    /// Beside everything in the Dock, this large.
+    Edge(Side, Epx),
+}
+
+/// What a drop does, and the room its mark shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Landing {
+    pub drop: TabDrop,
+    mark: RectEpx,
+}
+
+/// What a page shows while a tab is dragged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DropMark {
+    rect: RectEpx,
+    is_line: bool,
+    /// The `Tabs` or the `Dock`: the mark takes its page's `accent`.
+    holder: NodeId,
+}
+
+/// The place among `tabs` a drop at `at` goes to, and the line that shows
+/// it. `is_down`: the tabs lie one under the other.
+fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bool, at: PointEpx) -> Option<(usize, RectEpx)> {
+    let distance = |node: &NodeId| -> Epx {
+        let rect: RectEpx = rects[*node];
+        (rect.x - at.x).max(at.x - rect.right()).max(Epx::ZERO) + (rect.y - at.y).max(at.y - rect.bottom()).max(Epx::ZERO)
+    };
+    let nearest: usize = (0..tabs.len()).min_by(|a, b| distance(&tabs[*a]).0.total_cmp(&distance(&tabs[*b]).0))?;
+    let rect: RectEpx = rects[tabs[nearest]];
+    let is_after: bool = if is_down { at.y > rect.center().y } else { at.x > rect.center().x };
+    let place: usize = nearest + usize::from(is_after);
+    let mut line: RectEpx = if is_down {
+        RectEpx { y: if is_after { rect.bottom() } else { rect.y } - LINE_EPX / 2.0, h: LINE_EPX, ..rect }
+    } else {
+        RectEpx { x: if is_after { rect.right() } else { rect.x } - LINE_EPX / 2.0, w: LINE_EPX, ..rect }
+    };
+    // Whole at the ends of the strip, and for a tab that is scrolled half
+    // out of it.
+    line.x = line.x.min(strip.right() - line.w).max(strip.x);
+    line.y = line.y.min(strip.bottom() - line.h).max(strip.y);
+    Some((place, line))
+}
+
+/// Whether the tabs of `strip` lie one under the other.
+fn lies_down(page: &Page, res: &Resolved, strip: NodeId) -> bool {
+    rows_box(page, strip).is_some_and(|rows| laying_kind(page, res, rows) == Kind::Column)
+}
+
+impl Runtime {
+    /// What a drag that starts on `node` moves: a tab of a Dock or of a
+    /// `Tabs` with an `on:reorder=` line, or a Dock's group by the empty room
+    /// of its strip.
+    ///
+    /// Returns it with its `Tabs` or its `Dock`, or `None` when nothing there
+    /// drags: a tab the file writes into a `Tabs` keeps its place, and the
+    /// one group of a Dock has nowhere to go.
+    pub(crate) fn dragged_at(&self, page: &Page, node: NodeId) -> Option<(NodeId, Dragged)> {
+        if page.nodes[node].kind == Kind::Tabs {
+            let (dock, _) = self.docks.iter().find_map(|dock| dock.group_of_strip(page, node).map(|group| (dock, group)))?;
+            return (dock.group_count() > 1).then_some((page.docks[dock.plan].dock, Dragged::Group(node)));
+        }
+        if page.nodes[node].kind != Kind::Tab {
+            return None;
+        }
+        if let Some(dock) = self.docks.iter().find(|dock| dock.place_of(node).is_some()) {
+            return Some((page.docks[dock.plan].dock, Dragged::Tab(node)));
+        }
+        let (tabs, rows) = self.movable_tabs(page, node)?;
+        (rows.len() > 1 && event_action(page, node, "reorder").is_some()).then_some((tabs, Dragged::Tab(node)))
+    }
+
+    /// The `Tabs` that `tab` is made in by a `repeat`, and all the tabs of
+    /// that `repeat` in their order.
+    fn movable_tabs(&self, page: &Page, tab: NodeId) -> Option<(NodeId, Vec<NodeId>)> {
+        let repeat: NodeId = page.declared_parent(tab);
+        if repeat == NO_NODE || page.nodes[repeat].kind != Kind::Repeat {
+            return None;
+        }
+        let mut tabs: NodeId = repeat;
+        while tabs != NO_NODE && page.nodes[tabs].kind != Kind::Tabs {
+            tabs = page.declared_parent(tabs);
+        }
+        if tabs == NO_NODE || is_strip(page, tabs) {
+            return None;
+        }
+        let rows: Vec<NodeId> = self.tab_rows(page, tabs).into_iter().filter(|row| page.declared_parent(*row) == repeat).collect();
+        Some((tabs, rows))
+    }
+
+    /// Where a drop of `drag` at `at` lands.
+    ///
+    /// Returns `None` where it would change nothing.
+    pub(crate) fn landing_at(&self, page: &Page, res: &Resolved, rects: &[RectEpx], drag: &TabDrag, at: PointEpx) -> Option<Landing> {
+        if let Some(dock) = self.docks.iter().find(|dock| page.docks[dock.plan].dock == drag.holder) {
+            return dock.landing_at(page, res, rects, drag.what, at);
+        }
+        let strip: RectEpx = rects[drag.holder];
+        let (_, rows) = self.movable_tabs(page, drag.what.node())?;
+        if !strip.contains(at) {
+            return None;
+        }
+        let from: usize = rows.iter().position(|row| *row == drag.what.node())?;
+        let (place, mark) = place_between(rects, strip, &rows, lies_down(page, res, drag.holder), at)?;
+        (place != from && place != from + 1).then_some(Landing { drop: TabDrop::Strip { group: 0, at: place }, mark })
+    }
+
+    /// Shows the mark of `landing`, or none.
+    pub(crate) fn show_drop_mark(&mut self, holder: NodeId, landing: Option<Landing>) {
+        let mark: Option<DropMark> = landing.map(|landing| DropMark { rect: landing.mark, is_line: matches!(landing.drop, TabDrop::Strip { .. }), holder });
+        if self.drop_mark != mark {
+            self.drop_mark = mark;
+            self.dirty = true;
+        }
+    }
+
+    /// The mark of a tab that is dragged: where it goes when the pointer
+    /// lifts, in the page's `accent`. In the page's own epx.
+    ///
+    /// A host draws it over the page AND over the pages it shows in boxes of
+    /// this one, for a pane is often filled by such a page. So it is no part
+    /// of the page's own draw commands.
+    ///
+    /// Returns `None` while no tab is dragged, or where a drop does nothing.
+    pub fn drop_mark(&self, page: &Page) -> Option<Draw> {
+        let mark: DropMark = self.drop_mark?;
+        let accent = self.resolved().color(page, mark.holder, PropKey::Color).or_else(|| palette_color("accent"))?;
+        let color = if mark.is_line { accent } else { mul_alpha(accent, TINT_OPACITY) };
+        Some(Draw::Quad { rect: mark.rect, color, corner: Epx::ZERO, border: if mark.is_line { Epx::ZERO } else { Epx(1.0) }, border_color: accent })
+    }
+
+    /// The place the tab `tab` of a `Tabs` gets among the tabs of its
+    /// `repeat` when it is dropped before the one at `before`.
+    pub(crate) fn place_after_drop(&self, page: &Page, tab: NodeId, before: usize) -> Option<usize> {
+        let (_, rows) = self.movable_tabs(page, tab)?;
+        let from: usize = rows.iter().position(|row| *row == tab)?;
+        Some(if from < before { before - 1 } else { before })
+    }
+
+    /// Moves what was dragged in the Dock `holder` to where it was dropped,
+    /// and picks it there.
+    ///
+    /// Returns the tab of the pane that shows now and did not before.
+    pub(crate) fn drop_in_dock(&mut self, page: &Page, holder: NodeId, what: Dragged, drop: TabDrop) -> Option<NodeId> {
+        let at: usize = self.docks.iter().position(|dock| page.docks[dock.plan].dock == holder)?;
+        let mut docks: Vec<Dock> = std::mem::take(&mut self.docks);
+        let news: Option<NodeId> = docks[at].move_to(page, what, drop);
+        docks[at].write_looks_of_panes(self, page);
+        self.docks = docks;
+        self.dirty = true;
+        news
+    }
+}
+
+impl Dock {
+    fn group_count(&self) -> usize {
+        let mut count: usize = 0;
+        self.root.each(&mut |part| count += usize::from(part.group().is_some()));
+        count
+    }
+
+    /// The id of the group whose strip of tabs is `strip`.
+    fn group_of_strip(&self, page: &Page, strip: NodeId) -> Option<u32> {
+        if !is_strip(page, strip) {
+            return None;
+        }
+        self.root.find(&|part| part.node == page.nodes[strip].parent && part.group().is_some()).map(|part| part.id)
+    }
+
+    fn landing_at(&self, page: &Page, res: &Resolved, rects: &[RectEpx], what: Dragged, at: PointEpx) -> Option<Landing> {
+        if self.root.node == NO_NODE {
+            return None;
+        }
+        let whole: RectEpx = rects[self.root.node];
+        // Where it comes from: its group, its place there, and whether the
+        // group goes with it.
+        let (source, from, is_all): (u32, usize, bool) = match what {
+            Dragged::Tab(tab) => {
+                let (id, from) = self.place_of(tab)?;
+                (id, from, self.group(id)?.tabs.len() == 1)
+            }
+            Dragged::Group(strip) => (self.group_of_strip(page, strip)?, 0, true),
+        };
+        let part: &Part = self.root.find(&|part| part.group().is_some() && part.node != NO_NODE && rects[part.node].contains(at))?;
+        let group: &Group = part.group()?;
+        let room: RectEpx = rects[part.node];
+        let strip: NodeId = strip_in(page, part.node);
+        let has_strip: bool = group.shown().is_some();
+        if has_strip && rects[strip].contains(at) {
+            if matches!(what, Dragged::Group(_)) {
+                return (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: room });
+            }
+            // A pane whose item has not come has no tab to show a line at.
+            let tabs: Vec<usize> = (0..group.tabs.len()).filter(|at| group.tabs[*at].tab != NO_NODE).collect();
+            let nodes: Vec<NodeId> = tabs.iter().map(|at| group.tabs[*at].tab).collect();
+            let (place, mark) = place_between(rects, rects[strip], &nodes, lies_down(page, res, strip), at)?;
+            let place: usize = tabs.get(place).copied().unwrap_or(group.tabs.len());
+            let is_same: bool = part.id == source && (place == from || place == from + 1);
+            return (!is_same).then_some(Landing { drop: TabDrop::Strip { group: part.id, at: place }, mark });
+        }
+        // After the strips: the tabs of the topmost groups lie at the Dock's
+        // edge, and a drag along them is for a place between them.
+        if self.group_count() > 1 {
+            let near = [(Side::Left, at.x - whole.x), (Side::Right, whole.right() - at.x), (Side::Top, at.y - whole.y), (Side::Bottom, whole.bottom() - at.y)];
+            let nearest = near.into_iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|(_, distance)| *distance < DOCK_EDGE_EPX);
+            if let Some((side, _)) = nearest {
+                let mark: RectEpx = side.part_of(whole, DOCK_EDGE_SHARE);
+                return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }), mark });
+            }
+        }
+        let body: RectEpx = if has_strip { RectEpx { y: rects[strip].bottom(), h: room.bottom() - rects[strip].bottom(), ..room } } else { room };
+        // How deep the pointer is in from each side, in parts of the strip
+        // of room where a drop there splits the group.
+        let depth = |distance: Epx, size: Epx| -> f32 { distance / (size * SPLIT_PART).max(SPLIT_LEAST_EPX) };
+        let sides = [(Side::Left, depth(at.x - body.x, body.w)), (Side::Right, depth(body.right() - at.x, body.w)), (Side::Top, depth(at.y - body.y, body.h)), (Side::Bottom, depth(body.bottom() - at.y, body.h))];
+        let nearest = sides.into_iter().filter(|(side, _)| if side.is_sideways() { room.w } else { room.h } > SPLIT_ROOM_EPX).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, depth)| *depth < 1.0);
+        if let Some((side, _)) = nearest {
+            // All of a group beside itself is where it was.
+            return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, 0.5) });
+        }
+        (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: body })
+    }
+
+    /// Moves `what` to where it was dropped, and picks it there.
+    ///
+    /// Returns the tab of the pane that shows now and did not before.
+    fn move_to(&mut self, page: &Page, what: Dragged, drop: TabDrop) -> Option<NodeId> {
+        let source: u32 = match what {
+            Dragged::Tab(tab) => self.place_of(tab)?.0,
+            Dragged::Group(strip) => self.group_of_strip(page, strip)?,
+        };
+        let shown: Option<NodeId> = {
+            let group: &Group = self.group(source)?;
+            group.shown().map(|at| group.tabs[at].tab)
+        };
+        // Taken out of its group: its tabs, and which of them is picked.
+        let (tabs, picked, from, home): (Vec<DockTab>, usize, usize, u32) = match what {
+            Dragged::Tab(tab) => {
+                let from: usize = self.place_of(tab)?.1;
+                let (_, group) = self.group_mut(|part, _| part.id == source)?;
+                (vec![group.take(from)], 0, from, NO_PART)
+            }
+            Dragged::Group(_) => {
+                // Beside another it stays the group it is (its name in the
+                // file, its `empty` block); joined to another, only its tabs
+                // go.
+                let is_kept: bool = matches!(drop, TabDrop::Beside(..) | TabDrop::Edge(..));
+                let (_, group) = self.group_mut(|part, _| part.id == source)?;
+                let home: u32 = if is_kept { std::mem::replace(&mut group.home, NO_PART) } else { NO_PART };
+                (std::mem::take(&mut group.tabs), std::mem::take(&mut group.picked), 0, home)
+            }
+        };
+        let used: u32 = match drop {
+            TabDrop::Strip { group: id, at } => {
+                let at: usize = if id == source && from < at { at - 1 } else { at };
+                let (_, group) = self.group_mut(|part, _| part.id == id)?;
+                for (place, tab) in tabs.into_iter().enumerate() {
+                    group.tabs.insert((at + place).min(group.tabs.len()), tab);
+                }
+                group.picked = (at + picked).min(group.tabs.len() - 1);
+                id
+            }
+            TabDrop::Join(id) => {
+                let (_, group) = self.group_mut(|part, _| part.id == id)?;
+                group.picked = group.tabs.len() + picked;
+                group.tabs.extend(tabs);
+                id
+            }
+            TabDrop::Beside(..) | TabDrop::Edge(..) => {
+                let id: u32 = self.new_id();
+                let made = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home, tabs, picked }) };
+                match drop {
+                    TabDrop::Beside(beside, side) => self.put_beside(beside, side, made),
+                    TabDrop::Edge(side, size) => self.put_at_edge(side, size, made),
+                    TabDrop::Strip { .. } | TabDrop::Join(_) => {}
+                }
+                // What opened in the group it was opens in the one it is.
+                if matches!(what, Dragged::Group(_)) {
+                    for entry in self.used.iter_mut().filter(|entry| entry.1 == source) {
+                        entry.1 = id;
+                    }
+                }
+                id
+            }
+        };
+        self.prune(page);
+        self.note_use(used);
+        self.is_changed = true;
+        self.is_stale = true;
+        let group: &Group = self.group(used)?;
+        group.shown().map(|at| group.tabs[at].tab).filter(|tab| Some(*tab) != shown)
+    }
+
+    /// Puts `made` at the side `side` of the group `id`, which gives it half
+    /// of its room.
+    fn put_beside(&mut self, id: u32, side: Side, mut made: Part) {
+        if self.root.id == id {
+            self.wrap_root(side.is_sideways());
+        }
+        let next: u32 = self.new_id();
+        let around: Option<&mut Part> = self.root.find_mut(&|part| matches!(&part.holds, Holds::Split { parts, .. } if parts.iter().any(|part| part.id == id)));
+        let Some(Holds::Split { is_sideways, parts }) = around.map(|part| &mut part.holds) else { return };
+        let Some(at) = parts.iter().position(|part| part.id == id) else { return };
+        if *is_sideways == side.is_sideways() {
+            give_rest_to_last(parts);
+            let half: Len = match parts[at].size {
+                Len::Exact(size) => Len::Exact(size * 0.5),
+                Len::Fill(share) => Len::Fill(share * 0.5),
+                other => other,
+            };
+            (parts[at].size, made.size) = (half, half);
+            parts.insert(if side.is_before() { at } else { at + 1 }, made);
+            return;
+        }
+        let around = Part { id: next, size: parts[at].size, node: NO_NODE, holds: Holds::Split { is_sideways: side.is_sideways(), parts: Vec::new() } };
+        let mut beside: Part = std::mem::replace(&mut parts[at], around);
+        beside.size = Len::Fill(1.0);
+        if let Holds::Split { parts: inside, .. } = &mut parts[at].holds {
+            *inside = if side.is_before() { vec![made, beside] } else { vec![beside, made] };
+        }
+    }
+
+    /// Puts `made`, `size` large, at the side `side` of everything.
+    fn put_at_edge(&mut self, side: Side, size: Epx, mut made: Part) {
+        if !matches!(&self.root.holds, Holds::Split { is_sideways, .. } if *is_sideways == side.is_sideways()) {
+            self.wrap_root(side.is_sideways());
+        }
+        let Holds::Split { parts, .. } = &mut self.root.holds else { return };
+        give_rest_to_last(parts);
+        made.size = Len::Exact(size);
+        parts.insert(if side.is_before() { 0 } else { parts.len() }, made);
+    }
+}
+
+/// With no `fill` box among `parts` the last one is shown as large as what is
+/// left: makes it `fill`, so it goes on taking that when it is no longer the
+/// last.
+fn give_rest_to_last(parts: &mut [Part]) {
+    if !parts.iter().any(|part| matches!(part.size, Len::Fill(_))) && let Some(last) = parts.last_mut() {
+        last.size = Len::Fill(1.0);
+    }
+}

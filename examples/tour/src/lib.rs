@@ -1053,6 +1053,15 @@ pub mod tabs {
                 }
                 // "All notes" stays.
                 Handler::TabClosed(_) => {}
+                // A tab was dragged: the strip's order is the page's list.
+                Handler::TabMoved(Tab::Note(ItemKey::Int(id)), place) => {
+                    if let Some(from) = self.open.iter().position(|(open, _)| *open == id) {
+                        let note: (i64, String) = self.open.remove(from);
+                        self.open.insert(place, note);
+                        self.show_tabs(host);
+                    }
+                }
+                Handler::TabMoved(..) => {}
                 Handler::SidePicked(side) => self.side = side,
             }
         }
@@ -2018,6 +2027,103 @@ mod tests {
         program.touch(Phase::Down, at, t);
         program.touch(Phase::Up, at, t + 0.05);
         frame(program, 0.016);
+    }
+
+    /// A tab dragged to another place tells the page which tab and where to;
+    /// the page moves the note in its list, and the strip shows it in the
+    /// next frame. "All notes", written in the file, stays the first.
+    #[test]
+    fn a_dragged_tab_gets_the_place_it_was_dropped_at() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        tap_note_tab(&mut program, 2, 1.0);
+        let order = |program: &mut Program<AppState>| -> Vec<i64> {
+            let mut ids: Vec<i64> = Vec::new();
+            assert!(program.with_page::<TabsPage>(|page, _| ids = page.open.iter().map(|(id, _)| *id).collect()));
+            ids
+        };
+        let tab = |program: &Program<AppState>, place: usize| -> RectEpx { program.ui().layout().expect("laid out").rect(program.ui().rows(TABS.notes)[place]) };
+        assert_eq!(order(&mut program), [0, 1, 2]);
+        for (from, to, want) in [(2, 0, [2, 0, 1]), (0, 1, [0, 2, 1]), (1, 1, [0, 2, 1])] {
+            let (from, to): (RectEpx, RectEpx) = (tab(&program, from), tab(&program, to));
+            let end = PointEpx { x: if from.x < to.x { to.right() - Epx(2.0) } else { to.x + Epx(2.0) }, y: to.center().y };
+            program.touch(Phase::Down, PointEpx { x: from.x + Epx(10.0), y: from.center().y }, 2.0);
+            program.touch(Phase::Move, end, 2.1);
+            frame(&mut program, 0.016);
+            program.touch(Phase::Up, end, 2.2);
+            frame(&mut program, 0.016);
+            assert_eq!(order(&mut program), want);
+            assert!(tab(&program, 0).x < tab(&program, 1).x && tab(&program, 1).x < tab(&program, 2).x);
+            assert_eq!(picked_tab(&mut program), Some(ui::tabs_page::Tab::Note(ItemKey::Int(2))), "the pick stays with its note");
+        }
+        // The written tab does not drag.
+        let all: RectEpx = program.ui().layout().expect("laid out").rect(TABS.all);
+        program.touch(Phase::Down, all.center(), 3.0);
+        program.touch(Phase::Move, tab(&program, 2).center(), 3.1);
+        frame(&mut program, 0.016);
+        program.touch(Phase::Up, tab(&program, 2).center(), 3.2);
+        assert_eq!(order(&mut program), [0, 2, 1]);
+    }
+
+    /// The mark of a pane that is dragged is drawn over the pages in the
+    /// other panes, and goes with the lift. Leaves a picture at
+    /// `target/pictures/desk_drag.png`, for a look by eye.
+    ///
+    /// Red when a child page is drawn over the mark: the person drags and
+    /// sees nothing.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn the_mark_of_a_dragged_pane_lies_over_the_pages() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let pictures: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
+        std::fs::create_dir_all(pictures).expect("a folder for the pictures");
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(DESK.trip, 1.0);
+        frame(&mut program, 0.016);
+        let seen = |program: &mut Program<AppState>| -> [u8; 4] { gpu.draw_program(program).expect("the page is drawn").at(250, 500) };
+        let untinted: [u8; 4] = seen(&mut program);
+        let summary: RectEpx = program.ui().layout().expect("laid out").rect(DESK.summary);
+        program.touch(Phase::Down, PointEpx { x: summary.x + Epx(12.0), y: summary.y - Epx(8.0) }, 2.0);
+        program.touch(Phase::Move, PointEpx { x: Epx(250.0), y: Epx(500.0) }, 2.1);
+        frame(&mut program, 0.016);
+        gpu.draw_program(&mut program).expect("the page is drawn").save_png(&std::path::Path::new(pictures).join("desk_drag.png")).expect("the picture is saved");
+        let tinted: [u8; 4] = seen(&mut program);
+        assert!((0..3).any(|channel| tinted[channel].abs_diff(untinted[channel]) > 16), "{untinted:?} {tinted:?}");
+        program.touch(Phase::Cancel, PointEpx { x: Epx(250.0), y: Epx(500.0) }, 2.2);
+        frame(&mut program, 0.016);
+        assert_eq!(seen(&mut program), untinted);
+    }
+
+    /// Escape puts a pane that is dragged back and leaves the page open.
+    #[test]
+    fn escape_ends_the_drag_of_a_pane() {
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(DESK.trip, 1.0);
+        frame(&mut program, 0.016);
+        let layout = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        let summary: RectEpx = layout(&program, DESK.summary);
+        let tab = PointEpx { x: summary.x + Epx(12.0), y: summary.y - Epx(8.0) };
+        let drag = |program: &mut Program<AppState>, t: f64| {
+            program.touch(Phase::Down, tab, t);
+            program.touch(Phase::Move, PointEpx { x: Epx(250.0), y: Epx(400.0) }, t + 0.1);
+            frame(program, 0.016);
+        };
+        drag(&mut program, 2.0);
+        assert!(program.back());
+        program.touch(Phase::Up, PointEpx { x: Epx(250.0), y: Epx(400.0) }, 2.2);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<DeskPage>(|_, _| ()), "the page is still there");
+        assert_eq!(layout(&program, DESK.summary), summary);
+        // The same drag with a lift moves it, and the page saves it.
+        drag(&mut program, 3.0);
+        program.touch(Phase::Up, PointEpx { x: Epx(250.0), y: Epx(400.0) }, 3.2);
+        frame(&mut program, 0.016);
+        assert!(layout(&program, DESK.summary).x < summary.x);
+        assert!(program.back());
+        assert!(!program.app().desk_layout.is_empty());
     }
 
     /// A tap on a tab picks it, and the page's handler gets WHICH tab:

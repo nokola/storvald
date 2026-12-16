@@ -5,7 +5,7 @@ uses "look.gogo"
 
 View tabsPage background=$back {
     Column width=fill, height=fill {
-        Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+        Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=TabMoved {
             // What a `Tab` line with no body of its own shows.
             template Tab $title="" {
                 Row spacing=8, padding=8 {

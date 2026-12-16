@@ -40,6 +40,8 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "slider_drag_step", what: "finger drags a slider one step, and the frame after", run: slider_drag_step },
     Scenario { name: "splitter_drag_step", what: "mouse drags the bar between 100 rows and a text one step, and the frame after", run: splitter_drag_step },
     Scenario { name: "dock_bar_step", what: "mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after", run: dock_bar_step },
+    Scenario { name: "dock_drag_step", what: "mouse drags a pane's tab one step over another group: the tint moves, and the frame after", run: dock_drag_step },
+    Scenario { name: "dock_drop", what: "pane is dropped in another group of a Dock, and the frame after", run: dock_drop },
     Scenario { name: "text_change", what: "code writes a new text to one label, and the frame after", run: text_change },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
     Scenario { name: "leave_and_come_back", what: "controls page leaves and first page comes back, to the end of both anims", run: leave_and_come_back },
@@ -302,6 +304,66 @@ fn dock_bar_step() -> Counts {
     }
     let counts: Counts = counted(|| step(&mut program, 6));
     assert_eq!(width_of(&program), files.w + DRAG_STEP_EPX * 6.0, "the counted step moved the bar");
+    counts
+}
+
+/// The program with the dock page open, and the middles of two panes: of the
+/// open text and of the files.
+fn on_the_dock_page() -> (Program<AppState>, [PointEpx; 2]) {
+    let mut program: Program<AppState> = started();
+    program.go(DockPage);
+    let_the_slides_end(&mut program);
+    let layout = program.ui().layout().expect("laid out");
+    let (files, notes): (RectEpx, RectEpx) = (layout.rect(DOCK.files), layout.rect(DOCK.notes));
+    let between: Epx = files.right() + (notes.x - files.right()) / 2.0;
+    let places: [PointEpx; 2] = [PointEpx { x: between, y: files.center().y }, files.center()];
+    (program, places)
+}
+
+/// The middle of the tab of the dock page's notes, wherever it is.
+fn tab_of_notes(program: &Program<AppState>) -> PointEpx {
+    let page = &program.ui().page;
+    let tab = page.children(DOCK.notes).find(|child| page.nodes[*child].kind == turbodot::gogo::page::Kind::Tab).expect("a pane has its tab");
+    program.ui().layout().expect("laid out").rect(tab).center()
+}
+
+fn dock_drag_step() -> Counts {
+    let (mut program, [texts, files]) = on_the_dock_page();
+    let tab: PointEpx = tab_of_notes(&program);
+    program.touch(Phase::Down, tab, 3.0);
+    for (index, at) in [texts, files, texts].into_iter().enumerate() {
+        program.touch(Phase::Move, at, 3.1 + index as f64);
+        frame(&mut program);
+    }
+    counted(|| {
+        program.touch(Phase::Move, files, 7.0);
+        frame(&mut program);
+    })
+}
+
+fn dock_drop() -> Counts {
+    let (mut program, [texts, files]) = on_the_dock_page();
+    let drop_at = |program: &mut Program<AppState>, to: PointEpx, t: f64| {
+        let from: PointEpx = tab_of_notes(program);
+        program.touch(Phase::Down, from, t);
+        program.touch(Phase::Move, to, t + 0.1);
+        frame(program);
+        program.touch(Phase::Up, to, t + 0.2);
+        frame(program);
+    };
+    for (index, to) in [texts, files, texts, files, texts].into_iter().enumerate() {
+        drop_at(&mut program, to, 3.0 + index as f64);
+    }
+    let from: PointEpx = tab_of_notes(&program);
+    program.touch(Phase::Down, from, 9.0);
+    program.touch(Phase::Move, files, 9.1);
+    frame(&mut program);
+    let counts: Counts = counted(|| {
+        program.touch(Phase::Up, files, 9.2);
+        frame(&mut program);
+    });
+    let layout = program.ui().layout().expect("laid out");
+    assert_eq!(layout.rect(DOCK.notes).x, Epx::ZERO, "the counted lift moved the pane to the files' group");
     counts
 }
 

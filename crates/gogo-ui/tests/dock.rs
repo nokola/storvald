@@ -486,6 +486,272 @@ fn any_saved_shape_is_put_back() {
     assert!(fx.rect("outline").x > fx.rect("problems").x);
 }
 
+/// The middle of the tab of `pane`.
+fn tab_center(fx: &Fx, pane: NodeId) -> (f32, f32) {
+    let at: PointEpx = fx.rect_of(fx.tab(pane)).center();
+    (at.x.0, at.y.0)
+}
+
+impl Fx {
+    /// Drags from `from` to `to` with the mouse and lets go.
+    ///
+    /// Returns the mark before the lift, and what the lift raised.
+    fn drag(&mut self, from: (f32, f32), to: (f32, f32)) -> (Option<RectEpx>, EventList) {
+        self.touch(Phase::Down, from.0, from.1);
+        self.touch(Phase::Move, to.0, to.1);
+        let mark: Option<RectEpx> = self.mark();
+        let events: EventList = self.touch(Phase::Up, to.0, to.1);
+        assert_eq!(self.mark(), None, "the mark goes with the lift");
+        (mark, events)
+    }
+
+    fn mark(&self) -> Option<RectEpx> {
+        self.rt.drop_mark(&self.page).map(|draw| if let Draw::Quad { rect, .. } = draw { rect } else { panic!("{draw:?}") })
+    }
+
+    fn lefts(&self, paths: &[&str]) -> Vec<f32> {
+        paths.iter().map(|path| self.rect_of(self.tab(self.pane_of(path))).x.0).collect()
+    }
+}
+
+/// A tab dragged along its strip goes between the two nearest, with a line
+/// there while it is dragged, and no layout before the lift.
+#[test]
+fn a_tab_is_dragged_along_its_strip() {
+    let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
+    let (a, c): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("c.rs"));
+    let (from, to): ((f32, f32), (f32, f32)) = (tab_center(&fx, a), tab_center(&fx, c));
+    fx.touch(Phase::Down, from.0 - 4.0, from.1);
+    fx.touch(Phase::Move, to.0 - 8.0, to.1);
+    let line: RectEpx = fx.mark().expect("a line before c.rs");
+    assert_eq!((line.w.0, line.h.0, line.center().x.0), (2.0, 30.0, fx.lefts(&["c.rs"])[0]));
+    assert!(fx.rt.has(fx.tab(a), gogo_ui::runtime::HELD), "the tab looks held");
+    let stats = fx.rt.debug_layout_stats();
+    assert!(!stats.full && stats.placed == 0, "{stats:?}");
+    fx.touch(Phase::Up, to.0 - 8.0, to.1);
+    let lefts: Vec<f32> = fx.lefts(&["b.rs", "a.rs", "c.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "{lefts:?}");
+    assert!(!fx.rt.has(fx.tab(a), gogo_ui::runtime::HELD));
+    assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("a.rs")));
+    // To the end: after the last one.
+    let (from, to): ((f32, f32), (f32, f32)) = (tab_center(&fx, fx.pane_of("b.rs")), tab_center(&fx, c));
+    let end: gogo_ui::Epx = fx.rect_of(fx.tab(c)).right();
+    let (mark, events) = fx.drag(from, (to.0 + 60.0, to.1));
+    assert_eq!(mark.expect("a line").center().x, end);
+    let lefts: Vec<f32> = fx.lefts(&["a.rs", "c.rs", "b.rs"]);
+    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "{lefts:?}");
+    let changes: usize = events.into_iter().filter(|event| matches!(event.kind, EventKind::Change(_))).count();
+    assert_eq!(changes, 1, "b.rs did not show before");
+}
+
+/// A pane dropped in the middle of a group joins it, and its own group goes
+/// when it was the last there.
+#[test]
+fn a_pane_joins_another_group() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let (files, outline): (NodeId, NodeId) = (fx.id("files"), fx.id("outline"));
+    let (mark, _) = fx.drag(tab_center(&fx, outline), (450.0, 200.0));
+    assert_eq!(mark, Some(RectEpx::new(201.0, 30.0, 500.0, 371.0)), "the room under the tabs");
+    assert_eq!(fx.rect_of(outline), RectEpx::new(201.0, 30.0, 500.0, 371.0));
+    assert!(fx.lefts(&["a.rs"])[0] < fx.rect_of(fx.tab(outline)).x.0);
+    assert_eq!(fx.rect("problems"), RectEpx::new(702.0, 30.0, 300.0, 371.0), "it has the column now");
+    // The group the file writes as a `Tabs` stays when its last pane goes.
+    fx.drag(tab_center(&fx, outline), (100.0, 200.0));
+    fx.drag(tab_center(&fx, fx.pane_of("a.rs")), (100.0, 200.0));
+    assert!(fx.shows("nothing is open"));
+    assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w.0, 200.0);
+    assert_eq!(fx.rect_of(files).w.0, 0.0, "behind the tabs of the others");
+}
+
+/// A pane dropped near a side of a group takes half of it: along the split
+/// the group is in, and across it.
+#[test]
+fn a_pane_splits_a_group() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let (mark, _) = fx.drag(tab_center(&fx, b), (680.0, 200.0));
+    assert_eq!(mark, Some(RectEpx::new(451.0, 0.0, 250.0, 401.0)));
+    assert_eq!((fx.rect_of(a).x.0, fx.rect_of(a).w.0), (201.0, 249.5));
+    assert_eq!((fx.rect_of(b).x.0, fx.rect_of(b).w.0), (451.5, 249.5));
+    assert_eq!(fx.rect("outline").x.0, 702.0, "nobody else moved");
+    // Under the files: half of their height.
+    let (mark, _) = fx.drag(tab_center(&fx, b), (100.0, 390.0));
+    assert_eq!(mark, Some(RectEpx::new(0.0, 200.5, 200.0, 200.5)));
+    assert_eq!((fx.rect_of(b).x.0, fx.rect_of(b).w.0), (0.0, 200.0));
+    assert_eq!(fx.rect("files").h, fx.rect_of(b).h);
+    assert_eq!(fx.rect_of(a).w.0, 500.0, "its room is back");
+    // A bar stands between the two, as between any.
+    let bar: f32 = fx.rect("files").bottom().0;
+    fx.touch(Phase::Down, 100.0, bar);
+    fx.touch(Phase::Up, 100.0, bar - 50.0);
+    assert_eq!(fx.rect_of(b).h.0 - fx.rect("files").h.0, 100.0);
+}
+
+/// A pane dropped at the Dock's own edge lies beside everything, a third of
+/// it wide.
+#[test]
+fn a_pane_dropped_at_the_edge_lies_beside_everything() {
+    let mut fx = Fx::work(&["a.rs"]);
+    let problems: NodeId = fx.id("problems");
+    let (mark, _) = fx.drag(tab_center(&fx, problems), (450.0, 398.0));
+    let mark: RectEpx = mark.expect("a tint at the bottom");
+    assert_eq!((mark.x.0, mark.w.0, mark.bottom().0), (0.0, 1002.0, 401.0));
+    assert!((mark.h.0 - 401.0 / 3.0).abs() < 0.01);
+    let rect: RectEpx = fx.rect_of(problems);
+    assert_eq!((rect.x.0, rect.w.0, rect.bottom().0), (0.0, 1002.0, 401.0));
+    assert!((rect.h.0 + 30.0 - mark.h.0).abs() < 0.01, "as large as the tint said");
+    assert_eq!(fx.rect("outline").x.0, 702.0);
+    let saved: SavedLayout = fx.rt.save_layout(&fx.page);
+    let mut next = Fx::loaded(WORK);
+    next.rt.restore_layout(&next.page, &saved);
+    next.open(&["a.rs"]);
+    next.frame();
+    assert_eq!(next.rect("problems"), rect, "and it comes back");
+}
+
+/// The empty room of a strip drags the whole group: it keeps its tabs, and
+/// the room it had goes to the others.
+#[test]
+fn a_group_is_dragged_by_its_strip() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    fx.tap_tab(b);
+    // To the left of the files.
+    let (mark, _) = fx.drag((600.0, 15.0), (3.0, 200.0));
+    assert!((mark.expect("a tint at the left").w.0 - 334.0).abs() < 0.01);
+    assert_eq!(fx.rect_of(b).x.0, 0.0);
+    assert!(fx.rect_of(fx.tab(a)).x < fx.rect_of(fx.tab(b)).x);
+    assert!(fx.rt.has(fx.tab(b), SELECTED), "its pick goes with it");
+    assert!(!fx.shows("nothing is open"), "nothing of it stays where it was");
+    // It is the file's `Tabs` still: with no pane it shows its `empty`.
+    fx.open(&[]);
+    fx.frame();
+    assert!(fx.shows("nothing is open"));
+    // Joined to another, its tabs lie after the ones there.
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    fx.drag((600.0, 15.0), (850.0, 120.0));
+    let outline: f32 = fx.rect_of(fx.tab(fx.id("outline"))).x.0;
+    let lefts: Vec<f32> = fx.lefts(&["a.rs", "b.rs"]);
+    assert!(outline < lefts[0] && lefts[0] < lefts[1], "{outline} {lefts:?}");
+    assert!(fx.shows("nothing is open"), "the `Tabs` of the file stays");
+}
+
+/// Where a drop would change nothing there is no mark, and a lift there
+/// changes nothing; so do Escape and a drag that is cancelled.
+#[test]
+fn a_drop_with_no_mark_changes_nothing() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let (a, files): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.id("files"));
+    let before: Vec<RectEpx> = fx.kept.rects().to_vec();
+    for (from, to) in [(a, (450.0, 200.0)), (files, (100.0, 200.0)), (files, (190.0, 200.0)), (a, (450.0, 600.0))] {
+        let (mark, _) = fx.drag(tab_center(&fx, from), to);
+        assert_eq!(mark, None, "to {to:?}");
+        assert_eq!(fx.kept.rects(), &before[..], "to {to:?}");
+    }
+    assert!(fx.rt.save_layout(&fx.page).is_empty());
+    for is_escape in [true, false] {
+        let from: (f32, f32) = tab_center(&fx, files);
+        fx.touch(Phase::Down, from.0, from.1);
+        fx.touch(Phase::Move, 450.0, 200.0);
+        assert!(fx.mark().is_some());
+        if is_escape {
+            assert!(fx.input.cancel_drag(&mut fx.rt));
+            assert!(!fx.input.cancel_drag(&mut fx.rt), "nothing is dragged any more");
+            fx.touch(Phase::Move, 460.0, 200.0);
+            fx.touch(Phase::Up, 460.0, 200.0);
+        } else {
+            fx.touch(Phase::Cancel, 450.0, 200.0);
+        }
+        assert_eq!(fx.mark(), None);
+        assert!(!fx.rt.has(fx.tab(files), gogo_ui::runtime::HELD));
+        assert_eq!(fx.kept.rects(), &before[..]);
+    }
+    // A click that shook picks the tab all the same.
+    let b: (f32, f32) = tab_center(&fx, fx.pane_of("b.rs"));
+    let (mark, _) = fx.drag((b.0 - 3.0, b.1), (b.0 + 3.0, b.1));
+    assert_eq!(mark, None, "between its neighbors it is already");
+    assert_eq!(fx.rt.picked_tab(&fx.page, fx.dock()), Some(file("b.rs")));
+}
+
+/// The item of the tab that is dragged goes: the drag ends.
+#[test]
+fn a_dragged_tab_whose_item_goes_drops_nowhere() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let from: (f32, f32) = tab_center(&fx, fx.pane_of("b.rs"));
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, 100.0, 200.0);
+    assert!(fx.mark().is_some());
+    fx.open(&["a.rs"]);
+    fx.frame();
+    fx.touch(Phase::Move, 110.0, 200.0);
+    assert_eq!(fx.mark(), None);
+    fx.touch(Phase::Up, 110.0, 200.0);
+    assert_eq!(fx.rect("files").w.0, 200.0);
+    assert!(fx.rt.save_layout(&fx.page).is_empty());
+    // Another item takes its row at once: that one is not dragged.
+    let from: (f32, f32) = tab_center(&fx, fx.pane_of("a.rs"));
+    fx.touch(Phase::Down, from.0, from.1);
+    fx.touch(Phase::Move, 100.0, 200.0);
+    assert!(fx.mark().is_some());
+    fx.open(&["b.rs"]);
+    fx.frame();
+    fx.touch(Phase::Move, 110.0, 200.0);
+    assert_eq!(fx.mark(), None);
+    fx.touch(Phase::Up, 110.0, 200.0);
+    assert_eq!(fx.rect_of(fx.pane_of("b.rs")).w.0, 500.0);
+}
+
+/// Panes of one size each, with no `fill`: the last one took what was left,
+/// and half of THAT goes to a pane dropped beside it.
+#[test]
+fn half_of_what_was_left_goes_to_a_dropped_pane() {
+    let mut fx = Fx::new("View v { Dock work width=fill, height=fill { template Tab $title=\"\" { Label text=$title } layout Row { Pane one title=\"one\", width=100 { } Pane two title=\"two\", width=100 { } Pane three title=\"three\", width=100 { } } } }");
+    let one: NodeId = fx.id("one");
+    fx.drag(tab_center(&fx, one), (980.0, 200.0));
+    assert_eq!((fx.rect("two").x.0, fx.rect("two").w.0), (0.0, 100.0));
+    assert_eq!((fx.rect("three").w.0, fx.rect("one").w.0), (450.0, 450.0));
+}
+
+/// A split that is left in a split of the same way becomes part of it: a
+/// bar moves the two panes beside it and no other.
+#[test]
+fn a_row_left_in_a_row_is_one_row() {
+    let mut fx = Fx::new("View v { Dock work width=fill, height=fill { template Tab $title=\"\" { Label text=$title } layout Row { Pane one title=\"one\" { } Column { Pane two title=\"two\" { } Pane three title=\"three\" { } } } } }");
+    let three: NodeId = fx.id("three");
+    let two: RectEpx = fx.rect("two");
+    fx.drag(tab_center(&fx, three), (two.right().0 - 12.0, two.center().y.0));
+    let (two, three): (RectEpx, RectEpx) = (fx.rect("two"), fx.rect("three"));
+    assert_eq!((two.y, two.h), (three.y, three.h), "side by side");
+    assert!((fx.rect("one").w.0 - 500.0).abs() < 1.0 && (two.w.0 - three.w.0).abs() < 0.01);
+    let bar: f32 = fx.rect("one").right().0;
+    fx.touch(Phase::Down, bar, 200.0);
+    fx.touch(Phase::Up, bar - 100.0, 200.0);
+    assert!((fx.rect("two").w.0 - two.w.0 - 100.0).abs() < 0.1);
+    assert!((fx.rect("three").w.0 - three.w.0).abs() < 0.1, "the third stands still");
+}
+
+/// A finger that moves at once scrolls the strip; one that held the tab
+/// still drags it.
+#[test]
+fn a_finger_drags_a_tab_it_held() {
+    for held_sec in [0.1, 0.6] {
+        let mut fx = Fx::work(&["a.rs", "b.rs"]);
+        let outline: NodeId = fx.id("outline");
+        let from: (f32, f32) = tab_center(&fx, outline);
+        let mut t: f64 = fx.t;
+        let mut finger = |fx: &mut Fx, phase: Phase, at: (f32, f32), after: f64| {
+            t += after;
+            fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at: PointEpx::new(at.0, at.1), t, id: 1, tool: Tool::Finger, buttons: Buttons::PRIMARY, ..Touch::PLAIN });
+            fx.frame();
+        };
+        finger(&mut fx, Phase::Down, from, 0.0);
+        finger(&mut fx, Phase::Move, (450.0, 200.0), held_sec);
+        assert_eq!(fx.mark().is_some(), held_sec > 0.5);
+        finger(&mut fx, Phase::Up, (450.0, 200.0), 0.1);
+        assert_eq!(fx.rect_of(outline).x.0, if held_sec > 0.5 { 201.0 } else { 702.0 });
+    }
+}
+
 /// A hot reload keeps the layout a person made; with none made, an edit of
 /// the file's layout shows at once.
 #[test]

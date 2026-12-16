@@ -1,5 +1,6 @@
-Panes a person arranges: they move the bars between them and pick their
-tabs. The file says where the panes are at the start.
+Panes a person arranges: they drag a pane by its tab to another place,
+move the bars between panes and pick their tabs. The file says where the
+panes are at the start.
 
 ```
 View page {
@@ -36,6 +37,9 @@ View page {
   with none.
 - The bars are there by themselves. `template Splitter color=…` and
   `template Tabs height=…` say how the bars and the strips look.
+- A pane dropped on a strip goes between two tabs, in the middle of a
+  place behind a tab there, near its side into half of it, at the Dock's
+  edge beside everything. Escape puts it back.
 - The build writes the panes as an enum: `Dock work` gives `WorkPane`,
   with `WorkPane::Files`. `on:change=` and `on:close=` carry it.
 - `host.ui.save_layout()` gives the layout the person made;

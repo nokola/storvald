@@ -3073,7 +3073,7 @@ tab is ALWAYS picked, tabs written out and tabs made from data sit in
 one strip, and the page's code gets each tab as a variant of an enum.
 
 ```kdl
-Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed {
+Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=TabMoved {
     template Tab $title="" {
         Row spacing=8, padding=8 {
             Label title text=$title
@@ -3111,6 +3111,15 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
                 }
                 // "All notes" stays.
                 Handler::TabClosed(_) => {}
+                // A tab was dragged: the strip's order is the page's list.
+                Handler::TabMoved(Tab::Note(ItemKey::Int(id)), place) => {
+                    if let Some(from) = self.open.iter().position(|(open, _)| *open == id) {
+                        let note: (i64, String) = self.open.remove(from);
+                        self.open.insert(place, note);
+                        self.show_tabs(host);
+                    }
+                }
+                Handler::TabMoved(..) => {}
                 Handler::SidePicked(side) => self.side = side,
             }
 ```
@@ -3169,6 +3178,16 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   the picked tab, a press of the mouse's middle button for the tab under
   it. The page's handler takes the item out of its data and hands the
   `repeat` its items again.
+- **`on:reorder=` lets the user drag a tab** along the strip, with the
+  mouse or with a finger that held it still for half a second. A line in
+  the page's `accent` shows where it will go. `on:reorder=TabMoved` is
+  `Handler::TabMoved(Tab, usize)`: the tab, and its new place among the
+  tabs of the `repeat`, from 0. Nothing has moved yet, for the order is
+  your data's: take the item out, put it back in at that place, hand the
+  `repeat` its items. The place is right for a list the item was taken
+  out of, so `let item = list.remove(from); list.insert(place, item);`.
+  Without the line no tab drags. A tab written out keeps its place, and a
+  `Tabs` of such tabs alone refuses the line (G9020).
 - **Keys.** Arrows move the keyboard's cursor among the tabs and the
   buttons inside them (a tab, its close button, the next tab), as in a
   List; Home and End, with the cursor on a tab, go to the first and the
@@ -3191,12 +3210,13 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
   `when selected` the file writes replaces that state's default.
 - **Not built yet**: a `Tabs` in a widget's body or in a repeat's row
   (G9020), tabs that shrink to fit or a menu of the ones out of view,
-  and drag to reorder.
+  and a strip that scrolls while a tab is held at its end.
 
 ## Dock (panes a person arranges)
 
 A `Dock` fills a page with panes: the file tree, the open files, an
-outline. The person moves the bars between them and picks their tabs.
+outline. The person drags a pane by its tab to another place, moves the
+bars between panes and picks their tabs.
 The file says where the panes are at the start; what the person made of
 it is one value the program keeps.
 
@@ -3244,6 +3264,19 @@ View page {
   `height=` in a `Column`. A number stays when the window grows; `fill`,
   or no size, takes what is left, and two of them share it. If no box of
   a split is `fill`, the last one takes what is left.
+- **A pane goes anywhere, by its tab.** The mouse drags it, or a finger
+  that held it still for half a second. A mark in the page's `accent`
+  shows what the drop will do, and nothing moves before:
+  - along a strip, a line: between those two tabs;
+  - over the middle of a place, a tint of it: behind a tab there;
+  - near a side of a place (the outer tenth), a tint of half of it: the
+    place is split, and the pane gets that half;
+  - at the Dock's own edge (the outer 8 epx, under the strips), a tint of
+    a third of the Dock: beside everything in it.
+
+  The empty room of a strip drags all its tabs at once. Where there is no
+  mark a drop does nothing, and Escape puts everything back. The dropped
+  pane is picked; `on:change=` comes when it did not show before.
 - **The bars are there by themselves**, one between each two boxes, and
   they are `Splitter`s: the same grab room, cursor, keys and looks
   (Properties § Splitter). A `Splitter` line in a Dock does not build.
@@ -3295,7 +3328,7 @@ View page {
   it.
 - **From code**: `host.ui.pick_tab(NAMES.work, &WorkPane::Files)` and
   `host.ui.picked_tab(NAMES.work)`, as on a `Tabs`.
-- **Not built yet**: a tab dragged to another place, hiding a pane that
+- **Not built yet**: a pane in a window of its own, hiding a pane that
   is written out, a `Dock` in a widget's body or in a `repeat`'s row, a
   pane that folds away when it is dragged small.
 
@@ -4323,6 +4356,7 @@ View settings {
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
+| `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
 | `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem` (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)` |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
@@ -5407,6 +5441,9 @@ glide freezes mid-flight until the next input.
 | `page.surface_commands(node)` | A Surface's commands as written last. A renderer reads them where it meets `Draw::Surface { rect, surface, alpha }` in a draw list, and draws each moved by the rect's corner and faded by `alpha` (`Draw::posed`). `gogo-wgpu` does. |
 | `PictureSurface::find(&page, name)`, `CommandSurface::find`, `GpuSurface::find` | A Surface of a page compiled while the program runs, by its name and its `draw=`. A built page has its Surfaces in `NAMES`. |
 | `Draw::GpuSurface { rect, surface, alpha }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, pass\| ..)` calls the host once for each, with the viewport and the scissor set (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `opacity`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. |
+| `rt.drop_mark(&page)` | The mark of a tab that is dragged, as one draw command, or `None`. A host draws it last, over the page and over the pages it shows in this page's boxes. TurboDot does. |
+| `input.cancel_drag(&mut rt)` | Puts back what a pointer drags: a tab, or the bar of a `Splitter`. A host asks it when Escape is pressed, before it goes back a page; it answers whether something was dragged. TurboDot does. |
+| `rt.note_dock_use(&page, node)` | Says that the person uses the pane of a `Dock` that `node` is in. A host calls it when the press went to a page shown in a box of this one. TurboDot does. |
 | `input.hide_top_popup(&page, &mut rt)` | A back request, asked before the page's code: hides the topmost `Popup` that shows, by ending what shows it (a Check is unchecked, a write from code is written back). Returns the events of what it did (the Check's `on:change=`), or `None` when it hid nothing and the request is the page's. gogo has no back key: the HOST calls this. TurboDot does, in `Program::back`, and then calls `Page::back_closed_popup` in place of `Page::back`; a page closes a menu after a pick with `host.ui.set_checked(check, false)`. |
 | `rt.mouse_capture()`, `rt.set_capture_mouse(surface, bool)`, `input.captured_mouse(&page, &mut rt, frame, surface, at, what, buttons, t, mods)` | The Surface of a page whose `capture_mouse=` is true, as the last frame found it; the word written from code; and what a captured mouse did (`CapturedMouse::Move { dx, dy }`, `Press(phase)`, `Wheel { notches }`), handed to that Surface. gogo has no window: while `mouse_capture` names a Surface, its page is the top one and the window has the keyboard, the HOST hides the cursor and holds it, and hands the mouse's own moves on. TurboDot does: `Program::is_mouse_captured()`, `captured_mouse_moved(dx, dy, t, mods)` and `set_window_focused(bool)` for a host with its own window, and `start`'s window by itself; a page writes the word with `host.ui.set_capture_mouse(surface, bool)`. |
 | `ui::HAS_DEPTH_SURFACE`, `page.has_depth_surface()`, `page.is_depth_surface(node)` | Whether a `Surface` of the build (of one page; this node) says `depth=true`. `gogo-wgpu`: a host hands `UiRenderer::new(&device, target_format, depth_format)` its depth buffer's format when the constant is true and `None` when it is false, and gives its pass a depth buffer of that format, cleared to 1.0 when the pass starts. TurboDot does both by itself (`turbodot::DEPTH_FORMAT`, 32-bit float). |

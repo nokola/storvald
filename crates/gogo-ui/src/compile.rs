@@ -95,7 +95,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -7920,6 +7920,11 @@ impl<'a> Compiler<'a> {
                     if action == "task_toggle" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
                         h.value = HandlerValue::ValueTask;
                     }
+                    // ... and the place a tab was dragged to
+                    // (`Handler::TabMoved(Tab, usize)`).
+                    if action == "reorder" && matches!(p.value, AstValue::Ident { .. }) && matches!(h.action, Action::Named(_)) {
+                        h.value = HandlerValue::ValuePlace;
+                    }
                     // A handler the node's own `on:change=` or `on:edit=`
                     // names carries the value the event gives: a Toggle's
                     // or a Check's new side (`Handler::DarkChanged(bool)`),
@@ -9400,6 +9405,12 @@ impl<'a> Compiler<'a> {
             "close" if !matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock) => {
                 self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` or a `Dock` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
             }
+            "reorder" if kind == Kind::Dock => {
+                self.error("G0072", line, "`on:reorder` is a `Tabs`': a Dock moves its panes by itself, and `save_layout` keeps where they are — take the line out");
+            }
+            "reorder" if kind != Kind::Tabs => {
+                self.error("G0072", line, format!("`on:reorder` is a `Tabs`': it lets the user drag the tabs its `repeat` makes, and says where one was dropped — a {kind:?} never emits it"));
+            }
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side — a {kind:?} never emits it"));
             }
@@ -9764,6 +9775,12 @@ impl<'a> Compiler<'a> {
         }
         if n.name.is_none() {
             self.error("G9020", n.line, "a `Tabs` needs a name: its tabs' enum is named from it (`Tabs tabs` gives `Tab`, `Tabs side` gives `SideTab`)");
+        }
+        let has_repeat: bool = inner.iter().filter(|k| k.type_word == "layout").flat_map(|k| &k.children).any(|i| matches!(i, AstItem::Node(k) if k.type_word == "repeat"));
+        if let Some(p) = n.props.iter().find(|p| p.key == "on:reorder")
+            && !has_repeat
+        {
+            self.error("G9020", p.line, "`on:reorder=` on a `Tabs` with no `repeat` — the user drags the tabs a `repeat` makes, whose order is your data; a `Tab` line keeps the place the file gives it");
         }
     }
 
@@ -10533,7 +10550,11 @@ impl<'a> Compiler<'a> {
         // nothing.
         let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, 0, Some(PropKey::Color));
         if Some(accent) != crate::page::palette_color("accent").map(Value::VColor) {
-            for kind in [Kind::Check, Kind::Radio, Kind::Toggle] {
+            // The mark of a tab that is dragged (`Runtime::drop_mark`) is
+            // the `Tabs`' or the `Dock`'s.
+            let has = |kind: Kind| -> bool { self.page.nodes.iter().any(|node| node.kind == kind) };
+            let marked: Vec<Kind> = [Kind::Check, Kind::Radio, Kind::Toggle].into_iter().chain([Kind::Tabs, Kind::Dock].into_iter().filter(|kind| has(*kind))).collect();
+            for kind in marked {
                 let first = self.page.props.len() as u32;
                 self.page.props.push(Prop { key: PropKey::Color, value: accent });
                 self.page.kind_defaults.push(KindDefault { kind, props: (first, 1), variant: NO_STR });

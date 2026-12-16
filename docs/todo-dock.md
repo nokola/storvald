@@ -47,10 +47,10 @@ sub-line.
 | DK2: What to take from them, and what to leave | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
 | DK3: The ways to build it in gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15: Way 1, a `Dock` with `Pane`s written in the file (the user's choice) | DESIGN | no pane can be moved |
 | DK4: What code sees, and save and restore | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, with DK10's calls | DESIGN | a layout made by hand is gone at the next start |
-| DK5: Sizes: a side pane in epx, the middle by share | P1 | <span style='color:orange'>PENDING</span> - a dropped group's half (with the drag, DK6); the rest built 2026-12-15 | DESIGN | the file tree grows when the window does |
-| DK6: The drag: where a pane can be dropped | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
-| DK7: What it costs | P1 | <span style='color:orange'>PENDING</span> - the drag's counts (DK6); a bar's step measured 2026-12-15 | DESIGN | a drag that lags; a start that lays out twice |
-| DK8: The order to build it in | P1 | <span style='color:red'>TODO</span> agreed 2026-12-15 (the user): steps 1 to 3 are to be built, one after the other | DESIGN | — |
+| DK5: Sizes: a side pane in epx, the middle by share | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | the file tree grows when the window does |
+| DK6: The drag: where a pane can be dropped | P1 | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15 | DESIGN | — |
+| DK7: What it costs | P1 | <span style='color:lightgreen'>DONE</span> measured 2026-12-15 | DESIGN | a drag that lags; a start that lays out twice |
+| DK8: The order to build it in | P1 | <span style='color:lightgreen'>DONE</span> steps 1 to 3 built 2026-12-15; step 4 is LATER | DESIGN | — |
 | DK9: Questions for the user | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user): yes to all three | DESIGN | — |
 | DK10: Less to write: bars, saving, opening | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | each program writes its own saving |
 | DK11: How it is built inside gogo | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | — |
@@ -177,7 +177,7 @@ sub-line.
     enum is `WorkPane` for `Dock work`, and the layout is one part of
     `SavedLayout`, a list of `SavedBox`.
 
-- P1 · <span style='color:orange'>PENDING</span> · **DK5: Sizes: a side pane in epx, the middle by share.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK5: Sizes: a side pane in epx, the middle by share.**
   What a pane's `width=` says is how it behaves: `260` stays 260 when the
   window grows; `fill` takes what is left; two `fill` neighbors keep their
   shares. A bar writes back the same kind of number it found. The same rule
@@ -191,7 +191,7 @@ sub-line.
     the pane in it (a pane in a place wider than its `max_width=` fills
     it).
 
-- P1 · <span style='color:red'>TODO</span> · **DK6: The drag: where a pane can be dropped.**
+- P1 · <span style='color:orange'>PENDING</span> · **DK6: The drag: where a pane can be dropped.**
   As VS Code does it, read in `editorDropTarget.ts`:
   - On a group's tabs: the pane goes between the two tabs nearest.
   - In a group's middle (all but the outer tenth): it joins the group.
@@ -202,8 +202,42 @@ sub-line.
   window's own edge splits the whole Dock (VS Code has no such place for an
   editor; Visual Studio has).
   DESIGN, confidence medium.
+  - 2026-12-15, Claude's choices before the first line of code:
+    1. The mouse drags a tab once it moved past the dead zone of a drag; a
+       finger after it held the tab still for half a second, for a finger
+       that moves at once scrolls the strip.
+    2. Nothing moves until the drop. A line between two tabs, or a tint of
+       the room the pane will get, in the page's `accent`, says what the
+       drop will do; no mark, no change. So a step of the drag lays out
+       nothing.
+    3. A pane dropped beside a group takes half of it; at the Dock's own
+       edge (the outer 8) a third of the Dock, and the rest of it what is
+       left.
+    4. A group dropped in the middle of another joins it with all its
+       tabs, in their order.
+    5. The dropped pane is picked, and its group is the one in use.
+       `on:change=` comes when the pane did not show before.
+    6. A plain `Tabs` (TB10): its order is the program's data, so the drag
+       asks for a handler, `on:reorder=TabMoved`, which carries the tab and
+       its new place among the `repeat`'s tabs. With no such line its tabs
+       do not drag. A Dock keeps its order itself and needs no line.
+    7. Escape, or a lift where no mark is, changes nothing.
+    Not in it, LATER: a strip that scrolls while a tab is held at its end.
+  - BUILT 2026-12-15 (`crates/gogo-ui/src/tab_drag.rs`), as the seven
+    points say, with two things found on the way: the strips win over the
+    Dock's edge, or a tab dragged along a strip at the top would split the
+    Dock (so no drop above everything while tabs lie there); and a click
+    that shook, on the tab it pressed, still picks it. A row left inside a
+    row becomes part of it, so a bar moves the two panes beside it alone.
+    Checks: `dock::a_tab_is_dragged_along_its_strip`,
+    `a_pane_joins_another_group`, `a_pane_splits_a_group`,
+    `a_pane_dropped_at_the_edge_lies_beside_everything`,
+    `a_group_is_dragged_by_its_strip`,
+    `a_drop_with_no_mark_changes_nothing`, the tour's
+    `the_mark_of_a_dragged_pane_lies_over_the_pages` and
+    `escape_ends_the_drag_of_a_pane`.
 
-- P1 · <span style='color:orange'>PENDING</span> · **DK7: What it costs.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK7: What it costs.**
   The panes are the Dock's own children at all times; the layout says only
   which rectangle each has. So a drop, a bar's step and a restore make, move
   and free no node.
@@ -222,8 +256,11 @@ sub-line.
     2, 413 and 708 for the same 100 rows with a plain `Splitter`. A bar
     inside a column lays out that column alone. `dock_drop` comes with the
     drag.
+  - MEASURED 2026-12-15: `dock_drag_step` 0 allocations, nothing laid out;
+    `dock_drop` 7 allocations (short lists made once a drop), 454 nodes
+    placed, 40 measured.
 
-- P1 · <span style='color:red'>TODO</span> · **DK8: The order to build it in.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **DK8: The order to build it in.**
   1. The Splitter (todo-splitter.md), in Storvald between the files and the
      preview. Its bar is the Dock's bar.
   2. `Dock`: the file's layout, bars, groups with tabs, save and restore. No
@@ -244,6 +281,9 @@ sub-line.
     closes it, the layout kept a project in `tabs.json`). A width a person
     gave the list with step 1's bar is not carried over: it was another
     name, and the list opens 300 wide once.
+  - Step 3 BUILT 2026-12-15 (DK6), with the drag of a plain `Tabs`
+    (`on:reorder=`, todo-tabcontrol.md TB10): Storvald's project tabs drag
+    too.
 
 - P1 · <span style='color:deepskyblue'>DECIDED</span> · **DK9: Questions for the user.**
   1. Way 1: the first layout in the file, the person's in a saved value?

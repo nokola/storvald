@@ -205,8 +205,8 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 }
 
 /// The `Tabs` whose tab a handler on `node` under `event` carries: the
-/// `Tabs` itself for its own `on:change=`, `on:close=` and
-/// `on:activate=` (each is reported on a tab), and the `Tabs` of the
+/// `Tabs` itself for its own `on:change=`, `on:close=`,
+/// `on:reorder=` and `on:activate=` (each is reported on a tab), and the `Tabs` of the
 /// innermost `Tab` that `node` is or sits in.
 ///
 /// Needed so every handler of a tab says WHICH tab
@@ -217,7 +217,7 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
 /// Returns `None` for a node in no tab.
 fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
     if matches!(page.nodes[node].kind, Kind::Tabs | Kind::Dock) {
-        return matches!(event, "change" | "close" | "activate").then_some(node);
+        return matches!(event, "change" | "close" | "activate" | "reorder").then_some(node);
     }
     let mut at: NodeId = node;
     while at != NO_NODE {
@@ -510,6 +510,7 @@ fn value_from_event(ty: &str) -> Option<(&'static str, &'static str)> {
         "bool" => Some(("gogo_ui::EventKind::Change(gogo_ui::page::Value::VBool(v)) | gogo_ui::EventKind::Edit(gogo_ui::page::Value::VBool(v))", "*v")),
         "gogo_ui::LinkId" => Some(("gogo_ui::EventKind::RunActivate(v)", "*v")),
         "gogo_ui::TaskToggle" => Some(("gogo_ui::EventKind::TaskToggle(v)", "*v")),
+        "usize" => Some(("gogo_ui::EventKind::Reorder(v)", "*v")),
         _ => None,
     }
 }

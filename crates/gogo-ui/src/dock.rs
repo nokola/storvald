@@ -95,8 +95,8 @@ pub struct DockPane {
 #[derive(Clone, Debug)]
 pub(crate) struct Dock {
     /// Its place in `Page::docks`.
-    plan: usize,
-    root: Part,
+    pub(crate) plan: usize,
+    pub(crate) root: Part,
     /// What the next box made gets as its `Part::id`.
     next_id: u32,
     /// The group used last: code that asks for the picked pane and the tab
@@ -104,60 +104,60 @@ pub(crate) struct Dock {
     active: u32,
     /// For the panes of a `repeat`, by their place: the group one of them
     /// was used in last. A new item opens there.
-    used: Vec<(u16, u32)>,
+    pub(crate) used: Vec<(u16, u32)>,
     /// A pane code picked before its item came.
     wanted: Option<(u16, ItemKey)>,
     /// The boxes are to be placed again before the next look.
     pub(crate) is_stale: bool,
     /// A person moved, sized or picked something, or a saved layout was put
     /// back: it is worth saving.
-    is_changed: bool,
+    pub(crate) is_changed: bool,
 }
 
 /// One box of a layout: a split or a group.
 #[derive(Clone, Debug)]
-struct Part {
+pub(crate) struct Part {
     /// Names the box while it lives, wherever it lies in the tree.
-    id: u32,
+    pub id: u32,
     /// Its size along the split it is in.
-    size: Len,
+    pub size: Len,
     /// The node it is shown with. `NO_NODE` until the next `settle`.
-    node: NodeId,
-    holds: Holds,
+    pub node: NodeId,
+    pub holds: Holds,
 }
 
 #[derive(Clone, Debug)]
-enum Holds {
+pub(crate) enum Holds {
     Split { is_sideways: bool, parts: Vec<Part> },
     Group(Group),
 }
 
 /// Panes that share a place: one shows, under the tabs of all.
 #[derive(Clone, Debug)]
-struct Group {
+pub(crate) struct Group {
     /// The box of the file it started as, `NO_PART` for one a person made.
-    home: u32,
-    tabs: Vec<DockTab>,
+    pub home: u32,
+    pub tabs: Vec<DockTab>,
     /// The picked one's place in `tabs`.
-    picked: usize,
+    pub picked: usize,
 }
 
 /// A pane in its group.
 #[derive(Clone, Debug)]
-struct DockTab {
-    place: u16,
+pub(crate) struct DockTab {
+    pub place: u16,
     /// The item's key, for a pane of a `repeat`.
-    key: Option<ItemKey>,
+    pub key: Option<ItemKey>,
     /// `NO_NODE` while a saved layout names a pane whose item has not come:
     /// its place is kept, and nothing shows for it.
-    pane: NodeId,
-    tab: NodeId,
+    pub pane: NodeId,
+    pub tab: NodeId,
 }
 
 impl Group {
     /// The place of the pane that shows: the picked one, or while its item
     /// has not come the nearest one that is there.
-    fn shown(&self) -> Option<usize> {
+    pub fn shown(&self) -> Option<usize> {
         let is_here = |at: &usize| -> bool { self.tabs[*at].pane != NO_NODE };
         let picked: usize = self.picked.min(self.tabs.len());
         (0..self.tabs.len()).skip(picked).take(1).find(is_here).or_else(|| (0..picked).rev().find(is_here)).or_else(|| (picked..self.tabs.len()).find(is_here))
@@ -165,7 +165,7 @@ impl Group {
 
     /// Takes out the tab at `at`. The one before it is picked when it was
     /// the picked one (the first, when it was the first).
-    fn take(&mut self, at: usize) -> DockTab {
+    pub fn take(&mut self, at: usize) -> DockTab {
         let tab: DockTab = self.tabs.remove(at);
         if at < self.picked || (at == self.picked && at > 0) {
             self.picked -= 1;
@@ -183,7 +183,7 @@ impl Group {
 }
 
 impl Part {
-    fn group(&self) -> Option<&Group> {
+    pub fn group(&self) -> Option<&Group> {
         match &self.holds {
             Holds::Group(group) => Some(group),
             Holds::Split { .. } => None,
@@ -191,7 +191,7 @@ impl Part {
     }
 
     /// Every box of this one, itself first, a box before what it holds.
-    fn each<'a>(&'a self, see: &mut impl FnMut(&'a Part)) {
+    pub fn each<'a>(&'a self, see: &mut impl FnMut(&'a Part)) {
         see(self);
         if let Holds::Split { parts, .. } = &self.holds {
             for part in parts {
@@ -210,7 +210,7 @@ impl Part {
     }
 
     /// The first box `is` says yes to.
-    fn find<'a>(&'a self, is: &impl Fn(&Part) -> bool) -> Option<&'a Part> {
+    pub fn find<'a>(&'a self, is: &impl Fn(&Part) -> bool) -> Option<&'a Part> {
         if is(self) {
             return Some(self);
         }
@@ -220,7 +220,7 @@ impl Part {
         }
     }
 
-    fn find_mut<'a>(&'a mut self, is: &impl Fn(&Part) -> bool) -> Option<&'a mut Part> {
+    pub fn find_mut<'a>(&'a mut self, is: &impl Fn(&Part) -> bool) -> Option<&'a mut Part> {
         if is(self) {
             return Some(self);
         }
@@ -238,8 +238,9 @@ impl Part {
     fn prune(&mut self, page: &Page) -> bool {
         match &mut self.holds {
             Holds::Group(group) => group.tabs.is_empty() && !stays(page, group.home),
-            Holds::Split { parts, .. } => {
+            Holds::Split { is_sideways, parts } => {
                 parts.retain_mut(|part| !part.prune(page));
+                lift_shares(*is_sideways, parts);
                 if parts.len() > 1 {
                     return false;
                 }
@@ -248,6 +249,36 @@ impl Part {
                 false
             }
         }
+    }
+}
+
+/// Puts the boxes of a split that lies in `parts` the same way in its place,
+/// when all of them share its room: a row in a row is one row.
+///
+/// Needed because a bar moves the two boxes beside it, and those of the
+/// inner split were no neighbors of the outer one's. An inner split with a
+/// size in epx stays: how large its `fill` boxes are is not known here.
+fn lift_shares(is_sideways: bool, parts: &mut Vec<Part>) {
+    let mut at: usize = 0;
+    while at < parts.len() {
+        let (Len::Fill(share), Holds::Split { is_sideways: way, parts: inside }) = (parts[at].size, &mut parts[at].holds) else {
+            at += 1;
+            continue;
+        };
+        let shares: Option<f32> = inside.iter().map(|part| if let Len::Fill(share) = part.size { Some(share) } else { None }).sum();
+        let Some(total) = shares.filter(|total| *way == is_sideways && *total > 0.0) else {
+            at += 1;
+            continue;
+        };
+        let mut inside: Vec<Part> = std::mem::take(inside);
+        for part in &mut inside {
+            if let Len::Fill(own) = part.size {
+                part.size = Len::Fill(share * own / total);
+            }
+        }
+        let count: usize = inside.len();
+        parts.splice(at..=at, inside);
+        at += count;
     }
 }
 
@@ -286,7 +317,7 @@ fn key_text(key: &ItemKey) -> String {
 }
 
 /// The strip of tabs in the node of a group.
-fn strip_in(page: &Page, group: NodeId) -> NodeId {
+pub(crate) fn strip_in(page: &Page, group: NodeId) -> NodeId {
     page.children(group).find(|child| page.nodes[*child].kind == Kind::Tabs).unwrap_or(NO_NODE)
 }
 
@@ -312,7 +343,7 @@ impl Dock {
         dock
     }
 
-    fn new_id(&mut self) -> u32 {
+    pub(crate) fn new_id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1
     }
@@ -340,12 +371,12 @@ impl Dock {
         self.root.find(&|part| part.group().is_some()).map_or(0, |part| part.id)
     }
 
-    fn group(&self, id: u32) -> Option<&Group> {
+    pub(crate) fn group(&self, id: u32) -> Option<&Group> {
         self.root.find(&|part| part.id == id).and_then(Part::group)
     }
 
     /// The group that `is` says yes to, with its box.
-    fn group_mut(&mut self, is: impl Fn(&Part, &Group) -> bool) -> Option<(u32, &mut Group)> {
+    pub(crate) fn group_mut(&mut self, is: impl Fn(&Part, &Group) -> bool) -> Option<(u32, &mut Group)> {
         let part: &mut Part = self.root.find_mut(&|part| part.group().is_some_and(|group| is(part, group)))?;
         let id: u32 = part.id;
         match &mut part.holds {
@@ -356,13 +387,13 @@ impl Dock {
 
     /// Where the pane whose tab is `tab` sits: its group and its place
     /// there.
-    fn place_of(&self, tab: NodeId) -> Option<(u32, usize)> {
+    pub(crate) fn place_of(&self, tab: NodeId) -> Option<(u32, usize)> {
         let part: &Part = self.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|of| of.tab == tab)))?;
         Some((part.id, part.group()?.tabs.iter().position(|of| of.tab == tab)?))
     }
 
     /// Notes that the group `id` is in use, with the pane it shows.
-    fn note_use(&mut self, id: u32) {
+    pub(crate) fn note_use(&mut self, id: u32) {
         self.active = id;
         let Some(place) = self.group(id).and_then(|group| group.shown().map(|at| &group.tabs[at])).filter(|tab| tab.key.is_some()).map(|tab| tab.place) else { return };
         match self.used.iter_mut().find(|(of, _)| *of == place) {
@@ -403,7 +434,7 @@ impl Dock {
     }
 
     /// Puts a new split around everything.
-    fn wrap_root(&mut self, is_sideways: bool) {
+    pub(crate) fn wrap_root(&mut self, is_sideways: bool) {
         let id: u32 = self.new_id();
         let around = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Split { is_sideways, parts: Vec::new() } };
         let mut inside: Part = std::mem::replace(&mut self.root, around);
@@ -414,7 +445,7 @@ impl Dock {
     }
 
     /// Takes away what holds no pane any more.
-    fn prune(&mut self, page: &Page) {
+    pub(crate) fn prune(&mut self, page: &Page) {
         if self.root.prune(page) {
             let id: u32 = self.new_id();
             self.root = Part { id, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) };
@@ -1038,7 +1069,7 @@ impl Runtime {
 impl Dock {
     /// Shows the picked pane of each group, for code that asks before the
     /// next frame places the boxes.
-    fn write_looks_of_panes(&self, rt: &mut Runtime, page: &Page) {
+    pub(crate) fn write_looks_of_panes(&self, rt: &mut Runtime, page: &Page) {
         self.root.each(&mut |part| {
             if let Some(group) = part.group() {
                 show_group(rt, page, NO_NODE, group);

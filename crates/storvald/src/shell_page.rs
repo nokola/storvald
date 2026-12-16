@@ -100,6 +100,12 @@ impl Page<AppState> for ShellPage {
             }
             // Home never closes.
             Handler::TabClosed(_) => {}
+            Handler::ProjectMoved(Tab::Project(ItemKey::Str(path)), place) => {
+                host.app.move_project(Path::new(&path), place);
+                self.show_tabs(host);
+            }
+            // Home's tab stays the first.
+            Handler::ProjectMoved(..) => {}
         }
     }
 }

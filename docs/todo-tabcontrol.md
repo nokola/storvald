@@ -45,7 +45,7 @@ sub-line.
 | TB7: Tabs that do not fit: scroll, shrink, or a menu | P2 | <span style='color:red'>TODO</span> the user's call | DESIGN | the strip's last tabs are off screen with no sign they exist |
 | TB8: Ctrl+Tab and Ctrl+W reach no page while a field has the keyboard | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209` and `72a6439`; was TODO PROPOSED | GAP | the tab keys work until the user clicks into a text, then stop |
 | TB9: A middle click on a tab closes it | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO not checked | UNCHECKED | the mouse habit of every browser does nothing |
-| TB10: Drag a tab to reorder | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | tabs stay in the order they were opened |
+| TB10: Drag a tab to reorder | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | tabs stay in the order they were opened |
 | TB11: A picked tab's bold title keeps its room | P3 | <span style='color:red'>TODO</span> not checked | UNCHECKED | the tabs after the picked one move a pixel or two at each pick |
 | TB12: A recipe for tabs known when the file is written | DOC | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `8a08209`; was TODO PROPOSED | DOC | a settings page with three sections has no recipe to copy |
 | TB13: A List's `layout` is written by a `when` and by code | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-15, Storvald `adea2e6`; was TODO agreed 2026-12-15, build step 1 | BUILD | a list cannot turn from a strip into a column when the window narrows |
@@ -843,12 +843,21 @@ Breaks: none for Design A. TB5 changes one handler's shape (below).
     `tabs::the_keys_and_the_middle_button_of_a_tabs`. A `List`'s row
     has no such event.
 
-- P3 · <span style='color:orange'>LATER</span> · **TB10: Drag a tab to reorder.**
+- P3 · <span style='color:lightgreen'>DONE</span> · **TB10: Drag a tab to reorder.**
   `set_items` in a new order moves the rows and keeps each row's state.
   Missing: the drag itself (a row that follows the pointer, the others
   making room). The same work serves a list reordered by hand.
   USER SEES: tabs stay in the order they were opened.
   DESIGN, confidence low.
+  - SHIPPED (2026-12-15): `on:reorder=TabMoved` on a `Tabs` with a
+    `repeat` lets the user drag its tabs, and the handler gets the tab and
+    its new place (`Handler::TabMoved(Tab, usize)`); the page orders its
+    items. A line shows the place; the others do not make room, so a step
+    of the drag lays out nothing. A finger drags a tab it held for half a
+    second. Checks: `tabs::a_tab_is_dragged_to_another_place`, the tour's
+    `a_dragged_tab_gets_the_place_it_was_dropped_at`, Storvald's
+    `a_projects_tab_is_dragged_to_another_place`. A `List`'s rows do not
+    drag.
 
 - P3 · <span style='color:red'>TODO</span> · **TB11: A picked tab's bold title keeps its room.**
   RT19 keeps the room of a box whose own `when` turns it bold. A tab's

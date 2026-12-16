@@ -253,6 +253,52 @@ fn the_keys_and_the_middle_button_of_a_tabs() {
     assert!(fx.key(Key::Char('w'), Mods::NONE).is_empty());
 }
 
+/// `on:reorder=`: the mouse drags a tab of the `repeat` to another place,
+/// with a line there, and the lift raises the tab with its new place. A tab
+/// the file writes keeps its own, and with no such line none drags.
+#[test]
+fn a_tab_is_dragged_to_another_place() {
+    let reorder: String = STRIP.replace("on:close=TabClosed {\n", "on:close=TabClosed, on:reorder=TabMoved {\n").replace("Tab home title=\"Home\"\n", "Tab home title=\"Home\"\n                Tab news title=\"News\"\n").replace("title=$item.title", "title=\"p\"");
+    let standing: String = reorder.replace("layout Row", "layout Column").replace("height=36", "height=fill");
+    for (src, is_down) in [(&reorder, false), (&standing, true)] {
+        let mut fx: Fx = Fx::new(src, &[7, 8, 9]);
+        let rows: Vec<NodeId> = fx.rows();
+        // The near or the far part of a tab, along the way the tabs lie.
+        let at = |fx: &Fx, row: NodeId, part: f32| -> PointEpx {
+            let r: RectEpx = fx.rect(row);
+            if is_down { PointEpx { x: r.x + gogo_ui::Epx(3.0), y: r.y + r.h * part } } else { PointEpx { x: r.x + r.w * part, y: r.y + gogo_ui::Epx(3.0) } }
+        };
+        let drag = |fx: &mut Fx, from: PointEpx, to: PointEpx| -> (bool, EventList) {
+            let mut events: EventList = EventList::new();
+            let mut has_mark: bool = false;
+            for (phase, at) in [(Phase::Down, from), (Phase::Move, to), (Phase::Up, to)] {
+                events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t: 1.0, id: gogo_ui::MOUSE_ID, tool: gogo_ui::Tool::Mouse, buttons: Buttons::PRIMARY, ..Touch::PLAIN }));
+                fx.frame();
+                has_mark |= fx.rt.drop_mark(&fx.page).is_some();
+            }
+            assert!(fx.rt.drop_mark(&fx.page).is_none());
+            (has_mark, events)
+        };
+        // `rows`: Home, News, 7, 8, 9. Each drag: the tab, where to, and the
+        // place it is told.
+        for (from, (to, part), place) in [(4, (2, 0.1), Some(0)), (2, (4, 0.9), Some(2)), (2, (3, 0.9), Some(1)), (3, (0, 0.1), Some(0)), (3, (2, 0.9), None), (0, (4, 0.9), None)] {
+            let (start, end): (PointEpx, PointEpx) = (at(&fx, rows[from], 0.1), at(&fx, rows[to], part));
+            let (has_mark, events) = drag(&mut fx, start, end);
+            assert_eq!(has_mark, place.is_some(), "{from} to {to}");
+            let moved: Vec<(String, EventKind, NodeId)> = fx.heard(&events).into_iter().filter(|(_, kind, _)| matches!(kind, EventKind::Reorder(_))).collect();
+            let wanted: Vec<(String, EventKind, NodeId)> = place.map(|place| ("TabMoved".to_string(), EventKind::Reorder(place), rows[from])).into_iter().collect();
+            assert_eq!(moved, wanted, "{from} to {to}");
+            assert_eq!(fx.rows(), rows, "the page's code moves it");
+        }
+    }
+    let mut fx: Fx = Fx::new(STRIP, &[7, 8]);
+    let (from, to): (RectEpx, RectEpx) = (fx.rect(fx.rows()[2]), fx.rect(fx.rows()[1]));
+    for (phase, at) in [(Phase::Down, from.center()), (Phase::Move, to.center())] {
+        fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase, at, t: 1.0, id: gogo_ui::MOUSE_ID, tool: gogo_ui::Tool::Mouse, buttons: Buttons::PRIMARY, ..Touch::PLAIN });
+    }
+    assert!(fx.rt.drop_mark(&fx.page).is_none(), "nobody would hear of it");
+}
+
 /// A Tabs page with `body` as the Tabs' body.
 fn tabs_page(body: &str) -> String {
     format!("View v {{\n    Tabs tabs width=fill, height=36 {{\n{body}\n    }}\n}}\n")
@@ -282,6 +328,12 @@ fn a_tabs_written_wrong_is_refused_with_a_way_out() {
     // A close request has a handler only on a Tabs and on a Tab.
     let text: String = messages("View v { Button b text=\"x\", on:close=Gone }");
     assert!(text.contains("G0072"), "{text}");
+    // Tabs the file writes out have the file's order.
+    refused("View v { Tabs tabs on:reorder=Moved { layout Row { Tab a { Label text=\"a\" } } } }".to_string(), "with no `repeat`");
+    let text: String = messages("View v { Dock work on:reorder=Moved { template Tab $title=\"\" { Label text=$title } layout Row { Pane a title=\"a\" { } } } }");
+    assert!(text.contains("G0072") && text.contains("moves its panes by itself"), "{text}");
+    let text: String = messages("View v { List l on:reorder=Moved { repeat xs by $item.id { ListItem { Label text=\"a\" } } } }");
+    assert!(text.contains("G0072") && text.contains("`on:reorder` is a `Tabs`'"), "{text}");
     // What a List's line takes and a Tabs' does not.
     for word in ["select=one", "layout=Row"] {
         let text: String = messages(&format!("View v {{ Tabs tabs {word} {{ layout Row {{ Tab a {{ Label text=\"a\" }} }} }} }}"));

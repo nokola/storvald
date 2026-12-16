@@ -2001,8 +2001,10 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   layout says only which rectangle it has, so a change makes and frees no
   node. What is in a pane has no say in the size of the panes. The build
   writes the panes as an enum (`Dock work` gives `WorkPane`), as it does
-  the tabs of a `Tabs`. `Runtime::save_layout` gives the layout a person
-  made with the sizes of the page's Splitters. A line that does not fit
+  the tabs of a `Tabs`. A pane is dragged by its tab into another place,
+  to a side of one, or to the Dock's edge; a mark shows the room it will
+  get, and nothing is laid out before the drop (`src/tab_drag.rs`).
+  `Runtime::save_layout` gives the layout a person made with the sizes of the page's Splitters. A line that does not fit
   this is G7028.
 - **`Document`** — a long text code writes (`set_markdown`, `set_text`,
   `append_markdown`), laid out a few blocks at a time (design:
