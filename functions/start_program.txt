@@ -1,4 +1,4 @@
-# `start_program` at commit 7f6bec091b5a8a79917177f0234fc98fc4c6a4b9: instructions by function, 748594 in all.
+# `start_program` at commit dd9d2e01cbfdd66ae617d124f03c2babfbe49586: instructions by function, 748495 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 50126 __memcpy_avx_unaligned_erms
@@ -41,7 +41,7 @@
 3276 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 3204 <swash::metrics::MetricsProxy>::from_font
 3200 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
-3191 gogo_ui::runtime::resolve_into
+3194 gogo_ui::runtime::resolve_into
 3135 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 3096 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 3036 gogo_text::parley_parts::place_line::<()>
@@ -75,16 +75,16 @@
 1252 <gogo_ui::page::Page>::from_static
 1192 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 1152 core::str::converts::from_utf8
+1148 turbodot::pictures::image_table
 1132 __memset_avx2_unaligned_erms
-1110 turbodot::pictures::image_table
 1085 <alloc::vec::Vec<harfrust::ot::lookup::coverage::Coverage> as alloc::vec::spec_from_iter::SpecFromIter<harfrust::ot::lookup::coverage::Coverage, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>>::from_iter
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1061 harfrust::tag::tags_from_language
 1026 <gogo_ui::layout::Lay>::stack_min
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
-991 __memcmp_avx2_movbe
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
+971 __memcmp_avx2_movbe
 967 <gogo_ui::layout::Lay>::size_at_flag'2
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 910 <gogo_ui::layout::Lay>::inner_inset
@@ -126,9 +126,9 @@
 584 <fontique::collection::query::Query>::first_available_font
 582 unlink_chunk.isra.0
 576 core::slice::memchr::memchr_aligned
-570 gogo_ui::runtime::ladder_node
 570 harfrust::ot::lookup::build::build_lookup
 563 <gogo_text::TextEngine>::measured_keyed
+562 gogo_ui::runtime::ladder_node::<false>
 559 <harfrust::shaper_font::ShaperFont>::new
 550 core::unicode::unicode_data::conversions::to_lower
 544 <fontique::collection::query::QueryFont>::load
@@ -447,7 +447,6 @@
 63 <fontique::collection::CommonData>::merge_families
 61 <turbodot::program::Program<storvald_perf::AppState>>::open
 61 gogo_ui::runtime::compose_anim
-60 <gogo_ui::page::Images>::from_names::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, core::option::Option<&[u8]>)>, turbodot::pictures::image_table::{closure#0}>>
 60 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 60 harfrust::ot::lookup::gsub::apply_ligature::<2>
 59 <gogo_ui::runtime::Runtime>::glide_in_place
@@ -485,7 +484,6 @@
 47 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::initialize<<std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::get_or_init<<read_fonts::model::font::SharedFont>::style_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 46 <gogo_ui::layout::LayoutCache>::run
 45 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::kern
-45 <turbodot::pages::PageStack>::next_selects
 45 <turbodot::pages::PageStack>::next_settled_arrangements
 44 storvald_perf::counts::counted::<storvald_perf::scenarios::start_program::{closure#0}>::{closure#0}
 43 <read_fonts::FontRef>::from_index
@@ -507,7 +505,6 @@
 42 harfrust::ot::lookup::build::lookup_count
 41 <gogo_ui::draw::DrawCache>::run
 40 core::ptr::drop_glue::<gogo_ui::layout::Tables>
-39 <gogo_ui::runtime::Runtime>::take_selects
 39 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::get_or_init<<read_fonts::model::font::SharedFont>::unicode_charmap::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 39 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 38 <read_fonts::tables::gdef::Gdef>::mark_attach_class_def
@@ -527,7 +524,8 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
-34 0x00000000050db680
+35 <turbodot::pages::PageStack>::next_selects
+34 0x00000000050dc680
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
@@ -617,10 +615,10 @@
 11 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
 10 __glibc_morecore
-9 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 9 brk
 8 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 8 <std::time::Instant>::now
+6 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 6 <read_fonts::tables::os2::Os2>::s_typo_ascender
 6 <read_fonts::tables::os2::Os2>::s_typo_descender
 6 <read_fonts::tables::os2::Os2>::s_typo_line_gap

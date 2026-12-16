@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 7f6bec091b5a8a79917177f0234fc98fc4c6a4b9: instructions by function, 4313411 in all.
+# `first_frame_of_controls_page` at commit dd9d2e01cbfdd66ae617d124f03c2babfbe49586: instructions by function, 4312961 in all.
 # A function's own code only: what it calls is counted at the called function.
 423040 <gogo_ui::page::Page>::kind_default::{closure#0}
 329392 <gogo_ui::page::Page>::prop_by_id
@@ -14,7 +14,7 @@
 60340 <read_fonts::tables::cmap::Cmap4>::find_segment
 58920 parley_engine::shape::shaped_text::push_glyph_buffer
 56345 harfrust::ot::lookup::walk_sharing_second_glyph
-54311 gogo_ui::runtime::resolve_into
+54319 gogo_ui::runtime::resolve_into
 52946 <parley::layout::line_break::BreakLines<()>>::break_next
 52158 <gogo_ui::layout::Lay>::size_at_flag'2
 52072 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -83,10 +83,10 @@
 9362 <parley::layout::line_break::LineBoxMetrics>::add_style
 9176 gogo_text::parley_parts::face_and_lines
 9104 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
-9056 gogo_ui::runtime::ladder_node
 9052 <fontique::collection::query::Query>::first_available_font
 8866 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 8712 <gogo_ui::layout::Lay>::stack_min
+8701 gogo_ui::runtime::ladder_node::<false>
 8432 <fontique::collection::query::QueryFont>::load
 8089 gogo_ui::runtime::shown_for_key
 8060 <parlance::generic_family::GenericFamily>::parse
@@ -329,18 +329,16 @@
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-78 <gogo_ui::runtime::Runtime>::take_selects
 76 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
-70 0x00000000050db680
+70 0x00000000050dc680
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 <gogo_ui::layout::LookCopy>::take
 67 gogo_ui::runtime::find_rule
 63 gogo_ui::layout::diff_pairs::<f32>
-62 <turbodot::pages::PageStack>::next_selects
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 50 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
@@ -351,6 +349,7 @@
 44 <gogo_ui::anim::Easing>::apply
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::get_mut
+43 <turbodot::pages::PageStack>::next_selects
 42 <turbodot::pages::PageUi>::root_pose
 42 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
@@ -372,8 +371,8 @@
 24 gogo_ui::layout::sym_diff_nodes
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
-18 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 12 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
+12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop

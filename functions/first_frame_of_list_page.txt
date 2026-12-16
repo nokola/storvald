@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 7f6bec091b5a8a79917177f0234fc98fc4c6a4b9: instructions by function, 16919302 in all.
+# `first_frame_of_list_page` at commit dd9d2e01cbfdd66ae617d124f03c2babfbe49586: instructions by function, 16918574 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483273 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -19,7 +19,7 @@
 244334 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 232928 <parley_engine::shape::shaped_text::ShapedText>::push_run
 214398 harfrust::shape::shape_with_font
-187930 gogo_ui::runtime::resolve_into
+187938 gogo_ui::runtime::resolve_into
 184884 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 183258 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178920 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
@@ -68,7 +68,7 @@
 42016 parley::layout::line_break::hanging_whitespace::<()>
 41814 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
 41612 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
-40925 gogo_ui::runtime::ladder_node
+40292 gogo_ui::runtime::ladder_node::<false>
 39592 <gogo_ui::layout::Lay>::bare_image_in_column
 39443 <gogo_ui::layout::Lay>::main_min
 39290 <gogo_ui::tree::PlacedTree>::build
@@ -319,7 +319,7 @@
 138 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-126 0x00000000050db680
+126 0x00000000050dc680
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
 118 <gogo_ui::runtime::Runtime>::compose_motion
@@ -336,7 +336,6 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::runtime::copy_repeat_rows
 82 <gogo_ui::layout::LookCopy>::take
-78 <gogo_ui::runtime::Runtime>::take_selects
 76 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
@@ -347,7 +346,6 @@
 68 systrim.constprop.0
 67 gogo_ui::runtime::find_rule
 63 gogo_ui::layout::diff_pairs::<f32>
-62 <turbodot::pages::PageStack>::next_selects
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 50 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
@@ -360,6 +358,7 @@
 44 <gogo_ui::anim::Easing>::apply
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::get_mut
+43 <turbodot::pages::PageStack>::next_selects
 42 <turbodot::pages::PageUi>::root_pose
 42 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
@@ -378,7 +377,7 @@
 24 gogo_ui::layout::sym_diff_nodes
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
-18 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
+12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 11 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::after_layout
 10 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop
