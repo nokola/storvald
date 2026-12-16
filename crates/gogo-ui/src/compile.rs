@@ -7991,9 +7991,12 @@ impl<'a> Compiler<'a> {
                 // An item's field in a placement word (`width=$item.w`):
                 // the row's number arrives with its item, through the prop
                 // kept here for the row's bind site. A `$value`
-                // (`height=$tall`) is kept too: a page read in a theme
-                // variant reads it again (`Runtime::set_theme_variant`).
-                if matches!(prop.value, Value::VItem(_) | Value::VRef { .. }) {
+                // (`height=$tall`) that a theme variant gives another value
+                // is kept too: a page read in that variant reads it again
+                // (`Runtime::set_theme_variant`). The `theme` blocks were
+                // read before the boxes (pass 1).
+                let is_of_variant = |name: StrId| self.page.theme.iter().any(|entry| entry.variant != NO_STR && entry.name == name);
+                if matches!(prop.value, Value::VItem(_)) || matches!(prop.value, Value::VRef { name, .. } if is_of_variant(name)) {
                     tmp.props.push(prop);
                 }
                 placement_props.push(prop);

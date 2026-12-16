@@ -1609,7 +1609,7 @@ impl PageStack {
     /// nothing then.
     pub fn next_selects(&mut self, from: usize) -> Option<(PageId, EventList)> {
         for at in from..self.pages.len() {
-            let Some(page) = self.pages[at].as_mut() else { continue };
+            let Some(page) = self.pages[at].as_mut().filter(|page| page.runtime.has_selects_owed()) else { continue };
             let events: EventList = page.runtime.take_selects(&page.page);
             if !events.is_empty() {
                 return Some((PageId(at), events));

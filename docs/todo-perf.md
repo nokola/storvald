@@ -1634,6 +1634,25 @@ ideas, and what the code says:
       dropped (+271, a list of forced states more).
     - Every other count under the line; no allocation count moved.
       Locally (`gt5a`) none of the written counts moved.
+  - FIXED 2026-12-16 (the user: "PF17 - fix", and "ok" to this push's
+    rises of 0.2 to 0.7 %, read as: fix the causes named): the four
+    causes of the two runs above.
+    - The `on:select` relay: `PageStack::next_selects` asks a page's
+      runtime `has_selects_owed()` (one inlined test) before
+      `take_selects`.
+    - The `$value` sizes: `ladder_node` comes in two, with a theme
+      variant in force and with none (`ladder_of`, picked once a pass
+      over the nodes), so a page with no variant pays nothing per node;
+      and the compiler keeps a `$value` size in its node's properties
+      only when a `theme <variant>` gives that value another one, so a
+      row's copy copies no more than before on a page with none.
+    - The Radio fix: a Button's press reads its own `on:` lines for an
+      `on:change=` (`Page::hears`), with no look-up of the word among
+      all the page's strings. That look-up is the likely cause of the
+      `memcmp` rises (a dock drop, leaving a page and coming back):
+      proven or not by the next run.
+    - Proof: GitHub's perf job of the push, read against `7f6bec0`.
+      PENDING - that run.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

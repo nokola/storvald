@@ -5828,6 +5828,15 @@ impl Runtime {
     /// page's code and lays the page out again in the same frame.
     ///
     /// Returns no event, and allocates nothing, while none is owed.
+    /// Whether a Document's `on:select` is owed (`take_selects`).
+    ///
+    /// Needed so a host asks every page each frame for the price of one
+    /// test: nearly no frame owes one.
+    #[inline]
+    pub fn has_selects_owed(&self) -> bool {
+        !self.selects_owed.is_empty()
+    }
+
     pub fn take_selects(&mut self, page: &Page) -> crate::input::EventList {
         let mut events: crate::input::EventList = crate::input::EventList::new();
         for node in std::mem::take(&mut self.selects_owed) {
@@ -10139,12 +10148,25 @@ impl Resolved {
     }
 }
 
+/// One of the two `ladder_node`s.
+type LadderNode = fn(&Page, &Runtime, NodeId, &mut Vec<(NodeId, Prop)>) -> Placement;
+
+/// `ladder_node` for the theme variant in force, or for none.
+///
+/// Needed so a page with no variant in force pays nothing per node for
+/// the `$value` sizes a variant reads again: the test is made once a
+/// pass over the nodes, not once a node.
+fn ladder_of(rt: &Runtime) -> LadderNode {
+    if rt.variant == NO_STR { ladder_node::<false> } else { ladder_node::<true> }
+}
+
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), dock_seats: rt.dock_seats.clone(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
         let span_start: u32 = r.overrides.len() as u32;
-        let placement: Placement = ladder_node(page, rt, id, &mut r.overrides);
+        let placement: Placement = ladder(page, rt, id, &mut r.overrides);
         r.override_span.push((span_start, r.overrides.len() as u32 - span_start));
         r.placement.push(placement);
     }
@@ -10201,12 +10223,14 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
 ///
 /// A static node (B36-DES stage 1) keeps its declared placement and has
 /// no `when` to scan: nothing pushed, nothing asked of the states.
-fn ladder_node(page: &Page, rt: &Runtime, id: NodeId, out: &mut Vec<(NodeId, Prop)>) -> Placement {
+///
+/// `IN_VARIANT`: a theme variant is in force (`ladder_of` picks).
+fn ladder_node<const IN_VARIANT: bool>(page: &Page, rt: &Runtime, id: NodeId, out: &mut Vec<(NodeId, Prop)>) -> Placement {
     let node = &page.nodes[id];
     let mut placement = node.placement;
     // A `$value` in a size word of the node's line (`height=$tall`), read
     // again in the theme variant in force: the build read the defaults.
-    if rt.variant != NO_STR {
+    if IN_VARIANT {
         for p in &page.props[node.props.0 as usize..(node.props.0 + node.props.1) as usize] {
             if p.key.is_placement() && matches!(p.value, Value::VRef { .. }) {
                 apply_placement(&mut placement, page, *p, rt.variant);
@@ -11501,10 +11525,11 @@ fn fill_ladder_full(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     ladder_placement.clear();
     ladder_motion.clear();
     ladder_seat.clear();
+    let ladder = ladder_of(rt);
     for i in 0..n {
         let id = NodeId::from_index(i);
         let start: usize = r.overrides.len();
-        let placement: Placement = ladder_node(page, rt, id, &mut r.overrides);
+        let placement: Placement = ladder(page, rt, id, &mut r.overrides);
         r.override_span.push((start as u32, (r.overrides.len() - start) as u32));
         let (m, seat) = ladder_motion_and_seat(page, rt, id, &r.overrides[start..]);
         r.placement.push(placement);
@@ -11542,10 +11567,11 @@ fn reladder(page: &Page, rt: &mut Runtime, r: &mut Resolved, reach: &[NodeId]) -
     // The sum of the deltas spliced so far: the recorded start of every
     // later span is stale by this much until the pass below.
     let mut shift: i64 = 0;
+    let ladder = ladder_of(rt);
     for id in reach {
         let i = id.index();
         entries.clear();
-        let placement: Placement = ladder_node(page, rt, *id, &mut entries);
+        let placement: Placement = ladder(page, rt, *id, &mut entries);
         let (start0, len) = r.override_span[i];
         let start: usize = (start0 as i64 + shift) as usize;
         let len: usize = len as usize;

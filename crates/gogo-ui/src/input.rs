@@ -720,7 +720,7 @@ impl Page {
     fn names_no_handler(&self, event: &Event) -> bool {
         match event.kind {
             EventKind::Activate if self.nodes[event.node].kind == Kind::Radio => true,
-            EventKind::Activate if self.nodes[event.node].kind == Kind::Button => event_action(self, event.node, "change").is_some(),
+            EventKind::Activate if self.nodes[event.node].kind == Kind::Button => self.hears(event.node, "change"),
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
             EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick => true,
@@ -728,6 +728,17 @@ impl Page {
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
         }
+    }
+
+    /// Whether `node`'s own line hears `event` (`on:change=`).
+    ///
+    /// Needed at every press of a Button with no action: it reads the
+    /// node's own few `on:` lines, where `event_action` looks the word up
+    /// among all the page's strings first.
+    #[inline]
+    fn hears(&self, node: NodeId, event: &str) -> bool {
+        let (first, count) = self.nodes[node].handlers;
+        self.handlers[first as usize..(first + count) as usize].iter().any(|handler| self.str(handler.event) == event)
     }
 }
 
