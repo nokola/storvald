@@ -1653,6 +1653,18 @@ ideas, and what the code says:
       proven or not by the next run.
     - Proof: GitHub's perf job of the push, read against `7f6bec0`.
       PENDING - that run.
+    - CHECKED 2026-12-16, GitHub's run of `dd9d2e0`: green. Against
+      `7f6bec0`: a still frame -4.6 % (2,227 to 2,124), a slid frame
+      -3.6 %, leaving a page and coming back -1.45 % (`take_selects`
+      -1,053), opening the controls page -0.36 % (`ladder_node` now
+      `ladder_node::<false>`, `event_action` -280), a dock drop -0.13 %
+      (`memcmp` -2,849). Opening the list page +0.11 %: `memcmp`
+      +2,335, the size of the dock drop's drop, read as a one-time cost
+      that now lands in this scenario (not proven). Against `5d62a58`,
+      before the relay: a still frame +53 (2,071 to 2,124), all of it
+      `next_selects` asking each page `has_selects_owed()`.
+    - ACCEPTED 2026-12-16 (the user: "+53 is ok"): the still frame's
+      +53. Nothing of these two runs is left.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
