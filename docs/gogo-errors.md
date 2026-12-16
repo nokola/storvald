@@ -1265,9 +1265,6 @@ that line. Rebuild the app once; from then on the picture reloads like
 any other value. The compile-time switch is
 `CompileOptions::refuse_new_keys_and_pictures` (`gogo_ui::reload`).
 
-A page compiled for a running program to show, as a tool's preview of a
-file (`reload::compile_for_build`), shows anyway, with the picture empty.
-
 ## G2022 — an `atlas` line that is not the build's (hot reload)
 
 An atlas is cut when the app is built: the build reads the picture's
@@ -3099,8 +3096,7 @@ Same rule as G2021 for `/key`: a reload shows text through the key table
 the app was built with, so a key it never baked has no string in any
 language. Rebuild once to add the key. Changing the English of an
 existing key needs a rebuild too: the reload refuses it as G8001, because
-the table still holds the old string. A preview compiled for the build
-(`reload::compile_for_build`) shows the page anyway, the words in English.
+the table still holds the old string.
 
 ## G9002 — repeat/slot clause shape
 

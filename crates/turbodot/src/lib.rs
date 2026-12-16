@@ -62,9 +62,9 @@
 //!   code, so its buttons do nothing; it shows its root even when its
 //!   file opens it hidden. A file the program was not built with, as a
 //!   tool's preview of a `.gogo` file being written, is one too:
-//!   `FileOnlyPage::compiled(page)`, the page compiled for the program's
-//!   build (`gogo::reload::compile_for_build`) so its pictures are the
-//!   program's.
+//!   `FileOnlyPage::with_files(PageWithFiles::read(compiled, &res_folder))`,
+//!   the page compiled alone with the pictures and fonts it names read
+//!   from its own folders.
 //! - One page behind several others (a painting, a game's world) is the
 //!   backdrop page: `host.nav.set_backdrop(..)` says which. A page drawn
 //!   on it says `backdrop` in its file (`page { backdrop  View root
@@ -249,6 +249,8 @@ pub mod orientation;
 #[cfg(feature = "ui")]
 mod page;
 #[cfg(feature = "ui")]
+mod page_with_files;
+#[cfg(feature = "ui")]
 mod page_ui;
 #[cfg(feature = "ui")]
 pub mod pages;
@@ -329,7 +331,9 @@ pub use language::Language;
 #[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
-pub use pages::TexturePlacement;
+pub use pages::{PictureFile, TexturePlacement};
+#[cfg(feature = "ui")]
+pub use page_with_files::{PageFile, PageWithFiles};
 #[cfg(feature = "ui")]
 pub use page_ui::Layout;
 #[cfg(feature = "ui")]

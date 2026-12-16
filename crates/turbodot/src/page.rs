@@ -1311,9 +1311,9 @@ pub(crate) trait PageObject<A> {
     /// The page's picture, as the program shows it from then on: its
     /// built file's, through `reload`, which keeps it in step with the
     /// file while hot reload is on; or one compiled while the program
-    /// runs (`FileOnlyPage::compiled`). Called once, when the page is
-    /// made.
-    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page;
+    /// runs, whose pictures and fonts join `assets`
+    /// (`FileOnlyPage::with_files`). Called once, when the page is made.
+    fn open_page(&mut self, reload: &mut Reloader, assets: &mut crate::pages::UiAssets) -> gogo_ui::Page;
     /// Type of client's struct.
     fn page_type(&self) -> TypeId;
     /// Name of client's struct's type (`std::any::type_name`), for a
@@ -1559,7 +1559,7 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
 
 impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
-    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+    fn open_page(&mut self, reload: &mut Reloader, _assets: &mut crate::pages::UiAssets) -> gogo_ui::Page {
         reload.open(P::PAGE)
     }
     fn page_type(&self) -> TypeId {
@@ -1707,7 +1707,7 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
 pub(crate) struct Cached<P, H>(pub P, pub HandlerTable<H>);
 
 impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
-    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+    fn open_page(&mut self, reload: &mut Reloader, _assets: &mut crate::pages::UiAssets) -> gogo_ui::Page {
         reload.open(P::PAGE)
     }
     fn page_type(&self) -> TypeId {
@@ -1964,7 +1964,7 @@ pub struct FileOnlyPage {
 enum FileOnly {
     Built(&'static BuiltPage),
     /// Taken out when the page is made (`PageObject::open_page`).
-    Compiled(Option<Box<gogo_ui::Page>>),
+    WithFiles(Option<Box<crate::page_with_files::PageWithFiles>>),
 }
 
 impl FileOnlyPage {
@@ -1973,25 +1973,23 @@ impl FileOnlyPage {
         FileOnlyPage { file: FileOnly::Built(built) }
     }
 
-    /// The page of a file compiled while the program runs: the preview of
-    /// a `.gogo` file someone writes, as a tool for pages shows it.
+    /// The page of a file compiled while the program runs, with the
+    /// pictures and fonts it names: the preview of a `.gogo` file someone
+    /// writes, as a tool for pages shows it. Its pictures and fonts join
+    /// the program's when the page is made.
     ///
     /// Needed for a file the program was not built with: it has no `PAGE`
-    /// to name.
-    ///
-    /// Gotcha: compile it for the program's build
-    /// (`gogo::reload::compile_for_build` with `ui::BUILT.tables`): a page
-    /// compiled alone numbers its pictures in a table of its own, and the
-    /// program's pictures with those numbers would show in their place.
+    /// to name, and its pictures and fonts are not the program's.
     ///
     /// ```ignore
-    /// let compiled = gogo::reload::compile_for_build(&text, "menu.gogo", &loader, ui::BUILT.tables);
-    /// if !gogo::has_errors(&compiled.diags) {
-    ///     host.nav.set_child_page(NAMES.preview, FileOnlyPage::compiled(compiled.page));
-    /// }
+    /// // On a thread: the compile and the reads.
+    /// let compiled = gogo::compile_with(&text, &loader, CompileOptions { source_name: "menu.gogo", ..CompileOptions::default() });
+    /// let page = PageWithFiles::read(compiled, &crate_folder);
+    /// // Then, in the page that shows it:
+    /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
-    pub fn compiled(page: gogo_ui::Page) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Compiled(Some(Box::new(page))) }
+    pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))) }
     }
 }
 
@@ -2004,10 +2002,10 @@ impl<A: 'static> IntoPage<A, AsFileOnlyPage> for FileOnlyPage {
 }
 
 impl<A: 'static> PageObject<A> for FileOnlyPage {
-    fn open_page(&mut self, reload: &mut Reloader) -> gogo_ui::Page {
+    fn open_page(&mut self, reload: &mut Reloader, assets: &mut crate::pages::UiAssets) -> gogo_ui::Page {
         match &mut self.file {
             FileOnly::Built(built) => reload.open(built),
-            FileOnly::Compiled(page) => *page.take().expect("a page is made once from its compiled file"),
+            FileOnly::WithFiles(page) => page.take().expect("a page is made once from its compiled file").into_page(assets),
         }
     }
     fn page_type(&self) -> TypeId {

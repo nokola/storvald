@@ -1012,17 +1012,76 @@ fn a_gogo_files_page_shows_beside_its_text() {
     save(&mut program, "ui/look.gogo", "$ink = #FF0000\n$ink = #00FF00\n");
     let problem: String = previewed(&mut program, "ui/menu.gogo", "hello").0.expect("a mistake in the file it uses shows");
     assert!(problem.starts_with("look.gogo, line 2: "), "{problem}");
-    // A picture Storvald was not built with: the page shows, the picture
-    // with nothing in it, not a picture of Storvald's own.
+    // The project's own picture and font, from the folder of its
+    // `Cargo.toml` (here the project's): a picture that is not there shows
+    // nothing, and the line over the page says which.
+    let picture = |red: u8| Picture { width: 3, height: 2, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: [red, 100, 50, 255].repeat(6).into_boxed_slice() } };
+    std::fs::create_dir_all(folder.join("art")).expect("the folder can be made");
+    picture(200).save_png(&folder.join("art/moon.png")).expect("the picture can be written");
+    let mono: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/Roboto Mono Regular.ttf"));
+    std::fs::copy(mono, folder.join("art/mono.ttf")).expect("the font can be copied");
     save(&mut program, "ui/look.gogo", "$ink = #FF0000\n");
-    save(&mut program, "ui/menu.gogo", "View menu {\n    Label hello text=\"Pictured\"\n    Image moon source=\"res://moon.png\", width=10, height=10\n}\n");
-    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (Some("Line 3: a picture Storvald was not built with shows nothing here.".to_string()), Some("Pictured".to_string())));
-    in_preview(&mut program, "ui/menu.gogo", |_, host| {
-        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
-            let moon: NodeId = host.ui.page.find("moon").expect("the page has its Image");
-            assert_eq!(host.ui.page.prop(moon, PropKey::Source), Some(Value::VImage(turbodot::gogo::NO_IMAGE)));
-        });
-    });
+    save(&mut program, "ui/menu.gogo", "View menu {\n    Label hello text=\"Pictured\", font=\"res://art/mono.ttf\"\n    Image moon source=\"res://art/moon.png\"\n    Image sun source=\"res://art/sun.png\", width=10, height=10\n}\n");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (Some("Not found: res://art/sun.png".to_string()), Some("Pictured".to_string())));
+    // What the page names in the place of each file: the program's key.
+    let named = |program: &mut Program<AppState>| -> (Value, Value, Option<String>) {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let mut named: Option<(Value, Value, Option<String>)> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let page = &host.ui.page;
+                let at = |name: &str| page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"));
+                let font: Option<String> = match page.prop(at("hello"), PropKey::Font) {
+                    Some(Value::VText { text, .. } | Value::VIdent(text)) => Some(page.str(text).to_string()),
+                    _ => None,
+                };
+                named = Some((page.prop(at("moon"), PropKey::Source).expect("a source"), page.prop(at("sun"), PropKey::Source).expect("a source"), font));
+            });
+            named.expect("a page shows")
+        })
+        .expect("the file has a preview")
+    };
+    let (moon, sun, font): (Value, Value, Option<String>) = named(&mut program);
+    let Value::VImage(moon) = moon else { panic!("{moon:?}") };
+    assert_eq!(sun, Value::VImage(turbodot::gogo::NO_IMAGE), "not there: nothing");
+    let images = &program.assets().images;
+    assert!(images.name(moon).contains("moon.png#"), "{}", images.name(moon));
+    assert_eq!(images.size(moon), Some(turbodot::gogo::WholeSizePx::new(3, 2)), "its size before its pixels");
+    assert!(images.pending_bytes(moon).is_some() && images.is_lazy(moon), "its pixels wait for the decode thread");
+    let font: String = font.expect("a font");
+    assert!(font.contains("mono.ttf#"), "{font}");
+    // The picture saved again: the page shows the new one.
+    picture(10).save_png(&folder.join("art/moon.png")).expect("the picture can be written");
+    assert!(program.files_changed(&[folder.join("art/moon.png")]));
+    previewed(&mut program, "ui/menu.gogo", "hello");
+    let Value::VImage(saved) = named(&mut program).0 else { panic!("a picture") };
+    assert_ne!(saved, moon, "a picture saved again is another");
+}
+
+/// A `.gogo` file's own picture is drawn in its preview, read from the
+/// project's folder: its pixels reach the window.
+///
+/// Red when the preview shows the picture's place and not its pixels.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_previews_own_picture_is_drawn() {
+    let folder: PathBuf = project("preview_drawn");
+    Picture { width: 8, height: 8, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: [250, 20, 20, 255].repeat(64).into_boxed_slice() } }.save_png(&folder.join("art/red.png")).expect("the picture can be written");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu background=#000000 {\n    Label hello text=\"Red\"\n    Image red source=\"res://art/red.png\", width=64, height=64\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Red".to_string())));
+    let at: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let mut at: Option<PointEpx> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| at = Some(rect(host.ui, host.ui.page.find("red").expect("the page has its Image")).center()));
+        at.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    let px: f32 = program.px_per_epx().0;
+    let [red, green, blue, _] = picture.at((at.x.0 * px) as u32, (at.y.0 * px) as u32);
+    assert!(red > 200 && green < 60 && blue < 60, "the picture's red: ({red}, {green}, {blue})");
 }
 
 /// A `.gogo` file open at a start shows its page beside its text: the

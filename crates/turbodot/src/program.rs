@@ -3706,7 +3706,7 @@ impl<A: App> Program<A> {
     /// page, written before `loaded` so a signal child page raises there
     /// reaches its parent page (`Host::emit`).
     fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool, parent: Option<(PageId, NodeId)>) -> PageId {
-        let mut page_ui: PageUi = PageUi::new(page.open_page(&mut self.reload));
+        let mut page_ui: PageUi = PageUi::new(page.open_page(&mut self.reload, &mut self.assets));
         page.read_handler_names(&page_ui);
         // Root's slide moves the page's finished picture (`PageUi::pose`):
         // page is not drawn again on each frame of it.

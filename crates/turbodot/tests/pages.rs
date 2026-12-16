@@ -11,7 +11,7 @@
 
 use gogo_text::TextEngine;
 use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, Event, EventKind, EventList, HoverPhase, ImageKey, Images, MOUSE_ID, Mods, NodeId, Orientation, Page, Phase, PointerSample, PointPx, RectEpx, ScreenClass, Tool, Touch, compile, has_errors};
-use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
+use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, PictureFile, UiAssets};
 use gogo_ui::{EdgesEpx, Epx, PointEpx, Px, PxPerEpx, SizeEpx, WholeSizePx};
 
 /// A page with one wide button at its top left.
@@ -352,7 +352,7 @@ fn the_same_platform_twice_lays_nothing_out_again() {
 fn a_key_made_later_has_its_rows_and_pending_bytes_count_down() {
     static FILE: [u8; 4] = [1, 2, 3, 4];
     let keys: Images = Images::from_names(["res://a.png", "res://b.png"]);
-    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE[..]), None], vec![true, false], vec![Some(WholeSizePx::new(7, 9)), None]);
+    let mut table: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(&FILE[..])), None], vec![true, false], vec![Some(WholeSizePx::new(7, 9)), None]);
     let (a, b): (ImageKey, ImageKey) = (table.get("res://a.png").expect("a key"), table.get("res://b.png").expect("a key"));
     assert!(table.is_lazy(a) && !table.is_lazy(b));
     assert_eq!((table.size(a), table.size(b)), (Some(WholeSizePx::new(7, 9)), None));
@@ -365,7 +365,7 @@ fn a_key_made_later_has_its_rows_and_pending_bytes_count_down() {
     assert_eq!(table.len(), 3);
 
     assert_eq!(table.pending_count(), 1);
-    assert_eq!(table.take_pending(a), Some(&FILE[..]));
+    assert_eq!(table.take_pending(a).as_deref(), Some(&FILE[..]));
     assert_eq!((table.pending_count(), table.take_pending(a)), (0, None));
 }
 
@@ -393,7 +393,7 @@ fn an_upload_lands_its_size_and_only_an_unmarked_releasable_picture_is_freed() {
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
     let keys: Images = Images::from_names(["res://a.png", "res://b.png", "res://kept.png"]);
-    let mut table: ImageTable = ImageTable::new(keys, vec![Some(&FILE_A[..]), Some(&FILE_B[..]), Some(&FILE_KEPT[..])], vec![false; 3], vec![Some(WholeSizePx::new(1, 1)); 3]);
+    let mut table: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(&FILE_A[..])), Some(PictureFile::Built(&FILE_B[..])), Some(PictureFile::Built(&FILE_KEPT[..]))], vec![false; 3], vec![Some(WholeSizePx::new(1, 1)); 3]);
     let (a, b, kept): (ImageKey, ImageKey, ImageKey) = (ImageKey::from_index(0), ImageKey::from_index(1), ImageKey::from_index(2));
     table.set_release_unused(&[a, b]);
     let from_code: ImageKey = table.intern("code://c");

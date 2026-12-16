@@ -5,8 +5,10 @@
 //! Picture: `ui/preview_page.gogo`.
 //!
 //! The file is compiled on a thread when its text first shows, and again
-//! when it, or a file it `uses`, is saved. A save with a mistake leaves the
-//! last good page up, with the mistake and its line over it.
+//! when it, a file it `uses`, or a picture or font file it names is saved.
+//! A save with a mistake leaves the last good page up, with the mistake and
+//! its line over it. Its pictures and fonts are the project's own, read
+//! from its crate's folder as `res://` says.
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -14,11 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::FileOnlyPage;
-use turbodot::gogo;
-use turbodot::gogo::reload::compile_for_build;
-use turbodot::gogo::{Compiled, Diagnostic, Severity};
+use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Severity, compile_with};
 use turbodot::prelude::*;
+use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
@@ -37,46 +37,50 @@ pub fn is_gogo(path: &str) -> bool {
 
 /// What a compile of a file brought.
 struct Preview {
-    /// The page, when the file has no mistake.
-    page: Option<gogo::Page>,
+    /// The page with its pictures and fonts, when the file has no mistake.
+    page: Option<PageWithFiles>,
     /// The first mistake in words, with its line; beside a page, the first
-    /// line whose picture or words do not show.
+    /// picture or font file it names that is not there.
     problem: Option<String>,
-    /// The files the compile read through `uses`, from the project's
-    /// folder; one it did not find, as the file's own folder would hold it.
+    /// The files the page is made from besides the file, from the project's
+    /// folder: those it `uses`, and the picture and font files it names.
+    /// One not found is listed where it was looked for.
     uses: Vec<String>,
-    /// What the file and those files said, as one number: the same
-    /// texts give the same page.
+    /// What the file and those files hold, as one number: the same files
+    /// give the same page.
     stamp: u64,
 }
 
 /// `diag`, an error of a compile, in words with its line: "Line 12: …", or
 /// "look.gogo, line 3: …" for a line of a file the page `uses`.
-///
-/// The two errors the page shows anyway are said for a person who did not
-/// build Storvald: the compiler's words ask for a rebuild.
 fn in_words(diag: &Diagnostic) -> String {
-    let what: &str = match diag.code.as_str() {
-        "G2021" => "a picture Storvald was not built with shows nothing here.",
-        "G8004" => "a translation key Storvald does not have shows its English here.",
-        _ => &diag.message,
-    };
     match (diag.file.as_str(), diag.line) {
-        ("", 0) => what.to_string(),
-        ("", line) => format!("Line {line}: {what}"),
-        (file, line) => format!("{file}, line {line}: {what}"),
+        ("", 0) => diag.message.clone(),
+        ("", line) => format!("Line {line}: {}", diag.message),
+        (file, line) => format!("{file}, line {line}: {}", diag.message),
     }
 }
 
-/// Whether `diag` is an error that leaves the page whole: a picture the
-/// program was not built with shows nothing (G2021), a translation key it
-/// does not have shows its English (G8004).
-fn is_shown_anyway(diag: &Diagnostic) -> bool {
-    matches!(diag.code.as_str(), "G2021" | "G8004")
+/// The folder `res://` means for the `.gogo` file at `path` of the project
+/// in `folder`: the nearest one at or above the file's that has a
+/// `Cargo.toml`, as a TurboDot build reads its pictures and fonts from its
+/// crate's folder; the project's folder when none has.
+fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
+    let mut place: &str = folder_of(path);
+    loop {
+        let at: PathBuf = folder.join(place);
+        if at.join("Cargo.toml").is_file() {
+            return at;
+        }
+        if place.is_empty() {
+            return folder.to_path_buf();
+        }
+        place = folder_of(place);
+    }
 }
 
-/// Compiles the `.gogo` file at `path` of the project in `folder` for this
-/// program's build, so its pictures and words are the program's.
+/// Compiles the `.gogo` file at `path` of the project in `folder`, and
+/// reads the picture and font files it names.
 ///
 /// A file it `uses` is looked for in the file's own folder, then in each
 /// folder above it up to the project's: a project's pages name those files
@@ -103,16 +107,33 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         found.map(|(text, _)| text)
     };
     let name: &str = path.rsplit('/').next().unwrap_or(path);
-    let compiled: Compiled = compile_for_build(&text, name, &loader, crate::ui::BUILT.tables);
-    let errors = || compiled.diags.iter().filter(|diag| diag.severity == Severity::Error);
-    let mistake: Option<String> = errors().find(|diag| !is_shown_anyway(diag)).map(in_words);
-    let note: Option<String> = errors().find(|diag| is_shown_anyway(diag)).map(in_words);
-    let (page, problem): (Option<gogo::Page>, Option<String>) = match mistake {
-        Some(mistake) => (None, Some(mistake)),
-        None if compiled.page.nodes.is_empty() => (None, Some("This file has no View, so it makes no page.".to_string())),
-        None => (Some(compiled.page), note),
+    let res_folder: PathBuf = res_folder_of(folder, path);
+    // What an `atlas` line reads: its picture's header, a packer's list.
+    let read_asset = |key: &str| -> Result<Vec<u8>, String> {
+        let file: PathBuf = res_folder.join(key.strip_prefix("res://").unwrap_or(key));
+        std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))
     };
-    Preview { page, problem, uses: uses.into_inner(), stamp: stamp.into_inner().finish() }
+    let compiled: Compiled = compile_with(&text, &loader, CompileOptions { source_name: name, assets: Some(&read_asset), ..CompileOptions::default() });
+    let mut uses: Vec<String> = uses.into_inner();
+    let mut stamp: DefaultHasher = stamp.into_inner();
+    if let Some(mistake) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words) {
+        return Preview { page: None, problem: Some(mistake), uses, stamp: stamp.finish() };
+    }
+    if compiled.page.nodes.is_empty() {
+        return Preview { page: None, problem: Some("This file has no View, so it makes no page.".to_string()), uses, stamp: stamp.finish() };
+    }
+    let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
+    let mut problem: Option<String> = None;
+    for file in page.files() {
+        file.stamp.hash(&mut stamp);
+        if let Ok(inside) = file.path.strip_prefix(folder) {
+            uses.push(inside.to_string_lossy().replace('\\', "/"));
+        }
+        if file.stamp.is_none() && problem.is_none() {
+            problem = Some(format!("Not found: {}", file.name));
+        }
+    }
+    Preview { page: Some(page), problem, uses, stamp: stamp.finish() }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -201,7 +222,7 @@ impl PreviewPage {
         match preview.page {
             Some(_) if self.shown_stamp == Some(preview.stamp) => {}
             Some(page) => {
-                host.nav.set_child_page(NAMES.page, FileOnlyPage::compiled(page));
+                host.nav.set_child_page(NAMES.page, FileOnlyPage::with_files(page));
                 self.shown_stamp = Some(preview.stamp);
             }
             None if self.shown_stamp.is_some() => problem.push_str(" The page below is from before it."),

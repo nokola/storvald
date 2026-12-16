@@ -1106,6 +1106,38 @@ no folder dialog, no sound, no setting it saves.
       told to it, a change told only to the changed file's page, a
       mistake takes the page away, the page made again from the same
       texts. PENDING - the next steps of the plan.
+    - BUILT 2026-12-16, the project's own pictures and fonts (Claude's
+      choices, for review; not pushed yet). A `.gogo` file is compiled
+      alone, its words in English, and the pictures and fonts it names
+      are read from the folder `res://` means for it: the nearest one at
+      or above the file that has a `Cargo.toml` (a TurboDot build reads
+      its crate's), else the project's. A picture or font saved again
+      shows at once. One that is not there shows nothing (a font: the
+      default one), and the line over the page says "Not found:
+      res://art/sun.png". G2021 and G8004 no longer come up in a preview.
+      - gogo: `Page::map_pictures`, `Page::font_files`, `Page::map_fonts`
+        (every place a page holds a picture key or a font file: a node's
+        line, a `when`, an atlas's slices, a style, a `text_theme`, a
+        scoped `theme`, a `$value`).
+      - TurboDot: `PageWithFiles::read(compiled, &res_folder)` reads the
+        files on the preview's thread; `FileOnlyPage::with_files(page)`
+        shows the page, each picture added to the program's table
+        (`ImageTable::add_file`, decoded on the decode thread, freed from
+        the GPU when no page shows it) and each font to its text engine,
+        both under the file's path and a hash of what it holds.
+      - BREAKS: `reload::compile_for_build` and `FileOnlyPage::compiled`
+        are gone (`FileOnlyPage::with_files` in their place);
+        `ImageTable::new` takes `PictureFile`s (`PictureFile::Built`);
+        `ImageTable::pending_bytes` gives `&[u8]` (not `'static`) and
+        `take_pending` a `PictureFile`. FanRust's own tests of the table
+        change with the next pin move.
+      - Tests: `a_page_compiled_alone_takes_the_programs_pictures_and_fonts`
+        (gogo), `a_gogo_files_page_shows_beside_its_text` (more checks),
+        `a_previews_own_picture_is_drawn` (GPU: the picture's pixels on
+        the screen). Eight red checks went red: a node's picture, a
+        slice's picture, a `$value`'s font or a `text_theme`'s font not
+        mapped; a preview's pictures or fonts not mapped; a picture never
+        decoded; a picture saved again not followed.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll

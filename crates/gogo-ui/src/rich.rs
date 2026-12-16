@@ -507,6 +507,12 @@ impl RichText {
         RichText::default()
     }
 
+    /// Gives each picture of the text's boxes another key: `map` writes it.
+    /// `Page::map_pictures` calls it.
+    pub(crate) fn map_pictures(&mut self, map: impl Fn(&mut ImageKey)) {
+        self.boxes.iter_mut().for_each(|line_box| map(&mut line_box.image));
+    }
+
     /// Empties the text, its runs and its formats, keeping their room.
     pub fn clear(&mut self) {
         self.text.clear();

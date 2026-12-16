@@ -28,6 +28,34 @@ use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 use gogo_ui::{SizeEpx, SizePx};
 
+/// A picture file's bytes: written into the program by its build, or read
+/// while it runs, for a page it was not built with (`PageWithFiles`).
+///
+/// Needed so a picture read while the program runs decodes on the decode
+/// thread, is freed and decodes again, as a built one does. A copy is one
+/// count more of the bytes, never the bytes again.
+#[derive(Clone, Debug)]
+pub enum PictureFile {
+    Built(&'static [u8]),
+    Read(Arc<[u8]>),
+}
+
+impl std::ops::Deref for PictureFile {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            PictureFile::Built(bytes) => bytes,
+            PictureFile::Read(bytes) => bytes,
+        }
+    }
+}
+
+impl PartialEq for PictureFile {
+    fn eq(&self, other: &PictureFile) -> bool {
+        **self == **other
+    }
+}
+
 /// Every picture an app's pages name or its code shows, with what the host
 /// keeps about each: its size, whether it loads late, and the file bytes
 /// still to decode.
@@ -50,12 +78,12 @@ pub struct ImageTable {
     is_lazy: Vec<bool>,
     /// The file bytes still to decode. `None` = uploaded, or a picture of
     /// the app's code, which has no file.
-    pending: Vec<Option<&'static [u8]>>,
+    pending: Vec<Option<PictureFile>>,
     /// How many of `pending` are still `Some`.
     pending_count: usize,
     /// The file bytes, kept after the upload: a picture `release_unmarked`
     /// freed decodes from them again when a page shows it the next time.
-    files: Vec<Option<&'static [u8]>>,
+    files: Vec<Option<PictureFile>>,
     /// Whether a page marked the picture `release=unused`. Only these may
     /// `release_unmarked` free.
     can_release: Vec<bool>,
@@ -66,10 +94,10 @@ impl ImageTable {
     /// row per key in each of the three columns.
     ///
     /// WARNING: panics when a column is not as long as `keys`.
-    pub fn new(keys: Images, pending: Vec<Option<&'static [u8]>>, is_lazy: Vec<bool>, sizes: Vec<Option<WholeSizePx>>) -> ImageTable {
+    pub fn new(keys: Images, pending: Vec<Option<PictureFile>>, is_lazy: Vec<bool>, sizes: Vec<Option<WholeSizePx>>) -> ImageTable {
         assert!(pending.len() == keys.len() && is_lazy.len() == keys.len() && sizes.len() == keys.len(), "one row per key: {} keys, {} pending, {} lazy, {} sizes", keys.len(), pending.len(), is_lazy.len(), sizes.len());
         let pending_count: usize = pending.iter().filter(|bytes| bytes.is_some()).count();
-        let files: Vec<Option<&'static [u8]>> = pending.clone();
+        let files: Vec<Option<PictureFile>> = pending.clone();
         let can_release: Vec<bool> = vec![false; files.len()];
         ImageTable { keys, sizes, is_lazy, pending, pending_count, files, can_release }
     }
@@ -93,6 +121,31 @@ impl ImageTable {
             self.files.push(None);
             self.can_release.push(false);
         }
+        key
+    }
+
+    /// The key of the picture file `name` read while the program runs,
+    /// with `bytes` to decode: a page the program was not built with names
+    /// it (`PageWithFiles`). It decodes on the decode thread, as a
+    /// `loading=lazy` picture does, and its pixels leave the GPU when no
+    /// page shows it, as `release=unused` says.
+    ///
+    /// Gotcha: a name has one file for as long as the program runs, so a
+    /// file that changed on the disk needs another name. `PageWithFiles`
+    /// names each by its path and what it holds.
+    pub fn add_file(&mut self, name: &str, bytes: Arc<[u8]>) -> ImageKey {
+        if let Some(key) = self.keys.get(name) {
+            return key;
+        }
+        let key: ImageKey = self.intern(name);
+        let at: usize = key.index();
+        self.sizes[at] = crate::pictures::picture_size(&bytes);
+        self.is_lazy[at] = true;
+        self.can_release[at] = true;
+        let file: PictureFile = PictureFile::Read(bytes);
+        self.files[at] = Some(file.clone());
+        self.pending[at] = Some(file);
+        self.pending_count += 1;
         key
     }
 
@@ -147,18 +200,23 @@ impl ImageTable {
 
     /// The file bytes the picture still has to decode; `None` once it is
     /// uploaded, and for a picture of the app's code.
-    pub fn pending_bytes(&self, key: ImageKey) -> Option<&'static [u8]> {
-        self.pending.get(key.index()).copied().flatten()
+    pub fn pending_bytes(&self, key: ImageKey) -> Option<&[u8]> {
+        self.pending_file(key).map(|file| &**file)
+    }
+
+    /// `pending_bytes`, as a file a decode thread can keep.
+    pub fn pending_file(&self, key: ImageKey) -> Option<&PictureFile> {
+        self.pending.get(key.index())?.as_ref()
     }
 
     /// Takes the bytes to decode, for a caller that decodes and uploads
     /// them.
     ///
     /// Returns `None` when nothing is pending for `key`.
-    pub fn take_pending(&mut self, key: ImageKey) -> Option<&'static [u8]> {
-        let bytes: &'static [u8] = self.pending.get_mut(key.index())?.take()?;
+    pub fn take_pending(&mut self, key: ImageKey) -> Option<PictureFile> {
+        let file: PictureFile = self.pending.get_mut(key.index())?.take()?;
         self.pending_count -= 1;
-        Some(bytes)
+        Some(file)
     }
 
     /// How many pictures still have file bytes to decode.
@@ -196,7 +254,7 @@ impl ImageTable {
     pub fn forget_uploads(&mut self) {
         for i in 0..self.files.len() {
             if self.pending[i].is_none() && self.files[i].is_some() {
-                self.pending[i] = self.files[i];
+                self.pending[i] = self.files[i].clone();
                 self.pending_count += 1;
             }
         }
@@ -216,7 +274,7 @@ impl ImageTable {
     /// send them again.
     pub fn release_unmarked(&mut self, renderer: &mut gogo_wgpu::UiRenderer, device: &wgpu::Device, live: &[bool], freed: &mut Vec<ImageKey>) {
         for i in 0..self.files.len() {
-            let Some(file) = self.files[i] else { continue };
+            let Some(file) = &self.files[i] else { continue };
             if !self.can_release[i] || self.pending[i].is_some() || live.get(i).copied().unwrap_or(false) {
                 continue;
             }
@@ -224,7 +282,7 @@ impl ImageTable {
             if !renderer.release_image(device, key) {
                 continue;
             }
-            self.pending[i] = Some(file);
+            self.pending[i] = Some(file.clone());
             self.pending_count += 1;
             freed.push(key);
         }

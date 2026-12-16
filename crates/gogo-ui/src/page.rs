@@ -305,6 +305,25 @@ pub const NO_KEY: KeyId = KeyId(u32::MAX);
 /// No image: an Image whose `source=""` — drawn as nothing.
 pub const NO_IMAGE: ImageKey = ImageKey(u32::MAX);
 
+/// Where a page holds the value of a font (`Page::font_places`): an index
+/// into `Page::props`, `Page::style_format_words` or `Page::theme`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FontPlace {
+    Prop(usize),
+    Word(usize),
+    Theme(usize),
+}
+
+/// The font file a font's value names; `None` for a `$value`, which names
+/// the file in its own line.
+fn font_file(value: &Value) -> Option<StrId> {
+    match value {
+        Value::VText { text, .. } => Some(*text),
+        Value::VIdent(id) => Some(*id),
+        _ => None,
+    }
+}
+
 /// The top bit of an `ImageKey` marks an atlas slice (`animals[12]`,
 /// `toolbar.play`): the rest is its index in the build's `SLICES` table.
 ///
@@ -3801,6 +3820,136 @@ impl Page {
     /// itself. What a host decodes and uploads for an Image showing it.
     pub fn picture_of(&self, key: ImageKey) -> ImageKey {
         self.atlas_slice(key).map_or(key, |s| s.picture)
+    }
+
+    /// Gives a page compiled alone (`compile`) the program's numbers for
+    /// its pictures: `to[k]` is the program's key of the picture the page
+    /// numbered `k` (`Compiled::images`). A slice keeps its number, as the
+    /// page holds its slices itself (`Page::slices`); each slice's picture
+    /// gets the program's.
+    ///
+    /// Needed by a program that shows a page it was not built with, as a
+    /// preview of a `.gogo` file someone writes: a page compiled alone
+    /// numbers its pictures from 0, as the program's own pages do, and the
+    /// program would draw its own pictures in their place.
+    ///
+    /// WARNING: panics for a picture of the page that `to` has no key for.
+    pub fn map_pictures(&mut self, to: &[ImageKey]) {
+        let map = |key: &mut ImageKey| {
+            if !key.is_slice() && *key != NO_IMAGE {
+                *key = to[key.index()];
+            }
+        };
+        let map_value = |value: &mut Value| {
+            if let Value::VImage(key) = value {
+                map(key);
+            }
+        };
+        self.props.iter_mut().for_each(|prop| map_value(&mut prop.value));
+        self.values.iter_mut().for_each(map_value);
+        self.theme.iter_mut().for_each(|entry| map_value(&mut entry.value));
+        for track in &mut self.anims {
+            track.from.iter_mut().for_each(map_value);
+            map_value(&mut track.to);
+        }
+        self.sentence_values.iter_mut().for_each(|(_, value)| map_value(value));
+        self.style_format_words.to_mut().iter_mut().for_each(|(_, value)| map_value(value));
+        self.slices.to_mut().iter_mut().for_each(|slice| map(&mut slice.picture));
+        self.rich_texts.iter_mut().for_each(|text| text.map_pictures(map));
+    }
+
+    /// The font files the page names, each once, as written
+    /// (`res://assets/a.ttf`): by `font=` on a node, in a style, a `theme`
+    /// or a `text_theme`, and in a `$value` a `font=` names.
+    pub fn font_files(&self) -> Vec<&str> {
+        let mut files: Vec<&str> = Vec::new();
+        for place in self.font_places() {
+            if let Some(file) = font_file(self.font_value(place)).map(|id| self.str(id))
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
+        }
+        files
+    }
+
+    /// Names another font in the place of each font file the page names
+    /// (`font_files`): `to(file)` gives the program's key of the face to
+    /// draw with, `None` keeps the file's.
+    ///
+    /// Needed by a program that shows a page it was not built with: it
+    /// gives each font file the page names a face under a key of its own,
+    /// as its own faces are under the files' names (`res://assets/a.ttf`).
+    pub fn map_fonts(&mut self, mut to: impl FnMut(&str) -> Option<String>) {
+        let mut renamed: Vec<(StrId, StrId)> = Vec::new();
+        for place in self.font_places() {
+            let Some(file) = font_file(self.font_value(place)) else { continue };
+            let named: StrId = match renamed.iter().find(|(from, _)| *from == file) {
+                Some((_, named)) => *named,
+                None => {
+                    let named: StrId = match to(self.str(file)) {
+                        Some(key) => self.intern(&key),
+                        None => file,
+                    };
+                    renamed.push((file, named));
+                    named
+                }
+            };
+            match self.font_value_mut(place) {
+                Value::VText { text, .. } => *text = named,
+                Value::VIdent(id) => *id = named,
+                _ => {}
+            }
+        }
+    }
+
+    /// Where the page holds a font's value: a `font=` on a node, in a `when`
+    /// or a `theme` (all in `props`), in a style or a `text_theme`
+    /// (`style_format_words`), and a `$value` such a `font=` names.
+    fn font_places(&self) -> Vec<FontPlace> {
+        let mut places: Vec<FontPlace> = Vec::new();
+        let mut named: Vec<StrId> = Vec::new();
+        for (at, prop) in self.props.iter().enumerate().filter(|(_, prop)| prop.key == PropKey::Font) {
+            places.push(FontPlace::Prop(at));
+            if let Value::VRef { name, .. } = prop.value {
+                named.push(name);
+            }
+        }
+        for (at, (_, value)) in self.style_format_words.iter().enumerate().filter(|(_, (key, _))| *key == PropKey::Font) {
+            places.push(FontPlace::Word(at));
+            if let Value::VRef { name, .. } = value {
+                named.push(*name);
+            }
+        }
+        // A `$value` may name another: `$title = $body`.
+        while let Some(name) = named.pop() {
+            for (at, entry) in self.theme.iter().enumerate().filter(|(_, entry)| entry.name == name) {
+                if places.contains(&FontPlace::Theme(at)) {
+                    continue;
+                }
+                places.push(FontPlace::Theme(at));
+                if let Value::VRef { name, .. } = entry.value {
+                    named.push(name);
+                }
+            }
+        }
+        places
+    }
+
+    fn font_value(&self, place: FontPlace) -> &Value {
+        match place {
+            FontPlace::Prop(at) => &self.props[at].value,
+            FontPlace::Word(at) => &self.style_format_words[at].1,
+            FontPlace::Theme(at) => &self.theme[at].value,
+        }
+    }
+
+    fn font_value_mut(&mut self, place: FontPlace) -> &mut Value {
+        match place {
+            FontPlace::Prop(at) => &mut self.props[at].value,
+            FontPlace::Word(at) => &mut self.style_format_words.to_mut()[at].1,
+            FontPlace::Theme(at) => &mut self.theme[at].value,
+        }
     }
 
     /// Appends a copy of `src`'s subtree at the arena's end — a repeat

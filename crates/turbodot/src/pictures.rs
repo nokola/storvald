@@ -19,7 +19,7 @@ use gogo_ui::prop::{Loading, PropValue};
 use gogo_ui::reload::{BuildTables, BuiltPage};
 use gogo_ui::{ImageKey, Images, Kind, PropKey, Value, WholeSizePx};
 
-use crate::pages::ImageTable;
+use crate::pages::{ImageTable, PictureFile};
 
 /// Picture table of a program at its start: every picture the build
 /// holds, with its file bytes still to decode, its size read from the
@@ -32,11 +32,11 @@ use crate::pages::ImageTable;
 pub fn image_table(tables: &'static BuildTables<'static>, release_unused: &[ImageKey]) -> ImageTable {
     let keys: Images = Images::from_names(tables.images.iter().map(|(name, _)| *name));
     let is_lazy: Vec<bool> = lazy_pictures(&keys, tables.pages);
-    let mut pending: Vec<Option<&'static [u8]>> = Vec::with_capacity(tables.images.len());
+    let mut pending: Vec<Option<PictureFile>> = Vec::with_capacity(tables.images.len());
     let mut sizes: Vec<Option<WholeSizePx>> = Vec::with_capacity(tables.images.len());
     for (_, bytes) in tables.images {
         sizes.push(bytes.and_then(picture_size));
-        pending.push(*bytes);
+        pending.push(bytes.map(PictureFile::Built));
     }
     let mut table: ImageTable = ImageTable::new(keys, pending, is_lazy, sizes);
     table.set_release_unused(release_unused);
@@ -139,7 +139,7 @@ mod loader {
     use gogo_ui::{ImageKey, WholeSizePx};
     use gogo_wgpu::UiRenderer;
 
-    use crate::pages::ImageTable;
+    use crate::pages::{ImageTable, PictureFile};
 
     /// A decoded picture: width, height, then straight-alpha sRGB bytes,
     /// four per pixel (R, G, B, A), row by row.
@@ -250,10 +250,10 @@ mod loader {
             }
             for i in 0..self.wanted.len() {
                 let key: ImageKey = self.wanted[i];
-                let Some(bytes) = images.pending_bytes(key) else { continue };
+                let Some(file) = images.pending_file(key).cloned() else { continue };
                 if lazy == LazyPictures::OnThread && images.is_lazy(key) {
                     // Sent once; uploaded above, once it is decoded.
-                    self.lazy_decoder.request(key, bytes);
+                    self.lazy_decoder.request(key, file);
                     continue;
                 }
                 // Wanted in this frame. Decoded ahead and left above
@@ -264,7 +264,7 @@ mod loader {
                 }
                 images.take_pending(key);
                 let start: Instant = Instant::now();
-                let Some((width, height, rgba)) = decode(images.name(key), bytes) else { continue };
+                let Some((width, height, rgba)) = decode(images.name(key), &file) else { continue };
                 images.upload_image(renderer, device, queue, key, &rgba, WholeSizePx::new(width, height));
                 log::info!("TURBODOT_PICTURE {} {width}x{height} decoded in {} ms", images.name(key), start.elapsed().as_millis());
                 uploaded += 1;
@@ -327,9 +327,9 @@ mod loader {
             let mut is_one_to_come: bool = false;
             for i in 0..self.wanted.len() {
                 let key: ImageKey = self.wanted[i];
-                let Some(bytes) = images.pending_bytes(key) else { continue };
+                let Some(file) = images.pending_file(key).cloned() else { continue };
                 // Sent once; a later `upload_decoded` uploads it.
-                self.lazy_decoder.request(key, bytes);
+                self.lazy_decoder.request(key, file);
                 is_one_to_come = true;
             }
             is_one_to_come
@@ -404,7 +404,7 @@ mod loader {
     /// One picture to decode: its key and its file bytes.
     struct Request {
         key: ImageKey,
-        bytes: &'static [u8],
+        file: PictureFile,
         sent_at: Instant,
     }
 
@@ -436,7 +436,7 @@ mod loader {
 
     impl LazyDecoder {
         /// Sends `key` to the thread, unless it went already.
-        fn request(&mut self, key: ImageKey, bytes: &'static [u8]) {
+        fn request(&mut self, key: ImageKey, file: PictureFile) {
             let index: usize = key.index();
             if self.is_requested.get(index).copied().unwrap_or(false) {
                 return;
@@ -446,7 +446,7 @@ mod loader {
             }
             self.is_requested[index] = true;
             let (sender, _) = self.worker.get_or_insert_with(spawn_worker);
-            if sender.send(Request { key, bytes, sent_at: Instant::now() }).is_ok() {
+            if sender.send(Request { key, file, sent_at: Instant::now() }).is_ok() {
                 self.in_flight += 1;
             }
         }
@@ -481,7 +481,7 @@ mod loader {
             .spawn(move || {
                 for request in request_receiver {
                     let start: Instant = Instant::now();
-                    let pixels: Option<Decoded> = decode("a lazy picture", request.bytes);
+                    let pixels: Option<Decoded> = decode("a lazy picture", &request.file);
                     let landed: Landed = Landed { key: request.key, pixels, decode_ms: start.elapsed().as_millis(), sent_at: request.sent_at };
                     if landed_sender.send(landed).is_err() {
                         return; // the program is gone
@@ -538,8 +538,8 @@ mod loader {
             let (first, second): (ImageKey, ImageKey) = (ImageKey::from_index(3), ImageKey::from_index(7));
             let file: &'static [u8] = png_bytes();
             for _frame in 0..3 {
-                decoder.request(first, file);
-                decoder.request(second, file);
+                decoder.request(first, PictureFile::Built(file));
+                decoder.request(second, PictureFile::Built(file));
             }
             assert!(decoder.is_decoding(), "two pictures on the thread");
             let landed: VecDeque<Landed> = take_all(&mut decoder, 2);
@@ -553,7 +553,7 @@ mod loader {
 
             // Freed picture is sent again at its next show.
             decoder.forget(first);
-            decoder.request(first, file);
+            decoder.request(first, PictureFile::Built(file));
             assert_eq!(take_all(&mut decoder, 1).len(), 1);
         }
 
@@ -570,7 +570,7 @@ mod loader {
             let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
             let keys = gogo_ui::Images::from_names(["res://assets/late.png"]);
             let key: ImageKey = keys.get("res://assets/late.png").expect("the key");
-            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes())], vec![true], vec![Some(WholeSizePx::new(2, 2))]);
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(png_bytes()))], vec![true], vec![Some(WholeSizePx::new(2, 2))]);
             images.set_release_unused(&[key]);
             let mut loader: PictureLoader = PictureLoader::default();
             let frame = |loader: &mut PictureLoader, images: &mut ImageTable, renderer: &mut UiRenderer, lazy: LazyPictures| -> usize { loader.upload_for_draws(images, renderer, &gpu.device, &gpu.queue, lazy, |wanted| wanted.push(key)) };
@@ -615,7 +615,7 @@ mod loader {
             let names: [&str; 3] = ["res://assets/a.png", "res://assets/b.png", "res://assets/c.png"];
             let keys = gogo_ui::Images::from_names(names);
             let [a, b, c]: [ImageKey; 3] = names.map(|name| keys.get(name).expect("the key"));
-            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes()); 3], vec![true; 3], vec![Some(WholeSizePx::new(2, 2)); 3]);
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(png_bytes())); 3], vec![true; 3], vec![Some(WholeSizePx::new(2, 2)); 3]);
             let mut loader: PictureLoader = PictureLoader::default();
             let past: Instant = Instant::now();
 
@@ -658,7 +658,7 @@ mod loader {
             let names: [&str; 2] = ["res://assets/a.png", "res://assets/b.png"];
             let keys = gogo_ui::Images::from_names(names);
             let [a, b]: [ImageKey; 2] = names.map(|name| keys.get(name).expect("the key"));
-            let mut images: ImageTable = ImageTable::new(keys, vec![Some(png_bytes()); 2], vec![true; 2], vec![Some(WholeSizePx::new(2, 2)); 2]);
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(png_bytes())); 2], vec![true; 2], vec![Some(WholeSizePx::new(2, 2)); 2]);
             let mut loader: PictureLoader = PictureLoader::default();
             let past: Instant = Instant::now();
             assert!(loader.request_ahead(&images, |wanted| wanted.extend([a, b])));
@@ -680,7 +680,7 @@ mod loader {
         #[test]
         fn a_picture_that_does_not_decode_still_lands() {
             let mut decoder: LazyDecoder = LazyDecoder::default();
-            decoder.request(ImageKey::from_index(0), b"no picture");
+            decoder.request(ImageKey::from_index(0), PictureFile::Built(b"no picture"));
             let landed: VecDeque<Landed> = take_all(&mut decoder, 1);
             assert_eq!(landed.len(), 1);
             assert!(landed[0].pixels.is_none());

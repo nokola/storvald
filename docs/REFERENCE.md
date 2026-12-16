@@ -5659,13 +5659,18 @@ a build's tables), `reload::same_shape`, `reload::swap` and
 `rt.carried_to`.
 
 A tool that shows a page the program was not built with, as a preview of
-a `.gogo` file someone writes, compiles it with
-`reload::compile_for_build(text, name, &loader, ui::BUILT.tables)`. Each
-picture and key of the build means what it means in the build's pages. A
-picture the build lacks shows nothing and a key it lacks shows its
-English: each is an error at its line (G2021, G8004), and the page is
-whole besides. In TurboDot the page shows as
-`FileOnlyPage::compiled(compiled.page)`.
+a `.gogo` file someone writes, compiles it alone: `compile_with(text,
+&loader, CompileOptions { source_name, assets: Some(&read_res), .. })`,
+where `read_res` reads a `res://` file for the page's `atlas` lines. Its
+words show in English. It numbers its pictures in a table of its own and
+names its fonts by their files, so the program gives it its own:
+`page.map_pictures(&keys)` takes the program's key for each picture of
+`compiled.images`, and `page.map_fonts(|file| …)` the program's face for
+each font file (`page.font_files()`). In TurboDot,
+`PageWithFiles::read(compiled, &crate_folder)` reads those files on a
+thread, and `FileOnlyPage::with_files(page)` shows the page: each picture
+joins the program's table (`ImageTable::add_file`), each font its text
+engine.
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws
