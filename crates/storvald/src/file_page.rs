@@ -17,7 +17,8 @@ use turbodot::gogo::WholeSizePx;
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::project_files::folder_of;
+use crate::preview_page::{PreviewPage, is_gogo};
+use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 
@@ -174,21 +175,31 @@ pub struct FilePage {
     is_read_due: bool,
     /// The read that runs.
     reading: Option<Receiver<FileContent>>,
+    /// A `.gogo` file's page shows beside its text (`PreviewPage`).
+    has_preview: bool,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false }
     }
 
-    /// The file changed on the disk: it is read again at the pane's next
-    /// frame. The project's page calls it, which hears of the changes.
+    /// `key`, a file or a folder of the project, changed on the disk ("":
+    /// anything may have). The file is read again at the pane's next frame
+    /// when it is `key` or lies in it; a `.gogo` file's page is compiled
+    /// again when `key` is the file or one it `uses`. The project's page
+    /// calls it, which hears of the changes.
     ///
     /// Gotcha: a pane behind a tab has no frames, so its file is read once
     /// when it shows, however often it was saved meanwhile.
-    pub fn file_changed(&mut self) {
-        self.is_read_due = true;
+    pub fn file_changed(&mut self, host: &mut Host<AppState>, key: &str) {
+        if is_in(&self.path, key) {
+            self.is_read_due = true;
+        }
+        if self.has_preview {
+            host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| preview.file_changed(key));
+        }
     }
 
     /// Whether what shows may not be what the file holds.
@@ -227,10 +238,19 @@ impl FilePage {
         self.show_content(host, content);
     }
 
-    /// Shows `content` in its box and hides the others.
-    fn show_content(&self, host: &mut Host<AppState>, content: FileContent) {
+    /// Shows `content` in its box and hides the others. A `.gogo` file's
+    /// text has its page beside it, made at its first show.
+    fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
+        let is_preview: bool = matches!(content, FileContent::Text(_)) && is_gogo(&self.path);
+        host.ui.set_visible(NAMES.split, is_preview);
+        host.ui.set_visible(NAMES.preview, is_preview);
+        if is_preview && !self.has_preview {
+            self.has_preview = true;
+            let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
+            host.nav.show_child_page(NAMES.preview, "preview", move || PreviewPage::new(folder, path));
+        }
         host.ui.set_visible(NAMES.markdown, matches!(content, FileContent::Markdown(_)));
-        host.ui.set_visible(NAMES.code, matches!(content, FileContent::Text(_)));
+        host.ui.set_visible(NAMES.text, matches!(content, FileContent::Text(_)));
         host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
         match content {

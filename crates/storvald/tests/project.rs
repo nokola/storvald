@@ -21,7 +21,7 @@ const HOME: home_page::Names = home_page::NAMES;
 const PROJECT: project_page::Names = project_page::NAMES;
 /// Nodes of an open file's page.
 const FILE: file_page::Names = file_page::NAMES;
-/// Nodes of the preview pane's page.
+/// Nodes of a `.gogo` file's preview.
 const PREVIEW: preview_page::Names = preview_page::NAMES;
 
 /// One frame at size window opens at, `dt` seconds after last.
@@ -853,123 +853,132 @@ fn files_are_drawn() {
     }
 }
 
-/// What the preview pane shows, once its compile ended: the problem over
-/// the page (`None` when there is none) and the words of the page's Label
-/// `node` (`None` when no page shows).
-fn previewed(program: &mut Program<AppState>, node: &str) -> (Option<String>, Option<String>) {
-    let started: std::time::Instant = std::time::Instant::now();
-    loop {
-        let mut is_compiling: bool = true;
-        program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
-            host.with_child_page(PROJECT.preview_page, |preview: &mut PreviewPage, _| is_compiling = preview.is_compiling());
-        });
-        frame(program, 1.0 / 60.0);
-        if !is_compiling {
-            break;
-        }
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the compile ends");
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    let mut shown: (Option<String>, Option<String>) = (None, None);
-    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
-        host.with_child_page(PROJECT.preview_page, |_: &mut PreviewPage, host| {
-            let is_problem_shown: bool = host.ui.layout().expect("laid out").rect(PREVIEW.problem).h > Epx::ZERO;
-            shown.0 = host.ui.text_of(PREVIEW.problem.node()).filter(|_| is_problem_shown).map(str::to_string);
-            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
-                let label: NodeId = host.ui.page.find(node).unwrap_or_else(|| panic!("the page has `{node}`"));
-                shown.1 = host.ui.text_of(label).map(str::to_string);
-            });
-        });
-    });
-    shown
+/// Calls `call` with the preview beside the open `.gogo` file at `path`.
+/// `None`: the file's page has no preview.
+fn in_preview<R>(program: &mut Program<AppState>, path: &str, call: impl FnOnce(&mut PreviewPage, &mut Host<'_, AppState>) -> R) -> Option<R> {
+    in_file(program, path, |_, host| {
+        let mut answer: Option<R> = None;
+        host.with_child_page(FILE.preview, |preview: &mut PreviewPage, host| answer = Some(call(preview, host)));
+        answer
+    })
 }
 
-/// A `.gogo` file's Preview button shows the page the file makes in the
-/// preview pane, with the files it `uses` read from its folder. A save
-/// shows the new page; a save with a mistake keeps the last good page, with
-/// the mistake and its line over it, also for a mistake in a file it
-/// `uses`. Another file has no Preview button.
+/// What the preview beside the open `.gogo` file at `path` shows, once its
+/// compile ended: the problem over the page (`None` when there is none) and
+/// the words of the page's Label `node` (`None` when no page shows).
+fn previewed(program: &mut Program<AppState>, path: &str, node: &str) -> (Option<String>, Option<String>) {
+    read_file_to_the_end(program, path);
+    let started: std::time::Instant = std::time::Instant::now();
+    while in_preview(program, path, |preview, _| preview.is_compiling()).expect("the file has a preview") {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the compile ends");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame(program, 1.0 / 60.0);
+    }
+    frame(program, 1.0 / 60.0);
+    in_preview(program, path, |_, host| {
+        let is_problem_shown: bool = rect(&host.ui, PREVIEW.problem).h > Epx::ZERO;
+        let problem: Option<String> = host.ui.text_of(PREVIEW.problem.node()).filter(|_| is_problem_shown).map(str::to_string);
+        let mut words: Option<String> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let label: NodeId = host.ui.page.find(node).unwrap_or_else(|| panic!("the page has `{node}`"));
+            words = host.ui.text_of(label).map(str::to_string);
+        });
+        (problem, words)
+    })
+    .expect("the file has a preview")
+}
+
+/// Whether the open file at `path` shows its preview beside its text, with
+/// the bar between them.
+fn is_preview_shown(program: &mut Program<AppState>, path: &str) -> bool {
+    read_file_to_the_end(program, path);
+    in_file(program, path, |_, host| rect(&host.ui, FILE.preview).w > Epx::ZERO && rect(&host.ui, FILE.split).w > Epx::ZERO)
+}
+
+/// Opens the file at `path` in a pane of its own, as a link to it does.
+fn open(program: &mut Program<AppState>, path: &str) {
+    program.with_child_page::<ProjectPage>(SHELL.content, |project, host| project.open_link(host, path.to_string()));
+    frame(program, 1.0 / 60.0);
+    frame(program, 1.0 / 60.0);
+}
+
+/// A `.gogo` file's text has the page the file makes beside it, with the
+/// files it `uses` read from its folder; each such file has a preview of
+/// its own, and a Markdown file has none. A save shows the new page; a
+/// save with a mistake keeps the last good page, with the mistake and its
+/// line over it, also for a mistake in a file it `uses`.
 ///
-/// Red when the button shows nothing, a save is not followed, a mistake
-/// takes the page away or says no line, a `uses` file's save is not
-/// followed, or a Markdown file has the button.
+/// Red when a `.gogo` file shows no page, two files share one, a save is
+/// not followed, a mistake takes the page away or says no line, a `uses`
+/// file's save is not followed, or a Markdown file has a preview.
 #[test]
-fn a_gogo_files_page_shows_in_the_preview() {
+fn a_gogo_files_page_shows_beside_its_text() {
     let folder: PathBuf = project("preview");
     std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
     std::fs::write(folder.join("ui/look.gogo"), "$ink = #FF0000\n").expect("written");
     std::fs::write(folder.join("ui/menu.gogo"), "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Hello from the menu\", font_color=$ink\n}\n").expect("written");
+    std::fs::write(folder.join("ui/about.gogo"), "View about {\n    Label hello text=\"About\"\n}\n").expect("written");
     let mut program: Program<AppState> = opened(&folder);
-    let open = |program: &mut Program<AppState>, path: &str| {
-        program.with_child_page::<ProjectPage>(SHELL.content, |project, host| project.open_link(host, path.to_string()));
-        frame(program, 1.0 / 60.0);
-        frame(program, 1.0 / 60.0);
-    };
-    let button_of = |program: &Program<AppState>, path: &str| -> RectEpx {
-        let ui: &PageUi = content(program);
-        let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
-        rect(ui, PROJECT.open_files.at(pane).preview_button)
-    };
     open(&mut program, "readme.md");
-    assert_eq!(button_of(&program, "readme.md").w, Epx::ZERO, "a Markdown file has no preview");
-    open(&mut program, "ui/menu.gogo");
-    assert!(content(&program).is_pane_hidden(PROJECT.preview), "no preview before the button");
-    let at: PointEpx = button_of(&program, "ui/menu.gogo").center();
-    tap_at(&mut program, at, 5.0);
-    assert!(!content(&program).is_pane_hidden(PROJECT.preview), "the button shows the preview");
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Hello from the menu".to_string())));
+    assert!(!is_preview_shown(&mut program, "readme.md"), "a Markdown file has no preview");
+    assert!(in_preview(&mut program, "readme.md", |_, _| ()).is_none(), "nothing compiled for it");
+    // Kept open, each in a tab of its own.
+    tap_file(&mut program, "ui", 2.0);
+    read_to_the_end(&mut program);
+    double_tap_file(&mut program, "ui/menu.gogo", 3.0);
+    assert!(is_preview_shown(&mut program, "ui/menu.gogo"));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello from the menu".to_string())));
+    double_tap_file(&mut program, "ui/about.gogo", 4.0);
+    assert!(is_preview_shown(&mut program, "ui/about.gogo"));
+    assert_eq!(previewed(&mut program, "ui/about.gogo", "hello"), (None, Some("About".to_string())), "a page of its own");
+    tap_file(&mut program, "ui/menu.gogo", 5.0);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello from the menu".to_string())), "the other file's stays");
 
     let save = |program: &mut Program<AppState>, path: &str, text: &str| {
         std::fs::write(folder.join(path), text).expect("written");
         assert!(program.files_changed(&[folder.join(path)]));
     };
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Saved\", font_color=$ink\n}\n");
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Saved".to_string())));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Wrong\", font_colr=$ink\n}\n");
-    let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "hello");
+    let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/menu.gogo", "hello");
     let problem: String = problem.expect("the mistake shows");
     assert!(problem.starts_with("Line 3: ") && problem.ends_with("The page below is from before it."), "{problem}");
     assert_eq!(words, Some("Saved".to_string()), "the last good page stays");
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Fixed\", font_color=$ink\n}\n");
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Fixed".to_string())));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Fixed".to_string())));
     // The watch says anything may have changed, and nothing did: the page
     // that shows stays, with what was done in it.
-    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
-        host.with_child_page(PROJECT.preview_page, |_: &mut PreviewPage, host| {
-            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
-                let hello: NodeId = host.ui.page.find("hello").expect("the page has its Label");
-                host.ui.set_text(hello, "Touched");
-            });
+    in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let hello: NodeId = host.ui.page.find("hello").expect("the page has its Label");
+            host.ui.set_text(hello, "Touched");
         });
     });
     assert!(program.files_changed(std::slice::from_ref(&folder)));
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Touched".to_string())), "the same page");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Touched".to_string())), "the same page");
     save(&mut program, "ui/look.gogo", "$ink = #FF0000\n$ink = #00FF00\n");
-    let problem: String = previewed(&mut program, "hello").0.expect("a mistake in the file it uses shows");
+    let problem: String = previewed(&mut program, "ui/menu.gogo", "hello").0.expect("a mistake in the file it uses shows");
     assert!(problem.starts_with("look.gogo, line 2: "), "{problem}");
     // A picture Storvald was not built with: the page shows, the picture
     // with nothing in it, not a picture of Storvald's own.
     save(&mut program, "ui/look.gogo", "$ink = #FF0000\n");
     save(&mut program, "ui/menu.gogo", "View menu {\n    Label hello text=\"Pictured\"\n    Image moon source=\"res://moon.png\", width=10, height=10\n}\n");
-    assert_eq!(previewed(&mut program, "hello"), (Some("Line 3: a picture Storvald was not built with shows nothing here.".to_string()), Some("Pictured".to_string())));
-    program.with_child_page::<ProjectPage>(SHELL.content, |_, host| {
-        host.with_child_page(PROJECT.preview_page, |_: &mut PreviewPage, host| {
-            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
-                let moon: NodeId = host.ui.page.find("moon").expect("the page has its Image");
-                assert_eq!(host.ui.page.prop(moon, PropKey::Source), Some(Value::VImage(turbodot::gogo::NO_IMAGE)));
-            });
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (Some("Line 3: a picture Storvald was not built with shows nothing here.".to_string()), Some("Pictured".to_string())));
+    in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let moon: NodeId = host.ui.page.find("moon").expect("the page has its Image");
+            assert_eq!(host.ui.page.prop(moon, PropKey::Source), Some(Value::VImage(turbodot::gogo::NO_IMAGE)));
         });
     });
 }
 
-/// The preview pane comes back at the next start with the file it
-/// followed, its page in it. Closed by its tab's button, it stays closed at
-/// the next start, and no file is compiled for it.
+/// A `.gogo` file open at a start shows its page beside its text: the
+/// file's page makes its preview however it was made.
 ///
-/// Red when the followed file is not kept, the pane comes back empty, or
-/// a closed one comes back.
+/// Red when a file that comes back at a start has no preview.
 #[test]
-fn the_preview_comes_back_with_its_file() {
+fn a_gogo_file_comes_back_with_its_page() {
     let folder: PathBuf = project("preview_back");
     let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
     let _ = std::fs::remove_dir_all(&data);
@@ -978,37 +987,9 @@ fn the_preview_comes_back_with_its_file() {
     std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Back again\"\n}\n").expect("written");
     let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["ui/menu.gogo"]}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
-    let start = || -> Program<AppState> {
-        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
-        frame(&mut program, 0.0);
-        read_to_the_end(&mut program);
-        program
-    };
-    let has_preview_page = |program: &mut Program<AppState>| {
-        let mut has: bool = false;
-        program.with_child_page::<ProjectPage>(SHELL.content, |_, host| has = host.with_child_page(PROJECT.preview_page, |_: &mut PreviewPage, _| {}));
-        has
-    };
-    let mut program: Program<AppState> = start();
-    let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from("ui/menu.gogo")).expect("its pane");
-    let at: PointEpx = rect(content(&program), PROJECT.open_files.at(pane).preview_button).center();
-    tap_at(&mut program, at, 2.0);
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Back again".to_string())));
-    program.quitting();
-    let mut program: Program<AppState> = start();
-    assert!(!content(&program).is_pane_hidden(PROJECT.preview), "the preview shows again");
-    assert_eq!(previewed(&mut program, "hello"), (None, Some("Back again".to_string())));
-    // The close button of the preview's tab, beside its title.
-    let close: PointEpx = {
-        let ui: &PageUi = content(&program);
-        let nodes = || (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.file_tree).y);
-        let title: RectEpx = nodes().filter(|node| ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title")).find(|node| ui.text_of(*node) == Some("Preview")).map(|node| rect(ui, node)).expect("the preview's tab");
-        nodes().filter(|node| ui.page.str(ui.page.nodes[node.index()].name).ends_with("/close")).map(|node| rect(ui, node)).find(|button| button.x > title.x && (button.center().y - title.center().y).0.abs() < 4.0).expect("its close button").center()
-    };
-    tap_at(&mut program, close, 3.0);
-    assert!(content(&program).is_pane_hidden(PROJECT.preview), "its button closes the preview");
-    program.quitting();
-    let mut program: Program<AppState> = start();
-    assert!(content(&program).is_pane_hidden(PROJECT.preview), "a closed preview stays closed");
-    assert!(!has_preview_page(&mut program), "nothing compiled for it");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    assert!(is_preview_shown(&mut program, "ui/menu.gogo"));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Back again".to_string())));
 }

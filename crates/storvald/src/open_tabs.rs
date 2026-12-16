@@ -47,10 +47,6 @@ pub struct OpenProject {
     /// how large, and which tabs are picked.
     #[serde(skip_serializing_if = "SavedLayout::is_empty")]
     pub layout: SavedLayout,
-    /// The `.gogo` file the preview pane follows. `None`: the pane never
-    /// showed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub preview_file: Option<String>,
 }
 
 /// The first row in a tree's view.

@@ -1,10 +1,10 @@
-//! The page a `.gogo` file makes, in the preview pane of a project's page.
-//! gogo draws it as the program it is written for would: the mouse, a
-//! press and an animation work in it. What that program's code would do is
-//! missing: a list is empty, and a button does nothing. Picture:
-//! `ui/preview_page.gogo`.
+//! The page a `.gogo` file makes, beside the file's text in its pane
+//! (`file_page.rs`). gogo draws it as the program it is written for would:
+//! the mouse, a press and an animation work in it. What that program's code
+//! would do is missing: a list is empty, and a button does nothing.
+//! Picture: `ui/preview_page.gogo`.
 //!
-//! The file is compiled on a thread when the pane first shows it, and again
+//! The file is compiled on a thread when its text first shows, and again
 //! when it, or a file it `uses`, is saved. A save with a mistake leaves the
 //! last good page up, with the mistake and its line over it.
 
@@ -37,8 +37,6 @@ pub fn is_gogo(path: &str) -> bool {
 
 /// What a compile of a file brought.
 struct Preview {
-    /// The file it compiled, from the project's folder.
-    path: String,
     /// The page, when the file has no mistake.
     page: Option<gogo::Page>,
     /// The first mistake in words, with its line; beside a page, the first
@@ -88,7 +86,7 @@ fn is_shown_anyway(diag: &Diagnostic) -> bool {
 fn compile_file(folder: &Path, path: &str) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
-        Err(why) => return Preview { path: path.to_string(), page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0 },
+        Err(why) => return Preview { page: None, problem: Some(format!("Cannot be read: {why}")), uses: Vec::new(), stamp: 0 },
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     text.hash(&mut *stamp.borrow_mut());
@@ -114,23 +112,20 @@ fn compile_file(folder: &Path, path: &str) -> Preview {
         None if compiled.page.nodes.is_empty() => (None, Some("This file has no View, so it makes no page.".to_string())),
         None => (Some(compiled.page), note),
     };
-    Preview { path: path.to_string(), page, problem, uses: uses.into_inner(), stamp: stamp.into_inner().finish() }
+    Preview { page, problem, uses: uses.into_inner(), stamp: stamp.into_inner().finish() }
 }
 
-/// The preview pane's page: the page made by the `.gogo` file it follows.
+/// The page made by one `.gogo` file, beside its text.
 pub struct PreviewPage {
     /// The project's folder.
     folder: PathBuf,
-    /// The file it follows, from the project's folder.
+    /// The file, from the project's folder.
     path: String,
     /// The files that file `uses`, as its last compile read them.
     uses: Vec<String>,
-    /// The file whose page shows; `None` while none does.
-    shown: Option<String>,
-    /// The `Preview::stamp` of the page that shows.
-    shown_stamp: u64,
-    /// The file is to be compiled (again): it never was, it changed, or
-    /// another file is followed.
+    /// The `Preview::stamp` of the page that shows; `None` while none does.
+    shown_stamp: Option<u64>,
+    /// The file is to be compiled (again): it never was, or it changed.
     is_compile_due: bool,
     /// The compile that runs.
     compiling: Option<Receiver<Preview>>,
@@ -140,31 +135,13 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown: None, shown_stamp: 0, is_compile_due: true, compiling: None }
-    }
-
-    /// Follows the `.gogo` file at `path`, from the project's folder: the
-    /// project's page calls it when that file's tab is picked, or its
-    /// Preview button pressed.
-    pub fn follow(&mut self, host: &mut Host<AppState>, path: &str) {
-        if self.path == path {
-            return;
-        }
-        self.path = path.to_string();
-        self.uses.clear();
-        self.is_compile_due = true;
-        host.ui.set_text(NAMES.file_path, path);
-    }
-
-    /// The file it follows, from the project's folder.
-    pub fn path(&self) -> &str {
-        &self.path
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None }
     }
 
     /// `key`, a file or a folder of the project, changed on the disk ("":
     /// anything may have): the page is compiled again when that is the
-    /// file or one it `uses`. The project's page calls it, which hears of
-    /// the changes.
+    /// file or one it `uses`. The file's page calls it, which hears of the
+    /// changes.
     ///
     /// Gotcha: a pane behind a tab has no frames, so its file is compiled
     /// once when it shows, however often it was saved meanwhile.
@@ -204,19 +181,15 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview { path: self.path.clone(), page: None, problem: Some("This file cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0 },
+            Err(RecvTimeoutError::Disconnected) => Preview { page: None, problem: Some("This file cannot be compiled now.".to_string()), uses: Vec::new(), stamp: 0 },
         };
         self.compiling = None;
-        // Another file was followed while it ran: that one is compiled
-        // next.
-        if preview.path == self.path {
-            self.show(host, preview);
-        }
+        self.show(host, preview);
     }
 
     /// Shows the page `preview` brought, and its problem over it. With a
-    /// mistake, the page the same file made before stays; another file's
-    /// goes. A page of the same texts as the one that shows is dropped.
+    /// mistake, the page the file made before stays. A page of the same
+    /// texts as the one that shows is dropped.
     ///
     /// Needed for a change that changed nothing: the watch of the
     /// project's folder says "anything may have changed" when it begins,
@@ -225,19 +198,14 @@ impl PreviewPage {
     fn show(&mut self, host: &mut Host<AppState>, preview: Preview) {
         self.uses = preview.uses;
         let mut problem: String = preview.problem.unwrap_or_default();
-        let is_shown: bool = self.shown.as_ref() == Some(&preview.path);
         match preview.page {
-            Some(_) if is_shown && self.shown_stamp == preview.stamp => {}
+            Some(_) if self.shown_stamp == Some(preview.stamp) => {}
             Some(page) => {
                 host.nav.set_child_page(NAMES.page, FileOnlyPage::compiled(page));
-                self.shown = Some(preview.path);
-                self.shown_stamp = preview.stamp;
+                self.shown_stamp = Some(preview.stamp);
             }
-            None if is_shown => problem.push_str(" The page below is from before it."),
-            None => {
-                host.nav.remove_child_page(NAMES.page);
-                self.shown = None;
-            }
+            None if self.shown_stamp.is_some() => problem.push_str(" The page below is from before it."),
+            None => {}
         }
         host.ui.set_visible(NAMES.problem, !problem.is_empty());
         host.ui.set_text(NAMES.problem, &problem);
@@ -250,7 +218,6 @@ impl Page<AppState> for PreviewPage {
 
     /// Compiles the file, so the pane's first frame has its page in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        host.ui.set_text(NAMES.file_path, &self.path);
         self.follow_file(host, WAIT_FOR_PAGE);
     }
 

@@ -614,6 +614,10 @@ no folder dialog, no sound, no setting it saves.
     Claude's choice, as VS Code does: the folders it lies in open, and the
     tree scrolls just enough to show its row. A start keeps the tree as
     it was left. Check: `a_picked_tab_selects_its_file_in_the_tree`.
+  - The user, 2026-12-16 (a bug): "if I click on
+    ic_launcher_background.png tab or inside the tab, tree does not
+    select file on left", with two groups of tabs one over the other.
+    PENDING - the fix, in the Dock: [todo-dock.md](todo-dock.md) DK16.
 
 - <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).
@@ -1089,6 +1093,18 @@ no folder dialog, no sound, no setting it saves.
         How TurboDot takes them is being looked up.
       - The preview's tools (GT2 to GT10) sit on a toolbar over the page:
         the first use of MP26's Toolbar control.
+    - BUILT 2026-12-16, the split (as planned above; not pushed yet).
+      Each open `.gogo` file shows its text at the left and its page at
+      the right, half and half, with a bar between them; a Markdown or
+      other file has neither. The path line over the preview went: the
+      file's own path line names it. Tests: `a_gogo_files_page_shows_
+      beside_its_text` (two files, each with its own page; a Markdown
+      file with none; saves, mistakes, `uses`, a change that changed
+      nothing) and `a_gogo_file_comes_back_with_its_page`. Six red checks
+      went red: no preview made, a Markdown file with one, a save not
+      told to it, a change told only to the changed file's page, a
+      mistake takes the page away, the page made again from the same
+      texts. PENDING - the next steps of the plan.
 
 - <span style='color:red'>TODO</span> **MP26: A Toolbar control in gogo.**
   The user, 2026-12-16: "also: add new Toolbar control in gogo - we'll
