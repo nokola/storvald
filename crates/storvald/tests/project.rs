@@ -1231,12 +1231,12 @@ fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize,
 /// A line selected in a `.gogo` file's text outlines each box it makes in
 /// the page beside it. With Pick on, the box under the mouse has an
 /// outline of its own, and a click selects the line that wrote it, here
-/// or in the widget's file it comes from, which opens; one pick turns Pick
-/// off. A save with a mistake takes the outlines away.
+/// or in the widget's file it comes from, which opens; Pick stays on until
+/// it is turned off. A save with a mistake takes the outlines away.
 ///
 /// Red when a line outlines no box, a pick selects no line, a widget's
-/// box opens no file, Pick stays on, or an outline stays over a page whose
-/// lines no longer match.
+/// box opens no file, Pick turns off by itself, or an outline stays over a
+/// page whose lines no longer match.
 #[test]
 fn a_line_and_its_boxes_point_at_each_other() {
     let folder: PathBuf = project("pick");
@@ -1263,11 +1263,10 @@ fn a_line_and_its_boxes_point_at_each_other() {
     program.mouse_button(Buttons::PRIMARY, false, bye, 3.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((5, 5)), "the line that wrote it");
-    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true), ("bye".to_string(), false)], "Pick is off; the line's box has its outline, and the box picked its own");
-    let is_picking: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
-    assert!(!is_picking, "one pick turns Pick off");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true), ("bye".to_string(), false)], "the line's box has its outline, and the box picked its own, once");
+    let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
+    assert!(is_picking(&mut program), "Pick stays on after a pick");
     // A box the widget of another file brings: that file opens at its line.
-    tap_at(&mut program, pick, 4.0);
     let card: PointEpx = shown_at(&mut program, "ui/menu.gogo", "first/caption");
     program.mouse_button(Buttons::PRIMARY, true, card, 5.0, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, false, card, 5.05, Mods::NONE);
@@ -1278,6 +1277,9 @@ fn a_line_and_its_boxes_point_at_each_other() {
     assert_eq!(selected_lines(&mut program, "ui/card.gogo"), Some((3, 3)), "the widget's line");
     // A save with a mistake: the page from before shows, with no outline.
     tap_file(&mut program, "ui/menu.gogo", 6.0);
+    frame(&mut program, 1.0 / 60.0);
+    tap_at(&mut program, pick, 6.5);
+    assert!(!is_picking(&mut program), "turned off by hand");
     std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Labl hello\n}\n").expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     let problem: Option<String> = previewed(&mut program, "ui/menu.gogo", "hello").0;
@@ -1566,6 +1568,69 @@ fn longer_text_shows_a_page_in_a_made_up_language() {
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Sávédsá".to_string())), "a save keeps it on");
     tap_at(&mut program, longer, 4.0);
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
+}
+
+/// "Copy" beside the line over a file puts the file's path on the
+/// clipboard: the path of the file whose pane shows, with two open.
+///
+/// Red when the button asks nothing of the device, or copies another
+/// file's path.
+#[test]
+fn copy_puts_a_files_path_on_the_clipboard() {
+    let folder: PathBuf = project("copy_path");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "docs", 2.0);
+    double_tap_file(&mut program, "docs/plan.md", 3.0);
+    double_tap_file(&mut program, "readme.md", 4.0);
+    assert_eq!(shown_path(&program).as_deref(), Some("readme.md"));
+    let copy: PointEpx = {
+        let ui: &PageUi = content(&program);
+        let pane: NodeId = ui.rows(PROJECT.open_files).into_iter().find(|pane| rect(ui, *pane).w > Epx::ZERO).expect("a pane shows");
+        rect(ui, PROJECT.open_files.at(pane).copy_path).center()
+    };
+    while program.take_platform_ask().is_some() {}
+    tap_at(&mut program, copy, 5.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: "readme.md".to_string() }));
+}
+
+/// A page of a crate in a workspace finds its pictures in the
+/// workspace's folder when its crate's folder has none of them, as
+/// FanRust's build reads them; when both have them, the crate's.
+///
+/// Red when `res://` is read from the crate's folder alone, or the
+/// workspace's wins over the crate's.
+#[test]
+fn a_pages_pictures_are_found_where_its_workspace_keeps_them() {
+    let folder: PathBuf = project("res_workspace");
+    let app: PathBuf = folder.join("crates/app");
+    std::fs::create_dir_all(app.join("ui")).expect("the folder can be made");
+    std::fs::write(app.join("Cargo.toml"), "[package]").expect("written");
+    let picture = |red: u8| Picture { width: 3, height: 2, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: [red, 100, 50, 255].repeat(6).into_boxed_slice() } };
+    std::fs::create_dir_all(folder.join("assets")).expect("the folder can be made");
+    picture(200).save_png(&folder.join("assets/moon.png")).expect("the picture can be written");
+    let text: &str = "View menu {\n    Label hello text=\"Moon\"\n    Image moon source=\"res://assets/moon.png\"\n}\n";
+    std::fs::write(app.join("ui/menu.gogo"), text).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "crates/app/ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "crates/app/ui/menu.gogo", "hello"), (None, Some("Moon".to_string())), "found in the workspace's folder");
+    // The file the page's picture was read from.
+    let read_from = |program: &mut Program<AppState>| -> String {
+        let moon: Value = in_preview(program, "crates/app/ui/menu.gogo", |_, host| {
+            let mut moon: Option<Value> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| moon = host.ui.page.prop(host.ui.page.find("moon").expect("an Image"), PropKey::Source));
+            moon.expect("a page shows")
+        })
+        .expect("the file has a preview");
+        let Value::VImage(moon) = moon else { panic!("{moon:?}") };
+        program.assets().images.name(moon).to_string()
+    };
+    assert!(read_from(&mut program).starts_with(&folder.join("assets/moon.png").display().to_string()));
+    std::fs::create_dir_all(app.join("assets")).expect("the folder can be made");
+    picture(10).save_png(&app.join("assets/moon.png")).expect("the picture can be written");
+    std::fs::write(app.join("ui/menu.gogo"), text.replace("Moon", "Both")).expect("written");
+    assert!(program.files_changed(&[app.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "crates/app/ui/menu.gogo", "hello"), (None, Some("Both".to_string())));
+    assert!(read_from(&mut program).starts_with(&app.join("assets/moon.png").display().to_string()), "both have it: the crate's");
 }
 
 /// A `.gogo` file of widgets shows each widget it declares, one under

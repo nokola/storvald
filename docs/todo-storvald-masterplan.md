@@ -1242,6 +1242,28 @@ no folder dialog, no sound, no setting it saves.
     - Docs: REFERENCE (the kinds table, `### Toolbar`), gogo-spec, the
       kind-words block, `docs/cards/Toolbar.md`, the VS Code grammar.
 
+- <span style='color:orange'>PENDING</span> **MP27: Copy a file's path.**
+  The user, 2026-12-16: "next to FanRust/crates/app/... subtitle text
+  add "copy" button". The line over a file's text names the file from
+  the project's folder (`FanRust/crates/app/ui/effect_select.gogo`); a
+  "Copy" button beside it puts that path on the clipboard. TurboDot
+  pages had no way to the clipboard but a text field's Ctrl+C: a page
+  asks the device (`Platform::copy_text`, an ask as `open_url` is).
+  PENDING - the build.
+  - BUILT 2026-12-16 (Claude's choices, for review): a "Copy" button
+    BEFORE the path, in the path's small dim letters, lit when the
+    mouse is on it; it copies the path as the line shows it, from the
+    project's folder. TurboDot `Platform::copy_text` (and
+    `AppPlatform::copy_text`), a new `PlatformAsk::CopyText`. Test
+    `copy_puts_a_files_path_on_the_clipboard`; one red check went red.
+  - FOUND 2026-12-16: "Copy" right AFTER the path needs a box as wide
+    as its text but no wider than the room left in its Row, and gogo
+    has none: `max_width=fill` on a Row's own axis is G1002, and a path
+    as wide as its text would push a button after it out of view in a
+    narrow pane. So it sits before the path. A gogo word for that box
+    (a Row's text that gives way first) is a design for the user.
+  - PENDING - the user's eyes on it.
+
 ## Questions for the user
 
 - Q1 (MP1): should a gogo Button with no look of its own get a default

@@ -24,7 +24,7 @@ page {
                 }
                 Rectangle width=1, height=16, color=$rule
                 // On: the box under the mouse has an outline, and a click
-                // lands on the line that wrote it. One pick turns it off.
+                // lands on the line that wrote it. On until turned off.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled
                 // On: the page's `on:show` entrances play when it shows and
                 // at each save; kept between runs. Turned on, they play now.

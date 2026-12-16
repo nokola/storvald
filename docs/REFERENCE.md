@@ -5442,7 +5442,8 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   selected **bold** word starts after its stars and ends before them.
 - **`selected_source`** gives that text as written, marks and all: what
   code quotes or hands on. **`selected_words`** gives the words as they
-  show: what a copy puts on the clipboard.
+  show: what a copy puts on the clipboard. In TurboDot, code puts any
+  text there with `host.platform.copy_text(&words)`.
 - **A new text keeps the view still** when the words at its top are in
   the new text too: lines that came or went above them move nothing you
   look at. That is a file another program saves while you read it.
@@ -5741,7 +5742,11 @@ A tool that shows a page the program was not built with, as a preview of
 a `.gogo` file someone writes, compiles it alone: `compile_with(text,
 &loader, CompileOptions { source_name, assets: Some(&read_res), .. })`,
 where `read_res` reads a `res://` file for the page's `atlas` lines. Its
-words show in English; `compiled.page.lengthen_texts()` shows them in a
+words show in English, as its file writes them: it numbers its
+translation keys from 0, so under the program's language table they would
+read the program's keys of the same numbers, and
+`page.drop_translation_keys()` takes them off (TurboDot's
+`PageWithFiles::read` does). `compiled.page.lengthen_texts()` shows them in a
 made-up language instead, each text about 40% longer with marks over its
 vowels (`Save` → `Sávésá`), to see what a box sized to its English does
 with a longer translation (a path, a font, a link's address, a number and

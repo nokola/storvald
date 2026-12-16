@@ -149,6 +149,7 @@ impl DeviceAsks {
                 PlatformAsk::ShareImage { path, subject, body } => device.share_image(&path, mime_type_of(&path), &subject, &body),
                 PlatformAsk::MailLog { to, subject, body } => device.mail_log(&to, &subject, &body),
                 PlatformAsk::OpenUrl { url } => device.open_url(&url),
+                PlatformAsk::CopyText { text } => device.clipboard_set(&text),
                 PlatformAsk::OpenStorePage { app_id } => device.open_store_page(&app_id),
                 PlatformAsk::MoveToBackground => device.move_to_background(),
                 PlatformAsk::LockOrientation { is_locked } => device.lock_orientation(is_locked),

@@ -69,6 +69,28 @@ fn a_keyed_label_is_measured_at_its_translated_width() {
     assert_eq!(text, Some("Bestätigen"));
 }
 
+/// A page compiled alone numbers its keys from 0: under a program's table
+/// its keyed texts read the program's keys of the same numbers, and with
+/// its keys dropped they show its own words, a sentence's too.
+///
+/// Red when a text or a sentence keeps its key.
+#[test]
+fn a_page_with_its_keys_dropped_shows_its_own_words() {
+    let mut page: Page = ok("View v {\n    Label a text=\"Hello\"/hello\n    Label s text=rich\"Hi **you**\"/hi\n}").page;
+    let locale = Arc::new(Locale::build(TABLE, &[(gogo_ui::KeyId::new(0), "Bestätigen"), (gogo_ui::KeyId::new(1), "Hallo **du**")]));
+    let sentence = |page: &mut Page| -> (String, String) {
+        let mut rt: Runtime = Runtime::new(page);
+        rt.set_locale(Some(locale.clone()));
+        let mut draws: Vec<Draw> = Vec::new();
+        KeptFrame::default().frame_retained(&mut rt, page, RectEpx::new(0.0, 0.0, 400.0, 400.0), &FixedAdvance, &mut draws, None);
+        let s = page.find("s").unwrap();
+        (shown(page, &rt, "a").to_string(), rt.rich_of(page, s).expect("a rich text").text().to_string())
+    };
+    assert_eq!(sentence(&mut page), ("Bestätigen".to_string(), "Hallo du".to_string()), "the program's keys 0 and 1");
+    page.drop_translation_keys();
+    assert_eq!(sentence(&mut page), ("Hello".to_string(), "Hi you".to_string()));
+}
+
 #[test]
 fn a_key_the_locale_lacks_shows_english_and_a_literal_ignores_the_locale() {
     let c = ok("View v { Label a text=\"OK\"/ok; Label b text=\"plain\" }");

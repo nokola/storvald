@@ -90,6 +90,11 @@ pub enum PlatformAsk {
         /// The address.
         url: String,
     },
+    /// Put `text` on the device's clipboard.
+    CopyText {
+        /// The text, as it is pasted.
+        text: String,
+    },
     /// Open an app's page in the device's store: on Android, Google Play's
     /// page of the app whose id is `app_id`, in the store's app where
     /// there is one, else on the web.
@@ -289,6 +294,15 @@ impl Platform<'_> {
     /// that calls it chose the address.
     pub fn open_url(&mut self, url: &str) {
         self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
+    }
+
+    /// Puts `text` on the device's clipboard, as a text field's Ctrl+C
+    /// does with its selection.
+    ///
+    /// Needed by a page that copies what it shows in no text field: a
+    /// file's path beside a "Copy" button.
+    pub fn copy_text(&mut self, text: &str) {
+        self.asks.ask(PlatformAsk::CopyText { text: text.to_string() });
     }
 
     /// Opens the store's page of the app whose id is `app_id`: where the

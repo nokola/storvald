@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use crate::page::{KeyId, NO_KEY, NO_STR, Page, StrId};
+use crate::page::{KeyId, NO_KEY, NO_STR, Page, StrId, Value};
 
 /// The build's key table, filled by the compiler as pages name keys:
 /// one id per name across EVERY file (`ok` in two pages is one key), and
@@ -171,6 +171,27 @@ impl Locale {
         match self.english.iter().position(|(name, _)| *name == key) {
             Some(id) if self.is_translated(KeyId::from_index(id)) => self.text(KeyId::from_index(id)).unwrap_or(fallback),
             _ => fallback,
+        }
+    }
+}
+
+impl Page {
+    /// Takes the translation key off every text of the page: each shows
+    /// as its file writes it, in any language the program is in.
+    ///
+    /// Needed for a page compiled alone while a program runs
+    /// (`compile_with` with no `keys`): it numbers its keys from 0, and the
+    /// program's language table is read by those numbers, so a keyed text
+    /// would show the translation of another of the program's keys.
+    pub fn drop_translation_keys(&mut self) {
+        let values = self.props.iter_mut().map(|prop| &mut prop.value).chain(self.theme.iter_mut().map(|entry| &mut entry.value)).chain(self.values.iter_mut());
+        for value in values {
+            if let Value::VText { key, .. } = value {
+                *key = NO_KEY;
+            }
+        }
+        for sentence in &mut self.sentences {
+            sentence.key = NO_KEY;
         }
     }
 }

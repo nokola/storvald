@@ -213,22 +213,48 @@ fn in_words(diag: &Diagnostic) -> String {
     }
 }
 
-/// The folder `res://` means for the `.gogo` file at `path` of the project
-/// in `folder`: the nearest one at or above the file's that has a
-/// `Cargo.toml`, as a TurboDot build reads its pictures and fonts from its
-/// crate's folder; the project's folder when none has.
-fn res_folder_of(folder: &Path, path: &str) -> PathBuf {
+/// The folders `res://` may mean for the `.gogo` file at `path` of the
+/// project in `folder`, nearest first: each one at or above the file's
+/// that has a `Cargo.toml`, then the project's folder.
+///
+/// Needed because each program says in its own build where its pictures
+/// and fonts are: Storvald reads them from its crate's folder, FanRust
+/// from its workspace's (`crates/app/../..`), and a tool cannot read a
+/// `build.rs`.
+fn res_folders_of(folder: &Path, path: &str) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
     let mut place: &str = folder_of(path);
     loop {
         let at: PathBuf = folder.join(place);
         if at.join("Cargo.toml").is_file() {
-            return at;
+            folders.push(at);
         }
         if place.is_empty() {
-            return folder.to_path_buf();
+            break;
         }
         place = folder_of(place);
     }
+    if !folders.iter().any(|at| at.as_path() == folder) {
+        folders.push(folder.to_path_buf());
+    }
+    folders
+}
+
+/// The folder of `folders` (`res_folders_of`) that `res://` means for the
+/// page `compiled`: the one that has the most of the picture and font
+/// files the page names, the nearest when two have as many.
+fn res_folder_for<'a>(folders: &'a [PathBuf], compiled: &Compiled) -> &'a Path {
+    let fonts: Vec<&str> = compiled.page.font_files();
+    let names: Vec<&str> = compiled.images.names.iter().map(String::as_str).chain(fonts).filter_map(|name| name.strip_prefix("res://")).collect();
+    let found = |at: &Path| names.iter().filter(|name| at.join(name).is_file()).count();
+    let mut best: (&Path, usize) = (folders[0].as_path(), found(&folders[0]));
+    for at in &folders[1..] {
+        let count: usize = found(at);
+        if count > best.1 {
+            best = (at.as_path(), count);
+        }
+    }
+    best.0
 }
 
 /// Compiles the `.gogo` file at `path` of the project in `folder`, and
@@ -264,10 +290,11 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
         found.map(|(text, _)| text)
     };
     let name: &str = path.rsplit('/').next().unwrap_or(path);
-    let res_folder: PathBuf = res_folder_of(folder, path);
+    let res_folders: Vec<PathBuf> = res_folders_of(folder, path);
     // What an `atlas` line reads: its picture's header, a packer's list.
     let read_asset = |key: &str| -> Result<Vec<u8>, String> {
-        let file: PathBuf = res_folder.join(key.strip_prefix("res://").unwrap_or(key));
+        let name: &str = key.strip_prefix("res://").unwrap_or(key);
+        let file: PathBuf = res_folders.iter().map(|at| at.join(name)).find(|file| file.is_file()).unwrap_or_else(|| res_folders[0].join(name));
         std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))
     };
     let options = || CompileOptions { source_name: name, assets: Some(&read_asset), ..CompileOptions::default() };
@@ -302,6 +329,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     let variants: Vec<String> = variants_of(&compiled);
     let shape: u64 = shape_of(&compiled);
     let has_repeats: bool = !compiled.page.repeats.is_empty();
+    let res_folder: PathBuf = res_folder_for(&res_folders, &compiled).to_path_buf();
     let page: PageWithFiles = PageWithFiles::read(compiled, &res_folder);
     let mut problem: Option<String> = None;
     for file in page.files() {
@@ -419,7 +447,8 @@ impl PreviewPage {
                 let is_of_line = |at: &Option<BoxLine>| at.as_ref().is_some_and(|at| at.file.is_none() && at.line == line);
                 marks.extend(self.lines.iter().enumerate().filter(|(_, at)| is_of_line(at)).map(|(node, _)| (NodeId::from_index(node), LINE_MARK)));
             }
-            marks.extend(self.picked.into_iter().chain(self.hovered).map(|node| (node, PICK_MARK)));
+            // The box under the mouse once, when it is the one picked.
+            marks.extend(self.picked.into_iter().chain(self.hovered.filter(|hovered| Some(*hovered) != self.picked)).map(|node| (node, PICK_MARK)));
         }
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
     }
@@ -647,13 +676,13 @@ impl Page<AppState> for PreviewPage {
                     let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
                 });
             }
-            // A click: the box it is on is picked, and Pick turns off.
+            // A click: the box it is on is picked. Pick stays on until it
+            // is turned off, for one box after another.
             Handler::PickPressed => {
                 let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
                 let Some(node) = self.box_with_line(host, picker_origin(host) + sample.at) else { return };
                 self.pick = self.lines[node.index()].clone();
                 self.pick_box(host, Some(node));
-                self.set_picking(host, false);
                 host.emit(Signal::Picked);
             }
         }

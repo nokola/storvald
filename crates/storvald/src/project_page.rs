@@ -640,6 +640,14 @@ impl Page<AppState> for ProjectPage {
             Handler::FolderOpened(_, true) => self.read_rows(host),
             // A folder closed: the tree has folded its rows away.
             Handler::FolderOpened(_, false) => {}
+            // The path of the file whose pane the button is in: its row's
+            // key.
+            Handler::PathCopied(_) => {
+                if let Some(ItemKey::Str(path)) = host.ui.runtime.item_key(&host.ui.page, event.node) {
+                    let path: String = path.clone();
+                    host.platform.copy_text(&path);
+                }
+            }
             // A tap or Enter on a row: a file opens.
             Handler::FilePressed(ItemKey::Str(path)) => {
                 if self.rows.iter().any(|row| row.is_file && row.path == path) {

@@ -238,6 +238,11 @@ impl AppPlatform<'_> {
         self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
     }
 
+    /// As `Platform::copy_text`.
+    pub fn copy_text(&mut self, text: &str) {
+        self.asks.ask(PlatformAsk::CopyText { text: text.to_string() });
+    }
+
     /// As `Platform::open_store_page`.
     pub fn open_store_page(&mut self, app_id: &str) {
         self.asks.ask(PlatformAsk::OpenStorePage { app_id: app_id.to_string() });
