@@ -255,6 +255,8 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G7023", "a `ChildPage` line out of shape — the box holds no nodes, and its `page=` names a page's file of the pages' folder, on a named box of a page's own file"),
     ("G7024", "an `on:` word on a `ChildPage` or a `backdrop` line that wires no signal — the page the line names declares the signal, the line names that page with `page=`, and the signal goes to a handler"),
     ("G7025", "`backdrop in=` that names no box of the page's own file — `page { backdrop in=picture  View root { … View picture … } }`"),
+    ("G7026", "`Splitter` rules — between two panes of a Row or a Column, at least one of them `fill`"),
+    ("G7027", "a pane a Splitter sizes has no name, so its size cannot be saved (warning)"),
     ("G8001", "a translation key carries different English"),
     ("G8002", "displayed text with no translation key (`CompileOptions::require_keys`)"),
     ("G8003", "`allow` takes one word: `allow untranslated`"),

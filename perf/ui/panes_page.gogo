@@ -1,0 +1,24 @@
+// Page of two panes with a bar between them: 100 rows at the left, words
+// that wrap at the right. A step of the bar gives both another width.
+uses "look.gogo"
+
+View panesPage background=$back {
+    Row width=fill, height=fill {
+        List rowList width=200, min_width=80, height=fill, spacing=2 {
+            empty { Label text="No rows", font_color=$dim }
+            repeat rows as $row by $row.key {
+                ListItem padding=8 {
+                    Row width=fill, spacing=8 {
+                        Label text=$row.name, width=fill, clip_text=true, font_color=$ink
+                        Label text=$row.hint, font_color=$dim
+                    }
+                }
+            }
+        }
+        Splitter bar
+        Column preview width=fill, min_width=80, height=fill, padding=16, spacing=10 {
+            Label title text="Panes", font_size=24, font_color=$ink
+            Label words text="A bar between two panes gives one more room and the other less. The words here fold again at each step, and the rows at the left are as wide as their pane.", width=fill, wrap=true, font_color=$ink
+        }
+    }
+}

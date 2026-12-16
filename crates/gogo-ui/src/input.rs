@@ -31,6 +31,7 @@ use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::{SelectAsk, SelectUnit};
 use crate::prop::{Bars, PropValue};
 use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
+use crate::splitter::{KeyStep, LastKeyStep, Panes, SplitDrag, SplitStep};
 use crate::rich::{LinkId, Tap};
 use crate::page::*;
 // The baked row shares the trait's name: inside this file the ROW is
@@ -109,6 +110,11 @@ pub enum MouseCursor {
     /// The system's hand: over a link's words (a `Run` with `url=` or
     /// `on:activate=`, a link code wrote, a Markdown link).
     Hand,
+    /// The system's arrows to the left and the right: over a Splitter of a
+    /// Row.
+    ResizeColumn,
+    /// The system's arrows up and down: over a Splitter of a Column.
+    ResizeRow,
 }
 
 /// The cursor the mouse shows over `node` at `at`, as drawn on the frame
@@ -121,6 +127,13 @@ pub enum MouseCursor {
 /// disabled text keep the arrow.
 fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at: PointEpx) -> MouseCursor {
     let Some(node) = node else { return MouseCursor::Arrow };
+    if page.nodes[node].kind == Kind::Splitter {
+        return match (rt.disabled(page, node), crate::splitter::is_sideways(page, node)) {
+            (true, _) => MouseCursor::Arrow,
+            (false, true) => MouseCursor::ResizeColumn,
+            (false, false) => MouseCursor::ResizeRow,
+        };
+    }
     let is_link: bool = match page.nodes[node].kind {
         Kind::Run => true,
         Kind::Label | Kind::Document => matches!(crate::draw::words_tap_at(page, f, node, at, Epx::ZERO), Some(Tap::Link(_))),
@@ -1200,6 +1213,10 @@ pub struct Input {
     is_hover_late: bool,
     /// The scroll bar the mouse drags.
     bar_drag: Option<BarDrag>,
+    /// The Splitter a pointer holds.
+    split_drag: Option<SplitDrag>,
+    /// The last step a key made on a Splitter.
+    split_key: Option<LastKeyStep>,
     /// The cursor the mouse shows where it hovers (`mouse_cursor`).
     mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
@@ -1259,6 +1276,19 @@ struct BarDrag {
     is_sideways: bool,
     /// How far from the grabber's start the mouse took it.
     held_at: Epx,
+}
+
+/// The panes of the Splitter `bar`, as the frame `f` has them.
+fn panes_of(page: &Page, f: Frame<'_>, bar: NodeId) -> Option<Panes> {
+    let split: SplitBar = page.splitters.iter().copied().find(|split| split.bar == bar)?;
+    Panes::read(page, f.look(), f.rects(), split)
+}
+
+/// `at`, a place on the page as drawn, where the layout has it: an anim may
+/// have moved `node`.
+fn place_in_layout(page: &Page, f: Frame<'_>, node: NodeId, at: PointEpx) -> PointEpx {
+    let shift: DrawnShift = crate::draw::drawn_shift(page, f, node);
+    PointEpx { x: at.x - shift.offset_x, y: at.y - shift.offset_y }
 }
 
 /// The scroll bar under `at`, where `over` is the node the mouse is over:
@@ -1503,7 +1533,7 @@ fn row_beside(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId, is_down: 
 ///
 /// The walk follows PLACED parents: a seated box is shown under its
 /// host, not under the parent that wrote it (B25).
-fn is_out_of_sight(page: &Page, res: &Resolved, node: NodeId) -> bool {
+pub(crate) fn is_out_of_sight(page: &Page, res: &Resolved, node: NodeId) -> bool {
     // A `Run` is shown where its Label is (the one it is written in: a
     // `Run` takes no seat): its own line says `gone`, as it takes no
     // room of its own.
@@ -2175,7 +2205,7 @@ impl Input {
     /// True while any pointer presses on this page, or drags a scroll bar
     /// of it.
     pub fn is_pressed(&self) -> bool {
-        !self.presses.is_empty() || self.bar_drag.is_some()
+        !self.presses.is_empty() || self.bar_drag.is_some() || self.split_drag.is_some()
     }
 
     /// True when a pointer already holds `node`: presses on it, or pans
@@ -2186,7 +2216,7 @@ impl Input {
     /// Press of the pointer being handled is taken out of `presses` for
     /// the call, so it never counts against itself.
     fn is_held(&self, node: NodeId) -> bool {
-        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node))) || self.bar_drag.is_some_and(|drag| drag.node == node)
+        self.presses.iter().any(|p| p.node == node || (p.panning && p.scroll == Some(node))) || self.bar_drag.is_some_and(|drag| drag.node == node) || self.split_drag.is_some_and(|drag| drag.bar() == node)
     }
 
     /// The box that gets a finger touching `touched` by the two-finger
@@ -2433,6 +2463,10 @@ impl Input {
         let mut events: EventList = EventList::new();
         self.drag_handle = None;
         self.drop_bar(rt);
+        if let Some(drag) = self.split_drag.take() {
+            drag.put_back(rt);
+            rt.set_state(drag.bar(), HELD, false);
+        }
         // Every pointer's press: page's rects are gone for all of them.
         while let Some(mut p) = self.presses.take_any() {
             self.restore_press(page, rt, &mut p);
@@ -2455,6 +2489,10 @@ impl Input {
         }
         self.autorepeats.clear();
         self.bar_drag = None;
+        if let Some(drag) = self.split_drag.take() {
+            rt.set_state(drag.bar(), HELD, false);
+        }
+        rt.bar_lights_in = None;
         rt.scroll_bars = ScrollBars::default();
         while self.flings.take_any().is_some() {}
         // Focus is forgotten WITHOUT a commit: the page left the screen,
@@ -2551,6 +2589,25 @@ impl Input {
                 let f = self.focus.unwrap();
                 if hears_keys(page, rt, f) {
                     self.step_slider(page, rt, res, f, k, &mut events);
+                }
+                return events;
+            }
+            // The two arrows along the stack move the bar; the other two
+            // do nothing, as on a Slider.
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End if focus_kind == Some(Kind::Splitter) => {
+                let bar = self.focus.unwrap();
+                let step: Option<KeyStep> = match (k, crate::splitter::is_sideways(page, bar)) {
+                    (Key::Left, true) | (Key::Up, false) => Some(KeyStep::Back),
+                    (Key::Right, true) | (Key::Down, false) => Some(KeyStep::Forward),
+                    (Key::Home, _) => Some(KeyStep::First),
+                    (Key::End, _) => Some(KeyStep::Last),
+                    _ => None,
+                };
+                if hears_keys(page, rt, bar)
+                    && let (Some(step), Some(panes)) = (step, panes_of(page, f, bar))
+                    && let Some(size) = crate::splitter::step_by_key(rt, &panes, step, &mut self.split_key)
+                {
+                    self.push_event(page, rt, &mut events, bar, EventKind::Change(Value::VNum(size.0)), event_action(page, bar, "change"));
                 }
                 return events;
             }
@@ -3162,7 +3219,7 @@ impl Input {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let up: bool = notches > 0.0;
         let mut events: EventList = EventList::new();
-        let mut n = hit(page, f, at, false);
+        let mut n = crate::draw::hit_under_splitters(page, f, at, false, Epx::ZERO);
         // GP52/GP53: a `behavior` instance is steppable anywhere on its
         // surface — found before the kind walk (its root wears a body
         // kind, not Slider). The behavior hears increment/decrement
@@ -3583,12 +3640,67 @@ impl Input {
         }
     }
 
+    /// A press on a Splitter holds it, until the pointer lifts.
+    ///
+    /// Moves no keyboard cursor: a person who makes room for a list goes on
+    /// in that list.
+    ///
+    /// Returns whether a bar was there.
+    #[cold]
+    #[inline(never)]
+    fn take_splitter(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, t: &Touch) -> bool {
+        let reach: Epx = if t.tool == Tool::Finger && t.id != MOUSE_ID { crate::draw::TAP_REACH_EPX } else { Epx::ZERO };
+        let Some(bar) = crate::draw::hit_reaching(page, f, t.at, false, reach).filter(|node| page.nodes[*node].kind == Kind::Splitter) else { return false };
+        // A bar that is switched off takes the press and does nothing with
+        // it, as a Button does.
+        if self.split_drag.is_some() || rt.disabled(page, bar) {
+            return true;
+        }
+        let Some(panes) = panes_of(page, f, bar) else { return true };
+        self.split_drag = Some(SplitDrag::new(rt, panes, t.id, place_in_layout(page, f, bar, t.at)));
+        rt.set_state(bar, HELD, true);
+        self.tell_kept(rt);
+        true
+    }
+
+    /// The Splitter follows the pointer that holds it.
+    #[cold]
+    #[inline(never)]
+    fn drag_splitter(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, mut drag: SplitDrag, t: &Touch) -> EventList {
+        let mut events: EventList = EventList::new();
+        let bar: NodeId = drag.bar();
+        // Hidden or switched off under the pointer: as if it were
+        // cancelled.
+        let phase: Phase = if rt.disabled(page, bar) || is_out_of_sight(page, f.look(), bar) { Phase::Cancel } else { t.phase };
+        match drag.step(rt, panes_of(page, f, bar), phase, place_in_layout(page, f, bar, t.at)) {
+            SplitStep::Nothing => {}
+            SplitStep::Moved(size) => self.push_event(page, rt, &mut events, bar, EventKind::Edit(Value::VNum(size.0)), event_action(page, bar, "edit")),
+            SplitStep::Ended(size) => {
+                self.split_drag = None;
+                rt.set_state(bar, HELD, false);
+                rt.is_hover_owed = true;
+                rt.dirty = true;
+                if t.id == MOUSE_ID {
+                    self.hover_last = t.at;
+                }
+                if let Some(size) = size {
+                    self.push_event(page, rt, &mut events, bar, EventKind::Change(Value::VNum(size.0)), event_action(page, bar, "change"));
+                }
+                return events;
+            }
+        }
+        self.split_drag = Some(drag);
+        events
+    }
+
     /// Moves `hovered` to `new`, and tells the box it leaves.
     fn apply_hover(&mut self, page: &Page, rt: &mut Runtime, new: Option<NodeId>, rects: &[RectEpx], t: &Touch, events: &mut EventList) {
         // A row that was given another item started fresh: it is lit again.
-        if self.hover == new && new.is_none_or(|node| rt.has(node, HOVERED)) {
+        // A Splitter is lit a moment after the mouse comes (`tick`).
+        if self.hover == new && new.is_none_or(|node| rt.has(node, HOVERED) || page.nodes[node].kind == Kind::Splitter) {
             return;
         }
+        rt.bar_lights_in = None;
         if let Some(old) = self.hover {
             set_chain(page, rt, old, HOVERED, false);
             if let Some(action) = self.hover_action {
@@ -3597,7 +3709,12 @@ impl Input {
             }
         }
         if let Some(n) = new {
-            set_chain(page, rt, n, HOVERED, true);
+            if page.nodes[n].kind == Kind::Splitter {
+                rt.bar_lights_in = Some((n, crate::splitter::HOVER_DELAY_SEC));
+                set_chain(page, rt, rt.placed_parent(page, n), HOVERED, true);
+            } else {
+                set_chain(page, rt, n, HOVERED, true);
+            }
         }
         // Every box around the mouse that scrolls shows its bars.
         let resolved: &Resolved = &rt.resolved;
@@ -3686,7 +3803,9 @@ impl Input {
         let (cx, cy) = (fr.x + fr.w / 2.0, fr.y + fr.h / 2.0);
         let mut best: Option<(Epx, NodeId)> = None;
         for n in page.node_ids() {
-            if n == f || !reachable(page, rt, res, n) {
+            // A Splitter keeps the arrows: Tab alone goes to one, or a walk
+            // through a page with the arrows would end on it.
+            if n == f || page.nodes[n].kind == Kind::Splitter || !reachable(page, rt, res, n) {
                 continue;
             }
             let r = rects[n.index()];
@@ -3743,8 +3862,14 @@ impl Input {
             self.drag_bar(page, rt, f, drag, &t);
             return EventList::new();
         }
+        if let Some(drag) = self.split_drag.filter(|drag| drag.id == t.id) {
+            return self.drag_splitter(page, rt, f, drag, &t);
+        }
         if t.phase == Phase::Down {
             rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
+            if !page.splitters.is_empty() && t.buttons.has(Buttons::PRIMARY) && !self.presses.iter().any(|p| p.id == t.id) && self.take_splitter(page, rt, f, &t) {
+                return EventList::new();
+            }
             if t.id == MOUSE_ID && t.buttons.has(Buttons::PRIMARY) && !self.is_pressed() && self.take_bar(page, rt, f, &t) {
                 return EventList::new();
             }
@@ -4548,6 +4673,12 @@ impl Input {
         }
         if rt.scroll_bars.tick(dt, |node| node.index() < rects.len() && scroll_range(page, res, rects, node) != [Epx::ZERO; 2]) {
             rt.dirty = true;
+        }
+        if let Some((bar, left)) = rt.bar_lights_in {
+            rt.bar_lights_in = (left > dt).then_some((bar, left - dt));
+            if left <= dt {
+                rt.set_state(bar, HOVERED, true);
+            }
         }
         let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
         // The long-press door — a FINGER only (the mouse has drag-select

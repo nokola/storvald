@@ -220,6 +220,7 @@ sub-line.
     docking also". In Storvald: step 1 between the files and the right
     side, its place kept in `tabs.json` a project; step 2 and 3 a Dock in
     each project's page. Each step is pushed by itself.
+  - Step 1 BUILT 2026-12-15 (todo-splitter.md, its last section).
 
 - P1 · <span style='color:deepskyblue'>DECIDED</span> · **DK9: Questions for the user.**
   1. Way 1: the first layout in the file, the person's in a saved value?
@@ -258,6 +259,10 @@ sub-line.
      shown, and kept as saved.
   7. A pane or a Splitter's sized neighbor with no name cannot be saved: a
      build warning says so.
+  - BUILT 2026-12-15 for Splitters (point 2, 6 and 7, with step 1 of DK8):
+    `host.ui.save_layout()`, `restore_layout(&saved)`, `reset_layout()`,
+    `SavedLayout` with one part a pane: `width`, `height`, or `fill` (a
+    share). For a Dock: not built.
   The value as JSON, as shown to the user:
   ```text
   { "fileList": { "width": 312 },

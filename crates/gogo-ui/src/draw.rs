@@ -271,6 +271,10 @@ pub use crate::page::DISABLED_OPACITY;
 /// gray that shows on a dark page and on a light one.
 pub const SCROLL_GRABBER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x79, 0x79, 0x79, 0xFF]);
 
+/// A Splitter's line with no `color=`: see-through, so it shows on a dark
+/// page and on a light one.
+pub const SPLITTER_LINE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x79, 0x79, 0x79, 0x66]);
+
 /// The page's draw list for one frame (`f`: the look and its rects, see
 /// `Frame`). Every command's rect is a shown rect: moved by the anim
 /// motion, clipped by its ancestors.
@@ -956,6 +960,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
             plate_quad(out, rect, c, border, border_color);
         }
+        // Lit by the `when`s the build gives it (`splitter_whens`).
+        Kind::Splitter => {
+            let line = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(SPLITTER_LINE, opacity));
+            push_shown(out, Draw::Quad { rect, color: line, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+        }
         Kind::Circle => {
             let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
             // A Circle in a non-square box is a CENTERED DISC — bounding
@@ -1555,6 +1564,21 @@ pub fn hit(page: &Page, f: Frame<'_>, at: PointEpx, any: bool) -> Option<NodeId>
 /// `hit`, a `Run`'s place grown toward `reach` high on its line: a
 /// finger's (`TAP_REACH_EPX`).
 pub fn hit_reaching(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
+    let hit: Option<NodeId> = hit_under_splitters(page, f, at, any, reach);
+    if any || page.splitters.is_empty() {
+        return hit;
+    }
+    // A Splitter is taken beside its line too, over the edges of its panes.
+    let moved = moved_rects(page, f.look(), f.rects());
+    crate::splitter::bar_under(page, f.look(), moved.as_deref().unwrap_or(f.rects()), at, hit, reach > Epx::ZERO).or(hit)
+}
+
+/// `hit_reaching` with no Splitter counted: the node beside its line or
+/// under it.
+///
+/// Needed by the wheel: it turns the list the mouse is over, up to the
+/// list's very edge, where a press takes the bar.
+pub(crate) fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
     let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     // The finger lands on the DRAWN picture: while an anim moves a box,
     // the un-moved layout rects would take taps where controls WILL be,

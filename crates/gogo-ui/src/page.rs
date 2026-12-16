@@ -598,6 +598,11 @@ pub enum Kind {
     /// `level=` says how deep it sits; a row that does not open is a
     /// `leaf=true`.
     TreeItem,
+    /// `Splitter`: the bar between two panes of a Row or a Column, which a
+    /// person drags to give one more room and the other less
+    /// (`crate::splitter`). A line as long as the stack is across; holds
+    /// nothing.
+    Splitter,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -797,6 +802,8 @@ pub struct ValueFollow {
     pub step: f32,
 }
 
+pub use crate::splitter::SplitBar;
+
 /// Every node-type word and its kind, in the order the docs list them.
 /// `Custom` has no word (a node of an unknown type).
 pub const KIND_WORDS: &[(&str, Kind)] = &[
@@ -820,6 +827,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Gradient", Kind::Gradient),
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
+    ("Splitter", Kind::Splitter),
     ("AdBanner", Kind::AdBanner),
     ("ChildPage", Kind::ChildPage),
     ("Slider", Kind::Slider),
@@ -1810,6 +1818,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A plate behind the ad, and padding around it. `height=` is
         // refused where the line is read: the ad says it.
         Kind::AdBanner => SHARED,
+        // A line: its stack says how long it is, `thickness=` how thick.
+        Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
         // The child page has the look: the box says where it goes.
         Kind::ChildPage => &[BOX, &[PropKey::PageFile]],
         // Structure words: their line takes clauses or one size word, no
@@ -2911,6 +2921,8 @@ pub struct StaticPage {
     pub popups: &'static [NodeId],
     /// See `Page::box_labels`.
     pub box_labels: &'static [NodeId],
+    /// See `Page::splitters`.
+    pub splitters: &'static [SplitBar],
     /// See `Page::has_backdrop`.
     pub has_backdrop: bool,
     /// See `Page::backdrop_in`.
@@ -3016,6 +3028,13 @@ pub struct Page {
     /// check a resolve, where a child no box of its Label's text places
     /// is made `gone` (`RichText::push_box`), and no walk of its nodes.
     pub box_labels: Vec<NodeId>,
+    /// Every `Splitter` with the two panes it sits between, in the file's
+    /// order, then those of rows cloned since.
+    ///
+    /// Needed as a list so a page with no Splitter pays one length check
+    /// where a stack is split and where a pointer lands, and so a pane
+    /// finds its bar with no walk of the page.
+    pub splitters: Vec<SplitBar>,
     /// True when file says `backdrop` in its `page` block: page is drawn
     /// on the program's backdrop page (a painting, a game's world).
     ///
@@ -3404,6 +3423,7 @@ impl Page {
             key_claims: s.key_claims.to_vec(),
             popups: s.popups.to_vec(),
             box_labels: s.box_labels.to_vec(),
+            splitters: s.splitters.to_vec(),
             has_backdrop: s.has_backdrop,
             backdrop_in: s.backdrop_in,
             backdrop_page: s.backdrop_page,
@@ -3655,6 +3675,7 @@ impl Page {
             || self.widget_anims.iter().any(|entry| entry.root >= first)
             || self.popups.iter().any(|node| *node >= first)
             || self.box_labels.iter().any(|node| *node >= first)
+            || self.splitters.iter().any(|split| split.bar >= first)
             || self.behaviors.iter().any(|behavior| behavior.root >= first)
             || self.drivers.iter().any(|driver| driver.node >= first)
             || self.value_follows.iter().any(|follow| follow.node >= first);
@@ -3810,6 +3831,11 @@ impl Page {
         if !self.box_labels.is_empty() {
             let labels: Vec<NodeId> = self.box_labels.iter().filter(|n| **n >= src && **n < end).map(|n| shift(*n)).collect();
             self.box_labels.extend(labels);
+        }
+        // Its Splitters too.
+        if !self.splitters.is_empty() {
+            let splitters: Vec<SplitBar> = self.splitters.iter().filter(|s| s.bar >= src && s.bar < end).map(|s| SplitBar { bar: shift(s.bar), before: shift(s.before), after: shift(s.after) }).collect();
+            self.splitters.extend(splitters);
         }
         let behaviors: Vec<Behavior> = self.behaviors.iter().filter(|b| b.root >= src && b.root < end).map(|b| Behavior { root: shift(b.root), slots: b.slots.map(|n| if n == NO_NODE { NO_NODE } else { shift(n) }), ..*b }).collect();
         self.behaviors.extend(behaviors);

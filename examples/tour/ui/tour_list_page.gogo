@@ -43,6 +43,10 @@ View tourListPage background=$back, padding=16 {
                 Button treeCounts .Plain text="Tree: a widget with code in each row"
                 Button downloads .Plain text="List: a progress bar in each row"
             }
+            row {
+                Button panes .Plain text="Panes: a bar to drag between two"
+                skip
+            }
         }
     }
 }

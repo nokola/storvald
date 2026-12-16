@@ -4,7 +4,7 @@
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::ui::{controls_page, first_page, list_page};
+use crate::ui::{controls_page, first_page, list_page, panes_page};
 
 /// Count of rows the list page writes each time it comes into view.
 pub const LIST_ROW_COUNT: usize = 100;
@@ -48,10 +48,7 @@ impl Page<AppState> for ListPage {
 
     /// Each time page comes into view: writes the list's rows.
     fn show(&mut self, host: &mut Host<AppState>) {
-        let rows: Vec<Item> = (0..LIST_ROW_COUNT)
-            .map(|row| Item::Record(vec![("key".to_string(), ItemValue::Str(row.to_string())), ("name".to_string(), ItemValue::Str(format!("Row {row}"))), ("hint".to_string(), ItemValue::Str(format!("hint of row {row}")))]))
-            .collect();
-        host.ui.set_items(list_page::NAMES.rows, &rows).expect("every row has a key of its own");
+        host.ui.set_items(list_page::NAMES.rows, &rows()).expect("every row has a key of its own");
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<list_page::Handler>) {
@@ -59,4 +56,25 @@ impl Page<AppState> for ListPage {
             list_page::Handler::GoBack => host.nav.back(),
         }
     }
+}
+
+/// The rows of the list page and of the panes page.
+fn rows() -> Vec<Item> {
+    (0..LIST_ROW_COUNT)
+        .map(|row| Item::Record(vec![("key".to_string(), ItemValue::Str(row.to_string())), ("name".to_string(), ItemValue::Str(format!("Row {row}"))), ("hint".to_string(), ItemValue::Str(format!("hint of row {row}")))]))
+        .collect()
+}
+
+/// Page of two panes with a `Splitter` between them.
+pub struct PanesPage;
+
+impl Page<AppState> for PanesPage {
+    const PAGE: &'static BuiltPage = &panes_page::PAGE;
+    type Handler = panes_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_items(panes_page::NAMES.rows, &rows()).expect("every row has a key of its own");
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<panes_page::Handler>) {}
 }

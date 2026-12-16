@@ -7,7 +7,7 @@ uses "progress_bar.gogo"
 
 View projectPage background=$back {
     Row width=fill, height=fill {
-        Column side width=300, height=fill, background=$side {
+        Column side width=300, min_width=160, height=fill, background=$side {
             // 14 at the right, here and in the rows: the tree's scroll bar
             // lies over the last 10.
             Column width=fill, padding=10, padding_right=14, spacing=8 {
@@ -68,7 +68,10 @@ View projectPage background=$back {
                 }
             }
         }
-        Column width=fill, height=fill, padding=32, spacing=10 {
+        // Dragged, it makes room for long file names; its place is kept a
+        // project.
+        Splitter
+        Column preview width=fill, min_width=200, height=fill, padding=32, spacing=10 {
             Label pickedFile text="", font_size=20, font_color=$ink
             // What a tracker's items say, every status of them.
             Label pickedItems text="", width=fill, wrap=true, font_size=14, font_color=$ink

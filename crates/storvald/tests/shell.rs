@@ -313,9 +313,9 @@ fn the_window_opens_as_it_was_left() {
         frame(&mut program, 0.0);
         program
     };
-    /// The tree's rows in view with their places, the selected ones, and
-    /// what the page shows at the right.
-    type Looks = (Vec<(String, f32)>, Vec<ItemKey>, String);
+    /// The tree's rows in view with their places, the selected ones, what
+    /// the page shows at the right, and how wide the files are.
+    type Looks = (Vec<(String, f32)>, Vec<ItemKey>, String, f32);
     fn looks(program: &Program<AppState>) -> Looks {
         let ui: &PageUi = content(program);
         let layout = ui.layout().expect("laid out");
@@ -328,7 +328,7 @@ fn the_window_opens_as_it_was_left() {
             .map(|(row, rect)| (format!("{:?}", ui.row_key(row)), rect.y.0.round()))
             .collect();
         rows.sort_by(|a, b| a.1.total_cmp(&b.1));
-        (rows, ui.selected_keys(PROJECT.files), ui.text_of(PROJECT.picked_file).unwrap_or("").to_string())
+        (rows, ui.selected_keys(PROJECT.files), ui.text_of(PROJECT.picked_file).unwrap_or("").to_string(), layout.rect(PROJECT.side).w.0)
     }
 
     let mut program: Program<AppState> = start();
@@ -354,12 +354,19 @@ fn the_window_opens_as_it_was_left() {
         frame(&mut program, 1.0 / 60.0);
     }
     read_to_the_end(&mut program);
+    // The files made 80 wider, by the bar beside them.
+    let side: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.side);
+    for (phase, x) in [(Phase::Down, side.right()), (Phase::Move, side.right() + Epx(80.0)), (Phase::Up, side.right() + Epx(80.0))] {
+        program.touch(phase, PointEpx { x, y: side.y + Epx(200.0) }, 60.0);
+        frame(&mut program, 1.0 / 60.0);
+    }
     for _ in 0..40 {
         frame(&mut program, 1.0 / 60.0);
     }
     let left: Looks = looks(&program);
     assert!(left.0.first().is_some_and(|(key, _)| key.contains("docs/")) && left.0.len() > 8, "scrolled into the files: {:?}", left.0);
     assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from("docs/old/todo-03.md")], "docs/old/todo-03.md"));
+    assert_eq!(left.3, 380.0);
     program.quitting();
 
     let mut again: Program<AppState> = start();

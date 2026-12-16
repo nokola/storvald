@@ -3980,7 +3980,9 @@ Three things to know:
 A host with its own window also shows the cursor's shape: it reads
 `Program::mouse_cursor()` after each move of the mouse and each frame,
 and shows the system's hand for `MouseCursor::Hand` (the mouse is over a
-link's words) and its arrow for `MouseCursor::Arrow`.
+link's words), its two resize cursors for `MouseCursor::ResizeColumn` and
+`MouseCursor::ResizeRow` (over a `Splitter`), and its arrow for
+`MouseCursor::Arrow`.
 
 A host with its own window reads `Program::is_mouse_captured()` after
 each frame: on true it hides and holds the cursor and hands the device's
@@ -4963,6 +4965,62 @@ is a build error. `reveal_x=` slides horizontally the same way. It works
 under any parent: in a `Column`/`Row`/`Grid` the siblings close up as the
 box shrinks; under `Layers` the box shows its fraction from the edge its
 alignment names.
+
+---
+
+## How does the user make a pane wider, and find it so next time?
+
+Write a `Splitter` between the two panes:
+
+```kdl
+View panesPage {
+    Row width=fill, height=fill {
+        Column names width=160, min_width=100, max_width=300 {
+            Label heading text="Notes", width=fill, clip_text=true
+        }
+        Splitter
+        Panel note width=fill, min_width=120 { Label trip text="Trip" }
+    }
+}
+```
+
+That is all of it: the line lights under the mouse, the mouse shows the
+resize cursor, the bar stops at the limits of both panes, and the arrow
+keys move it.
+
+The bar moves the pane whose size is a number. The other one is `fill`
+and takes what is left, so a wider window gives it all the new room. Two
+editors side by side want their shares instead: write `width=fill` on
+both, and the bar trades the one's share for the other's. In a `Column`
+the bar moves up and down, and it is all `height=`.
+
+To find it so next time, keep the page's layout with what your program
+saves:
+
+```rust
+fn loaded(&mut self, host: &mut Host<AppState>) {
+    // Before the first frame: the page opens as it was left.
+    host.ui.restore_layout(&host.app.panes_layout);
+    host.nav.set_child_page(NAMES.note, NotePage::new("Trip".to_string()));
+}
+
+fn left(&mut self, host: &mut Host<AppState>) {
+    host.app.panes_layout = host.ui.save_layout();
+}
+```
+
+- **One value is the whole page's.** A `SavedLayout` holds every pane the
+  person sized, by its name in the file. A second `Splitter` is saved
+  with no new code.
+- **It holds what they changed and nothing else.** A size you change in
+  the file later reaches everyone who never touched that pane.
+- **On disk** it is yours to write: it is `serde`'s, so
+  `serde_json::to_string(&layout)` gives `{"names":{"width":300.0}}`.
+- **"Reset layout"** is `host.ui.reset_layout()`.
+- **Name the panes.** One with no name cannot be saved; the build warns
+  (G7027).
+- **A pane may be a page of its own**: `ChildPage note page="note_page.gogo",
+  width=fill` beside the `Splitter` (the tour's panes page).
 
 ---
 

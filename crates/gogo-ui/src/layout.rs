@@ -799,6 +799,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::Italic
                 | PropKey::Spacing
                 | PropKey::BorderThickness
+                | PropKey::Thickness
                 | PropKey::RevealX
                 | PropKey::RevealY
                 | PropKey::Overlay
@@ -1219,6 +1220,66 @@ impl<'a> Lay<'a> {
             return declared.max(content);
         }
         content
+    }
+
+    /// The slot of `id` along its stack when it is a pane beside a
+    /// `Splitter`: its size (or the least one, for a share), and its share.
+    ///
+    /// Its content has no say in it: a pane goes as small as its
+    /// `min_width=` and cuts what does not fit, or one long name in it
+    /// would stop the bar.
+    ///
+    /// Returns `None` for any other node.
+    #[inline]
+    fn pane_slot(&self, id: NodeId, axis: Axis) -> Option<(Epx, f32)> {
+        let (least, most): (Epx, Option<Epx>) = self.pane_limits(id, axis)?;
+        match self.main_len(id, axis) {
+            // A size a person dragged on another day may be past a limit
+            // the file got since.
+            Len::Exact(size) => Some((most.map_or(size, |most| size.min(most)).max(least), 0.0)),
+            Len::Fill(share) => Some((least, share)),
+            Len::Unset | Len::Hug(_) => None,
+        }
+    }
+
+    /// The least and the most size of `id` along its stack when it is a
+    /// pane beside a `Splitter`, `None` for any other node.
+    #[inline]
+    fn pane_limits(&self, id: NodeId, axis: Axis) -> Option<(Epx, Option<Epx>)> {
+        if self.page.splitters.is_empty() {
+            return None;
+        }
+        crate::splitter::bar_of_pane(self.page, id)?;
+        Some(crate::splitter::limits_of(self.page, self.res, id, axis == Axis::X))
+    }
+
+    /// Takes room from the panes beside a `Splitter` whose size is a
+    /// number when the stack is too short for all its children: each gives
+    /// in the measure it has, down to its least size.
+    ///
+    /// Needed because a window may be made smaller than the sizes a person
+    /// dragged: the `fill` pane would be pushed out of it. The sizes stay
+    /// as written, so they are back with the room.
+    fn narrow_panes(&self, axis: Axis, room: Epx, children: &[NodeId], slots: &mut [(Epx, f32)]) {
+        if self.page.splitters.is_empty() {
+            return;
+        }
+        let missing: Epx = slots.iter().map(|(size, _)| *size).sum::<Epx>() - room;
+        if missing <= Epx::ZERO {
+            return;
+        }
+        let spare = |child: NodeId, slot: (Epx, f32)| -> Epx {
+            let is_number: bool = slot.1 <= 0.0 && matches!(self.main_len(child, axis), Len::Exact(_));
+            self.pane_limits(child, axis).filter(|_| is_number).map_or(Epx::ZERO, |(least, _)| (slot.0 - least).max(Epx::ZERO))
+        };
+        let in_all: Epx = children.iter().zip(slots.iter()).map(|(child, slot)| spare(*child, *slot)).sum();
+        if in_all <= Epx::ZERO {
+            return;
+        }
+        let given: f32 = (missing / in_all).min(1.0);
+        for (child, slot) in children.iter().zip(slots.iter_mut()) {
+            slot.0 -= spare(*child, *slot) * given;
+        }
     }
 
     /// The share weight along a stack's axis (0 = a fixed slot).
@@ -1738,6 +1799,12 @@ impl<'a> Lay<'a> {
             // code draws, so the file's words size it.
             Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (Epx::ZERO, Epx::ZERO),
             Kind::Slider => (Epx::ZERO, SLIDER_HEIGHT),
+            // As thick as its line along the stack, and no size across:
+            // the stack stretches it.
+            Kind::Splitter => {
+                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::splitter::SPLITTER_EPX);
+                if crate::splitter::is_sideways(self.page, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
+            }
             Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
         };
         (cw + inset[0] + inset[2], ch + inset[1] + inset[3])
@@ -1915,6 +1982,12 @@ impl<'a> Lay<'a> {
             let (m, x): (Epx, Epx) = if node.kind == Kind::Gap {
                 // `gap` is a length for a Gap that does not fill.
                 (if node.gap_fill { Epx::ZERO } else { Epx(node.gap) }, Epx::ZERO)
+            } else if let Some((least, _)) = self.pane_limits(c, axis) {
+                // A pane asks for its least size: the stack gives the rest
+                // of its room out itself, and it is never pushed wider than
+                // its parent by a size a person dragged or by what a pane
+                // holds. Across a Row, `row_cross` asks it below.
+                (least, if axis == Axis::X { Epx::ZERO } else { self.size_at(c, inner_w).0 })
             } else {
                 // Whole-px stack minimums are NOT ported (E10, user-
                 // approved 2026-09-01): Godot's _box_min truncation only mirrors
@@ -1974,12 +2047,16 @@ impl<'a> Lay<'a> {
             let node = self.node(*c);
             let slot: (Epx, f32) = if node.kind == Kind::Gap {
                 if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
+            } else if let Some(slot) = self.pane_slot(*c, Axis::X) {
+                slot
             } else {
                 (self.main_min(*c, Axis::X, None), self.fill_weight(*c, Axis::X))
             };
             lists.slots.push(slot);
         }
-        star_split(extent - spacing * lists.children.len().saturating_sub(1) as f32, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
+        let room: Epx = extent - spacing * lists.children.len().saturating_sub(1) as f32;
+        self.narrow_panes(Axis::X, room, &lists.children, &mut lists.slots);
+        star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
         let mut cross: Epx = Epx::ZERO;
         for (i, &c) in lists.children.iter().enumerate() {
             if self.node(c).kind == Kind::Gap {
@@ -2227,6 +2304,8 @@ impl<'a> Lay<'a> {
             let slot: (Epx, f32) = if node.kind == Kind::Gap {
                 // `gap` is a weight for a Gap that fills, else its length.
                 if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
+            } else if let Some(slot) = self.pane_slot(*c, axis) {
+                slot
             } else {
                 // A Row child whose `aspect=` derives its width from
                 // its height (`Image height=fill, aspect=natural`):
@@ -2246,7 +2325,9 @@ impl<'a> Lay<'a> {
             };
             lists.slots.push(slot);
         }
-        star_split(extent - spacing * lists.children.len().saturating_sub(1) as f32, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
+        let room: Epx = extent - spacing * lists.children.len().saturating_sub(1) as f32;
+        self.narrow_panes(axis, room, &lists.children, &mut lists.slots);
+        star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
         let mut cursor = if axis == Axis::Y { inner.y } else { inner.x };
         for i in 0..lists.children.len() {
             let c: &NodeId = &lists.children[i];
@@ -4132,6 +4213,7 @@ mod tests {
   List list height=60, bars=never { empty { Label none text=\"none\" }; repeat rows by $item.id { ListItem { Label r text=$item.title } } }
   Panel part reveal_y=0.5 { Rectangle shape aspect=2, width=30; Rectangle over overlay=true, width=fill, height=fill }
   Image pic source=\"res://p.png\", size=hug, window=[0, 0, 8, 4]
+  Row split height=40 { Panel left width=80 { Label l1 text=\"x\" }; Splitter bar thickness=2; Panel right width=fill { Label l2 text=\"y\" } }
   Layers free { seat spot; Check c text=\"c\"; Toggle t; Slider s; Input i; Rectangle hid visibility=gone }
  }
 }
@@ -4155,7 +4237,7 @@ mod tests {
         });
         let unwatched: Vec<PropKey> = read.iter().copied().filter(|k| !layout_reads(*k)).collect();
         assert!(unwatched.is_empty(), "the layout pass reads {unwatched:?}, which `layout_reads` does not name");
-        for key in [PropKey::Cells, PropKey::Cols, PropKey::Span, PropKey::FullRow, PropKey::ColSpan, PropKey::RowSpan, PropKey::RowHeight, PropKey::Spacing, PropKey::Wrap, PropKey::ClipText, PropKey::Text, PropKey::FontSize, PropKey::Font, PropKey::Aspect, PropKey::RevealX, PropKey::RevealY, PropKey::Overlay, PropKey::Orientation, PropKey::Bars, PropKey::Allow, PropKey::BorderThickness, PropKey::Visibility, PropKey::Window] {
+        for key in [PropKey::Cells, PropKey::Cols, PropKey::Span, PropKey::FullRow, PropKey::ColSpan, PropKey::RowSpan, PropKey::RowHeight, PropKey::Spacing, PropKey::Wrap, PropKey::ClipText, PropKey::Text, PropKey::FontSize, PropKey::Font, PropKey::Aspect, PropKey::RevealX, PropKey::RevealY, PropKey::Overlay, PropKey::Orientation, PropKey::Bars, PropKey::Allow, PropKey::BorderThickness, PropKey::Thickness, PropKey::Visibility, PropKey::Window] {
             assert!(read.contains(&key), "the page must send the layout down the road that reads {key:?}");
         }
         // The keys the layout file itself names, for the roads the page

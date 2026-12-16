@@ -41,6 +41,9 @@ scroll_step nodes_measured 0
 slider_drag_step allocations 0
 slider_drag_step nodes_placed 0
 slider_drag_step nodes_measured 0
+splitter_drag_step allocations 2
+splitter_drag_step nodes_placed 413
+splitter_drag_step nodes_measured 708
 text_change allocations 3
 text_change nodes_placed 0
 text_change nodes_measured 2

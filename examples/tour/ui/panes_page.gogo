@@ -1,0 +1,15 @@
+// Two panes and the bar between them: the names at the left, a note at the
+// right, a page of its own. `src/lib.rs` (module `panes`) keeps the place
+// of the bar while the program runs.
+uses "look.gogo"
+
+View panesPage background=$back {
+    Row width=fill, height=fill {
+        Column names width=160, min_width=100, max_width=300, padding=12, spacing=8 {
+            Label heading text="Notes", width=fill, clip_text=true, font_size=20, font_color=$ink
+            Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
+        }
+        Splitter
+        ChildPage note page="note_page.gogo", width=fill, min_width=120, height=fill
+    }
+}

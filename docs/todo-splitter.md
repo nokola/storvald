@@ -32,23 +32,23 @@ sub-line.
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
-| SP1: What gogo has today to build a splitter from | P2 | <span style='color:red'>TODO</span> read 2026-12-14 | DESIGN | a page can split a Row only with drag code of its own |
-| SP2: Way A, a kind `Splitter` that holds the panes | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed; not recommended | DESIGN | — |
-| SP3: Way B, a `Splitter` bar between two children of a Row or a Column | P2 | <span style='color:red'>TODO</span> agreed 2026-12-15 without `resizes=` (SP14), to build | DESIGN | — |
-| SP4: Way C, a widget with code that every app copies | P3 | <span style='color:red'>TODO</span> PROPOSED, not agreed; not recommended | DESIGN | — |
-| SP5: Way D, nothing new: a recipe with the page's own drag code | P3 | <span style='color:red'>TODO</span> PROPOSED, not agreed; a fallback | DESIGN | — |
-| SP6: The size is a pane's own `width=`, in epx; a share comes later | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | a side list that grows when the window does |
-| SP7: Limits, and a pane that folds away | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | a pane dragged to nothing, or over its neighbor |
-| SP8: The bar: its grab area, its looks, the mouse's cursor | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | a 1 epx line nobody can grab, and no sign that it drags |
-| SP9: Keys, fingers, nesting, right-to-left | P3 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | a bar the keyboard cannot move |
-| SP10: What one step of a drag costs in layout | P2 | <span style='color:red'>TODO</span> read, not measured | DESIGN | a drag that lags on a long file list |
-| SP11: What code sees, and how a split is kept between runs | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | — |
-| SP12: What to build first, its breaks and its checks | P2 | <span style='color:red'>TODO</span> PROPOSED, not agreed | DESIGN | — |
-| SP13: Questions for the user | P2 | <span style='color:red'>TODO</span> | DESIGN | — |
+| SP1: What gogo has today to build a splitter from | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, read 2026-12-14 | DESIGN | a page can split a Row only with drag code of its own |
+| SP2: Way A, a kind `Splitter` that holds the panes | P2 | <span style='color:gray'>CUT</span> 2026-12-15 | DESIGN | — |
+| SP3: Way B, a `Splitter` bar between two children of a Row or a Column | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, without `resizes=` (SP14) | DESIGN | — |
+| SP4: Way C, a widget with code that every app copies | P3 | <span style='color:gray'>CUT</span> 2026-12-15 | DESIGN | — |
+| SP5: Way D, nothing new: a recipe with the page's own drag code | P3 | <span style='color:gray'>CUT</span> 2026-12-15 | DESIGN | — |
+| SP6: The size is a pane's own `width=`, in epx; a share comes later | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a side list that grows when the window does |
+| SP7: Limits, and a pane that folds away | P2 | PENDING - a pane that folds away | DESIGN | a pane dragged to nothing, or over its neighbor |
+| SP8: The bar: its grab area, its looks, the mouse's cursor | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | a 1 epx line nobody can grab, and no sign that it drags |
+| SP9: Keys, fingers, nesting, right-to-left | P3 | PENDING - a double click that puts the size back | DESIGN | a bar the keyboard cannot move |
+| SP10: What one step of a drag costs in layout | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15, measured | DESIGN | a drag that lags on a long file list |
+| SP11: What code sees, and how a split is kept between runs | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 (saving: todo-dock.md DK10) | DESIGN | — |
+| SP12: What to build first, its breaks and its checks | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-15 | DESIGN | — |
+| SP13: Questions for the user | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 | DESIGN | — |
 
 ## What gogo has today
 
-- P2 · <span style='color:red'>TODO</span> · **SP1: What gogo has today to build a splitter from.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP1: What gogo has today to build a splitter from.**
   Read 2026-12-14. For each: what it gives, what is missing.
   - A `Row` or a `Column` gives each child its size by the child's own
     words: `width=260` is exactly 260 epx, `width=fill` takes what is
@@ -89,7 +89,7 @@ sub-line.
 
 ## The ways
 
-- P2 · <span style='color:red'>TODO</span> · **SP2: Way A, a kind `Splitter` that holds the panes.**
+- P2 · <span style='color:gray'>CUT</span> · **SP2: Way A, a kind `Splitter` that holds the panes.**
   ```text
   Splitter work axis=row, on:change=SideResized {      // NEW kind, NEW axis=
       Panel fileList width=260, min_width=160 { … }
@@ -109,7 +109,7 @@ sub-line.
   PROPOSED by Claude 2026-12-14, not agreed. Not recommended.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP3: Way B, a `Splitter` bar between two children of a Row or a Column.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP3: Way B, a `Splitter` bar between two children of a Row or a Column.**
   ```text
   Row width=fill, height=fill {
       Panel fileList width=260, min_width=160, max_width=480 { … }
@@ -135,7 +135,7 @@ sub-line.
   PROPOSED by Claude 2026-12-14, not agreed. Recommended (SP12).
   DESIGN, confidence medium.
 
-- P3 · <span style='color:red'>TODO</span> · **SP4: Way C, a widget with code that every app copies.**
+- P3 · <span style='color:gray'>CUT</span> · **SP4: Way C, a widget with code that every app copies.**
   ```text
   widget SplitRow $value=260, $min=160, $max=480 {
       code crate::SplitRow
@@ -163,7 +163,7 @@ sub-line.
   PROPOSED by Claude 2026-12-14, not agreed. Not recommended.
   DESIGN, confidence medium.
 
-- P3 · <span style='color:red'>TODO</span> · **SP5: Way D, nothing new: a recipe with the page's own drag code.**
+- P3 · <span style='color:gray'>CUT</span> · **SP5: Way D, nothing new: a recipe with the page's own drag code.**
   The Row of SP3 with a `Rectangle bar width=6, height=fill,
   interactive=true, on:pointer=BarDragged` in the bar's place, and in
   the page's `handle` about 15 lines: at `Down` keep the pane's width
@@ -178,7 +178,7 @@ sub-line.
 
 ## What a design must settle
 
-- P2 · <span style='color:red'>TODO</span> · **SP6: The size is a pane's own `width=`, in epx; a share comes later.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP6: The size is a pane's own `width=`, in epx; a share comes later.**
   With `fileList width=260` and `preview width=fill`, a wider window
   gives the preview all the new room: VS Code's side bar does the same.
   Two editors side by side want the other rule: each keeps its share.
@@ -189,7 +189,7 @@ sub-line.
   window is made wide.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP7: Limits, and a pane that folds away.**
+- P2 · <span style='color:orange'>PENDING</span> · **SP7: Limits, and a pane that folds away.**
   PROPOSED: a drag stops at the sized pane's own `min_width=` and
   `max_width=`, and where the other panes of the stack would go under
   their `min_width=`. No new word. When the window gets too narrow for
@@ -202,7 +202,7 @@ sub-line.
   folds a panel is an `arrangement` already.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP8: The bar: its grab area, its looks, the mouse's cursor.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP8: The bar: its grab area, its looks, the mouse's cursor.**
   PROPOSED: the bar takes 1 epx of the stack by default (`thickness=`,
   an existing word, changes it) and is grabbed 4 epx to each side of
   it, over the panes' edges; a finger gets its usual reach. That is the
@@ -216,7 +216,7 @@ sub-line.
   sign it can move.
   DESIGN, confidence medium.
 
-- P3 · <span style='color:red'>TODO</span> · **SP9: Keys, fingers, nesting, right-to-left.**
+- P3 · <span style='color:orange'>PENDING</span> · **SP9: Keys, fingers, nesting, right-to-left.**
   PROPOSED: Tab reaches the bar; Left/Right (Up/Down in a Column) move
   it 10 epx, Home/End to the limits, as a Slider's keys. A finger drags
   it as a mouse does. A bar in a Column inside a pane of a Row needs no
@@ -225,7 +225,7 @@ sub-line.
   is LATER: no double click reaches a node today.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP10: What one step of a drag costs in layout.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP10: What one step of a drag costs in layout.**
   Read from `LayoutCache` (`layout.rs`), not measured. The step writes
   one word, the pane's width. The kept layout then: forgets the
   measures of that pane's whole subtree and of its ancestors, up to
@@ -245,7 +245,7 @@ sub-line.
   of thousands of files.
   MEASURE, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP11: What code sees, and how a split is kept between runs.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP11: What code sees, and how a split is kept between runs.**
   PROPOSED, for Way B: `on:edit=` at each step and `on:change=` at the
   lift carry the pane's new size in epx, as a Slider's carry its
   number (`on:change=SideResized` gives `Handler::SideResized(f32)`).
@@ -258,7 +258,7 @@ sub-line.
 
 ## Recommendation
 
-- P2 · <span style='color:red'>TODO</span> · **SP12: What to build first, its breaks and its checks.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **SP12: What to build first, its breaks and its checks.**
   Way B. It adds one kind and one word and leaves sizes where they are
   written today, so a file reads the same six months later: a Row,
   three children, and the middle one says what it resizes. Way A
@@ -283,7 +283,7 @@ sub-line.
   moves under the mouse and stays where it was left.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **SP13: Questions for the user.**
+- P2 · <span style='color:deepskyblue'>DECIDED</span> · **SP13: Questions for the user.**
   1. Way B, or another? If B: `resizes=fileList` written out, or the
      bar sizes the neighbor that has a written `width=N`?
   2. Is epx on one pane enough for the first build, shares later?
@@ -302,7 +302,7 @@ Asked by the user the same day ("what's the best ergo long term
 solution? also for docking panes"). What each does is the table in
 [todo-dock.md](todo-dock.md) DK1. PROPOSED by Claude, not agreed:
 
-- <span style='color:red'>TODO</span> **SP14: Way B still, and `resizes=` is dropped.**
+- <span style='color:lightgreen'>DONE</span> **SP14: Way B still, and `resizes=` is dropped.**
   ```text
   Row width=fill, height=fill {
       Panel fileList width=260, min_width=160 { … }
@@ -325,7 +325,7 @@ solution? also for docking panes"). What each does is the table in
     looks and the two cursors (SP8), the keys (SP9), `on:edit=` and
     `on:change=` (SP11), the perf scenario (SP10), and saving as
     todo-dock.md DK10 says. Not built.
-- <span style='color:red'>TODO</span> **SP15: Panes a person moves are another kind, `Dock`.**
+- <span style='color:deepskyblue'>DECIDED</span> **SP15: Panes a person moves are another kind, `Dock`.**
   A Splitter never grows tabs or drops. The two share the bar and the rule
   for sizes. Why both: most splits are fixed, and one line is the least a
   split can cost a reader.
@@ -333,3 +333,48 @@ solution? also for docking panes"). What each does is the table in
   after 0.3 s under a still mouse, so crossing it does not flicker. From
   react-resizable-panels: a pane folds away when pulled under half of its
   least size (SP7, later).
+
+## Built 2026-12-15
+
+What was agreed is in `crates/gogo-ui/src/splitter.rs` and
+`saved_layout.rs`; a recipe in the COOKBOOK, the rules in REFERENCE
+(Splitter), G7026 and G7027.
+
+- SHIPPED: the bar in a Row and a Column, the number or the shares, limits
+  of both panes, the grab area, the two cursors, the line that lights, the
+  keys, `on:edit=` and `on:change=`, `save_layout`, `restore_layout`,
+  `reset_layout`. In Storvald between the files and the right side; its
+  place is in `tabs.json` a project.
+- Chosen by Claude while building:
+  - A pane with no least size written stops at 40 epx, so it cannot be
+    lost. `min_width=` and `max_width=` may stand beside `width=260` on a
+    pane (G1019 refuses the pair on any other node).
+  - A pane cuts what does not fit it, and what it holds does not stop the
+    bar: one long file name would otherwise.
+  - In a window too narrow, the panes with a number give room in the
+    measure they have, down to their least (SP13's question 3: yes). The
+    written size is kept.
+  - A finger takes the bar 12 beside the line, the mouse 4.
+  - `when hovered` is true after 0.3 s on it; `color=accent` for hovered,
+    held and focused are `when`s the build gives the bar, so a style
+    changes each.
+  - A press on the bar does not take the keyboard. Tab goes to it; the
+    arrows do not go to it from another control.
+  - A pane that is `gone` takes its bar with it.
+  - The wheel over a bar turns the list beside it.
+  - No size word on a Splitter: `thickness=` alone.
+- MEASURED (SP10): `splitter_drag_step`, 100 rows at the left and a text
+  that folds at the right: 2 allocations, both the text engine's for the
+  text at a width it never had (0 with no folding text), 708 measures,
+  0.8 ms on this PC. The second idea of SP10 (a pane keeps the measures
+  that do not ask its width) would save near a third of the measures and
+  let the kept answers grow with each step: not done.
+- Breaks: `Splitter` is a kind's word. `MouseCursor` has two new variants,
+  `StaticPage` a new field (`splitters`).
+- Checks: `crates/gogo-ui/tests/splitter.rs` (20), the tour's
+  `the_bar_between_two_panes_stays_where_it_was_left` (over a child page),
+  Storvald's `the_window_opens_as_it_was_left`; 17 rules broken on purpose
+  each turned one red.
+- NOT seen: the system's cursors and the feel in a real window (the
+  user's eyes), a finger on a phone.
+- LATER: folding away (SP7), the double click (SP9), right-to-left.

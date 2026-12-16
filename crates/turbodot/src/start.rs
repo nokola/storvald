@@ -675,10 +675,13 @@ impl<A: App> Ui<A> {
         }
     }
 
-    /// The cursor the mouse shows where it is: the hand over a link's
-    /// words on a page of the loop's own or of the program's.
+    /// The cursor the mouse shows where it is, as a page of the loop's own
+    /// or one of the program's asks for it.
     fn mouse_cursor(&self) -> gogo_ui::MouseCursor {
-        if self.stack.mouse_cursor() == gogo_ui::MouseCursor::Hand { gogo_ui::MouseCursor::Hand } else { self.program.mouse_cursor() }
+        match self.stack.mouse_cursor() {
+            gogo_ui::MouseCursor::Arrow => self.program.mouse_cursor(),
+            cursor => cursor,
+        }
     }
 
     /// The mouse left the window: nothing hovers anywhere.
@@ -1971,7 +1974,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// Shows the system's cursor of the shape the pages ask for where
-    /// the mouse is: its hand over a link's words, else its arrow.
+    /// the mouse is: its hand over a link's words, its resize arrows over a
+    /// `Splitter`, else its arrow.
     ///
     /// Needed after each move of the mouse, and after each frame: a
     /// click's lift reads again what is under the mouse.
@@ -1984,6 +1988,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         window.set_cursor(match wanted {
             gogo_ui::MouseCursor::Arrow => winit::window::CursorIcon::Default,
             gogo_ui::MouseCursor::Hand => winit::window::CursorIcon::Pointer,
+            gogo_ui::MouseCursor::ResizeColumn => winit::window::CursorIcon::ColResize,
+            gogo_ui::MouseCursor::ResizeRow => winit::window::CursorIcon::RowResize,
         });
         self.cursor_shown = wanted;
     }

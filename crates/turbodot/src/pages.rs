@@ -1666,12 +1666,12 @@ impl PageStack {
         }
     }
 
-    /// The cursor the mouse shows over this stack's pages: the hand
-    /// when the page it hovers has a link's words under it
-    /// (`gogo_ui::Input::mouse_cursor`), else the arrow.
+    /// The cursor the mouse shows over this stack's pages: what the page
+    /// it hovers asks for (`gogo_ui::Input::mouse_cursor`: the hand over
+    /// a link's words, the resize arrows over a `Splitter`), else the
+    /// arrow.
     pub fn mouse_cursor(&self) -> gogo_ui::MouseCursor {
-        let is_over_a_link: bool = self.order.iter().any(|id| self.get(*id).input.mouse_cursor() == gogo_ui::MouseCursor::Hand);
-        if is_over_a_link { gogo_ui::MouseCursor::Hand } else { gogo_ui::MouseCursor::Arrow }
+        self.order.iter().map(|id| self.get(*id).input.mouse_cursor()).find(|cursor| *cursor != gogo_ui::MouseCursor::Arrow).unwrap_or_default()
     }
 
     /// The topmost drawn page under `at`.

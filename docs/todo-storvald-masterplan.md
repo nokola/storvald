@@ -120,7 +120,7 @@ no folder dialog, no sound, no setting it saves.
 | MP6 | Recent projects are kept between runs | <span style='color:orange'>PENDING</span> - a row cannot be taken off the list, and a folder that is gone is not dimmed (it says so when pressed). Built 2026-12-14: `settings.json`, read before the first frame |
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:red'>TODO</span> |
-| MP9 | A bar between the list and the preview that the mouse drags | <span style='color:red'>TODO</span> design in [todo-splitter.md](todo-splitter.md); PROPOSED there: a `Splitter` bar between two children of a Row or a Column |
+| MP9 | A bar between the list and the preview that the mouse drags | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-splitter.md](todo-splitter.md) |
 | MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. The tracker control is built 2026-12-15, as the `.md` file's own row (todo-tree.md TR25). Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
 | MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
 | MP12 | One file to run; system skills that update; skills shared online | <span style='color:red'>TODO</span> one file is so today; the rest not designed |
@@ -531,8 +531,12 @@ no folder dialog, no sound, no setting it saves.
   - 2026-12-15: the list is the tree of MP10, built; a press on a
     file names it at the right of the page. The preview is not built.
 
-- <span style='color:red'>TODO</span> **MP9: A bar between the list and the preview that the mouse drags.**
+- <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).
+  - BUILT 2026-12-15: between the files (300 wide, 160 at least) and the
+    right side (200 at least). Its place is kept a project, in
+    `tabs.json` (`"layout":{"side":{"width":312.0}}`), at the moments the
+    open folders are.
 
 - <span style='color:orange'>PENDING</span> **MP10: A tree of folders and files, with rows under each `.md` file.**
   - 2026-12-15: the control is built (gogo's `Tree` and `TreeItem`,

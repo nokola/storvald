@@ -2208,7 +2208,14 @@ impl<A: App> Program<A> {
             let parent_ui: &PageUi = self.stack.get(parent);
             let Some(box_run) = parent_ui.runtime.draw_run(&parent_ui.page, node) else { return true };
             if parent_ui.covers(at) {
-                let hit_run: Option<std::ops::Range<usize>> = parent_ui.hit(at).and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
+                let hit: Option<NodeId> = parent_ui.hit(at);
+                // A `Splitter` is taken beside its line, over the edge of the
+                // pane a child page fills. Not over a child page that lies
+                // on the panes.
+                if hit.is_some_and(|hit| parent_ui.page.nodes[hit].kind == gogo_ui::Kind::Splitter && parent_ui.page.is_under(node, parent_ui.page.nodes[hit].parent)) {
+                    return true;
+                }
+                let hit_run: Option<std::ops::Range<usize>> = hit.and_then(|hit| parent_ui.runtime.draw_run(&parent_ui.page, hit));
                 if hit_run.is_some_and(|hit_run| hit_run.start >= box_run.end) {
                     return true;
                 }
@@ -2375,7 +2382,8 @@ impl<A: App> Program<A> {
     }
 
     /// The cursor the mouse shows where it is: the system's hand over a
-    /// link's words, else its arrow. It follows `mouse_moved`, `hover`
+    /// link's words, its resize arrows over a `Splitter`, else its arrow.
+    /// It follows `mouse_moved`, `hover`
     /// and `unhover`.
     ///
     /// Needed by a host with a window of its own: it shows the system's

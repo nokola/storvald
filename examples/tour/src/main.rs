@@ -24,6 +24,7 @@ use turbodot_example_tour::screen_size::ScreenPage;
 use turbodot_example_tour::settings::SettingsPage;
 use turbodot_example_tour::shop::ShopPage;
 use turbodot_example_tour::tabs::TabsPage;
+use turbodot_example_tour::panes::PanesPage;
 use turbodot_example_tour::tree::TreePage;
 use turbodot_example_tour::tree_counts::TreeCountsPage;
 use turbodot_example_tour::text::TextPage;
@@ -55,6 +56,7 @@ impl Page<AppState> for TourListPage {
             Handler::Text => host.nav.go(TextPage::default()),
             Handler::Tabs => host.nav.go(TabsPage::new(&["Shopping", "Ideas", "Trip"])),
             Handler::Tree => host.nav.go(TreePage::default()),
+            Handler::Panes => host.nav.go(PanesPage),
             Handler::TreeCounts => host.nav.go(TreeCountsPage::default()),
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
         }

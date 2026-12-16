@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gogo_ui::page::{PropKey, Value};
 use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{RowAtTop, CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
+use gogo_ui::{RowAtTop, SavedLayout, CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx};
@@ -667,6 +667,34 @@ impl PageUi {
     /// with that key now.
     pub fn set_row_at_top(&mut self, list: impl NodeName, at: &RowAtTop) -> bool {
         self.runtime.set_row_at_top(&self.page, list, at)
+    }
+
+    /// What the person changed of the page's layout: each pane they sized
+    /// with a `Splitter`, by its name. Save it with what the program keeps
+    /// between runs: `SavedLayout` is written by `serde`, in any format.
+    ///
+    /// Empty while they changed nothing. A pane with no name in the file is
+    /// left out, and the build warns of it.
+    pub fn save_layout(&self) -> SavedLayout {
+        self.runtime.save_layout(&self.page)
+    }
+
+    /// Puts the page's layout back to `saved`, a value of `save_layout`;
+    /// what it does not name goes back to what the file says.
+    ///
+    /// Call it in `Page::loaded`: the page is then laid out once, as the
+    /// person left it.
+    ///
+    /// A pane the file has no more is left out. A size the window has no
+    /// room for shows as large as it fits, and is still saved as it was.
+    pub fn restore_layout(&mut self, saved: &SavedLayout) {
+        self.runtime.restore_layout(&self.page, saved);
+    }
+
+    /// Puts the page's layout back to what its file says: a "reset layout"
+    /// command.
+    pub fn reset_layout(&mut self) {
+        self.runtime.reset_layout();
     }
 
     /// Page's last layout: where each node sat (`Layout::rect`).

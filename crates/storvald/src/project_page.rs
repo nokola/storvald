@@ -298,7 +298,7 @@ impl ProjectPage {
         let selected: Option<String> = host.ui.selected_keys(NAMES.files).into_iter().find_map(|key| if let ItemKey::Str(path) = key { Some(path) } else { None });
         let is_scrolled: bool = host.ui.scroll_of(NAMES.files).y > Epx::ZERO;
         let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.files).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(path) = at.key { Some(TopRow { path, hidden_epx: at.hidden.0 }) } else { None });
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, picked_file: self.picked.clone(), top_row });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, picked_file: self.picked.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -324,6 +324,7 @@ impl Page<AppState> for ProjectPage {
         if let Some(left) = &self.left {
             let open: Vec<ItemKey> = left.open_folders.iter().map(|path| ItemKey::Str(path.clone())).collect();
             host.ui.set_opened_keys(NAMES.files, &open);
+            host.ui.restore_layout(&left.layout);
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| Some(left.top_row.as_ref()?.path.clone()));
         self.reading = Some((Reading::shown(self.folder.clone(), ProjectPage::open_folders(host), top), self.reads_of_rows));

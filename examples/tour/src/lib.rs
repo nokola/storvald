@@ -46,6 +46,8 @@ pub struct AppState {
     pub pitch_rad: f32,
     /// True while the device has no network. A test sets it.
     pub is_offline: bool,
+    /// Where the person left the bar of the panes page.
+    pub panes_layout: turbodot::gogo::SavedLayout,
 }
 
 /// Shortest time between two saves of a drawing that keeps changing.
@@ -1150,6 +1152,40 @@ pub mod tree {
     }
 }
 
+/// Recipe "How does the user make a pane wider, and find it so next time?"
+/// (`ui/panes_page.gogo`).
+pub mod panes {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::tabs::NotePage;
+    use crate::ui::panes_page::{Handler, NAMES, PAGE};
+
+    /// A list of names, a bar, and a note.
+    pub struct PanesPage;
+
+    impl Page<AppState> for PanesPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            // Before the first frame: the page opens as it was left.
+            host.ui.restore_layout(&host.app.panes_layout);
+            host.nav.set_child_page(NAMES.note, NotePage::new("Trip".to_string()));
+        }
+
+        fn left(&mut self, host: &mut Host<AppState>) {
+            host.app.panes_layout = host.ui.save_layout();
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::ResetLayout => host.ui.reset_layout(),
+            }
+        }
+    }
+}
+
 /// A widget with code in a Tree's rows (`ui/tree_counts_page.gogo`):
 /// each row holds a `CustomStepperWithInt32` of its own, and the page
 /// hears each step with the row's key.
@@ -1689,7 +1725,7 @@ pub mod built_names {
 mod tests {
     use std::sync::Arc;
 
-    use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, EventList, Key, Mods, RectEpx, Touch};
+    use turbodot::gogo::{Buttons, Color_Straight_Srgb_4xU8_RGBA, EventList, Key, Mods, RectEpx, Touch};
     use turbodot::prelude::*;
     use turbodot::screen::{EdgesEpx, Screen, SizeEpx};
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
@@ -1706,6 +1742,7 @@ mod tests {
     use crate::gallery::GalleryPage;
     use crate::help::HelpPage;
     use crate::shop::ShopPage;
+    use crate::panes::PanesPage;
     use crate::tabs::TabsPage;
     use crate::tree::TreePage;
     use crate::tree_counts::TreeCountsPage;
@@ -1732,6 +1769,7 @@ mod tests {
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
+    const PANES: ui::panes_page::Names = ui::panes_page::NAMES;
     const TREE: ui::tree_page::Names = ui::tree_page::NAMES;
     const COUNTS: ui::tree_counts_page::Names = ui::tree_counts_page::NAMES;
 
@@ -1768,6 +1806,52 @@ mod tests {
         program.go(TabsPage::new(&["Shopping", "Ideas", "Trip"]));
         let_the_slides_end(&mut program);
         program
+    }
+
+    /// The bar of the panes page is taken over the edge of the note beside
+    /// it, which is a page of its own; the note keeps the rest of its
+    /// presses. The bar stands where it was left when the page opens again,
+    /// and a tap on "Reset layout" puts it back.
+    #[test]
+    fn the_bar_between_two_panes_stays_where_it_was_left() {
+        let names = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(PANES.names).w;
+        let mut program: Program<AppState> = started();
+        program.go(PanesPage);
+        let_the_slides_end(&mut program);
+        assert_eq!(names(&program), Epx(160.0));
+        let at = |x: f32| PointEpx { x: Epx(x), y: Epx(300.0) };
+        // 163: the note's page starts at 161.
+        program.mouse_moved(at(163.0), 1.0, Mods::NONE);
+        assert_eq!(program.mouse_cursor(), turbodot::gogo::MouseCursor::ResizeColumn);
+        program.mouse_button(Buttons::PRIMARY, true, at(163.0), 1.1, Mods::NONE);
+        program.mouse_moved(at(223.0), 1.2, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(names(&program), Epx(220.0));
+        // Past the largest the names may be, over the note.
+        program.mouse_moved(at(400.0), 1.3, Mods::NONE);
+        frame(&mut program, 0.016);
+        program.mouse_button(Buttons::PRIMARY, false, at(400.0), 1.4, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(names(&program), Epx(300.0));
+        assert_eq!(program.child_page_ui(PANES.note).expect("the note's page").layout().expect("laid out").rect(NodeId::new(0)).x, Epx(301.0));
+        program.mouse_moved(at(340.0), 1.5, Mods::NONE);
+        assert_eq!(program.mouse_cursor(), turbodot::gogo::MouseCursor::Arrow);
+        program.mouse_button(Buttons::PRIMARY, true, at(340.0), 1.6, Mods::NONE);
+        program.mouse_moved(at(300.0), 1.7, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at(300.0), 1.8, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(names(&program), Epx(300.0), "a press on the note is the note's");
+
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert!(!program.app().panes_layout.is_empty());
+        program.go(PanesPage);
+        frame(&mut program, 0.0);
+        assert_eq!(names(&program), Epx(300.0), "in its first frame");
+        let_the_slides_end(&mut program);
+        program.tap(PANES.reset, 3.0);
+        frame(&mut program, 0.016);
+        assert_eq!(names(&program), Epx(160.0));
     }
 
     /// What the tabs page shows under its strip.

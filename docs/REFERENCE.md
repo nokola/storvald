@@ -42,6 +42,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Radio` | one-of-N inside `choice { }`; a body makes it TEMPLATED (see choice) |
 | `Check` | independent on/off; a body makes it TEMPLATED (see choice) |
 | `Slider` | value drag |
+| `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
 | `Toggle` | the on/off switch; its knob glides to the other end in 0.12 s, or by the bare `transition` line in its block (`duration=0` jumps) |
 | `List` | selection over a `repeat`'s items — self-scrolling (see List) |
 | `ListItem` | a List row's root — the selectable/focusable/tappable unit (only there, G9013) |
@@ -1166,7 +1167,7 @@ another kind G2002. The words:
 | `halign` / `valign` | WHERE the control sits in the available space: `halign=left/center/right`, `valign=top/center/bottom`. One vocabulary under every parent. Position only; sizing is `width`/`height`. See Placement below. |
 | `width` / `height` | HOW BIG: a number = that exact size (epx, and don't stretch); `hug` = natural content size; `fill` = take the leftover space; `fill(2)` = a double-weighted share of it; `hug(2)` = a weighted slot around a natural-size control. See Placement below. |
 | `size=WxH` / bare `WxH` | Exact-size shorthand for both axes (`50x90`); omit a component to leave that axis alone (`x72`). |
-| `min_width` `min_height` `min_size` | Minimum only — the control still stretches with its container. The "at least N, stretchy" spelling. Next to an exact `width=`/`height=` for the same side on one line it is a build error (G1019: an exact size is its own floor and ceiling) — except where a `when` block poses that side's size: there the floor bounds the posed values (D249), in every parent. A floor that a style or a control's template carries stands beside a size written on the line that uses it, and wins. `min_size=44` is both sides; `min_size=x36` leaves the width's floor alone. With a hug cap it forms the min/max band — see Placement. |
+| `min_width` `min_height` `min_size` | Minimum only — the control still stretches with its container. The "at least N, stretchy" spelling. Next to an exact `width=`/`height=` for the same side on one line it is a build error (G1019: an exact size is its own floor and ceiling) — except where a `when` block poses that side's size: there the floor bounds the posed values (D249), in every parent — and on a pane beside a `Splitter`, where the two limits say how far the bar goes. A floor that a style or a control's template carries stands beside a size written on the line that uses it, and wins. `min_size=44` is both sides; `min_size=x36` leaves the width's floor alone. With a hug cap it forms the min/max band — see Placement. |
 | `margin=N` / `margin_left/top/right/bottom` | Margins CARVE the box the other keys produce on a free (`Layers`) child — SIGNED distances from the parent's matching edges: positive sits inside, **negative hangs past the edge**. On a filled/default axis they are insets (the unnamed edge stays flush); on an aligned axis they offset the near edge; on a centered axis the box is centered in the room they leave, so one margin shifts it by half; on an unaligned `hug`/exact axis they pin. `margin=N` alone is breathing room all around. A box that places its children itself (Column, Row, Choice, Flow, Grid, Tiles, a List's rows) refuses margins on them (G1014) — space them with `spacing`/`padding`/`gap`; the one body of a `Scroll` takes them. See Placement below. |
 | `spacing=N` | Container separation (epx). Default 0 — children touch; no gap exists unless the file writes one (D244). |
 | `background` `corner_radius` `padding` `border_color` `border_thickness` | The box family, each key changing exactly its one thing. Any box takes them — a Label, an Image, a stack, a `Layers` — and the plate draws behind the content, covering the padding. Panels (`Panel`, and `View` roots) start as a **blank canvas** (WPF Border semantics — nothing drawn until a key says so); a Button starts with its default plate (spec "Default look") and `background=` recolors it; an Input starts with its dark plate and takes the same words, `border_dash=` and the four corner radii included. A bare Button shows no pressed look of its own: press feedback is yours to author with `when held background=`. `padding` also comes per side (`padding_left`, `padding_top`, `padding_right`, `padding_bottom`, mirroring `margin_*`) for WPF's per-side Padding thickness — asymmetric content air that still counts into a button's derived minimum. **Text leaves pad too**: `padding` is air between a node's box and its CONTENT — children or text — so `Label` and `Input` inset their own text (WPF's TextBlock/TextBox Padding ports verbatim). Drawing leaves (`Rectangle`/`Circle`/`Arc`/`Gradient`/`Image`) have nothing inside — outer air is `margin`. **`padding` is air INSIDE the border**: on a bordered node the content sits `border_thickness + padding` from the edge (WPF/CSS stacking — XAML Padding ports verbatim; a border alone insets content by its thickness), so a border can never paint over content and retuning one knob never re-derives the other. Fractional borders keep their declared thickness in the layout math and in the painted stroke (`border_thickness=1.5` paints 1.5 epx wide, antialiased). On a `Circle`, `border_color`/`border_thickness` stroke the ring instead (see Circle). On `Layers`, the `View` root and stacks, `padding` insets every child's placement and adds onto the box's minimum. **Corners also come per corner** (D135): `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left` — named keys, so there is no corner order to memorize; the uniform writes all four, a per-corner key writes one, and later on the line wins (the `padding`/`padding_left` layering law). |
@@ -2081,6 +2082,67 @@ View page {
   a `repeat`. Not as the file's root (G7019).
 - Not built: a gap between it and its parent, a flip to the other side
   when there is no room, closing on a finger beside it.
+
+### Splitter
+
+The bar between two panes of a Row or a Column. The person drags it to
+give one pane more room and the other less.
+
+```kdl
+View page {
+    Row width=fill, height=fill {
+        Panel files width=260, min_width=160, max_width=480 { Label one text="Files" }
+        Splitter
+        Panel preview width=fill, min_width=200 { Label two text="Preview" }
+    }
+}
+```
+
+- **What it moves.** The pane whose size is a number: `files` here, at
+  either side of the bar. Between two `fill` panes it trades their
+  shares. No other box of the stack moves. A stack with three panes has
+  two Splitters.
+- **What does not build** (G7026): two panes with a number (one must be
+  `fill`), a pane with no size word, a Splitter with no pane on one side
+  or outside a Row and a Column.
+- **How far it goes.** To `min_width=` and `max_width=` of both panes
+  (`min_height=`, `max_height=` in a Column). Beside a Splitter they may
+  stand next to an exact size, where any other box refuses them (G1019).
+  With no least size written a pane stops at 40, or at its own size if
+  the file makes it smaller. `max_width=` goes with a number, not with
+  `fill` (G1002).
+- **What a pane holds does not stop the bar.** The pane gets smaller than
+  its content and cuts it.
+- **A window too narrow for both** takes room from the pane with the
+  number, down to its least size. The size is back with the room.
+- **Its looks.** A line 1 thick as long as the stack is across:
+  `thickness=` and `color=` say otherwise, and a `style … for=Splitter`.
+  It takes the page's `accent` `when hovered`, `when held` and `when
+  focused`; write one of the three to change it. `hovered` is true after
+  the mouse was on it for 0.3 s, so a mouse that crosses it does not
+  light it.
+- **Where it is taken.** 4 epx to each side of the line with the mouse,
+  12 with a finger, over the edges of its panes. The mouse shows the
+  system's resize cursor there.
+- **Keys.** Tab goes to it; the two arrows along the stack move it by 10,
+  Home and End to its ends. The arrows do not go to it from another
+  control, and a press on it leaves the keyboard where it is.
+- **Events.** `on:edit=` at each step and `on:change=` when it is let go,
+  with the pane's new size (`Splitter on:change=FilesSized` gives
+  `Handler::FilesSized(f32)`): the pane with the number, or the first of
+  two `fill` panes. A cancelled drag puts the size back and raises no
+  `change`.
+- **A pane that is `gone`** takes its Splitter with it.
+- **The size is the pane's own property**: code reads it with
+  `look.get(page, pane, prop::WIDTH)` and writes it with `set_prop`. As
+  any write it wins over a `when`.
+- **Kept between runs**: `host.ui.save_layout()` gives every size the
+  person dragged on the page, by the panes' names, and
+  `host.ui.restore_layout(&saved)` puts them back; `host.ui.reset_layout()`
+  goes back to the file's. A pane with no name cannot be saved, and the
+  build warns of it (G7027).
+- Not built: a pane that folds away when it is dragged small, and a
+  double click that puts the file's size back.
 
 ### AdBanner
 
@@ -4150,8 +4212,8 @@ View settings {
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
 | `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change` and `activate`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
-| `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
-| `edit` | a live, UNCOMMITTED value moved — Slider per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
+| `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
+| `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
 | `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem` (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)` |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
@@ -4166,7 +4228,7 @@ View settings {
 
 Per kind: **Slider** — `edit` streams while dragging (`held`),
 `change` commits on release; a key step commits directly (`change`
-only, no `edit`). **Input** — `edit` per keystroke that changes the text; `change` on Enter or
+only, no `edit`). **Splitter** — as a Slider. **Input** — `edit` per keystroke that changes the text; `change` on Enter or
 focus loss. **Toggle** — `change` on settle, only if the settled side
 differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —
@@ -4191,7 +4253,8 @@ What `on:` takes:
   a Toggle's or a toggle Button's new side
   (`Toggle mute on:change=MuteChanged` gives `Handler::MuteChanged(bool)`),
   a Slider's or a slider behavior's number, as gogo keeps it
-  (`Slider size on:change=SizeChanged` gives `Handler::SizeChanged(f32)`).
+  (`Slider size on:change=SizeChanged` gives `Handler::SizeChanged(f32)`),
+  and the size a Splitter gave its pane.
   A text box's change carries none: code reads its text. On a page and in
   a widget with code alike; in a `repeat`'s row, after the row's place.
 - **Nothing**: on a page, with no `on:` line for an event, the handler
@@ -4525,7 +4588,7 @@ View saved {
   pressed, of a Markdown link and of a link code wrote, the mouse shows
   the system's hand: TurboDot's window does it, and a host with a window
   of its own reads `Program::mouse_cursor()` (`MouseCursor::Hand` or
-  `Arrow`; with no TurboDot, `input.mouse_cursor()`). Not built yet: Tab
+  `Arrow` there; with no TurboDot, `input.mouse_cursor()`). Not built yet: Tab
   and Enter on a `Run`, and a press on a run code makes.
 - `{name}` lays the Label's child `name` into the line: a picture, a
   Button or a widget between the words, as one letter that never
@@ -5219,6 +5282,7 @@ glide freezes mid-flight until the next input.
 | `rt.set_value(&mut page, root, v)`, `rt.set_custom` / `custom` | A widget's value (its `$value`); a widget's own declared states (`state`). |
 | `rt.set_items` / `set_item` / `items` / `item_key` / `row_of`, `rt.set_selected` / `selected_keys` | A repeat's rows (all, or the one with an item's key), the row a node is in, and a List's selection (see Repeat, List). |
 | `rt.set_scroll` / `scroll_of` / `scroll_into_view` | A Scroll's position. |
+| `rt.save_layout(&page)` / `restore_layout(&page, &saved)` / `reset_layout()` | What the person changed of the page's layout, as one value (`SavedLayout`): the size of each pane they dragged with a `Splitter`, by the pane's name. `restore_layout` before the first frame opens the page as it was left, with one layout; what the value does not name goes back to the file's size, and so does all of it with `reset_layout`. A pane the file has no more, or whose number the file made a `fill`, is left out. With the feature `serde` (TurboDot turns it on) it is written as plain words: `{"files":{"width":312.0}}`. |
 | `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
 | `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |

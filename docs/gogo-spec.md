@@ -1979,6 +1979,18 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   one first (`Input::hide_top_popup`). It is no part of its parent's
   look: a Check with only a Popup in it keeps its native mark. Not the
   file's root (G7019).
+- **`Splitter`** — the bar between two panes of a Row or a Column, which
+  the person drags (design: docs/todo-splitter.md). It moves the pane
+  whose size is a number; between two `fill` panes it trades their
+  shares, and between two numbers it does not build (G7026). It writes
+  the pane's own `width=` (`height=` in a Column), held to the limits of
+  both panes, which may stand beside an exact size there (the exception
+  to G1019). A pane is cut at its edge and does not ask for more room
+  than its least size, so no content stops the bar. It is taken 4 epx
+  beside its line, 12 with a finger. It takes no size word: its stack
+  says how long it is, `thickness=` how thick. A `gone` pane hides its
+  bar. `Runtime::save_layout` gives the sizes a person dragged, by the
+  panes' names.
 - **`Document`** — a long text code writes (`set_markdown`, `set_text`,
   `append_markdown`), laid out a few blocks at a time (design:
   docs/todo-richtext.md, RT7). It scrolls itself, as a List does, and

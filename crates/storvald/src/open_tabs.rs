@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use turbodot::gogo::SavedLayout;
 
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
@@ -37,6 +38,10 @@ pub struct OpenProject {
     pub picked_file: Option<String>,
     /// Where the tree was scrolled to. `None`: to its top.
     pub top_row: Option<TopRow>,
+    /// What the person changed of the page's layout: how wide the files
+    /// are.
+    #[serde(skip_serializing_if = "SavedLayout::is_empty")]
+    pub layout: SavedLayout,
 }
 
 /// The first row in a tree's view.
@@ -83,6 +88,20 @@ impl OpenTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A size the person dragged is one short word in the file, and nothing
+    /// is written for a page nobody changed.
+    #[test]
+    fn a_layout_is_written_by_the_panes_name() {
+        use turbodot::gogo::SavedPart;
+
+        let mut project = OpenProject::new("a".into());
+        assert!(!serde_json::to_string(&project).expect("a project is written").contains("layout"));
+        project.layout.parts.insert("side".to_string(), SavedPart::Width(312.0));
+        let json: String = serde_json::to_string(&project).expect("a project is written");
+        assert!(json.ends_with(r#""layout":{"side":{"width":312.0}}}"#), "{json}");
+        assert_eq!(serde_json::from_str::<OpenProject>(&json).expect("and read"), project);
+    }
 
     /// A broken file and a missing one read as Home alone, an older one
     /// with what it has, and a folder listed twice once.

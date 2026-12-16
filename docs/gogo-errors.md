@@ -2963,6 +2963,60 @@ page {
 }
 ```
 
+## G7026 — a `Splitter` that cannot work
+
+A `Splitter` is the bar between two panes of a Row or a Column. It moves
+the pane whose size is a number; the other takes what is left. So one of
+the two is `fill`, each side has a pane right beside the bar, and each
+pane says its size.
+
+Wrong:
+
+```kdl error=G7026
+Row width=fill, height=fill {
+    Panel files width=260 { }
+    Splitter
+    Panel preview width=400 { }
+}
+```
+
+Fix: `fill` on the pane that takes the rest. Between two `fill` panes the
+bar trades their shares.
+
+```kdl
+Row width=fill, height=fill {
+    Panel files width=260 { }
+    Splitter
+    Panel preview width=fill { }
+}
+```
+
+## G7027 — a pane a `Splitter` sizes has no name (warning)
+
+`save_layout` saves the size of a pane by the pane's name in the file. A
+pane with none keeps the size the person gave it while the program runs,
+and loses it at the next start.
+
+Warned of:
+
+```kdl warning=G7027
+Row width=fill, height=fill {
+    Panel width=260 { }
+    Splitter
+    Panel preview width=fill { }
+}
+```
+
+Fix: a name on the pane whose size the bar moves.
+
+```kdl
+Row width=fill, height=fill {
+    Panel files width=260 { }
+    Splitter
+    Panel preview width=fill { }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

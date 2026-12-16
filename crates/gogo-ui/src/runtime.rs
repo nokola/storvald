@@ -992,6 +992,13 @@ pub struct Runtime {
     /// mouse is and lets time go by (`Input::tick`); a scroll is found here,
     /// whoever made it (`frame_retained`).
     pub(crate) scroll_bars: ScrollBars,
+    /// Each pane whose size a person chose with a Splitter, with the
+    /// property it is written in: `save_layout` saves these writes alone,
+    /// and none that code made.
+    pub(crate) pane_sizes: Vec<(NodeId, PropKey)>,
+    /// The Splitter the mouse came over, and the seconds until its
+    /// `hovered` is true (`splitter::HOVER_DELAY_SEC`).
+    pub(crate) bar_lights_in: Option<(NodeId, f32)>,
     /// `reset_view_state` asked the input machine to forget its focus
     /// owner; `Input::tick` reads and clears it. The owner lives on
     /// `Input`, the focus bits and caret here — so the reset has two
@@ -1473,6 +1480,8 @@ impl Runtime {
             rows_changed: Vec::new(),
             moving_scrolls: Vec::new(),
             scroll_bars: ScrollBars::default(),
+            pane_sizes: Vec::new(),
+            bar_lights_in: None,
             focus_reset_pending: false,
             last_seat: Vec::new(),
             // GP33: each driven slot's fraction at rest starts at the
@@ -1803,6 +1812,8 @@ impl Runtime {
             rows_changed: _,
             moving_scrolls: _,
             scroll_bars: _,
+            pane_sizes,
+            bar_lights_in: _,
             focus_reset_pending: _,
             auto_glides: _,
             raised: _,
@@ -1886,6 +1897,7 @@ impl Runtime {
             }
             rt.set_prop_raw_instant(*node, prop.key, value);
         }
+        rt.pane_sizes = pane_sizes.clone();
         rt.list_sel = list_sel.clone();
         // A Tree keeps its open rows; the next `tick` folds the rows by
         // them (the states above hold each row's side already).
@@ -4902,7 +4914,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some()
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -5254,6 +5266,12 @@ impl Runtime {
     #[inline]
     pub fn clear_prop(&mut self, node: impl NodeName, key: impl Into<PropKey>) {
         self.clear_prop_by_id(node.node(), key.into())
+    }
+
+    /// What code wrote for `node`'s `key`, as it stands. `None`: the file's
+    /// value holds.
+    pub(crate) fn written_value(&self, node: NodeId, key: PropKey) -> Option<Value> {
+        self.writes.iter().find(|(n, p)| *n == node && p.key == key).map(|(_, p)| p.value)
     }
 
     /// What `clear_prop` does, by the id of the node.
@@ -9806,6 +9824,9 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     if !page.box_labels.is_empty() {
         hide_unplaced(page, &mut r, &mut Vec::new());
     }
+    if !page.splitters.is_empty() {
+        hide_lone_bars(page, &mut r, &mut Vec::new());
+    }
     // GP33: the driver — each control's live value maps onto its
     // automatic slots' shown fraction (a glide in flight shows its eased
     // value); a presence slot follows its custom state on the control.
@@ -10604,6 +10625,9 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     if !page.box_labels.is_empty() {
         hide_unplaced(page, r, &mut touched);
     }
+    if !page.splitters.is_empty() {
+        hide_lone_bars(page, r, &mut touched);
+    }
     let mut seat_claims: Vec<(NodeId, NodeId)> = std::mem::take(&mut rt.retained.seat_claims);
     settle_seats(page, rt, &mut r.seat, &mut outbid, &mut seat_claims);
     rt.retained.seat_claims = seat_claims;
@@ -11268,6 +11292,20 @@ fn hide_unplaced(page: &Page, r: &mut Resolved, touched: &mut Vec<NodeId>) {
                 r.push_override(child, gone);
                 touched.push(child);
             }
+        }
+    }
+}
+
+/// Writes `gone` on each `Splitter` with a pane that is `gone`, after the
+/// code writes, and names it in `touched`.
+///
+/// Needed so a page that hides a pane hides its bar with it: a line with
+/// nothing on one side would take the mouse and move nothing.
+fn hide_lone_bars(page: &Page, r: &mut Resolved, touched: &mut Vec<NodeId>) {
+    for split in &page.splitters {
+        if r.gone(page, split.before) || r.gone(page, split.after) {
+            r.push_override(split.bar, Prop { key: PropKey::Visibility, value: Visibility::Gone.into_value() });
+            touched.push(split.bar);
         }
     }
 }

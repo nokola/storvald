@@ -662,7 +662,7 @@ fn event_carries(event: &str, kind: Kind, behavior: Option<Payload>) -> EventCar
         Some(Payload::Number) => EventCarries::Number,
         Some(Payload::Bool) => EventCarries::OnOff,
         None => match kind {
-            Kind::Slider => EventCarries::Number,
+            Kind::Slider | Kind::Splitter => EventCarries::Number,
             Kind::Check | Kind::Toggle | Kind::Button => EventCarries::OnOff,
             _ => EventCarries::Other,
         },
@@ -742,6 +742,18 @@ fn kind_name(kind: Kind) -> &'static str {
 
 fn parent_name(parent: Option<Kind>) -> &'static str {
     parent.map_or("the root", kind_name)
+}
+
+/// The side a `Splitter` sizes of `child`, a node written in `children` of
+/// a `kind`: 0 the width, 1 the height. `None` for a node with no Splitter
+/// right beside it.
+fn pane_side_of(kind: Kind, children: &[AstItem], child: &AstNode) -> Option<usize> {
+    if !kind.is_stack() || child.type_word == "Splitter" {
+        return None;
+    }
+    let boxes = || children.iter().filter_map(|item| if let AstItem::Node(node) = item { Some(node) } else { None }).filter(|node| !matches!(node.type_word.as_str(), "when" | "transition" | "theme" | "Popup"));
+    let is_beside: bool = boxes().zip(boxes().skip(1)).any(|(first, second)| (std::ptr::eq(first, child) && second.type_word == "Splitter") || (std::ptr::eq(second, child) && first.type_word == "Splitter"));
+    is_beside.then_some(if kind == Kind::Row { 0 } else { 1 })
 }
 
 /// Gathers into `out` every node whose width (0) or height (1) a `when`
@@ -1043,7 +1055,9 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Stops | PropKey::GradientFill | PropKey::Angle | PropKey::GradientRepeat => format!("`{word}=` is a Gradient word — a {name}'s one color is `background=`"),
         PropKey::From | PropKey::Sweep if kind == Kind::Slot => format!("`{word}=` is a radial kind's config — it goes inside the kind: `automatic=arc(from=-135, sweep=270) by $value in $min..$max`, in a widget"),
         PropKey::From | PropKey::To => format!("`{word}=` aims a Gradient (0..1 box points) or an Arc (degrees) — a {name} takes neither"),
-        PropKey::Sweep | PropKey::Thickness => format!("`{word}=` is an Arc word — a {name} sweeps nothing"),
+        PropKey::Width | PropKey::Height | PropKey::Size | PropKey::Halign | PropKey::Valign if kind == Kind::Splitter => format!("`{word}=` on a Splitter — its Row or Column says how long it is, and `thickness=` how thick its line is; the sizes a person drags are its panes'"),
+        PropKey::Thickness => format!("`thickness=` is how thick an Arc's stroke or a Splitter's line is — a {name} draws neither"),
+        PropKey::Sweep => format!("`{word}=` is an Arc word — a {name} sweeps nothing"),
         PropKey::Dash => format!("`dash=` dashes an Arc's stroke — a {name}'s ring or border dashes with `border_dash=`"),
         PropKey::Value | PropKey::Min | PropKey::Max | PropKey::Step => format!("`{word}=` belongs to a Slider, a Toggle or a choice — a {name} holds no value"),
         PropKey::ToggleMode if is_press => format!("`toggle=` is a Button's word (a Button that stays down until the next tap) — a {name} keeps its state from tap to tap already"),
@@ -1282,6 +1296,11 @@ pub struct Compiler<'a> {
     /// by `size_pair_guard`: on such a node a floor or a cap beside the
     /// exact size bounds what the `when` asks for.
     posed_sizes: std::collections::HashSet<(String, usize)>,
+    /// The next node to compile is a pane beside a `Splitter`: the side the
+    /// bar sizes, 0 its width, 1 its height. The node takes it as it
+    /// starts. Needed before its own line is read: a pane may write a
+    /// floor and a cap beside its exact size, where any other node may not.
+    pane_side: Option<usize>,
     /// While a Gradient's own line compiles: its name and the
     /// gradient-only words it carries, so G2003's Rectangle rewrite can be
     /// spelled out (`check_stops`).
@@ -1547,6 +1566,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         pending_style_states: Vec::new(),
         d2_lands: Vec::new(),
         posed_sizes: std::collections::HashSet::new(),
+        pane_side: None,
         stops_ctx: None,
         repeat_binding: None,
         in_when: 0,
@@ -3353,7 +3373,7 @@ impl<'a> Compiler<'a> {
                 self.error("G1002", p.line, format!("`{}=` says where a cell sits and can't come from a style — write it on the cell's line", p.key));
             }
         }
-        self.size_pair_guard(&props, &[], None);
+        self.size_pair_guard(&props, &[], None, None);
         // `slot.<name>.<prop>=` paths are checked HERE, at the
         // declaration (customization spec §3.4) — a wearer only ever receives writes
         // that already passed. A control's go to `slot_props` for its
@@ -7680,9 +7700,10 @@ impl<'a> Compiler<'a> {
         // Each written line by itself: the node's own, and the line of
         // the instance that uses it.
         let posed_name: Option<String> = instance.and_then(|i| i.name.clone()).or_else(|| n.name.clone());
-        self.size_pair_guard(&n.props, &n.args, posed_name.as_deref());
+        let pane_side: Option<usize> = self.pane_side.take();
+        self.size_pair_guard(&n.props, &n.args, posed_name.as_deref(), pane_side);
         if let Some(i) = instance {
-            self.size_pair_guard(&i.props, &i.args, posed_name.as_deref());
+            self.size_pair_guard(&i.props, &i.args, posed_name.as_deref(), pane_side);
         }
         for c in &n.children {
             if let AstItem::Node(t) = c && t.type_word == "theme" {
@@ -8175,6 +8196,9 @@ impl<'a> Compiler<'a> {
             AstItem::Node(w) if w.type_word == "when" => Some(w),
             _ => None,
         });
+        if kind == Kind::Splitter {
+            tmp.whens.extend(self.splitter_whens(n.line));
+        }
         for w in &style_whens {
             if let Some(mut tw) = self.when(w, kind) {
                 tw.styled = true;
@@ -8193,6 +8217,12 @@ impl<'a> Compiler<'a> {
         for t in style_transitions.iter().chain(own_transitions) {
             let tr = self.transition(t, PENDING_NODE);
             tmp.transitions.push(tr);
+        }
+
+        // A pane cuts what does not fit: it goes smaller than its content
+        // (`Lay::pane_slot`), which would lie over the pane beside it.
+        if pane_side.is_some() && legal(kind, PropKey::ClipContents) && !tmp.props.iter().any(|p| p.key == PropKey::ClipContents) {
+            tmp.props.insert(0, Prop { key: PropKey::ClipContents, value: Value::VBool(true) });
         }
 
         // A shape draws itself and holds nothing. Needed because a child
@@ -8367,7 +8397,9 @@ impl<'a> Compiler<'a> {
                     tmp.children.push(child);
                 }
                 AstItem::Node(c) => {
+                    self.pane_side = pane_side_of(kind, &n.children, c);
                     let mut child = self.node(c, Some(kind), None);
+                    self.pane_side = None;
                     // What a template's `when` writes on the row itself.
                     if kind.is_row() && child.whens.iter().any(|w| w.to_row) {
                         let (to_row, own): (Vec<WhenTmp>, Vec<WhenTmp>) = std::mem::take(&mut child.whens).into_iter().partition(|w| w.to_row);
@@ -8420,6 +8452,71 @@ impl<'a> Compiler<'a> {
             }
         }
         tmp
+    }
+
+    /// The looks a `Splitter` has with no word written: its line in the
+    /// page's `accent` while the mouse is over it, while a pointer holds it
+    /// and while it has the keyboard.
+    ///
+    /// They go before a style's `when`s and the line's own, so either says
+    /// otherwise by writing the same state.
+    fn splitter_whens(&mut self, line: u32) -> Vec<WhenTmp> {
+        let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, line, Some(PropKey::Color));
+        [State::Focused, State::Hovered, State::Held].into_iter().map(|state| WhenTmp { state, line, props: vec![Prop { key: PropKey::Color, value: accent }], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false }).collect()
+    }
+
+    /// Lists each `Splitter` with its two panes (`Page::splitters`), and
+    /// refuses one that cannot work (G7026): out of a Row or a Column,
+    /// without a pane on one side, between two panes that leave it nothing
+    /// to move. Warns of a pane whose size cannot be saved (G7027).
+    fn list_splitters(&mut self) {
+        for i in 0..self.page.nodes.len() {
+            let node = &self.page.nodes[i];
+            if node.kind != Kind::Splitter {
+                continue;
+            }
+            let (line, parent): (u32, NodeId) = (node.line, node.parent);
+            let bar: NodeId = NodeId::from_index(i);
+            if node.children.1 > 0 {
+                self.error_at(i, "G7026", line, "a Splitter holds nothing — it is the line between two panes; write what goes in a pane inside that pane");
+            }
+            let stack: Option<Kind> = (parent != NO_NODE).then(|| self.page.nodes[parent].kind);
+            if !stack.is_some_and(Kind::is_stack) {
+                self.error_at(i, "G7026", line, format!("a Splitter sits between two panes of a Row or a Column — here it is in {}; write `Row {{ Panel files width=260 {{ … }}  Splitter  Panel preview width=fill {{ … }} }}`", stack.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
+                continue;
+            }
+            // A Popup takes no room in the stack.
+            let siblings: Vec<NodeId> = self.page.children(parent).filter(|child| self.page.nodes[*child].kind != Kind::Popup).collect();
+            let at: usize = siblings.iter().position(|child| *child == bar).unwrap_or(0);
+            let pane = |at: Option<usize>| -> Option<NodeId> { at.and_then(|at| siblings.get(at)).copied().filter(|node| !matches!(self.page.nodes[*node].kind, Kind::Splitter | Kind::Gap | Kind::Repeat)) };
+            let (Some(before), Some(after)) = (pane(at.checked_sub(1)), pane(Some(at + 1))) else {
+                self.error_at(i, "G7026", line, "a Splitter needs a pane on each side — a box written right before it and one right after it, and no `gap`, `repeat` or other Splitter there");
+                continue;
+            };
+            let is_sideways: bool = stack == Some(Kind::Row);
+            let word: &str = if is_sideways { "width" } else { "height" };
+            let length = |pane: NodeId| -> Len { if is_sideways { self.page.nodes[pane].placement.width } else { self.page.nodes[pane].placement.height } };
+            match (length(before), length(after)) {
+                (Len::Exact(_) | Len::Fill(_), Len::Fill(_)) | (Len::Fill(_), Len::Exact(_)) => {}
+                (Len::Exact(_), Len::Exact(_)) => {
+                    self.error_at(i, "G7026", line, format!("both panes of this Splitter have a number for their {word} — one of the two must be `{word}=fill`: the bar moves the pane with the number, and the other takes what is left"));
+                    continue;
+                }
+                _ => {
+                    self.error_at(i, "G7026", line, format!("a pane beside a Splitter says its {word} — a number (`{word}=260`: the bar moves it) or `{word}=fill`; a pane as large as its content has no size to move"));
+                    continue;
+                }
+            }
+            let shares: [bool; 2] = [before, after].map(|pane| matches!(length(pane), Len::Fill(_)));
+            for (side, is_share) in [before, after].into_iter().zip(shares) {
+                let is_saved: bool = !is_share || shares == [true; 2];
+                if is_saved && self.page.nodes[side].name == NO_STR {
+                    let (kind, line): (Kind, u32) = (self.page.nodes[side].kind, self.page.nodes[side].line);
+                    self.warning_at(side.index(), "G7027", line, format!("this {} is sized by a Splitter and has no name — `save_layout` saves a pane by its name, so this size is gone at the next start; name it (`{} files {word}=…`)", kind_name(kind), kind_name(kind)));
+                }
+            }
+            self.page.splitters.push(SplitBar { bar, before, after });
+        }
     }
 
     /// `inst/name` inside a widget body (the instance's own name sits one
@@ -9077,7 +9174,7 @@ impl<'a> Compiler<'a> {
         // so (above); `keyboard_target=off` is the deliberate opt-out
         // (the addon's focus_mode=none + lint pair). A Document takes
         // it for Ctrl+A and a copy of its selection.
-        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Input | Kind::Document))
+        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document))
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
@@ -9280,7 +9377,7 @@ impl<'a> Compiler<'a> {
             "activate" if !kind.is_press_surface() && !kind.holds_rows() => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
             }
-            "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Input) => {
+            "pointer" | "pointer_multi" if kind.is_press_surface() || matches!(kind, Kind::Scroll | Kind::Document | Kind::Slider | Kind::Splitter | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` takes the raw finger, so a {kind:?}'s own gestures would never fire — put the pointer surface on a passive box (Layers, Panel)"));
             }
             "run_activate" if !matches!(kind, Kind::Label | Kind::Document) => {
@@ -9292,7 +9389,7 @@ impl<'a> Compiler<'a> {
             "autorepeat" if kind != Kind::Button => {
                 self.error("G0072", line, format!("`on:autorepeat` fires only on a Button that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`) — a {kind:?} never emits it"));
             }
-            "hover" | "wheel" if kind.is_press_surface() || kind.is_scroller() || matches!(kind, Kind::Slider | Kind::Input) => {
+            "hover" | "wheel" if kind.is_press_surface() || kind.is_scroller() || matches!(kind, Kind::Slider | Kind::Splitter | Kind::Input) => {
                 self.error("G0072", line, format!("`on:{event}` is for a box the program's code handles itself, and a {kind:?} has its own answer to the mouse — put it on a passive box (Layers, Panel)"));
             }
             _ => {}
@@ -10277,18 +10374,21 @@ impl<'a> Compiler<'a> {
 
     /// A floor or a cap written beside an exact size for the same side,
     /// on ONE line: `width=100, min_width=200`, `44x44, max_width=40`.
-    /// `props` and `args` are that line's words; `name` is the node's.
+    /// `props` and `args` are that line's words; `name` is the node's;
+    /// `pane_side` the side a `Splitter` beside it sizes.
     ///
     /// Needed because the pair says one thing twice or two things that
     /// cannot both hold: an exact size is the size. The floor beside it
     /// says nothing or contradicts it, and the cap is never read.
     ///
-    /// Two forms are left alone, because there the second word has a job:
+    /// Three forms are left alone, because there the second word has a job:
     /// - the words come from different lines: a control whose template
     ///   says `min_size=48x48`, used as `Knob k 96x96`;
     /// - a `when` writes that side's size on the node: the floor and the
-    ///   cap bound what the `when` asks for (`posed_sizes`).
-    fn size_pair_guard(&mut self, props: &[AstProp], args: &[AstValue], name: Option<&str>) {
+    ///   cap bound what the `when` asks for (`posed_sizes`);
+    /// - the node is a pane beside a `Splitter`: they say how far a person
+    ///   drags the bar.
+    fn size_pair_guard(&mut self, props: &[AstProp], args: &[AstValue], name: Option<&str>, pane_side: Option<usize>) {
         // Per side: the exact size, the floor and the cap with their lines.
         let mut exact: [Option<f32>; 2] = [None; 2];
         let mut floor: [Option<(f32, u32)>; 2] = [None; 2];
@@ -10339,7 +10439,7 @@ impl<'a> Compiler<'a> {
         }
         for (side, word) in [(0usize, "width"), (1usize, "height")] {
             let Some(size) = exact[side] else { continue };
-            if name.is_some_and(|n| self.posed_sizes.contains(&(n.to_string(), side))) {
+            if pane_side == Some(side) || name.is_some_and(|n| self.posed_sizes.contains(&(n.to_string(), side))) {
                 continue;
             }
             if let Some((min, line)) = floor[side].filter(|(min, _)| *min > 0.0) {
@@ -10588,6 +10688,7 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G0090", line, format!("`{}=` on a box that takes no input — a touch margin grows the place a box takes the mouse and a finger; write it on the control, or give this box `interactive=true`", written.word()));
             }
         }
+        self.list_splitters();
         // A Radio outside any `choice` has nothing to be exclusive with:
         // refused, as the addon does (Rust used to invent sibling
         // exclusivity and report through the parent, GPAR22).

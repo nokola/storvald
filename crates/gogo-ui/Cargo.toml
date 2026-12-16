@@ -1,6 +1,6 @@
 [package]
 name = "gogo-ui"
-description = "gogo: a declarative UI language for apps and games. Compiles .gogo pages to static data; takes touches, returns a draw list. Pure Rust; its one dependency, pulldown-cmark, reads Markdown and can be turned off."
+description = "gogo: a declarative UI language for apps and games. Compiles .gogo pages to static data; takes touches, returns a draw list. Pure Rust; its one dependency by default, pulldown-cmark, reads Markdown and can be turned off."
 keywords = ["ui", "gui", "declarative", "layout", "game"]
 categories = ["gui", "game-development", "parser-implementations"]
 readme = "../../README.md"
@@ -22,9 +22,13 @@ default = ["markdown"]
 # link the compiler. Turn it on for development builds only.
 hot-reload = []
 # Markdown read into blocks (`gogo_ui::markdown`), through pulldown-cmark,
-# gogo-ui's one dependency. On by default, so Markdown just works; a program
+# gogo-ui's one dependency by default. On by default, so Markdown just works; a program
 # that wants no dependency sets `default-features = false`.
 markdown = ["dep:pulldown-cmark"]
+# The layout a person made (`SavedLayout`) is written and read by serde, in
+# any format it has. Off by default: gogo writes no file itself. TurboDot
+# turns it on.
+serde = ["dep:serde"]
 
 # One test program for the test files that need none of their own:
 # `tests/suite.rs` lists them as modules. Cargo finds no test file by
@@ -90,3 +94,4 @@ path = "tests/static_mask_equivalence.rs"
 
 [dependencies]
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }
+serde = { version = "1.0.230", features = ["derive"], optional = true }
