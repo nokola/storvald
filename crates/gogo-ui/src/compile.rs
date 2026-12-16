@@ -1013,7 +1013,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::Bold | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
         PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
-        PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=true }}`)"),
+        PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=end }}`)"),
         PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
         PropKey::Value if kind == Kind::Input => "`value=` on an Input — the field's text is `text=`".to_string(),
@@ -8908,12 +8908,11 @@ impl<'a> Compiler<'a> {
         // than its cap — ANY box, under any parent — and `max_*=fill`
         // caps at the parent's inner space. The measure already clamps
         // (`size_at`), so no wrapper ceremony is needed. What's left
-        // refused is the shape with nothing separate to bind against: on
-        // a stack's OWN stacking axis, the slot IS the frame, so any cap
-        // on a `fill` slot, and `max_*=fill` on an exact one, is circular
-        // — cap the stack itself. `max_*=fill` on a box that hugs there
-        // (`width=fit`) is the room the other children leave it
-        // (`place_stack`). A Scroll scrolls past its cap and a List hugs then
+        // refused is the one shape with nothing separate to bind
+        // against: on a stack's OWN stacking axis, the slot IS the
+        // frame, so a cap that reads the parent's space (`max_*=fill`,
+        // or any cap on a `fill` slot) is circular — cap the stack
+        // itself. A Scroll scrolls past its cap and a List hugs then
         // scrolls (their own doctrines).
         if parent_kind == Some(Kind::Scroll) || matches!(kind, Kind::Scroll | Kind::List | Kind::Tabs | Kind::Tree) {
             return;
@@ -8927,8 +8926,8 @@ impl<'a> Compiler<'a> {
             if cap.is_none() && !cap_fill {
                 continue;
             }
-            if Some(axis) == main && (matches!(len, Len::Fill(_)) || (cap_fill && matches!(len, Len::Exact(_)))) {
-                self.error("G1002", n.line, format!("`max_{axis_word}=` on a {pname}'s stacking axis can't read the parent's space for a `fill` or an exact box — the slot IS the frame there; `{axis_word}=fit` is as big as its content and at most the room the {pname} leaves it, a number caps a hugging box (`{axis_word}=hug, max_{axis_word}=60`), or cap the {pname} itself"));
+            if Some(axis) == main && (matches!(len, Len::Fill(_)) || cap_fill) {
+                self.error("G1002", n.line, format!("`max_{axis_word}=` on a {pname}'s stacking axis can't read the parent's space — the slot IS the frame there; a number caps a hugging box (`{axis_word}=hug, max_{axis_word}=60`), or cap the {pname} itself"));
             } else if parent_kind == Some(Kind::Flow) && cap_fill {
                 // A Flow line is packed from measures, not a frame the
                 // child can read back (v1) — a number still caps.
@@ -10388,7 +10387,7 @@ impl<'a> Compiler<'a> {
             PlacementSlip::HostAxis => self.error("G0055", line, format!("`{key}=host` is gone — a pure layout needs no host axis (§7)")),
             PlacementSlip::SizeWord(id) => {
                 let other: String = self.page.str(id).to_ascii_lowercase();
-                self.error("G0056", line, format!("`{key}={other}`: want a number, `fill`, `hug`, `fit`, `fill(n)`"));
+                self.error("G0056", line, format!("`{key}={other}`: want a number, `fill`, `hug`, `fill(n)`"));
             }
             PlacementSlip::SizeCall => self.error("G0056", line, format!("`{key}=…`: want `fill(n)` or `hug(n)`")),
             PlacementSlip::SizeRef => self.error("G0056", line, format!("`{key}=`: the `$value` it names is not a number")),

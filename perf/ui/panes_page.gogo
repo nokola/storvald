@@ -9,7 +9,7 @@ View panesPage background=$back {
             repeat rows as $row by $row.key {
                 ListItem padding=8 {
                     Row width=fill, spacing=8 {
-                        Label text=$row.name, width=fill, clip_text=true, font_color=$ink
+                        Label text=$row.name, width=fill, clip_text=end, font_color=$ink
                         Label text=$row.hint, font_color=$dim
                     }
                 }

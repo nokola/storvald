@@ -2788,13 +2788,20 @@ required: with no side written the column centers, as WPF does.
 
 On a stack's own stacking axis (a width cap in a `Row`, a height cap in a
 `Column`) a cap on a `fill` axis is refused (G1002: the slot is the frame
-there) — cap the stack itself. A box as wide as its content but never
-wider than what the Row leaves it is `width=fit`:
+there) — cap the stack itself. Margins
+inset the measuring space, and rigid content wider than the cap is cut at
+it (the cap is a hard edge, the same as the hug cap).
+
+---
+
+## How do I show a file's path with a button right after it?
+
+Give the path's Label `clip_text=path` and no width:
 
 ```kdl
 View v {
     Row width=fill, spacing=4 {
-        Label path text="FanRust/crates/app/ui/effect_select.gogo", width=fit, clip_text=true
+        Label path text="FanRust/crates/app/ui/effect_select.gogo", clip_text=path
         Button copy text="Copy"
         gap fill
         Label done text="78%"
@@ -2802,10 +2809,9 @@ View v {
 }
 ```
 
-The path is as wide as its words, "Copy" sits right after it, and in a
-narrow window the path is cut short first, so the button stays in view. Margins
-inset the measuring space, and rigid content wider than the cap is cut at
-it (the cap is a hard edge, the same as the hug cap).
+The path is as wide as its words, and "Copy" sits right after it. In a narrow window the path is the first to give way: it loses folders from its middle (`FanRust/…/ui/effect_select.gogo`), so its file name and the button stay in view. `clip_text=end` cuts any other text the same way, at its end.
+
+A cut Label is as wide as its words only in a `Row`. In a `Column` or a tile it asks for no width and is cut to the room it gets, so a long caption never widens its tile.
 
 ---
 
@@ -3504,7 +3510,7 @@ fn write_surfaces(host: &mut Hosted, points: u32) {
         let whole: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: out.width(), h: out.height() };
         out.draw(Draw::Quad { rect: whole, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0x80]), corner: Epx(6.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         let text: StrId = out.text(&format!("{points} points"));
-        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: Epx(16.0), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR });
+        out.draw(Draw::Text { rect: whole, text, key: NO_KEY, font_size: Epx(16.0), color: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), halign: TextAlign::Center, valign: TextAlign::Center, wrap: false, font: NO_STR, clip: gogo_ui::ClipText::NoClip });
     }
 }
 ```
@@ -5016,7 +5022,7 @@ Write a `Splitter` between the two panes:
 View panesPage {
     Row width=fill, height=fill {
         Column names width=160, min_width=100, max_width=300 {
-            Label heading text="Notes", width=fill, clip_text=true
+            Label heading text="Notes", width=fill, clip_text=end
         }
         Splitter
         Panel note width=fill, min_width=120 { Label trip text="Trip" }
@@ -5323,7 +5329,7 @@ is that one write. Air between tiles is `spacing=` on the Tiles
 (`Tiles cols=3, spacing=6`): the gap between the columns and between the
 rows. Padding inside a tile (a `Panel padding=6` around the content)
 keeps the whole cell one hit rect. A caption Label
-on a tile needs `clip_text=true` (plus `width=fill` to keep it stretched):
+on a tile needs `clip_text=end` (plus `width=fill` to keep it stretched):
 without it, a long name's minimum makes the tile OVERLAP its neighbors —
 cells never shrink content, and nothing warns when one outgrows its cell.
 

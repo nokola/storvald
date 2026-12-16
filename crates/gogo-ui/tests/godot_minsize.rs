@@ -876,10 +876,8 @@ fn content_past_a_container_cap_is_clipped_not_overdrawn() {
 /// ccap.err-fill-cap) — FLIP (E10, the cap law, 2026-09-01): a NUMBER
 /// caps any hugging box, the stacking axis included — the Panel's tall
 /// content stops reporting at 60 and the next sibling stacks right
-/// below. The refusal kept: `max_*=fill` ON the stacking axis on an
-/// exact box (the slot IS the frame there — nothing separate to read). On
-/// a hugging box it is `height=fit` (2026-12-16): the room the other
-/// children leave.
+/// below. The refusal kept: `max_*=fill` ON the stacking axis (the
+/// slot IS the frame there — nothing separate to read).
 #[test]
 fn stacking_axis_number_cap_binds_and_fill_cap_refuses() {
     let c = ok("View v { Column col width=100, halign=left, valign=top { Panel p height=hug, max_height=60 { Rectangle r 10x200, color=red }; Rectangle after 10x10, color=red } }");
@@ -891,8 +889,8 @@ fn stacking_axis_number_cap_binds_and_fill_cap_refuses() {
     let after = rect(&page, rects, "after");
     assert!(near(p.h, Epx(60.0)), "the number binds on the stacking axis: {p:?}");
     assert!(near(after.y, Epx(60.0)), "the sibling stacks below the cap: {after:?}");
-    assert!(errs("View v { Column { Layers l height=40, max_height=fill { Rectangle q 10x10 } } }"), "a fill cap on an exact box on the stacking axis is circular");
-    assert!(!errs("View v { Column { Layers l height=hug, max_height=fill { Rectangle q 10x10 } } }"), "on a hugging box it gives way, as `height=fit`");
+    assert!(errs("View v { Column { Layers l height=hug, max_height=fill { Rectangle q 10x10 } } }"), "a fill cap on the stacking axis is circular");
+    assert!(errs("View v { Column { Layers l height=40, max_height=fill { Rectangle q 10x10 } } }"), "on an exact box too");
 }
 
 // ------------------------------------------------------- container seat

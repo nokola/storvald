@@ -381,17 +381,17 @@ fn a_transparent_stop_is_told_how_to_write_it() {
 #[test]
 fn clip_text_is_not_a_press_controls_word() {
     for kind in ["Button b text=\"x\"", "Check b text=\"x\"", "Toggle b text=\"x\""] {
-        refused(&format!("View v {{ {kind}, clip_text=true }}"), "G2002", "`clip_text=`");
+        refused(&format!("View v {{ {kind}, clip_text=end }}"), "G2002", "`clip_text=`");
     }
-    refused("View v { choice c { Radio b text=\"x\", clip_text=true } }", "G2002", "`clip_text=`");
+    refused("View v { choice c { Radio b text=\"x\", clip_text=end } }", "G2002", "`clip_text=`");
     builds("View v { Button b text=\"x\", wrap=true }");
-    builds("View v { Label b text=\"x\", clip_text=true }");
+    builds("View v { Label b text=\"x\", clip_text=end }");
 }
 
 #[test]
 fn an_input_takes_no_wrap_alignment_or_value() {
     refused("View v { Input i wrap=true }", "G2002", "`wrap=`");
-    refused("View v { Input i clip_text=true }", "G2002", "`clip_text=`");
+    refused("View v { Input i clip_text=end }", "G2002", "`clip_text=`");
     refused("View v { Input i horizontal_alignment=right }", "G2002", "`horizontal_alignment=`");
     refused("View v { Input i vertical_alignment=center }", "G2002", "`vertical_alignment=`");
     refused("View v { Input i value=3 }", "G2002", "`text=`");
@@ -453,7 +453,7 @@ fn disabled_opacity_is_offered_on_no_line() {
 /// that word, and no other kind.
 #[test]
 fn a_text_word_on_a_box_with_no_text_names_its_takers() {
-    refused("View v { Panel p clip_text=true }", "G2002", "(Label)");
+    refused("View v { Panel p clip_text=end }", "G2002", "(Label)");
     refused("View v { Panel p wrap=true }", "G2002", "(Label, Button, Check, Toggle, Radio)");
     refused("View v { Panel p horizontal_alignment=center }", "G2002", "(Label, Button, Check, Toggle, Radio)");
     refused("View v { Panel p vertical_alignment=center }", "G2002", "(Label, Button, Check, Toggle, Radio)");

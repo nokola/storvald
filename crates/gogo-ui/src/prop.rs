@@ -419,6 +419,18 @@ word_enum! {
 }
 
 word_enum! {
+    /// How a Label cuts a text too long for its box (`clip_text=`).
+    ClipText:
+        /// `none`: the text is not cut; a long one runs past its box.
+        NoClip = "none",
+        /// `end`: the text is cut at the box's edge.
+        End = "end",
+        /// `path`: a file's path loses folders from its middle
+        /// (`FanRust/…/ui/effect_select.gogo`), keeping its file name.
+        Path = "path"
+}
+
+word_enum! {
     /// Which way a stretched text is mirrored (`text_flip=`).
     TextFlip:
         /// `none`.
@@ -587,7 +599,6 @@ keys! {
     BOLD: bool = Bold;
     ITALIC: bool = Italic;
     UNDERLINE: bool = Underline;
-    CLIP_TEXT: bool = ClipText;
     CLIP_CONTENTS: bool = ClipContents;
     FULL_ROW: bool = FullRow;
     TAP_PULSE: bool = TapPulse;
@@ -614,6 +625,7 @@ keys! {
     FIT: Fit = Fit;
     TEXT_FIT: TextFit = TextFit;
     TEXT_FLIP: TextFlip = TextFlip;
+    CLIP_TEXT: ClipText = ClipText;
     ALLOW: Allow = Allow;
     BARS: Bars = Bars;
     CELLS: Cells = Cells;
@@ -663,7 +675,7 @@ mod tests {
     /// enum's own order must be that set's for each key it is written to.
     #[test]
     fn every_word_enum_has_its_keys_words_in_order() {
-        let cases: [(PropKey, &[&str]); 19] = [
+        let cases: [(PropKey, &[&str]); 20] = [
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),
@@ -672,6 +684,7 @@ mod tests {
             (PropKey::Fit, Fit::WORDS),
             (PropKey::TextFit, TextFit::WORDS),
             (PropKey::TextFlip, TextFlip::WORDS),
+            (PropKey::ClipText, ClipText::WORDS),
             (PropKey::Allow, Allow::WORDS),
             (PropKey::Bars, Bars::WORDS),
             (PropKey::Cells, Cells::WORDS),
@@ -691,7 +704,7 @@ mod tests {
         assert_eq!((Halign::Right as u8, Valign::Bottom as u8, Visibility::Gone as u8, Fit::Distort as u8), (2, 2, 2, 2));
         assert_eq!((TextFit::Stretch as u8, TextFlip::Both as u8, Allow::Both as u8, Bars::Reserve as u8, Cells::Natural as u8), (1, 3, 2, 3, 1));
         assert_eq!((Axis::Vertical as u8, Select::Off as u8, GradientKind::Conic as u8, GradientRepeat::Mirror as u8), (1, 2, 2, 2));
-        assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8), (1, 1, 1));
+        assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8, ClipText::Path as u8), (1, 1, 1, 2));
     }
 
     /// Every key with a closed set of more than one word has a typed

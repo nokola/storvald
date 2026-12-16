@@ -1184,6 +1184,7 @@ another kind G2002. The words:
 | `font_size=N` | Font size (epx) of the node's own text and of the Labels inside it that write none of their own — see the font note below the table. |
 | `font_color=#...` | Text color of the node's own text and of the Labels inside it that write none of their own — the text half of `background=` (what WPF calls `Foreground` and CSS calls `color`). Pairs with `font_size`. |
 | `bold=true` / `italic=true` | The node's own text in bold or in italic: a Label's, a Button's, an Input's, a Check's, a Radio's, a Toggle's. Not handed down: a Label inside a bold Button writes its own. A `Run` takes the two words for its words in a sentence (see Rich text). **Where the bold comes from**: a variable font file whose weight axis reaches bold has a bold of its own, and the text is laid out in those letters, which are wider. Any other font file is drawn bold: its regular letters, thicker, in the room the regular text takes. Italic is the same: the file's own from a slant or an italic axis, else the upright letters skewed. **A box a `when` turns bold keeps its room**: with `when selected bold=true` on a box or in its style, the box is as wide and as tall as its text in bold, picked or not, so picking a tab moves no tab. **Its words stay on their lines**: a wrapped text (`wrap=true`) of such a box ends each line where its bold text ends it, bold or not, so no word goes to the next line when the box turns bold; the regular lines end a little before the box's edge. **A `Run` keeps its words' room too**: with `when hovered bold=true` on a `Run`, each word of the link is followed by the room its bold letters would fill, so the words after the link stay where they are when it turns bold (a comma or a full stop against the link moves with it). With an italic `when` the room kept is the upright text's. A bold code writes (`rt.set_prop(node, prop::BOLD, true)`) keeps no room: the box grows, as it does when its text changes. |
+| `clip_text=end` / `clip_text=path` | A Label's text too long for its box is cut instead of running past it. `end` cuts it at the box's edge. `path` keeps a file path's name and drops folders from its middle (`FanRust/…/ui/effect_select.gogo`); a file name too long on its own is cut at the edge, as `end` cuts. `none`, the default, is written only to turn a cut off in a `when`. **A cut Label asks for no width** (a caption in a tile is cut to the tile), **except in a `Row`**: there a cut Label with no width word (or `width=hug`) is as wide as its words while the Row has room, and the first to give way when the Row runs short, so a "Copy" button after a file's path stays in view (COOKBOOK, a file's path with a button). A Row that hugs in a Row gives way as far as its cut Labels can. A Button, a Check, a Radio and a Toggle take no `clip_text=` (G2002): give them a Label. |
 | `min` `max` | A Slider's lower and upper bound. |
 | `toggle` | `toggle=true` makes a Button latch: it holds `selected` while on. |
 | `autorepeat_after_sec=0.5` | A Button that repeats while held: seconds from the finger's landing to the first `autorepeat` event. Written with `autorepeat_per_sec=` and heard by `on:autorepeat=` (G2024). |
@@ -1268,12 +1269,6 @@ Layers screen {
   size opts out with `width=hug, height=hug`.
 - **The triad**: `width=200` is exactly 200 epx (its content neither grows nor shrinks it);
   `width=hug` is natural content size; `width=fill` takes the leftover space.
-  A fourth word, **`width=fit`**, is natural content size but never more
-  than the room its parent leaves it: in a `Row` it gives way first when
-  the others need the room, down to nothing, and a `clip_text=true` text
-  in it is cut short (a file's path with a "Copy" button after it, the
-  button still in view in a narrow pane). It is defined sugar for
-  `width=hug, max_width=fill`; `height=fit` is its twin down a `Column`.
   (`width=host` / `height=host`, the Godot version's word for an axis the
   host's code sizes, are gone — build error G0055; the host program sizes a
   page by the rectangle it lays it out in.) `min_width` is the "at least 200, still stretchy" spelling. Hug means
@@ -1309,11 +1304,9 @@ Layers screen {
   under `max_height` comes out sheared mid-glyph). Two children are let
   through: one that hangs out by a negative margin, and an
   `overlay=true` one. Two refusals remain (G1002): a cap that reads the
-  parent's space for a `fill` or an exact box on a stack's OWN stacking
-  axis (any cap on a `fill` slot there, or `max_width=fill` on `width=40`)
-  is circular — cap the stack itself; on a box that hugs there it is the
-  room the other children leave (`width=fit`). And `max_width=fill` /
-  `max_height=fill` on a child of a `Flow`,
+  parent's space on a stack's OWN stacking axis (`max_width=fill` in a
+  `Row`, or any cap on a `fill` slot there) is circular — cap the stack
+  itself; and `max_width=fill` / `max_height=fill` on a child of a `Flow`,
   which has no frame to read — cap at a number. Text that wraps is a
   `Label`'s, or the own text of a Button, a Check, a Radio or a Toggle
   with `wrap=true`.
@@ -1709,7 +1702,7 @@ Tiles gallery cols=2 {
   grants a real width instead of deadlocking the pack at 0, and never
   lattice-scaled: oversized content never widens the mosaic.
 - Content too big for its cell is the content's to fix:
-  `clip_text=true` on a Label (a
+  `clip_text=end` on a Label (a
   clipping Label demands no width — how tile captions truncate), a
   `clip_contents=true` wrapper for anything else, or a wider cell (`span=`).
 
@@ -4758,15 +4751,15 @@ A key knows what its property holds.
 | `SizeEpx` | `SIZE`, `MIN_SIZE` | `SizeEpx::new(48.0, 48.0)` |
 | `f32` | `OPACITY`, `DISABLED_OPACITY`, `COLOR_A`, `SCALE`, `SCALE_X`, `SCALE_Y`, `ROTATE`, `ANGLE`, `SWEEP`, `ARC_FROM`, `REVEAL_X`, `REVEAL_Y`, `VALUE`, `MIN`, `MAX`, `STEP`, `AUTOREPEAT_AFTER_SEC`, `AUTOREPEAT_SPEED_UP_SEC`, `stop_offset(n)` | `0.5` |
 | `u32` | `COLS`, `COL_SPAN`, `ROW_SPAN`, `SPAN`, `MAX_LENGTH` | `3` |
-| `bool` | `DISABLED`, `SELECTED`, `TOGGLE`, `OVERLAY`, `INTERACTIVE`, `WRAP`, `CLIP_TEXT`, `CLIP_CONTENTS`, `FULL_ROW`, `TAP_PULSE`, `CAPTURE_MOUSE`, `DEPTH` | `true` |
+| `bool` | `DISABLED`, `SELECTED`, `TOGGLE`, `OVERLAY`, `INTERACTIVE`, `WRAP`, `CLIP_CONTENTS`, `FULL_ROW`, `TAP_PULSE`, `CAPTURE_MOUSE`, `DEPTH` | `true` |
 | `Color_Straight_Srgb_4xU8_RGBA` | `BACKGROUND`, `COLOR`, `BORDER_COLOR`, `FONT_COLOR`, `SELECTION_COLOR`, `stop_color(n)` | a color |
 | `ImageKey` | `SOURCE` | a picture's key, an atlas slice (`atlas::ANIMALS[3]`) |
 | `(f32, f32)` | `PIVOT`, `FROM`, `TO` | `(0.5, 0.5)`, a point of the box |
-| a word | `HALIGN` and `HORIZONTAL_ALIGNMENT` (`Halign`), `VALIGN` and `VERTICAL_ALIGNMENT` (`Valign`), `VISIBILITY` (`Visibility`), `FIT` (`Fit`), `TEXT_FIT` (`TextFit`), `TEXT_FLIP` (`TextFlip`), `ALLOW` (`Allow`), `BARS` (`Bars`), `CELLS` (`Cells`), `ORIENTATION` (`Axis`), `SELECT` (`Select`), `LAYOUT` (`Layout`), `FILL` (`GradientKind`), `REPEAT` (`GradientRepeat`), `LOADING` (`Loading`), `SAMPLING` (`Sampling`), `MOUSE_BUTTONS` (`MouseButtons`) | `Halign::Right` |
+| a word | `HALIGN` and `HORIZONTAL_ALIGNMENT` (`Halign`), `VALIGN` and `VERTICAL_ALIGNMENT` (`Valign`), `VISIBILITY` (`Visibility`), `FIT` (`Fit`), `TEXT_FIT` (`TextFit`), `TEXT_FLIP` (`TextFlip`), `CLIP_TEXT` (`ClipText`), `ALLOW` (`Allow`), `BARS` (`Bars`), `CELLS` (`Cells`), `ORIENTATION` (`Axis`), `SELECT` (`Select`), `LAYOUT` (`Layout`), `FILL` (`GradientKind`), `REPEAT` (`GradientRepeat`), `LOADING` (`Loading`), `SAMPLING` (`Sampling`), `MOUSE_BUTTONS` (`MouseButtons`) | `Halign::Right` |
 
 - A word's enum is in `prop` too, and its cases are the file's words:
   `visibility=space_only` is `Visibility::SpaceOnly`. The file's word
-  `none` is `TextFit::NoFit`, `TextFlip::NoFlip` and
+  `none` is `TextFit::NoFit`, `TextFlip::NoFlip`, `ClipText::NoClip` and
   `GradientRepeat::NoRepeat`.
 - `from=` holds two kinds: a point of the box on a Gradient
   (`prop::FROM`), an angle on an Arc (`prop::ARC_FROM`).

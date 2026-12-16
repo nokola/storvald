@@ -1059,7 +1059,7 @@ Some words belong to a kind's neighbours and not to the kind:
 
 - `clip_text=` on a Button, a Check, a Radio or a Toggle. Their own text
   folds with `wrap=true`; text that is cut is a Label's
-  (`Button { Label text="…", clip_text=true }`).
+  (`Button { Label text="…", clip_text=end }`).
 - `wrap=`, `clip_text=`, `horizontal_alignment=` and
   `vertical_alignment=` on an Input. An Input shows one line of text
   that starts at its left edge.

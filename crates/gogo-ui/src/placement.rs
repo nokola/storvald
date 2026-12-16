@@ -36,7 +36,7 @@ fn is_word(page: &Page, v: Value, word: &str) -> bool {
 }
 
 /// A size as `width=` takes it: a number, `fill`, `hug`, `fill(n)`,
-/// `hug(n)` or a theme's `$number` (`fit` is read by `Placement::write`).
+/// `hug(n)` or a theme's `$number`.
 ///
 /// Size words fold case like every enum word (`width=FILL`). `hug` alone
 /// is weight 0, a box as big as its content with no share of the slot;
@@ -143,16 +143,6 @@ impl Placement {
         }
         let mut slip: Option<PlacementSlip> = None;
         match prop.key {
-            // `fit`: as big as its content, at most the room its parent
-            // leaves it (`hug` with `max_width=fill`).
-            PropKey::Width if is_word(page, v, "fit") => {
-                self.width = Len::Hug(0.0);
-                self.max_width_fill = true;
-            }
-            PropKey::Height if is_word(page, v, "fit") => {
-                self.height = Len::Hug(0.0);
-                self.max_height_fill = true;
-            }
             PropKey::Width => self.width = or(size_of(page, v, variant), Len::Unset, &mut slip),
             PropKey::Height => self.height = or(size_of(page, v, variant), Len::Unset, &mut slip),
             PropKey::MinWidth => self.min_width = or(length_of(page, v, variant), Epx::ZERO, &mut slip),

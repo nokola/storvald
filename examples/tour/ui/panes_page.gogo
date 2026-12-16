@@ -6,7 +6,7 @@ uses "look.gogo"
 View panesPage background=$back {
     Row width=fill, height=fill {
         Column names width=160, min_width=100, max_width=300, padding=12, spacing=8 {
-            Label heading text="Notes", width=fill, clip_text=true, font_size=20, font_color=$ink
+            Label heading text="Notes", width=fill, clip_text=end, font_size=20, font_color=$ink
             Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
         }
         Splitter

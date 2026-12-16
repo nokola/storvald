@@ -30,11 +30,11 @@ View projectPage background=$back {
                     // lies over the last 10.
                     Column width=fill, padding=10, padding_right=14, spacing=8 {
                         Row width=fill, spacing=8 {
-                            Label projectName text="", width=fill, clip_text=true, font_size=16, font_color=$ink
+                            Label projectName text="", width=fill, clip_text=end, font_size=16, font_color=$ink
                             // How much of every todo file in the project is done.
                             Label projectPercent text="", font_size=12, font_color=$ink, valign=center
                         }
-                        Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=true
+                        Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
                     }
                     // The tree runs from edge to edge of its side, so a row takes
                     // the mouse on all of it: the room at its left is the row's.
@@ -52,10 +52,10 @@ View projectPage background=$back {
                             // room.
                             Column padding=4, padding_left=26, padding_right=14, spacing=2 {
                                 Row width=fill {
-                                    Label trackerTitle text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
+                                    Label trackerTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
                                     Label percentText text=$percent_text, font_size=12, font_color=$ink
                                 }
-                                Label left text=$left, width=fill, clip_text=true, font_size=11, font_color=$dim
+                                Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
                                 ProgressBar bar value=$percent, width=fill
                             }
                             when hovered background=$hover
@@ -65,7 +65,7 @@ View projectPage background=$back {
                         template TreeItem $title="", $percent_text="" {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                                 Label arrow text=">", width=12, font_size=12, font_color=$dim
-                                Label title text=$title, width=fill, clip_text=true, font_size=13, font_color=$ink
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
                                 // A folder's: how much of the todo files in it is
                                 // done, at any depth.
                                 Label percentText text=$percent_text, font_size=12, font_color=$ink
@@ -93,9 +93,10 @@ View projectPage background=$back {
                         Column width=fill, height=fill {
                             Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4 {
                                 // Where it lies: two files may have one name.
-                                // As wide as the path, cut short when the
-                                // pane is narrow, so "Copy" stays in view.
-                                Label filePath text=$item.path, width=fit, clip_text=true, font_size=11, font_color=$dim, valign=center
+                                // As wide as the path; in a narrow pane it
+                                // loses folders from its middle, so its file
+                                // name and "Copy" stay in view.
+                                Label filePath text=$item.path, clip_text=path, font_size=11, font_color=$dim, valign=center
                                 // Puts the path on the clipboard.
                                 Button copyPath .ToolPick, text="Copy", font_size=11, font_color=$dim, padding=0, padding_left=6, padding_right=6, valign=center, on:activate=PathCopied
                                 gap fill

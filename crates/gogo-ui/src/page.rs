@@ -1541,7 +1541,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipText | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1561,6 +1561,7 @@ impl PropKey {
             PropKey::Fit => Some(&["contain", "cover", "distort"]),
             PropKey::TextFit => Some(&["none", "stretch"]),
             PropKey::TextFlip => Some(&["none", "horizontal", "vertical", "both"]),
+            PropKey::ClipText => Some(&["none", "end", "path"]),
             PropKey::Allow => Some(&["horizontal", "vertical", "both"]),
             PropKey::Bars => Some(&["auto", "never", "always", "reserve"]),
             PropKey::Cells => Some(&["lattice", "natural"]),

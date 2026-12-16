@@ -20,7 +20,7 @@ use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gogo_ui::draw::{Draw, Fit, GradientKind, Sampling, TextAlign};
+use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, cut_path};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
@@ -441,6 +441,8 @@ pub struct UiRenderer {
     glyphs: Vec<gogo_text::GlyphQuad>,
     /// One rich label's underlines and backgrounds.
     run_rects: Vec<RunRect>,
+    /// A `clip_text=path` text shortened to its box (`cut_path`).
+    cut_text: String,
     /// The commands of the `Surface draw=commands` being walked, moved to
     /// where the Surface is and faded with it. Kept so a frame with such
     /// a Surface allocates nothing once warm.
@@ -617,6 +619,7 @@ impl UiRenderer {
             swings: Vec::new(),
             glyphs: Vec::new(),
             run_rects: Vec::new(),
+            cut_text: String::new(),
             surface_draws: Vec::new(),
             screen: WholeSizePx::new(1, 1),
             textures: Vec::new(),
@@ -1248,6 +1251,7 @@ impl UiRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn warm_text(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, from: usize, px_per_epx: PxPerEpx, text: &mut TextEngine, locale: Option<&Locale>, until: Instant) -> Warmed {
         let mut glyphs: Vec<GlyphQuad> = std::mem::take(&mut self.glyphs);
+        let mut cut: String = std::mem::take(&mut self.cut_text);
         let work_before: TextWork = text.work();
         let mut stopped: Warmed = Warmed::All;
         let mut at: usize = from;
@@ -1255,10 +1259,11 @@ impl UiRenderer {
             let draw: &Draw = &draws[at];
             at += 1;
             match draw {
-                Draw::Text { rect, text: text_id, key, font_size, halign, wrap, font, .. } => {
-                    let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
+                Draw::Text { rect, text: text_id, key, font_size, halign, wrap, font, clip, .. } => {
+                    let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let s: &str = if *clip == ClipText::Path { cut_path(shown, (rect.w * px_per_epx).0, |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let (max_w, box_w, h) = text_shape_box(rect.w * px_per_epx, *wrap, *halign);
                     let _ = text.measure(s, size, max_w, font_key);
                     glyphs.clear();
@@ -1303,6 +1308,7 @@ impl UiRenderer {
             }
         }
         self.glyphs = glyphs;
+        self.cut_text = cut;
         self.sync_atlas(queue, text);
         stopped
     }
@@ -1413,6 +1419,7 @@ impl UiRenderer {
         let mut clip_mask: [f32; 4] = NO_WEDGE;
         let mut glyphs: Vec<gogo_text::GlyphQuad> = std::mem::take(&mut self.glyphs);
         let mut run_rects: Vec<RunRect> = std::mem::take(&mut self.run_rects);
+        let mut cut: String = std::mem::take(&mut self.cut_text);
         let mut surface_draws: Vec<Draw> = std::mem::take(&mut self.surface_draws);
         clips.clear();
         rots.clear();
@@ -1506,14 +1513,15 @@ impl UiRenderer {
                 // A stop without its Gradient ahead of it (never emitted
                 // by the draw pass; skipped, not drawn).
                 Draw::GradientStop { .. } => {}
-                Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font } => {
+                Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font, clip } => {
                     let text_start: Option<Instant> = text_is_timed.then(Instant::now);
-                    let s = gogo_ui::locale::display(page, locale, *text_id, *key);
+                    let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r = px(rect);
                     // The size `gogo_text::EpxMeasure` measured the label
                     // at: both ask `TextPx::from_epx`.
                     let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let s: &str = if *clip == ClipText::Path { cut_path(shown, r[2], |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let (max_w, box_w, h) = text_shape_box(Px(r[2]), *wrap, *halign);
                     let x: f32 = r[0];
                     let th: f32 = text.measure(s, size, max_w, font_key).h.0;
@@ -1909,6 +1917,7 @@ impl UiRenderer {
         self.turned_clips = turned;
         self.glyphs = glyphs;
         self.run_rects = run_rects;
+        self.cut_text = cut;
         if let Some(timings) = self.timings.as_mut() {
             timings.text_shaped(text_secs);
         }

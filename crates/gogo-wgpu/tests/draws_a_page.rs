@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gogo_text::{ATLAS_PAGES_KEPT, AtlasSent, BIG_GLYPH_KEPT_BYTES, BigGlyph, EpxMeasure, GlyphQuad, TextEngine, TextPx, TextWork};
 use gogo_ui::layout::RectEpx;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TaskMark, TextFormat, compile, draw, has_errors};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Compiled, Draw, ImageKey, KeptFrame, Page, RichText, TaskMark, TextFormat, compile, cut_path, draw, has_errors};
 use gogo_wgpu::{PrepareStage, PrepareTimings, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer, Warmed};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, WholeSizePx};
 
@@ -357,6 +357,34 @@ fn white_pixels(pixels: &[u8], rect: RectEpx) -> usize {
         pixels[i..i + 4] == [0xFF; 4]
     };
     (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| is_white(x, y)).count()
+}
+
+/// A Label cut as a path (`clip_text=path`) draws the path with folders
+/// dropped from its middle: the same pixels as a Label that shows that
+/// shorter text.
+///
+/// Needed because the page's draws hold the whole path: the renderer,
+/// which measures letters, is the one that shortens it.
+///
+/// Red when the renderer draws the whole path cut at the box's edge.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_path_cut_as_a_path_draws_its_file_name() {
+    let path: &str = "FanRust/crates/app/ui/effect_select.gogo";
+    let page = |text: &str, clip: &str| format!("View card {{\n    Panel plate width=150, height=40, halign=left, valign=top, background=#E51400 {{\n        Label hello text=\"{text}\", width=fill, font_size=14, font_color=#FFFFFF, clip_text={clip}, valign=center\n    }}\n}}\n");
+    let text: RefCell<TextEngine> = engine();
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let (cut, label) = drawn_tile(&page(path, "path"), &mut ui, &device, &queue, &text);
+    // The text the cut shows at the label's width, in the engine's letters.
+    let size: TextPx = TextPx::from_epx(Epx(14.0), PxPerEpx(1.0));
+    let mut out: String = String::new();
+    let shorter: String = cut_path(path, label.w.0, |t| text.borrow_mut().measure(t, size, None, None).w.0, &mut out).to_string();
+    assert!(shorter.contains('…') && shorter.ends_with("effect_select.gogo"), "the precondition: the path is cut at 150: {shorter}");
+    let (shown, _) = drawn_tile(&page(&shorter, "end"), &mut ui, &device, &queue, &text);
+    assert!(cut == shown, "the cut path draws as {shorter}");
+    let (at_end, _) = drawn_tile(&page(path, "end"), &mut ui, &device, &queue, &text);
+    assert!(at_end != cut, "cut at its end, it shows other letters");
 }
 
 /// A renderer made after another has drawn with the same text engine

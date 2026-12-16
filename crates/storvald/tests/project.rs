@@ -9,7 +9,7 @@ use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value};
+use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, Gpu, Picture, PlatformAsk, Program};
 
@@ -1571,10 +1571,12 @@ fn longer_text_shows_a_page_in_a_made_up_language() {
 }
 
 /// "Copy" right after the path over a file puts the file's path on the
-/// clipboard: the path of the file whose pane shows, with two open.
+/// clipboard: the path of the file whose pane shows, with two open. The
+/// path is drawn to lose folders from its middle when it is cut.
 ///
-/// Red when the button is not right after the path, asks nothing of the
-/// device, or copies another file's path.
+/// Red when the button is not right after the path, the path is cut at
+/// its end, the button asks nothing of the device, or copies another
+/// file's path.
 #[test]
 fn copy_puts_a_files_path_on_the_clipboard() {
     let folder: PathBuf = project("copy_path");
@@ -1590,6 +1592,7 @@ fn copy_puts_a_files_path_on_the_clipboard() {
         // "readme.md" in letters 11 tall is some 60 wide.
         assert!(path.w > Epx::ZERO && path.w < Epx(120.0), "as wide as its words: {path:?}");
         assert_eq!(copy.x, path.x + path.w + Epx(4.0), "right after the path");
+        assert!(ui.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, clip: ClipText::Path, .. } if rect.x >= path.x && rect.right() <= path.right())), "the path is drawn to be cut as a path");
         copy.center()
     };
     while program.take_platform_ask().is_some() {}

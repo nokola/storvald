@@ -82,22 +82,21 @@ fn rect(src: &str, name: &str) -> RectEpx {
     Fx::new(src).rect(name)
 }
 
-// ----- `width=fit` ----------------------------------------------------------
+// ----- A cut label in a Row (`clip_text=`) -----------------------------------
 
-/// A Row of a path that fits, a button after it, and a number at the end.
+/// A Row of a cut path, a button after it, and a number at the end.
 fn path_row(path: &str) -> String {
-    format!("View v {{\n    Column {{\n        Row r width=fill, spacing=8 {{\n            Label path text=\"{path}\", width=fit, clip_text=true\n            Button copy text=\"Copy\"\n            gap fill\n            Label count text=\"78%\"\n        }}\n    }}\n}}")
+    format!("View v {{\n    Column {{\n        Row r width=fill, spacing=8 {{\n            Label path text=\"{path}\", clip_text=path\n            Button copy text=\"Copy\"\n            gap fill\n            Label count text=\"78%\"\n        }}\n    }}\n}}")
 }
 
-/// `width=fit`: a short text is as wide as its words, with the button
-/// right after it; a long one gives way at the Row's end, and the button
-/// and the number after it stay in the Row.
+/// A cut label that hugs in a Row: a short text is as wide as its words,
+/// with the button right after it; a long one gives way at the Row's end,
+/// and the button and the number after it stay in the Row.
 ///
-/// Red when a fitting `clip_text` label asks for no width, keeps its
-/// whole width and pushes the button out, or pushes the Row past its
-/// window.
+/// Red when a cut label in a Row asks for no width, keeps its whole width
+/// and pushes the button out, or pushes the Row past its window.
 #[test]
-fn a_fitting_label_is_as_wide_as_its_words_and_gives_way_at_the_rows_end() {
+fn a_cut_label_is_as_wide_as_its_words_and_gives_way_at_the_rows_end() {
     let mut short = Fx::new(&path_row("src/main.rs"));
     let (path, copy) = (short.rect("path"), short.rect("copy"));
     assert_eq!(path.w, Epx(11.0 * LETTER), "its words' width");
@@ -110,31 +109,85 @@ fn a_fitting_label_is_as_wide_as_its_words_and_gives_way_at_the_rows_end() {
     assert_eq!(count.x + count.w, Epx(400.0), "the number still at the Row's end");
 }
 
-/// `height=fit` down a Column: as tall as its content while there is
-/// room, and the box that gives way when the others take it.
+/// A Row that hugs its children holds a cut label at its words' width,
+/// and is no wider than its parent: a long text is cut there.
 ///
-/// Red when a fitting box keeps its content's height and pushes the box
-/// after it out of the Column.
+/// Red when the Row leaves the label out of its own width (the label is
+/// cut to nothing, even a short one), or grows past the window.
 #[test]
-fn a_fitting_box_gives_way_down_a_column() {
-    let column = |height: u32| format!("View v {{\n    Column c height={height}, valign=top {{\n        Rectangle a width=10, height=150\n        Panel p height=fit {{\n            Rectangle inside width=10, height=100\n        }}\n        Rectangle b width=10, height=40\n    }}\n}}");
-    let mut roomy = Fx::new(&column(400));
-    assert_eq!(roomy.rect("p").h, Epx(100.0), "its content's height");
-    let mut tight = Fx::new(&column(200));
-    let (p, b) = (tight.rect("p"), tight.rect("b"));
-    assert_eq!(p.h, Epx(10.0), "what the others leave");
-    assert_eq!(b.y, p.y + p.h, "the box after it in the Column");
+fn a_cut_label_in_a_row_that_hugs_is_as_wide_as_its_words() {
+    let row = |text: &str| format!("View v {{\n    Column width=fill {{\n        Row r halign=left, spacing=8 {{\n            Label path text=\"{text}\", clip_text=end\n            Button copy text=\"Copy\"\n        }}\n    }}\n}}");
+    let mut short = Fx::new(&row("src/main.rs"));
+    let (r, path, copy) = (short.rect("r"), short.rect("path"), short.rect("copy"));
+    assert_eq!(path.w, Epx(11.0 * LETTER), "its words' width");
+    assert_eq!(r.w, path.w + Epx(8.0) + copy.w, "the Row hugs both");
+    let mut long = Fx::new(&row(&"a".repeat(90)));
+    let (r, path, copy) = (long.rect("r"), long.rect("path"), long.rect("copy"));
+    assert_eq!(r.w, Epx(400.0), "no wider than the window");
+    assert!(path.w > Epx::ZERO && path.w < Epx(90.0 * LETTER), "cut short: {path:?}");
+    assert_eq!(copy.x + copy.w, Epx(400.0), "the button in view");
 }
 
-/// `fit` is a size word, also on a Row's own axis; a cap that reads the
-/// Row's room on a `fill` or an exact box has nothing to read there
-/// (G1002), and a word that is no size names `fit` among the sizes.
+/// A Row that hugs in a Row gives way as far as the cut labels in it
+/// can: the button after it stays in view, and so does the inner Row's
+/// other label.
+///
+/// Red when the inner Row keeps its whole width and pushes the button
+/// out, or gives away more than its cut label has.
 #[test]
-fn fit_is_a_size_and_a_room_cap_on_a_fill_or_exact_box_is_refused() {
-    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=fit\n    }\n}").is_empty());
+fn a_row_in_a_row_gives_way_by_its_cut_label() {
+    let src = format!("View v {{\n    Column {{\n        Row outer width=fill, spacing=8 {{\n            Row inner spacing=4 {{\n                Label path text=\"{}\", clip_text=end\n                Label tag text=\"tag\"\n            }}\n            Button copy text=\"Copy\"\n        }}\n    }}\n}}", "a".repeat(90));
+    let mut fx = Fx::new(&src);
+    let (inner, path, tag, copy) = (fx.rect("inner"), fx.rect("path"), fx.rect("tag"), fx.rect("copy"));
+    assert_eq!(copy.x + copy.w, Epx(400.0), "the button in view");
+    assert_eq!(inner.x + inner.w + Epx(8.0), copy.x, "the inner Row ends before the button");
+    assert_eq!(tag.w, Epx(3.0 * LETTER), "the other label keeps its words");
+    assert_eq!(tag.x + tag.w, inner.x + inner.w, "and stays in the inner Row");
+    assert!(path.w > Epx::ZERO && path.w < Epx(90.0 * LETTER), "cut short: {path:?}");
+}
+
+/// Cut labels a `repeat` makes in a Row give way as labels written there
+/// do: each is cut by its part, and the button after them stays in view.
+///
+/// Red when a repeat's cut labels ask for no width (cut to nothing), or
+/// keep their words' width and push the button out.
+#[test]
+fn a_repeats_cut_labels_give_way_in_a_row() {
+    let src = format!("View v {{\n    Column {{\n        Row r width=fill, spacing=8 {{\n            repeat tags {{\n                Label tag text=\"{}\", clip_text=end\n            }}\n            Button copy text=\"Copy\"\n        }}\n    }}\n}}", "a".repeat(60));
+    let mut fx = Fx::new(&src);
+    let (tags, copy): (NodeId, NodeId) = (fx.id("tags"), fx.id("copy"));
+    fx.rt.set_count(&mut fx.page, tags, 2);
+    let rows: Vec<NodeId> = fx.rt.items(&fx.page, tags);
+    let kept: KeptFrame = fx.kept();
+    let (first, second, copy) = (kept.rects()[rows[0].index()], kept.rects()[rows[1].index()], kept.rects()[copy.index()]);
+    assert!(first.w > Epx::ZERO && first.w < Epx(60.0 * LETTER), "cut short: {first:?}");
+    assert_eq!(first.w, second.w, "each by its part");
+    assert_eq!(copy.x + copy.w, Epx(400.0), "the button in view");
+}
+
+/// Outside a Row a cut label asks for no width: a Column that hugs is as
+/// wide as its other children, and the label is cut to it.
+///
+/// Red when a cut label widens a Column to its words.
+#[test]
+fn a_cut_label_asks_no_width_of_a_column() {
+    let src = format!("View v {{\n    Column c halign=left {{\n        Label caption text=\"{}\", clip_text=end\n        Rectangle box 40x40\n    }}\n}}", "a".repeat(90));
+    let mut fx = Fx::new(&src);
+    assert_eq!(fx.rect("c").w, Epx(40.0), "as wide as the box, not the caption");
+}
+
+/// `fit` is no size word; a cap that reads a Row's room on its own axis
+/// has nothing to read there (G1002); `clip_text=` takes `none`, `end`
+/// and `path`, and no longer `true`.
+#[test]
+fn fit_is_no_size_and_a_cap_on_a_rows_own_axis_is_refused() {
+    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=fit\n    }\n}").contains(&"G0056".to_string()));
+    assert!(!messages("View v {\n    Label a text=\"a\", width=fit\n}").contains("`fit`"), "{}", messages("View v {\n    Label a text=\"a\", width=fit\n}"));
+    assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=hug, max_width=fill\n    }\n}").contains(&"G1002".to_string()));
     assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=40, max_width=fill\n    }\n}").contains(&"G1002".to_string()));
     assert!(errors("View v {\n    Row {\n        Label a text=\"a\", width=fill, max_width=40\n    }\n}").contains(&"G1002".to_string()));
-    assert!(messages("View v {\n    Label a text=\"a\", width=fits\n}").contains("`fit`"), "{}", messages("View v {\n    Label a text=\"a\", width=fits\n}"));
+    assert!(errors("View v {\n    Label a text=\"a\", clip_text=path\n}").is_empty());
+    assert!(!errors("View v {\n    Label a text=\"a\", clip_text=true\n}").is_empty(), "`true` is no word of `clip_text=`");
 }
 
 // ----- Tiles and `cells=` ---------------------------------------------------

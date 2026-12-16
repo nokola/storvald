@@ -8,6 +8,7 @@ use crate::frame::Frame;
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
+pub use crate::prop::ClipText;
 use crate::rich::Tap;
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
 use crate::scroll_bar::{BarLook, bars_of};
@@ -96,8 +97,10 @@ pub enum Draw {
     GradientStop { pos: f32, color: Color_Straight_Srgb_4xU8_RGBA },
     /// `text`/`key`: the literal as the file wrote it and its translation
     /// key (`NO_KEY` = none). The renderer shows `locale::display(page,
-    /// locale, text, key)` — the same string layout measured.
-    Text { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId },
+    /// locale, text, key)` — the same string layout measured. `clip`: a
+    /// Label's `clip_text=`; a renderer shortens a `path` that is too
+    /// long for `rect` with [`cut_path`] (the box's own clip cuts the rest).
+    Text { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, color: Color_Straight_Srgb_4xU8_RGBA, halign: TextAlign, valign: TextAlign, wrap: bool, font: StrId, clip: ClipText },
     /// A Label that shows a rich text (`Value::VRich`): `rich` is the
     /// page's (`Page::rich`). `font_size`, `color` and `font` are the
     /// label's own, for a run whose format has none; `color`'s alpha fades
@@ -180,7 +183,7 @@ impl Draw {
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
-            Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font } => Draw::Text { rect: mv(rect), text: *text, key: *key, font_size: *font_size, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font },
+            Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: mv(rect), text: *text, key: *key, font_size: *font_size, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
             Draw::RichText { rect, rich, font_size, scale, color, halign, valign, wrap, font } => Draw::RichText { rect: mv(rect), rich: *rich, font_size: *font_size, scale: *scale, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font },
             Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: mv(rect), text: *text, key: *key, color: fade(color), font: *font, flip: *flip },
             Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, index: *index, color: fade(color) },
@@ -221,7 +224,7 @@ impl Draw {
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
-            Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font } => Draw::Text { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font },
+            Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
             Draw::RichText { rect, rich, font_size, scale: own, color, halign, valign, wrap, font } => Draw::RichText { rect: r(rect), rich: *rich, font_size: *font_size * scale, scale: own * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font },
             Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: r(rect), text: *text, key: *key, color: *color, font: *font, flip: *flip },
             Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, index: *index, color: *color },
@@ -595,8 +598,8 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 }
 
 /// Does this box cut its subtree at its own rectangle? Scroll viewports
-/// clip; so does `clip_contents=true`, and a Label with `clip_text=true`
-/// cuts its own text. A slot region clips when something inside it
+/// clip; so does `clip_contents=true`, and a Label with `clip_text=end`
+/// or `path` cuts its own text. A slot region clips when something inside it
 /// reaches past its edge (`slot_content_leaves`). A WRITTEN size is hard too: a box
 /// with an exact `width=`/`height=` or a `max_*` cap cuts whatever pokes
 /// past it on that axis — the human wrote the number, so the box is
@@ -654,7 +657,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
                 px || py
             })
         });
-    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && res.bool(page, id, PropKey::ClipText).unwrap_or(false)) || written_overflow || shows_a_part(page, res, id)
+    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && ClipText::read(res, page, id, PropKey::ClipText).is_some_and(|clip| clip != ClipText::NoClip)) || written_overflow || shows_a_part(page, res, id)
 }
 
 /// Does anything inside the slot region `region` (rect `own`) reach past
@@ -991,6 +994,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Center),
                     wrap: res.bool(page, id, PropKey::Wrap).unwrap_or(false),
                     font: res.font(page, id).unwrap_or(NO_STR),
+                    clip: ClipText::NoClip,
                 });
             }
         }
@@ -1220,6 +1224,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Start),
                         wrap: res.bool(page, id, PropKey::Wrap).unwrap_or(false),
                         font: res.font(page, id).unwrap_or(NO_STR),
+                        clip: ClipText::read(res, page, id, PropKey::ClipText).unwrap_or(ClipText::NoClip),
                     });
                 }
             }
@@ -1298,14 +1303,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let mut field_is_empty = true;
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
                 field_is_empty = page.str(text).is_empty() && key == NO_KEY;
-                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
+                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
             }
             // `placeholder_text=` shows while the field is empty, at half
             // the ink's alpha (Godot's LineEdit look; GPAR112).
             if field_is_empty && let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
                 let mut dim = text_color();
                 dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
-                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR) });
+                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
             }
             // The caret, focused fields only (GPAR112); an empty field
             // carries the interned empty string (id 0).
@@ -2528,6 +2533,58 @@ fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [Epx; 4] {
     c
 }
 
+/// The text a `clip_text=path` Label shows when `path` is wider than
+/// `room`: folders dropped from its middle, its first folder and its file
+/// name kept (`FanRust/…/ui/effect_select.gogo`), then its first folder
+/// dropped too (`…/effect_select.gogo`), then the file name alone.
+///
+/// Needed so a cut path still names its file: cut at its end, a long
+/// path loses its file name first. Both renderers ask it, at the width
+/// they measure letters at.
+///
+/// Gotcha: a file name wider than `room` on its own is shown whole and
+/// cut at the box's edge, as `clip_text=end` cuts.
+///
+/// `width_of` measures a text as the Label draws it. `out` is the
+/// caller's buffer for a shortened text, kept between frames so a frame
+/// allocates nothing once it has grown.
+///
+/// Returns `path` itself when it fits or names no folder, else a part of
+/// it or `out`.
+pub fn cut_path<'t>(path: &'t str, room: f32, mut width_of: impl FnMut(&str) -> f32, out: &'t mut String) -> &'t str {
+    let is_break = |ch: char| ch == '/' || ch == '\\';
+    if width_of(path) <= room {
+        return path;
+    }
+    let (Some(first_end), Some(last_break)) = (path.find(is_break), path.rfind(is_break)) else { return path };
+    let file: &'t str = &path[last_break + 1..];
+    if file.is_empty() {
+        return path;
+    }
+    // The fewest folders dropped first: the text from each later break
+    // on, its break kept, follows the first folder and a `…`.
+    let mut has_fit: bool = false;
+    for (at, _) in path[first_end + 1..].match_indices(is_break) {
+        out.clear();
+        out.push_str(&path[..=first_end]);
+        out.push('…');
+        out.push_str(&path[first_end + 1 + at..]);
+        if width_of(out) <= room {
+            has_fit = true;
+            break;
+        }
+    }
+    if !has_fit {
+        out.clear();
+        out.push('…');
+        out.push_str(&path[last_break..]);
+        if width_of(out) > room {
+            return file;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2535,6 +2592,31 @@ mod tests {
     use crate::compile::compile;
     use crate::layout::FixedAdvance;
     use crate::runtime::{HELD, Runtime, resolve};
+
+    /// A path too long for its box drops folders from its middle, as few
+    /// as its room needs, then its first folder, then the `…`; its file
+    /// name stays whole. Both breaks count, `/` and `\`.
+    ///
+    /// Red when a cut path loses its file name, drops more folders than
+    /// its room needs, or a path that fits is shortened.
+    #[test]
+    fn a_cut_path_keeps_its_file_name() {
+        let width = |text: &str| text.chars().count() as f32;
+        let path: &str = "FanRust/crates/app/ui/effect_select.gogo";
+        let mut out: String = String::new();
+        let mut cut = |room: f32| cut_path(path, room, width, &mut out).to_string();
+        assert_eq!(cut(40.0), path, "it fits");
+        assert_eq!(cut(39.0), "FanRust/…/app/ui/effect_select.gogo");
+        assert_eq!(cut(34.0), "FanRust/…/ui/effect_select.gogo");
+        assert_eq!(cut(30.0), "FanRust/…/effect_select.gogo");
+        assert_eq!(cut(27.0), "…/effect_select.gogo");
+        assert_eq!(cut(19.0), "effect_select.gogo");
+        assert_eq!(cut(5.0), "effect_select.gogo", "the box's edge cuts the rest");
+        let mut out: String = String::new();
+        assert_eq!(cut_path("D:\\repos\\GitHub\\a.txt", 12.0, width, &mut out), "D:\\…\\a.txt");
+        assert_eq!(cut_path("readme.md", 3.0, width, &mut out), "readme.md", "no folder to drop");
+        assert_eq!(cut_path("docs/old/", 3.0, width, &mut out), "docs/old/", "no file name to keep");
+    }
 
     /// A quad drawn half as large about a corner: its place, its size, its
     /// corner and its border all halve, its color stays.

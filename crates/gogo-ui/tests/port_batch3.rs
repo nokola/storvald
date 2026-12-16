@@ -114,7 +114,7 @@ fn tiles_keep_content_heights_and_clip_text_claims_nothing() {
     assert_eq!(rect(&p, &r, "a"), RectEpx::new(0.0, 0.0, 96.0, 40.0));
     assert_eq!(rect(&p, &r, "b"), RectEpx::new(104.0, 0.0, 96.0, 20.0), "8 between the two columns");
     assert_eq!(rect(&p, &r, "c"), RectEpx::new(0.0, 48.0, 200.0, 30.0), "8 under the tallest cell of the row above");
-    let (p, r) = lay("View v {\n Tiles t cols=3, width=hug, halign=left, valign=top {\n  Label cap text=\"a very long caption that would widen the tile\", font_size=10, clip_text=true\n  Rectangle x 40x40\n }\n}\n", 400.0, 400.0);
+    let (p, r) = lay("View v {\n Tiles t cols=3, width=hug, halign=left, valign=top {\n  Label cap text=\"a very long caption that would widen the tile\", font_size=10, clip_text=end\n  Rectangle x 40x40\n }\n}\n", 400.0, 400.0);
     let t = rect(&p, &r, "t");
     assert_eq!(t.w, Epx(40.0), "the widest cell's OWN claim is the 40 box, not the caption: {t:?}");
 }

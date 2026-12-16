@@ -1287,6 +1287,51 @@ no folder dialog, no sound, no setting it saves.
     `height=fit`; it refuses `height=40, max_height=fill` instead.
     Docs: REFERENCE (the size words, the cap rule), gogo-spec, COOKBOOK
     (a path with a button after it).
+  - PROPOSED 2026-12-16 (Claude, after the user asked whether `fit` is
+    `hug` and how to write the line with no `fit`): no form of today's
+    gogo puts "Copy" right after the path and cuts a long path: a label
+    is never narrower than its words, unless it has `clip_text=true`,
+    and then a `hug` one asks for no width and shows nothing (0 wide),
+    and a `fill` one takes all the room left. Ideal: the line needs no
+    size word, `Label path clip_text=true` then `Button copy`:
+    `clip_text=true` says "this label may be cut", so a hugging one is
+    as wide as its words and the one to give way when its Row runs
+    short. Then `fit` goes (one use, the path line). Every
+    `clip_text=true` label today is `width=fill`, so no page changes.
+    PENDING - the user's answer.
+  - DECIDED 2026-12-16 (the user: "yes, go"), after a talk on how a path
+    is cut. PROPOSED (Claude, on the user's `clip_method=path|plain` and
+    `clip_text=false|path|plain`): `clip_text=none|end|path`. `end` cuts
+    the end (today's `true`); `path` keeps the file name and drops
+    folders from the middle, `FanRust/…/ui/effect_select.gogo`; `none`,
+    the default, is written only to turn a cut off in a `when`. Open:
+    whether `end` shows "…" (today it cuts through a letter, unmarked).
+    PENDING - the user's answer, then the build.
+  - DECIDED 2026-12-16 (the user: "cut at label's edge. go per this
+    discussion"): `end` cuts at the box's edge, no "…".
+  - BUILT 2026-12-16: `clip_text=none|end|path` is a word (G0057 for
+    `true`: "want none/end/path"); `width=fit` and `height=fit` are gone
+    (G0056), and `max_width=fill` on a Row's own axis is refused again
+    for every box (G1002). A cut Label with no width word (or `hug`) in a
+    Row is as wide as its words and the first to give way; a Row offered
+    a width is no wider than it as far as its cut Labels can go; a Row
+    that hugs in a Row gives way by its cut Labels; a `repeat` between
+    counts as written there; anywhere else a cut Label asks for no width.
+    FOUND in the build: `width=fit` in a Row that hugs (`halign=left`)
+    was 0 wide, even a short path; the new rule shows it whole. `path`:
+    the renderers (gogo-wgpu, TurboDot's CPU frame) shorten a too-long
+    path with `gogo_ui::cut_path` before shaping it, its first folder
+    and file name kept (`FanRust/…/ui/effect_select.gogo`); `Draw::Text`
+    carries the Label's `clip`. The path line: `clip_text=path`, no width
+    word. Tests `a_cut_path_keeps_its_file_name`, five in layout_rules
+    (a filled Row, a hugging Row, a Row in a Row, a repeat, a Column),
+    `fit_is_no_size_and_a_cap_on_a_rows_own_axis_is_refused`,
+    `copy_puts_a_files_path_on_the_clipboard` (the path drawn as a
+    path), gogo-wgpu's `a_path_cut_as_a_path_draws_its_file_name` (GPU:
+    the same pixels as the shorter text written out); twelve red checks
+    went red. TurboDot's CPU frame cuts a path the same way, with no test
+    of its own. Docs: REFERENCE (a `clip_text=` row, the
+    typed keys), gogo-spec, COOKBOOK (a file's path with a button).
 
 ## Questions for the user
 

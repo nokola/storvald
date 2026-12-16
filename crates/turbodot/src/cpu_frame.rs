@@ -19,7 +19,7 @@
 //! frame.
 
 use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
-use gogo_ui::draw::{Draw, TextAlign};
+use gogo_ui::draw::{ClipText, Draw, TextAlign, cut_path};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
 use gogo_ui::{Epx, Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
@@ -111,6 +111,8 @@ pub(crate) struct CpuRenderer {
     quads: Vec<GlyphQuad>,
     /// One rich label's underlines and backgrounds.
     run_rects: Vec<RunRect>,
+    /// A `clip_text=path` text shortened to its box (`cut_path`).
+    cut_text: String,
     facts: CpuFrameFacts,
 }
 
@@ -147,7 +149,7 @@ fn rounded(r: [f32; 4], radii: [f32; 4], inset: f32) -> RoundedRect {
 
 impl CpuRenderer {
     pub(crate) fn new() -> CpuRenderer {
-        CpuRenderer { ctx: None, resources: Resources::new(), picture: None, background: [0; 3], scale: 1.0, clips: Vec::new(), waiting: Vec::new(), waiting_boxes: Vec::new(), quads: Vec::new(), run_rects: Vec::new(), facts: CpuFrameFacts::default() }
+        CpuRenderer { ctx: None, resources: Resources::new(), picture: None, background: [0; 3], scale: 1.0, clips: Vec::new(), waiting: Vec::new(), waiting_boxes: Vec::new(), quads: Vec::new(), run_rects: Vec::new(), cut_text: String::new(), facts: CpuFrameFacts::default() }
     }
 
     /// The last frame's picture: its bytes in Windows' order, its width
@@ -273,14 +275,16 @@ impl CpuRenderer {
                         self.clips.pop();
                     }
                 }
-                Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font } => {
+                Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font, clip } => {
                     // The GPU renderer's own placing of a text
                     // (`gogo_wgpu`'s `prepare`), so the letters land on
                     // the same pixels.
-                    let s: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
+                    let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r: [f32; 4] = px(rect, scale);
                     let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let mut cut: String = std::mem::take(&mut self.cut_text);
+                    let s: &str = if *clip == ClipText::Path { cut_path(shown, r[2], |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let max_w: Option<Px> = if *wrap { Some(Px(r[2])) } else { None };
                     let align: u8 = match (*wrap, *halign) {
                         (false, TextAlign::Start) => 0,
@@ -306,6 +310,7 @@ impl CpuRenderer {
                         self.add_letter(*quad, color.0, clip);
                     }
                     self.quads = quads;
+                    self.cut_text = cut;
                 }
                 Draw::RichText { rect, rich, font_size, scale: format_scale, color, halign, valign, wrap, font } => {
                     // As a plain text above, each run in its format.

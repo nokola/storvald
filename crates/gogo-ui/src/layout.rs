@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::locale::Locale;
 use crate::page::*;
-use crate::prop::{self, Allow, Bars, Cells, Layout, PropValue};
+use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
 use crate::rich::{FormatId, LineBox, RichStr};
@@ -1227,40 +1227,79 @@ impl<'a> Lay<'a> {
         content
     }
 
-    /// Whether `id` is as big as its content and at most the room its
-    /// parent leaves it on `axis` (`width=fit`: `hug` with
-    /// `max_width=fill`).
+    /// Whether `id` sits in a Row (a Toolbar too), a `repeat` between
+    /// them skipped.
+    ///
+    /// Needed because a repeat's rows take its parent's slots: a cut label
+    /// a repeat makes in a Row gives way as one written there.
     #[inline]
-    fn fits(&self, id: NodeId, axis: Axis) -> bool {
-        let p: &Placement = self.placement(id);
-        match axis {
-            Axis::X => p.max_width_fill && matches!(p.width, Len::Hug(_) | Len::Unset),
-            Axis::Y => p.max_height_fill && matches!(p.height, Len::Hug(_) | Len::Unset),
+    fn is_in_row(&self, id: NodeId) -> bool {
+        let mut parent: NodeId = self.res.tree.parent(id);
+        while parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat {
+            parent = self.res.tree.parent(parent);
         }
+        parent != NO_NODE && matches!(self.laying_kind(parent), Kind::Row | Kind::Toolbar)
     }
 
-    /// Takes room from the children of a stack that fit (`width=fit`)
-    /// when its children's content asks more than `room`: each gives way
-    /// by its part of their sizes, down to nothing, before any other
-    /// child is pushed past the stack's end. `slots` are the children's
-    /// (floor, share), as `place_stack` split them.
+    /// Whether Label `id` is cut (`clip_text=end` or `path`) and hugs its
+    /// words along a Row: as wide as its words while the Row has room,
+    /// and the first to give way when the Row runs short.
     ///
-    /// Needed for a box that is as wide as its words but no wider than
-    /// what the others leave: a file's long path cut short, with the
-    /// button after it still in view.
+    /// Needed for a file's path with a button right after it: a short
+    /// path is as wide as its words, and a long one is cut so the button
+    /// stays in view. Anywhere else a cut label asks for no width (a
+    /// caption in a tile is cut to the tile).
+    #[inline]
+    fn gives_way(&self, id: NodeId) -> bool {
+        self.laying_kind(id) == Kind::Label
+            && matches!(self.placement(id).width, Len::Hug(_) | Len::Unset)
+            && self.is_in_row(id)
+            && ClipText::read(self.res, self.page, id, PropKey::ClipText).is_some_and(|clip| clip != ClipText::NoClip)
+    }
+
+    /// How much of `id`'s width can go when the Row it is in runs short:
+    /// all of a label that gives way (`gives_way`), and what the children
+    /// of a Row that hugs in a Row can give; nothing for any other box.
+    ///
+    /// Needed so a Row's split takes room from the boxes that can be cut
+    /// and from no others: a cut name beside an icon in a Row of its own
+    /// gives way, the icon and the button after the Row stay whole.
+    fn giveable(&self, id: NodeId) -> Epx {
+        if self.gives_way(id) {
+            return self.size_at(id, None).0;
+        }
+        if matches!(self.laying_kind(id), Kind::Row | Kind::Toolbar) && matches!(self.placement(id).width, Len::Hug(_) | Len::Unset) && self.is_in_row(id) {
+            return self.sizing_children(id).map(|c| self.giveable(c)).sum();
+        }
+        Epx::ZERO
+    }
+
+    /// Takes room from the children of a Row that give way (`giveable`)
+    /// when its children ask more than `room`: each by its part of what
+    /// they can give, before any other child is pushed past the Row's
+    /// end. `slots` are the children's (floor, share), as `place_stack`
+    /// split them.
+    ///
+    /// Needed for a cut label as wide as its words but no wider than what
+    /// the others leave: a file's long path cut short, with the button
+    /// after it still in view.
     fn give_way(&self, axis: Axis, room: Epx, children: &[NodeId], slots: &mut [(Epx, f32)]) {
+        if axis != Axis::X {
+            return;
+        }
         let used: Epx = slots.iter().map(|(floor, _)| *floor).sum();
         if used <= room {
             return;
         }
-        let fitting: Epx = children.iter().zip(slots.iter()).filter(|(c, _)| self.fits(**c, axis)).map(|(_, (floor, _))| *floor).sum();
-        if fitting <= Epx::ZERO {
+        let giving: Epx = children.iter().map(|c| self.giveable(*c)).sum();
+        if giving <= Epx::ZERO {
             return;
         }
-        let cut: Epx = (used - room).min(fitting);
+        let cut: Epx = (used - room).min(giving);
         for (c, (floor, _)) in children.iter().zip(slots.iter_mut()) {
-            if self.fits(*c, axis) {
-                *floor -= cut * (floor.0 / fitting.0);
+            let can_go: Epx = self.giveable(*c);
+            if can_go > Epx::ZERO {
+                *floor -= cut * (can_go.0 / giving.0);
             }
         }
     }
@@ -1690,11 +1729,13 @@ impl<'a> Lay<'a> {
         let (cw, ch) = match self.laying_kind(id) {
             Kind::Label => {
                 let (w, h) = self.text_extent(id, self.shown_text(id), avail_w, inset[0] + inset[2]);
-                // A `clip_text=true` label demands no width — it cuts
+                // A cut label (`clip_text=end`) demands no width — it cuts
                 // itself to whatever it gets (the effect captions in
-                // tiles). One that fits (`width=fit`) asks for its words'
-                // width, and its parent cuts it when room runs short.
-                let w: Epx = if !self.fits(id, Axis::X) && self.res.bool(self.page, id, PropKey::ClipText).unwrap_or(false) { Epx::ZERO } else { w };
+                // tiles). One that hugs in a Row asks for its words'
+                // width, and the Row cuts it when room runs short
+                // (`gives_way`).
+                let is_cut: bool = ClipText::read(self.res, self.page, id, PropKey::ClipText).is_some_and(|clip| clip != ClipText::NoClip);
+                let w: Epx = if is_cut && !self.gives_way(id) { Epx::ZERO } else { w };
                 (w, h)
             }
             // A seat's minimum is its occupant's, margins never counted (the
@@ -2023,10 +2064,6 @@ impl<'a> Lay<'a> {
         let (mut main, mut cross) = (Epx::ZERO, Epx::ZERO);
         for (i, c) in self.sizing_children(id).enumerate() {
             let node = self.node(c);
-            // A child that fits (`width=fit`) gives way to nothing: it
-            // asks no room of the stack's own axis, or one long path in a
-            // Row would push the Row past its parent.
-            let fits: bool = self.fits(c, axis);
             // A parent that is asking its children how wide to be: every
             // child, fill included, answers with its content. (A parent
             // that was told its size splits it in `place_stack`.)
@@ -2050,7 +2087,6 @@ impl<'a> Lay<'a> {
                 let (w, h) = self.bare_image_in_column(c, asked).unwrap_or_else(|| self.size_at(c, asked));
                 if axis == Axis::Y { (h, w) } else { (w, h) }
             };
-            let m: Epx = if fits { Epx::ZERO } else { m };
             main += m;
             if i > 0 {
                 main += spacing;
@@ -2058,6 +2094,13 @@ impl<'a> Lay<'a> {
             cross = cross.max(x);
         }
         if axis == Axis::X {
+            // A Row offered a width is no wider than it, as far as the
+            // labels in it that give way can go (`giveable`): a long path
+            // in a Row never pushes the Row past its parent.
+            if let Some(room) = inner_w && main > room {
+                let giving: Epx = self.sizing_children(id).map(|c| self.giveable(c)).sum();
+                main = (main - giving).max(room);
+            }
             cross = self.row_cross(id, inner_w, main, spacing);
         }
         if axis == Axis::Y { (cross, main) } else { (main, cross) }
@@ -2108,6 +2151,7 @@ impl<'a> Lay<'a> {
         }
         let room: Epx = extent - spacing * lists.children.len().saturating_sub(1) as f32;
         self.narrow_panes(Axis::X, room, &lists.children, &mut lists.slots);
+        self.give_way(Axis::X, room, &lists.children, &mut lists.slots);
         star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
         let mut cross: Epx = Epx::ZERO;
         for (i, &c) in lists.children.iter().enumerate() {
@@ -4268,7 +4312,7 @@ mod tests {
     const EVERY_ROAD: &str = "View v {
  Column col spacing=4, border_thickness=1 {
   Label title text=\"Brushes and colors\", wrap=true, font_size=20
-  Label cut text=\"cut\", clip_text=true
+  Label cut text=\"cut\", clip_text=end
   Row row { Rectangle a width=20, height=10; gap fill; Button ok text=\"OK\" }
   Flow flow orientation=vertical, height=60 { Rectangle f1 10x10; Rectangle f2 10x10 }
   Tiles tiles cols=3, cells=natural, spacing=2 { Label t1 text=\"one\"; Label t2 text=\"two\", span=2; Label t3 text=\"three\", full_row=true }

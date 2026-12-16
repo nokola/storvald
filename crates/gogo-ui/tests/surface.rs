@@ -445,7 +445,7 @@ fn a_text_written_again_uses_the_string_it_had() {
         let mut out = fx.page.write_surface(ask);
         let text: StrId = out.text(&format!("score {score}"));
         let label: StrId = out.text("points");
-        out.draw(Draw::Text { rect: RectEpx::new(0.0, 0.0, 100.0, 20.0), text, key: NO_KEY, font_size: Epx(14.0), color: RED, halign: TextAlign::Start, valign: TextAlign::Start, wrap: false, font: gogo_ui::NO_STR });
+        out.draw(Draw::Text { rect: RectEpx::new(0.0, 0.0, 100.0, 20.0), text, key: NO_KEY, font_size: Epx(14.0), color: RED, halign: TextAlign::Start, valign: TextAlign::Start, wrap: false, font: gogo_ui::NO_STR, clip: gogo_ui::ClipText::NoClip });
         assert_ne!(text, label);
         if score == 0 {
             strings_after_first = fx.page.strings.len();
