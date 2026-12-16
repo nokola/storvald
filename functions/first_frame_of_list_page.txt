@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 682de7067e1bf00f2827e3d846ff1c4296a7e7d6: instructions by function, 16911109 in all.
+# `first_frame_of_list_page` at commit 376867a24e3102a05cf738efa5df7d387614e12f: instructions by function, 16911107 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483273 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -248,7 +248,7 @@
 3434 <harfrust::direction::Direction>::from_script
 3434 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 3434 harfrust::ot::gpos::position_finish_offsets
-3322 <gogo_ui::runtime::Runtime>::frame_retained
+3320 <gogo_ui::runtime::Runtime>::frame_retained
 3030 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 3030 <read_fonts::model::font::Font>::normalized_coords
 3000 harfrust::ot::lookup::gsub::apply_ligature::<2>

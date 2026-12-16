@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 682de7067e1bf00f2827e3d846ff1c4296a7e7d6: instructions by function, 7577686 in all.
+# `splitter_drag_step` at commit 376867a24e3102a05cf738efa5df7d387614e12f: instructions by function, 7577685 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -102,7 +102,7 @@
 208 gogo_ui::layout::rows_box
 198 <parley::layout::line_break::SubtreeHistory>::current
 194 <gogo_ui::input::Input>::tick
-186 <gogo_ui::runtime::Runtime>::frame_retained
+185 <gogo_ui::runtime::Runtime>::frame_retained
 171 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 170 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 164 <turbodot::pages::PageUi>::frame

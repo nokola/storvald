@@ -1,4 +1,4 @@
-# `scroll_step` at commit 682de7067e1bf00f2827e3d846ff1c4296a7e7d6: instructions by function, 3320217 in all.
+# `scroll_step` at commit 376867a24e3102a05cf738efa5df7d387614e12f: instructions by function, 3320216 in all.
 # A function's own code only: what it calls is counted at the called function.
 686046 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -52,7 +52,7 @@
 256 <gogo_ui::runtime::Runtime>::tick
 238 <turbodot::program::Program<storvald_perf::AppState>>::frame
 225 <gogo_ui::input::Input>::tick
-225 <gogo_ui::runtime::Runtime>::frame_retained
+224 <gogo_ui::runtime::Runtime>::frame_retained
 216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
 168 <gogo_ui::draw::DrawCache>::remember

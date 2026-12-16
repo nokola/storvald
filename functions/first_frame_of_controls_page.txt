@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 682de7067e1bf00f2827e3d846ff1c4296a7e7d6: instructions by function, 4315981 in all.
+# `first_frame_of_controls_page` at commit 376867a24e3102a05cf738efa5df7d387614e12f: instructions by function, 4315979 in all.
 # A function's own code only: what it calls is counted at the called function.
 423040 <gogo_ui::page::Page>::kind_default::{closure#0}
 329392 <gogo_ui::page::Page>::prop_by_id
@@ -235,7 +235,7 @@
 1293 <gogo_ui::layout::LayoutCache>::full
 1248 _int_free_maybe_trim
 1240 core::ptr::drop_glue::<parlance::font_family::FontFamily>
-1200 <gogo_ui::runtime::Runtime>::frame_retained
+1198 <gogo_ui::runtime::Runtime>::frame_retained
 1178 <fontique::collection::Collection>::family_by_name
 1178 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
 1116 <alloc::vec::Vec<usize>>::retain::<parley::builder::build_into_layout<u16>::{closure#3}>

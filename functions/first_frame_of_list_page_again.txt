@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 682de7067e1bf00f2827e3d846ff1c4296a7e7d6: instructions by function, 8104479 in all.
+# `first_frame_of_list_page_again` at commit 376867a24e3102a05cf738efa5df7d387614e12f: instructions by function, 8104477 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -78,7 +78,7 @@
 4642 <gogo_ui::layout::Lay>::show_all
 4170 <gogo_ui::layout::Lay>::placing_parent_kind
 3479 <gogo_ui::layout::LayoutCache>::full
-3322 <gogo_ui::runtime::Runtime>::frame_retained
+3320 <gogo_ui::runtime::Runtime>::frame_retained
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2400 _int_free_maybe_trim
