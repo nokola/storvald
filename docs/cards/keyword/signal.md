@@ -4,7 +4,7 @@ Declares what a widget tells the line that places it:
 `on:<signal>=`.
 
 ```
-widget Toolbar {
+widget EditBar {
     signal saved, undone
     Row spacing=8 {
         Button save text="Save", on:activate=emit(saved)
@@ -12,7 +12,7 @@ widget Toolbar {
     }
 }
 
-Toolbar tools on:saved=Save, on:undone=Undo
+EditBar tools on:saved=Save, on:undone=Undo
 ```
 
 A signal carries at most one value, its type in parentheses:

@@ -1210,6 +1210,9 @@ fn text_value(page: &Page, rt: &Runtime, node: NodeId) -> Value {
 pub struct Input {
     /// The input behaviors (GP53): gogo's own, then the host's.
     registry: Registry,
+    /// Each Toolbar with the tool the keyboard was on last there: Tab
+    /// comes back to it (`tab_past_toolbars`).
+    toolbar_tools: Vec<(NodeId, NodeId)>,
     /// One press per pointer that is down (`Press::id`). A node holds one
     /// pointer at a time: second finger on a held node gets no press.
     presses: Held<Press>,
@@ -1487,6 +1490,19 @@ fn first_stop(page: &Page, rt: &Runtime, res: &Resolved, nodes: impl Iterator<It
         } else if reachable(page, rt, res, node) {
             return Some((RowAt::Made(node), 0));
         }
+    }
+    None
+}
+
+/// The Toolbar `node` is a tool of, however deep in it; `None` when it is
+/// in none.
+fn toolbar_of(page: &Page, res: &Resolved, node: NodeId) -> Option<NodeId> {
+    let mut at: NodeId = res.placed_parent(page, node);
+    while at != NO_NODE {
+        if page.nodes[at].kind == Kind::Toolbar {
+            return Some(at);
+        }
+        at = res.placed_parent(page, at);
     }
     None
 }
@@ -2621,7 +2637,8 @@ impl Input {
         }
         match k {
             Key::Tab | Key::TabBack => {
-                let target: Option<NodeId> = self.tab_target(page, rt, res, k == Key::TabBack).and_then(|(row, offset)| rt.row_node(page, row).map(|row| NodeId::from_index(row.index() + offset as usize)));
+                let target: Option<NodeId> = self.tab_stop(page, rt, res, self.focus, k == Key::TabBack);
+                let target: Option<NodeId> = self.tab_past_toolbars(page, rt, res, target, k == Key::TabBack);
                 self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
                 return events;
             }
@@ -2716,6 +2733,25 @@ impl Input {
                 if hears_keys(page, rt, f) && let Some(list) = list_ancestor(page, f) && rt.selects_many(page, list) && rt.pick_all(page, list) {
                     self.push_row_change(page, rt, f, &mut events);
                 }
+                return events;
+            }
+            // In a Toolbar: Left and Right go from tool to tool, Home and
+            // End to the first and the last tool. A text field keeps them
+            // for its caret.
+            Key::Left | Key::Right | Key::Home | Key::End if !in_field && self.focus.is_some_and(|f| toolbar_of(page, res, f).is_some()) => {
+                let f: NodeId = self.focus.unwrap();
+                if !hears_keys(page, rt, f) {
+                    return events;
+                }
+                let tools: Vec<NodeId> = res.tree.subtree(toolbar_of(page, res, f).unwrap()).filter(|node| reachable(page, rt, res, *node)).collect();
+                let at: usize = tools.iter().position(|tool| *tool == f).unwrap_or(0);
+                let target: Option<NodeId> = match k {
+                    Key::Home => tools.first().copied(),
+                    Key::End => tools.last().copied(),
+                    Key::Left => tools.get((at + tools.len() - 1) % tools.len().max(1)).copied(),
+                    _ => tools.get((at + 1) % tools.len().max(1)).copied(),
+                };
+                self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
                 return events;
             }
             Key::Up | Key::Down | Key::Left | Key::Right if !(in_field && matches!(k, Key::Left | Key::Right)) => {
@@ -2901,6 +2937,13 @@ impl Input {
         let Some(n) = node else { return };
         self.focus = Some(n);
         self.tell_kept(rt);
+        // The tool Tab comes back to in its Toolbar.
+        if let Some(bar) = toolbar_of(page, res, n) {
+            match self.toolbar_tools.iter_mut().find(|(of, _)| *of == bar) {
+                Some(used) => used.1 = n,
+                None => self.toolbar_tools.push((bar, n)),
+            }
+        }
         self.tell_dock_use(page, rt, n, events);
         // D129 modality: a key grant shows the ring, a pointer press
         // turns it off — re-tapping an already-focused box clears a
@@ -3809,6 +3852,46 @@ impl Input {
         rt.dirty = true;
     }
 
+    /// Tab's next stop from `from` as a node: `tab_target`'s, the row it
+    /// names made.
+    fn tab_stop(&self, page: &Page, rt: &mut Runtime, res: &Resolved, from: Option<NodeId>, back: bool) -> Option<NodeId> {
+        self.tab_target(page, rt, res, from, back).and_then(|(row, offset)| rt.row_node(page, row).map(|row| NodeId::from_index(row.index() + offset as usize)))
+    }
+
+    /// `target`, Tab's next stop, with each Toolbar one stop: a stop in a
+    /// Toolbar the focus is not in becomes the tool used last there (the
+    /// first, before any); a stop in the Toolbar the focus is in is passed,
+    /// to the first stop after it (before it, for Shift-Tab).
+    ///
+    /// Needed so Tab walks past a row of ten tools in one press, and comes
+    /// back to the tool the person left, as in Windows' and the web's
+    /// toolbars; the arrows go from tool to tool.
+    fn tab_past_toolbars(&self, page: &Page, rt: &mut Runtime, res: &Resolved, target: Option<NodeId>, back: bool) -> Option<NodeId> {
+        let from_bar: Option<NodeId> = self.focus.and_then(|f| toolbar_of(page, res, f));
+        let mut target: Option<NodeId> = target;
+        if let Some(bar) = from_bar {
+            // One step a tool: a Toolbar holds no more stops than nodes.
+            for _ in 0..page.nodes.len() {
+                match target {
+                    Some(at) if toolbar_of(page, res, at) == Some(bar) && Some(at) != self.focus => target = self.tab_stop(page, rt, res, Some(at), back),
+                    _ => break,
+                }
+            }
+            // Every stop of the page is in this Toolbar.
+            if target.is_some_and(|at| toolbar_of(page, res, at) == Some(bar)) {
+                return self.focus;
+            }
+        }
+        let to_bar: Option<NodeId> = target.and_then(|at| toolbar_of(page, res, at));
+        match to_bar {
+            Some(bar) if Some(bar) != from_bar => {
+                let used: Option<NodeId> = self.toolbar_tools.iter().find(|(of, _)| *of == bar).map(|(_, tool)| *tool).filter(|tool| reachable(page, rt, res, *tool) && toolbar_of(page, res, *tool) == Some(bar));
+                used.or_else(|| res.tree.subtree(bar).find(|node| reachable(page, rt, res, *node)))
+            }
+            _ => target,
+        }
+    }
+
     /// Tab's next stop: the next box that can take the focus, in the
     /// order of the FILE, wrapping at the end; with nothing focused Tab
     /// enters at the first and Shift-Tab at the last.
@@ -3832,7 +3915,7 @@ impl Input {
     /// is, counted from the row's first (0: the row itself), as an item
     /// out of view has no node yet. A stop in no such row is its own
     /// "row".
-    fn tab_target(&self, page: &Page, rt: &Runtime, res: &Resolved, back: bool) -> Option<(RowAt, u32)> {
+    fn tab_target(&self, page: &Page, rt: &Runtime, res: &Resolved, focus: Option<NodeId>, back: bool) -> Option<(RowAt, u32)> {
         if page.nodes.is_empty() {
             return None;
         }
@@ -3840,8 +3923,8 @@ impl Input {
         // The focused box, when the walk shows it (a repeat row that is
         // not shown has no place in the walk, but an item does that a
         // closed row of its Tree folds away).
-        let of_row: Option<(NodeId, RowAt, NodeId)> = self.focus.and_then(|from| rt.window_row_around(page, from));
-        let Some(from) = self.focus.filter(|f| of_row.is_some() || (!res.tree.is_off(*f) && res.tree.is_under(*f, root))) else {
+        let of_row: Option<(NodeId, RowAt, NodeId)> = focus.and_then(|from| rt.window_row_around(page, from));
+        let Some(from) = focus.filter(|f| of_row.is_some() || (!res.tree.is_off(*f) && res.tree.is_under(*f, root))) else {
             return if back { last_stop(page, rt, res, root, None) } else { first_stop(page, rt, res, res.tree.subtree(root), None) };
         };
         // In a row of a windowed List: first what is in the row itself,

@@ -45,6 +45,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
 | `Dock` | a page's panes, which a person arranges: bars between them, tabs where panes share a place (see Dock) |
 | `Pane` | one pane of a `Dock`, in its `layout` block; holds what the pane shows |
+| `Toolbar` | a row of tools: laid out as a `Row`, each tool in its middle; one stop of Tab, the arrows go from tool to tool (see Toolbar) |
 | `Toggle` | the on/off switch; its knob glides to the other end in 0.12 s, or by the bare `transition` line in its block (`duration=0` jumps) |
 | `List` | selection over a `repeat`'s items — self-scrolling (see List) |
 | `ListItem` | a List row's root — the selectable/focusable/tappable unit (only there, G9013) |
@@ -514,7 +515,7 @@ A widget tells the page that places it what the user did through its
 of the page:
 
 ```kdl
-widget Toolbar {
+widget EditBar {
     signal saved, undone
     Row spacing=8 {
         Button save text="Save", on:activate=emit(saved)
@@ -522,21 +523,21 @@ widget Toolbar {
     }
 }
 View page {
-    Toolbar tools on:saved=Save, on:undone=Undo
+    EditBar tools on:saved=Save, on:undone=Undo
 }
 ```
 
 - **Every link is written.** The page hears `Save` because its line says
-  `on:saved=Save`, and the Toolbar raises `saved` because its Button says
+  `on:saved=Save`, and the EditBar raises `saved` because its Button says
   `on:activate=emit(saved)`. A signal no placement wires goes nowhere. A
   Button, Check, Toggle, Slider or Input inside a widget with no `on:`
   line sends nothing, and the build warns (G5009): the page knows the
   widget's signals, not the nodes inside it.
-- **A placement wires signals only** (G5005). `Toolbar tools
+- **A placement wires signals only** (G5005). `EditBar tools
   on:activate=Save` is refused: the tap is an event of a node inside,
   which the widget's own file turns into a signal. `on:show`, `on:hide`
   and `on:uncover` on a placement are the instance root's hooks.
-- **A signal may run an action instead of a handler**: `Toolbar tools
+- **A signal may run an action instead of a handler**: `EditBar tools
   on:saved=play(flash)`, or `go(wide)`, `toggle(wide)`, with no page code.
   The same words work whether the widget has code or not.
 - **A signal may carry one value**, its type in parentheses:
@@ -2087,6 +2088,36 @@ View page {
   a `repeat`. Not as the file's root (G7019).
 - Not built: a gap between it and its parent, a flip to the other side
   when there is no room, closing on a finger beside it.
+
+### Toolbar
+
+A row of tools, as over a text editor or a painting: buttons, a switch,
+a few `Radio`s in a `choice`, a line between groups.
+
+```kdl
+View page {
+    Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38 {
+        Button cut text="Cut"
+        Button copy text="Copy"
+        Rectangle line width=1, height=20, color=#5A5F6B
+        Button bold text="Bold", toggle=true
+    }
+}
+```
+
+- **It lays its tools out as a `Row` does**, and takes a Row's words
+  (`spacing`, `padding`, `background`, the corners, the border). Each
+  tool sits in the middle of the toolbar's height unless its line says
+  `valign=`.
+- **The keyboard takes it as one stop.** Tab goes into it at the tool
+  used last there, the first before any, and the next Tab leaves it.
+  Left and Right go from tool to tool and round from the last to the
+  first; Home and End go to the first and the last. A tool that is off
+  (`disabled=true`) is passed. Up and Down, and the keys a text field or
+  a Slider takes, stay with the tool.
+- **Its looks are its words**: it draws nothing of its own.
+- Not built: one tool over another (a toolbar down a side), and tools
+  that do not fit going into a list at its end.
 
 ### Splitter
 

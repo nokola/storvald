@@ -4,7 +4,7 @@ widget wires the signal: to the page's handler (`on:saved=Save`), or on
 to a signal of the widget around it (`on:saved=emit(saved)`).
 
 ```
-widget Toolbar {
+widget EditBar {
     signal saved
     Row spacing=8 {
         Button save text="Save", min_width=88, min_height=36,
@@ -14,7 +14,7 @@ widget Toolbar {
 widget Editor {
     signal saved
     Column {
-        Toolbar tools on:saved=emit(saved)   // passed on as the Editor's own
+        EditBar tools on:saved=emit(saved)   // passed on as the Editor's own
         Label text="Draft"
     }
 }

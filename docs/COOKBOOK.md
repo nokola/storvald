@@ -3217,7 +3217,7 @@ What each is:
 
 | | Widget | Page |
 |---|---|---|
-| Written | `widget Toolbar { … }`, placed by a line of a page's file | its own file and struct, set by code |
+| Written | `widget EditBar { … }`, placed by a line of a page's file | its own file and struct, set by code |
 | Made | with its page | when code says; freed when it leaves |
 | Nodes | in its page's tree: one layout, one draw list | its own tree, layout and draw list |
 | Tells its parent | `signal`, wired on the line that places it | `signal`, wired on its `ChildPage` line |

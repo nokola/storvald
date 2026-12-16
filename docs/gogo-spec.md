@@ -2029,6 +2029,14 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   press with two handles; a pressed Document has the keyboard (Ctrl+A,
   a copy). Its selection is two places in the text code wrote
   (`Runtime::selected_places`); `selection_color=` paints it.
+- **`Toolbar`** — a row of tools (design: docs/todo-storvald-masterplan.md
+  MP26). It lays its children out as a `Row` does and takes a Row's
+  words; a child with no `valign=` sits in the middle of its height. The
+  keyboard takes it as one stop of Tab: Tab goes in at the tool used
+  last there (the first before any) and the next Tab leaves it; Left,
+  Right, Home and End go from tool to tool inside it, round at the ends,
+  past a tool that is off. A text field's and a Slider's own keys stay
+  theirs. It draws nothing of its own.
 - **`AdBanner`** — the box an ad banner sits on. The banner is a view
   the platform draws over the window, so gogo draws none of it: the host
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)

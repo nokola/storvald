@@ -552,7 +552,7 @@ pub const SCROLL_BAR_EPX: Epx = Epx(10.0);
 /// boxes — a cell's parent is the Grid, a repeat's items take the host's
 /// slots — see `placing_parent_kind`.
 pub fn is_container(kind: Kind) -> bool {
-    matches!(kind, Kind::Row | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
+    matches!(kind, Kind::Row | Kind::Toolbar | Kind::Column | Kind::Choice | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Grid | Kind::Scroll | Kind::Flow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Document)
 }
 
 /// An Image sized on both axes with no alignment written is an exact
@@ -567,6 +567,11 @@ pub fn is_container(kind: Kind) -> bool {
 /// at the top of its row because only the stack road centred). Tiles is
 /// the one container road that skips it (`place_tiles`).
 fn image_center_default(parent_kind: Kind, kind: Kind, p: &mut Placement) {
+    // A Toolbar's tools: each in the middle of its height, as a toolbar's
+    // buttons and the lines between them are.
+    if parent_kind == Kind::Toolbar && p.valign == Align::AlignUnset {
+        p.valign = Align::Center;
+    }
     if kind != Kind::Image || !is_container(parent_kind) {
         return;
     }
@@ -1742,7 +1747,7 @@ impl<'a> Lay<'a> {
             // the box; its text is the viewport's business, past the
             // parent's offer.
             Kind::Document => self.stack_min(id, Axis::Y, inner_w),
-            Kind::Row => self.stack_min(id, Axis::X, inner_w),
+            Kind::Row | Kind::Toolbar => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
             // All its rows, made or not. They give the List no width: the
@@ -2262,7 +2267,7 @@ impl<'a> Lay<'a> {
             Kind::Column | Kind::Choice => self.place_stack(id, inner, Axis::Y),
             Kind::List | Kind::Tabs | Kind::Tree => self.place_list(id, inner),
             Kind::Document => self.place_document(id, inner),
-            Kind::Row => self.place_stack(id, inner, Axis::X),
+            Kind::Row | Kind::Toolbar => self.place_stack(id, inner, Axis::X),
             Kind::Flow => self.place_flow(id, inner),
             Kind::Tiles => self.place_tiles(id, inner),
             Kind::Grid => self.place_grid(id, inner),
@@ -3089,7 +3094,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
 /// all of them. `place_children` branches on it, so the retained road
 /// can trust it: under such a box a change re-places its own child only.
 fn places_each_child_alone(kind: Kind) -> bool {
-    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
+    !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
 /// The room a Document holds on its right for its scroll bar.

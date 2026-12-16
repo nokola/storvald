@@ -629,6 +629,10 @@ pub enum Kind {
     /// `Pane`: one thing of a Dock that moves as a whole: its tab, and the
     /// content shown while the tab is picked.
     Pane,
+    /// `Toolbar`: a row of tools, laid out as a `Row` is, each tool in the
+    /// middle of its height. The keyboard takes it as one stop of Tab, and
+    /// Left, Right, Home and End go from tool to tool inside it.
+    Toolbar,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -857,6 +861,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Splitter", Kind::Splitter),
     ("Dock", Kind::Dock),
     ("Pane", Kind::Pane),
+    ("Toolbar", Kind::Toolbar),
     ("AdBanner", Kind::AdBanner),
     ("ChildPage", Kind::ChildPage),
     ("Slider", Kind::Slider),
@@ -891,9 +896,15 @@ impl Kind {
         KIND_WORDS.iter().find(|(_, k)| *k == self).map_or("", |(w, _)| *w)
     }
 
-    /// Children stack on one axis (Column/Row) — `gap` is legal here.
+    /// Children stack on one axis (Column/Row/Toolbar) — `gap` is legal
+    /// here.
     pub fn is_stack(self) -> bool {
-        matches!(self, Kind::Column | Kind::Row)
+        matches!(self, Kind::Column | Kind::Row | Kind::Toolbar)
+    }
+
+    /// Whether this kind lays its children side by side as a `Row` does.
+    pub fn is_sideways_stack(self) -> bool {
+        matches!(self, Kind::Row | Kind::Toolbar)
     }
 
     /// Children place freely (halign/valign + margins).
@@ -1797,7 +1808,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
     match kind {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
         Kind::Panel | Kind::Layers | Kind::Custom | Kind::Dock | Kind::Pane => SHARED,
-        Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
+        Kind::Column | Kind::Row | Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
         Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars]],
         Kind::Grid => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Areas, PropKey::RowHeight, PropKey::Spacing]],

@@ -136,7 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
-| MP26 | A Toolbar control in gogo | <span style='color:red'>TODO</span> asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); PENDING - its design (Claude's, for the user's review) and the build; the preview's tools are its first use |
+| MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
@@ -1145,6 +1145,54 @@ no folder dialog, no sound, no setting it saves.
   file's page (MP25: sizes, rows, arrangements, states, theme). The
   design is Claude's, written here before the build, for the user's
   review. PENDING - the design and the build.
+  - DESIGN 2026-12-16 (Claude's, for review; built as written unless
+    the user says otherwise):
+    ```gogo
+    Toolbar tools spacing=4, padding=4, background=$side {
+        choice size value=fill {
+            Radio fill text="Fill"
+            Radio phone text="Phone"
+        }
+        Rectangle line width=1, height=20, color=$rule
+        Button pick text="Pick", toggle=true, on:change=PickChanged
+    }
+    ```
+    - **What it is**: a row of tools, as over a text editor or a painting.
+      It lays its boxes out as a `Row` does, each one in the middle of
+      its height, and takes a Row's words (`spacing`, `padding`,
+      `background`, the corners and the border).
+    - **What it does that a Row does not** (the kind owns it): the
+      keyboard. The whole toolbar is one stop of Tab: Tab goes into it at
+      the tool used last there (the first at the start), and the next Tab
+      leaves it. Left and Right go from tool to tool inside it, Home and
+      End to the first and the last; a tool that is off (`disabled`) is
+      passed. Up and Down stay with the tool (a list that opens). As in
+      Windows' and the web's toolbars (WAI-ARIA "toolbar").
+    - **Looks**: none of its own. Its words say them, as for a Row.
+    - **`orientation=vertical`**: one tool over another, as down the side
+      of a painting program; Up and Down then go from tool to tool.
+    - **Not now (LATER)**: tools that do not fit going into a "more"
+      list at its end.
+    - Newcomer test: "Toolbar" is the word every program uses for it; its
+      tools are the controls gogo has (Button, `toggle=true`, Radio in a
+      `choice`, Check, Slider, Input), so nothing new to learn inside it.
+  - BUILT 2026-12-16 as designed above (not pushed yet), but for
+    `orientation=vertical`, which is LATER with the "more" list.
+    PENDING - the user's review, and its first use (the preview's tools).
+    - A widget named `Toolbar` no longer builds (G5001: a built-in's
+      name). FanRust's app bar is one: `widget Toolbar` in
+      `crates/app/ui/widgets/toolbar.gogo`. DECIDED (Claude's, for
+      review): FanRust's widget becomes `AppBar`, at the next pin move
+      (Windows Phone's word for the bar at a page's bottom; its code
+      struct keeps its name). The docs' example widget `Toolbar` became
+      `EditBar`.
+    - Tests: `a_toolbars_tools_lie_side_by_side_in_its_middle`,
+      `the_keyboard_takes_a_toolbar_as_one_stop`,
+      `a_toolbar_takes_a_rows_words`. Four red checks went red: tools at
+      the toolbar's top, each tool a stop of Tab, the arrows leaving the
+      toolbar, the tool used last forgotten.
+    - Docs: REFERENCE (the kinds table, `### Toolbar`), gogo-spec, the
+      kind-words block, `docs/cards/Toolbar.md`, the VS Code grammar.
 
 ## Questions for the user
 

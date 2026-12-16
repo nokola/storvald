@@ -316,7 +316,7 @@ fn a_button_that_sends_nothing_is_a_warning() {
 /// spelling of the handler's name; the name itself builds.
 #[test]
 fn emit_on_a_page_is_refused() {
-    let source = "widget Toolbar {\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}\nView page {\n    Column {\n        Button ok text=\"OK\", on:activate=emit(Confirmed)\n        Toolbar tools on:saved=emit(Saved)\n        choice mode on:change=emit(ModePicked) {\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }\n    }\n}\n";
+    let source = "widget EditBar {\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}\nView page {\n    Column {\n        Button ok text=\"OK\", on:activate=emit(Confirmed)\n        EditBar tools on:saved=emit(Saved)\n        choice mode on:change=emit(ModePicked) {\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }\n    }\n}\n";
     let mut errors: Vec<(String, u32, String)> = errors_with(source, &[]).into_iter().map(|d| (d.code, d.line, d.message)).collect();
     errors.sort_by_key(|e| e.1);
     let refused = |line: u32, word: &str, name: &str| ("G5014".to_string(), line, format!("`on:{word}=emit({name})` on a page: `emit` raises a signal of the widget a node is in, and a page has none — write the handler's name: `on:{word}={name}`"));
@@ -337,7 +337,7 @@ fn emit_on_a_page_is_refused() {
 /// signals.
 #[test]
 fn an_event_made_in_code_carries_the_action_the_input_gives() {
-    let c: Compiled = compiled(&format!("{CODE_STEPPER}widget Toolbar {{\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}}\nView page {{\n    Column {{\n        Button ok text=\"OK\", on:activate=Confirmed\n        Button plain text=\"P\"\n        Toolbar tools on:saved=Saved\n        Stepper count on:changed=CountChanged\n        choice mode on:change=ModePicked {{\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }}\n    }}\n}}\n"));
+    let c: Compiled = compiled(&format!("{CODE_STEPPER}widget EditBar {{\n    signal saved\n    Button save text=\"Save\", on:activate=emit(saved)\n}}\nView page {{\n    Column {{\n        Button ok text=\"OK\", on:activate=Confirmed\n        Button plain text=\"P\"\n        EditBar tools on:saved=Saved\n        Stepper count on:changed=CountChanged\n        choice mode on:change=ModePicked {{\n            Radio a text=\"A\"\n            Radio b text=\"B\"\n        }}\n    }}\n}}\n"));
     let page: &Page = &c.page;
     let action = |name: &str, kind: EventKind| -> Option<String> {
         Event::on(page, page.find(name).unwrap_or_else(|| panic!("no node `{name}`")), kind).action.map(|a| match a {

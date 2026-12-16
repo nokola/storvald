@@ -2043,32 +2043,32 @@ View page { Volume vol on:changed=VolumeChanged }
 A widget with no code has no handlers of its own, and its file does not
 know the page that places it. So a node in it raises one of the
 widget's signals (`on:activate=emit(saved)`), and the line that places
-the widget names the page's handler (`Toolbar tools on:saved=Save`). A
+the widget names the page's handler (`EditBar tools on:saved=Save`). A
 handler name written in the widget's file (`on:activate=Save`) is
 refused: the same widget placed on two pages would call a handler only
 one of them has.
 
 In a widget with a `code` line, `on:activate=Save` names a handler of
-the widget's own code (`ToolbarHandler::Save`), and builds.
+the widget's own code (`EditBarHandler::Save`), and builds.
 
 Wrong:
 
 ```kdl error=G5008
-widget Toolbar {
+widget EditBar {
     signal saved
     Row { Button save text="Save", on:activate=Save }
 }
-View page { Toolbar tools on:saved=Save }
+View page { EditBar tools on:saved=Save }
 ```
 
 Fix:
 
 ```kdl
-widget Toolbar {
+widget EditBar {
     signal saved
     Row { Button save text="Save", on:activate=emit(saved) }
 }
-View page { Toolbar tools on:saved=Save }
+View page { EditBar tools on:saved=Save }
 ```
 
 ## G5009 — a button, check, slider, text box or choice in a widget that sends nothing (warning)
@@ -2085,14 +2085,14 @@ the widget; in a widget with code, `on:activate=<Name>` names a handler
 of its code.
 
 ```kdl warning=G5009
-widget Toolbar {
+widget EditBar {
     signal saved
     Row {
         Button save text="Save", on:activate=emit(saved)
         Button undo text="Undo"
     }
 }
-View page { Toolbar tools on:saved=Save }
+View page { EditBar tools on:saved=Save }
 ```
 
 ## G5010 — the `signals` word is gone
@@ -2212,7 +2212,7 @@ no widget around its nodes, so on a page `on:activate=emit(Save)` would
 only be a second spelling of `on:activate=Save`. The build refuses it
 and names the spelling to write. The same holds on a `choice` line and
 on the line that places a widget on a page:
-`Toolbar tools on:saved=Save`.
+`EditBar tools on:saved=Save`.
 
 Wrong:
 

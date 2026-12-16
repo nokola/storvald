@@ -117,6 +117,7 @@ mod style_formats;
 mod surface;
 mod tabs;
 mod tabs_in_widgets;
+mod toolbar;
 mod tree;
 mod task_boxes;
 mod text_stretch_swing;

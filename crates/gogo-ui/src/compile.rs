@@ -757,7 +757,7 @@ fn pane_side_of(kind: Kind, children: &[AstItem], child: &AstNode) -> Option<usi
     }
     let boxes = || children.iter().filter_map(|item| if let AstItem::Node(node) = item { Some(node) } else { None }).filter(|node| !matches!(node.type_word.as_str(), "when" | "transition" | "theme" | "Popup"));
     let is_beside: bool = boxes().zip(boxes().skip(1)).any(|(first, second)| (std::ptr::eq(first, child) && second.type_word == "Splitter") || (std::ptr::eq(second, child) && first.type_word == "Splitter"));
-    is_beside.then_some(if kind == Kind::Row { 0 } else { 1 })
+    is_beside.then_some(if kind.is_sideways_stack() { 0 } else { 1 })
 }
 
 /// Gathers into `out` every node whose width (0) or height (1) a `when`
@@ -811,7 +811,7 @@ fn collect_posed_sizes(items: &[AstItem], owner: Option<&str>, out: &mut std::co
 /// a margin there would be taken and do nothing. A Scroll is not one: it
 /// holds one body that pans, and a margin on that body insets it.
 fn places_its_children(kind: Kind) -> bool {
-    matches!(kind, Kind::Column | Kind::Row | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
+    matches!(kind, Kind::Column | Kind::Row | Kind::Toolbar | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)
 }
 
 /// The signals a page's file declares in its `page` block, read with no
@@ -8533,7 +8533,7 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G7026", line, "a Splitter needs a pane on each side — a box written right before it and one right after it, and no `gap`, `repeat` or other Splitter there");
                 continue;
             };
-            let is_sideways: bool = stack == Some(Kind::Row);
+            let is_sideways: bool = stack.is_some_and(Kind::is_sideways_stack);
             let word: &str = if is_sideways { "width" } else { "height" };
             let length = |pane: NodeId| -> Len { if is_sideways { self.page.nodes[pane].placement.width } else { self.page.nodes[pane].placement.height } };
             match (length(before), length(after)) {
@@ -8743,7 +8743,7 @@ impl<'a> Compiler<'a> {
                     // Driven geometry must stay relayout-local: a measuring
                     // host would re-lay out the whole page every frame
                     // (G5105, the shipped fence).
-                    if matches!(parent_kind, Some(Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::Tiles | Kind::Scroll)) {
+                    if matches!(parent_kind, Some(Kind::Column | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Grid | Kind::Tiles | Kind::Scroll)) {
                         self.error("G5105", n.line, format!("'{}' geometry is automatic — it can't live in a {:?}, which measures children on that axis; seat the slot in a free host (a named slot region or a Layers)", n.name.clone().unwrap_or_default(), parent_kind.unwrap_or(Kind::Column)));
                     }
                     // The driven aspect has ONE writer — the driver (§4.5,
@@ -8872,7 +8872,7 @@ impl<'a> Compiler<'a> {
     /// Layers) or scrolls past it. (A margin there is G1014, checked once
     /// the tree is built: `places_its_children`.)
     fn container_child_guard(&mut self, n: &AstNode, p: &Placement, parent_kind: Option<Kind>, kind: Kind) {
-        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Scroll | Kind::Document));
+        let container = matches!(parent_kind, Some(k) if matches!(k, Kind::Column | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles | Kind::List | Kind::Tabs | Kind::Tree | Kind::Scroll | Kind::Document));
         if !container || kind == Kind::Gap {
             return;
         }
@@ -8899,7 +8899,7 @@ impl<'a> Compiler<'a> {
         }
         let main: Option<usize> = match parent_kind {
             Some(Kind::Column) | Some(Kind::List) | Some(Kind::Tabs) | Some(Kind::Tree) | Some(Kind::Document) => Some(1),
-            Some(Kind::Row) => Some(0),
+            Some(Kind::Row | Kind::Toolbar) => Some(0),
             _ => None,
         };
         for (axis, axis_word, len, cap, cap_fill) in [(0, "width", p.width, p.max_width, p.max_width_fill), (1, "height", p.height, p.max_height, p.max_height_fill)] {
