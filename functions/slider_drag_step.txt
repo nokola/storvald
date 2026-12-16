@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 8adbd0f0fd1a9ca7022227d0e4d33ad3f36b6050: instructions by function, 61573 in all.
+# `slider_drag_step` at commit 09b7bbb9438105c9712544b7c6adb61e9539e214: instructions by function, 61791 in all.
 # A function's own code only: what it calls is counted at the called function.
 13942 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,8 +6,8 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3255 __memcpy_avx_unaligned_erms
-2295 gogo_ui::runtime::resolve_into
+3267 __memcpy_avx_unaligned_erms
+2298 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1062 <gogo_ui::layout::LookCopy>::diff
@@ -16,17 +16,17 @@
 706 <gogo_ui::draw::DrawCache>::patch
 674 gogo_ui::draw::walk
 438 gogo_ui::runtime::settle_seats
+370 <gogo_ui::input::Input>::tell_kept
 339 <gogo_ui::runtime::Runtime>::tick
-320 <gogo_ui::input::Input>::touch_press
+321 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
-300 <gogo_ui::input::Input>::tell_kept
 298 <gogo_ui::runtime::Resolved>::follow
 281 __memcmp_avx2_movbe
 272 <turbodot::program::Program<storvald_perf::AppState>>::frame
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
+201 <gogo_ui::input::Input>::tick
 199 <gogo_ui::layout::LayoutCache>::patch
-195 <gogo_ui::input::Input>::tick
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
 189 gogo_ui::runtime::resolve_into::{closure#45}
@@ -76,14 +76,17 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Resolved>::push_override
+57 <core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&gogo_ui::input::Press, gogo_ui::page::NodeId, (), <gogo_ui::input::Input>::tell_kept::{closure#0}, core::iter::traits::iterator::Iterator::for_each::call<gogo_ui::page::NodeId, <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>::{closure#0}>::{closure#0}>::{closure#0}>
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
 55 gogo_ui::runtime::deref
 52 <gogo_ui::runtime::Runtime>::glide_in_place
+52 <gogo_ui::runtime::Runtime>::is_moving
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::draw::walk::{closure#1}
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 <core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&gogo_ui::input::Fling, gogo_ui::page::NodeId, (), <gogo_ui::input::Input>::tell_kept::{closure#3}, core::iter::traits::iterator::Iterator::for_each::call<gogo_ui::page::NodeId, <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>::{closure#0}>::{closure#0}>::{closure#0}>
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 42 gogo_ui::layout::diff_pairs::<bool>
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::slider_drag_step::{closure#1}>::{closure#0}
@@ -92,10 +95,9 @@
 40 gogo_ui::runtime::own_word
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <gogo_ui::runtime::Resolved>::num_by_id
-32 <gogo_ui::runtime::Runtime>::is_moving
 30 gogo_ui::input::value_of
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
