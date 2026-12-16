@@ -1763,6 +1763,39 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     - Left out of the trial: a file opened after the start (the GPU's
       frames draw letters on one thread, as before); threads kept
       between frames; a text's shaping kept between the two passes.
+  - <span style='color:gray'>CUT</span> 2026-12-16 (the user, after trying it): "drop threads -
+    feels ok". Letters stay drawn on the window's thread at first sight.
+  - The user, the same day: "build the markdown reader" (2 above).
+    PENDING - the build. The plan, from reading the code:
+    - gogo-ui: `TextReader` (the formats a Markdown text is read in;
+      none for plain text) and `ReadText` (the text, its `Blocks`, its
+      `SourceMap`, the formats it was read in), both `Send`.
+      `Runtime::text_reader(page, node)` computes the formats as
+      `read_documents` does (`markdown_formats`).
+      `TextReader::read_markdown(String)` / `read_plain(String)` call
+      `markdown::read_markdown_mapped` / `document::read_plain`.
+    - `Runtime::set_read_text(page, node, read)` and
+      `set_read_text_in(page, node, read, folder)`, as `set_markdown` and
+      `set_markdown_in` (a Document only): the same as
+      `set_document_source`, plus a new `DocumentSource::read` that keeps
+      the blocks. `set_document_source` drops it.
+    - `read_documents`: when a source is owed and its kept read's formats
+      equal the ones just computed (a plain text's always), the view's
+      `start_read` swaps the kept blocks and sources in, in place of a
+      read; then `end_read` as always, so the view keeps its place.
+      Otherwise it reads, as today.
+    - TurboDot: `PageUi::text_reader`, `set_read_text`, `set_read_text_in`;
+      the two types exported where `PageUi` users find them.
+    - Storvald's `file_page.rs`: the thread gets the two readers (the
+      `markdown` and the `code` Documents'); `FileContent::Markdown` and
+      `Text` hold a `ReadText`. Gotcha to check: a reader taken in
+      `loaded` may come before the page's first resolve, with gogo's
+      default formats; its read is then read again on the window's
+      thread, as today.
+    - Checks: a gogo-ui unit test whose kept read's words differ from its
+      source (it shows the read's words; red when the text is read again),
+      and one with the theme changed between (it shows the source's: red
+      when old formats are kept); Storvald's file tests as they are.
   - DECIDED 2026-12-16 (the user: "2. yes, looks good"), the design of
     2, reading a Document's text on another thread, Claude's:
 
