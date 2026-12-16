@@ -655,10 +655,9 @@ pub mod text {
                 // page's colors and text theme, and the pages opened later.
                 Handler::DarkChanged(is_dark) => host.nav.set_theme_variant(if is_dark { "dark" } else { "" }),
                 // A link whose address names a page of the program opens
-                // it here. Any other address opens in the browser.
+                // it here. A web page's opens in the browser.
                 Handler::LinkPressed(link) => {
                     if host.ui.link_url(NAMES.sample, link) == Some("tour:settings") {
-                        event.prevent_default();
                         host.nav.go(SettingsPage);
                     }
                 }

@@ -4419,7 +4419,7 @@ View settings {
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
-| `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it has one, unless a handler called `event.prevent_default()` | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
+| `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it is a web page's (`https://`, `http://`) or a mail's (`mailto:`), unless a handler called `event.prevent_default()`; any other address it leaves to a handler (`host.platform.open_url`) | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
 | `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). A tap on the task's words flips it too, as on a checkbox with its words beside it; a link among them keeps its own press, and a drag over them selects and flips nothing. The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check and its words take no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `arrangement_settled` | a flip of an arrangement has landed: every box that moved for it is at rest. On the root line of a widget's body it is that widget's own arrangement, on a page's root line the page's (a page's flip has landed when nothing on the page moves); on any other line it is G0087. gogo raises it in the frame the flip lands, and what the code writes then is laid out in that frame. A flip with no motion lands in the frame it was asked. A flip to the arrangement already in force is no flip. An instance flipped again before it landed is told once, where it ended | the arrangement landed in, as the enum of the handler's level (`<Widget>Arrangement`, a page's `Arrangement`); a signal raised from it (`emit`) carries nothing |
 
@@ -4759,7 +4759,8 @@ View saved {
 - **A `Run` can be pressed, as a Button is.** `on:activate=openDocs`
   runs a handler when its words are tapped or clicked.
   `url="https://example.com/terms"` opens the address in the system's
-  browser, with no handler in code: TurboDot does it (`open_url`), and a
+  browser, with no handler in code: TurboDot does it (`open_url`) for a
+  web page's address and a mail's (`mailto:`), and for no other; a
   host of its own reads `rt.url_of(&page, run)` on the `Run`'s
   `activate`. The address takes a key like any text
   (`url="https://…"/termsUrl`), so a language can open a page of its
@@ -5008,8 +5009,9 @@ View statusPage {
   lifted on other words, or on another link, takes nothing.
 - **The id is code's own**: a row's number, a place in a list of
   addresses. Two pushes with one id are one link (a bold word inside a
-  link). With no `on:run_activate=` line, a link with an address still
-  opens it.
+  link). With no `on:run_activate=` line, a link to a web page or a mail
+  still opens it. No other address opens by itself: the OS would run a
+  program a `file:` address names.
 - **No look of its own yet**: a `Run` has `hovered` and `held`, but code's
   words are no node, so a mouse over them changes nothing on screen.
 - A host of its own reads `rt.link_url(&page, label, link)` and opens the
@@ -5078,9 +5080,9 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **A link opens its address when pressed.** Each link gets an id, its
   place among the links from 0 (`LinkId(0)`), and keeps its address
   (`blocks.link_url(LinkId(0))`). `write_rich` hands both on, so on a
-  Label TurboDot opens the address with no code. The Label's
-  `on:run_activate=` handler hears the press first and can keep it closed
-  (`event.prevent_default()`).
+  Label TurboDot opens a web page's or a mail's address with no code.
+  The Label's `on:run_activate=` handler hears the press first and can
+  keep it closed (`event.prevent_default()`).
 - **`Blocks::write_block(index, &mut text)`** writes one block as a rich
   text of its own, its links in it. `Blocks::block(index)` gives a block's
   words and formats without its links: a link is kept beside its words,
@@ -5169,8 +5171,9 @@ host.rt.set_markdown(&mut host.page, notes, "## Notes\n\nSee [the guide](https:/
   file the user opens, an AI's reply) does not know the page, and must not
   run its handlers or show its values. The marks are the ones a file's
   `rich"…"` writes.
-- A link opens its address when pressed; the Label's `on:run_activate=`
-  hears the press first.
+- A link to a web page or a mail opens when pressed; the Label's
+  `on:run_activate=` hears the press first. Any other address opens only
+  if the handler opens it.
 - `set_text`, `set_rich` or `set_key` after it shows that text instead,
   and the Markdown is dropped. A `text=` in the file shows as written
   until code writes.
@@ -5306,7 +5309,8 @@ host.frame(0.0);
   out. A cell's words wrap in their column, at the column's alignment. A
   picture in a cell is made smaller to its column.
 - **A link is pressed as on a Label**: the Document's `on:run_activate=`
-  hears the press first, then TurboDot opens the link's address;
+  hears the press first, then TurboDot opens the link's address if it is
+  a web page's or a mail's;
   `Runtime::link_url(&page, readme, LinkId(0))` reads it (in TurboDot,
   `host.ui.link_url(NAMES.readme, link)`).
 - **The reader selects its words with the mouse**: a press and a drag.

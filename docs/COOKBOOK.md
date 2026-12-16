@@ -4135,7 +4135,8 @@ Handler::OpenSettings => host.nav.go(SettingsPage),
 ```
 
 - `url="https://…"` opens the address in the system's browser, with no
-  code. A handler on the same `Run` runs first, and can keep it closed
+  code; `mailto:` opens the mail program. No other address opens by
+  itself. A handler on the same `Run` runs first, and can keep it closed
   with `event.prevent_default()`.
 - The sentence is translated as one text, marks and all, so a language
   with another word order keeps the link on the right words.
@@ -4433,10 +4434,11 @@ Write them as Markdown writes them. The tour's sample
 
 ## How do I handle a link in Markdown myself?
 
-A link in Markdown opens its address in the browser, with no code. A
-link that should open a page of your program gets an address of your
-own, `[settings](tour:settings)`, and the Document's `on:run_activate=`
-handler opens it:
+A link in Markdown to a web page opens in the browser, and one to a mail
+(`mailto:`) in the mail program, with no code. TurboDot opens no other
+address by itself. A link that should open a page of your program gets an
+address of your own, `[settings](tour:settings)`, and the Document's
+`on:run_activate=` handler opens it:
 
 ```kdl
 View textPage {
@@ -4446,10 +4448,9 @@ View textPage {
 
 ```rust
 // A link whose address names a page of the program opens
-// it here. Any other address opens in the browser.
+// it here. A web page's opens in the browser.
 Handler::LinkPressed(link) => {
     if host.ui.link_url(NAMES.sample, link) == Some("tour:settings") {
-        event.prevent_default();
         host.nav.go(SettingsPage);
     }
 }
@@ -4457,8 +4458,12 @@ Handler::LinkPressed(link) => {
 
 - The handler hears the link's id: its place among the text's links,
   from `LinkId(0)`. `link_url` reads its address.
-- `event.prevent_default()` keeps TurboDot from opening the address.
-  Without it the address opens after the handler.
+- `event.prevent_default()` keeps TurboDot from opening a web page's or
+  a mail's address. Without it the address opens after the handler.
+- Any other address (`file:`, `tel:`, an app's own) opens nothing by
+  itself: a Markdown file from elsewhere could name a program on the disk,
+  and the OS would run it. A handler that knows the address is safe opens
+  it with `host.platform.open_url(address)`.
 - The same works on a Label that shows Markdown.
 
 ---

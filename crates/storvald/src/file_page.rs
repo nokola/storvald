@@ -264,15 +264,13 @@ impl Page<AppState> for FilePage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             // A web page opens in the browser, a mail in the mail program:
-            // TurboDot does both. A file of the project opens in a pane.
-            // Nothing else opens: a file from elsewhere may link to a
-            // program, and the OS would run it.
+            // TurboDot does both, and opens no other address. A file of
+            // the project opens in a pane.
             Handler::LinkPressed(link) => {
                 let Some(address) = host.ui.link_url(NAMES.markdown, link).map(str::to_string) else { return };
-                if ["https://", "http://", "mailto:"].iter().any(|start| address.get(..start.len()).is_some_and(|begins| begins.eq_ignore_ascii_case(start))) {
+                if turbodot::is_web_or_mail(&address) {
                     return;
                 }
-                event.prevent_default();
                 if let Some(path) = linked_file(&self.path, &address) {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
                 }

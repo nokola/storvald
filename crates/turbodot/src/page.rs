@@ -1527,6 +1527,10 @@ impl<H: HandlerName> HandlerTable<H> {
 /// Needed so a link opens with no handler in code (a press on a
 /// `[words](name)` whose `Run` has `url=`, a link in Markdown), and a
 /// handler of the same press can keep it closed.
+///
+/// Gotcha: only a web page's address or a mail's opens
+/// (`is_web_or_mail`). Any other does nothing here, as the OS would run a
+/// program it names; a handler opens it if it should.
 fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>) {
     if prevented.get() {
         return;
@@ -1537,6 +1541,10 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
         _ => return,
     };
     let Some(url) = url else { return };
+    if !crate::platform::is_web_or_mail(url) {
+        log::info!("TURBODOT_PLATFORM a pressed link not opened: not a web page or a mail");
+        return;
+    }
     host.platform.open_url(url);
 }
 

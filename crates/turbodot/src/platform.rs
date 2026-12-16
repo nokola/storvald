@@ -17,6 +17,19 @@ use std::path::PathBuf;
 
 use crate::pages::PageId;
 
+/// Whether `address` is a web page's (`https://`, `http://`) or a mail's
+/// (`mailto:`), the case of its start not counted: the addresses TurboDot
+/// opens by itself when a link is pressed.
+///
+/// Needed because a link may come from a text the program did not write,
+/// such as a Markdown file a user opens, and the OS runs what some other
+/// addresses name: `file:///C:/tools/setup.exe` starts that program. A
+/// handler that knows an address is safe opens it itself
+/// (`Platform::open_url`).
+pub fn is_web_or_mail(address: &str) -> bool {
+    ["https://", "http://", "mailto:"].iter().any(|start| address.get(..start.len()).is_some_and(|begins| begins.eq_ignore_ascii_case(start)))
+}
+
 /// One thing a page asked of the device, for the host to carry out:
 /// what `Program::take_platform_ask` returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -271,7 +284,9 @@ impl Platform<'_> {
     }
 
     /// Opens `url` in what the device opens it with: a browser for
-    /// `https:`, the mail app for `mailto:`.
+    /// `https:`, the mail app for `mailto:`. Any address, where a pressed
+    /// link opens web pages and mails alone (`is_web_or_mail`): the code
+    /// that calls it chose the address.
     pub fn open_url(&mut self, url: &str) {
         self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
     }
@@ -364,5 +379,19 @@ mod tests {
         assert_eq!(mime_type_of("a.webp"), "image/webp");
         assert_eq!(mime_type_of("a.png"), "image/png");
         assert_eq!(mime_type_of("no extension"), "image/png");
+    }
+
+    /// A pressed link opens web pages and mails by itself, whatever the
+    /// case of their start, and no other address.
+    ///
+    /// Red when a `file:` address, which the OS would run, opens.
+    #[test]
+    fn only_web_pages_and_mails_open_by_themselves() {
+        for address in ["https://example.com", "HTTP://example.com", "mailto:a@example.com"] {
+            assert!(is_web_or_mail(address), "{address}");
+        }
+        for address in ["file:///C:/tool.exe", "C:/tool.exe", "javascript:x", "tel:123", "http:/x", "", "docs/a.md", "é"] {
+            assert!(!is_web_or_mail(address), "{address}");
+        }
     }
 }
