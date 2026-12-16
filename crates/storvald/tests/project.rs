@@ -771,6 +771,55 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
 }
 
+/// A tab picked by a click selects its file in the tree, the folders it
+/// lies in opened and its row in view; a closed tab's place goes to the
+/// next tab, and the tree shows that one's file.
+///
+/// Red when a picked tab leaves the tree's selection where it was, or a
+/// file in a closed folder gets no row.
+#[test]
+fn a_picked_tab_selects_its_file_in_the_tree() {
+    let folder: PathBuf = project("follow");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","docs/plan.md","readme.md"]}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    let docs: ItemKey = ItemKey::from("docs");
+    assert!(!content(&program).is_opened(PROJECT.files, &docs), "closed at the start");
+    // A tab by its title, as it shows above the panes.
+    let tab_of = |program: &Program<AppState>, name: &str| -> PointEpx {
+        let ui: &PageUi = content(program);
+        (0..ui.page.nodes.len())
+            .map(NodeId::from_index)
+            .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
+            .find(|node| ui.text_of(*node) == Some(name) && rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.file_tree).y)
+            .map(|node| rect(ui, node).center())
+            .unwrap_or_else(|| panic!("a tab named {name}"))
+    };
+    let at: PointEpx = tab_of(&program, "plan.md");
+    tap_at(&mut program, at, 2.0);
+    rest(&mut program);
+    assert_eq!(shown_path(&program), Some("docs/plan.md".to_string()));
+    let ui: &PageUi = content(&program);
+    assert!(ui.is_opened(PROJECT.files, &docs), "the folder it lies in is open");
+    assert_eq!(ui.selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+    assert!(ui.row_for_key(PROJECT.files, &ItemKey::from("docs/plan.md")).is_some(), "its row is made: it is in view");
+    let at: PointEpx = tab_of(&program, "readme.md");
+    tap_at(&mut program, at, 3.0);
+    rest(&mut program);
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("readme.md")]);
+    // Ctrl+W closes the picked tab: the tab before it is picked in its
+    // place.
+    program.key(Key::Char('w'), Mods::CTRL);
+    rest(&mut program);
+    assert_eq!(shown_path(&program), Some("docs/plan.md".to_string()));
+    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+}
+
 /// Draws this repository's own files in the pane, for a look by eye:
 /// `target/pictures/file_*.png`.
 #[test]

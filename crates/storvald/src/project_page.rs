@@ -341,6 +341,27 @@ impl ProjectPage {
         }
     }
 
+    /// Selects the file at `path` in the tree and scrolls just enough to
+    /// show its row, opening the folders it lies in first: `docs/cards/a.md`
+    /// opens `docs` and `docs/cards`.
+    ///
+    /// Needed so the tree shows where the file in view lies, as VS Code's
+    /// list of files follows its picked tab.
+    fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
+        let mut is_folder_opened: bool = false;
+        for (end, _) in path.match_indices('/') {
+            is_folder_opened |= host.ui.set_opened(NAMES.files, &ItemKey::from(&path[..end]), true);
+        }
+        // Their rows come from the disk, as at a tap on a folder.
+        if is_folder_opened {
+            self.read_rows(host);
+        }
+        let key: ItemKey = ItemKey::from(path);
+        // An error: more than one key, which this is not.
+        let _ = host.ui.set_selected(NAMES.files, std::slice::from_ref(&key));
+        host.ui.scroll_to_key(NAMES.files, &key);
+    }
+
     /// Keeps the open file at `path`: no other takes its place.
     fn keep_file(&mut self, host: &mut Host<AppState>, path: &str) {
         if self.temporary_file.as_deref() == Some(path) {
@@ -591,7 +612,11 @@ impl Page<AppState> for ProjectPage {
             // The second press of two on a row: the first opened the file.
             Handler::FileKept(ItemKey::Str(path)) | Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::FileKept(_) | Handler::PaneKept(_) => {}
-            // A tab's own button, Ctrl+W, the mouse's middle button.
+            // A tab picked by a click or a key: the tree shows its file.
+            Handler::PanePicked(Pane::File(ItemKey::Str(path))) => self.show_in_tree(host, &path),
+            Handler::PanePicked(_) => {}
+            // A tab's own button, Ctrl+W, the mouse's middle button. The
+            // tree shows the file whose tab is picked in its place.
             Handler::PaneClosed(Pane::File(key)) => {
                 if let ItemKey::Str(path) = &key {
                     self.free_page(host, path);
@@ -599,6 +624,9 @@ impl Page<AppState> for ProjectPage {
                 self.open_files.retain(|path| ItemKey::from(path.as_str()) != key);
                 self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
                 self.show_open_files(host);
+                if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
+                    self.show_in_tree(host, &path);
+                }
             }
             // The tree never closes.
             Handler::PaneClosed(Pane::FileTree) => {}

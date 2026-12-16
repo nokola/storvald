@@ -587,15 +587,32 @@ no folder dialog, no sound, no setting it saves.
     starts with `docs/todo-richtext.md` open: words in the first picture,
     70 and 74 ms in two rounds; words after it, 54 and 60 ms, and the words
     are handed to the page at 85 ms.
+    Checks: five tests in `tests/project.rs`, from
+    `an_open_file_shows_what_it_holds` on, and
+    `a_text_changed_above_the_view_keeps_the_view_still` in gogo. Looked at
+    in pictures a test drew (`files_are_drawn`), not in the window.
   - DECIDED 2026-12-16 (the user: "I agree no need for os"): Windows does
     not draw the first pictures' words. Its letters and line breaks would
     not be TurboDot's, so the text would jump when the GPU takes over, and
     the reading and laying out stay the same work. What takes the time is
     looked into instead ([todo-perf.md](todo-perf.md) PF18).
-    Checks: five tests in `tests/project.rs`, from
-    `an_open_file_shows_what_it_holds` on, and
-    `a_text_changed_above_the_view_keeps_the_view_still` in gogo. Looked at
-    in pictures a test drew (`files_are_drawn`), not in the window.
+  - DECIDED 2026-12-16 (the user, after trying both builds): "I like the
+    feel of text-in-first-paint. let's go with that." The file's words
+    stay in the first picture, as built.
+  - DECIDED 2026-12-16 (the user, to Claude's question whether TurboDot
+    itself should open only web pages and mails, as Storvald does):
+    "block by default". BUILT the same day: a pressed link, a `Run`'s
+    `url=` too, opens by itself only an address that starts `https://`,
+    `http://` or `mailto:` (`turbodot::is_web_or_mail`); any other a
+    handler opens with `host.platform.open_url`. Storvald's own check
+    went into TurboDot's. A BREAK for a program that let TurboDot open
+    another kind of address: none in this repository or in FanRust.
+  - The user, 2026-12-16: "if I select a file in tab, select it in the
+    treeview". BUILT the same day: a tab picked by a click or a key, and
+    the tab picked in a closed one's place, selects its file in the tree.
+    Claude's choice, as VS Code does: the folders it lies in open, and the
+    tree scrolls just enough to show its row. A start keeps the tree as
+    it was left. Check: `a_picked_tab_selects_its_file_in_the_tree`.
 
 - <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).

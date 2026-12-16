@@ -7,7 +7,7 @@ uses "look.gogo"
 uses "progress_bar.gogo"
 
 View projectPage background=$back {
-    Dock panes width=fill, height=fill, on:close=PaneClosed, on:double_click=PaneKept {
+    Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
         // In italic: a file that was looked at. The next one takes its
         // place, until a double click here or in the tree keeps it.
         template Tab $title="", $close_button=visible, $is_temporary=false {
