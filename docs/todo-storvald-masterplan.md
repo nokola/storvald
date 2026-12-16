@@ -624,6 +624,51 @@ no folder dialog, no sound, no setting it saves.
   Open (Q9): are a project's files checked into the project's Git, or
   kept out of it? How do they reach the Claude session (its
   `CLAUDE.md`, its memory folder, or a prompt Storvald adds)?
+  - The user, 2026-12-15, more on the same point: "I'd like to have
+    multiple "memory" hierarchies, effectifely a md file and skills,
+    some set by human some by AI, collaboratively. Imagine .md file
+    with human-only section (AI does not write) and AI+human section
+    (mostly AI writes with occasional update from human)". "I don't
+    want memory stored for claude project, but checked into repo of
+    the storvald project instead". The levels, in the user's words:
+    - "system -> storvald system skills + rules-system.md, somehow
+      passed to underlying AIs. rules.md has the human/AI sections as
+      any other rules file; memory-system.md"
+    - "project -> per project skills + rules-project.md +
+      memory-project.md"
+    - "session -> memory/important stuff for current session, some
+      parts can be "promoted" to project to system level"
+    This answers the first half of Q9: a project's files are checked
+    into the project's Git.
+  - PROPOSED by Claude 2026-12-15, not agreed, nothing built. Claude
+    Code's side was read in its docs that day, not tried:
+    - Rules say what to do and are read whole at every start. Memory
+      says what was learned: a short index is read at the start, each
+      fact is a file of its own, read when needed.
+    - The human-only part is a file of its own (`rules-project.md`),
+      the shared part another (`rules-project-ai.md`), shown as one
+      page in Storvald. Why: Claude Code can refuse an edit by file
+      (a deny rule `Edit(path)`), not by section. The refusal does not
+      cover every shell command, so Storvald also compares the
+      human file and shows a change the person did not make.
+    - Order when two disagree: the person's part wins over the AI's;
+      then session over project over system.
+    - System: what Storvald ships is read-only; the person's own
+      rules and memory are a layer on top, in their data folder,
+      never in the Storvald repository.
+    - Session notes stay out of Git. "Promote" moves a line up a
+      level; the AI may suggest it, the person presses it.
+    - How each reaches Claude: system rules by
+      `--append-system-prompt-file`; system skills by `--plugin-dir`
+      (a skill is then called `/storvald:doc`); project rules by `@`
+      lines in `CLAUDE.md`; project memory by the setting
+      `autoMemoryDirectory` (an absolute path, so Storvald passes it
+      with `--settings`; 200 lines or 25 KB of `MEMORY.md` are read at
+      the start); session notes by a `SessionStart` hook, which runs
+      again after a compaction (10,000 characters at most).
+    - Risk: this repository is public, so a memory checked in is
+      published. AI memory needs a look before a commit, and a place
+      Git ignores for what is private.
 
 - <span style='color:orange'>LATER</span> **MP14: A project runs live; Rust reloads through Rinko.**
   The user: "Ideally we'll have each project run live either in new
