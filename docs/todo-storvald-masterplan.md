@@ -136,6 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
+| MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> PROPOSED, the user's call |
 
 ## The points
 
@@ -530,6 +531,31 @@ no folder dialog, no sound, no setting it saves.
   with its path (Q7)?
   - 2026-12-15: the list is the tree of MP10, built; a press on a
     file names it at the right of the page. The preview is not built.
+  - DECIDED 2026-12-15 (the user said yes to each): the first step shows
+    files and writes to none. What a file's tab shows:
+
+    | Kind of file | What its tab shows |
+    |---|---|
+    | `.md` | Markdown with its pictures. A link to a file of the project opens that file in a tab. `<span style='color:red'>` shows its words in that color; other HTML stays as written |
+    | `.rs`, `.gogo`, `.toml`, any other text | the text in the monospace font, a tab character going to the next tab stop, no coloring yet |
+    | a picture | the picture, fitted to the pane |
+    | anything else | what it is and how big |
+
+    A file another program saves shows its new text in its tab, scrolled
+    where it was. Files are read on a thread. A long line wraps for now:
+    a `Document` does not scroll sideways.
+  - DECIDED the same day (the user): one click opens a temporary tab, its
+    title in italic as VS Code does, and the next click replaces it. A
+    double click keeps it.
+  - DECIDED the same day (the user): a click on a task's check box in a
+    `.md` does not save to the file: "not yet".
+  - The user, the same day: "make sure no regressions in app startup time
+    until first paint (unless really useful for some reason - call it)".
+    Check: `scripts/start-times.ps1`, the release exe of `376867a` against
+    the new one.
+  - LATER, each a step of its own: coloring of code
+    ([todo-richtext.md](todo-richtext.md) RT12), sideways scroll and line
+    numbers, search in a file, editing.
 
 - <span style='color:orange'>PENDING</span> **MP9: A bar between the list and the preview that the mouse drags.**
   The control's design is [todo-splitter.md](todo-splitter.md).
@@ -864,6 +890,25 @@ no folder dialog, no sound, no setting it saves.
     Built: the bars, the tabs, saving. To build: the drag (DK6 there).
   - 2026-12-15: the drag is built, and project tabs drag along their strip.
     Left: the user's eyes on it.
+
+- <span style='color:red'>TODO</span> **MP25: A `.gogo` file's page shows beside its text.**
+  The user (2026-12-15): "let's think about previews e.g. for gogo files,
+  maybe next to the gogo text or in some other way".
+  PROPOSED: a "Preview" button on the file opens one preview pane at the
+  right of the text. It is a pane of the Dock, so it can be dragged
+  anywhere, and it follows the `.gogo` file being looked at. gogo draws the
+  page itself, so hover, press and animations work. A save shows at once;
+  a file with a mistake keeps the last good page up and names the error
+  and its line. A click on something in the page goes to its line in the
+  text. Sizes to pick: phone, tablet, window.
+  Limits: what Rust fills in is missing (a list is empty, a button does
+  nothing). A file of widgets or styles has no page; its widgets one under
+  another would be a later step.
+  Needs: a TurboDot page made while the program runs (today each page is
+  from the build), and gogo's compiler in Storvald's release exe. To
+  measure: the exe's size.
+  The other way: a switch Text / Preview in the file's own tab. Less room,
+  but never both at once.
 
 ## Questions for the user
 
