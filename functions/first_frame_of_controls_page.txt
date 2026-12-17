@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 4083248 in all.
+# `first_frame_of_controls_page` at commit daaa8f747498e2fddf7115612240f2d3806b5f5c: instructions by function, 4083249 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -14,7 +14,7 @@
 60340 <read_fonts::tables::cmap::Cmap4>::find_segment
 58920 parley_engine::shape::shaped_text::push_glyph_buffer
 56345 harfrust::ot::lookup::walk_sharing_second_glyph
-54318 gogo_ui::runtime::resolve_into
+54319 gogo_ui::runtime::resolve_into
 52946 <parley::layout::line_break::BreakLines<()>>::break_next
 52072 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run

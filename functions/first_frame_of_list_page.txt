@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 16927230 in all.
+# `first_frame_of_list_page` at commit daaa8f747498e2fddf7115612240f2d3806b5f5c: instructions by function, 16927231 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483273 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -19,7 +19,7 @@
 244334 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 232928 <parley_engine::shape::shaped_text::ShapedText>::push_run
 214398 harfrust::shape::shape_with_font
-187937 gogo_ui::runtime::resolve_into
+187938 gogo_ui::runtime::resolve_into
 184884 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 183258 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178920 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>

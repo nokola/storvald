@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 7545202 in all.
+# `splitter_drag_step` at commit daaa8f747498e2fddf7115612240f2d3806b5f5c: instructions by function, 7545186 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -95,8 +95,8 @@
 276 <gogo_ui::input::Input>::drag_splitter
 256 <gogo_ui::runtime::Runtime>::tick
 243 <gogo_text::TextEngine>::take_long
-243 <gogo_ui::splitter::Panes>::read
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
+239 <gogo_ui::splitter::Panes>::read
 216 <gogo_ui::draw::DrawCache>::emit
 210 <gogo_ui::input::Input>::tell_kept
 208 gogo_ui::layout::rows_box
@@ -170,7 +170,6 @@
 43 <turbodot::pages::PageStack>::next_selects
 43 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
 42 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
-42 gogo_ui::font_style::split_lines
 42 gogo_ui::layout::diff_pairs::<bool>
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::dock_bar_step::{closure#2}>::{closure#0}
 40 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -184,6 +183,7 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <std::sys::pal::unix::time::Timespec>::now
 31 <harfrust::buffer::Buffer>::new
+30 gogo_ui::font_style::split_lines
 28 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 27 gogo_text::parley_parts::takes_lines_of_a_look
 26 <std::time::Instant>::elapsed

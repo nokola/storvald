@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 1783517 in all.
+# `open_list_page_again` at commit daaa8f747498e2fddf7115612240f2d3806b5f5c: instructions by function, 1783010 in all.
 # A function's own code only: what it calls is counted at the called function.
 251589 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
@@ -13,8 +13,8 @@
 41538 __libc_malloc2
 41300 alloc::fmt::format::format_inner
 34900 <gogo_ui::runtime::Runtime>::bind_slot
-34064 __memcmp_avx2_movbe
 33600 core::fmt::write
+33509 __memcmp_avx2_movbe
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 28600 gogo_ui::runtime::item_refusal
@@ -81,7 +81,6 @@
 1000 <gogo_ui::page::PropKey>::closed_words
 1000 <str as core::fmt::Display>::fmt
 985 __rustc::__rust_realloc
-846 gogo_ui::draw::hit_walk::<false, false>
 770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 650 <gogo_ui::runtime::Runtime>::set_screen
 640 <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show
@@ -89,12 +88,14 @@
 604 <gogo_ui::anim::Player>::new
 583 gogo_ui::draw::drawn_rect
 579 <gogo_ui::input::Input>::touch_press
+576 gogo_ui::draw::is_drawn_at
 570 <gogo_ui::runtime::Runtime>::play_hook_on_drawn_nodes
 507 gogo_ui::draw::moved_rects
 462 gogo_ui::draw::clips
 444 <gogo_ui::input::Input>::tell_kept
 336 <gogo_ui::input::Input>::touch
-324 gogo_ui::draw::hit_under_splitters
+321 gogo_ui::draw::hit_under_splitters
+321 gogo_ui::draw::hit_walk::<false, false>
 312 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 265 <gogo_ui::runtime::Runtime>::write_state
 258 core::slice::memchr::memchr_aligned
