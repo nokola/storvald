@@ -1,4 +1,4 @@
-# `scroll_step` at commit 2c36e7422ed1c50242fc4ecbbdb2c897cb6deb96: instructions by function, 3323469 in all.
+# `scroll_step` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 3323463 in all.
 # A function's own code only: what it calls is counted at the called function.
 689182 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63868 __memcpy_avx_unaligned_erms
+63838 __memcpy_avx_unaligned_erms
 42577 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -43,7 +43,7 @@
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1417 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-1164 <turbodot::pages::PageUi>::relayout
+1188 <turbodot::pages::PageUi>::relayout
 1020 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 600 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 451 <gogo_ui::layout::LayoutCache>::patch

@@ -1,7 +1,7 @@
-# `start_program` at commit 2c36e7422ed1c50242fc4ecbbdb2c897cb6deb96: instructions by function, 748524 in all.
+# `start_program` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 748799 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-50126 __memcpy_avx_unaligned_erms
+50380 __memcpy_avx_unaligned_erms
 28086 _int_malloc
 26596 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -84,8 +84,8 @@
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-971 __memcmp_avx2_movbe
 967 <gogo_ui::layout::Lay>::size_at_flag'2
+967 __memcmp_avx2_movbe
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 910 <gogo_ui::layout::Lay>::inner_inset
 902 <gogo_ui::layout::Lay>::size_at_flag
@@ -194,7 +194,7 @@
 325 swash::internal::cmap::subtable::<&swash::font::FontRef>
 322 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>::{closure#0}>
 317 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-317 <turbodot::program::Program<storvald_perf::AppState>>::make
+315 <turbodot::program::Program<storvald_perf::AppState>>::make
 312 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 311 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 306 _int_free_chunk
@@ -246,9 +246,9 @@
 204 <parley_engine::shape::shaper::Shaper>::font_metrics
 204 gogo_ui::draw::own_opacity
 204 gogo_ui::draw::walk::{closure#2}
+202 <turbodot::pages::PageUi>::new
 200 <fontique::collection::Collection>::query
 200 <std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::sync::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::boxed::Box<yoke::yoke::Yoke<harfrust::ot::lookup::CachedLookup, alloc::sync::Arc<dyn yoke::erased::ErasedDestructor + core::marker::Send + core::marker::Sync>>>>>>::get_or_init<<harfrust::ot::lookup::LookupCache>::get::{closure#0}>::{closure#0}, !>
-199 <turbodot::pages::PageUi>::new
 198 <gogo_ui::layout::Lay>::put_fitted
 198 <harfrust::ot::lookup::context::ChainContext3 as harfrust::ot::lookup::SubtableDigests>::digest_second
 198 fontique::matching::match_font
@@ -314,6 +314,7 @@
 138 harfrust::tag_table::tags_from_complex_language
 136 <fontique::collection::query::Query>::set_attributes
 136 <parley::resolve::ResolvedDecoration<()> as core::cmp::PartialEq>::eq
+135 <turbodot::pages::PageUi>::relayout
 133 <read_fonts::model::font::Font>::new::<alloc::sync::Arc<dyn core::convert::AsRef<[u8]> + core::marker::Send + core::marker::Sync>>
 132 <harfrust::ot::lookup::LookupCache>::new
 132 <parley::layout::line_break::SubtreeHistory>::current
@@ -358,7 +359,6 @@
 112 <parley::resolve::ResolveContext>::stack
 112 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 112 parley_engine::shape::shaper::language_to_harfrust
-111 <turbodot::pages::PageUi>::relayout
 110 <parley_engine::shape::shaper::Shaper as core::default::Default>::default
 110 <turbodot::pages::PageStack>::one_and_other_slots
 109 <hashbrown::raw::RawTable<(alloc::string::String, gogo_text::parley_parts::Face)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, gogo_text::parley_parts::Face, std::hash::random::RandomState>::{closure#0}>
@@ -526,7 +526,7 @@
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 35 <turbodot::pages::PageStack>::next_selects
-34 0x00000000050dd680
+34 0x00000000050de680
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>

@@ -1,13 +1,13 @@
-# `dock_drop` at commit 2c36e7422ed1c50242fc4ecbbdb2c897cb6deb96: instructions by function, 2201366 in all.
+# `dock_drop` at commit 54ffb62faf4b5c973864f4d97e07d438a40a697d: instructions by function, 2212548 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165455 gogo_ui::runtime::resolve_into
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
+127128 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
-119442 __memcpy_avx_unaligned_erms
-115844 __memcmp_avx2_movbe
+119344 __memcpy_avx_unaligned_erms
 46068 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -51,7 +51,7 @@
 1328 gogo_ui::layout::free_axis
 1326 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>'2
 1313 <gogo_text::TextEngine>::measured_keyed
-1284 <turbodot::pages::PageUi>::relayout
+1308 <turbodot::pages::PageUi>::relayout
 1232 <gogo_ui::runtime::Resolved>::font
 1208 <gogo_ui::runtime::Runtime>::write_prop_by_id
 1194 gogo_ui::runtime::shown_for_key
@@ -74,8 +74,8 @@
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded
 567 <gogo_ui::page::Placement>::write
-552 <gogo_ui::dock::Dock>::landing_at
 535 <gogo_ui::layout::Lay>::narrow_panes
+524 <gogo_ui::dock::Dock>::landing_at
 493 <gogo_ui::dock::Dock>::line_of
 470 gogo_ui::dock::show_group
 415 gogo_ui::runtime::deref
