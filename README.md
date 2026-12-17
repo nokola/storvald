@@ -161,6 +161,7 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 | `docs/design/` | notes from when the language was designed; history, not reference |
 | `vscode/` | the VS Code extension: syntax colors, comment toggling, brackets |
 | `scripts/test-packages.sh` | packs each crate the way crates.io gets it and runs its tests from the package |
+| `scripts/name-test-failures.sh` | reads a `cargo test` output and writes each failing test as an error note on the GitHub run, which anyone can read (the run's log only the repository's admins can) |
 
 ## The examples in the docs are compiled
 
