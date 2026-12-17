@@ -704,13 +704,13 @@ widget Picker {
 ";
     let errors: Vec<Diagnostic> = errors_with("uses \"parts.gogo\"\nView page {\n    Picker size\n}\n", &[("parts.gogo", parts)]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 10, "parts.gogo"), "{}", errors[0]);
-    // A widget whose root is itself a placement: the line is still the
-    // widget's file's, though the root is built as a line of the page.
+    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 10, "parts.gogo"), "{:?}", errors[0]);
+    // A widget whose top box is itself a placement: the line is the
+    // widget's file's, as every line of its body is.
     let wrap: String = format!("{parts}widget Wrap {{\n    Stepper inner on:activate=Tap\n}}\n").replace("on:press=Grab", "on:changed=Grabbed");
     let errors: Vec<Diagnostic> = errors_with("uses \"parts.gogo\"\nView page {\n    Wrap wrapped\n}\n", &[("parts.gogo", &wrap)]);
     assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 14, "parts.gogo"), "{}", errors[0]);
+    assert_eq!((errors[0].code.as_str(), errors[0].line, errors[0].file.as_str()), ("G5005", 14, "parts.gogo"), "{:?}", errors[0]);
 }
 
 /// `build_pages` reads the widgets' code from their files: a wrong word

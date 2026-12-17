@@ -1695,10 +1695,11 @@ View page {
 A rich string with Markdown's blocks (a heading, a list, a quote, code,
 two paragraphs) is read by Markdown's reader, behind gogo's `markdown`
 feature. A program that turned the feature off
-(`default-features = false`) does not build such a text:
+(`default-features = false`) does not build such a text. For a Label on
+line 2 of `page.gogo` that holds one:
 
 ```text
-error[G2038]: this text has more of Markdown than a sentence (a heading, a list, two paragraphs, `` `code` ``) — gogo reads it with its `markdown` feature, which this program turned off; turn the feature on, or write a sentence
+page.gogo:2: error G2038: this text has more of Markdown than a sentence (a heading, a list, two paragraphs, `` `code` ``) — gogo reads it with its `markdown` feature, which this program turned off; turn the feature on, or write a sentence
 ```
 
 Fix: turn the feature on (`features = ["markdown"]`), or write the text
@@ -1978,7 +1979,7 @@ View page {
 ```
 
 ```text
-error G5005 line 9: `on:activate` on `count`: widget `Stepper` has no
+page.gogo:9: error G5005: `on:activate` on `count`: widget `Stepper` has no
 signal `activate` — its signals: `changed`; `activate` is an event of a
 node inside it; the widget's file raises a signal from it
 (`on:activate=emit(<signal>)` there), and this line wires that signal

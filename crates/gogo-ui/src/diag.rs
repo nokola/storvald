@@ -1,6 +1,7 @@
 //! Diagnostics, each with a stable G-code. At build
-//! time they fail `cargo build` (file:line); at hot reload the overlay
-//! shows them.
+//! time they fail `cargo build`; at hot reload the overlay shows them;
+//! both, and every tool, in one shape (`Diagnostic::to_text`):
+//! `main.gogo:23: error G2028: <message>`.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -37,18 +38,25 @@ impl Diagnostic {
         self.file = file.to_string();
         self
     }
-}
 
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let sev = match self.severity {
+    /// This diagnostic as one line that a person and a tool both read,
+    /// its place first: `main.gogo:23: error G2028: <message>`.
+    /// `page_file` names the file that was compiled, for a line of its
+    /// own (`file` empty); one with no line names the file alone
+    /// (`main.gogo: error …`).
+    ///
+    /// Needed so every place that shows a diagnostic shows it one way, in
+    /// the shape compilers print and editors turn into links. There is no
+    /// `Display`: a diagnostic of the page does not know the page's name.
+    pub fn to_text(&self, page_file: &str) -> String {
+        let file: &str = if self.file.is_empty() { page_file } else { &self.file };
+        let severity: &str = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        if self.file.is_empty() {
-            write!(f, "{sev} {} line {}: {}", self.code, self.line, self.message)
-        } else {
-            write!(f, "{sev} {} {} line {}: {}", self.code, self.file, self.line, self.message)
+        match self.line {
+            0 => format!("{file}: {severity} {}: {}", self.code, self.message),
+            line => format!("{file}:{line}: {severity} {}: {}", self.code, self.message),
         }
     }
 }

@@ -100,16 +100,53 @@ impl Json {
     }
 }
 
-/// Parses `text` as one JSON value. The error names the line.
-pub fn parse_json(text: &str) -> Result<Json, String> {
+/// Why a JSON text does not parse: the line of the text where reading
+/// stopped, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JsonError {
+    pub line: u32,
+    pub what: String,
+}
+
+/// Parses `text` as one JSON value.
+pub fn parse_json(text: &str) -> Result<Json, JsonError> {
     let mut p = JsonParser { bytes: text.as_bytes(), pos: 0 };
-    p.skip_space();
-    let v = p.value()?;
-    p.skip_space();
-    if p.pos != p.bytes.len() {
-        return Err(p.fail("text after the JSON value"));
+    let read = |p: &mut JsonParser| -> Result<Json, String> {
+        p.skip_space();
+        let v = p.value()?;
+        p.skip_space();
+        if p.pos != p.bytes.len() {
+            return Err(p.fail("text after the JSON value"));
+        }
+        Ok(v)
+    };
+    read(&mut p).map_err(|what| JsonError { line: p.line(), what })
+}
+
+/// Why a packer's JSON export cannot be used, and the line of its text
+/// where reading stopped when the text does not parse as JSON.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportError {
+    pub line: Option<u32>,
+    pub what: String,
+}
+
+impl From<&str> for ImportError {
+    fn from(what: &str) -> ImportError {
+        ImportError { line: None, what: what.to_string() }
     }
-    Ok(v)
+}
+
+impl From<String> for ImportError {
+    fn from(what: String) -> ImportError {
+        ImportError { line: None, what }
+    }
+}
+
+impl From<JsonError> for ImportError {
+    fn from(e: JsonError) -> ImportError {
+        ImportError { line: Some(e.line), what: e.what }
+    }
 }
 
 struct JsonParser<'a> {
@@ -119,8 +156,13 @@ struct JsonParser<'a> {
 
 impl JsonParser<'_> {
     fn fail(&self, what: &str) -> String {
-        let line = 1 + self.bytes[..self.pos.min(self.bytes.len())].iter().filter(|b| **b == b'\n').count();
-        format!("line {line}: {what}")
+        what.to_string()
+    }
+
+    /// The line of the text reading stopped on: an error is made where
+    /// reading stops, so it is the error's line.
+    fn line(&self) -> u32 {
+        1 + self.bytes[..self.pos.min(self.bytes.len())].iter().filter(|b| **b == b'\n').count() as u32
     }
 
     fn skip_space(&mut self) {
@@ -287,7 +329,7 @@ pub struct Import {
 /// Reads a TexturePacker "JSON (Hash)" or "JSON (Array)" file (also what
 /// Free Texture Packer, ShoeBox and Aseprite write). Rotated frames are
 /// refused: the packer can be told not to rotate.
-pub fn import_texture_packer(text: &str) -> Result<Import, String> {
+pub fn import_texture_packer(text: &str) -> Result<Import, ImportError> {
     let json = parse_json(text)?;
     let meta = json.get("meta").ok_or("no `meta` object — this does not look like a TexturePacker/Aseprite JSON export")?;
     let image = meta.get("image").and_then(Json::as_str).ok_or("`meta.image` is missing — the export must name its picture")?.to_string();
@@ -302,12 +344,12 @@ pub fn import_texture_packer(text: &str) -> Result<Import, String> {
             }
             out
         }
-        _ => return Err("no `frames` object or list".to_string()),
+        _ => return Err("no `frames` object or list".into()),
     };
     let mut frames = Vec::with_capacity(entries.len());
     for (file, v) in entries {
         if v.get("rotated").and_then(Json::as_bool) == Some(true) {
-            return Err(format!("`{file}` is rotated — turn off rotation in the packer (gogo draws slices upright)"));
+            return Err(format!("`{file}` is rotated — turn off rotation in the packer (gogo draws slices upright)").into());
         }
         let rect = rect4(v.get("frame")).ok_or_else(|| format!("`{file}`: `frame` needs whole-number x, y, w, h"))?;
         let untrimmed = if v.get("trimmed").and_then(Json::as_bool) == Some(true) {
@@ -319,7 +361,7 @@ pub fn import_texture_packer(text: &str) -> Result<Import, String> {
                     // Trimmed to the same box is no trim at all.
                     if sw == rect[2] && sh == rect[3] { None } else { Some([sw, sh, placed[0], placed[1]]) }
                 }
-                _ => return Err(format!("`{file}`: its trimmed pixels do not fit inside its `sourceSize`")),
+                _ => return Err(format!("`{file}`: its trimmed pixels do not fit inside its `sourceSize`").into()),
             }
         } else {
             None
@@ -385,7 +427,7 @@ mod tests {
         if let Json::Obj(members) = &v {
             assert_eq!(members.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["b", "a", "t", "n"]);
         }
-        assert!(parse_json("{\"a\": 1,\n \"b\" 2}").unwrap_err().starts_with("line 2:"));
+        assert_eq!(parse_json("{\"a\": 1,\n \"b\" 2}").unwrap_err().line, 2);
     }
 
     #[test]

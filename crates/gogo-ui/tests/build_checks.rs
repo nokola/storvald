@@ -13,7 +13,7 @@ use gogo_ui::PointEpx;
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
 fn list(diags: &[Diagnostic]) -> String {
-    diags.iter().map(|d| format!("  {d}\n")).collect()
+    diags.iter().map(|d| format!("  {}\n", d.to_text("page.gogo"))).collect()
 }
 
 fn diags(src: &str) -> Vec<Diagnostic> {

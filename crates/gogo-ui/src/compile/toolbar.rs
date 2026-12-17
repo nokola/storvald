@@ -91,22 +91,22 @@ impl Compiler<'_> {
         out.flags.push(READ.to_string());
         let template: Option<AstNode> = self.toolbar_template(&mut out);
         let Some(overflow) = n.props.iter().find(|p| p.key == "overflow") else {
-            self.error("G7029", n.line, "a `Toolbar` says what it does with tools that do not fit its width, on its own line: `overflow=more` (they wait in a list a \"…\" button at its end opens) or `overflow=wrap` (they go on to a new line)");
+            self.error_in(n.origin, "G7029", n.line, "a `Toolbar` says what it does with tools that do not fit its width, on its own line: `overflow=more` (they wait in a list a \"…\" button at its end opens) or `overflow=wrap` (they go on to a new line)");
             return out;
         };
         let is_more: bool = matches!(&overflow.value, AstValue::Ident { word, .. } if word == "more");
         if !is_more {
             if let Some(template) = &template {
-                self.error("G7029", template.line, "`template More` in a Toolbar with `overflow=wrap` — its tools go on to new lines, and it has no \"…\" button to look like anything; take the line out, or write `overflow=more`");
+                self.error_in(template.origin, "G7029", template.line, "`template More` in a Toolbar with `overflow=wrap` — its tools go on to new lines, and it has no \"…\" button to look like anything; take the line out, or write `overflow=more`");
             }
             return out;
         }
         let Some(template) = template else {
-            self.error("G7029", n.line, "a `Toolbar overflow=more` says how its \"…\" button looks, in its body: `template More .Tool, text=\"…\"` (a Button's words, and its `when` lines); with no words of its own it is gogo's plain Button");
+            self.error_in(n.origin, "G7029", n.line, "a `Toolbar overflow=more` says how its \"…\" button looks, in its body: `template More .Tool, text=\"…\"` (a Button's words, and its `when` lines); with no words of its own it is gogo's plain Button");
             return out;
         };
         if n.props.iter().any(|p| p.key == "width" && matches!(&p.value, AstValue::Ident { word, .. } if word == "hug")) {
-            self.error("G7029", n.line, "`overflow=more` with `width=hug` — a Toolbar that keeps its tools in a list takes the width it is given and no more, so as wide as what it holds is no width at all; write `width=fill` or a number");
+            self.error_in(n.origin, "G7029", n.line, "`overflow=more` with `width=hug` — a Toolbar that keeps its tools in a list takes the width it is given and no more, so as wide as what it holds is no width at all; write `width=fill` or a number");
         }
         let base: String = n.name.clone().unwrap_or_else(|| format!("toolbar{}", n.line));
         let mut diags = Vec::new();
@@ -158,15 +158,15 @@ impl Compiler<'_> {
                 continue;
             }
             if child.name.as_deref() != Some("More") {
-                self.error("G7029", child.line, format!("`template {}` in a Toolbar — a Toolbar has one, `template More`: how its \"…\" button looks", child.name.as_deref().unwrap_or_default()));
+                self.error_in(child.origin, "G7029", child.line, format!("`template {}` in a Toolbar — a Toolbar has one, `template More`: how its \"…\" button looks", child.name.as_deref().unwrap_or_default()));
             } else if found.is_some() {
-                self.error("G7029", child.line, "a second `template More` in one Toolbar — it has one \"…\" button");
+                self.error_in(child.origin, "G7029", child.line, "a second `template More` in one Toolbar — it has one \"…\" button");
             } else {
                 if let Some(param) = child.params.first() {
-                    self.error("G7029", param.line, format!("`${}` on `template More` — it takes no parameters: it says how the Toolbar's one \"…\" button looks", param.key));
+                    self.error_in(param.origin, "G7029", param.line, format!("`${}` on `template More` — it takes no parameters: it says how the Toolbar's one \"…\" button looks", param.key));
                 }
                 if let Some(toggle) = child.props.iter().find(|p| p.key == "toggle") {
-                    self.error("G7029", toggle.line, "`toggle=` on `template More` — the \"…\" button turns on while its list shows and off when it closes, by itself");
+                    self.error_in(toggle.origin, "G7029", toggle.line, "`toggle=` on `template More` — the \"…\" button turns on while its list shows and off when it closes, by itself");
                 }
                 found = Some(child.clone());
             }

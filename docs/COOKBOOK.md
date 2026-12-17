@@ -175,10 +175,12 @@ missed, in order, so 30 a second is 30 a second at any frame rate. None
 comes after the press's `release`, and the program keeps asking for frames
 while a button repeats.
 
-A half-written repeat does not build:
+A half-written repeat does not build. With `autorepeat_per_sec=[10, 30]`
+and no `autorepeat_speed_up_sec=`, the page above, saved as `page.gogo`,
+says:
 
 ```text
-error[G2024]: `autorepeat_per_sec=[from, to]` speeds up — say in how many seconds with `autorepeat_speed_up_sec=` (`autorepeat_speed_up_sec=0.9`)
+page.gogo:2: error G2024: `autorepeat_per_sec=[from, to]` speeds up — say in how many seconds with `autorepeat_speed_up_sec=` (`autorepeat_speed_up_sec=0.9`)
 ```
 
 You can now build an undo button that speeds up, a number stepper, or a
@@ -2239,10 +2241,11 @@ Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
 steps through the matches it found that way: Enter and Down go to the
 next, Shift+Enter and Up to the one before (`src/file_page.rs`).
 
-A name that is no List or Tree does not build:
+A name that is no List or Tree does not build. With `results` a Label
+in the page above, saved as `page.gogo`:
 
 ```text
-error[G2039]: `unused_keys_to=results` names a Label — the keys a field does not use go to a List or a Tree, which picks its rows by them
+page.gogo:3: error G2039: `unused_keys_to=results` names a Label — the keys a field does not use go to a List or a Tree, which picks its rows by them
 ```
 
 ---
@@ -3228,10 +3231,11 @@ takes no touch. It stays still while the page's root slides in: the
 box at rest counts. A page with bare `backdrop` over this one has the
 backdrop in the whole window again.
 
-A name that is not a box of the page's own file is a build error:
+A name that is not a box of the page's own file is a build error. With
+`backdrop in=painting` in the page above, saved as `page.gogo`:
 
 ```text
-error[G7025]: `backdrop in=painting`: no box named `painting` in this page's file — `in=` names a box written in the page's own root (a part of a widget is written in the widget's file)
+page.gogo:2: error G7025: `backdrop in=painting`: no box named `painting` in this page's file — `in=` names a box written in the page's own root (a part of a widget is written in the widget's file)
 ```
 
 A page that shows the backdrop's type a second time, in a child page
@@ -3293,10 +3297,10 @@ under it either.
 `page=` is there because the program's code picks the backdrop page
 (`host.nav.set_backdrop`), so the build could not tell otherwise which
 signals it has. With the file named, a misspelled signal does not
-build:
+build. With `on:markd=` in the page above, saved as `page.gogo`:
 
 ```text
-error[G7024]: `on:markd`: the backdrop page has no signal `markd` — `board_page.gogo` declares `marked`
+page.gogo:2: error G7024: `on:markd`: the backdrop page has no signal `markd` — `board_page.gogo` declares `marked`
 ```
 
 ---

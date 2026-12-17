@@ -447,7 +447,7 @@ View page {
 ```
 
 ```text
-error[G6007]: text theme `dark` takes the name of a theme variant — `theme dark { text_theme = … }` picks a text theme for the variant, and a text theme called `dark` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme dark { text_theme = Reader }`
+page.gogo:1: error G6007: text theme `dark` takes the name of a theme variant — `theme dark { text_theme = … }` picks a text theme for the variant, and a text theme called `dark` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme dark { text_theme = Reader }`
 ```
 
 - Errors: `G6007` (named like a theme variant), `G6008` (a
@@ -5605,7 +5605,9 @@ pub fn compile_page(source: &str) -> Option<(Page, Keys)> {
     // This page names none.
     let compiled: Compiled = compile(source, &|_| None);
     for d in &compiled.diags {
-        eprintln!("{d}"); // error G2001 line 3: unknown property ...
+        // One line, the place first: `page.gogo:3: error G2001: ...`.
+        // This text has no file, so the page is named here.
+        eprintln!("{}", d.to_text("page.gogo"));
     }
     if has_errors(&compiled.diags) {
         return None;
@@ -5742,7 +5744,7 @@ let mut rt = Runtime::new(&page);
 match reload.refresh(&mut page, &mut rt) {
     Ok(true) => { /* the page shows its file again: lay it out anew */ }
     Ok(false) => {}
-    Err(why) => eprintln!("{why}"), // menu.gogo:12 G2001 ...
+    Err(why) => eprintln!("{why}"), // menu.gogo:12: error G2001: ...
 }
 ```
 
@@ -5887,18 +5889,29 @@ default it finds none, and each shows its words.
 ui/menu.gogo:3: error G2001: `anim=` is not a gogo word — timing belongs on a `transition` line (`transition any -> held duration=0.1`); a `when` holds standing values
 ```
 
-- The build prints one line per problem: the file, the line, `error` or
-  `warning`, the code, and the message, which usually names the fix. A
-  page with an error fails the build; warnings do not.
+- Every problem is one line, its place first, as compilers print and
+  editors turn into links: `ui/main.gogo:23: error G2028: <message>` —
+  the file, the line, `error` or `warning`, the code, and the message,
+  which usually names the fix. The build, the hot reload's overlay and
+  Storvald's preview all print it this way. A page with an error fails
+  the build; warnings do not.
 - The file is the one the line is in: a problem in a file the page
   brings in with `uses` (a widget, a theme) is printed with that file's
   name and its own line, `ui/widgets/card.gogo:3: error ...`, in the
   build of every page that uses it.
+- A widget's boxes are lines of the widget's file, its top box too: an
+  error on the box a widget's body starts with names that file and line,
+  wherever the widget is placed. A word that the line placing the widget
+  writes (`Card first col_span=2`) names the placing line.
+- A message that points at a second line names it the same way:
+  `… the default slot at widgets/card.gogo:3`.
 - In code a diagnostic is a `gogo_ui::Diagnostic` (`severity`, `code`,
-  `line`, `message`, `file`); printed, it reads `error G2001 line 3: ...`.
-  `file` is empty for a line of the file that was compiled, and the
-  `uses` path for a line of a file it brought in; printed, that one
-  reads `error G2001 widgets/card.gogo line 3: ...`.
+  `line`, `message`, `file`). `file` is empty for a line of the file that
+  was compiled, and the `uses` path for a line of a file it brought in.
+  `to_text(page_file)` gives its line, naming the compiled file
+  `page_file`: `page.gogo:3: error G2001: ...`, or `widgets/card.gogo:3:
+  error G2001: ...`. A diagnostic has no `Display`: it does not know the
+  name of the page it came from.
 - The **code** is a stable search key: `docs/gogo-errors.md` holds one
   entry per code, saying what the message means and how to fix it. A code
   is never renumbered and never reused.

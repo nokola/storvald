@@ -310,7 +310,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         for d in &compiled.diags {
             // A line of a `uses` file is named with that file.
             let in_file: std::path::PathBuf = if d.file.is_empty() { path.to_path_buf() } else { dir.join(&d.file) };
-            let line = format!("{}:{}: {} {}: {}\n", in_file.display(), d.line, if d.severity == Severity::Error { "error" } else { "warning" }, d.code, d.message);
+            let line: String = format!("{}\n", Diagnostic { file: in_file.display().to_string(), ..d.clone() }.to_text(""));
             if d.severity == Severity::Error {
                 errors.push_str(&line);
             } else {
@@ -337,7 +337,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     {
         let compiled = compile_with(EDIT_BAR_GOGO, &|_: &str| None::<String>, CompileOptions { source_name: "edit_bar.gogo (built-in)", ..compile_options });
         for d in &compiled.diags {
-            let line = format!("edit_bar.gogo (built-in):{}: {} {}: {}\n", d.line, if d.severity == Severity::Error { "error" } else { "warning" }, d.code, d.message);
+            let line: String = format!("{}\n", d.to_text("edit_bar.gogo (built-in)"));
             if d.severity == Severity::Error {
                 errors.push_str(&line);
             } else {

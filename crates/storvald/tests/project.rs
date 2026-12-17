@@ -1005,7 +1005,7 @@ fn a_gogo_files_page_shows_beside_its_text() {
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Wrong\", font_colr=$ink\n}\n");
     let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/menu.gogo", "hello");
     let problem: String = problem.expect("the mistake shows");
-    assert!(problem.starts_with("Line 3: ") && problem.ends_with("Showing last good page."), "{problem}");
+    assert!(problem.starts_with("ui/menu.gogo:3: error G2001: ") && problem.ends_with("Showing last good page."), "{problem}");
     assert_eq!(words, Some("Saved".to_string()), "the last good page stays");
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Fixed\", font_color=$ink\n}\n");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Fixed".to_string())));
@@ -1021,7 +1021,7 @@ fn a_gogo_files_page_shows_beside_its_text() {
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Touched".to_string())), "the same page");
     save(&mut program, "ui/look.gogo", "$ink = #FF0000\n$ink = #00FF00\n");
     let problem: String = previewed(&mut program, "ui/menu.gogo", "hello").0.expect("a mistake in the file it uses shows");
-    assert!(problem.starts_with("look.gogo, line 2: "), "{problem}");
+    assert!(problem.starts_with("ui/look.gogo:2: error G6002: "), "{problem}");
     // The project's own picture and font, from the folder of its
     // `Cargo.toml` (here the project's): a picture that is not there shows
     // nothing, and the line over the page says which.
@@ -1795,10 +1795,10 @@ fn a_picked_box_says_why_it_is_this_size() {
     let path: PointEpx = shown_at(&mut program, "ui/menu.gogo", "path");
     click(&mut program, path, 3.0);
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
-    assert!(why.starts_with("**Label path** · [line 4](line:4)"), "{why}");
-    assert!(why.contains("Width ") && why.contains("its Row is short, and a cut label (`clip_text=` · [line 4](line:4)) gives way first."), "{why}");
-    assert!(why.contains("**Its Row** · [line 3](line:3) — 200 × ") && why.contains("; 2 boxes side by side, 4 apart; this one is box 1 of 2."), "{why}");
-    assert!(why.contains("- `clip_text=` · [line 4](line:4)"), "{why}");
+    assert!(why.starts_with("**Label path** · [menu.gogo:4](line:4)"), "{why}");
+    assert!(why.contains("Width ") && why.contains("its Row is short, and a cut label (`clip_text=` · [menu.gogo:4](line:4)) gives way first."), "{why}");
+    assert!(why.contains("**Its Row** · [menu.gogo:3](line:3) — 200 × ") && why.contains("; 2 boxes side by side, 4 apart; this one is box 1 of 2."), "{why}");
+    assert!(why.contains("- `clip_text=` · [menu.gogo:4](line:4)"), "{why}");
     let is_under: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| {
         let pane: RectEpx = rect(host.ui, PREVIEW.pane);
         rect(host.ui, PREVIEW.why_panel).y >= pane.y + pane.h
@@ -1808,9 +1808,9 @@ fn a_picked_box_says_why_it_is_this_size() {
     let copy: PointEpx = shown_at(&mut program, "ui/menu.gogo", "copy");
     click(&mut program, copy, 4.0);
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
-    assert!(why.starts_with("**Button copy** · [line 5](line:5)"), "{why}");
-    assert!(why.contains("- `padding=` · [look.gogo, line 1](line:1:ui/look.gogo)"), "{why}");
-    assert!(why.contains("- `when hovered` · [look.gogo, line 2](line:2:ui/look.gogo): `background=`, not now"), "{why}");
+    assert!(why.starts_with("**Button copy** · [menu.gogo:5](line:5)"), "{why}");
+    assert!(why.contains("- `padding=` · [look.gogo:1](line:1:ui/look.gogo)"), "{why}");
+    assert!(why.contains("- `when hovered` · [look.gogo:2](line:2:ui/look.gogo): `background=`, not now"), "{why}");
     let hovered: PointEpx = tool(&mut program, PREVIEW.as_hovered);
     tap_at(&mut program, hovered, 5.0);
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
@@ -1819,11 +1819,11 @@ fn a_picked_box_says_why_it_is_this_size() {
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "copy"), (None, Some("Copy".to_string())));
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("the same boxes: still picked");
-    assert!(why.contains("**Its Row** · [line 3](line:3) — 260 × 40 "), "the saved width, in the frame it shows: {why}");
+    assert!(why.contains("**Its Row** · [menu.gogo:3](line:3) — 260 × 40 "), "the saved width, in the frame it shows: {why}");
     let low: PointEpx = shown_at(&mut program, "ui/menu.gogo", "low");
     click(&mut program, low, 6.0);
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
-    assert!(why.starts_with("**Label low** · [line 7](line:7)"), "a box at the page's bottom: {why}");
+    assert!(why.starts_with("**Label low** · [menu.gogo:7](line:7)"), "a box at the page's bottom: {why}");
 }
 
 /// A click again with Pick at the same place picks the box under the one
@@ -2200,17 +2200,18 @@ fn a_controls_look_shows_in_its_control() {
     let picked: Vec<&str> = shown.iter().filter(|(_, is_picked, _)| *is_picked).map(|(name, _, _)| name.as_str()).collect();
     assert_eq!(picked, ["on0", "on3"], "the first Radio picked, the first Check on: {shown:?}");
     assert!(shown.iter().all(|(_, _, tall)| *tall >= Epx(20.0)), "each shows whole: {shown:?}");
-    // A `Run` sits in a Label or a Document only: its error names its own
-    // line 5, a number the page's part for `Fine` would hold.
+    // A `Run` sits in a Label or a Document only: the error on the widget's
+    // top box names its own line, 5, not a line of the page made to show
+    // the widgets, whose part for `Fine` holds that number.
     std::fs::write(folder.join("ui/odd.gogo"), "widget Fine {\n    Panel plate width=20, height=20\n}\nwidget Odd {\n    Run part\n}\n").expect("written");
     open(&mut program, "ui/odd.gogo");
     let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/odd.gogo", "name0");
-    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Odd`, line 5: a `Run` sits inside")) && words.is_none(), "{problem:?}");
+    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("ui/odd.gogo:5: error G2028: can't preview widget `Odd`: a `Run` sits inside")) && words.is_none(), "{problem:?}");
     // The same, on a box inside the widget: an error under the file's name.
     std::fs::write(folder.join("ui/deep.gogo"), "widget Deep {\n    Column inside {\n        Run part\n    }\n}\n").expect("written");
     open(&mut program, "ui/deep.gogo");
     let (problem, _): (Option<String>, Option<String>) = previewed(&mut program, "ui/deep.gogo", "name0");
-    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Deep`, line 3: a `Run` sits inside")), "{problem:?}");
+    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("ui/deep.gogo:3: error G2028: can't preview widget `Deep`: a `Run` sits inside")), "{problem:?}");
 }
 
 /// A widget's text that wraps wraps at the width the preview shows, as a

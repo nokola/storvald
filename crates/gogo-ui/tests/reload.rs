@@ -68,20 +68,20 @@ fn a_new_key_a_new_picture_and_a_typo_are_refused_at_their_line() {
     kit.save("page.gogo", &PAGE.replace("/iconSize", "/iconSizeBrandNew"));
     let errs = kit.recompile("page.gogo").unwrap_err();
     assert_eq!(errs.len(), 1, "{errs:#?}");
-    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G8004", 5), "{}", errs[0]);
-    assert!(errs[0].message.contains("iconSizeBrandNew") && errs[0].message.contains("rebuild"), "{}", errs[0]);
+    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G8004", 5), "{:?}", errs[0]);
+    assert!(errs[0].message.contains("iconSizeBrandNew") && errs[0].message.contains("rebuild"), "{:?}", errs[0]);
 
     kit.save("page.gogo", &PAGE.replace("res://a.png", "res://not_in_this_build.png"));
     let errs = kit.recompile("page.gogo").unwrap_err();
     assert_eq!(errs.len(), 1, "{errs:#?}");
-    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2021", 6), "{}", errs[0]);
-    assert!(errs[0].message.contains("not_in_this_build.png") && errs[0].message.contains("rebuild"), "{}", errs[0]);
+    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2021", 6), "{:?}", errs[0]);
+    assert!(errs[0].message.contains("not_in_this_build.png") && errs[0].message.contains("rebuild"), "{:?}", errs[0]);
 
     kit.save("page.gogo", &PAGE.replace("font_color=$accent", "font_colour=$accent"));
     let errs = kit.recompile("page.gogo").unwrap_err();
     assert!(errs.iter().all(|d| d.severity == gogo_ui::Severity::Error), "{errs:#?}");
-    assert_eq!(errs[0].line, 5, "a compile error keeps its line: {}", errs[0]);
-    assert!(errs[0].code.starts_with('G'), "{}", errs[0]);
+    assert_eq!(errs[0].line, 5, "a compile error keeps its line: {:?}", errs[0]);
+    assert!(errs[0].code.starts_with('G'), "{:?}", errs[0]);
 }
 
 /// A page compiled alone, as a tool's preview compiles a file someone
@@ -428,14 +428,14 @@ fn an_atlas_line_that_is_not_the_builds_is_refused_at_its_line() {
         kit.save("page.gogo", &text);
         let errs = kit.recompile("page.gogo").unwrap_err();
         assert_eq!(errs.len(), 1, "{what}: {errs:#?}");
-        assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2022", 1), "{what}: {}", errs[0]);
-        assert!(errs[0].message.contains("`sheet`") && errs[0].message.contains("rebuild"), "{what}: {}", errs[0]);
+        assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2022", 1), "{what}: {:?}", errs[0]);
+        assert!(errs[0].message.contains("`sheet`") && errs[0].message.contains("rebuild"), "{what}: {:?}", errs[0]);
     }
 
     kit.save("page.gogo", &format!("atlas extra source=\"res://s/sheet.png\", cell=32x32\n{SHEET}"));
     let errs = kit.recompile("page.gogo").unwrap_err();
-    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2022", 1), "{}", errs[0]);
-    assert!(errs[0].message.contains("`extra`") && errs[0].message.contains("not in this build"), "{}", errs[0]);
+    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G2022", 1), "{:?}", errs[0]);
+    assert!(errs[0].message.contains("`extra`") && errs[0].message.contains("not in this build"), "{:?}", errs[0]);
 }
 
 /// A Stepper with code whose button raises `changed`, placed once with the
@@ -452,7 +452,7 @@ fn a_reload_refuses_an_on_word_that_is_no_signal_of_the_widget() {
     kit.edit("page.gogo", "on:changed=CountChanged", "on:changed=CountChanged, on:activate=emit(Counted)");
     let errs = kit.recompile("page.gogo").unwrap_err();
     assert_eq!(errs.len(), 1, "{errs:#?}");
-    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5005", 7), "{}", errs[0]);
+    assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5005", 7), "{:?}", errs[0]);
 }
 
 /// A `code` line added, taken out or changed is refused at its line
@@ -470,7 +470,7 @@ fn a_reload_refuses_a_code_line_that_is_not_the_build_s() {
         kit.save("page.gogo", &text);
         let errs = kit.recompile("page.gogo").unwrap_err();
         assert_eq!(errs.len(), 1, "{what}: {errs:#?}");
-        assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5011", line), "{what}: {}", errs[0]);
+        assert_eq!((errs[0].code.as_str(), errs[0].line), ("G5011", line), "{what}: {:?}", errs[0]);
         assert!(errs[0].message.starts_with(message) && errs[0].message.ends_with("so this needs a rebuild"), "{what}: {}", errs[0].message);
     }
 }

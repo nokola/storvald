@@ -84,7 +84,7 @@ impl Compiler<'_> {
     pub(super) fn dock_lines(&mut self, n: &AstNode) -> AstNode {
         let name: String = n.name.clone().unwrap_or_default();
         if name.is_empty() {
-            self.error("G7028", n.line, "a `Dock` needs a name: its panes' enum is named from it (`Dock panes` gives `Pane`, `Dock work` gives `WorkPane`), and a saved layout finds it by it");
+            self.error_in(n.origin, "G7028", n.line, "a `Dock` needs a name: its panes' enum is named from it (`Dock panes` gives `Pane`, `Dock work` gives `WorkPane`), and a saved layout finds it by it");
         }
         let mut out: AstNode = n.clone();
         out.flags.push(READ.to_string());
@@ -101,7 +101,7 @@ impl Compiler<'_> {
                 ("template", Some("Tabs")) => &mut tabs,
                 ("template", Some("Splitter")) => &mut bar,
                 ("template", _) => {
-                    self.error("G7028", child.line, format!("`template {}` in a Dock — a Dock has three: `template Tab` (the body of each pane's tab), `template Tabs` (the look of each strip of tabs) and `template Splitter` (the look of each bar)", of.unwrap_or_default()));
+                    self.error_in(child.origin, "G7028", child.line, format!("`template {}` in a Dock — a Dock has three: `template Tab` (the body of each pane's tab), `template Tabs` (the look of each strip of tabs) and `template Splitter` (the look of each bar)", of.unwrap_or_default()));
                     continue;
                 }
                 ("layout", _) => &mut layout,
@@ -115,12 +115,12 @@ impl Compiler<'_> {
                         "Splitter" => "a Dock has its bars by itself, between its groups; `template Splitter` says how they look",
                         _ => "what is shown goes inside a `Pane` of its `layout` block",
                     };
-                    self.error("G7028", child.line, format!("`{other}` in a Dock's body — a Dock holds its `template` lines and its `layout` block; {hint}"));
+                    self.error_in(child.origin, "G7028", child.line, format!("`{other}` in a Dock's body — a Dock holds its `template` lines and its `layout` block; {hint}"));
                     continue;
                 }
             };
             if slot.is_some() {
-                self.error("G7028", child.line, format!("a second `{} {}` in one Dock — it has one", child.type_word, of.unwrap_or_default()));
+                self.error_in(child.origin, "G7028", child.line, format!("a second `{} {}` in one Dock — it has one", child.type_word, of.unwrap_or_default()));
                 continue;
             }
             *slot = Some(child);
@@ -136,7 +136,7 @@ impl Compiler<'_> {
                 tab.params.iter().map(|p| p.key.clone()).collect()
             }
             None => {
-                self.error("G7028", n.line, "a Dock says what a pane's tab shows: `template Tab $title=\"\" { Label text=$title }`, and each pane its `title=`");
+                self.error_in(n.origin, "G7028", n.line, "a Dock says what a pane's tab shows: `template Tab $title=\"\" { Label text=$title }`, and each pane its `title=`");
                 Vec::new()
             }
         };
@@ -144,7 +144,7 @@ impl Compiler<'_> {
         let mut panes: Vec<AstNode> = Vec::new();
         self.dock_stack(layout, layout.name.as_deref() == Some("Row"), (NO_PART, Len::Fill(1.0)), &params, &mut draft, &mut panes);
         if draft.parts.iter().all(|part| part.panes.is_empty()) {
-            self.error("G7028", layout.line, "a Dock with no `Pane` shows nothing — write at least one in its `layout` block, or a `repeat` of them in a `Tabs`");
+            self.error_in(layout.origin, "G7028", layout.line, "a Dock with no `Pane` shows nothing — write at least one in its `layout` block, or a `repeat` of them in a `Tabs`");
         }
         out.children.extend(panes.into_iter().map(AstItem::Node));
         // The pools.
@@ -180,10 +180,10 @@ impl Compiler<'_> {
     /// use for.
     fn check_dock_look(&mut self, template: &AstNode, of: &str) {
         if let Some(param) = template.params.first() {
-            self.error("G7028", param.line, format!("`${}` on `template {of}` — it takes no parameters: it says how every one of them looks", param.key));
+            self.error_in(param.origin, "G7028", param.line, format!("`${}` on `template {of}` — it takes no parameters: it says how every one of them looks", param.key));
         }
         if let Some(child) = inside(template).find(|child| of == "Tabs" || !matches!(child.type_word.as_str(), "when" | "transition")) {
-            self.error("G7028", child.line, format!("`{}` in `template {of}` — its line says how it looks (`template {of} {}`), and it holds nothing", child.type_word, if of == "Tabs" { "height=35, background=surface" } else { "thickness=1, color=border" }));
+            self.error_in(child.origin, "G7028", child.line, format!("`{}` in `template {of}` — its line says how it looks (`template {of} {}`), and it holds nothing", child.type_word, if of == "Tabs" { "height=35, background=surface" } else { "thickness=1, color=border" }));
         }
     }
 
@@ -193,7 +193,7 @@ impl Compiler<'_> {
         let what: &str = &n.type_word;
         let (key, along, across, stack): (PropKey, &str, &str, &str) = if is_sideways { (PropKey::Width, "width", "height", "Row") } else { (PropKey::Height, "height", "width", "Column") };
         if let Some(p) = n.props.iter().find(|p| p.key == across) {
-            self.error("G7028", p.line, format!("`{across}=` on a {what} in a {stack} — it is as {} as the {stack}; its size there is `{along}=`", if is_sideways { "tall" } else { "wide" }));
+            self.error_in(p.origin, "G7028", p.line, format!("`{across}=` on a {what} in a {stack} — it is as {} as the {stack}; its size there is `{along}=`", if is_sideways { "tall" } else { "wide" }));
         }
         let Some(p) = n.props.iter().find(|p| p.key == along) else { return Len::Fill(1.0) };
         let value: Value = self.value(&p.value, p.line, Some(key)).for_key(key);
@@ -202,7 +202,7 @@ impl Compiler<'_> {
             Some(Sizing::Exact(size)) => Len::Exact(size),
             Some(Sizing::Fill(share)) => Len::Fill(share),
             _ => {
-                self.error("G7028", p.line, format!("`{along}=` of a {what} in a Dock is a number (`{along}=260`) or `fill` — a person drags its edge, and a box as large as its content has none to drag"));
+                self.error_in(p.origin, "G7028", p.line, format!("`{along}=` of a {what} in a Dock is a number (`{along}=260`) or `fill` — a person drags its edge, and a box as large as its content has none to drag"));
                 Len::Fill(1.0)
             }
         }
@@ -230,9 +230,9 @@ impl Compiler<'_> {
                     let size: Len = self.dock_size(child, is_sideways);
                     self.dock_group(child, (at, size), params, draft, panes);
                 }
-                "repeat" => self.error("G7028", child.line, "a `repeat` of panes goes in a `Tabs`: its panes share that place, behind their tabs — `Tabs editors { repeat open by $item.path { Pane file title=$item.name } }`"),
-                "Splitter" => self.error("G7028", child.line, "a `Splitter` in a Dock — a Dock has its bars by itself, between its groups; `template Splitter` says how they look"),
-                other => self.error("G7028", child.line, format!("`{other}` in a Dock's `layout` block — the block holds `Row`, `Column`, `Tabs` and `Pane`; what is shown goes inside a `Pane`")),
+                "repeat" => self.error_in(child.origin, "G7028", child.line, "a `repeat` of panes goes in a `Tabs`: its panes share that place, behind their tabs — `Tabs editors { repeat open by $item.path { Pane file title=$item.name } }`"),
+                "Splitter" => self.error_in(child.origin, "G7028", child.line, "a `Splitter` in a Dock — a Dock has its bars by itself, between its groups; `template Splitter` says how they look"),
+                other => self.error_in(child.origin, "G7028", child.line, format!("`{other}` in a Dock's `layout` block — the block holds `Row`, `Column`, `Tabs` and `Pane`; what is shown goes inside a `Pane`")),
             }
         }
     }
@@ -242,10 +242,10 @@ impl Compiler<'_> {
     fn refuse_dock_words(&mut self, n: &AstNode, what: &str) {
         let hint: &str = if what == "Tabs" { "the look of the strips is `template Tabs`'s" } else { "a look goes on the Dock, or on a Pane" };
         if let Some(p) = n.props.iter().find(|p| !matches!(p.key.as_str(), "width" | "height")) {
-            self.error("G7028", p.line, format!("`{}=` on a {what} of a Dock's `layout` block — the line says where panes are, and takes a size alone; {hint}", p.key));
+            self.error_in(p.origin, "G7028", p.line, format!("`{}=` on a {what} of a Dock's `layout` block — the line says where panes are, and takes a size alone; {hint}", p.key));
         }
         if let Some(style) = n.styles.first() {
-            self.error("G7028", n.line, format!("`.{style}` on a {what} of a Dock's `layout` block — the line says where panes are; {hint}"));
+            self.error_in(n.origin, "G7028", n.line, format!("`.{style}` on a {what} of a Dock's `layout` block — the line says where panes are; {hint}"));
         }
     }
 
@@ -254,11 +254,11 @@ impl Compiler<'_> {
     fn dock_group(&mut self, n: &AstNode, place: (u32, Len), params: &[String], draft: &mut DockDraft, panes: &mut Vec<AstNode>) {
         self.refuse_dock_words(n, "Tabs");
         let Some(name) = n.name.clone() else {
-            self.error("G7028", n.line, "a `Tabs` of a Dock needs a name: a saved layout finds the group by it — `Tabs editors { … }`");
+            self.error_in(n.origin, "G7028", n.line, "a `Tabs` of a Dock needs a name: a saved layout finds the group by it — `Tabs editors { … }`");
             return;
         };
         if draft.parts.iter().any(|part| part.name.as_ref() == Some(&name)) {
-            self.error("G7028", n.line, format!("a second `Tabs {name}` in one Dock — a saved layout finds a group by its name"));
+            self.error_in(n.origin, "G7028", n.line, format!("a second `Tabs {name}` in one Dock — a saved layout finds a group by its name"));
         }
         let mut part = PartDraft { parent: place.0, kind: Kind::Tabs, size: place.1, name: Some(name.clone()), empty: None, panes: Vec::new() };
         for child in inside(n) {
@@ -272,11 +272,11 @@ impl Compiler<'_> {
                 "repeat" => {
                     let rows: Vec<&AstNode> = inside(child).collect();
                     let (Some(repeat), [row]) = (child.name.clone(), rows.as_slice()) else {
-                        self.error("G7028", child.line, "a `repeat` of a Dock has a name and makes one `Pane` an item: `repeat open by $item.path { Pane file title=$item.name { … } }`");
+                        self.error_in(child.origin, "G7028", child.line, "a `repeat` of a Dock has a name and makes one `Pane` an item: `repeat open by $item.path { Pane file title=$item.name { … } }`");
                         continue;
                     };
                     if row.type_word != "Pane" || !child.clauses.iter().any(|(word, _)| word == "by") {
-                        self.error("G7028", child.line, "a `repeat` of a Dock makes `Pane`s and needs `by`: a pane is known by its item's key, in the page's handlers and in a saved layout — `repeat open by $item.path { Pane file title=$item.name { … } }`");
+                        self.error_in(child.origin, "G7028", child.line, "a `repeat` of a Dock makes `Pane`s and needs `by`: a pane is known by its item's key, in the page's handlers and in a saved layout — `repeat open by $item.path { Pane file title=$item.name { … } }`");
                         continue;
                     }
                     self.refuse_pane_size(row);
@@ -293,9 +293,9 @@ impl Compiler<'_> {
                     panes.push(block);
                     part.empty = Some(node);
                 }
-                "empty" => self.error("G7028", child.line, "a second `empty { }` in one `Tabs` — it is what the group shows with no pane in it"),
-                "Tab" => self.error("G7028", child.line, "a `Tab` in a Dock's `Tabs` — write a `Pane`: its tab is made from `template Tab`, and it moves with it"),
-                other => self.error("G7028", child.line, format!("`{other}` in a `Tabs` of a Dock — it holds `Pane`s, `repeat`s of them, and one `empty {{ }}`")),
+                "empty" => self.error_in(child.origin, "G7028", child.line, "a second `empty { }` in one `Tabs` — it is what the group shows with no pane in it"),
+                "Tab" => self.error_in(child.origin, "G7028", child.line, "a `Tab` in a Dock's `Tabs` — write a `Pane`: its tab is made from `template Tab`, and it moves with it"),
+                other => self.error_in(child.origin, "G7028", child.line, format!("`{other}` in a `Tabs` of a Dock — it holds `Pane`s, `repeat`s of them, and one `empty {{ }}`")),
             }
         }
         draft.parts.push(part);
@@ -303,7 +303,7 @@ impl Compiler<'_> {
 
     fn refuse_pane_size(&mut self, pane: &AstNode) {
         if let Some(p) = pane.props.iter().find(|p| matches!(p.key.as_str(), "width" | "height")) {
-            self.error("G7028", p.line, format!("`{}=` on a Pane in a `Tabs` — its panes share one place, and the `Tabs` line says its size; a Pane says how small it goes (`min_{}=`)", p.key, p.key));
+            self.error_in(p.origin, "G7028", p.line, format!("`{}=` on a Pane in a `Tabs` — its panes share one place, and the `Tabs` line says its size; a Pane says how small it goes (`min_{}=`)", p.key, p.key));
         }
     }
 
@@ -313,14 +313,14 @@ impl Compiler<'_> {
     /// `Tab` in it, each with its words. `None` for a line that was refused.
     fn dock_pane(&mut self, n: &AstNode, params: &[String], is_repeat: bool) -> Option<(PaneDraft, AstNode)> {
         let Some(name) = n.name.clone() else {
-            self.error("G7028", n.line, "a `Pane` needs a name: it is the pane's variant in the page's handlers (`Pane files` gives `Pane::Files`), and a saved layout finds it by it");
+            self.error_in(n.origin, "G7028", n.line, "a `Pane` needs a name: it is the pane's variant in the page's handlers (`Pane files` gives `Pane::Files`), and a saved layout finds it by it");
             return None;
         };
         if let Some(child) = inside(n).find(|child| child.type_word == "Tab") {
-            self.error("G7028", child.line, "a `Tab` in a Pane — the tab of every pane is made from the Dock's `template Tab`; the Pane's line gives its `$params`");
+            self.error_in(child.origin, "G7028", child.line, "a `Tab` in a Pane — the tab of every pane is made from the Dock's `template Tab`; the Pane's line gives its `$params`");
         }
         if is_repeat && let Some(p) = n.props.iter().find(|p| p.key == "selected") {
-            self.error("G7028", p.line, "`selected=` on the Pane of a `repeat` would pick every one — code picks one by its key (`rt.pick_tab`)");
+            self.error_in(p.origin, "G7028", p.line, "`selected=` on the Pane of a `repeat` would pick every one — code picks one by its key (`rt.pick_tab`)");
         }
         let (mut of_tab, mut of_pane): (Vec<AstProp>, Vec<AstProp>) = (Vec::new(), Vec::new());
         let (mut least, mut most): ([Epx; 2], [Option<Epx>; 2]) = Default::default();
@@ -335,7 +335,7 @@ impl Compiler<'_> {
             } else if let Some(key @ (PropKey::MinWidth | PropKey::MinHeight | PropKey::MaxWidth | PropKey::MaxHeight)) = key {
                 let value: Value = self.value(&p.value, p.line, Some(key)).for_key(key);
                 let Value::VLen(limit) = crate::runtime::deref(&self.page, NO_STR, value) else {
-                    self.error("G7028", p.line, format!("`{}=` of a Pane is a number", p.key));
+                    self.error_in(p.origin, "G7028", p.line, format!("`{}=` of a Pane is a number", p.key));
                     continue;
                 };
                 let axis: usize = usize::from(matches!(key, PropKey::MinHeight | PropKey::MaxHeight));
@@ -343,10 +343,10 @@ impl Compiler<'_> {
             } else if key == Some(PropKey::Visibility) {
                 let value: Value = self.value(&p.value, p.line, key).for_key(PropKey::Visibility);
                 match Visibility::from_value(crate::runtime::deref(&self.page, NO_STR, value), &self.page, PropKey::Visibility) {
-                    Some(Visibility::Gone) if is_repeat => self.error("G7028", p.line, "`visibility=gone` on the Pane of a `repeat` would hide every one — code hides one (`set_visible`), or leaves its item out"),
+                    Some(Visibility::Gone) if is_repeat => self.error_in(p.origin, "G7028", p.line, "`visibility=gone` on the Pane of a `repeat` would hide every one — code hides one (`set_visible`), or leaves its item out"),
                     Some(Visibility::Gone) => is_hidden = true,
                     Some(Visibility::Visible) => {}
-                    _ => self.error("G7028", p.line, "`visibility=` of a Pane is `gone` (hidden with its tab until code shows it) or `visible` — a hidden pane keeps no room"),
+                    _ => self.error_in(p.origin, "G7028", p.line, "`visibility=` of a Pane is `gone` (hidden with its tab until code shows it) or `visible` — a hidden pane keeps no room"),
                 }
             } else if !matches!(p.key.as_str(), "width" | "height" | "selected") {
                 // `title=` with no `$title`: the slip a reader makes first.
@@ -354,7 +354,7 @@ impl Compiler<'_> {
                     _ if params.is_empty() => format!("a word of its own is a `$param` of the Dock's template: `template Tab ${}=\"\" {{ … }}`", p.key),
                     _ => format!("the Dock's `template Tab` takes {}", params.iter().map(|word| format!("`{word}=`")).collect::<Vec<_>>().join(", ")),
                 };
-                self.error("G7028", p.line, format!("`{}=` is no word of a Pane — {hint}", p.key));
+                self.error_in(p.origin, "G7028", p.line, format!("`{}=` is no word of a Pane — {hint}", p.key));
             }
         }
         let mut pane: AstNode = made(n, "Pane", Some(name.clone()), of_pane, vec![made(n, "Tab", None, of_tab, Vec::new())]);

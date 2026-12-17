@@ -292,27 +292,37 @@ fn widget_at(text: &str, line: u32) -> Option<&str> {
     text.lines().take(line as usize).filter_map(declared_on).last()
 }
 
+/// The line of `text`, a `.gogo` file, that declares the widget `name`.
+fn declared_line(text: &str, name: &str) -> Option<u32> {
+    text.lines().position(|line| declared_on(line) == Some(name)).map(|at| at as u32 + 1)
+}
+
 /// What the preview says of `diag`, an error of the page that shows the
-/// widgets of the file `file` (`parts.gogo`, its text `text`), whose
-/// widgets' parts lie at `parts` (`widgets_page`): the widget that cannot
-/// show, why, and the line of the file the error is on, if any.
+/// widgets of the project's file `path` (its text `text`, which that page
+/// `uses` as `file`), whose widgets' parts of that page lie at `parts`
+/// (`widgets_page`): the line of the file, the widget that cannot show,
+/// and why (`ui/odd.gogo:5: error G2028: can't preview widget `Odd`: …`).
+/// `asked` gives the project's path of each file a compile asked for.
 ///
-/// Needed so the error names the widget that cannot show, not a line of a
-/// page nobody wrote.
-///
-/// Gotcha: an error on a widget's top box names the file that places the
-/// widget, the page here, with a line of the widget's own file: a line no
-/// part of the page holds is such a line (the page's lines come after the
-/// file's).
-fn widget_problem(diag: &Diagnostic, parts: &[(RangeInclusive<u32>, String)], file: &str, text: &str) -> String {
-    let is_files_line: bool = diag.file == file || (diag.file.is_empty() && diag.line as usize <= text.lines().count());
-    if let Some((_, widget)) = parts.iter().find(|(lines, _)| diag.file.is_empty() && lines.contains(&diag.line)) {
-        format!("Can't preview widget `{widget}`: {}", diag.message)
-    } else if let Some(widget) = widget_at(text, diag.line).filter(|_| is_files_line) {
-        format!("Can't preview widget `{widget}`, line {}: {}", diag.line, diag.message)
+/// Needed so the error names the widget that cannot show at a line of its
+/// file, not at a line of a page nobody wrote: an error on the line of
+/// that page that places a widget goes to the widget's `widget` line.
+fn widget_problem(diag: &Diagnostic, parts: &[(RangeInclusive<u32>, String)], path: &str, file: &str, text: &str, asked: &[(String, String)]) -> String {
+    let (line, widget): (u32, Option<&str>) = if diag.file.is_empty() {
+        match parts.iter().find(|(lines, _)| lines.contains(&diag.line)) {
+            Some((_, widget)) => (declared_line(text, widget).unwrap_or(0), Some(widget.as_str())),
+            None => (0, None),
+        }
+    } else if diag.file == file {
+        (diag.line, widget_at(text, diag.line))
     } else {
-        in_words(diag)
-    }
+        return problem_text(diag, path, asked);
+    };
+    let message: String = match widget {
+        Some(widget) => format!("can't preview widget `{widget}`: {}", diag.message),
+        None => diag.message.clone(),
+    };
+    Diagnostic { file: path.to_string(), line, message, ..diag.clone() }.to_text(path)
 }
 
 /// A page that shows each widget of `widgets`, declared in the file `file`
@@ -329,17 +339,12 @@ fn widget_problem(diag: &Diagnostic, parts: &[(RangeInclusive<u32>, String)], fi
 /// width, and a text that wraps shows as one line cut at the edge. A row,
 /// a control's look and a Radio do not build on their own.
 ///
-/// The page's own lines come after the `file_lines` lines of the file:
-/// an error on a widget's top box comes with a line of the file, under
-/// the page's name (`widget_problem`).
-///
 /// Gotcha: a widget wider than the preview is cut at its edge, as a page
 /// is.
 ///
 /// Returns the page's text, and the lines of each widget's part of it.
-fn widgets_page(file: &str, file_lines: usize, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
-    let mut text: String = "\n".repeat(file_lines);
-    text.push_str(&format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n"));
+fn widgets_page(file: &str, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
+    let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
     let mut lines: Vec<(RangeInclusive<u32>, String)> = Vec::with_capacity(widgets.len());
     for (at, widget) in widgets.iter().enumerate() {
         let name: &str = &widget.name;
@@ -386,14 +391,16 @@ fn internal_error(why: &str) -> String {
     format!("Internal gogo error. Please contact the developers: {why}")
 }
 
-/// `diag`, an error of a compile, in words with its line: "Line 12: …", or
-/// "look.gogo, line 3: …" for a line of a file the page `uses`.
-fn in_words(diag: &Diagnostic) -> String {
-    match (diag.file.as_str(), diag.line) {
-        ("", 0) => diag.message.clone(),
-        ("", line) => format!("Line {line}: {}", diag.message),
-        (file, line) => format!("{file}, line {line}: {}", diag.message),
-    }
+/// `diag`, an error of the compile of the project's file `path`, as the
+/// preview says it: its place first, by the project's paths, as a build
+/// prints it (`ui/look.gogo:3: error G2001: …`). `asked` gives the
+/// project's path of each file the compile asked for.
+fn problem_text(diag: &Diagnostic, path: &str, asked: &[(String, String)]) -> String {
+    let file: String = match diag.file.as_str() {
+        "" => path.to_string(),
+        name => asked.iter().find(|(asked, _)| asked == name).map_or_else(|| name.to_string(), |(_, found)| found.clone()),
+    };
+    Diagnostic { file, ..diag.clone() }.to_text(path)
 }
 
 /// Where the `res://` paths of a `.gogo` file of a project are looked for.
@@ -481,7 +488,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     };
     let options = || CompileOptions { source_name: name, assets: Some(&read_asset), keeps_word_lines: true, ..CompileOptions::default() };
     let mut compiled: Compiled = compile_with(&text, &loader, options());
-    let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words);
+    let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(|diag| problem_text(diag, path, &asked.borrow()));
     // A file of widgets: its own widgets, each one under another.
     let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
     if is_widgets {
@@ -489,11 +496,11 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
         if own.is_empty() {
             return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish());
         }
-        let (shown, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, text.lines().count(), &own);
+        let (shown, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
-            let problem: String = widget_problem(diag, &parts, name, &text);
+            let problem: String = widget_problem(diag, &parts, path, name, &text, &asked.borrow());
             return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish());
         }
     }
@@ -1034,16 +1041,14 @@ fn place_of_link(address: &str) -> Option<BoxLine> {
     Some(BoxLine { file: file.map(str::to_string), line: line.parse().ok()? })
 }
 
-/// ` · [line 12](line:12)`, or ` · [look.gogo, line 3](…)` for a line of
-/// another file: the link the readout puts after what a line wrote.
-/// Empty with no place.
-fn link_text(at: Option<BoxLine>) -> String {
+/// ` · [menu.gogo:12](line:12)`, or ` · [look.gogo:3](…)` for a line of
+/// another file: the link the readout puts after what a line wrote, named
+/// by its file's name and its line. `page_path` is the previewed file's
+/// path, for a line of its own. Empty with no place.
+fn link_text(at: Option<BoxLine>, page_path: &str) -> String {
     let Some(at) = at else { return String::new() };
-    let name: String = match &at.file {
-        None => format!("line {}", at.line),
-        Some(file) => format!("{}, line {}", file.rsplit('/').next().unwrap_or(file), at.line),
-    };
-    format!(" · [{name}]({})", link_to(&at))
+    let file: &str = at.file.as_deref().unwrap_or(page_path);
+    format!(" · [{}:{}]({})", file.rsplit('/').next().unwrap_or(file), at.line, link_to(&at))
 }
 
 /// The readout of `node`, the box picked, as Markdown: why it is as wide
@@ -1055,10 +1060,11 @@ fn link_text(at: Option<BoxLine>) -> String {
 /// Needed so a size can be understood without reading the layout's
 /// rules, and the line to change is one click away.
 fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtime, words: &Words, line_of: &dyn Fn(NodeId) -> Option<BoxLine>) -> String {
+    let link = |at: Option<BoxLine>| link_text(at, &words.path);
     let box_node = &page.nodes[node.index()];
     let kind: &str = if box_node.widget != NO_STR { page.str(box_node.widget) } else { box_node.kind.word() };
     let name: &str = if box_node.name != NO_STR { page.str(box_node.name) } else { "" };
-    let mut out: String = format!("**{kind} {name}**{}", link_text(line_of(node)));
+    let mut out: String = format!("**{kind} {name}**{}", link(line_of(node)));
     // The line of the last word of `keys` written for the box.
     let word_at = |keys: &[PropKey]| words.lines.of(node).filter(|word| keys.contains(&word.key)).last().and_then(|word| words.place(word.file, word.line));
     let parent: String = match &story.parent {
@@ -1067,12 +1073,12 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
     };
     let sides = [(&story.width, "Width", "wide", "narrower", "wider", [PropKey::Width, PropKey::Size], PropKey::MinWidth, PropKey::MaxWidth, "width", "halign", "height"), (&story.height, "Height", "tall", "shorter", "taller", [PropKey::Height, PropKey::Size], PropKey::MinHeight, PropKey::MaxHeight, "height", "valign", "width")];
     for (side, title, big, smaller, bigger, size_keys, min_key, max_key, word, align, other) in sides {
-        let size_link: String = link_text(word_at(&size_keys));
+        let size_link: String = link(word_at(&size_keys));
         let holds: String = num(side.holds);
         let why: String = match side.why {
             SizeWhy::Written => format!("the number written for it{size_link}"),
-            SizeWhy::Floor => format!("raised to its `min_{word}=`{}; what it holds is {holds}", link_text(word_at(&[min_key, PropKey::MinSize]))),
-            SizeWhy::Cap => format!("cut to its `max_{word}=`{}; what it holds is {holds}", link_text(word_at(&[max_key]))),
+            SizeWhy::Floor => format!("raised to its `min_{word}=`{}; what it holds is {holds}", link(word_at(&[min_key, PropKey::MinSize]))),
+            SizeWhy::Cap => format!("cut to its `max_{word}=`{}; what it holds is {holds}", link(word_at(&[max_key]))),
             SizeWhy::Hugs => format!("as {big} as what it holds{size_link}"),
             SizeWhy::FillsRoom { room, is_stretched: true } => format!("all the {} {parent} gives it: no `{word}=` and no `{align}=`", num(room)),
             SizeWhy::FillsRoom { room, is_stretched: false } => format!("`{word}=fill`{size_link}: all the {} {parent} gives it", num(room)),
@@ -1084,9 +1090,9 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
                 };
                 format!("`{word}=fill`{size_link}: what {parent} has left after the other boxes and the spacing ({}){shared}", num(left))
             }
-            SizeWhy::GivesWay { words: wide } => format!("{smaller} than its words ({}): {parent} is short, and a cut label (`clip_text=`{}) gives way first", num(wide), link_text(word_at(&[PropKey::ClipText]))),
+            SizeWhy::GivesWay { words: wide } => format!("{smaller} than its words ({}): {parent} is short, and a cut label (`clip_text=`{}) gives way first", num(wide), link(word_at(&[PropKey::ClipText]))),
             SizeWhy::Content { room } => format!("{bigger} than the {} {parent} gives it: a box that fills is never {smaller} than what it holds", num(room)),
-            SizeWhy::Aspect => format!("worked out from its {other} by `aspect=`{}", link_text(word_at(&[PropKey::Aspect]))),
+            SizeWhy::Aspect => format!("worked out from its {other} by `aspect=`{}", link(word_at(&[PropKey::Aspect]))),
             SizeWhy::ByParent => format!("{parent} gives it this place"),
         };
         out.push_str(&format!("{HARD_BREAK}**{title} {}** — {why}.", num(side.size)));
@@ -1097,7 +1103,7 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
                 Some(line) => format!("; {} boxes {}, {} apart; this one is box {} of {}", line.count, if line.is_across { "side by side" } else { "one under another" }, num(line.spacing), line.place + 1, line.count),
                 None => String::new(),
             };
-            out.push_str(&format!("{HARD_BREAK}**Its {}**{} — {} × {} inside its padding{in_line}.", page.nodes[parent.node.index()].kind.word(), link_text(line_of(parent.node)), num(parent.room.w), num(parent.room.h)));
+            out.push_str(&format!("{HARD_BREAK}**Its {}**{} — {} × {} inside its padding{in_line}.", page.nodes[parent.node.index()].kind.word(), link(line_of(parent.node)), num(parent.room.w), num(parent.room.h)));
         }
         None => out.push_str(&format!("{HARD_BREAK}It is the page's root: it has the whole page.")),
     }
@@ -1117,7 +1123,7 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
         out.push_str("**Written for it**\n\n");
     }
     for (key, at) in &written {
-        out.push_str(&format!("- `{}=`{}\n", key.word(), link_text(at.clone())));
+        out.push_str(&format!("- `{}=`{}\n", key.word(), link(at.clone())));
     }
     for (when, at) in whens {
         let mut keys: Vec<&str> = page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize].iter().map(|prop| prop.key.word()).collect();
@@ -1125,7 +1131,7 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
         let shown: String = keys.iter().map(|key| format!("`{key}=`")).collect::<Vec<String>>().join(", ");
         let of: NodeId = if when.of == NO_NODE { node } else { when.of };
         let now: &str = if runtime.state_active(page, of, when.state) { "now" } else { "not now" };
-        out.push_str(&format!("- `when {}`{}: {shown}, {now}\n", when.state.word(page), link_text(at)));
+        out.push_str(&format!("- `when {}`{}: {shown}, {now}\n", when.state.word(page), link(at)));
     }
     out
 }
@@ -1148,23 +1154,27 @@ mod tests {
     }
 
     /// An error of the page of a file's widgets names the widget that
-    /// cannot show: by its part of the page, or by the line of the file the
-    /// error is on, under the page's name or the file's.
+    /// cannot show, at a line of the file: the error's own line, or the
+    /// widget's `widget` line for a line of the page made to show them.
+    /// An error in another file names that file, by the project's path.
     ///
-    /// Red when an error on a line of the file is taken for a line of the
-    /// page, and names the widget whose part holds that number.
+    /// Red when an error names a line of the page nobody wrote, names the
+    /// widget whose part of that page holds the line number, or names a
+    /// file by the name its `uses` line gives it.
     #[test]
     fn an_error_names_the_widget_that_cannot_show() {
         let text: &str = "widget Fine {\n    Panel p width=10, height=10\n}\nwidget Odd {\n    Run part\n}\n";
         let widget = |name: &str| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root: Some(Kind::Panel), host: None };
         let (fine, odd): (WidgetInfo, WidgetInfo) = (widget("Fine"), widget("Odd"));
-        let (_, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("odd.gogo", text.lines().count(), &[&fine, &odd]);
-        let problem = |file: &str, line: u32| widget_problem(&Diagnostic { file: file.to_string(), ..Diagnostic::error("G2028", line, "why") }, &parts, "odd.gogo", text);
-        assert_eq!(problem("", 5), "Can't preview widget `Odd`, line 5: why", "a line of the file, under the page's name");
-        assert_eq!(problem("odd.gogo", 2), "Can't preview widget `Fine`, line 2: why", "a line of the file, under its name");
-        assert_eq!(problem("", *parts[1].0.start() + 2), "Can't preview widget `Odd`: why", "a line of the page");
-        assert_eq!(problem("look.gogo", 3), "look.gogo, line 3: why", "a line of another file");
+        let (_, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("odd.gogo", &[&fine, &odd]);
+        let asked: [(String, String); 1] = [("look.gogo".to_string(), "ui/look.gogo".to_string())];
+        let problem = |file: &str, line: u32| widget_problem(&Diagnostic { file: file.to_string(), ..Diagnostic::error("G2028", line, "why") }, &parts, "ui/odd.gogo", "odd.gogo", text, &asked);
+        assert_eq!(problem("odd.gogo", 5), "ui/odd.gogo:5: error G2028: can't preview widget `Odd`: why", "a line of the file");
+        assert_eq!(problem("odd.gogo", 2), "ui/odd.gogo:2: error G2028: can't preview widget `Fine`: why");
+        assert_eq!(problem("", *parts[1].0.start() + 2), "ui/odd.gogo:4: error G2028: can't preview widget `Odd`: why", "a line of the page made here");
+        assert_eq!(problem("look.gogo", 3), "ui/look.gogo:3: error G2028: why", "a line of another file");
         assert_eq!((widget_at(text, 3), widget_at(text, 4), widget_at("// top\n", 1)), (Some("Fine"), Some("Odd"), None));
+        assert_eq!((declared_line(text, "Odd"), declared_line(text, "Gone")), (Some(4), None));
     }
 
     /// A compile that crashes brings its message as an internal error; one
@@ -1195,8 +1205,8 @@ mod tests {
             widget("Face", Some(Kind::Panel), Some(Kind::Button)),
             widget("SizeRadio", Some(Kind::Radio), None),
         ];
-        let (text, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("parts.gogo", 9, &widgets.iter().collect::<Vec<&WidgetInfo>>());
-        assert!(text.starts_with("\n\n\n\n\n\n\n\n\nuses \"parts.gogo\"\n"), "the page's lines after the file's 9: {text}");
+        let (text, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("parts.gogo", &widgets.iter().collect::<Vec<&WidgetInfo>>());
+        assert!(text.starts_with("uses \"parts.gogo\"\n"), "{text}");
         let all: Vec<&str> = text.lines().collect();
         for (at, (range, name)) in lines.iter().enumerate() {
             let part: &[&str] = &all[*range.start() as usize - 1..*range.end() as usize];
@@ -1219,7 +1229,8 @@ mod tests {
         }
         assert_eq!(place_of_link("https://example.com"), None);
         assert_eq!(place_of_link("line:x"), None);
-        assert_eq!(link_text(Some(BoxLine { file: Some("ui/look.gogo".to_string()), line: 3 })), " · [look.gogo, line 3](line:3:ui/look.gogo)");
+        assert_eq!(link_text(Some(BoxLine { file: Some("ui/look.gogo".to_string()), line: 3 }), "ui/menu.gogo"), " · [look.gogo:3](line:3:ui/look.gogo)");
+        assert_eq!(link_text(Some(BoxLine { file: None, line: 12 }), "ui/menu.gogo"), " · [menu.gogo:12](line:12)", "a line of the file itself, by its name");
         assert_eq!((num(Epx(236.0)), num(Epx(12.25)), num(Epx(0.04))), ("236".to_string(), "12.3".to_string(), "0".to_string()));
     }
 

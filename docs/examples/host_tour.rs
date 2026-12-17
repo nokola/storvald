@@ -32,7 +32,9 @@ pub fn compile_page(source: &str) -> Option<(Page, Keys)> {
     // This page names none.
     let compiled: Compiled = compile(source, &|_| None);
     for d in &compiled.diags {
-        eprintln!("{d}"); // error G2001 line 3: unknown property ...
+        // One line, the place first: `page.gogo:3: error G2001: ...`.
+        // This text has no file, so the page is named here.
+        eprintln!("{}", d.to_text("page.gogo"));
     }
     if has_errors(&compiled.diags) {
         return None;

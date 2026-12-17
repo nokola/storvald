@@ -30,8 +30,10 @@ fn main() {
     // 1. Compile. This page names no other file, so the loader that
     //    `uses "..."` lines would call has nothing to answer.
     let compiled: Compiled = compile(PAGE, &|_| None);
+    // Each in one line, its place first: `hello.gogo:4: error G2001: …`.
+    // The page has no file, so it is named here.
     for d in &compiled.diags {
-        println!("{:?} {} at line {}: {}", d.severity, d.code, d.line, d.message);
+        println!("{}", d.to_text("hello.gogo"));
     }
     assert!(!has_errors(&compiled.diags), "the page does not compile");
     let page: Page = compiled.page;

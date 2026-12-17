@@ -441,9 +441,9 @@ pub struct Refused {
 }
 
 impl std::fmt::Display for Refused {
-    /// One line per problem, the file first: `effect_page.gogo:41 G0057
-    /// <message>` for an error at a line, `effect_page.gogo: <reason>`
-    /// for the rest.
+    /// One line per problem, the file first: `effect_page.gogo:41: error
+    /// G0057: <message>` for an error at a line (`Diagnostic::to_text`),
+    /// `effect_page.gogo: <reason>` for the rest.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.why {
             Why::Errors(errors) => {
@@ -452,8 +452,7 @@ impl std::fmt::Display for Refused {
                         writeln!(f)?;
                     }
                     // A line of a `uses` file is named with that file.
-                    let file: &str = if d.file.is_empty() { &self.file } else { &d.file };
-                    write!(f, "{}:{} {} {}", file, d.line, d.code, d.message)?;
+                    write!(f, "{}", d.to_text(&self.file))?;
                 }
                 Ok(())
             }

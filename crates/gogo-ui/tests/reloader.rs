@@ -166,7 +166,7 @@ fn a_save_that_cannot_be_shown_changes_nothing_and_says_why() {
     let refused: Refused = reload.refresh(&mut page, &mut rt).unwrap_err();
     let Why::Errors(errors) = &refused.why else { panic!("{refused}") };
     assert_eq!(errors[0].line, 4);
-    assert!(refused.to_string().starts_with(&format!("page.gogo:4 {} ", errors[0].code)), "{refused}");
+    assert!(refused.to_string().starts_with(&format!("page.gogo:4: error {}: ", errors[0].code)), "{refused}");
     assert_eq!(title_color(&page, &rt), RED, "the page on screen is the one before");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false), "the same save is said once");
 
@@ -390,6 +390,6 @@ fn a_files_reloader_does_not_read_an_atlas_picture() {
     *file.lock().unwrap() = SHEET.replace("Volume", "Loudness");
     reload.mark_changed();
     let refused: Refused = reload.refresh(&mut page, &mut rt).unwrap_err();
-    assert!(refused.to_string().starts_with("sheet.gogo:1 G2012"), "{refused}");
+    assert!(refused.to_string().starts_with("sheet.gogo:1: error G2012: "), "{refused}");
     assert_eq!(rt.text_of(&page, page.find("note").unwrap()), Some("Volume"), "the page stays as it was");
 }

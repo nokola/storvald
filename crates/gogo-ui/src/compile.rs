@@ -370,7 +370,8 @@ struct TmpNode {
     props: Vec<Prop>,
     handlers: Vec<OnHandler>,
     whens: Vec<WhenTmp>,
-    transitions: Vec<Transition>,
+    /// Each with the file its line is in (an `origin`).
+    transitions: Vec<(Transition, u16)>,
     children: Vec<TmpNode>,
     /// A widget instance root's declared states (GPAR116) — recorded
     /// into `Page::custom_states` once the arena id exists.
@@ -1233,6 +1234,15 @@ pub struct Compiler<'a> {
     /// it, so `a/root.opacity` in an anim or response still binds.
     root_aliases: HashMap<String, String>,
     node_whens: Vec<Vec<WhenTmp>>,
+    /// The file of each `when` of `page.whens`, by its place in that list
+    /// (an `origin`); `transition_origins` and `prop_transition_origins`
+    /// the same for `page.transitions` and `page.prop_transitions`.
+    ///
+    /// Needed so a message that points at another of those lines names
+    /// its file (`place`): the page keeps their lines alone.
+    when_origins: Vec<u16>,
+    transition_origins: Vec<u16>,
+    prop_transition_origins: Vec<u16>,
     /// The key table when `options.keys` is `None` (see `CompileOptions`).
     local_keys: Keys,
     /// The image table when `options.images` is `None`.
@@ -1708,6 +1718,9 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         origin: 0,
         node_origins: Vec::new(),
         node_whens: Vec::new(),
+        when_origins: Vec::new(),
+        transition_origins: Vec::new(),
+        prop_transition_origins: Vec::new(),
         local_keys: Keys::default(),
         local_images: Images::default(),
         deferred_whens: Vec::new(),
@@ -1982,12 +1995,42 @@ impl<'a> Compiler<'a> {
         self.origin = outer;
     }
 
+    /// `error_in`, for a warning.
+    fn warning_in(&mut self, origin: u16, code: &str, line: u32, message: impl Into<String>) {
+        let outer: u16 = self.enter_origin(origin);
+        self.warning(code, line, message);
+        self.origin = outer;
+    }
+
     /// `error_at`, for a warning.
     fn warning_at(&mut self, node: usize, code: &str, line: u32, message: impl Into<String>) {
         let of_node: u16 = self.node_origin(node);
         let outer: u16 = std::mem::replace(&mut self.origin, of_node);
         self.warning(code, line, message);
         self.origin = outer;
+    }
+
+    /// The file `origin` stands for, or the file being compiled now when
+    /// `origin` says none (`ORIGIN_UNSET`, a line the compiler made up).
+    fn origin_of(&self, origin: u16) -> u16 {
+        if origin == crate::ast::ORIGIN_UNSET { self.origin } else { origin }
+    }
+
+    /// The line `line` of the file `origin` stands for, as a message names
+    /// a second line: `widgets/card.gogo:12`, a line of the file compiled
+    /// by that file's name (`CompileOptions::source_name`).
+    ///
+    /// Needed so a message that points at another line says which file it
+    /// is in, as a diagnostic's own place does.
+    ///
+    /// Gotcha: a compile given no name for its file says `line 12` for a
+    /// line of it.
+    fn place(&self, origin: u16, line: u32) -> String {
+        let file: String = match self.origin_of(origin) {
+            0 => self.options.source_name.to_string(),
+            k => self.uses_read.get(k as usize - 1).cloned().unwrap_or_default(),
+        };
+        if file.is_empty() { format!("line {line}") } else { format!("{file}:{line}") }
     }
 
     /// The path of the file `origin` stands for; empty for the file that
@@ -2147,7 +2190,7 @@ impl<'a> Compiler<'a> {
                 _ => None,
             };
             let Some(n) = n else {
-                self.error("G2015", p.line, format!("`{}=` is a whole number of picture pixels — `edge=12`", p.key));
+                self.error_in(p.origin, "G2015", p.line, format!("`{}=` is a whole number of picture pixels — `edge=12`", p.key));
                 return None;
             };
             match p.key.as_str() {
@@ -2206,27 +2249,27 @@ impl<'a> Compiler<'a> {
             match p.key.as_str() {
                 "release" => match &p.value {
                     AstValue::Ident { word, .. } if word == "unused" => release = true,
-                    _ => self.error("G2020", p.line, "`release=` takes one word — `release=unused` lets the app free this picture while no page shows it"),
+                    _ => self.error_in(p.origin, "G2020", p.line, "`release=` takes one word — `release=unused` lets the app free this picture while no page shows it"),
                 },
                 "source" | "from" => match &p.value {
                     AstValue::Str { text, key: None, .. } if text.starts_with("res://") => {
                         if p.key == "source" { source = Some(text.clone()) } else { from = Some(text.clone()) }
                     }
-                    _ => self.error("G2011", p.line, format!("`{}=` takes a quoted `res://` path", p.key)),
+                    _ => self.error_in(p.origin, "G2011", p.line, format!("`{}=` takes a quoted `res://` path", p.key)),
                 },
                 "cell" => match &p.value {
                     AstValue::Size { w: Some(w), h: Some(h) } if *w >= 1.0 && *h >= 1.0 && w.fract() == 0.0 && h.fract() == 0.0 => cell = Some((*w as u32, *h as u32)),
-                    _ => self.error("G2013", p.line, "`cell=` is one grid square's size in whole picture pixels — `cell=80x80`"),
+                    _ => self.error_in(p.origin, "G2013", p.line, "`cell=` is one grid square's size in whole picture pixels — `cell=80x80`"),
                 },
                 "edge" | "edge_left" | "edge_top" | "edge_right" | "edge_bottom" => edges.push(p),
-                other => self.error("G2011", p.line, format!("`{other}=` is not an atlas word — an atlas line takes `source=` or `from=`, `cell=`, `edge=` (`edge_left`, `edge_top`, `edge_right`, `edge_bottom`) and `release=unused`")),
+                other => self.error_in(p.origin, "G2011", p.line, format!("`{other}=` is not an atlas word — an atlas line takes `source=` or `from=`, `cell=`, `edge=` (`edge_left`, `edge_top`, `edge_right`, `edge_bottom`) and `release=unused`")),
             }
         }
         let mut block: Vec<&AstNode> = Vec::new();
         for item in &n.children {
             match item {
                 AstItem::Node(s) if s.type_word == "slice" => block.push(s),
-                AstItem::Node(s) => self.error("G2011", s.line, format!("an atlas block holds `slice` lines, not `{}`", s.type_word)),
+                AstItem::Node(s) => self.error_in(s.origin, "G2011", s.line, format!("an atlas block holds `slice` lines, not `{}`", s.type_word)),
                 AstItem::Assign { line, .. } => self.error("G2011", *line, "an atlas block holds `slice` lines"),
             }
         }
@@ -2286,7 +2329,7 @@ impl<'a> Compiler<'a> {
                     for s in &block {
                         let Some(slice) = self.named_slice(s, picture, size, &src) else { return };
                         if slices.iter().any(|(k, _)| *k == slice.0) {
-                            self.error("G2014", s.line, format!("`atlas {name}` has two slices named `{}`", slice.0));
+                            self.error_in(s.origin, "G2014", s.line, format!("`atlas {name}` has two slices named `{}`", slice.0));
                             return;
                         }
                         slices.push(slice);
@@ -2317,10 +2360,13 @@ impl<'a> Compiler<'a> {
                     return;
                 }
                 let Some(bytes) = self.asset_bytes(&json, line, "`from=`") else { return };
-                let import = match std::str::from_utf8(&bytes).map_err(|_| "the file is not UTF-8 text".to_string()).and_then(crate::atlas::import_texture_packer) {
+                let import = match std::str::from_utf8(&bytes).map_err(|_| crate::atlas::ImportError::from("the file is not UTF-8 text")).and_then(crate::atlas::import_texture_packer) {
                     Ok(i) => i,
                     Err(e) => {
-                        self.error("G2017", line, format!("`{json}`: {e}"));
+                        match e.line {
+                            Some(at) => self.error("G2017", line, format!("{json}:{at}: {}", e.what)),
+                            None => self.error("G2017", line, format!("`{json}`: {}", e.what)),
+                        }
                         return;
                     }
                 };
@@ -2358,13 +2404,13 @@ impl<'a> Compiler<'a> {
                 // The block adds stretch bands to imported slices.
                 for s in &block {
                     let Some(sname) = s.name.clone() else {
-                        self.error("G2011", s.line, "a `slice` line needs the slice's name — `slice button edge=12`");
+                        self.error_in(s.origin, "G2011", s.line, "a `slice` line needs the slice's name — `slice button edge=12`");
                         return;
                     };
                     let Some(at) = slices.iter().position(|(k, _)| *k == sname) else {
                         let names: Vec<&str> = slices.iter().take(12).map(|(k, _)| k.as_str()).collect();
                         let more = if slices.len() > 12 { ", …" } else { "" };
-                        self.error("G2017", s.line, format!("`{json}` has no slice `{sname}` — it has {}{more}", names.join(", ")));
+                        self.error_in(s.origin, "G2017", s.line, format!("`{json}` has no slice `{sname}` — it has {}{more}", names.join(", ")));
                         return;
                     };
                     let mut edge_props: Vec<&AstProp> = Vec::new();
@@ -2372,17 +2418,17 @@ impl<'a> Compiler<'a> {
                         match p.key.as_str() {
                             "edge" | "edge_left" | "edge_top" | "edge_right" | "edge_bottom" => edge_props.push(p),
                             "x" | "y" | "size" => {
-                                self.error("G2011", p.line, format!("`{}=` — an imported slice's place comes from `{json}`; its line takes only `edge=`", p.key));
+                                self.error_in(p.origin, "G2011", p.line, format!("`{}=` — an imported slice's place comes from `{json}`; its line takes only `edge=`", p.key));
                                 return;
                             }
                             other => {
-                                self.error("G2011", p.line, format!("`{other}=` is not a slice word here — an imported slice's line takes `edge=`"));
+                                self.error_in(p.origin, "G2011", p.line, format!("`{other}=` is not a slice word here — an imported slice's line takes `edge=`"));
                                 return;
                             }
                         }
                     }
                     if slices[at].1.is_trimmed() {
-                        self.error("G2015", s.line, format!("`{sname}` is trimmed by the packer — a 9-slice needs its full box; turn trimming off for it"));
+                        self.error_in(s.origin, "G2015", s.line, format!("`{sname}` is trimmed by the packer — a 9-slice needs its full box; turn trimming off for it"));
                         return;
                     }
                     let [_, _, sw, sh] = slices[at].1.rect;
@@ -2457,11 +2503,11 @@ impl<'a> Compiler<'a> {
     /// atlas, checked against the picture's size when known.
     fn named_slice(&mut self, s: &AstNode, picture: ImageKey, size: Option<WholeSizePx>, src: &str) -> Option<(String, ImageSlice)> {
         let Some(sname) = s.name.clone() else {
-            self.error("G2011", s.line, "a `slice` line needs a name — `slice play x=0, y=0, size=48x48`");
+            self.error_in(s.origin, "G2011", s.line, "a `slice` line needs a name — `slice play x=0, y=0, size=48x48`");
             return None;
         };
         if sname.contains(['.', ':']) {
-            self.error("G2011", s.line, format!("`slice {sname}` — a slice name is one word"));
+            self.error_in(s.origin, "G2011", s.line, format!("`slice {sname}` — a slice name is one word"));
             return None;
         }
         let whole = |v: &AstValue| -> Option<u32> {
@@ -2476,7 +2522,7 @@ impl<'a> Compiler<'a> {
             match p.key.as_str() {
                 "x" | "y" => {
                     let Some(v) = whole(&p.value) else {
-                        self.error("G2014", p.line, format!("`{}=` is a whole number of picture pixels", p.key));
+                        self.error_in(p.origin, "G2014", p.line, format!("`{}=` is a whole number of picture pixels", p.key));
                         return None;
                     };
                     if p.key == "x" { x = Some(v) } else { y = Some(v) }
@@ -2484,23 +2530,23 @@ impl<'a> Compiler<'a> {
                 "size" => match &p.value {
                     AstValue::Size { w: Some(w), h: Some(h) } if *w >= 1.0 && *h >= 1.0 && w.fract() == 0.0 && h.fract() == 0.0 && *w <= u16::MAX as f32 && *h <= u16::MAX as f32 => wh = Some((*w as u32, *h as u32)),
                     _ => {
-                        self.error("G2014", p.line, "`size=` is the slice's width and height in whole picture pixels — `size=48x48`");
+                        self.error_in(p.origin, "G2014", p.line, "`size=` is the slice's width and height in whole picture pixels — `size=48x48`");
                         return None;
                     }
                 },
                 "edge" | "edge_left" | "edge_top" | "edge_right" | "edge_bottom" => edge_props.push(p),
                 other => {
-                    self.error("G2011", p.line, format!("`{other}=` is not a slice word — a slice line takes `x=`, `y=`, `size=` and `edge=`"));
+                    self.error_in(p.origin, "G2011", p.line, format!("`{other}=` is not a slice word — a slice line takes `x=`, `y=`, `size=` and `edge=`"));
                     return None;
                 }
             }
         }
         let (Some(x), Some(y), Some((w, h))) = (x, y, wh) else {
-            self.error("G2014", s.line, format!("`slice {sname}` needs `x=`, `y=` and `size=` — where it sits in the picture"));
+            self.error_in(s.origin, "G2014", s.line, format!("`slice {sname}` needs `x=`, `y=` and `size=` — where it sits in the picture"));
             return None;
         };
         if let Some(WholeSizePx { w: pw, h: ph }) = size && (x + w > pw || y + h > ph) {
-            self.error("G2014", s.line, format!("`slice {sname}` ({x}, {y}, {w}x{h}) reaches past the {pw}x{ph} picture `{src}`"));
+            self.error_in(s.origin, "G2014", s.line, format!("`slice {sname}` ({x}, {y}, {w}x{h}) reaches past the {pw}x{ph} picture `{src}`"));
             return None;
         }
         let edge = self.edge_bands(&edge_props, w, h, "the slice")?;
@@ -2630,6 +2676,7 @@ impl<'a> Compiler<'a> {
                     "transition" if is_property_transition(n) => self.deferred_prop_transitions.push(n.clone()),
                     "transition" => {
                         let t = self.transition(n, NO_NODE);
+                        self.transition_origins.push(self.origin_of(n.origin));
                         self.page.transitions.push(t);
                     }
                     "when" => {
@@ -2643,7 +2690,7 @@ impl<'a> Compiler<'a> {
                             if items.is_empty() {
                                 // GPAR93: it can never do anything — a
                                 // silent no-op reads as a working pose.
-                                self.error("G0054", n.line, "this `when` holds no responses — a top-level block poses nodes (`node.prop = value`)");
+                                self.error_in(n.origin, "G0054", n.line, "this `when` holds no responses — a top-level block poses nodes (`node.prop = value`)");
                             }
                             self.deferred_whens.push((state, items, n.line, false, self.origin));
                         }
@@ -2663,12 +2710,12 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 if self.root_seen {
-                    self.error("G7003", n.line, "a file has one root (`View` or `Panel`)");
+                    self.error_in(n.origin, "G7003", n.line, "a file has one root (`View` or `Panel`)");
                     continue;
                 }
                 self.root_seen = true;
                 if !matches!(n.type_word.as_str(), "View" | "Panel") && !self.widgets.contains_key(&n.type_word) {
-                    self.error("G7003", n.line, format!("the root must be `View` (a screen) or `Panel` (a component), not `{}`", n.type_word));
+                    self.error_in(n.origin, "G7003", n.line, format!("the root must be `View` (a screen) or `Panel` (a component), not `{}`", n.type_word));
                 }
                 let mut tmp = self.node(n, None, None);
                 // The backdrop page's signals come on the root.
@@ -2764,12 +2811,12 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             match n.type_word.as_str() {
-                "backdrop" => self.error("G7021", n.line, "`backdrop` is the first line inside a `page` block — write `page { backdrop  View root { … } }`"),
-                "page" if has_page_block => self.error("G7021", n.line, "a file has one `page` block"),
+                "backdrop" => self.error_in(n.origin, "G7021", n.line, "`backdrop` is the first line inside a `page` block — write `page { backdrop  View root { … } }`"),
+                "page" if has_page_block => self.error_in(n.origin, "G7021", n.line, "a file has one `page` block"),
                 "page" => {
                     has_page_block = true;
                     if n.name.is_some() || !n.args.is_empty() || !n.props.is_empty() || !n.styles.is_empty() || !n.flags.is_empty() || !n.params.is_empty() {
-                        self.error("G7021", n.line, "`page` takes no name and no properties — write `page { … }` and put them on the root inside it");
+                        self.error_in(n.origin, "G7021", n.line, "`page` takes no name and no properties — write `page { … }` and put them on the root inside it");
                     }
                     let mut has_root: bool = false;
                     // `in=<box>` of the block's `backdrop` line: name and line.
@@ -2789,9 +2836,9 @@ impl<'a> Compiler<'a> {
                                     key => key.starts_with("on:"),
                                 };
                                 if c.name.is_some() || !c.args.is_empty() || !c.props.iter().all(is_its_word) || !c.styles.is_empty() || !c.flags.is_empty() || !c.children.is_empty() {
-                                    self.error("G7021", c.line, "`backdrop` is one word on a line of its own; it may name a box of this page it shows in (`in=<box>`), and the backdrop page's signals this page hears (`page=\"<file>\", on:<signal>=<Handler>`) — the program's code says which page the backdrop is");
+                                    self.error_in(c.origin, "G7021", c.line, "`backdrop` is one word on a line of its own; it may name a box of this page it shows in (`in=<box>`), and the backdrop page's signals this page hears (`page=\"<file>\", on:<signal>=<Handler>`) — the program's code says which page the backdrop is");
                                 } else if place != 0 {
-                                    self.error("G7021", c.line, "`backdrop` is the first line of its `page` block, once — the backdrop is drawn under the page's root, so it is written above it");
+                                    self.error_in(c.origin, "G7021", c.line, "`backdrop` is the first line of its `page` block, once — the backdrop is drawn under the page's root, so it is written above it");
                                 } else if is_main {
                                     self.page.has_backdrop = true;
                                     named_box = in_box;
@@ -2802,7 +2849,7 @@ impl<'a> Compiler<'a> {
                             // page of: the build writes its signal enum.
                             AstItem::Node(c) if c.type_word == "signal" => {
                                 if has_root {
-                                    self.error("G7021", c.line, "a page's `signal` line is written above its root — `page { signal start_pressed  View root { … } }`");
+                                    self.error_in(c.origin, "G7021", c.line, "a page's `signal` line is written above its root — `page { signal start_pressed  View root { … } }`");
                                 } else if is_main {
                                     let mut signals: Vec<SignalDecl> = std::mem::take(&mut self.page_signals);
                                     self.signal_line(c, &mut signals, "page");
@@ -2817,7 +2864,7 @@ impl<'a> Compiler<'a> {
                         }
                     }
                     if !has_root {
-                        self.error("G7021", n.line, "a `page` block holds the page's root — write `page { backdrop  View root { … } }`");
+                        self.error_in(n.origin, "G7021", n.line, "a `page` block holds the page's root — write `page { backdrop  View root { … } }`");
                     }
                     if let Some((name, line)) = named_box {
                         // Looked for in the root as this file writes it:
@@ -2849,24 +2896,24 @@ impl<'a> Compiler<'a> {
                 AstValue::Call { name: word, args } => match args.as_slice() {
                     [AstValue::Ident { word: ty, .. }] => SignalDecl { name: word.clone(), ty: Some(ty.clone()) },
                     _ => {
-                        self.error("G5012", b.line, format!("`signal {word}(…)` names one type — `{word}(f64)`, or `{word}(crate::model::Pick)`"));
+                        self.error_in(b.origin, "G5012", b.line, format!("`signal {word}(…)` names one type — `{word}(f64)`, or `{word}(crate::model::Pick)`"));
                         continue;
                     }
                 },
                 other => {
-                    self.error("G0077", b.line, format!("`signal` lists names — `signal value_changed(f64), drag_started` (got `{}`)", spell(other)));
+                    self.error_in(b.origin, "G0077", b.line, format!("`signal` lists names — `signal value_changed(f64), drag_started` (got `{}`)", spell(other)));
                     continue;
                 }
             };
             // Named twice, the enum would have two variants of one name.
             if signals.iter().any(|s| s.name == decl.name) {
-                self.error("G0077", b.line, format!("`signal {}` is listed twice — each signal is named once", decl.name));
+                self.error_in(b.origin, "G0077", b.line, format!("`signal {}` is listed twice — each signal is named once", decl.name));
                 continue;
             }
             // A placement's `on:activate` would not say whether it means
             // the event or the signal.
             if EVENTS.contains(&decl.name.as_str()) || decl.name == "key" {
-                self.error("G0077", b.line, format!("`signal {}`: `{}` is an event word, so `on:{}` on a placement could not say which it means — name what happened in the {whose}'s words: `undo_pressed`, `value_changed`", decl.name, decl.name, decl.name));
+                self.error_in(b.origin, "G0077", b.line, format!("`signal {}`: `{}` is an event word, so `on:{}` on a placement could not say which it means — name what happened in the {whose}'s words: `undo_pressed`, `value_changed`", decl.name, decl.name, decl.name));
                 continue;
             }
             // The enum is written in the build's file, where the `use`
@@ -2874,7 +2921,7 @@ impl<'a> Compiler<'a> {
             if let Some(ty) = &decl.ty && !RUST_OWN_TYPES.contains(&ty.as_str()) && !ty.contains("::") {
                 // A widget's `code` line is written the same way.
                 let like: &str = if whose == "widget" { ", as the `code` line names the struct" } else { "" };
-                self.error("G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path{like} — `{}(crate::model::{ty})`", decl.name, decl.name));
+                self.error_in(b.origin, "G5012", b.line, format!("`signal {}({ty})`: a type that is not Rust's own is written by its full path{like} — `{}(crate::model::{ty})`", decl.name, decl.name));
             }
             signals.push(decl);
         }
@@ -2894,29 +2941,29 @@ impl<'a> Compiler<'a> {
             _ => None,
         });
         if let Some(c) = child {
-            self.error("G7023", c.line, format!("a `ChildPage` holds no nodes — the page the program's code sets into it fills it; write `{}` beside the box in a `Layers` (after the box to draw it over the child page, before it to draw it under)", c.type_word));
+            self.error_in(c.origin, "G7023", c.line, format!("a `ChildPage` holds no nodes — the page the program's code sets into it fills it; write `{}` beside the box in a `Layers` (after the box to draw it over the child page, before it to draw it under)", c.type_word));
         }
         let p: &AstProp = n.props.iter().find(|p| p.key == "page")?;
         let Some(file) = page_file_name(&p.value) else {
-            self.error("G7023", p.line, format!("`page={}`: `page=` names the child page's file in the pages' folder, in quotes — `page=\"welcome.gogo\"`", spell(&p.value)));
+            self.error_in(p.origin, "G7023", p.line, format!("`page={}`: `page=` names the child page's file in the pages' folder, in quotes — `page=\"welcome.gogo\"`", spell(&p.value)));
             return None;
         };
         if !self.wirings.is_empty() {
-            self.error("G7023", p.line, format!("`page=\"{file}\"` inside a widget: a widget is placed on many pages, and the build types a box by its page only in a page's own file — write `ChildPage` with no `page=` here (it takes any page), or place the box in the page's file"));
+            self.error_in(p.origin, "G7023", p.line, format!("`page=\"{file}\"` inside a widget: a widget is placed on many pages, and the build types a box by its page only in a page's own file — write `ChildPage` with no `page=` here (it takes any page), or place the box in the page's file"));
             return None;
         }
         if n.name.is_none() {
-            self.error("G7023", n.line, format!("a `ChildPage` that names its page needs a name — the page's code sets the child page by it: `ChildPage welcome page=\"{file}\"`"));
+            self.error_in(n.origin, "G7023", n.line, format!("a `ChildPage` that names its page needs a name — the page's code sets the child page by it: `ChildPage welcome page=\"{file}\"`"));
             return None;
         }
         let Some(text) = (self.loader)(file) else {
-            self.error("G7023", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names a page's file beside this one"));
+            self.error_in(p.origin, "G7023", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names a page's file beside this one"));
             return None;
         };
         let mut diags: Vec<Diagnostic> = Vec::new();
         let doc: Document = parse(&text, &mut diags);
         let Some(signals) = page_signals_of(&doc) else {
-            self.error("G7023", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
+            self.error_in(p.origin, "G7023", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
             return None;
         };
         Some(signals)
@@ -2931,7 +2978,7 @@ impl<'a> Compiler<'a> {
         let Some(signals) = signals else {
             // A `page=` the line cannot take is already said.
             if !n.props.iter().any(|p| p.key == "page") {
-                self.error("G7024", p.line, format!("`on:{signal}` on a `ChildPage` wires a signal of the page the box takes, and this line names none — name the page's file: `page=\"welcome.gogo\"`"));
+                self.error_in(p.origin, "G7024", p.line, format!("`on:{signal}` on a `ChildPage` wires a signal of the page the box takes, and this line names none — name the page's file: `page=\"welcome.gogo\"`"));
             }
             return None;
         };
@@ -2941,11 +2988,11 @@ impl<'a> Compiler<'a> {
                 true => format!("`{file}` declares no signal — its `page` block says what it tells its parent page: `page {{ signal {signal}  View root {{ … }} }}`"),
                 false => format!("`{file}` declares {}", signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")),
             };
-            self.error("G7024", p.line, format!("`on:{signal}`: the page this box takes has no signal `{signal}` — {list}"));
+            self.error_in(p.origin, "G7024", p.line, format!("`on:{signal}`: the page this box takes has no signal `{signal}` — {list}"));
             return None;
         };
         let Some(handler) = p.value.as_ident() else {
-            self.error("G7024", p.line, format!("`on:{signal}={}`: a child page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&p.value), pascal_handler(signal)));
+            self.error_in(p.origin, "G7024", p.line, format!("`on:{signal}={}`: a child page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&p.value), pascal_handler(signal)));
             return None;
         };
         let value: HandlerValue = if decl.ty.is_some() { HandlerValue::OfSignal } else { HandlerValue::NoValue };
@@ -2965,27 +3012,27 @@ impl<'a> Compiler<'a> {
         let Some(p) = c.props.iter().find(|p| p.key == "page") else {
             if let Some(w) = wires.first() {
                 let signal: &str = &w.key["on:".len()..];
-                self.error("G7024", w.line, format!("`on:{signal}` on a `backdrop` line wires a signal of the backdrop page, and this line names no page — the program's code picks the backdrop page, so name its file: `backdrop page=\"board_page.gogo\", on:{signal}=…`"));
+                self.error_in(w.origin, "G7024", w.line, format!("`on:{signal}` on a `backdrop` line wires a signal of the backdrop page, and this line names no page — the program's code picks the backdrop page, so name its file: `backdrop page=\"board_page.gogo\", on:{signal}=…`"));
             }
             return;
         };
         let Some(file) = page_file_name(&p.value) else {
-            self.error("G7021", p.line, format!("`page={}`: `page=` names the backdrop page's file in the pages' folder, in quotes — `backdrop page=\"board_page.gogo\", on:tapped=BoardTapped`", spell(&p.value)));
+            self.error_in(p.origin, "G7021", p.line, format!("`page={}`: `page=` names the backdrop page's file in the pages' folder, in quotes — `backdrop page=\"board_page.gogo\", on:tapped=BoardTapped`", spell(&p.value)));
             return;
         };
         // With no `on:` word, `page=` would say something nothing reads.
         if wires.is_empty() {
-            self.error("G7021", p.line, format!("`page=\"{file}\"` on a `backdrop` line names the page whose signals its `on:` words wire, and this line wires none — wire one (`on:<signal>=<Handler>`), or drop `page=`"));
+            self.error_in(p.origin, "G7021", p.line, format!("`page=\"{file}\"` on a `backdrop` line names the page whose signals its `on:` words wire, and this line wires none — wire one (`on:<signal>=<Handler>`), or drop `page=`"));
             return;
         }
         let Some(text) = (self.loader)(file) else {
-            self.error("G7021", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names the backdrop page's file beside this one"));
+            self.error_in(p.origin, "G7021", p.line, format!("`page=\"{file}\"`: no such file in the pages' folder — `page=` names the backdrop page's file beside this one"));
             return;
         };
         let mut diags: Vec<Diagnostic> = Vec::new();
         let doc: Document = parse(&text, &mut diags);
         let Some(signals) = page_signals_of(&doc) else {
-            self.error("G7021", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
+            self.error_in(p.origin, "G7021", p.line, format!("`page=\"{file}\"`: that file is no page — it has no root (`View`, `Panel`) and no `page` block, so the build writes no page for it"));
             return;
         };
         for w in wires {
@@ -2995,11 +3042,11 @@ impl<'a> Compiler<'a> {
                     true => format!("`{file}` declares no signal — its `page` block says what it tells the page that shows it: `page {{ signal {signal}  View root {{ … }} }}`"),
                     false => format!("`{file}` declares {}", signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")),
                 };
-                self.error("G7024", w.line, format!("`on:{signal}`: the backdrop page has no signal `{signal}` — {list}"));
+                self.error_in(w.origin, "G7024", w.line, format!("`on:{signal}`: the backdrop page has no signal `{signal}` — {list}"));
                 continue;
             };
             let Some(handler) = w.value.as_ident() else {
-                self.error("G7024", w.line, format!("`on:{signal}={}`: the backdrop page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&w.value), pascal_handler(signal)));
+                self.error_in(w.origin, "G7024", w.line, format!("`on:{signal}={}`: the backdrop page's signal goes to a handler of this page — write its name: `on:{signal}={}`", spell(&w.value), pascal_handler(signal)));
                 continue;
             };
             let value: HandlerValue = if decl.ty.is_some() { HandlerValue::OfSignal } else { HandlerValue::NoValue };
@@ -3011,17 +3058,17 @@ impl<'a> Compiler<'a> {
 
     fn uses(&mut self, n: &AstNode) {
         let Some(path) = n.args.first().and_then(|a| a.as_str()) else {
-            self.error("G0023", n.line, "`uses` needs a quoted path");
+            self.error_in(n.origin, "G0023", n.line, "`uses` needs a quoted path");
             return;
         };
         if let Some(AstValue::Str { key: Some(k), .. }) = n.args.first() {
-            self.error("G0023", n.line, format!("`uses` takes one quoted path — `/{k}` is a translation key, and a path is never translated"));
+            self.error_in(n.origin, "G0023", n.line, format!("`uses` takes one quoted path — `/{k}` is a translation key, and a path is never translated"));
             return;
         }
         // One file per line. Needed because nothing reads a second path
         // on the line.
         if let Some(extra) = n.args.get(1) {
-            self.error("G0023", n.line, format!("`uses` takes one quoted path — write `uses {}` on a line of its own", spell(extra)));
+            self.error_in(n.origin, "G0023", n.line, format!("`uses` takes one quoted path — write `uses {}` on a line of its own", spell(extra)));
         }
         // A nested `uses` resolves against the INCLUDING file's
         // directory (GPAR35, the addon's rule): `sub/widgets.gogo`
@@ -3035,7 +3082,7 @@ impl<'a> Compiler<'a> {
         let origin: u16 = self.uses_read.len() as u16;
         let Some(text) = (self.loader)(&full) else {
             let looked = if full == path { String::new() } else { format!(" (looked for `{full}`, from the including file's directory)") };
-            self.error("G0024", n.line, format!("`uses \"{path}\"`: file not found{looked}"));
+            self.error_in(n.origin, "G0024", n.line, format!("`uses \"{path}\"`: file not found{looked}"));
             return;
         };
         let mut diags = Vec::new();
@@ -3058,7 +3105,7 @@ impl<'a> Compiler<'a> {
     fn allow(&mut self, n: &AstNode) {
         let is_bare = n.args.is_empty() && n.props.is_empty() && n.params.is_empty() && n.children.is_empty() && n.styles.is_empty() && n.flags.is_empty();
         if n.name.as_deref() != Some("untranslated") || !is_bare {
-            self.error("G8003", n.line, "`allow` takes one word: `allow untranslated` (this file's text stays English on purpose)");
+            self.error_in(n.origin, "G8003", n.line, "`allow` takes one word: `allow untranslated` (this file's text stays English on purpose)");
         }
     }
 
@@ -3101,7 +3148,7 @@ impl<'a> Compiler<'a> {
         // `theme font=…` written as a top-level LINE: the node-body
         // override form, misplaced — dropped silently before (GPAR88).
         if n.name.is_none() && !n.props.is_empty() && n.children.is_empty() {
-            self.error("G3006", n.line, format!("subtree theme overrides go inside a node's body, not at top level — for a default use a block: `theme {{ {} = … }}`", n.props[0].key));
+            self.error_in(n.origin, "G3006", n.line, format!("subtree theme overrides go inside a node's body, not at top level — for a default use a block: `theme {{ {} = … }}`", n.props[0].key));
             return;
         }
         for item in &n.children {
@@ -3255,18 +3302,18 @@ impl<'a> Compiler<'a> {
                     let kind = Kind::from_word(&kn.type_word);
                     let user_widget = kind.is_none() && self.widgets.get(&kn.type_word).is_some_and(|d| d.has_contract());
                     if kind.is_none() && !user_widget {
-                        self.error("G3006", kn.line, format!("`{}` takes no theme entry — an entry defaults a built-in kind (`Slider`, `Button`) or a widget that takes input or declares `$value`", kn.type_word));
+                        self.error_in(kn.origin, "G3006", kn.line, format!("`{}` takes no theme entry — an entry defaults a built-in kind (`Slider`, `Button`) or a widget that takes input or declares `$value`", kn.type_word));
                         continue;
                     }
                     // A theme entry is the prototype for EVERY node of
                     // its kind (GPAR88, the shipped fences): no name, no
                     // wiring, no placement, one entry per kind per block.
                     if let Some(nm) = &kn.name {
-                        self.error("G3006", kn.line, format!("a theme entry has no name — it is the prototype for EVERY {}; names (and wiring) belong to instances (`{nm}`)", kn.type_word));
+                        self.error_in(kn.origin, "G3006", kn.line, format!("a theme entry has no name — it is the prototype for EVERY {}; names (and wiring) belong to instances (`{nm}`)", kn.type_word));
                         continue;
                     }
                     if let Some(wp) = kn.props.iter().find(|p| p.key.starts_with("on:")) {
-                        self.error("G3006", wp.line, format!("wiring belongs to instances — a theme entry has no name to wire; drop `{}`", wp.key));
+                        self.error_in(wp.origin, "G3006", wp.line, format!("wiring belongs to instances — a theme entry has no name to wire; drop `{}`", wp.key));
                         continue;
                     }
                     // An entry is one line of defaults. Needed because
@@ -3274,11 +3321,11 @@ impl<'a> Compiler<'a> {
                     // shows nowhere.
                     match kn.children.first() {
                         Some(AstItem::Node(c)) if matches!(c.type_word.as_str(), "when" | "transition") => {
-                            self.error("G3006", c.line, format!("a theme entry is one line of defaults — a `{}` line under it is never read; put it in a style the entry wears (`style Look for={} {{ … }}`, then `theme {{ {} .Look }}`)", c.type_word, kn.type_word, kn.type_word));
+                            self.error_in(c.origin, "G3006", c.line, format!("a theme entry is one line of defaults — a `{}` line under it is never read; put it in a style the entry wears (`style Look for={} {{ … }}`, then `theme {{ {} .Look }}`)", c.type_word, kn.type_word, kn.type_word));
                             continue;
                         }
                         Some(AstItem::Node(c)) => {
-                            self.error("G3006", c.line, format!("a theme entry holds no children — it is the defaults of EVERY {}, written on one line; `{}` here would never show", kn.type_word, c.type_word));
+                            self.error_in(c.origin, "G3006", c.line, format!("a theme entry holds no children — it is the defaults of EVERY {}, written on one line; `{}` here would never show", kn.type_word, c.type_word));
                             continue;
                         }
                         Some(AstItem::Assign { key, line, .. }) => {
@@ -3289,15 +3336,15 @@ impl<'a> Compiler<'a> {
                     }
                     const ENTRY_PLACEMENT_KEYS: &[&str] = &["width", "height", "min_width", "min_height", "max_width", "max_height", "size", "min_size", "x", "y", "position", "halign", "valign", "margin", "margin_left", "margin_top", "margin_right", "margin_bottom", "overlay"];
                     if let Some(pp) = kn.props.iter().find(|p| ENTRY_PLACEMENT_KEYS.contains(&p.key.as_str())) {
-                        self.error("G3006", pp.line, format!("`{}=` is placement — it belongs where the instance sits, not on a type default", pp.key));
+                        self.error_in(pp.origin, "G3006", pp.line, format!("`{}=` is placement — it belongs where the instance sits, not on a type default", pp.key));
                         continue;
                     }
                     if kn.args.iter().any(|a| matches!(a, AstValue::Size { .. })) {
-                        self.error("G3006", kn.line, "a WxH size is placement — it belongs where the instance sits, not on a type default");
+                        self.error_in(kn.origin, "G3006", kn.line, "a WxH size is placement — it belongs where the instance sits, not on a type default");
                         continue;
                     }
                     if self.theme_entry_kinds.contains(&(kn.type_word.clone(), variant)) {
-                        self.error("G3006", kn.line, format!("duplicate theme entry for {} — one prototype per type per block; fold the props into it", kn.type_word));
+                        self.error_in(kn.origin, "G3006", kn.line, format!("duplicate theme entry for {} — one prototype per type per block; fold the props into it", kn.type_word));
                         continue;
                     }
                     // A style named on the entry must dress this kind
@@ -3306,7 +3353,7 @@ impl<'a> Compiler<'a> {
                     for sname in &kn.styles {
                         let target = self.find_style(sname).and_then(|sd| sd.for_target.clone());
                         if let Some(t) = target && t != kn.type_word {
-                            self.error("G3006", kn.line, format!("style `{sname}` is for {t} — this entry defaults {}", kn.type_word));
+                            self.error_in(kn.origin, "G3006", kn.line, format!("style `{sname}` is for {t} — this entry defaults {}", kn.type_word));
                         }
                     }
                     self.theme_entry_kinds.push((kn.type_word.clone(), variant));
@@ -3315,7 +3362,7 @@ impl<'a> Compiler<'a> {
                         // defaults are its `$param=` line — an entry
                         // prop would silently shadow the param scope.
                         if let Some(p) = kn.props.first() {
-                            self.error("G3006", p.line, format!("a `{}` entry takes a style (`theme {{ {} .X }}`) — prop defaults live on the widget's `$param=` line", kn.type_word, kn.type_word));
+                            self.error_in(p.origin, "G3006", p.line, format!("a `{}` entry takes a style (`theme {{ {} .X }}`) — prop defaults live on the widget's `$param=` line", kn.type_word, kn.type_word));
                         }
                         if variant != NO_STR {
                             // A declared widget's style writes bake per
@@ -3323,7 +3370,7 @@ impl<'a> Compiler<'a> {
                             // with the variant (variant-stamped writes,
                             // LATER IF NEEDED: todo-gogo.md GP47).
                             if !kn.styles.is_empty() {
-                                self.error("G3006", kn.line, format!("a variant entry can't restyle `{}` yet — its style's writes bake at compile and don't switch with the variant", kn.type_word));
+                                self.error_in(kn.origin, "G3006", kn.line, format!("a variant entry can't restyle `{}` yet — its style's writes bake at compile and don't switch with the variant", kn.type_word));
                             }
                             continue;
                         }
@@ -3359,7 +3406,7 @@ impl<'a> Compiler<'a> {
                         for sname in &kn.styles {
                             let Some(def) = self.resolve_style(sname, kn.line) else { continue };
                             if !def.whens.is_empty() || !def.transitions.is_empty() {
-                                self.error("G3006", kn.line, format!("style `{sname}` carries `when`/`transition` — those don't switch with the variant yet; a variant entry's style holds base-look props"));
+                                self.error_in(kn.origin, "G3006", kn.line, format!("style `{sname}` carries `when`/`transition` — those don't switch with the variant yet; a variant entry's style holds base-look props"));
                                 continue;
                             }
                             let first = self.page.props.len() as u32;
@@ -3387,11 +3434,11 @@ impl<'a> Compiler<'a> {
 
     fn style(&mut self, n: &AstNode) {
         let Some(name) = n.name.clone() else {
-            self.error("G0025", n.line, "`style` needs a name");
+            self.error_in(n.origin, "G0025", n.line, "`style` needs a name");
             return;
         };
         if let Some(p) = n.props.iter().find(|p| p.key == "overflow") {
-            self.error("G7029", p.line, "`overflow=` in a style — it says which boxes the build makes for a Toolbar, so it stands on the Toolbar's own line: `Toolbar tools overflow=more`");
+            self.error_in(p.origin, "G7029", p.line, "`overflow=` in a style — it says which boxes the build makes for a Toolbar, so it stands on the Toolbar's own line: `Toolbar tools overflow=more`");
         }
         let def = self.style_def(&name, n);
         self.styles.insert(name, def);
@@ -3407,18 +3454,18 @@ impl<'a> Compiler<'a> {
     /// build.
     fn text_theme(&mut self, n: &AstNode) {
         let Some(name) = n.name.clone() else {
-            self.error("G6011", n.line, "`text_theme` needs a name: `text_theme Reader { h2 font_size=22 }` — a Label or a Document picks it by its name (`text_theme=Reader`)");
+            self.error_in(n.origin, "G6011", n.line, "`text_theme` needs a name: `text_theme Reader { h2 font_size=22 }` — a Label or a Document picks it by its name (`text_theme=Reader`)");
             return;
         };
         if self.text_themes.iter().any(|theme| theme.name == name) {
-            self.error("G6011", n.line, format!("text theme `{name}` is declared twice — one block a name; a look that starts from it is a block of its own: `text_theme Other extends={name} {{ … }}`"));
+            self.error_in(n.origin, "G6011", n.line, format!("text theme `{name}` is declared twice — one block a name; a look that starts from it is a block of its own: `text_theme Other extends={name} {{ … }}`"));
             return;
         }
         if let Some(style) = n.styles.first() {
-            self.error("G6009", n.line, format!("`.{style}` on a `text_theme` line — a text theme wears no style; its parts' looks are its lines (`h2 font_size=22`)"));
+            self.error_in(n.origin, "G6009", n.line, format!("`.{style}` on a `text_theme` line — a text theme wears no style; its parts' looks are its lines (`h2 font_size=22`)"));
         }
         if let Some(arg) = n.args.first() {
-            self.error("G6009", n.line, format!("`{}` on a `text_theme` line — the line takes a name, `extends=` and `spacing=`", spell(arg)));
+            self.error_in(n.origin, "G6009", n.line, format!("`{}` on a `text_theme` line — the line takes a name, `extends=` and `spacing=`", spell(arg)));
         }
         let mut extends: Option<(String, u32)> = None;
         let mut words: Vec<(TextPart, AstProp)> = Vec::new();
@@ -3427,7 +3474,7 @@ impl<'a> Compiler<'a> {
             if p.key == "extends" {
                 match &p.value {
                     AstValue::Ident { word, opacity: None, pos: None } => extends = Some((word.clone(), p.line)),
-                    other => self.error("G6010", p.line, format!("`extends=` takes a text theme's name: `extends=Reader`, not `{}`", spell(other))),
+                    other => self.error_in(p.origin, "G6010", p.line, format!("`extends=` takes a text theme's name: `extends=Reader`, not `{}`", spell(other))),
                 }
                 continue;
             }
@@ -3441,11 +3488,11 @@ impl<'a> Compiler<'a> {
                         let pool: Vec<String> = TextPart::ALL.iter().map(|part| part.word().to_string()).collect();
                         let hint: String = suggest(&line.type_word, &pool);
                         let tail: String = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
-                        self.error("G6009", line.line, format!("`{}` is no part of a text — a text theme's lines are `h1` to `h6`, `code`, `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`, `picture`, `table` and `task`{tail}", line.type_word));
+                        self.error_in(line.origin, "G6009", line.line, format!("`{}` is no part of a text — a text theme's lines are `h1` to `h6`, `code`, `link`, `quote`, `code_block`, `quote_bar`, `rule`, `list`, `picture`, `table` and `task`{tail}", line.type_word));
                         continue;
                     };
                     if parts_seen.contains(&part) {
-                        self.error("G6009", line.line, format!("`{}` is written twice in this text theme — one line a part: fold its words into the first", part.word()));
+                        self.error_in(line.origin, "G6009", line.line, format!("`{}` is written twice in this text theme — one line a part: fold its words into the first", part.word()));
                         continue;
                     }
                     parts_seen.push(part);
@@ -3457,10 +3504,10 @@ impl<'a> Compiler<'a> {
                     }
                     if line.name.is_some() || !line.args.is_empty() || (!line.styles.is_empty() && !takes_style) || !line.children.is_empty() || !line.flags.is_empty() {
                         if part == TextPart::Task && line.styles.len() > 1 {
-                            self.error("G6009", line.line, "a text theme's `task` line names one style, the look of its tasks' Checks: `task .TaskCheck size=14`");
+                            self.error_in(line.origin, "G6009", line.line, "a text theme's `task` line names one style, the look of its tasks' Checks: `task .TaskCheck size=14`");
                             continue;
                         }
-                        self.error("G6009", line.line, format!("a text theme's `{0}` line is its words and nothing else: `{0} {1}=…`", part.word(), part.words()[0].word()));
+                        self.error_in(line.origin, "G6009", line.line, format!("a text theme's `{0}` line is its words and nothing else: `{0} {1}=…`", part.word(), part.words()[0].word()));
                         continue;
                     }
                     for p in &line.props {
@@ -3487,11 +3534,11 @@ impl<'a> Compiler<'a> {
                 TextPart::Text => format!("`{}=` on a `text_theme` line — the line takes `extends=` and {}; a part's look goes on the part's own line inside: `h2 font_size=22`", p.key, list.join(", ")),
                 _ => format!("`{}=` is no word of a text theme's `{}` — it takes {}", p.key, part.word(), list.join(", ")),
             };
-            self.error("G6009", p.line, message);
+            self.error_in(p.origin, "G6009", p.line, message);
             return;
         }
         if words.iter().any(|(had, word)| *had == part && word.key == p.key) {
-            self.error("G6009", p.line, format!("`{}=` is written twice on this line", p.key));
+            self.error_in(p.origin, "G6009", p.line, format!("`{}=` is written twice on this line", p.key));
             return;
         }
         words.push((part, p.clone()));
@@ -3536,14 +3583,14 @@ impl<'a> Compiler<'a> {
                     for_target = Some(word.to_string());
                 }
                 Some(word) if self.widgets.contains_key(word) => {
-                    self.error("G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`"));
+                    self.error_in(fp.origin, "G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`"));
                 }
                 Some(word) => match self.declared_here.iter().find(|(name, _, _)| name == word).cloned() {
-                    Some((_, true, at)) => self.error("G3006", fp.line, format!("`{word}` is declared below, on line {at} — a `for=` style reads its widget's slots, so it goes after the `widget {word}` declaration")),
-                    Some((_, false, _)) => self.error("G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`")),
-                    None => self.error("G3006", fp.line, format!("unknown kind `{word}` — `for=` names a built-in kind (`for=Button`) or a widget the file declares or `uses`")),
+                    Some((_, true, at)) => self.error_in(fp.origin, "G3006", fp.line, format!("`{word}` is declared below, at {} — a `for=` style reads its widget's slots, so it goes after the `widget {word}` declaration", self.place(fp.origin, at))),
+                    Some((_, false, _)) => self.error_in(fp.origin, "G3006", fp.line, format!("`{word}` is a widget that takes no input and holds no value (no `behavior`, `state`, `state_builtin` or `keys` line, no `$value`) — such a widget is styled through its own body's nodes, not `for=`")),
+                    None => self.error_in(fp.origin, "G3006", fp.line, format!("unknown kind `{word}` — `for=` names a built-in kind (`for=Button`) or a widget the file declares or `uses`")),
                 },
-                None => self.error("G3006", fp.line, format!("`for=` names a kind (`for=Button`), not `{}`", spell(&fp.value))),
+                None => self.error_in(fp.origin, "G3006", fp.line, format!("`for=` names a kind (`for=Button`), not `{}`", spell(&fp.value))),
             }
         }
         // `extends=Base`: the parent's props and whens come first, this
@@ -3553,19 +3600,19 @@ impl<'a> Compiler<'a> {
             let ep = props.remove(i);
             match ep.value.as_ident() {
                 Some(word) => extends = Some(word.to_string()),
-                None => self.error("G3006", ep.line, format!("`extends=` takes a style name (`style Warning extends=Base, …`), not `{}`", spell(&ep.value))),
+                None => self.error_in(ep.origin, "G3006", ep.line, format!("`extends=` takes a style name (`style Warning extends=Base, …`), not `{}`", spell(&ep.value))),
             }
         }
         for p in &props {
             if matches!(p.key.as_str(), "cols" | "areas" | "row_height") {
-                self.error("G1002", p.line, format!("`{}=` is grid structure and can't come from a style — write it on the Grid line", p.key));
+                self.error_in(p.origin, "G1002", p.line, format!("`{}=` is grid structure and can't come from a style — write it on the Grid line", p.key));
             }
             // Where a cell sits is part of the grid's shape: the grid
             // checks read it off the cell's own line, so a style cannot
             // carry it (a cell could end up outside the tracks, with no
             // room at all).
             if matches!(p.key.as_str(), "col_span" | "row_span" | "span" | "full_row") {
-                self.error("G1002", p.line, format!("`{}=` says where a cell sits and can't come from a style — write it on the cell's line", p.key));
+                self.error_in(p.origin, "G1002", p.line, format!("`{}=` says where a cell sits and can't come from a style — write it on the cell's line", p.key));
             }
         }
         self.size_pair_guard(&props, &[], None, None);
@@ -3580,7 +3627,7 @@ impl<'a> Compiler<'a> {
         if has_paths || when_paths {
             slot_target = match &for_target {
                 None => {
-                    self.error("G3002", n.line, format!("a slot path needs a widget's slots to check against — name the widget: `style {name} for=<Widget>, slot.…`"));
+                    self.error_in(n.origin, "G3002", n.line, format!("a slot path needs a widget's slots to check against — name the widget: `style {name} for=<Widget>, slot.…`"));
                     None
                 }
                 Some(t) => Some(self.slot_target_of(t)),
@@ -3607,7 +3654,7 @@ impl<'a> Compiler<'a> {
             match item {
                 AstItem::Node(c) if c.type_word == "when" => def.whens.push(c.clone()),
                 AstItem::Node(c) if c.type_word == "transition" => def.transitions.push(c.clone()),
-                AstItem::Node(c) => self.error("G0026", c.line, format!("a style block holds `when` and `transition` lines, not `{}`", c.type_word)),
+                AstItem::Node(c) => self.error_in(c.origin, "G0026", c.line, format!("a style block holds `when` and `transition` lines, not `{}`", c.type_word)),
                 AstItem::Assign { key, line, .. } => self.error("G0026", *line, format!("a style block holds `when` and `transition` lines, not `{key} =`")),
             }
         }
@@ -3656,17 +3703,17 @@ impl<'a> Compiler<'a> {
     fn slot_path(&mut self, p: &AstProp, target: &SlotTarget, in_when: bool) -> Option<(String, AstProp)> {
         let rest = p.key.strip_prefix("slot.").unwrap_or(&p.key);
         let Some((slot_name, prop_word)) = rest.split_once('.') else {
-            self.error("G3002", p.line, "a slot path is `slot.<name>.<prop>=` — one region, one word");
+            self.error_in(p.origin, "G3002", p.line, "a slot path is `slot.<name>.<prop>=` — one region, one word");
             return None;
         };
         let auto: &str = match target {
             SlotTarget::Builtin(k, w) => {
                 let Some(names) = builtin_slots(*k) else {
-                    self.error("G3002", p.line, format!("a {w} has no slots to restyle — its states still check"));
+                    self.error_in(p.origin, "G3002", p.line, format!("a {w} has no slots to restyle — its states still check"));
                     return None;
                 };
                 if !names.contains(&slot_name) {
-                    self.error("G3002", p.line, format!("{w} has no slot '{slot_name}' — slots: {}", names.join(", ")));
+                    self.error_in(p.origin, "G3002", p.line, format!("{w} has no slot '{slot_name}' — slots: {}", names.join(", ")));
                     return None;
                 }
                 ""
@@ -3674,7 +3721,7 @@ impl<'a> Compiler<'a> {
             SlotTarget::Widget(w, slots) => match slots.iter().find(|(n, _)| n == slot_name) {
                 None => {
                     let names: Vec<&str> = slots.iter().map(|(n, _)| n.as_str()).collect();
-                    self.error("G3002", p.line, format!("{w} has no slot '{slot_name}' — slots: {}", names.join(", ")));
+                    self.error_in(p.origin, "G3002", p.line, format!("{w} has no slot '{slot_name}' — slots: {}", names.join(", ")));
                     return None;
                 }
                 Some((_, auto)) => auto.as_str(),
@@ -3690,7 +3737,7 @@ impl<'a> Compiler<'a> {
             _ => &[],
         };
         if driven.contains(&prop_word) {
-            self.error("G3002", p.line, format!("slot '{slot_name}' moves by itself — `{prop_word}=` is the driver's to write"));
+            self.error_in(p.origin, "G3002", p.line, format!("slot '{slot_name}' moves by itself — `{prop_word}=` is the driver's to write"));
             return None;
         }
         // Restyling content IS filling (customization spec §3.4): the region keeps box
@@ -3701,23 +3748,23 @@ impl<'a> Compiler<'a> {
             _ => None,
         };
         if let Some(kw) = content_node {
-            self.error("G3002", p.line, format!("`{prop_word}` styles the slot's content, not the region — fill it: `slot {slot_name} {{ {kw} {prop_word}=… }}`"));
+            self.error_in(p.origin, "G3002", p.line, format!("`{prop_word}` styles the slot's content, not the region — fill it: `slot {slot_name} {{ {kw} {prop_word}=… }}`"));
             return None;
         }
         let motion = matches!(prop_word, "scale" | "scale.x" | "scale.y" | "translate.x" | "translate.y" | "rotate");
         if motion && !in_when {
-            self.error("G3002", p.line, format!("motion is `when` response vocabulary — a base look declares no transform (`when held slot.{slot_name}.{prop_word}=…`)"));
+            self.error_in(p.origin, "G3002", p.line, format!("motion is `when` response vocabulary — a base look declares no transform (`when held slot.{slot_name}.{prop_word}=…`)"));
             return None;
         }
         if in_when && !motion && !matches!(prop_word, "opacity" | "background" | "border_color") {
-            self.error("G3002", p.line, format!("a `when` response on a slot moves and tints (`scale`, `translate.x/.y`, `rotate`, `opacity`, `background`, `border_color`) — `{prop_word}=` is the region's base look; write it on the style line: `slot.{slot_name}.{prop_word}=`"));
+            self.error_in(p.origin, "G3002", p.line, format!("a `when` response on a slot moves and tints (`scale`, `translate.x/.y`, `rotate`, `opacity`, `background`, `border_color`) — `{prop_word}=` is the region's base look; write it on the style line: `slot.{slot_name}.{prop_word}=`"));
             return None;
         }
         let (out_slot, out_key) = match target {
             SlotTarget::Builtin(k, w) => match builtin_slot_prop(*k, slot_name, prop_word) {
                 Some(mapped) => (String::new(), mapped.to_string()),
                 None => {
-                    self.error("G3002", p.line, format!("the built-in {w}'s '{slot_name}' doesn't take `{prop_word}=` yet — restylable today: track.background, track.corner_radius, fill.background"));
+                    self.error_in(p.origin, "G3002", p.line, format!("the built-in {w}'s '{slot_name}' doesn't take `{prop_word}=` yet — restylable today: track.background, track.corner_radius, fill.background"));
                     return None;
                 }
             },
@@ -3884,15 +3931,15 @@ impl<'a> Compiler<'a> {
     /// Returns the replacement node when `areas=` expanded into rows.
     fn grid_structure(&mut self, n: &AstNode) -> Option<AstNode> {
         let Some(cols_prop) = n.props.iter().find(|p| p.key == "cols").cloned() else {
-            self.error("G1002", n.line, "Grid needs `cols=` — the track signature every row is checked against (`Grid cols=[hug, fill] { row { … } }`)");
+            self.error_in(n.origin, "G1002", n.line, "Grid needs `cols=` — the track signature every row is checked against (`Grid cols=[hug, fill] { row { … } }`)");
             return None;
         };
         let AstValue::List(entries) = &cols_prop.value else {
-            self.error("G1002", cols_prop.line, "`cols=` takes a track list — epx numbers, `hug` (content) or `fill(n)` (weighted leftover): `cols=[80, hug, fill(2)]`");
+            self.error_in(cols_prop.origin, "G1002", cols_prop.line, "`cols=` takes a track list — epx numbers, `hug` (content) or `fill(n)` (weighted leftover): `cols=[80, hug, fill(2)]`");
             return None;
         };
         if entries.is_empty() {
-            self.error("G1002", cols_prop.line, "`cols=` declares no tracks — at least one: `cols=[fill]`");
+            self.error_in(cols_prop.origin, "G1002", cols_prop.line, "`cols=` declares no tracks — at least one: `cols=[fill]`");
             return None;
         }
         let mut col_specs: Vec<Len> = Vec::new();
@@ -3903,7 +3950,7 @@ impl<'a> Compiler<'a> {
         let mut row_specs: Vec<Len> = Vec::new();
         let replaced = if n.props.iter().any(|p| p.key == "areas") {
             if let Some(rh) = n.props.iter().find(|p| p.key == "row_height") {
-                self.error("G1003", rh.line, "areas rows carry their own heights — `row_height=` sizes nothing here; put the height on each row: `areas=[\"header : 56\", \"main : fill\"]`");
+                self.error_in(rh.origin, "G1003", rh.line, "areas rows carry their own heights — `row_height=` sizes nothing here; put the height on each row: `areas=[\"header : 56\", \"main : fill\"]`");
                 return None;
             }
             self.grid_areas(n, cols, &mut row_specs)
@@ -3917,10 +3964,10 @@ impl<'a> Compiler<'a> {
         let clean = !crate::diag::has_errors(&self.diags);
         let says_fill = |key: &str| n.props.iter().any(|p| p.key == key && matches!(&p.value, AstValue::Ident { word, .. } if word.eq_ignore_ascii_case("fill")));
         if clean && says_fill("height") && !row_specs.iter().any(|l| matches!(l, Len::Fill(_))) {
-            self.warning("G1010", n.line, "`height=fill` but no row takes the leftover — the space under the last row is dead; give one row `: fill` / `row height=fill { }`, or size the grid `height=hug`");
+            self.warning_in(n.origin, "G1010", n.line, "`height=fill` but no row takes the leftover — the space under the last row is dead; give one row `: fill` / `row height=fill { }`, or size the grid `height=hug`");
         }
         if clean && says_fill("width") && !col_specs.iter().any(|l| matches!(l, Len::Fill(_))) {
-            self.warning("G1010", n.line, "`width=fill` but no column takes the leftover — the space right of the last column is dead; make one `cols=` track `fill`, or size the grid `width=hug`");
+            self.warning_in(n.origin, "G1010", n.line, "`width=fill` but no column takes the leftover — the space right of the last column is dead; make one `cols=` track `fill`, or size the grid `width=hug`");
         }
         replaced
     }
@@ -3942,28 +3989,28 @@ impl<'a> Compiler<'a> {
                 // `skip`/`gap` here get their own fences on the child walk.
                 "when" | "transition" | "theme" | "skip" | "gap" => continue,
                 "slot" => {
-                    self.error("G1002", c.line, "a slot can't sit directly in a Grid — put the slot inside a container cell");
+                    self.error_in(c.origin, "G1002", c.line, "a slot can't sit directly in a Grid — put the slot inside a container cell");
                     continue;
                 }
                 "row" => {}
                 _ => {
                     let hint = if c.type_word == "Row" { " (`Row` — the stack — can be a CELL inside one; a Grid's direct children are lowercase `row { }` blocks)" } else { "" };
-                    self.error("G1002", c.line, format!("a Grid places by structure — `{}` isn't in a row; wrap this cell in a `row {{ }}` block{hint}", c.type_word));
+                    self.error_in(c.origin, "G1002", c.line, format!("a Grid places by structure — `{}` isn't in a row; wrap this cell in a `row {{ }}` block{hint}", c.type_word));
                     continue;
                 }
             }
             if let Some(name) = &c.name {
-                self.error("G1002", c.line, format!("rows aren't nodes — no names (got `{name}`); name the cells instead"));
+                self.error_in(c.origin, "G1002", c.line, format!("rows aren't nodes — no names (got `{name}`); name the cells instead"));
             }
             if !c.styles.is_empty() || !c.args.is_empty() || !c.flags.is_empty() {
-                self.error("G1002", c.line, "rows carry only `height=` — they aren't drawable nodes");
+                self.error_in(c.origin, "G1002", c.line, "rows carry only `height=` — they aren't drawable nodes");
             }
             let mut row_h: Option<Len> = None;
             for p in c.props.clone() {
                 if p.key == "height" {
                     row_h = self.track_spec(&p.value, p.line, "row height=");
                 } else {
-                    self.error("G1002", p.line, format!("rows carry only `height=` — they aren't drawable nodes (got `{}=`)", p.key));
+                    self.error_in(p.origin, "G1002", p.line, format!("rows carry only `height=` — they aren't drawable nodes (got `{}=`)", p.key));
                 }
             }
             row_specs.push(row_h.or(default_h).unwrap_or(Len::Unset));
@@ -3972,17 +4019,17 @@ impl<'a> Compiler<'a> {
                 let AstItem::Node(cell) = cc else { continue };
                 match cell.type_word.as_str() {
                     "when" | "transition" => {
-                        self.error("G1002", cell.line, "a `when` sits on a cell, not between cells");
+                        self.error_in(cell.origin, "G1002", cell.line, "a `when` sits on a cell, not between cells");
                         continue;
                     }
                     "theme" => continue,
                     "row" => {
-                        self.error("G1002", cell.line, "rows don't nest — a row holds cells");
+                        self.error_in(cell.origin, "G1002", cell.line, "rows don't nest — a row holds cells");
                         continue;
                     }
                     "skip" => {
                         if cell.name.is_some() || !cell.args.is_empty() || !cell.props.is_empty() || !cell.children.is_empty() {
-                            self.error("G1002", cell.line, "`skip` takes nothing — one bare `skip` per empty track");
+                            self.error_in(cell.origin, "G1002", cell.line, "`skip` takes nothing — one bare `skip` per empty track");
                         }
                         at += 1;
                         continue;
@@ -3994,7 +4041,7 @@ impl<'a> Compiler<'a> {
                 self.cell_weight_check(cell);
                 for k in at..at + cspan {
                     if shadows.contains(&(r, k)) {
-                        self.error("G1002", cell.line, format!("track {} is covered by a `row_span` from the row above — write `skip` here", k + 1));
+                        self.error_in(cell.origin, "G1002", cell.line, format!("track {} is covered by a `row_span` from the row above — write `skip` here", k + 1));
                     }
                 }
                 if rspan > 1 {
@@ -4008,7 +4055,7 @@ impl<'a> Compiler<'a> {
                 at += cspan;
             }
             if at > cols {
-                self.error("G1002", c.line, format!("row {} covers {at} tracks; cols= declares {cols}", r + 1));
+                self.error_in(c.origin, "G1002", c.line, format!("row {} covers {at} tracks; cols= declares {cols}", r + 1));
             }
             r += 1;
         }
@@ -4025,7 +4072,7 @@ impl<'a> Compiler<'a> {
     fn cell_weight_check(&mut self, cell: &AstNode) {
         for p in &cell.props {
             if (p.key == "width" || p.key == "height") && let AstValue::Call { name, args } = &p.value && name == "fill" && !matches!(args.as_slice(), [AstValue::Num { value, .. }] if *value == 1.0) {
-                self.error("G1002", p.line, "a `fill(n)` weight is inert on a grid cell — a cell fills its cell; weights belong on `cols=` tracks and row heights");
+                self.error_in(p.origin, "G1002", p.line, "a `fill(n)` weight is inert on a grid cell — a cell fills its cell; weights belong on `cols=` tracks and row heights");
             }
         }
     }
@@ -4069,11 +4116,11 @@ impl<'a> Compiler<'a> {
                     match it {
                         AstValue::Str { text, key: None, line } => push_text(&mut raw_rows, text, *line, ap.line),
                         AstValue::Str { key: Some(k), .. } => {
-                            self.error("G1003", ap.line, format!("areas rows don't translate — no /{k} here"));
+                            self.error_in(ap.origin, "G1003", ap.line, format!("areas rows don't translate — no /{k} here"));
                             return None;
                         }
                         other => {
-                            self.error("G1003", ap.line, format!("`areas=` rows are strings — got `{}`; `areas=[\"header header : 60\", \"nav body : fill\"]`", spell(other)));
+                            self.error_in(ap.origin, "G1003", ap.line, format!("`areas=` rows are strings — got `{}`; `areas=[\"header header : 60\", \"nav body : fill\"]`", spell(other)));
                             return None;
                         }
                     }
@@ -4081,7 +4128,7 @@ impl<'a> Compiler<'a> {
             }
             AstValue::Str { text, key: None, line } => push_text(&mut raw_rows, text, *line, ap.line),
             _ => {
-                self.error("G1003", ap.line, "`areas=` takes the row strings, one per grid row: `areas=[\"header header : 60\", \"nav body : fill\"]`");
+                self.error_in(ap.origin, "G1003", ap.line, "`areas=` takes the row strings, one per grid row: `areas=[\"header header : 60\", \"nav body : fill\"]`");
                 return None;
             }
         }
@@ -4133,7 +4180,7 @@ impl<'a> Compiler<'a> {
             nrows += 1;
         }
         if nrows == 0 {
-            self.error("G1003", ap.line, "`areas=` declares no rows");
+            self.error_in(ap.origin, "G1003", ap.line, "`areas=` declares no rows");
             return None;
         }
         for a in &rects {
@@ -4155,29 +4202,29 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 "row" => {
-                    self.error("G1003", c.line, "this Grid places by areas= — row blocks are the other form (one Grid uses one placement form)");
+                    self.error_in(c.origin, "G1003", c.line, "this Grid places by areas= — row blocks are the other form (one Grid uses one placement form)");
                     return None;
                 }
                 "skip" => {
-                    self.error("G1003", c.line, "`skip` belongs to row blocks — areas mark holes with `.`");
+                    self.error_in(c.origin, "G1003", c.line, "`skip` belongs to row blocks — areas mark holes with `.`");
                     return None;
                 }
                 "slot" => {
-                    self.error("G1003", c.line, "a slot can't sit directly in a Grid — put the slot inside a container cell");
+                    self.error_in(c.origin, "G1003", c.line, "a slot can't sit directly in a Grid — put the slot inside a container cell");
                     return None;
                 }
                 _ => {}
             }
             let Some(name) = c.name.clone() else {
-                self.error("G1003", c.line, format!("children of an areas Grid bind by name — this one has none; areas here: {}", rects.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")));
+                self.error_in(c.origin, "G1003", c.line, format!("children of an areas Grid bind by name — this one has none; areas here: {}", rects.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")));
                 return None;
             };
             if !rects.iter().any(|a| a.name == name) {
-                self.error("G1003", c.line, format!("no area named `{name}`"));
+                self.error_in(c.origin, "G1003", c.line, format!("no area named `{name}`"));
                 return None;
             }
             if cells.iter().any(|(nm, _)| *nm == name) {
-                self.error("G1003", c.line, format!("area `{name}` is already bound"));
+                self.error_in(c.origin, "G1003", c.line, format!("area `{name}` is already bound"));
                 return None;
             }
             self.cell_weight_check(c);
@@ -4185,7 +4232,7 @@ impl<'a> Compiler<'a> {
         }
         for a in &rects {
             if !cells.iter().any(|(nm, _)| *nm == a.name) {
-                self.warning("G1003", n.line, format!("area `{}` has no child bound to it — a child named `{}` fills the area", a.name, a.name));
+                self.warning_in(n.origin, "G1003", n.line, format!("area `{}` has no child bound to it — a child named `{}` fills the area", a.name, a.name));
             }
         }
         let mut new_children = kept;
@@ -4268,18 +4315,18 @@ impl<'a> Compiler<'a> {
     fn tiles_structure(&mut self, n: &AstNode) {
         let cols: Option<usize> = match n.props.iter().find(|p| p.key == "cols") {
             None => {
-                self.error("G1002", n.line, "Tiles needs `cols=` — the column count every `span=` is checked against (`Tiles cols=3 { … }`)");
+                self.error_in(n.origin, "G1002", n.line, "Tiles needs `cols=` — the column count every `span=` is checked against (`Tiles cols=3 { … }`)");
                 None
             }
             Some(p) => match &p.value {
                 AstValue::Num { value, .. } if *value >= 1.0 && value.fract() == 0.0 => Some(*value as usize),
                 AstValue::Ref { .. } => None,
                 AstValue::List(_) => {
-                    self.error("G1002", p.line, "Tiles `cols=` is one whole number of columns — track lists belong to Grid");
+                    self.error_in(p.origin, "G1002", p.line, "Tiles `cols=` is one whole number of columns — track lists belong to Grid");
                     None
                 }
                 other => {
-                    self.error("G1002", p.line, format!("Tiles `cols=` is a whole number of columns, at least 1 — got `{}`", spell(other)));
+                    self.error_in(p.origin, "G1002", p.line, format!("Tiles `cols=` is a whole number of columns, at least 1 — got `{}`", spell(other)));
                     None
                 }
             },
@@ -4292,17 +4339,17 @@ impl<'a> Compiler<'a> {
             let span = c.props.iter().find(|p| p.key == "span").cloned();
             if let Some(fp) = c.props.iter().find(|p| p.key == "full_row").cloned() {
                 if !matches!(fp.value, AstValue::Bool(_) | AstValue::Ref { .. }) {
-                    self.error("G1002", fp.line, format!("`full_row=` is true or false — got `{}`", spell(&fp.value)));
+                    self.error_in(fp.origin, "G1002", fp.line, format!("`full_row=` is true or false — got `{}`", spell(&fp.value)));
                 }
                 if span.is_some() && matches!(fp.value, AstValue::Bool(true)) {
-                    self.error("G1002", fp.line, "`full_row=true` takes the whole row — `span=` says nothing beside it");
+                    self.error_in(fp.origin, "G1002", fp.line, "`full_row=true` takes the whole row — `span=` says nothing beside it");
                 }
             }
             if let Some(sp) = span && let Some(s) = sp.value.as_num() {
                 if s < 1.0 || s.fract() != 0.0 {
-                    self.error("G1002", sp.line, format!("`span=` is a whole number of columns, at least 1 — got `{}`", spell(&sp.value)));
+                    self.error_in(sp.origin, "G1002", sp.line, format!("`span=` is a whole number of columns, at least 1 — got `{}`", spell(&sp.value)));
                 } else if let Some(cols) = cols && s as usize > cols {
-                    self.error("G1002", sp.line, format!("`span={}` exceeds the lattice — this Tiles has cols={cols}", s as usize));
+                    self.error_in(sp.origin, "G1002", sp.line, format!("`span={}` exceeds the lattice — this Tiles has cols={cols}", s as usize));
                 }
             }
         }
@@ -4313,7 +4360,7 @@ impl<'a> Compiler<'a> {
         // Compiled on as a widget, so the file's other errors still show.
         if n.type_word == "control" {
             let shown: &str = n.name.as_deref().unwrap_or("Name");
-            self.error("G5006", n.line, format!("`control` is gone — write `widget {shown}`; a widget takes input by its own lines (`behavior`, `state`, `state_builtin`, `keys`)"));
+            self.error_in(n.origin, "G5006", n.line, format!("`control` is gone — write `widget {shown}`; a widget takes input by its own lines (`behavior`, `state`, `state_builtin`, `keys`)"));
         }
         let Some(name) = n.name.clone() else {
             // `any`, `base`, `true` and `false` are values wherever they
@@ -4321,34 +4368,34 @@ impl<'a> Compiler<'a> {
             // of them as the name.
             let word: Option<&str> = n.args.first().and_then(AstValue::as_ident).or(n.flags.first().map(String::as_str));
             match word.filter(|w| crate::parser::KEYWORDS.contains(w)) {
-                Some(w) => self.error("G5001", n.line, format!("`{w}` is a gogo keyword — a {} needs a name of its own (`{} Card {{ … }}`)", n.type_word, n.type_word)),
-                None => self.error("G0027", n.line, format!("`{}` needs a name", n.type_word)),
+                Some(w) => self.error_in(n.origin, "G5001", n.line, format!("`{w}` is a gogo keyword — a {} needs a name of its own (`{} Card {{ … }}`)", n.type_word, n.type_word)),
+                None => self.error_in(n.origin, "G0027", n.line, format!("`{}` needs a name", n.type_word)),
             }
             return;
         };
         // A widget wearing a built-in word's name is dead: the built-in
         // is matched first, so the widget could never be instantiated.
         if Kind::from_word(&name).is_some() {
-            self.error("G5001", n.line, format!("widget name `{name}` shadows a built-in — pick another name"));
+            self.error_in(n.origin, "G5001", n.line, format!("widget name `{name}` shadows a built-in — pick another name"));
             return;
         }
         // A keyword as the name is read as the keyword wherever an
         // instance would be written (`state w` is a control's state list,
         // `each w` an anim step).
         if crate::parser::KEYWORDS.contains(&name.as_str()) {
-            self.error("G5001", n.line, format!("`{name}` is a gogo keyword — a {} needs a name of its own (`{} Card {{ … }}`)", n.type_word, n.type_word));
+            self.error_in(n.origin, "G5001", n.line, format!("`{name}` is a gogo keyword — a {} needs a name of its own (`{} Card {{ … }}`)", n.type_word, n.type_word));
             return;
         }
         // The `widget` line declares a name and its `$params`; it is not a
         // node, so nothing on it can wear a style. A style written here
         // was dropped without a word.
         if let Some(style) = n.styles.first() {
-            self.error("G3006", n.line, format!("`.{style}` on the `{} {name}` line is worn by nothing — the line declares a name, it is not a node; put `.{style}` on the first node of the body (every instance wears it) or on an instance line (that one does)", n.type_word));
+            self.error_in(n.origin, "G3006", n.line, format!("`.{style}` on the `{} {name}` line is worn by nothing — the line declares a name, it is not a node; put `.{style}` on the first node of the body (every instance wears it) or on an instance line (that one does)", n.type_word));
         }
         // A widget body is a FRAGMENT (GPAR97): `View` is the screen
         // root, so a body wearing it could never sit anywhere.
         if let Some(AstItem::Node(b)) = n.children.iter().find(|i| matches!(i, AstItem::Node(b) if b.type_word == "View")) {
-            self.error("G7012", b.line, "a widget body is a fragment — `View` is the screen root; use `Layers` (free placement) or `Panel` (a styled box)");
+            self.error_in(b.origin, "G7012", b.line, "a widget body is a fragment — `View` is the screen root; use `Layers` (free placement) or `Panel` (a styled box)");
         }
         // A widget's body holds its lines (`behavior`, `state`,
         // `state_builtin`, `keys`, `signal`, `code`, a default
@@ -4368,18 +4415,18 @@ impl<'a> Compiler<'a> {
                 // the build writes the widget's routing to it.
                 "code" => {
                     let Some(path) = b.name.as_deref() else {
-                        self.error("G5011", b.line, "`code` names the widget's struct by its full path — `code crate::ui::code::Lamp`");
+                        self.error_in(b.origin, "G5011", b.line, "`code` names the widget's struct by its full path — `code crate::ui::code::Lamp`");
                         continue;
                     };
                     if !path.contains("::") {
-                        self.error("G5011", b.line, format!("`code {path}`: the struct is named by its full path, as the crate reaches it — `code crate::ui::code::{path}`"));
+                        self.error_in(b.origin, "G5011", b.line, format!("`code {path}`: the struct is named by its full path, as the crate reaches it — `code crate::ui::code::{path}`"));
                         continue;
                     }
                     if !b.args.is_empty() || !b.props.is_empty() || !b.children.is_empty() || !b.styles.is_empty() {
-                        self.error("G5011", b.line, format!("`code {path}` takes the path alone"));
+                        self.error_in(b.origin, "G5011", b.line, format!("`code {path}` takes the path alone"));
                     }
                     if code.is_some() {
-                        self.error("G5011", b.line, "one `code` line per widget — a widget has one struct");
+                        self.error_in(b.origin, "G5011", b.line, "one `code` line per widget — a widget has one struct");
                         continue;
                     }
                     code = Some(path.to_string());
@@ -4390,7 +4437,7 @@ impl<'a> Compiler<'a> {
                 // a dropped `script` line left the effect page's switch
                 // deaf to taps).
                 "script" => {
-                    self.error("G0082", b.line, format!("`script` is the Godot addon's word — a widget names its input behavior here: `behavior <name> by $value in $min..$max` ({}); code-behind input is `on:pointer=` + `keys`", self.behavior_names()));
+                    self.error_in(b.origin, "G0082", b.line, format!("`script` is the Godot addon's word — a widget names its input behavior here: `behavior <name> by $value in $min..$max` ({}); code-behind input is `on:pointer=` + `keys`", self.behavior_names()));
                 }
                 // GP52/GP53: `behavior <name> by $value in $min..$max,
                 // step=$step, key_unit=5%` — the contract names the INPUT
@@ -4399,19 +4446,19 @@ impl<'a> Compiler<'a> {
                 // (`CompileOptions::behaviors`).
                 "behavior" => {
                     let Some(w) = b.name.as_deref() else {
-                        self.error("G0082", b.line, "`behavior` names its behavior — `behavior slider by $value in $min..$max`");
+                        self.error_in(b.origin, "G0082", b.line, "`behavior` names its behavior — `behavior slider by $value in $min..$max`");
                         continue;
                     };
                     let Some(spec) = self.behavior_spec(w) else {
-                        self.error("G0082", b.line, format!("`behavior {w}` — no behavior by that name; the behaviors are {} (a host registers its own: `CompileOptions::behaviors` + `Input::register`; code-behind input is `on:pointer=` + `keys`)", self.behavior_names()));
+                        self.error_in(b.origin, "G0082", b.line, format!("`behavior {w}` — no behavior by that name; the behaviors are {} (a host registers its own: `CompileOptions::behaviors` + `Input::register`; code-behind input is `on:pointer=` + `keys`)", self.behavior_names()));
                         continue;
                     };
                     if spec.slots.len() > BEHAVIOR_SLOTS {
-                        self.error("G0082", b.line, format!("the `{w}` behavior reads {} slots — a behavior reads at most {}", spec.slots.len(), BEHAVIOR_SLOTS));
+                        self.error_in(b.origin, "G0082", b.line, format!("the `{w}` behavior reads {} slots — a behavior reads at most {}", spec.slots.len(), BEHAVIOR_SLOTS));
                         continue;
                     }
                     if behavior.is_some() {
-                        self.error("G0082", b.line, "one `behavior` line per widget — a behavior is already declared");
+                        self.error_in(b.origin, "G0082", b.line, "one `behavior` line per widget — a behavior is already declared");
                         continue;
                     }
                     behavior = Some((b.clone(), spec));
@@ -4424,7 +4471,7 @@ impl<'a> Compiler<'a> {
                 "keys" => {
                     let words: Vec<&str> = b.args.iter().filter_map(|a| a.as_ident()).collect();
                     if words.is_empty() {
-                        self.error("G0077", b.line, "`keys` names its claim — `keys arrows, home_end, enter, space` (any subset)");
+                        self.error_in(b.origin, "G0077", b.line, "`keys` names its claim — `keys arrows, home_end, enter, space` (any subset)");
                     }
                     for word in words {
                         keys_mask |= match word {
@@ -4433,11 +4480,11 @@ impl<'a> Compiler<'a> {
                             "enter" => KEYS_ENTER,
                             "space" => KEYS_SPACE,
                             "tab" => {
-                                self.error("G0077", b.line, "`keys tab` — Tab is the way OFF a widget (the router's law), never claimable");
+                                self.error_in(b.origin, "G0077", b.line, "`keys tab` — Tab is the way OFF a widget (the router's law), never claimable");
                                 0
                             }
                             _ => {
-                                self.error("G0077", b.line, format!("`keys {word}`: the claimable groups are arrows, home_end, enter, space"));
+                                self.error_in(b.origin, "G0077", b.line, format!("`keys {word}`: the claimable groups are arrows, home_end, enter, space"));
                                 0
                             }
                         };
@@ -4447,7 +4494,7 @@ impl<'a> Compiler<'a> {
                     for word in b.args.iter().filter_map(|a| a.as_ident()) {
                         match self.state_from_word(word, b.line, false) {
                             Some(State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::StateDisabled) | None => {}
-                            Some(_) => self.error("G0077", b.line, format!("`state_builtin {word}`: the built-ins are held, hovered, focused, focus_within, selected, disabled")),
+                            Some(_) => self.error_in(b.origin, "G0077", b.line, format!("`state_builtin {word}`: the built-ins are held, hovered, focused, focus_within, selected, disabled")),
                         }
                     }
                 }
@@ -4459,11 +4506,11 @@ impl<'a> Compiler<'a> {
                         // The other-dialect spellings of a built-in, with
                         // the word that builds.
                         if word == "opened" {
-                            self.error("G0077", b.line, "`state opened` — `opened` is a `TreeItem`'s own state (its row is open); name the widget's state another word (`open`, `shown`)");
+                            self.error_in(b.origin, "G0077", b.line, "`state opened` — `opened` is a `TreeItem`'s own state (its row is open); name the widget's state another word (`open`, `shown`)");
                             continue;
                         }
                         if word == "leaf" {
-                            self.error("G0077", b.line, "`state leaf` — `leaf` is a `TreeItem`'s own state (its row does not open); name the widget's state another word");
+                            self.error_in(b.origin, "G0077", b.line, "`state leaf` — `leaf` is a `TreeItem`'s own state (its row does not open); name the widget's state another word");
                             continue;
                         }
                         let builtin: Option<&str> = match word {
@@ -4475,8 +4522,8 @@ impl<'a> Compiler<'a> {
                             _ => None,
                         };
                         match builtin {
-                            Some(b_word) if b_word == word => self.error("G0077", b.line, format!("`state {word}` names a built-in — declare it `state_builtin {word}`; `state` declares the widget's own words")),
-                            Some(b_word) => self.error("G0077", b.line, format!("`state {word}` — the built-in is spelled `{b_word}` and is declared `state_builtin {b_word}`; `state` declares the widget's own words")),
+                            Some(b_word) if b_word == word => self.error_in(b.origin, "G0077", b.line, format!("`state {word}` names a built-in — declare it `state_builtin {word}`; `state` declares the widget's own words")),
+                            Some(b_word) => self.error_in(b.origin, "G0077", b.line, format!("`state {word}` — the built-in is spelled `{b_word}` and is declared `state_builtin {b_word}`; `state` declares the widget's own words")),
                             None => {}
                         }
                     }
@@ -4486,13 +4533,14 @@ impl<'a> Compiler<'a> {
         }
         let bodies: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| !matches!(b.type_word.as_str(), "script" | "state" | "state_builtin" | "signal" | "keys" | "behavior" | "code" | "transition" | "when" | "anim" | "style" | "arrangement")).collect();
         if bodies.len() != 1 {
-            self.error("G0028", n.line, format!("widget `{name}` needs exactly one root node in its body"));
+            self.error_in(n.origin, "G0028", n.line, format!("widget `{name}` needs exactly one root node in its body"));
             return;
         }
         // An instance's bare children are spliced in at the default slot;
         // with two of them the same children are built twice.
         if let [first, second, ..] = declared_slots(bodies[0], &self.widgets).1.as_slice() {
-            self.error("G5004", *second, format!("a second default `slot` in `{name}` — an instance's bare children go to ONE place, the default slot on line {first}; give this one a name (`slot footer`)"));
+            let first: String = self.place(n.origin, *first);
+            self.error_in(n.origin, "G5004", *second, format!("a second default `slot` in `{name}` — an instance's bare children go to ONE place, the default slot at {first}; give this one a name (`slot footer`)"));
         }
         let whens: Vec<AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "when").cloned().collect();
         let anims: Vec<AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "anim").cloned().collect();
@@ -4503,11 +4551,11 @@ impl<'a> Compiler<'a> {
         let mut styles: HashMap<String, StyleDef> = HashMap::new();
         for s in n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "style") {
             let Some(sname) = s.name.clone() else {
-                self.error("G0025", s.line, "`style` needs a name");
+                self.error_in(s.origin, "G0025", s.line, "`style` needs a name");
                 continue;
             };
             if s.props.iter().any(|p| p.key == "for") {
-                self.error("G3006", s.line, "`for=` styles are top-level declarations — a widget's scoped styles style its own body's nodes");
+                self.error_in(s.origin, "G3006", s.line, "`for=` styles are top-level declarations — a widget's scoped styles style its own body's nodes");
                 continue;
             }
             let def = self.style_def(&sname, s);
@@ -4526,7 +4574,7 @@ impl<'a> Compiler<'a> {
                 Some(k @ (Kind::Button | Kind::Radio | Kind::Check)) => host = Some(k),
                 // A row's `template`: its host is the row.
                 Some(k) if self.template_host == Some(k) => host = Some(k),
-                _ => self.error("G5001", fp.line, "widget for= takes the stateful host type the body fills: Button, Radio, Check"),
+                _ => self.error_in(fp.origin, "G5001", fp.line, "widget for= takes the stateful host type the body fills: Button, Radio, Check"),
             }
         }
         // The widget's own arrangements: each instance is in one of
@@ -4535,7 +4583,7 @@ impl<'a> Compiler<'a> {
         for a in n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "arrangement") {
             let Some(arrangement) = self.arrangement_name(a) else { continue };
             if arrangements.contains(&arrangement) {
-                self.error("G0033", a.line, format!("arrangement `{arrangement}` is declared twice"));
+                self.error_in(a.origin, "G0033", a.line, format!("arrangement `{arrangement}` is declared twice"));
                 continue;
             }
             arrangements.push(arrangement);
@@ -4564,7 +4612,7 @@ impl<'a> Compiler<'a> {
                 if w.type_word == "transition" && !arrangements.is_empty() && w.args.iter().filter_map(|a| a.as_ident()).chain(w.arrows.iter().map(String::as_str)).all(|word| word == "any" || word == "base" || arrangements.iter().any(|a| a == word)) {
                     continue;
                 }
-                self.error("G5001", w.line, format!("a widget-scope `{}` responds to the HOST's states — this widget declares no host; announce it: `widget {name} for=Radio, …` (hosts: Button, Radio, Check), pose the body on the screen class: `when screen.landscapeSmall {{ card.width = 420 }}`, or on an arrangement of its own: `arrangement open` beside the body, then `when open {{ card.width = 420 }}`", w.type_word));
+                self.error_in(w.origin, "G5001", w.line, format!("a widget-scope `{}` responds to the HOST's states — this widget declares no host; announce it: `widget {name} for=Radio, …` (hosts: Button, Radio, Check), pose the body on the screen class: `when screen.landscapeSmall {{ card.width = 420 }}`, or on an arrangement of its own: `arrangement open` beside the body, then `when open {{ card.width = 420 }}`", w.type_word));
             }
         }
         let states: Vec<String> = n.children.iter().filter_map(|i| if let AstItem::Node(b) = i { Some(b) } else { None }).filter(|b| b.type_word == "state").flat_map(|b| b.args.iter().filter_map(|a| a.as_ident()).map(str::to_string)).collect();
@@ -4589,13 +4637,13 @@ impl<'a> Compiler<'a> {
         // One word, one meaning: `when <word>` in the body could not say
         // which of the two it answers.
         if let Some(word) = states.iter().find(|w| arrangements.contains(w)) {
-            self.error("G0032", n.line, format!("`{word}` is declared as a state and as an arrangement of `{name}` — `when {word}` must mean one thing"));
+            self.error_in(n.origin, "G0032", n.line, format!("`{word}` is declared as a state and as an arrangement of `{name}` — `when {word}` must mean one thing"));
         }
         // GP52/GP53: one owner per key group — the behavior answers the
         // groups its spec owns, so a `keys` claim on them would be a
         // second owner. Refused, never a precedence.
         if let Some((_, spec)) = &behavior && keys_mask & spec.keys != 0 {
-            self.error("G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
+            self.error_in(n.origin, "G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
             keys_mask &= !spec.keys;
         }
         self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line });
@@ -4620,9 +4668,9 @@ impl<'a> Compiler<'a> {
             match takes.iter().position(|k| *k == p.key) {
                 Some(i) => match p.value.as_num() {
                     Some(v) => easing.params[i] = Some(v),
-                    None => self.error("G0065", p.line, format!("`{}=` takes a number", p.key)),
+                    None => self.error_in(p.origin, "G0065", p.line, format!("`{}=` takes a number", p.key)),
                 },
-                None => self.error("G0065", p.line, format!("`{word}` takes no `{}=` (its parameters: {})", p.key, if takes.is_empty() { "none".to_string() } else { takes.join(", ") })),
+                None => self.error_in(p.origin, "G0065", p.line, format!("`{word}` takes no `{}=` (its parameters: {})", p.key, if takes.is_empty() { "none".to_string() } else { takes.join(", ") })),
             }
         }
         Some(self.intern(&easing.to_word()))
@@ -4636,12 +4684,12 @@ impl<'a> Compiler<'a> {
 
     fn anim_inner(&mut self, n: &AstNode) {
         let Some(name) = n.name.clone() else {
-            self.error("G0029", n.line, "`anim` needs a name");
+            self.error_in(n.origin, "G0029", n.line, "`anim` needs a name");
             return;
         };
         let scope = self.prefix.join("/");
         if self.anim_decls.iter().any(|(s, a)| *s == scope && a.name.as_deref() == Some(&name)) {
-            self.error("G0030", n.line, format!("anim `{name}` is defined twice"));
+            self.error_in(n.origin, "G0030", n.line, format!("anim `{name}` is defined twice"));
         }
         self.anim_decls.push((scope, n.clone()));
     }
@@ -4701,17 +4749,17 @@ impl<'a> Compiler<'a> {
             match p.key.as_str() {
                 "repeat" => match p.value.as_ident() {
                     Some("forever") => head.repeat = true,
-                    _ => self.error("G0066", p.line, "`repeat=` takes `forever` — a one-shot anim just omits it"),
+                    _ => self.error_in(p.origin, "G0066", p.line, "`repeat=` takes `forever` — a one-shot anim just omits it"),
                 },
                 "speed" => match p.value.as_num() {
                     Some(v) if v > 0.0 => head.speed = v,
-                    _ => self.error("G0066", p.line, "`speed=` takes a number above 0"),
+                    _ => self.error_in(p.origin, "G0066", p.line, "`speed=` takes a number above 0"),
                 },
-                "duration" => self.error("G0066", p.line, "`duration=` on an anim header reads as the chain's total — write `duration_each=`"),
-                "delay" => self.error("G0066", p.line, "`delay=` was retired — a pause in the chain is its own step (`then delay=0.3`), a shift is `offset=`"),
+                "duration" => self.error_in(p.origin, "G0066", p.line, "`duration=` on an anim header reads as the chain's total — write `duration_each=`"),
+                "delay" => self.error_in(p.origin, "G0066", p.line, "`delay=` was retired — a pause in the chain is its own step (`then delay=0.3`), a shift is `offset=`"),
                 "duration_each" | "easing" | "autoreverse" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
-                other => self.error("G0066", p.line, format!("an anim header takes `repeat=forever`, `speed=`, `duration_each=`, `easing=` (+ its parameters), `autoreverse=` — not `{other}`")),
+                other => self.error_in(p.origin, "G0066", p.line, format!("an anim header takes `repeat=forever`, `speed=`, `duration_each=`, `easing=` (+ its parameters), `autoreverse=` — not `{other}`")),
             }
         }
         if n.props.iter().any(|p| p.key == "easing") {
@@ -4761,9 +4809,9 @@ impl<'a> Compiler<'a> {
                 let stuck = std::mem::take(&mut st.deferred);
                 for (step, _, anchor, _) in stuck {
                     if st.names.contains(&anchor) {
-                        self.error("G0062", step.line, format!("`after={anchor}` cycle — groups waiting on each other never start; a group can't wait on itself, however indirectly"));
+                        self.error_in(step.origin, "G0062", step.line, format!("`after={anchor}` cycle — groups waiting on each other never start; a group can't wait on itself, however indirectly"));
                     } else {
-                        self.error("G0062", step.line, format!("`after={anchor}` names no group — `after=` anchors on a NAMED `group` in this anim"));
+                        self.error_in(step.origin, "G0062", step.line, format!("`after={anchor}` names no group — `after=` anchors on a NAMED `group` in this anim"));
                     }
                 }
                 return end;
@@ -4903,9 +4951,9 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if word == "repeat" {
-                self.error("G0066", p.line, "`repeat=` goes on the anim's header line (`anim <name> repeat=forever { … }`) — a step plays once each time the anim runs");
+                self.error_in(p.origin, "G0066", p.line, "`repeat=` goes on the anim's header line (`anim <name> repeat=forever { … }`) — a step plays once each time the anim runs");
             } else {
-                self.error("G0066", p.line, format!("`{word}=` is not a word of {what} — it takes {takes_text}"));
+                self.error_in(p.origin, "G0066", p.line, format!("`{word}=` is not a word of {what} — it takes {takes_text}"));
             }
         }
     }
@@ -4939,14 +4987,14 @@ impl<'a> Compiler<'a> {
             // connective, never beside one (one placement per step).
             let has_after = step.props.iter().any(|p| p.key == "after");
             if !first && connective.is_empty() && !has_after {
-                self.error("G0061", step.line, "every step after the first says when it runs: `and` or `then`");
+                self.error_in(step.origin, "G0061", step.line, "every step after the first says when it runs: `and` or `then`");
             }
             if first && !connective.is_empty() {
-                self.error("G0061", step.line, "the first step stands alone — no `and`/`then`");
+                self.error_in(step.origin, "G0061", step.line, "the first step stands alone — no `and`/`then`");
             }
             if connective == "then" {
                 if cluster_unwaitable {
-                    self.error("G0062", step.line, "`then` here waits on a play-time length — an `each … stagger_by=` has no end until it plays, so nothing sequences after it (`and` beside it is fine: that shares its start)");
+                    self.error_in(step.origin, "G0062", step.line, "`then` here waits on a play-time length — an `each … stagger_by=` has no end until it plays, so nothing sequences after it (`and` beside it is fine: that shares its start)");
                 }
                 cluster_start = cluster_end;
                 cluster_unwaitable = false;
@@ -4959,23 +5007,23 @@ impl<'a> Compiler<'a> {
                 "group" => {
                     for p in &step.props {
                         match p.key.as_str() {
-                            "duration" => self.error("G0066", p.line, "`duration=` on a group reads as the chain's total — write `duration_each=` (each step's default)"),
-                            "delay" => self.error("G0066", p.line, "`delay=` was retired — a pause is its own step (`then delay=0.3`), a shift is `offset=`"),
+                            "duration" => self.error_in(p.origin, "G0066", p.line, "`duration=` on a group reads as the chain's total — write `duration_each=` (each step's default)"),
+                            "delay" => self.error_in(p.origin, "G0066", p.line, "`delay=` was retired — a pause is its own step (`then delay=0.3`), a shift is `offset=`"),
                             _ => {}
                         }
                     }
                     self.anim_line_words(step, "a group", &["duration_each", "offset", "after", "autoreverse", "duration", "delay"], true, "`duration_each=`, `easing=` (+ its parameters), `offset=`, `after=`, `autoreverse=`");
                     if step.children.is_empty() {
-                        self.error("G0062", step.line, "a group with no steps plays nothing — give it lanes or delete it");
+                        self.error_in(step.origin, "G0062", step.line, "a group with no steps plays nothing — give it lanes or delete it");
                     }
                     // Group names are `after=` anchors: anim-flat, unique.
                     if let Some(name) = &target && !st.names.insert(name.clone()) {
-                        self.error("G0062", step.line, format!("two groups named `{name}` — group names are `after=` anchors, unique within an anim"));
+                        self.error_in(step.origin, "G0062", step.line, format!("two groups named `{name}` — group names are `after=` anchors, unique within an anim"));
                     }
                     let offset = step.props.iter().find(|p| p.key == "offset").and_then(|p| p.value.as_num()).unwrap_or(0.0);
                     if let Some(anchor) = step.props.iter().find(|p| p.key == "after").and_then(|p| p.value.as_ident()).map(str::to_string) {
                         if !connective.is_empty() {
-                            self.error("G0062", step.line, "a step is positional (`and`/`then`) or referenced (`after=<group>`) — never both; one placement per step");
+                            self.error_in(step.origin, "G0062", step.line, "a step is positional (`and`/`then`) or referenced (`after=<group>`) — never both; one placement per step");
                         }
                         // Anchors resolve after the whole chain (forward
                         // references are legal) — park it; the positional
@@ -4995,19 +5043,19 @@ impl<'a> Compiler<'a> {
                     self.anim_line_words(step, "a pause", &["delay"], false, "`delay=` only");
                     let d = step.props.iter().find(|p| p.key == "delay").and_then(|p| p.value.as_num()).unwrap_or(0.0);
                     if d < 0.0 {
-                        self.error("G0062", step.line, "a pause can't be negative — overlapping a start is `offset=` on the shifted step");
+                        self.error_in(step.origin, "G0062", step.line, "a pause can't be negative — overlapping a start is `offset=` on the shifted step");
                     }
                     cluster_start + d.max(0.0)
                 }
                 "each" => {
                     if st.each_of.is_some() {
-                        self.error("G0062", step.line, "eaches don't nest — one fan-out names the wearers, its body stays bare");
+                        self.error_in(step.origin, "G0062", step.line, "eaches don't nest — one fan-out names the wearers, its body stays bare");
                         cluster_start
                     } else {
                         let stagger = step.props.iter().find(|p| p.key == "stagger_by").and_then(|p| p.value.as_num()).unwrap_or(0.0);
                         self.anim_line_words(step, "an `each`", &["stagger_by", "duration_each", "offset", "autoreverse", "after"], true, "`stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`, `autoreverse=`");
                         if has_after {
-                            self.error("G0062", step.line, "`after=` goes on `group` lines — wrap the each: `group <name> after=<anchor> { each … }`");
+                            self.error_in(step.origin, "G0062", step.line, "`after=` goes on `group` lines — wrap the each: `group <name> after=<anchor> { each … }`");
                         }
                         // `offset=` shifts the whole fan-out, as it shifts
                         // any other step.
@@ -5026,7 +5074,7 @@ impl<'a> Compiler<'a> {
                                     w
                                 }
                                 _ => {
-                                    self.error("G0060", step.line, format!("`each .{style}`: no node wears that style — the fan-out would drive nothing"));
+                                    self.error_in(step.origin, "G0060", step.line, format!("`each .{style}`: no node wears that style — the fan-out would drive nothing"));
                                     Vec::new()
                                 }
                             }
@@ -5042,12 +5090,12 @@ impl<'a> Compiler<'a> {
                             match found {
                                 Some(id) => vec![id],
                                 None => {
-                                    self.error("G0060", step.line, format!("`each {nm}`: no node named `{nm}`"));
+                                    self.error_in(step.origin, "G0060", step.line, format!("`each {nm}`: no node named `{nm}`"));
                                     Vec::new()
                                 }
                             }
                         } else {
-                            self.error("G0062", step.line, "`each` names its wearers — `each <node>` or `each .Style`");
+                            self.error_in(step.origin, "G0062", step.line, "`each` names its wearers — `each <node>` or `each .Style`");
                             Vec::new()
                         };
                         scopes.push(step);
@@ -5069,12 +5117,12 @@ impl<'a> Compiler<'a> {
                 }
                 "play" => {
                     if st.each_of.is_some() {
-                        self.error("G0062", step.line, "`play` doesn't go inside an each — its body is bare property lines for the wearers");
+                        self.error_in(step.origin, "G0062", step.line, "`play` doesn't go inside an each — its body is bare property lines for the wearers");
                         cluster_start
                     } else if let Some(pname) = &target {
                         self.anim_line_words(step, "a `play` step", &["offset", "after"], false, "`offset=` only");
                         if has_after {
-                            self.error("G0062", step.line, "`after=` goes on `group` lines — wrap the step: `group <name> after=<anchor> { play … }`");
+                            self.error_in(step.origin, "G0062", step.line, "`after=` goes on `group` lines — wrap the step: `group <name> after=<anchor> { play … }`");
                         }
                         // `offset=` shifts the played anim's start, as it
                         // shifts any other step.
@@ -5086,7 +5134,7 @@ impl<'a> Compiler<'a> {
                         let idx = st.decls.iter().position(|(sc, d)| sc == scope && d.name.as_deref() == Some(pname.as_str())).or_else(|| st.decls.iter().position(|(sc, d)| sc.is_empty() && d.name.as_deref() == Some(pname.as_str())));
                         match idx {
                             None => {
-                                self.error("G0062", step.line, format!("`play {pname}`: unknown anim"));
+                                self.error_in(step.origin, "G0062", step.line, format!("`play {pname}`: unknown anim"));
                                 cluster_start
                             }
                             Some(idx) => {
@@ -5094,7 +5142,7 @@ impl<'a> Compiler<'a> {
                                 let dname = dnode.name.clone().unwrap_or_default();
                                 let full = if dscope.is_empty() { dname } else { format!("{dscope}/{dname}") };
                                 if st.stack.contains(&full) {
-                                    self.error("G0062", step.line, format!("play cycle: {} -> {full} — an anim can't wait on itself, however indirectly", st.stack.join(" -> ")));
+                                    self.error_in(step.origin, "G0062", step.line, format!("play cycle: {} -> {full} — an anim can't wait on itself, however indirectly", st.stack.join(" -> ")));
                                     cluster_start
                                 } else {
                                     if !st.compiled[idx] {
@@ -5103,7 +5151,7 @@ impl<'a> Compiler<'a> {
                                     let played = self.intern(&full);
                                     let head = self.page.anim_heads.iter().find(|h| h.anim == played).map(|h| (h.repeat, h.speed));
                                     if head.map(|(r, _)| r).unwrap_or(false) {
-                                        self.error("G0062", step.line, format!("`play {pname}`: a `repeat=forever` anim never completes — it can't be a step in a chain"));
+                                        self.error_in(step.origin, "G0062", step.line, format!("`play {pname}`: a `repeat=forever` anim never completes — it can't be a step in a chain"));
                                         cluster_start
                                     } else {
                                         // Inline the played anim's tracks at
@@ -5127,12 +5175,12 @@ impl<'a> Compiler<'a> {
                             }
                         }
                     } else {
-                        self.error("G0062", step.line, "`play` names an anim — `play <name>`");
+                        self.error_in(step.origin, "G0062", step.line, "`play` names an anim — `play <name>`");
                         cluster_start
                     }
                 }
                 "key" => {
-                    self.error("G0062", step.line, "`key` frames are children of a property line — `box.opacity { key t=0, v=0 }`");
+                    self.error_in(step.origin, "G0062", step.line, "`key` frames are children of a property line — `box.opacity { key t=0, v=0 }`");
                     cluster_start
                 }
                 path => {
@@ -5144,23 +5192,23 @@ impl<'a> Compiler<'a> {
                     // rule), so the lane is refused there.
                     let slot_lane: Option<(String, String)> = if let Some(rest) = path.strip_prefix("slot.") {
                         if !self.widget_scopes.contains(scope) {
-                            self.error("G0063", step.line, "`slot.` anim targets work only in a widget's OWN scoped anims — from outside, a widget's insides stay hidden");
+                            self.error_in(step.origin, "G0063", step.line, "`slot.` anim targets work only in a widget's OWN scoped anims — from outside, a widget's insides stay hidden");
                             continue;
                         }
                         match rest.split_once('.') {
                             None => {
-                                self.error("G0063", step.line, "a slot lane names its slot: `slot.<name>.<motion word>`");
+                                self.error_in(step.origin, "G0063", step.line, "a slot lane names its slot: `slot.<name>.<motion word>`");
                                 continue;
                             }
                             Some((_sname, ch)) if Channel::parse(ch).is_none() => {
-                                self.error("G0063", step.line, format!("slot lanes use the MOTION channel — `{ch}` isn't a motion word; animate translate.x|translate.y|scale|rotate|opacity"));
+                                self.error_in(step.origin, "G0063", step.line, format!("slot lanes use the MOTION channel — `{ch}` isn't a motion word; animate translate.x|translate.y|scale|rotate|opacity"));
                                 continue;
                             }
                             Some((sname, ch)) => {
                                 let full = format!("{scope}/{sname}");
                                 if self.page.find(&full).map(|id| self.page.nodes[id].kind) != Some(Kind::Slot) {
                                     let slots: Vec<String> = self.page.nodes.iter().filter(|nd| nd.kind == Kind::Slot && nd.name != NO_STR).map(|nd| self.page.str(nd.name).to_string()).filter(|nm| nm.starts_with(&format!("{scope}/"))).map(|nm| nm.rsplit('/').next().unwrap_or_default().to_string()).collect();
-                                    self.error("G0060", step.line, format!("`{path}`: no slot named `{sname}` in this widget{}", if slots.is_empty() { String::new() } else { format!(" — its slots: {}", slots.join(", ")) }));
+                                    self.error_in(step.origin, "G0060", step.line, format!("`{path}`: no slot named `{sname}` in this widget{}", if slots.is_empty() { String::new() } else { format!(" — its slots: {}", slots.join(", ")) }));
                                     continue;
                                 }
                                 Some((full, ch.to_string()))
@@ -5178,7 +5226,7 @@ impl<'a> Compiler<'a> {
                             _ if st.each_of.is_some() && Channel::parse(path).is_some() => (String::new(), path.to_string()),
                             Some((n, rest)) if Channel::parse(rest).is_some() => {
                                 if st.each_of.is_some() {
-                                    self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
                                     continue;
                                 }
                                 (n.to_string(), rest.to_string())
@@ -5189,7 +5237,7 @@ impl<'a> Compiler<'a> {
                             // `each`, like the motion words.
                             Some((n, rest)) if prop_lane(rest).is_some() => {
                                 if st.each_of.is_some() {
-                                    self.error("G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
                                     continue;
                                 }
                                 (n.to_string(), rest.to_string())
@@ -5197,11 +5245,11 @@ impl<'a> Compiler<'a> {
                             _ if st.each_of.is_some() && prop_lane(path).is_some() => (String::new(), path.to_string()),
                             _ => {
                                 if path.ends_with(".modulate.a") || path == "modulate.a" {
-                                    self.error("G0075", step.line, "`modulate.a` is a Godot engine word — write `opacity`");
+                                    self.error_in(step.origin, "G0075", step.line, "`modulate.a` is a Godot engine word — write `opacity`");
                                 } else if Channel::parse(path).is_some() || prop_lane(path).is_some() {
-                                    self.error("G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
+                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
                                 } else {
-                                    self.error("G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
+                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
                                 }
                                 continue;
                             }
@@ -5224,7 +5272,7 @@ impl<'a> Compiler<'a> {
                         self.page.find(&scoped).or_else(|| self.root_aliases.get(&scoped).and_then(|t| self.page.find(t))).or_else(|| self.page.find(&node_name))
                     };
                     let Some(node) = found else {
-                        self.error("G0060", step.line, format!("`{path}`: no node named `{node_name}`{}", if node_name == "self" { " (`self` is the widget's root, inside a widget's own anim)" } else { "" }));
+                        self.error_in(step.origin, "G0060", step.line, format!("`{path}`: no node named `{node_name}`{}", if node_name == "self" { " (`self` is the widget's root, inside a widget's own anim)" } else { "" }));
                         continue;
                     };
                     // GP40 prop lanes: the word must be one anims may
@@ -5236,11 +5284,11 @@ impl<'a> Compiler<'a> {
                     if let Some((key, alpha_only)) = plane {
                         let base_word = channel.strip_suffix(".a").unwrap_or(&channel).to_string();
                         if !crate::runtime::animatable(key) {
-                            self.error("G0063", step.line, format!("`{base_word}` isn't an animatable word — anims move what `transition` rules move (colors, opacity, corner_radius, border_thickness, font_size, sizes, margins, paddings) plus the live stop family"));
+                            self.error_in(step.origin, "G0063", step.line, format!("`{base_word}` isn't an animatable word — anims move what `transition` rules move (colors, opacity, corner_radius, border_thickness, font_size, sizes, margins, paddings) plus the live stop family"));
                             continue;
                         }
                         if alpha_only && !key.is_color() {
-                            self.error("G0063", step.line, format!("`.a` moves a color's alpha alone — `{base_word}` isn't a color word"));
+                            self.error_in(step.origin, "G0063", step.line, format!("`.a` moves a color's alpha alone — `{base_word}` isn't a color word"));
                             continue;
                         }
                         if !self.check_prop_kind(&base_word, key, self.page.nodes[node].kind, step.line, false) {
@@ -5252,17 +5300,17 @@ impl<'a> Compiler<'a> {
                         if let PropKey::StopColor(n) | PropKey::StopOffset(n) = key {
                             let count: usize = self.page.prop(node, PropKey::Stops).map_or(0, |v| self.page.list(v).len());
                             if n as usize > count {
-                                self.error("G2005", step.line, format!("this gradient declares {count} stops — stop {n} names nothing"));
+                                self.error_in(step.origin, "G2005", step.line, format!("this gradient declares {count} stops — stop {n} names nothing"));
                                 continue;
                             }
                         }
                     }
                     let num = |key: &str| step.props.iter().find(|p| p.key == key).and_then(|p| p.value.as_num());
                     if step.props.iter().any(|p| p.key == "delay") {
-                        self.error("G0066", step.line, "`delay=` on a property line was retired — a pause is its own step (`then delay=0.3`), a shift is `offset=`");
+                        self.error_in(step.origin, "G0066", step.line, "`delay=` on a property line was retired — a pause is its own step (`then delay=0.3`), a shift is `offset=`");
                     }
                     if has_after {
-                        self.error("G0062", step.line, "`after=` goes on `group` lines — wrap the step: `group <name> after=<anchor> { … }`");
+                        self.error_in(step.origin, "G0062", step.line, "`after=` goes on `group` lines — wrap the step: `group <name> after=<anchor> { … }`");
                     }
                     // A style transition's `anim=` re-binds `self` lanes to
                     // each wearer (`bind_self_anims`) — remember which
@@ -5280,14 +5328,14 @@ impl<'a> Compiler<'a> {
                     let autoreverse = scopes.iter().rev().find_map(|s| s.props.iter().find(|p| p.key == "autoreverse").map(|p| p.value == AstValue::Bool(true))).unwrap_or(false);
                     if !keys.is_empty() {
                         if let Some((key, false)) = plane && key.is_color() {
-                            self.error("G0064", step.line, "`key` children carry numbers — a color lane spells its segments as chained steps (`then <node>.background to=…`)");
+                            self.error_in(step.origin, "G0064", step.line, "`key` children carry numbers — a color lane spells its segments as chained steps (`then <node>.background to=…`)");
                             continue;
                         }
                         if num("duration").is_some() {
-                            self.error("G0064", step.line, "`duration=` beside `key` children — the keys own the timeline; the last key's `t` is the length");
+                            self.error_in(step.origin, "G0064", step.line, "`duration=` beside `key` children — the keys own the timeline; the last key's `t` is the length");
                         }
                         if step.props.iter().any(|p| p.key == "to") {
-                            self.error("G0064", step.line, "`to=` beside `key` children — the keys own the values");
+                            self.error_in(step.origin, "G0064", step.line, "`to=` beside `key` children — the keys own the values");
                         }
                         // `key t=, v=, easing=, jump=true` children own the
                         // timeline: one track per segment between keys. A
@@ -5325,7 +5373,7 @@ impl<'a> Compiler<'a> {
                             // one, each return segment with its outbound easing.
                             let lane = parsed.last().map(|k| k.0).unwrap_or(0.0);
                             if parsed.first().map(|k| k.0 > 0.0).unwrap_or(true) {
-                                self.error("G0062", step.line, "`autoreverse=true` on a keyed line needs a key at t=0 to return to");
+                                self.error_in(step.origin, "G0062", step.line, "`autoreverse=true` on a keyed line needs a key at t=0 to return to");
                             }
                             for i in (0..parsed.len().saturating_sub(1)).rev() {
                                 let (t0, v0, _, _) = parsed[i];
@@ -5368,7 +5416,7 @@ impl<'a> Compiler<'a> {
                     let from_percent: bool = is_percent(&from_ast);
                     let to_percent: bool = is_percent(&to_ast);
                     if (from_percent || to_percent) && !(channel == "translate.x" || channel == "translate.y") {
-                        self.error("G0064", step.line, format!("`{path}`: a `%` value is a fraction of the node's own box — only `translate.x` (of its width) and `translate.y` (of its height) take one"));
+                        self.error_in(step.origin, "G0064", step.line, format!("`{path}`: a `%` value is a fraction of the node's own box — only `translate.x` (of its width) and `translate.y` (of its height) take one"));
                         continue;
                     }
                     let to: Value = match (&to_ast, value_key) {
@@ -5376,17 +5424,17 @@ impl<'a> Compiler<'a> {
                         (Some((v, _)), None) => match v.as_num() {
                             Some(n) => Value::VNum(n),
                             None => {
-                                self.error("G0064", step.line, format!("`{path}` takes a number `to=`"));
+                                self.error_in(step.origin, "G0064", step.line, format!("`{path}` takes a number `to=`"));
                                 continue;
                             }
                         },
                         (None, _) => {
-                            self.error("G0064", step.line, format!("`{path}` needs `to=`"));
+                            self.error_in(step.origin, "G0064", step.line, format!("`{path}` needs `to=`"));
                             continue;
                         }
                     };
                     let Some(duration) = num("duration").or_else(|| Self::anim_num(&scopes, "duration_each")) else {
-                        self.error("G0064", step.line, format!("`{path}` has no length — write `duration=` on the line or `duration_each=` on an enclosing group or the anim header"));
+                        self.error_in(step.origin, "G0064", step.line, format!("`{path}` has no length — write `duration=` on the line or `duration_each=` on an enclosing group or the anim header"));
                         continue;
                     };
                     // The nearest scope that names an easing supplies it, with
@@ -5422,26 +5470,26 @@ impl<'a> Compiler<'a> {
             // `base` and `any` are values wherever they stand, so the
             // parser never reads one of them as the name.
             match n.args.first().and_then(AstValue::as_ident) {
-                Some("base") => self.error("G0032", n.line, "`base` is reserved — it is the page as the file writes it, with no arrangement on"),
-                Some("any") => self.error("G0032", n.line, "`any` is reserved — in a `transition` it stands for every arrangement"),
-                _ => self.error("G0031", n.line, "`arrangement` needs a name"),
+                Some("base") => self.error_in(n.origin, "G0032", n.line, "`base` is reserved — it is the page as the file writes it, with no arrangement on"),
+                Some("any") => self.error_in(n.origin, "G0032", n.line, "`any` is reserved — in a `transition` it stands for every arrangement"),
+                _ => self.error_in(n.origin, "G0031", n.line, "`arrangement` needs a name"),
             }
             return None;
         };
         if name == "base" || name == "any" {
-            self.error("G0032", n.line, format!("`{name}` is reserved"));
+            self.error_in(n.origin, "G0032", n.line, format!("`{name}` is reserved"));
             return None;
         }
         // A state word as an arrangement name would make `when held`
         // two things (GPAR93, the addon's fence).
         if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
-            self.error("G0032", n.line, format!("`{name}` is a state word — an arrangement cannot wear it (`when {name}` must mean one thing)"));
+            self.error_in(n.origin, "G0032", n.line, format!("`{name}` is a state word — an arrangement cannot wear it (`when {name}` must mean one thing)"));
             return None;
         }
         // Arrangements declare NAMES, nothing else — poses go in
         // `when <name> { }` blocks (GPAR93).
         if !n.props.is_empty() || !n.children.is_empty() {
-            self.error("G0032", n.line, format!("`arrangement {name}` declares a name, nothing else — poses go in a `when {name} {{ … }}` block"));
+            self.error_in(n.origin, "G0032", n.line, format!("`arrangement {name}` declares a name, nothing else — poses go in a `when {name} {{ … }}` block"));
         }
         Some(name)
     }
@@ -5450,7 +5498,7 @@ impl<'a> Compiler<'a> {
         let Some(name) = self.arrangement_name(n) else { return };
         let id = self.intern(&name);
         if self.page.arrangements.contains(&id) {
-            self.error("G0033", n.line, format!("arrangement `{name}` is declared twice"));
+            self.error_in(n.origin, "G0033", n.line, format!("arrangement `{name}` is declared twice"));
         }
         // An arrangement the build knew goes into the build's place for
         // it, so the number program's code holds still names it.
@@ -5488,7 +5536,7 @@ impl<'a> Compiler<'a> {
     fn placement_start(&mut self, n: &AstNode, first: u32, names: &[String]) -> ArrangementId {
         let Some(p) = n.props.iter().find(|p| p.key == PLACEMENT_START) else { return BASE };
         let Some(word) = p.value.as_ident() else {
-            self.error("G5015", p.line, format!("`arrangement=` names one of `{}`'s own arrangements by its bare name (got `{}`)", n.type_word, spell(&p.value)));
+            self.error_in(p.origin, "G5015", p.line, format!("`arrangement=` names one of `{}`'s own arrangements by its bare name (got `{}`)", n.type_word, spell(&p.value)));
             return BASE;
         };
         if word == "base" {
@@ -5507,7 +5555,7 @@ impl<'a> Compiler<'a> {
             };
             format!("`arrangement={word}` names no arrangement of `{}` — {hint}", n.type_word)
         };
-        self.error("G5015", p.line, message);
+        self.error_in(p.origin, "G5015", p.line, message);
         BASE
     }
 
@@ -5620,23 +5668,23 @@ impl<'a> Compiler<'a> {
     fn transition_inner(&mut self, n: &AstNode, node: NodeId) -> Transition {
         let mut t = Transition { node, from: None, to: None, duration: 0.0, easing: NO_STR, anim: NO_STR, line: n.line };
         if is_property_transition(n) {
-            self.error("G3007", n.line, "a property transition sits at the file's top level, naming its node — `transition commandBar.opacity duration=0.4` (inside a block, `transition` times state changes)");
+            self.error_in(n.origin, "G3007", n.line, "a property transition sits at the file's top level, naming its node — `transition commandBar.opacity duration=0.4` (inside a block, `transition` times state changes)");
             return t;
         }
         // A rule is one line. Words inside braces were never read, so the
         // rule timed nothing.
         if !n.children.is_empty() {
-            self.error("G0034", n.line, "a transition rule is one line — write its words on the line (`transition base -> edit duration=0.25`), not in a `{ }` block");
+            self.error_in(n.origin, "G0034", n.line, "a transition rule is one line — write its words on the line (`transition base -> edit duration=0.25`), not in a `{ }` block");
         }
         // One arrow, one endpoint each side. A lone endpoint used to read
         // as `s -> any` and `-> held` as `any -> held`, silently (GPAR23).
         let ends: Vec<&str> = n.args.iter().filter_map(|a| a.as_ident()).collect();
         if ends.len() > 1 || n.arrows.len() > 1 {
-            self.error("G0034", n.line, "a transition rule is `transition A -> B` — one arrow, one endpoint each side (`any` is the wildcard)");
+            self.error_in(n.origin, "G0034", n.line, "a transition rule is `transition A -> B` — one arrow, one endpoint each side (`any` is the wildcard)");
         }
         match (ends.first(), n.arrows.first()) {
-            (Some(from), None) => self.error("G0034", n.line, format!("`transition {from}`: an endpoint needs the arrow — `{from} -> any` (leaving) or `any -> {from}` (entering)")),
-            (None, Some(to)) => self.error("G0034", n.line, format!("`transition -> {to}`: say where from — `any -> {to}`")),
+            (Some(from), None) => self.error_in(n.origin, "G0034", n.line, format!("`transition {from}`: an endpoint needs the arrow — `{from} -> any` (leaving) or `any -> {from}` (entering)")),
+            (None, Some(to)) => self.error_in(n.origin, "G0034", n.line, format!("`transition -> {to}`: say where from — `any -> {to}`")),
             _ => {}
         }
         if let Some(from) = n.args.first().and_then(|a| a.as_ident()) && let Some(f) = self.endpoint(from, n.line, node) {
@@ -5657,7 +5705,7 @@ impl<'a> Compiler<'a> {
         // a word of the page: no flip goes from one to the other, so the
         // rule would time nothing.
         if let (Some(from), Some(to)) = (t.from, t.to) && matches!(from, State::WidgetArrangement(_)) != matches!(to, State::WidgetArrangement(_)) {
-            self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", from.word(&self.page), to.word(&self.page)));
+            self.error_in(n.origin, "G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", from.word(&self.page), to.word(&self.page)));
         }
         for p in &n.props {
             match p.key.as_str() {
@@ -5670,7 +5718,7 @@ impl<'a> Compiler<'a> {
                 // widget's own press rule played nothing.
                 "anim" => t.anim = self.anim_ref(p.value.as_ident().unwrap_or(""), p.line),
                 other if EASING_PARAM_KEYS.contains(&other) => {}
-                other => self.error("G0034", p.line, format!("`transition` takes duration=, easing= (+ its parameters), anim= — not `{other}`")),
+                other => self.error_in(p.origin, "G0034", p.line, format!("`transition` takes duration=, easing= (+ its parameters), anim= — not `{other}`")),
             }
         }
         t
@@ -5751,12 +5799,12 @@ impl<'a> Compiler<'a> {
     /// screen.lotsOfSpace`) that holds only while BOTH do.
     fn state_word(&mut self, n: &AstNode, top_level: bool) -> Option<State> {
         let Some(word) = n.name.clone() else {
-            self.error("G0037", n.line, "`when` needs a state");
+            self.error_in(n.origin, "G0037", n.line, "`when` needs a state");
             return None;
         };
         let conditions: Vec<&str> = n.args.iter().filter_map(|a| a.as_ident()).collect();
         if conditions.len() > 1 {
-            self.error("G0038", n.line, format!("a `when` composes at most two conditions — `{}` is a third; conditions AND (the block holds only while ALL hold): `when <arrangement> screen.<class>` / `when screen.<orientation> screen.<class>`. If two screen words meant EITHER-OR (this class or that one), say the axis they share: `screen.landscape` / `screen.portrait`", conditions[1]));
+            self.error_in(n.origin, "G0038", n.line, format!("a `when` composes at most two conditions — `{}` is a third; conditions AND (the block holds only while ALL hold): `when <arrangement> screen.<class>` / `when screen.<orientation> screen.<class>`. If two screen words meant EITHER-OR (this class or that one), say the axis they share: `screen.landscape` / `screen.portrait`", conditions[1]));
             return None;
         }
         let first = self.state_from_word(&word, n.line, top_level)?;
@@ -5768,7 +5816,7 @@ impl<'a> Compiler<'a> {
             (State::WidgetArrangement(a), State::ScreenClass(w)) | (State::WidgetArrangement(a), State::ScreenOrientation(w)) => Some(State::WidgetArrangementScreen(a, w)),
             (State::ScreenOrientation(o), State::ScreenClass(c)) => Some(State::ScreenPair(o, c)),
             _ => {
-                self.error("G0038", n.line, format!("`when {word} {second}`: a composed condition is `<arrangement> screen.<class|orientation>` or `screen.<orientation> screen.<class>`"));
+                self.error_in(n.origin, "G0038", n.line, format!("`when {word} {second}`: a composed condition is `<arrangement> screen.<class|orientation>` or `screen.<orientation> screen.<class>`"));
                 None
             }
         }
@@ -6442,7 +6490,7 @@ impl<'a> Compiler<'a> {
             if theme.name == "dark" || self.theme_variants.iter().any(|(variant, _)| *variant == theme.name) {
                 let outer: u16 = self.enter_origin(theme.origin);
                 let name: &str = &theme.name;
-                self.error("G6007", theme.line, format!("text theme `{name}` takes the name of a theme variant — `theme {name} {{ text_theme = … }}` picks a text theme for the variant, and a text theme called `{name}` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme {name} {{ text_theme = Reader }}`"));
+                self.error_in(theme.origin, "G6007", theme.line, format!("text theme `{name}` takes the name of a theme variant — `theme {name} {{ text_theme = … }}` picks a text theme for the variant, and a text theme called `{name}` would read as the variant there; name it for its look (`text_theme Reader`) and pick it in the variant: `theme {name} {{ text_theme = Reader }}`"));
                 self.origin = outer;
             }
         }
@@ -6542,17 +6590,17 @@ impl<'a> Compiler<'a> {
         let outer: u16 = self.enter_origin(word.origin);
         let mut is_kept: bool = true;
         if prop.key == PropKey::Bullet && !is_ref && !matches!(prop.value, Value::VText { .. }) {
-            self.error("G6009", word.line, format!("`bullet=` takes the letters before an item of a list: `bullet=\"–\"`, not `{}`", spell(&word.value)));
+            self.error_in(word.origin, "G6009", word.line, format!("`bullet=` takes the letters before an item of a list: `bullet=\"–\"`, not `{}`", spell(&word.value)));
             is_kept = false;
         } else if let (PropKey::Bullet, AstValue::Str { key: Some(term), .. }) = (prop.key, &word.value)
             && term != "_"
         {
             // A bullet is a mark, as gogo's own `•` is: shown as written
             // in every language, so a key would translate nothing.
-            self.error("G6009", word.line, format!("`bullet=\"…\"/{term}` — a bullet is a mark, shown as written in every language; it takes no translation key"));
+            self.error_in(word.origin, "G6009", word.line, format!("`bullet=\"…\"/{term}` — a bullet is a mark, shown as written in every language; it takes no translation key"));
             is_kept = false;
         } else if prop.key.is_length() && !is_ref && !matches!(prop.value, Value::VLen(_)) {
-            self.error("G6009", word.line, format!("`{0}=` in a text theme takes one length: `{0}=12`, not `{1}`", word.key, spell(&word.value)));
+            self.error_in(word.origin, "G6009", word.line, format!("`{0}=` in a text theme takes one length: `{0}=12`, not `{1}`", word.key, spell(&word.value)));
             is_kept = false;
         }
         self.origin = outer;
@@ -6756,11 +6804,11 @@ impl<'a> Compiler<'a> {
     #[inline(never)]
     fn unused_keys_to_prop(&mut self, p: &AstProp) -> Option<Prop> {
         let Some(name) = p.value.as_ident() else {
-            self.error("G2039", p.line, "`unused_keys_to=` names a List or a Tree of the page: `unused_keys_to=files`");
+            self.error_in(p.origin, "G2039", p.line, "`unused_keys_to=` names a List or a Tree of the page: `unused_keys_to=files`");
             return None;
         };
         if self.in_when > 0 {
-            self.error("G2039", p.line, "`unused_keys_to=` is written on the Input's own line — a `when` cannot send the keys elsewhere");
+            self.error_in(p.origin, "G2039", p.line, "`unused_keys_to=` is written on the Input's own line — a `when` cannot send the keys elsewhere");
             return None;
         }
         let scoped: String = self.scoped_name(name, false);
@@ -6793,7 +6841,7 @@ impl<'a> Compiler<'a> {
     #[inline(never)]
     fn text_theme_prop(&mut self, p: &AstProp) -> Option<Prop> {
         if self.in_when > 0 {
-            self.error("G6008", p.line, "`text_theme=` in a `when` — the text's looks are read when it is built, and a state does not build it again; pick the text theme on the node's own line");
+            self.error_in(p.origin, "G6008", p.line, "`text_theme=` in a `when` — the text's looks are read when it is built, and a state does not build it again; pick the text theme on the node's own line");
             return None;
         }
         let name: StrId = self.text_theme_pick(&p.value, p.line)?;
@@ -6805,32 +6853,32 @@ impl<'a> Compiler<'a> {
         // Gradient's stops (a `when` response or a code write) — the
         // declared look has ONE spelling, `stops=`.
         if let Some(PropKey::StopColor(_) | PropKey::StopOffset(_)) = PropKey::from_word(&p.key) && self.in_when == 0 && kind == Some(Kind::Gradient) {
-            self.error("G2005", p.line, format!("`{}=` writes a stop LIVE (a `when` response, or code) — the declared look is spelled in `stops=`", p.key));
+            self.error_in(p.origin, "G2005", p.line, format!("`{}=` writes a stop LIVE (a `when` response, or code) — the declared look is spelled in `stops=`", p.key));
             return None;
         }
         match p.key.as_str() {
             "overflow" if self.in_when > 0 => {
-                self.error("G7029", p.line, "`overflow=` in a `when` — it says which boxes the build makes for a Toolbar, so it does not change with a state or a screen; write it once, on the Toolbar's own line");
+                self.error_in(p.origin, "G7029", p.line, "`overflow=` in a `when` — it says which boxes the build makes for a Toolbar, so it does not change with a state or a screen; write it once, on the Toolbar's own line");
                 return None;
             }
             "anchors" | "offset_left" | "offset_top" | "offset_right" | "offset_bottom" | "size_flags_horizontal" | "size_flags_vertical" => {
-                self.error("G0041", p.line, format!("`{}` is gone — placement says it all (halign/valign, width/height, margins)", p.key));
+                self.error_in(p.origin, "G0041", p.line, format!("`{}` is gone — placement says it all (halign/valign, width/height, margins)", p.key));
                 return None;
             }
             "stretch_mode" | "expand_mode" => {
-                self.error("G0041", p.line, format!("`{}` is `fit=contain|cover|distort`", p.key));
+                self.error_in(p.origin, "G0041", p.line, format!("`{}` is `fit=contain|cover|distort`", p.key));
                 return None;
             }
             "autowrap_mode" => {
-                self.error("G0041", p.line, "`autowrap_mode` is `wrap=true`");
+                self.error_in(p.origin, "G0041", p.line, "`autowrap_mode` is `wrap=true`");
                 return None;
             }
             "texture" => {
-                self.error("G0041", p.line, "`texture=` is `source=\"<image path>\"` (checked and embedded at build)");
+                self.error_in(p.origin, "G0041", p.line, "`texture=` is `source=\"<image path>\"` (checked and embedded at build)");
                 return None;
             }
             "modulate.a" => {
-                self.error("G0075", p.line, "`modulate.a` is a Godot engine word — write `opacity`");
+                self.error_in(p.origin, "G0075", p.line, "`modulate.a` is a Godot engine word — write `opacity`");
                 return None;
             }
             _ => {}
@@ -6850,7 +6898,7 @@ impl<'a> Compiler<'a> {
         // the sentence's names and formats under it.
         if let AstValue::Rich { text, key: term, line } = &p.value {
             if key != PropKey::Text || kind != Some(Kind::Label) || self.in_when > 0 {
-                self.error("G2025", p.line, format!("`rich\"…\"` is a Label's `text=`, written on the Label's own line — `{}=` here takes a plain string", p.key));
+                self.error_in(p.origin, "G2025", p.line, format!("`rich\"…\"` is a Label's `text=`, written on the Label's own line — `{}=` here takes a plain string", p.key));
                 return None;
             }
             let value: Value = self.sentence(text, term.as_deref(), *line);
@@ -6859,14 +6907,14 @@ impl<'a> Compiler<'a> {
         // A Button's autorepeat is read when the finger lands, once: a
         // `when` response would change nothing of a repeat under way.
         if self.in_when > 0 && matches!(key, PropKey::AutorepeatAfterSec | PropKey::AutorepeatPerSec | PropKey::AutorepeatSpeedUpSec) {
-            self.error("G2024", p.line, format!("`{}=` is read when the finger lands — a `when` response cannot change it; write it on the Button's line", p.key));
+            self.error_in(p.origin, "G2024", p.line, format!("`{}=` is read when the finger lands — a `when` response cannot change it; write it on the Button's line", p.key));
             return None;
         }
         // `color.a` is the LIVE half of a fill's alpha, as `stop_<n>_color`
         // is of a Gradient's stops. Needed because nothing reads it from a
         // line: the fill draws at the alpha of `color=`.
         if key == PropKey::ColorA && self.in_when == 0 {
-            self.error("G2005", p.line, "`color.a=` writes a fill's alpha LIVE (a `when` response, an anim, or code) — on a line the alpha is part of the color: `color=black/0.5` or `color=#00000080`");
+            self.error_in(p.origin, "G2005", p.line, "`color.a=` writes a fill's alpha LIVE (a `when` response, an anim, or code) — on a line the alpha is part of the color: `color=black/0.5` or `color=#00000080`");
             return None;
         }
         // The list kind ships with Grid's `cols=`/`areas=` and Gradient's
@@ -6875,7 +6923,7 @@ impl<'a> Compiler<'a> {
         if let AstValue::List(_) = p.value {
             let takes_list = matches!(key, PropKey::Cols | PropKey::Areas | PropKey::Stops | PropKey::BorderDash | PropKey::Dash | PropKey::Window | PropKey::AutorepeatPerSec);
             if !takes_list {
-                self.error("G0040", p.line, format!("`{}=` doesn't take a list — only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=`, an Image's `window=` and a Button's `autorepeat_per_sec=` do", p.key));
+                self.error_in(p.origin, "G0040", p.line, format!("`{}=` doesn't take a list — only Grid's `cols=`/`areas=`, Gradient's `stops=`, `border_dash=`, an Arc's `dash=`, an Image's `window=` and a Button's `autorepeat_per_sec=` do", p.key));
                 return None;
             }
         }
@@ -6900,7 +6948,7 @@ impl<'a> Compiler<'a> {
         // `rotate` transform about. A bare number or an out-of-box point
         // would silently transform about nowhere.
         if key == PropKey::Pivot && !matches!(value, Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
-            self.error("G2005", p.line, format!("`pivot=` is a 0..1 box point — `pivot=0.5x0.5` (the center), `pivot=0x0` (top-left), not `{}`", spell(&p.value)));
+            self.error_in(p.origin, "G2005", p.line, format!("`pivot=` is a 0..1 box point — `pivot=0.5x0.5` (the center), `pivot=0x0` (top-left), not `{}`", spell(&p.value)));
             return None;
         }
         // A number key given a word, color or string: refused, never read
@@ -6908,13 +6956,13 @@ impl<'a> Compiler<'a> {
         // An item's field passes every type check here: its type is known
         // when the items arrive, and `set_items` checks it then (G9101).
         if key.is_number() && !matches!(value, Value::VNum(_) | Value::VLen(_) | Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_)) {
-            self.error("G0058", p.line, format!("`{}=` wants a number, not `{}`", p.key, spell(&p.value)));
+            self.error_in(p.origin, "G0058", p.line, format!("`{}=` wants a number, not `{}`", p.key, spell(&p.value)));
             return None;
         }
         // A `$value` that holds a color or a text is no number either; a
         // name the theme does not have is the undefined-`$ref` check's.
         if key.is_number() && let Value::VRef { .. } = value && !matches!(crate::runtime::deref(&self.page, NO_STR, value), Value::VNum(_) | Value::VRef { .. }) {
-            self.error("G0058", p.line, format!("`{}=` wants a number — `{}` holds none", p.key, spell(&p.value)));
+            self.error_in(p.origin, "G0058", p.line, format!("`{}=` wants a number — `{}` holds none", p.key, spell(&p.value)));
             return None;
         }
         // Alpha 00 under non-zero color channels is a pigment that can
@@ -6924,7 +6972,7 @@ impl<'a> Compiler<'a> {
         // anim endpoints keep alpha-0 values (G2004, GPAR62).
         if self.in_when == 0 && matches!(key, PropKey::Background | PropKey::BorderColor) && let AstValue::Color { rgba, opacity: None, pos: None } = &p.value && rgba[3] == 0 && (rgba[0] != 0 || rgba[1] != 0 || rgba[2] != 0) {
             let from_xaml = format!("#{:02X}{:02X}{:02X}{:02X}", rgba[1], rgba[2], rgba[3], rgba[0]);
-            self.error("G2004", p.line, format!("`{}=#{:02X}{:02X}{:02X}00` is an invisible pigment — alpha 00 with color in the channels; gogo hex is #RRGGBBAA, alpha LAST (a XAML #AARRGGBB literal reads this way — if this color came from XAML it spells `{from_xaml}` here; deliberate invisibility is `#00000000` or `opacity=0`)", p.key, rgba[0], rgba[1], rgba[2]));
+            self.error_in(p.origin, "G2004", p.line, format!("`{}=#{:02X}{:02X}{:02X}00` is an invisible pigment — alpha 00 with color in the channels; gogo hex is #RRGGBBAA, alpha LAST (a XAML #AARRGGBB literal reads this way — if this color came from XAML it spells `{from_xaml}` here; deliberate invisibility is `#00000000` or `opacity=0`)", p.key, rgba[0], rgba[1], rgba[2]));
             return None;
         }
         // Word-valued keys are CLOSED sets — without this fence a typo
@@ -6956,24 +7004,24 @@ impl<'a> Compiler<'a> {
                 _ => false,
             };
             if !ok && key == PropKey::Release {
-                self.error("G2020", p.line, "`release=` takes one word — `release=unused` lets the app free this picture while no page shows it");
+                self.error_in(p.origin, "G2020", p.line, "`release=` takes one word — `release=unused` lets the app free this picture while no page shows it");
                 return None;
             }
             if !ok {
-                self.error("G0057", p.line, format!("`{}=`: want {}", p.key, words.join("/")));
+                self.error_in(p.origin, "G0057", p.line, format!("`{}=`: want {}", p.key, words.join("/")));
                 return None;
             }
         }
         // Bool keys take true/false — without the check `overlay=maybe`
         // reads as not-overlay with a clean build.
         if key.is_bool() && !matches!(value, Value::VBool(_) | Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_)) {
-            self.error("G0078", p.line, format!("`{}=` is true or false — got `{}`", p.key, spell(&p.value)));
+            self.error_in(p.origin, "G0078", p.line, format!("`{}=` is true or false — got `{}`", p.key, spell(&p.value)));
             return None;
         }
         // A touch margin grows the place a box takes a pointer. Under
         // zero it reads as none: the line would build and do nothing.
         if key.is_touch_margin() && value.as_len().is_some_and(|margin| margin.0 < 0.0) {
-            self.error("G0090", p.line, format!("`{}=` under zero — a touch margin grows the place a box takes the mouse and a finger, and 0 is no margin; a box that takes them in a smaller place is a smaller box", p.key));
+            self.error_in(p.origin, "G0090", p.line, format!("`{}=` under zero — a touch margin grows the place a box takes the mouse and a finger, and 0 is no margin; a box that takes them in a smaller place is a smaller box", p.key));
             return None;
         }
         if matches!(key, PropKey::RevealX | PropKey::RevealY) {
@@ -6981,11 +7029,11 @@ impl<'a> Compiler<'a> {
                 Value::VNum(v) if (0.0..=1.0).contains(&v) => {}
                 Value::VRef { .. } | Value::VCall { .. } | Value::VItem(_) => {}
                 Value::VNum(_) => {
-                    self.error("G0078", p.line, format!("`{}=` is the SHOWN fraction — 0..1 (0 concealed, 1 whole)", p.key));
+                    self.error_in(p.origin, "G0078", p.line, format!("`{}=` is the SHOWN fraction — 0..1 (0 concealed, 1 whole)", p.key));
                     return None;
                 }
                 _ => {
-                    self.error("G0078", p.line, format!("`{}=` takes a 0..1 number — got `{}`", p.key, spell(&p.value)));
+                    self.error_in(p.origin, "G0078", p.line, format!("`{}=` takes a 0..1 number — got `{}`", p.key, spell(&p.value)));
                     return None;
                 }
             }
@@ -7003,7 +7051,7 @@ impl<'a> Compiler<'a> {
                 // A `when` response is one fixed value, held while the
                 // state is on: it cannot follow, and the starting number
                 // would stand there looking right until the value moves.
-                self.error("G0083", p.line, format!("`{}` reads the widget's `$value`, which moves while the page runs — a `when` response is one fixed value; write the property on the node line (`{}={}`) and it follows", p.key, p.key, spell(&p.value)));
+                self.error_in(p.origin, "G0083", p.line, format!("`{}` reads the widget's `$value`, which moves while the page runs — a `when` response is one fixed value; write the property on the node line (`{}={}`) and it follows", p.key, p.key, spell(&p.value)));
                 return None;
             }
             let step: f32 = round_step.unwrap_or(if key == PropKey::Text { 0.1 } else { 0.0 });
@@ -7121,27 +7169,27 @@ impl<'a> Compiler<'a> {
     fn gradient_line(&mut self, n: &AstNode, props: &[AstProp]) {
         let find = |k: &str| props.iter().find(|p| p.key == k);
         if find("stops").is_none() {
-            self.error("G2005", n.line, "Gradient needs `stops=` — the colors it paints; `stops=[white, black]` fades white to black; one color is a `Rectangle`");
+            self.error_in(n.origin, "G2005", n.line, "Gradient needs `stops=` — the colors it paints; `stops=[white, black]` fades white to black; one color is a `Rectangle`");
         }
         let fill = find("fill").and_then(|p| p.value.as_ident()).unwrap_or("linear").to_ascii_lowercase();
         if !matches!(fill.as_str(), "linear" | "radial" | "conic") {
-            self.error("G2005", n.line, format!("`fill={fill}`: want linear, radial or conic"));
+            self.error_in(n.origin, "G2005", n.line, format!("`fill={fill}`: want linear, radial or conic"));
         }
         if find("angle").is_some() && fill != "linear" {
-            self.error("G2005", n.line, "`angle=` only aims LINEAR gradients — a round fill (radial) has no direction");
+            self.error_in(n.origin, "G2005", n.line, "`angle=` only aims LINEAR gradients — a round fill (radial) has no direction");
         }
         // `from=`/`to=` place the ramp as 0..1 box points; `angle=` aims
         // it — the two say the same thing two ways, so spell one.
         let fromto = find("from").or_else(|| find("to"));
         if find("angle").is_some() && fromto.is_some() {
-            self.error("G2005", n.line, "`angle=` next to `from=`/`to=` — both aim the ramp; spell one");
+            self.error_in(n.origin, "G2005", n.line, "`angle=` next to `from=`/`to=` — both aim the ramp; spell one");
         }
         for key in ["from", "to"] {
             if let Some(p) = find(key) {
                 match &p.value {
                     AstValue::Size { w: Some(x), h: Some(y) } if (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y) => {}
-                    AstValue::Size { .. } => self.error("G2005", p.line, format!("`{key}=` parts are 0..1 fractions of the box — `{key}=0.25x0.75`")),
-                    _ => self.error("G2005", p.line, format!("`{key}=` on a Gradient is a 0..1 box point — `{key}=0.25x0.75`")),
+                    AstValue::Size { .. } => self.error_in(p.origin, "G2005", p.line, format!("`{key}=` parts are 0..1 fractions of the box — `{key}=0.25x0.75`")),
+                    _ => self.error_in(p.origin, "G2005", p.line, format!("`{key}=` on a Gradient is a 0..1 box point — `{key}=0.25x0.75`")),
                 }
             }
         }
@@ -7156,7 +7204,7 @@ impl<'a> Compiler<'a> {
                     _ => None,
                 };
                 if pos.map(|p| p > 0.5).unwrap_or(false) {
-                    self.error("G2005", sp.line, "`repeat=mirror` folds the ramp at the middle — stop positions stop at 0.5 (the mirror paints the way back)");
+                    self.error_in(sp.origin, "G2005", sp.line, "`repeat=mirror` folds the ramp at the middle — stop positions stop at 0.5 (the mirror paints the way back)");
                     break;
                 }
             }
@@ -7171,7 +7219,7 @@ impl<'a> Compiler<'a> {
         let binding = match n.clauses.iter().find(|(k, _)| k == "as") {
             Some((_, AstValue::Ref { name, opacity: None, pos: None })) if !name.contains('.') => name.clone(),
             Some((_, v)) => {
-                self.error("G9002", n.line, format!("`as` declares the item binding — `as $name`, sigil and all (got `{}`)", spell(v)));
+                self.error_in(n.origin, "G9002", n.line, format!("`as` declares the item binding — `as $name`, sigil and all (got `{}`)", spell(v)));
                 return;
             }
             None => "item".to_string(),
@@ -7179,13 +7227,13 @@ impl<'a> Compiler<'a> {
         if let Some((_, v)) = n.clauses.iter().find(|(k, _)| k == "by") {
             match v {
                 AstValue::Ref { name, .. } if *name == binding || name.starts_with(&format!("{binding}.")) => {}
-                other => self.error("G9003", n.line, format!("`by` is a field path on the item binding — `by ${binding}.<field>` (got `{}`)", spell(other))),
+                other => self.error_in(n.origin, "G9003", n.line, format!("`by` is a field path on the item binding — `by ${binding}.<field>` (got `{}`)", spell(other))),
             }
         }
         let id = self.page.intern_lookup(&binding);
         let shadows = (id != NO_STR && self.page.theme.iter().any(|t| t.name == id)) || self.scopes.iter().any(|s| s.contains_key(&binding));
         if shadows {
-            self.error("G9004", n.line, format!("the item binding `${binding}` would shadow a `$` value in scope — rename it with `as $<other>`"));
+            self.error_in(n.origin, "G9004", n.line, format!("the item binding `${binding}` would shadow a `$` value in scope — rename it with `as $<other>`"));
         }
     }
 
@@ -7196,12 +7244,13 @@ impl<'a> Compiler<'a> {
     /// One node of the file into a node of the page, with everything
     /// under it (`node_inner`), compiled as a line of the file it is in.
     ///
-    /// A widget body's root (`instance` given) builds as a line of the
-    /// file that USES the widget: the line that uses it writes
-    /// properties onto that root too, and each property names its own
-    /// file (`prop_checked`).
+    /// A widget's top box (`instance` given) is a line of the widget's
+    /// file too, as each box is of the file it is written in: an error on
+    /// it and a pick of it lead to its own line. What the line that places
+    /// the widget writes onto it (its properties, `when` lines, styles)
+    /// names that line's own file (`error_in`, `prop_checked`, `when`).
     fn node(&mut self, n: &AstNode, parent_kind: Option<Kind>, instance: Option<&AstNode>) -> TmpNode {
-        let outer: u16 = self.enter_origin(instance.map_or(n.origin, |i| i.origin));
+        let outer: u16 = self.enter_origin(n.origin);
         // An ad's box has one state of its own, `ad_loaded`: a `when
         // ad_loaded` line in its block, or in a block inside it, names
         // it, and host raises it (`Runtime::set_ad_loaded`).
@@ -7228,13 +7277,13 @@ impl<'a> Compiler<'a> {
             // message).
             if self.widget_stack.iter().any(|w| w == &n.type_word) {
                 let path = self.widget_stack.join(" -> ");
-                self.error("G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
+                self.error_in(n.origin, "G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
                 return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0) };
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
             if let Some(host) = def.host && parent_kind != Some(host) {
-                self.error("G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
+                self.error_in(n.origin, "G5001", n.line, format!("`{}` is `for={:?}` — it fills a {:?}'s body; instantiate it as the direct body: `{:?} name {{ {} … }}`", n.type_word, host, host, host, n.type_word));
             }
             let wired: Vec<Wire> = self.placement_wiring(n, &def);
             let mut scope = HashMap::new();
@@ -7282,9 +7331,9 @@ impl<'a> Compiler<'a> {
                         // and look are the widget's to say, on the slot's
                         // own line; nothing reads a word written here.
                         if let Some(p) = k.props.first() {
-                            self.error("G5004", k.line, format!("`slot {fill}` here fills a slot of `{}`: the line takes a name and nothing else — `{}=` goes on the slot's own line in `{}`, or on a box inside the fill", n.type_word, p.key, n.type_word));
+                            self.error_in(k.origin, "G5004", k.line, format!("`slot {fill}` here fills a slot of `{}`: the line takes a name and nothing else — `{}=` goes on the slot's own line in `{}`, or on a box inside the fill", n.type_word, p.key, n.type_word));
                         } else if !k.args.is_empty() || !k.styles.is_empty() || !k.clauses.is_empty() || !k.flags.is_empty() {
-                            self.error("G5004", k.line, format!("`slot {fill}` here fills a slot of `{}`: the line takes a name and nothing else — the slot's size and look are written on its own line in `{}`", n.type_word, n.type_word));
+                            self.error_in(k.origin, "G5004", k.line, format!("`slot {fill}` here fills a slot of `{}`: the line takes a name and nothing else — the slot's size and look are written on its own line in `{}`", n.type_word, n.type_word));
                         }
                         if !slot_names.contains(&fill) {
                             let hint: String = match nearest_word(&fill, &slot_names.iter().map(String::as_str).collect::<Vec<&str>>()) {
@@ -7292,9 +7341,9 @@ impl<'a> Compiler<'a> {
                                 None if slot_names.is_empty() => format!("`{}` declares no named slot", n.type_word),
                                 None => format!("its slots: {}", slot_names.iter().map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ")),
                             };
-                            self.error("G5004", k.line, format!("`slot {fill}` fills no slot of `{}` — {hint}", n.type_word));
+                            self.error_in(k.origin, "G5004", k.line, format!("`slot {fill}` fills no slot of `{}` — {hint}", n.type_word));
                         } else if fills.named.contains_key(&fill) {
-                            self.error("G5004", k.line, format!("`slot {fill}` is filled twice — one block per slot"));
+                            self.error_in(k.origin, "G5004", k.line, format!("`slot {fill}` is filled twice — one block per slot"));
                         }
                         fills.named.insert(fill, k.children.clone());
                     }
@@ -7310,7 +7359,7 @@ impl<'a> Compiler<'a> {
                 } else {
                     format!("`{}` has no default slot (a bare `slot` line in its body) — fill one of its named slots: {}", n.type_word, slot_names.iter().map(|s| format!("`slot {s} {{ … }}`")).collect::<Vec<_>>().join(", "))
                 };
-                self.error("G5004", first.line, format!("`{}` here would never show — {way}", first.type_word));
+                self.error_in(first.origin, "G5004", first.line, format!("`{}` here would never show — {way}", first.type_word));
             }
             // An instance-line `when` may answer with `slot.` paths —
             // rewritten onto their real addresses with the same check a
@@ -7436,7 +7485,7 @@ impl<'a> Compiler<'a> {
                                 if avail.is_empty() {
                                     avail.push("none".to_string());
                                 }
-                                self.error("G0036", k.line, format!("'{word}' isn't available on `{}` — its contract raises {}", n.type_word, avail.join(", ")));
+                                self.error_in(k.origin, "G0036", k.line, format!("'{word}' isn't available on `{}` — its contract raises {}", n.type_word, avail.join(", ")));
                                 bad = true;
                             }
                         }
@@ -7458,11 +7507,11 @@ impl<'a> Compiler<'a> {
                         // (GP37) — parked as a warning, never a silent
                         // drop, so copied files keep building.
                         self.diags.truncate(before);
-                        self.warning("G0036", k.line, "an instance `when` names no declared state of this widget (`state a, b` in its body would declare it) — the block is parked");
+                        self.warning_in(k.origin, "G0036", k.line, "an instance `when` names no declared state of this widget (`state a, b` in its body would declare it) — the block is parked");
                     }
                 } else {
                     let tr = self.transition(k, PENDING_NODE);
-                    t.transitions.push(tr);
+                    t.transitions.push((tr, self.origin_of(k.origin)));
                 }
             }
             self.arrangement_scopes.extend(body_scope);
@@ -7538,19 +7587,19 @@ impl<'a> Compiler<'a> {
                             *end = Some(State::WidgetArrangement(BASE));
                         }
                     }
-                    t.transitions.push(t2);
+                    t.transitions.push((t2, self.origin_of(tr.origin)));
                     continue;
                 }
                 if def.has_contract() {
                     if !tr.args.is_empty() || !tr.arrows.is_empty() {
-                        self.error("G0034", tr.line, "the transition of a widget that takes input is its default feel — no endpoints (`transition duration=0.15, easing=cubic_out`); state pairs go on styles or instances");
+                        self.error_in(tr.origin, "G0034", tr.line, "the transition of a widget that takes input is its default feel — no endpoints (`transition duration=0.15, easing=cubic_out`); state pairs go on styles or instances");
                         continue;
                     }
                     let t2 = self.transition(tr, PENDING_NODE);
-                    t.transitions.push(t2);
+                    t.transitions.push((t2, self.origin_of(tr.origin)));
                 } else if def.host.is_some() {
                     let t2 = self.transition(tr, HOST_PENDING);
-                    t.transitions.push(t2);
+                    t.transitions.push((t2, self.origin_of(tr.origin)));
                 }
             }
             self.custom_state_stack.pop();
@@ -7627,7 +7676,7 @@ impl<'a> Compiler<'a> {
             if n.type_word == "Tree" {
                 for t in n.children.iter().filter_map(|c| if let AstItem::Node(k) = c { Some(k) } else { None }).filter(|k| k.type_word == "template") {
                     if let Some(p) = t.props.iter().find(|p| p.key == "for_layout") {
-                        self.error("G9021", p.line, "`for_layout=` on a Tree's template — a Tree's rows lie top to bottom, always: write one `template TreeItem`, and let its parts follow the row's own words (`when opened`, a `$param`)");
+                        self.error_in(p.origin, "G9021", p.line, "`for_layout=` on a Tree's template — a Tree's rows lie top to bottom, always: write one `template TreeItem`, and let its parts follow the row's own words (`when opened`, a `$param`)");
                     }
                 }
             }
@@ -7641,7 +7690,7 @@ impl<'a> Compiler<'a> {
             return t;
         }
         if n.type_word == "template" {
-            self.error("G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
+            self.error_in(n.origin, "G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
             return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0) };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
@@ -7650,15 +7699,15 @@ impl<'a> Compiler<'a> {
         // statics stay on the List body.
         if n.type_word == "layout" {
             if parent_kind == Some(Kind::Tree) {
-                self.error("G9021", n.line, "a Tree takes no `layout` block — its rows lie top to bottom, each moved in by its `level=`; write the `repeat` in the Tree's own body");
+                self.error_in(n.origin, "G9021", n.line, "a Tree takes no `layout` block — its rows lie top to bottom, each moved in by its `level=`; write the `repeat` in the Tree's own body");
             }
             if !parent_kind.is_some_and(Kind::holds_rows) {
-                self.error("G9017", n.line, "a `layout` block picks a List's rows' container — it lives inside a `List` body (or a `Tabs`')");
+                self.error_in(n.origin, "G9017", n.line, "a `layout` block picks a List's rows' container — it lives inside a `List` body (or a `Tabs`')");
             }
             match n.name.as_deref() {
                 Some("Row" | "Flow" | "Tiles" | "Column") => {}
-                Some(w) => self.error("G9017", n.line, format!("`layout {w}` — the set is closed: Row, Flow, Tiles or Column")),
-                None => self.error("G9017", n.line, "`layout` names its container kind: `layout Row {{ … }}`"),
+                Some(w) => self.error_in(n.origin, "G9017", n.line, format!("`layout {w}` — the set is closed: Row, Flow, Tiles or Column")),
+                None => self.error_in(n.origin, "G9017", n.line, "`layout` names its container kind: `layout Row {{ … }}`"),
             }
             let inner: Vec<&AstNode> = n.children.iter().filter_map(|i| if let AstItem::Node(k) = i { Some(k) } else { None }).collect();
             if self.is_in_strip {
@@ -7667,20 +7716,20 @@ impl<'a> Compiler<'a> {
                 // A Tabs' block holds its tabs: `Tab` lines written out,
                 // and at most one `repeat` of them.
                 if let Some(k) = inner.iter().find(|k| !matches!(k.type_word.as_str(), "Tab" | "repeat" | "when" | "transition" | "theme")) {
-                    self.error("G9020", k.line, format!("`{}` in a Tabs' `layout` block — the block holds the tabs: `Tab` lines, and one `repeat` of them; a box beside the tabs is written beside the `Tabs`", k.type_word));
+                    self.error_in(k.origin, "G9020", k.line, format!("`{}` in a Tabs' `layout` block — the block holds the tabs: `Tab` lines, and one `repeat` of them; a box beside the tabs is written beside the `Tabs`", k.type_word));
                 }
                 if inner.iter().filter(|k| k.type_word == "repeat").count() > 1 {
-                    self.error("G9020", n.line, "a Tabs holds at most one `repeat` — the tabs made from data are one list; write the others out as `Tab` lines");
+                    self.error_in(n.origin, "G9020", n.line, "a Tabs holds at most one `repeat` — the tabs made from data are one list; write the others out as `Tab` lines");
                 }
                 if !inner.iter().any(|k| matches!(k.type_word.as_str(), "Tab" | "repeat")) {
-                    self.error("G9020", n.line, "an empty `layout` block holds no tab — write `Tab` lines in it, or a `repeat` of them");
+                    self.error_in(n.origin, "G9020", n.line, "an empty `layout` block holds no tab — write `Tab` lines in it, or a `repeat` of them");
                 }
             } else {
                 if inner.iter().any(|k| !matches!(k.type_word.as_str(), "repeat" | "when" | "transition" | "theme")) {
-                    self.error("G9017", n.line, "a `layout` block holds the rows (`repeat`) — statics stay on the List body, above or below it");
+                    self.error_in(n.origin, "G9017", n.line, "a `layout` block holds the rows (`repeat`) — statics stay on the List body, above or below it");
                 }
                 if !inner.iter().any(|k| k.type_word == "repeat") {
-                    self.error("G9017", n.line, "an empty `layout` block seats nothing — the rows' `repeat` goes inside it");
+                    self.error_in(n.origin, "G9017", n.line, "an empty `layout` block seats nothing — the rows' `repeat` goes inside it");
                 }
             }
         }
@@ -7695,15 +7744,15 @@ impl<'a> Compiler<'a> {
         let kind = match Kind::from_word(&n.type_word) {
             Some(k) => k,
             None if n.type_word == "allow" => {
-                self.error("G8003", n.line, "`allow untranslated` covers a whole file — it goes at the top of the file, not inside a node");
+                self.error_in(n.origin, "G8003", n.line, "`allow untranslated` covers a whole file — it goes at the top of the file, not inside a node");
                 Kind::Custom
             }
             None if n.type_word == "backdrop" || n.type_word == "page" => {
-                self.error("G7021", n.line, format!("`{}` is not a node — write `page {{ backdrop  View root {{ … }} }}` at the top of the file: `backdrop` first, then the root", n.type_word));
+                self.error_in(n.origin, "G7021", n.line, format!("`{}` is not a node — write `page {{ backdrop  View root {{ … }} }}` at the top of the file: `backdrop` first, then the root", n.type_word));
                 Kind::Custom
             }
             None if n.type_word == "atlas" || n.type_word == "slice" => {
-                self.error("G2011", n.line, format!("`{}` is not a node — an `atlas` line sits at the top of a file, its `slice` lines inside its block", n.type_word));
+                self.error_in(n.origin, "G2011", n.line, format!("`{}` is not a node — an `atlas` line sits at the top of a file, its `slice` lines inside its block", n.type_word));
                 Kind::Custom
             }
             None => {
@@ -7711,12 +7760,12 @@ impl<'a> Compiler<'a> {
                 pool.extend(self.widgets.keys().cloned());
                 let hint = suggest(&n.type_word, &pool);
                 let tail = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
-                self.error("G7011", n.line, format!("unknown node type `{}`{tail}", n.type_word));
+                self.error_in(n.origin, "G7011", n.line, format!("unknown node type `{}`{tail}", n.type_word));
                 Kind::Custom
             }
         };
         if kind == Kind::View && parent_kind.is_some() {
-            self.error("G7012", n.line, "`View` is the screen root only — inside the tree use `Layers` (free placement) or `Panel` (a styled box)");
+            self.error_in(n.origin, "G7012", n.line, "`View` is the screen root only — inside the tree use `Layers` (free placement) or `Panel` (a styled box)");
         }
         // The Grid lattice is checked at load (E8/GPAR99): the row form
         // walked against `cols=`, the areas form expanded into that same
@@ -7740,14 +7789,14 @@ impl<'a> Compiler<'a> {
         // sits in.
         if kind == Kind::Run {
             if n.name.is_none() {
-                self.error("G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its format with `[words](docs)`");
+                self.error_in(n.origin, "G2028", n.line, "a `Run` needs a name: `Run docs .Link` — its Label's sentence gives words its format with `[words](docs)`");
             }
             // A Document's text marks no words for a `Run`: the looks of
             // its parts are its text theme's.
             if parent_kind == Some(Kind::Document) {
-                self.error("G2028", n.line, "a Document takes no `Run` — the looks of its headings, code, links and quotes are its text theme's: `text_theme Reader { h2 font_size=22 }`, picked with `text_theme=Reader` (every text's: `theme { text_theme = Reader }`)");
+                self.error_in(n.origin, "G2028", n.line, "a Document takes no `Run` — the looks of its headings, code, links and quotes are its text theme's: `text_theme Reader { h2 font_size=22 }`, picked with `text_theme=Reader` (every text's: `theme { text_theme = Reader }`)");
             } else if parent_kind != Some(Kind::Label) {
-                self.error("G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it, or in a Document — here it sits in a {}", parent_name(parent_kind)));
+                self.error_in(n.origin, "G2028", n.line, format!("a `Run` sits inside the Label whose `text=rich\"…\"` names it, or in a Document — here it sits in a {}", parent_name(parent_kind)));
             }
         }
         if kind == Kind::Seat {
@@ -7755,12 +7804,12 @@ impl<'a> Compiler<'a> {
             // shipped fences, GPAR73): it holds only what a `when` moves
             // into it, and it sizes from its occupant.
             if n.name.is_none() {
-                self.error("G1015", n.line, "seat needs a name: `seat sideSeat` — `when <state> { x.seat = sideSeat }` targets it by name");
+                self.error_in(n.origin, "G1015", n.line, "seat needs a name: `seat sideSeat` — `when <state> { x.seat = sideSeat }` targets it by name");
             } else if n.name.as_deref() == Some("home") {
-                self.error("G1015", n.line, "'home' is reserved — in a seat move it names the occupant's declared home; pick another seat name");
+                self.error_in(n.origin, "G1015", n.line, "'home' is reserved — in a seat move it names the occupant's declared home; pick another seat name");
             }
             if n.children.iter().any(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme"))) {
-                self.error("G1015", n.line, "a seat is an empty socket — it holds only what a `when` moves into it; declare the occupant in its resting home");
+                self.error_in(n.origin, "G1015", n.line, "a seat is an empty socket — it holds only what a `when` moves into it; declare the occupant in its resting home");
             }
             // FLIPs from the shipped fences (GP18's fixed sockets are
             // standing Rust design): placement words on a seat size the
@@ -7769,26 +7818,26 @@ impl<'a> Compiler<'a> {
             // refuses non-box words on a seat.
         }
         if kind == Kind::GridRow && parent_kind != Some(Kind::Grid) {
-            self.error("G1002", n.line, "a `row { }` is grid structure — it lives inside a Grid");
+            self.error_in(n.origin, "G1002", n.line, "a `row { }` is grid structure — it lives inside a Grid");
         }
         if kind == Kind::Skip && parent_kind != Some(Kind::GridRow) {
-            self.error("G1002", n.line, "`skip` is grid structure — one per empty track inside a `row { }` block");
+            self.error_in(n.origin, "G1002", n.line, "`skip` is grid structure — one per empty track inside a `row { }` block");
         }
         if kind == Kind::Check && self.choice_depth > 0 {
-            self.error("G0068", n.line, "independent toggles don't join exclusive groups — inside `choice`, use Radio (`Check` is standalone on/off)");
+            self.error_in(n.origin, "G0068", n.line, "independent toggles don't join exclusive groups — inside `choice`, use Radio (`Check` is standalone on/off)");
         }
         if kind == Kind::Radio && self.choice_depth > 0 && n.name.is_none() {
-            self.error("G0069", n.line, "Radio needs a name — the choice reports the chosen NAME (`Radio medium text=\"Medium\"`)");
+            self.error_in(n.origin, "G0069", n.line, "Radio needs a name — the choice reports the chosen NAME (`Radio medium text=\"Medium\"`)");
         }
         // `overlay=true` cuts the box's upward size contribution;
         // `space_only` exists to HOLD a slot — the two contradict.
         if n.props.iter().any(|p| p.key == "overlay" && matches!(p.value, AstValue::Bool(true))) && n.props.iter().any(|p| p.key == "visibility" && p.value.as_ident().is_some_and(|w| w.eq_ignore_ascii_case("space_only"))) {
-            self.error("G0078", n.line, "`overlay=true` with `visibility=space_only` — a seat-holder is not an overlay; a hidden overlay is `gone`");
+            self.error_in(n.origin, "G0078", n.line, "`overlay=true` with `visibility=space_only` — a seat-holder is not an overlay; a hidden overlay is `gone`");
         }
         // A bodied Radio/Check IS its body — the body replaces every
         // native visual, the label included.
         if matches!(kind, Kind::Radio | Kind::Check) && n.props.iter().any(|p| p.key == "text") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme" | "Popup"))) {
-            self.error("G0068", n.line, format!("`text=` is the native {}'s label — a bodied {} IS its body; put a `Label` inside instead", n.type_word, n.type_word));
+            self.error_in(n.origin, "G0068", n.line, format!("`text=` is the native {}'s label — a bodied {} IS its body; put a `Label` inside instead", n.type_word, n.type_word));
         }
         let signals = n.flags.iter().any(|f| f == "signals");
         let mut node = Node::fresh(kind, n.line);
@@ -7801,7 +7850,7 @@ impl<'a> Compiler<'a> {
         };
         if let Some(name) = &name {
             if self.names.contains(name) {
-                self.error("G0044", n.line, format!("node name `{name}` is used twice"));
+                self.error_in(n.origin, "G0044", n.line, format!("node name `{name}` is used twice"));
             }
             self.names.insert(name.clone());
             node.name = self.intern(name);
@@ -7811,12 +7860,12 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Gap {
             self.gap(&mut tmp.node, n, parent_kind);
             if !n.props.is_empty() {
-                self.error("G0045", n.line, "`gap` takes one size word and nothing else");
+                self.error_in(n.origin, "G0045", n.line, "`gap` takes one size word and nothing else");
             }
             // A gap IS the space (GPAR97): a child in it would never be
             // laid out.
             if !n.children.is_empty() {
-                self.error("G0045", n.line, "a `gap` IS the space — it holds nothing; put the content beside it");
+                self.error_in(n.origin, "G0045", n.line, "a `gap` IS the space — it holds nothing; put the content beside it");
             }
         }
         if kind == Kind::Empty {
@@ -7825,15 +7874,15 @@ impl<'a> Compiler<'a> {
             // arrangement was written anywhere.
             let kids = n.children.iter().filter(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme"))).count();
             if kids > 1 {
-                self.error("G9007", n.line, format!("`empty {{ }}` holds one child, this one has {kids} — wrap them in a Column or Layers (the arrangement is written, not guessed)"));
+                self.error_in(n.origin, "G9007", n.line, format!("`empty {{ }}` holds one child, this one has {kids} — wrap them in a Column or Layers (the arrangement is written, not guessed)"));
             }
             if n.name.is_some() || !n.args.is_empty() || !n.props.is_empty() {
-                self.error("G9007", n.line, "`empty { … }` takes nothing on its line — its look lives on the child");
+                self.error_in(n.origin, "G9007", n.line, "`empty { … }` takes nothing on its line — its look lives on the child");
             }
             // The zero-items view of a repeat or of a List: anywhere else
             // nothing ever hides it.
             if !matches!(parent_kind, Some(Kind::Repeat) | Some(Kind::List) | Some(Kind::Tree)) {
-                self.error("G9007", n.line, "`empty { }` is the zero-items view of a `repeat` (written first in it) or of a List — here nothing would ever hide it; a plain box shows the same");
+                self.error_in(n.origin, "G9007", n.line, "`empty { }` is the zero-items view of a `repeat` (written first in it) or of a List — here nothing would ever hide it; a plain box shows the same");
             }
         }
         if kind == Kind::Repeat {
@@ -7842,10 +7891,10 @@ impl<'a> Compiler<'a> {
             // hands it its rows, and inside another repeat's row every
             // outer row would hold one with that name.
             if n.name.is_none() {
-                self.error("G9002", n.line, "a `repeat` needs a name — `repeat <name> by $item.<field>`; the name is how code hands it its rows");
+                self.error_in(n.origin, "G9002", n.line, "a `repeat` needs a name — `repeat <name> by $item.<field>`; the name is how code hands it its rows");
             }
             if self.repeat_binding.is_some() {
-                self.error("G9018", n.line, "a `repeat` inside another repeat's row — code fills a repeat by its one name, and every outer row would hold one; put the data into one repeat");
+                self.error_in(n.origin, "G9018", n.line, "a `repeat` inside another repeat's row — code fills a repeat by its one name, and every outer row would hold one; put the data into one repeat");
             }
             // One `empty { }`, written first: a second one shows beside
             // the first, and one after the row reads as part of the row.
@@ -7899,7 +7948,7 @@ impl<'a> Compiler<'a> {
                     // keeps its own kind word.
                     let worn_on = if *from_instance { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) } else { n.type_word.as_str() };
                     if target != worn_on {
-                        self.error("G3006", n.line, format!("style `{s}` is for {target} — applied here to {worn_on}"));
+                        self.error_in(n.origin, "G3006", n.line, format!("style `{s}` is for {target} — applied here to {worn_on}"));
                     }
                 }
                 if !def.slot_props.is_empty() && let Some(w) = self.slot_writes.last_mut() {
@@ -7974,7 +8023,7 @@ impl<'a> Compiler<'a> {
                 // (font inherits down the draw walk). A variant block
                 // here (`theme dark { }`) would be a silent no-op.
                 if t.name.is_some() || !t.children.is_empty() || !t.args.is_empty() {
-                    self.error("G3006", t.line, "a theme override inside a node is props on one line: `theme font=$x` — theme variants (`theme dark { $name = value }`) go at the top of the file");
+                    self.error_in(t.origin, "G3006", t.line, "a theme override inside a node is props on one line: `theme font=$x` — theme variants (`theme dark { $name = value }`) go at the top of the file");
                     continue;
                 }
                 // A subtree's text defaults: the words flow down to
@@ -7984,7 +8033,7 @@ impl<'a> Compiler<'a> {
                 for p in &t.props {
                     let key = PropKey::from_word(&p.key);
                     if !matches!(key, Some(PropKey::Font | PropKey::FontSize | PropKey::FontColor | PropKey::TextTheme)) {
-                        self.error("G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`, `text_theme`", p.key));
+                        self.error_in(p.origin, "G3006", p.line, format!("`theme {}=` inside a block sets a text default for everything under it — the words are `font`, `font_size`, `font_color`, `text_theme`", p.key));
                         continue;
                     }
                     if let Some(prop) = self.prop(p, Kind::Label) {
@@ -8037,7 +8086,7 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 match &target {
-                    None => self.error("G3002", p.line, format!("`{}`: a {shown} has no slots to restyle — slot paths restyle a widget's slots (a `for=` style, or the line that places the widget)", p.key)),
+                    None => self.error_in(p.origin, "G3002", p.line, format!("`{}`: a {shown} has no slots to restyle — slot paths restyle a widget's slots (a `for=` style, or the line that places the widget)", p.key)),
                     Some(t) => {
                         if let Some((slot, ap)) = self.slot_path(&p, t, false) {
                             if slot.is_empty() {
@@ -8052,7 +8101,7 @@ impl<'a> Compiler<'a> {
             all_props = kept;
         }
         if signals {
-            self.error("G5010", n.line, "the `signals` word is gone — a node in a widget raises the widget's signal by its own line (`on:activate=emit(<signal>)`, the signal on the widget's `signal` line), and the line that places the widget wires it (`on:<signal>=<Handler>`)".to_string());
+            self.error_in(n.origin, "G5010", n.line, "the `signals` word is gone — a node in a widget raises the widget's signal by its own line (`on:activate=emit(<signal>)`, the signal on the widget's `signal` line), and the line that places the widget wires it (`on:<signal>=<Handler>`)".to_string());
         }
         // Positional size arg: `Button 44x44`.
         for a in n.args.iter().chain(instance.iter().flat_map(|i| i.args.iter())) {
@@ -8068,7 +8117,7 @@ impl<'a> Compiler<'a> {
                     AstValue::Ident { word, .. } if word == "base" || word == "any" => format!("`{word}` is reserved (a state endpoint) and cannot name a node — pick another name"),
                     other => format!("unexpected `{}` on `{}` — a property is `key=value`", spell(other), n.type_word),
                 };
-                self.error("G0046", n.line, msg);
+                self.error_in(n.origin, "G0046", n.line, msg);
             }
         }
         if kind == Kind::Slot {
@@ -8087,7 +8136,7 @@ impl<'a> Compiler<'a> {
             if matches!(tmp.node.auto, Auto::Position(_)) && !all_props.iter().any(|p| p.key == "width") {
                 let fill_child = n.children.iter().any(|c| matches!(c, AstItem::Node(k) if k.props.iter().any(|p| p.key == "width" && matches!(&p.value, AstValue::Ident { word, .. } if word.eq_ignore_ascii_case("fill")))));
                 if fill_child {
-                    self.error("G5106", n.line, "an `automatic=position` slot takes its width from its content — `width=fill` there has nothing to fill; size the slot line (`slot thumb width=20`) or the content");
+                    self.error_in(n.origin, "G5106", n.line, "an `automatic=position` slot takes its width from its content — `width=fill` there has nothing to fill; size the slot line (`slot thumb width=20`) or the content");
                 }
             }
         }
@@ -8106,7 +8155,7 @@ impl<'a> Compiler<'a> {
             if p.key == "seat" {
                 // Re-parenting is view geometry, not a node's own look
                 // (GPAR73, the shipped rule).
-                self.error("G1016", p.line, "a seat move is a view-level `when` response — `when <state> { node.seat = seatName }`; the declared home is where the node rests");
+                self.error_in(p.origin, "G1016", p.line, "a seat move is a view-level `when` response — `when <state> { node.seat = seatName }`; the declared home is where the node rests");
                 continue;
             }
             if kind == Kind::Repeat && p.key == "capacity" {
@@ -8116,7 +8165,7 @@ impl<'a> Compiler<'a> {
                 // A max that grows would lie and a max that refused would
                 // truncate rows on screen — the reservation word says
                 // what it is (user design 2026-08-31).
-                self.error("G0035", p.line, "`max=` is spelled `capacity=` — a reservation the rows grow past, never a ceiling");
+                self.error_in(p.origin, "G0035", p.line, "`max=` is spelled `capacity=` — a reservation the rows grow past, never a ceiling");
                 continue;
             }
             // A signal of the child page, wired to a handler of this page:
@@ -8199,7 +8248,7 @@ impl<'a> Compiler<'a> {
                     _ => false,
                 });
                 if fights {
-                    self.error("G4003", p.line, format!("'{}' follows the widget's `$value` AND is held by a `when` on this node — two writers would fight on every flip", p.key));
+                    self.error_in(p.origin, "G4003", p.line, format!("'{}' follows the widget's `$value` AND is held by a `when` on this node — two writers would fight on every flip", p.key));
                 }
                 tmp.follows.push((prop.key, root, step));
             }
@@ -8207,11 +8256,11 @@ impl<'a> Compiler<'a> {
             // cell word off its lattice lays out nothing — refused, naming
             // the parent it sits in.
             if GRID_CELL.contains(&prop.key) && !matches!(parent_kind, Some(Kind::Grid | Kind::GridRow)) {
-                self.error("G2002", p.line, format!("`{}=` is a Grid cell word — this box sits in a {}", p.key, parent_name(parent_kind)));
+                self.error_in(p.origin, "G2002", p.line, format!("`{}=` is a Grid cell word — this box sits in a {}", p.key, parent_name(parent_kind)));
                 continue;
             }
             if TILES_CELL.contains(&prop.key) && parent_kind != Some(Kind::Tiles) {
-                self.error("G2002", p.line, format!("`{}=` is a Tiles cell word — this box sits in a {}", p.key, parent_name(parent_kind)));
+                self.error_in(p.origin, "G2002", p.line, format!("`{}=` is a Tiles cell word — this box sits in a {}", p.key, parent_name(parent_kind)));
                 continue;
             }
             if prop.key.is_placement() {
@@ -8246,7 +8295,7 @@ impl<'a> Compiler<'a> {
             let widget: String = self.wirings.last().map(|w| w.widget.clone()).unwrap_or_default();
             let shown: String = n.name.clone().map_or(format!("a {kind:?}"), |name| format!("`{} {name}`", n.type_word));
             let event: &str = if matches!(kind, Kind::Slider | Kind::Input) { "change" } else { "activate" };
-            self.warning("G5009", n.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:` line — raise a signal of the widget (`on:{event}=emit(<signal>)`), or in a widget with code name its handler (`on:{event}=<Name>`)"));
+            self.warning_in(n.origin, "G5009", n.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:` line — raise a signal of the widget (`on:{event}=emit(<signal>)`), or in a widget with code name its handler (`on:{event}=<Name>`)"));
         }
         tmp.node.placement = self.placement(&placement_props, n.line);
         let mut padding_written: [bool; 4] = [false; 4];
@@ -8287,17 +8336,17 @@ impl<'a> Compiler<'a> {
                     p.width = Len::Fill(1.0);
                 }
                 if (p.max_width.is_some() || p.max_width_fill) && !matches!(p.width, Len::Hug(_)) {
-                    self.error("G1018", n.line, "a row-layout List's `max_width=` caps `width=hug` — write `width=hug` (the strip grows with its rows to the cap, then scrolls)");
+                    self.error_in(n.origin, "G1018", n.line, "a row-layout List's `max_width=` caps `width=hug` — write `width=hug` (the strip grows with its rows to the cap, then scrolls)");
                 }
                 if p.max_height.is_some() || p.max_height_fill {
-                    self.error("G9017", n.line, "a Row strip runs SIDEWAYS — it caps with `max_width=`, not `max_height=`");
+                    self.error_in(n.origin, "G9017", n.line, "a Row strip runs SIDEWAYS — it caps with `max_width=`, not `max_height=`");
                 }
             } else {
                 if p.height == Len::Unset {
                     p.height = Len::Fill(1.0);
                 }
                 if (p.max_height.is_some() || p.max_height_fill) && !matches!(p.height, Len::Hug(_)) {
-                    self.error("G1018", n.line, "a List's `max_height=` caps `height=hug` — write `height=hug` (the box grows with its rows to the cap, then scrolls)");
+                    self.error_in(n.origin, "G1018", n.line, "a List's `max_height=` caps `height=hug` — write `height=hug` (the box grows with its rows to the cap, then scrolls)");
                 }
             }
         }
@@ -8320,16 +8369,16 @@ impl<'a> Compiler<'a> {
                     self.with_images(|im| im.release_lines.push((k, release)));
                 }
                 _ if release && slice.is_some() => {
-                    self.error("G2020", n.line, "this Image shows an atlas slice — the `atlas` line declares the picture, so `release=unused` goes there");
+                    self.error_in(n.origin, "G2020", n.line, "this Image shows an atlas slice — the `atlas` line declares the picture, so `release=unused` goes there");
                 }
                 _ => {}
             }
             if let Some(s) = slice {
                 if tmp.props.iter().any(|pr| pr.key == PropKey::Window) {
-                    self.error("G2018", n.line, "`window=` shows a part of a whole picture — this Image shows an atlas slice, which already is one; declare a smaller slice instead");
+                    self.error_in(n.origin, "G2018", n.line, "`window=` shows a part of a whole picture — this Image shows an atlas slice, which already is one; declare a smaller slice instead");
                 }
                 if s.has_edge() && tmp.props.iter().any(|pr| pr.key == PropKey::Fit) {
-                    self.error("G2018", n.line, "`fit=` does nothing on a 9-slice (a slice with `edge=`) — it always fills the Image's rectangle; drop `fit=`");
+                    self.error_in(n.origin, "G2018", n.line, "`fit=` does nothing on a 9-slice (a slice with `edge=`) — it always fills the Image's rectangle; drop `fit=`");
                 }
             }
         }
@@ -8346,16 +8395,16 @@ impl<'a> Compiler<'a> {
             // A `draw=` with a word that is none of the set was refused
             // where it was read (G0057): one error for one slip.
             if draw.is_none() && !n.props.iter().any(|p| p.key == "draw") {
-                self.error("G7015", n.line, "a Surface says how the program's code fills it — write `draw=picture` (code hands over one picture), `draw=commands` (code writes gogo draw commands) or `draw=gpu` (code makes its own GPU draw calls); there is no default");
+                self.error_in(n.origin, "G7015", n.line, "a Surface says how the program's code fills it — write `draw=picture` (code hands over one picture), `draw=commands` (code writes gogo draw commands) or `draw=gpu` (code makes its own GPU draw calls); there is no default");
             }
             // `depth=` is written out: the build reads it off the line to
             // know whether the program has a depth buffer.
             if let Some(depth) = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Depth) && !matches!(depth.value, Value::VBool(_)) {
-                self.error("G7018", n.line, "`depth=` is written out as `true` or `false` — whether the program has a depth buffer is fixed when the program is built, so no name and no row's field can say it");
+                self.error_in(n.origin, "G7018", n.line, "`depth=` is written out as `true` or `false` — whether the program has a depth buffer is fixed when the program is built, so no name and no row's field can say it");
             }
             for (key, of) in [(PropKey::Fit, crate::surface::SurfaceDraw::Picture), (PropKey::Window, crate::surface::SurfaceDraw::Picture), (PropKey::Sampling, crate::surface::SurfaceDraw::Picture), (PropKey::ClipContents, crate::surface::SurfaceDraw::Commands), (PropKey::Depth, crate::surface::SurfaceDraw::Gpu)] {
                 if let (Some(draw), true) = (draw, tmp.props.iter().any(|pr| pr.key == key)) && draw != of {
-                    self.error("G7016", n.line, format!("`{}=` belongs to a `draw={}` Surface — this one says `draw={}`", key.word(), of.word(), draw.word()));
+                    self.error_in(n.origin, "G7016", n.line, format!("`{}=` belongs to a `draw={}` Surface — this one says `draw={}`", key.word(), of.word(), draw.word()));
                 }
             }
         }
@@ -8367,7 +8416,7 @@ impl<'a> Compiler<'a> {
             let word: Option<&'static str> = placement_props.iter().find(|pr| matches!(pr.key, PropKey::Height | PropKey::MinHeight | PropKey::MaxHeight | PropKey::Size | PropKey::MinSize)).map(|pr| pr.key.word());
             if let Some(word) = word {
                 let written: String = if word == "size" && !n.props.iter().any(|p| p.key == "size") { "a size pair".to_string() } else { format!("`{word}=`") };
-                self.error("G7022", n.line, format!("an AdBanner is as tall as its ad — the ad service says how tall a banner is for the box's width, so {written} has nothing to say here; write the width alone (`width=fill`, a number, or no width for the standard banner)"));
+                self.error_in(n.origin, "G7022", n.line, format!("an AdBanner is as tall as its ad — the ad service says how tall a banner is for the box's width, so {written} has nothing to say here; write the width alone (`width=fill`, a number, or no width for the standard banner)"));
             }
         }
         // A Popup says the side it opens on. It sits on the page's root
@@ -8382,12 +8431,12 @@ impl<'a> Compiler<'a> {
             let is_side_known: bool = side.is_some_and(|word| word.and_then(crate::popup::PopupSide::from_word).is_some());
             let is_align_known: bool = align.is_none_or(|word| word.and_then(crate::popup::PopupAlign::from_word).is_some());
             if side.is_none() {
-                self.error("G7020", n.line, "a Popup says the side of its parent it opens on — write `side=top`, `side=bottom`, `side=left` or `side=right`; there is no default");
+                self.error_in(n.origin, "G7020", n.line, "a Popup says the side of its parent it opens on — write `side=top`, `side=bottom`, `side=left` or `side=right`; there is no default");
             } else if !is_side_known {
-                self.error("G7020", n.line, "`side=` takes `top`, `bottom`, `left` or `right` — the side of its parent's rectangle the Popup opens on");
+                self.error_in(n.origin, "G7020", n.line, "`side=` takes `top`, `bottom`, `left` or `right` — the side of its parent's rectangle the Popup opens on");
             }
             if !is_align_known {
-                self.error("G7020", n.line, "`align=` takes `start`, `center` or `end` — where the Popup sits along the side it opens on; unwritten it is centered");
+                self.error_in(n.origin, "G7020", n.line, "`align=` takes `start`, `center` or `end` — where the Popup sits along the side it opens on; unwritten it is centered");
             }
             if tmp.node.placement.halign == Align::AlignUnset {
                 tmp.node.placement.halign = Align::Start;
@@ -8412,25 +8461,25 @@ impl<'a> Compiler<'a> {
             let is_picture_surface: bool = kind == Kind::Surface && tmp.props.iter().rev().find(|pr| pr.key == PropKey::Draw).is_some_and(|pr| pr.value.word(&self.page, PropKey::Draw) == Some("picture"));
             match av {
                 Value::VNum(x) if x <= 0.0 => {
-                    self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height)");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=` wants a positive ratio (width/height)");
                 }
                 Value::VNum(_) | Value::VRef { .. } => {}
                 Value::VIdent(_) if natural && (kind == Kind::Image || is_picture_surface) => {}
                 Value::VIdent(_) if natural => {
-                    self.error("G1017", n.line, "`aspect=natural` follows the shape of a picture — only an Image or a `Surface draw=picture` shows one");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=natural` follows the shape of a picture — only an Image or a `Surface draw=picture` shows one");
                 }
                 _ => {
-                    self.error("G1017", n.line, "`aspect=` wants a positive ratio (width/height) or, on an Image or a `Surface draw=picture`, `natural`");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=` wants a positive ratio (width/height) or, on an Image or a `Surface draw=picture`, `natural`");
                 }
             }
             if !natural && !matches!(av, Value::VRef { .. }) {
                 if matches!(pl.width, Len::Hug(_)) || matches!(pl.height, Len::Hug(_)) {
-                    self.error("G1017", n.line, "`aspect=` with a hug axis: hug is content-sized, nothing is left to derive");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=` with a hug axis: hug is content-sized, nothing is left to derive");
                 } else if matches!(pl.width, Len::Exact(_)) && matches!(pl.height, Len::Exact(_)) {
-                    self.error("G1017", n.line, "`aspect=` with both sizes spelled: the ratio IS the second size — drop one");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=` with both sizes spelled: the ratio IS the second size — drop one");
                 }
                 if pl.max_width.is_some() || pl.max_height.is_some() || pl.max_width_fill || pl.max_height_fill {
-                    self.error("G1017", n.line, "a `max_*` cap cannot combine with `aspect=` — the clamp would break the ratio");
+                    self.error_in(n.origin, "G1017", n.line, "a `max_*` cap cannot combine with `aspect=` — the clamp would break the ratio");
                 }
                 // The side the ratio works out takes no floor: the layout
                 // sets it from the other side and never reads the floor.
@@ -8440,11 +8489,11 @@ impl<'a> Compiler<'a> {
                 let height_drives: bool = matches!(pl.height, Len::Exact(_)) || (matches!(pl.height, Len::Fill(_)) && !spelled(pl.width));
                 for (word, floor, follows) in [("width", pl.min_width, both_follow || height_drives), ("height", pl.min_height, both_follow || !height_drives)] {
                     if floor > Epx(0.0) && follows {
-                        self.error("G1017", n.line, format!("`min_{word}=` beside `aspect=`: the {word} follows the ratio here and its floor is never read — put the floor on the side that drives the ratio, or drop it"));
+                        self.error_in(n.origin, "G1017", n.line, format!("`min_{word}=` beside `aspect=`: the {word} follows the ratio here and its floor is never read — put the floor on the side that drives the ratio, or drop it"));
                     }
                 }
                 if parent_kind.map(|k| k.is_stack() || matches!(k, Kind::Flow | Kind::Grid | Kind::GridRow | Kind::Tiles)).unwrap_or(false) {
-                    self.error("G1017", n.line, "`aspect=` needs a free parent (Layers, View, Panel) — a container seats its children and owns both axes");
+                    self.error_in(n.origin, "G1017", n.line, "`aspect=` needs a free parent (Layers, View, Panel) — a container seats its children and owns both axes");
                 }
             }
         }
@@ -8465,7 +8514,7 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Label && tmp.props.iter().any(|p| p.key == PropKey::Wrap && p.value == Value::VBool(true)) {
             let pl = &tmp.node.placement;
             if matches!(pl.width, Len::Hug(_)) && pl.max_width.is_none() && !pl.max_width_fill {
-                self.warning("G1004", n.line, "`wrap=true` with `width=hug` and no `max_width` never wraps — the text measures unwrapped (D254); give it `width=fill` or a `max_width`");
+                self.warning_in(n.origin, "G1004", n.line, "`wrap=true` with `width=hug` and no `max_width` never wraps — the text measures unwrapped (D254); give it `width=fill` or a `max_width`");
             }
         }
 
@@ -8494,7 +8543,7 @@ impl<'a> Compiler<'a> {
         });
         for t in style_transitions.iter().chain(own_transitions) {
             let tr = self.transition(t, PENDING_NODE);
-            tmp.transitions.push(tr);
+            tmp.transitions.push((tr, self.origin_of(t.origin)));
         }
 
         // A pane cuts what does not fit: it goes smaller than its content
@@ -8516,7 +8565,7 @@ impl<'a> Compiler<'a> {
                 _ => None,
             });
             if let Some(c) = child {
-                self.error("G7014", c.line, format!("`{}` holds no children — it draws itself and nothing inside it; put `{}` beside it in a `Layers` (the two stack), or use a `Panel`, which draws a plate and holds content", kind_name(kind), c.type_word));
+                self.error_in(c.origin, "G7014", c.line, format!("`{}` holds no children — it draws itself and nothing inside it; put `{}` beside it in a `Layers` (the two stack), or use a `Panel`, which draws a plate and holds content", kind_name(kind), c.type_word));
             }
         }
         if kind == Kind::Run {
@@ -8525,7 +8574,7 @@ impl<'a> Compiler<'a> {
                 _ => None,
             });
             if let Some(c) = child {
-                self.error("G2028", c.line, format!("a `Run` holds nothing — it formats its Label's words, it is not a box; put `{}` beside the Label", c.type_word));
+                self.error_in(c.origin, "G2028", c.line, format!("a `Run` holds nothing — it formats its Label's words, it is not a box; put `{}` beside the Label", c.type_word));
             }
         }
         let box_places: Vec<String> = if kind == Kind::Label && !n.children.is_empty() { sentence_boxes(n) } else { Vec::new() };
@@ -8558,8 +8607,8 @@ impl<'a> Compiler<'a> {
                                 raises_signal = !self.wirings.is_empty() && matches!(&p.value, AstValue::Call { name, .. } if name == "emit");
                                 action = self.on_word("change", p, Kind::Radio, EventCarries::Other).map(|h| h.action);
                             }
-                            "on:changed" => self.error("G0070", p.line, "`on:changed` is spelled `on:change` — changed means CHANGED: one report per genuine transition"),
-                            other => self.error("G0070", p.line, format!("`{other}` does not belong on a choice line — `choice <name> value=<radioName> on:change=… {{ … }}`; looks and sizes go on the Radios")),
+                            "on:changed" => self.error_in(p.origin, "G0070", p.line, "`on:changed` is spelled `on:change` — changed means CHANGED: one report per genuine transition"),
+                            other => self.error_in(p.origin, "G0070", p.line, format!("`{other}` does not belong on a choice line — `choice <name> value=<radioName> on:change=… {{ … }}`; looks and sizes go on the Radios")),
                         }
                     }
                     let name = match &c.name {
@@ -8583,7 +8632,7 @@ impl<'a> Compiler<'a> {
                         if !has_line {
                             let widget: String = level.widget.clone();
                             let shown: String = c.name.clone().map_or("a choice".to_string(), |n| format!("`choice {n}`"));
-                            self.warning("G5009", c.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:change=` line — raise a signal of the widget (`on:change=emit(<signal>)`), or in a widget with code name its handler (`on:change=<Name>`)"));
+                            self.warning_in(c.origin, "G5009", c.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:change=` line — raise a signal of the widget (`on:change=emit(<signal>)`), or in a widget with code name its handler (`on:change=<Name>`)"));
                         }
                     } else if action.is_none() && name != NO_STR && !has_line {
                         action = Some(Action::Named(name));
@@ -8592,13 +8641,13 @@ impl<'a> Compiler<'a> {
                     // by an enum the choice's name names.
                     let reports_pick: bool = matches!(action, Some(Action::Named(_) | Action::Emit(_))) && !raises_signal;
                     if c.name.is_none() && reports_pick {
-                        self.error("G0069", c.line, "a choice that reports to a handler needs a name: the name names the enum its pick comes as (`choice size on:change=SizePicked { … }` gives `Size`)");
+                        self.error_in(c.origin, "G0069", c.line, "a choice that reports to a handler needs a name: the name names the enum its pick comes as (`choice size on:change=SizePicked { … }` gives `Size`)");
                     }
                     // `NO_CHOICE` is the last number a choice could take.
                     let index: u16 = match u16::try_from(self.page.choices.len()) {
                         Ok(at) if at != NO_CHOICE => at,
                         _ => {
-                            self.error("G0069", c.line, format!("a page holds at most {NO_CHOICE} choices — this one is past them"));
+                            self.error_in(c.origin, "G0069", c.line, format!("a page holds at most {NO_CHOICE} choices — this one is past them"));
                             NO_CHOICE - 1
                         }
                     };
@@ -8620,11 +8669,11 @@ impl<'a> Compiler<'a> {
                     for item in &c.children {
                         if let AstItem::Node(k) = item {
                             if k.type_word == "choice" {
-                                self.error("G0070", k.line, "choice scopes don't nest — one exclusive set at a time");
+                                self.error_in(k.origin, "G0070", k.line, "choice scopes don't nest — one exclusive set at a time");
                                 continue;
                             }
                             if k.props.iter().any(|p| p.key == "selected") {
-                                self.error("G0068", k.line, "`selected=` on a Radio inside `choice` — the group's `value=<name>` picks the start");
+                                self.error_in(k.origin, "G0068", k.line, "`selected=` on a Radio inside `choice` — the group's `value=<name>` picks the start");
                             }
                             let mut child = self.node(k, Some(kind), None);
                             Self::join_choice(&mut child, index, start_id, &mut radios, &mut found);
@@ -8633,13 +8682,13 @@ impl<'a> Compiler<'a> {
                     }
                     self.choice_depth -= 1;
                     if radios == 0 {
-                        self.error("G0069", c.line, "choice holds no Radio — nothing to be exclusive about (nested `Row`/`Column` layout is fine)");
+                        self.error_in(c.origin, "G0069", c.line, "choice holds no Radio — nothing to be exclusive about (nested `Row`/`Column` layout is fine)");
                     }
                     if radios > u32::from(u16::MAX) + 1 {
-                        self.error("G0069", c.line, format!("choice holds {radios} Radios — a choice holds at most {}, the places its pick can carry", u32::from(u16::MAX) + 1));
+                        self.error_in(c.origin, "G0069", c.line, format!("choice holds {radios} Radios — a choice holds at most {}, the places its pick can carry", u32::from(u16::MAX) + 1));
                     }
                     if !found {
-                        self.error("G0069", c.line, format!("`choice value={}`: no Radio of that name in the group", start.unwrap_or_default()));
+                        self.error_in(c.origin, "G0069", c.line, format!("`choice value={}`: no Radio of that name in the group", start.unwrap_or_default()));
                     }
                 }
                 // `repeat x [capacity=N] { … }` (counted — `set_count` +
@@ -8662,7 +8711,7 @@ impl<'a> Compiler<'a> {
                         c
                     };
                     if self.pending_repeats.iter().any(|(n2, ..)| *n2 != NO_STR && *n2 == tmp.node.name) {
-                        self.error("G9007", c.line, "a repeat's template is one root — wrap the rows in a Column or Layers");
+                        self.error_in(c.origin, "G9007", c.line, "a repeat's template is one root — wrap the rows in a Column or Layers");
                         continue;
                     }
                     let capacity = n.props.iter().find(|p| p.key == "capacity").and_then(|p| p.value.as_num()).unwrap_or(0.0).max(0.0) as u32;
@@ -8717,7 +8766,7 @@ impl<'a> Compiler<'a> {
         let anchor = matches!(tmp.node.placement.width, Len::Exact(w) if w <= Epx(1.0)) && matches!(tmp.node.placement.height, Len::Exact(h) if h <= Epx(1.0));
         if anchor && tmp.children.iter().any(|c| !c.props.iter().any(|p| p.key == PropKey::Overlay && p.value == Value::VBool(true))) {
             let name = if tmp.node.name == NO_STR { n.type_word.clone() } else { self.page.str(tmp.node.name).to_string() };
-            self.warning("G0074", n.line, format!("`{name}` is a 1x1 box: it clips its children — mark the parts that hang off it `overlay=true` (satellites, not content)"));
+            self.warning_in(n.origin, "G0074", n.line, format!("`{name}` is a 1x1 box: it clips its children — mark the parts that hang off it `overlay=true` (satellites, not content)"));
         }
         // A text-only Button gets air around its label, a kind default
         // like its font size: 12 left and right, 6 above and below, on
@@ -8839,19 +8888,19 @@ impl<'a> Compiler<'a> {
         let by = b.clauses.iter().find(|(k, _)| k == "by").map(|(_, v)| v.clone());
         let range = b.clauses.iter().find(|(k, _)| k == "in").map(|(_, v)| v.clone());
         let Some(by) = by else {
-            self.error("G0082", b.line, format!("`behavior {name}` spells its wiring — `by $value in $min..$max`"));
+            self.error_in(b.origin, "G0082", b.line, format!("`behavior {name}` spells its wiring — `by $value in $min..$max`"));
             return;
         };
         if !matches!(&by, AstValue::Ref { name, .. } if name == "value") {
-            self.error("G0082", b.line, format!("`behavior {name}` drives `$value` — `by $value` (got `{}`)", spell(&by)));
+            self.error_in(b.origin, "G0082", b.line, format!("`behavior {name}` drives `$value` — `by $value` (got `{}`)", spell(&by)));
             return;
         }
         let Some(AstValue::Range(lo, hi)) = range else {
-            self.error("G0082", b.line, format!("`behavior {name}` needs its range — `in $min..$max`"));
+            self.error_in(b.origin, "G0082", b.line, format!("`behavior {name}` needs its range — `in $min..$max`"));
             return;
         };
         if !matches!((&*lo, &*hi), (AstValue::Ref { name: l, .. }, AstValue::Ref { name: h, .. }) if l == "min" && h == "max") {
-            self.error("G0082", b.line, format!("the range is spelled `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
+            self.error_in(b.origin, "G0082", b.line, format!("the range is spelled `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
             return;
         }
         let num = |c: &mut Self, v: &AstValue| -> f32 {
@@ -8870,7 +8919,7 @@ impl<'a> Compiler<'a> {
                 "step" => {
                     step = num(self, &p.value);
                     if step < 0.0 {
-                        self.error("G0082", p.line, "`step=` is a positive amount (0 = continuous)");
+                        self.error_in(p.origin, "G0082", p.line, "`step=` is a positive amount (0 = continuous)");
                         step = 0.0;
                     }
                 }
@@ -8883,11 +8932,11 @@ impl<'a> Compiler<'a> {
                         other => num(self, other),
                     };
                     if key_unit <= 0.0 {
-                        self.error("G0082", p.line, "`key_unit=` is a positive amount per key/wheel tick — value units, or `%` of the range (`key_unit=5%`)");
+                        self.error_in(p.origin, "G0082", p.line, "`key_unit=` is a positive amount per key/wheel tick — value units, or `%` of the range (`key_unit=5%`)");
                         key_unit = 0.0;
                     }
                 }
-                other => self.error("G0082", p.line, format!("`{other}=` isn't a `behavior {name}` word — the words are `step=`, `key_unit=`")),
+                other => self.error_in(p.origin, "G0082", p.line, format!("`{other}=` isn't a `behavior {name}` word — the words are `step=`, `key_unit=`")),
             }
         }
         let path = self.prefix.join("/");
@@ -8906,7 +8955,7 @@ impl<'a> Compiler<'a> {
         let range = n.clauses.iter().find(|(k, _)| k == "in").map(|(_, v)| v.clone());
         let Some(kind_prop) = n.props.iter().find(|p| p.key == "automatic") else {
             if by.is_some() || range.is_some() {
-                self.error("G5107", n.line, "`by`/`in` couple a slot to an `automatic=` driver — this slot declares none");
+                self.error_in(n.origin, "G5107", n.line, "`by`/`in` couple a slot to an `automatic=` driver — this slot declares none");
             }
             return Auto::NoAuto;
         };
@@ -8914,7 +8963,7 @@ impl<'a> Compiler<'a> {
         // shipped needs-a-control fence): elsewhere the coupling would
         // read as working and drive nothing.
         if let Some(w) = self.widget_stack.last() && self.widgets.get(w).is_some_and(|d| !d.has_contract()) {
-            self.error("G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`");
+            self.error_in(kind_prop.origin, "G5107", kind_prop.line, "`automatic=` is automatic geometry — it needs the widget's value or its states to drive it: declare `$value` on the widget (`widget Gauge $value=0, $min=0, $max=1`), or a `state` line for `automatic=presence`");
             return Auto::NoAuto;
         }
         // The kind word, with the radial kinds' parenthesized config.
@@ -8931,26 +8980,26 @@ impl<'a> Compiler<'a> {
                 }
                 if positional {
                     if name == "presence" {
-                        self.error("G5107", kind_prop.line, "presence takes no config — `by` picks the driver (`automatic=presence by selected`)");
+                        self.error_in(kind_prop.origin, "G5107", kind_prop.line, "presence takes no config — `by` picks the driver (`automatic=presence by selected`)");
                     } else {
-                        self.error("G5107", kind_prop.line, "config arguments are named — they say what they set (`automatic=arc(from=-135, sweep=270) by $value in $min..$max`)");
+                        self.error_in(kind_prop.origin, "G5107", kind_prop.line, "config arguments are named — they say what they set (`automatic=arc(from=-135, sweep=270) by $value in $min..$max`)");
                     }
                     return Auto::NoAuto;
                 }
                 (name.clone(), cfg)
             }
             other => {
-                self.error("G5107", kind_prop.line, format!("`automatic=` names a kind — got `{}`", spell(other)));
+                self.error_in(kind_prop.origin, "G5107", kind_prop.line, format!("`automatic=` names a kind — got `{}`", spell(other)));
                 return Auto::NoAuto;
             }
         };
         if !matches!(kind.as_str(), "length" | "position" | "presence" | "arc" | "angle") {
-            self.error("G5107", n.line, format!("unknown automatic kind '{kind}' — the set is closed: length, position, presence, arc, angle"));
+            self.error_in(n.origin, "G5107", n.line, format!("unknown automatic kind '{kind}' — the set is closed: length, position, presence, arc, angle"));
             return Auto::NoAuto;
         }
         let is_radial = kind == "arc" || kind == "angle";
         if !is_radial && !cfg.is_empty() {
-            self.error("G5107", n.line, format!("only the radial kinds take config — `{kind}` has none (`automatic=length by $value in $min..$max`)"));
+            self.error_in(n.origin, "G5107", n.line, format!("only the radial kinds take config — `{kind}` has none (`automatic=length by $value in $min..$max`)"));
             return Auto::NoAuto;
         }
         // The aperture (spec 4.6): REQUIRED on a radial — nothing defaults
@@ -8959,19 +9008,19 @@ impl<'a> Compiler<'a> {
         if is_radial {
             for (key, _) in &cfg {
                 if key != "from" && key != "sweep" {
-                    self.error("G5107", n.line, format!("`{kind}` config is `from=`/`sweep=` — not '{key}' (`automatic={kind}(from=-135, sweep=270) by $value in $min..$max`)"));
+                    self.error_in(n.origin, "G5107", n.line, format!("`{kind}` config is `from=`/`sweep=` — not '{key}' (`automatic={kind}(from=-135, sweep=270) by $value in $min..$max`)"));
                     return Auto::NoAuto;
                 }
             }
             for (i, key) in ["from", "sweep"].iter().enumerate() {
                 match cfg.iter().find(|(k, _)| k == key) {
                     None => {
-                        self.error("G5107", n.line, format!("`{kind}` spells its aperture — `{key}=` is missing (`automatic={kind}(from=-135, sweep=270) by $value in $min..$max`)"));
+                        self.error_in(n.origin, "G5107", n.line, format!("`{kind}` spells its aperture — `{key}=` is missing (`automatic={kind}(from=-135, sweep=270) by $value in $min..$max`)"));
                         return Auto::NoAuto;
                     }
                     Some((_, AstValue::Num { value, unit })) if unit.is_empty() => aperture[i] = *value,
                     Some(_) => {
-                        self.error("G5107", n.line, format!("`{key}=` takes degrees (a bare number; Godot's screen convention: 0° = right, clockwise positive)"));
+                        self.error_in(n.origin, "G5107", n.line, format!("`{key}=` takes degrees (a bare number; Godot's screen convention: 0° = right, clockwise positive)"));
                         return Auto::NoAuto;
                     }
                 }
@@ -8992,37 +9041,37 @@ impl<'a> Compiler<'a> {
                     // host would re-lay out the whole page every frame
                     // (G5105, the shipped fence).
                     if matches!(parent_kind, Some(Kind::Column | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Grid | Kind::Tiles | Kind::Scroll)) {
-                        self.error("G5105", n.line, format!("'{}' geometry is automatic — it can't live in a {:?}, which measures children on that axis; seat the slot in a free host (a named slot region or a Layers)", n.name.clone().unwrap_or_default(), parent_kind.unwrap_or(Kind::Column)));
+                        self.error_in(n.origin, "G5105", n.line, format!("'{}' geometry is automatic — it can't live in a {:?}, which measures children on that axis; seat the slot in a free host (a named slot region or a Layers)", n.name.clone().unwrap_or_default(), parent_kind.unwrap_or(Kind::Column)));
                     }
                     // The driven aspect has ONE writer — the driver (§4.5,
                     // the shipped G3002): the slot line must not place it.
                     let fenced: &[&str] = if kind == "length" { &["width", "height"] } else { &["margin_left", "margin_top", "margin_right", "margin_bottom", "x", "y"] };
                     for fp in &n.props {
                         if fenced.contains(&fp.key.as_str()) {
-                            self.error("G3002", fp.line, format!("slot '{}' moves by itself — `{}=` is the driver's to write", n.name.clone().unwrap_or_default(), fp.key));
+                            self.error_in(fp.origin, "G3002", fp.line, format!("slot '{}' moves by itself — `{}=` is the driver's to write", n.name.clone().unwrap_or_default(), fp.key));
                         }
                     }
                 }
                 let Some(by) = by else {
-                    self.error("G5107", n.line, format!("`automatic={kind}` wants `by $value in $min..$max`"));
+                    self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` wants `by $value in $min..$max`"));
                     return Auto::NoAuto;
                 };
                 if !matches!(&by, AstValue::Ref { name, .. } if name == "value") {
-                    self.error("G5107", n.line, format!("`automatic={kind}` v1 drives from `$value` — `by $value` (got `{}`)", spell(&by)));
+                    self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` v1 drives from `$value` — `by $value` (got `{}`)", spell(&by)));
                     return Auto::NoAuto;
                 }
                 let Some(AstValue::Range(lo, hi)) = range else {
-                    self.error("G5107", n.line, format!("`automatic={kind}` needs its range — `in $min..$max`"));
+                    self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` needs its range — `in $min..$max`"));
                     return Auto::NoAuto;
                 };
                 match (&*lo, &*hi) {
                     (AstValue::Ref { name: l, .. }, AstValue::Ref { name: h, .. }) if l == "min" && h == "max" => {}
                     (AstValue::Ref { .. }, AstValue::Ref { .. }) => {
-                        self.error("G5107", n.line, format!("`automatic={kind}` normalizes over `$min..$max` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
+                        self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` normalizes over `$min..$max` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
                         return Auto::NoAuto;
                     }
                     _ => {
-                        self.error("G5107", n.line, format!("`in` spells the driver's range as two `$params` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
+                        self.error_in(n.origin, "G5107", n.line, format!("`in` spells the driver's range as two `$params` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
                         return Auto::NoAuto;
                     }
                 }
@@ -9042,7 +9091,7 @@ impl<'a> Compiler<'a> {
             }
             "presence" => {
                 if range.is_some() {
-                    self.error("G5107", n.line, "`automatic=presence`: a bool has no range — drop the `in` clause");
+                    self.error_in(n.origin, "G5107", n.line, "`automatic=presence`: a bool has no range — drop the `in` clause");
                 }
                 match &by {
                     Some(AstValue::Ident { word, .. }) => {
@@ -9050,8 +9099,8 @@ impl<'a> Compiler<'a> {
                             self.pending_driver = Some((root, 0.0, 0.0, word.clone()));
                         }
                     }
-                    Some(other) => self.error("G5107", n.line, format!("a presence driver is a state word — `by` names one (no `$`): `by selected` (got `{}`)", spell(other))),
-                    None => self.error("G5107", n.line, "`automatic=presence` wants `by <state>` (`by selected`)"),
+                    Some(other) => self.error_in(n.origin, "G5107", n.line, format!("a presence driver is a state word — `by` names one (no `$`): `by selected` (got `{}`)", spell(other))),
+                    None => self.error_in(n.origin, "G5107", n.line, "`automatic=presence` wants `by <state>` (`by selected`)"),
                 }
                 Auto::Presence(false)
             }
@@ -9105,16 +9154,16 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if cap_fill && !(pans && allowed == Some(true)) {
-                self.error("G1020", n.line, format!("`{word}=hug, max_{word}=fill` on a Scroll never scrolls: the Scroll grows with its content, past its parent — write `{word}=fill` (the parent's room, and it scrolls past it) or cap at a number (`max_{word}=300`)"));
+                self.error_in(n.origin, "G1020", n.line, format!("`{word}=hug, max_{word}=fill` on a Scroll never scrolls: the Scroll grows with its content, past its parent — write `{word}=fill` (the parent's room, and it scrolls past it) or cap at a number (`max_{word}=300`)"));
             } else if pans && cap.is_none() {
-                self.error("G1020", n.line, format!("a Scroll that pans {pan_word} needs a {word} of its own — hugging, it is 0 long there (a side that pans asks for no room); write `{word}=fill`, a number, or `{word}=hug, max_{word}=300` (as long as its content up to 300, then it scrolls)"));
+                self.error_in(n.origin, "G1020", n.line, format!("a Scroll that pans {pan_word} needs a {word} of its own — hugging, it is 0 long there (a side that pans asks for no room); write `{word}=fill`, a number, or `{word}=hug, max_{word}=300` (as long as its content up to 300, then it scrolls)"));
             } else if !pans && cap.is_some() {
                 let dropped: &str = if word == "height" { ", or drop `allow=` (a capped hug height scrolls by itself)" } else { "" };
-                self.error("G1020", n.line, format!("`max_{word}=` cuts this Scroll's content and `allow=` leaves that side out, so what lies past the cap can't be reached — name the side in `allow=`{dropped}"));
+                self.error_in(n.origin, "G1020", n.line, format!("`max_{word}=` cuts this Scroll's content and `allow=` leaves that side out, so what lies past the cap can't be reached — name the side in `allow=`{dropped}"));
             }
         }
         if !is_panning {
-            self.warning("G1021", n.line, "a Scroll that pans no way never scrolls — with no `allow=` it pans down only, and a height that hugs its content leaves nothing to scroll; give it a height (`height=fill`, a number, or `height=hug, max_height=300`), or `allow=horizontal` to pan sideways");
+            self.warning_in(n.origin, "G1021", n.line, "a Scroll that pans no way never scrolls — with no `allow=` it pans down only, and a height that hugs its content leaves nothing to scroll; give it a height (`height=fill`, a number, or `height=hug, max_height=300`), or `allow=horizontal` to pan sideways");
         }
     }
 
@@ -9134,7 +9183,7 @@ impl<'a> Compiler<'a> {
         // Layers {{ content; badge overlay=true }} }}` already spells the
         // flowing case.
         if n.props.iter().any(|q| q.key == "overlay" && matches!(q.value, AstValue::Bool(true))) {
-            self.error("G1002", n.line, format!("a {pname} seats its children — an overlay can't refuse a seat it was dealt; overlay= needs a free parent: wrap the flowed content in `Layers {{ … }}` and declare the overlay beside it inside"));
+            self.error_in(n.origin, "G1002", n.line, format!("a {pname} seats its children — an overlay can't refuse a seat it was dealt; overlay= needs a free parent: wrap the flowed content in `Layers {{ … }}` and declare the overlay beside it inside"));
         }
         // The cap law (decided with the user 2026-09-01, REPLACING the
         // shipped D144 Layers special case): a box never reports more
@@ -9160,11 +9209,11 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if Some(axis) == main && (matches!(len, Len::Fill(_)) || cap_fill) {
-                self.error("G1002", n.line, format!("`max_{axis_word}=` on a {pname}'s stacking axis can't read the parent's space — the slot IS the frame there; a number caps a hugging box (`{axis_word}=hug, max_{axis_word}=60`), or cap the {pname} itself"));
+                self.error_in(n.origin, "G1002", n.line, format!("`max_{axis_word}=` on a {pname}'s stacking axis can't read the parent's space — the slot IS the frame there; a number caps a hugging box (`{axis_word}=hug, max_{axis_word}=60`), or cap the {pname} itself"));
             } else if parent_kind == Some(Kind::Flow) && cap_fill {
                 // A Flow line is packed from measures, not a frame the
                 // child can read back (v1) — a number still caps.
-                self.error("G1002", n.line, format!("`max_{axis_word}=fill` has no frame to read inside a Flow (v1) — cap at a number, or move the box under a free parent"));
+                self.error_in(n.origin, "G1002", n.line, format!("`max_{axis_word}=fill` has no frame to read inside a Flow (v1) — cap at a number, or move the box under a free parent"));
             }
         }
     }
@@ -9209,7 +9258,7 @@ impl<'a> Compiler<'a> {
                         None => "a placement wires the signals its widget's `signal` line declares".to_string(),
                     }
                 };
-                self.error("G5005", p.line, format!("`on:{word}` on `{name}`: widget `{}` has no signal `{word}` — {list}; {hint}", n.type_word));
+                self.error_in(p.origin, "G5005", p.line, format!("`on:{word}` on `{name}`: widget `{}` has no signal `{word}` — {list}; {hint}", n.type_word));
             }
             self.origin = outer;
         }
@@ -9229,23 +9278,23 @@ impl<'a> Compiler<'a> {
         let Some(level) = self.wirings.last().cloned() else { return !self.refuses_emit_on_a_page(signal, p) };
         match &p.value {
             AstValue::Ident { word, .. } if !level.has_code => {
-                self.error("G5008", p.line, format!("`on:{signal}={word}` in widget `{}`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals (`on:{signal}=emit(<signal>)`); the line that places `{}` names the page's handler", level.widget, level.widget));
+                self.error_in(p.origin, "G5008", p.line, format!("`on:{signal}={word}` in widget `{}`, which has no `code` line: a widget's file names no handler of the page — raise one of its signals (`on:{signal}=emit(<signal>)`); the line that places `{}` names the page's handler", level.widget, level.widget));
                 false
             }
             AstValue::Call { name, args } if name == "emit" => {
                 let Some(outer) = args.first().and_then(AstValue::as_ident) else {
-                    self.error("G0052", p.line, "`emit()` names what it raises — `emit(saved)`");
+                    self.error_in(p.origin, "G0052", p.line, "`emit()` names what it raises — `emit(saved)`");
                     return false;
                 };
                 let Some(decl) = level.signals.iter().find(|s| s.name == outer) else {
                     let list: String = if level.signals.is_empty() { "it declares none".to_string() } else { format!("its signals: {}", level.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
-                    self.error("G5007", p.line, format!("`emit({outer})`: widget `{}` has no signal `{outer}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
+                    self.error_in(p.origin, "G5007", p.line, format!("`emit({outer})`: widget `{}` has no signal `{outer}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
                     return false;
                 };
                 let inner_ty: Option<&str> = def.signals.iter().find(|s| s.name == signal).and_then(|s| s.ty.as_deref());
                 if let Some(outer_ty) = decl.ty.as_deref() && inner_ty != Some(outer_ty) {
                     let inner_shown: String = inner_ty.map_or("no value".to_string(), |t| format!("`{t}`"));
-                    self.error("G5007", p.line, format!("`on:{signal}=emit({outer})`: `{outer}` carries `{outer_ty}`, and `{signal}` carries {inner_shown} — a signal passed on keeps its value's type"));
+                    self.error_in(p.origin, "G5007", p.line, format!("`on:{signal}=emit({outer})`: `{outer}` carries `{outer_ty}`, and `{signal}` carries {inner_shown} — a signal passed on keeps its value's type"));
                     return false;
                 }
                 true
@@ -9461,7 +9510,7 @@ impl<'a> Compiler<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), placings: (u32, u32), parent: NodeId) -> NodeId {
+    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<(Transition, u16)>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), placings: (u32, u32), parent: NodeId) -> NodeId {
         // Keyboard reach bakes here (GP26): the kinds that answer a tap
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
@@ -9512,7 +9561,7 @@ impl<'a> Compiler<'a> {
         node.handlers = (hf, self.page.handlers.len() as u32 - hf);
         self.page.nodes.push(node);
         self.node_whens.push(whens);
-        for mut t in transitions {
+        for (mut t, origin) in transitions {
             // A `for=` widget's rule watches the hosting control (the
             // nearest press surface above), exactly like its `when` lines.
             t.node = if t.node == HOST_PENDING {
@@ -9524,6 +9573,7 @@ impl<'a> Compiler<'a> {
             } else {
                 id
             };
+            self.transition_origins.push(origin);
             self.page.transitions.push(t);
         }
         id
@@ -9569,7 +9619,7 @@ impl<'a> Compiler<'a> {
 
     fn gap(&mut self, node: &mut Node, n: &AstNode, parent_kind: Option<Kind>) {
         if !parent_kind.map(Kind::is_stack).unwrap_or(false) {
-            self.error("G0047", n.line, "`gap` lives in a Column/Row (Flow and Grid → spacing=, Layers → margins)");
+            self.error_in(n.origin, "G0047", n.line, "`gap` lives in a Column/Row (Flow and Grid → spacing=, Layers → margins)");
         }
         match n.args.first() {
             Some(AstValue::Num { value, .. }) => node.gap = *value,
@@ -9581,10 +9631,10 @@ impl<'a> Compiler<'a> {
                 node.gap_fill = true;
                 node.gap = args.first().and_then(AstValue::as_num).unwrap_or(1.0);
             }
-            _ => self.error("G0048", n.line, "`gap` needs a size: `gap 12` or `gap fill`"),
+            _ => self.error_in(n.origin, "G0048", n.line, "`gap` needs a size: `gap 12` or `gap fill`"),
         }
         if n.name.is_some() {
-            self.error("G0045", n.line, "`gap` is never named — space you must address is a real node");
+            self.error_in(n.origin, "G0045", n.line, "`gap` is never named — space you must address is a real node");
         }
     }
 
@@ -9752,9 +9802,9 @@ impl<'a> Compiler<'a> {
                 _ => "",
             };
             if hint.is_empty() {
-                self.error("G0049", p.line, format!("`on:{event}` is no event (§7) — the events are {}; a widget's signals are wired on the line that places it", EVENTS.join(", ")));
+                self.error_in(p.origin, "G0049", p.line, format!("`on:{event}` is no event (§7) — the events are {}; a widget's signals are wired on the line that places it", EVENTS.join(", ")));
             } else {
-                self.error("G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
+                self.error_in(p.origin, "G0049", p.line, format!("`on:{event}` is spelled `on:{hint}`"));
             }
             return None;
         }
@@ -9767,7 +9817,7 @@ impl<'a> Compiler<'a> {
         // there and never run.
         if matches!(event, "show" | "hide" | "uncover") && !matches!(action, Action::Play(_)) {
             let why: &str = if event == "uncover" { "a page that is uncovered sends no event" } else { "a node that shows or hides sends no event" };
-            self.error("G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — {why}, so `{}` would never run", spell(&p.value)));
+            self.error_in(p.origin, "G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — {why}, so `{}` would never run", spell(&p.value)));
             return None;
         }
         let event_id = self.intern(event);
@@ -9788,13 +9838,13 @@ impl<'a> Compiler<'a> {
                 // dropped silently — `emit` carries the name alone, a
                 // flip goes to one arrangement.
                 if matches!(name.as_str(), "go" | "toggle" | "play" | "emit") && args.len() > 1 {
-                    self.error("G0050", p.line, format!("`{name}(…)` takes one argument, got {} — the extras would carry nothing", args.len()));
+                    self.error_in(p.origin, "G0050", p.line, format!("`{name}(…)` takes one argument, got {} — the extras would carry nothing", args.len()));
                     return None;
                 }
                 match name.as_str() {
                     "go" | "toggle" => {
                         if arg == "base" && name == "toggle" {
-                            self.error("G0050", p.line, "`toggle(base)` — base is home, use `go(base)`");
+                            self.error_in(p.origin, "G0050", p.line, "`toggle(base)` — base is home, use `go(base)`");
                         }
                         // In the body of a widget that declares the
                         // name, it is that widget's own arrangement: the
@@ -9811,7 +9861,7 @@ impl<'a> Compiler<'a> {
                                 match self.page.arrangements.iter().position(|a| *a == id) {
                                     Some(i) => ArrangementId::from_index(i),
                                     None => {
-                                        self.error("G0051", p.line, format!("`{name}({arg})`: unknown arrangement"));
+                                        self.error_in(p.origin, "G0051", p.line, format!("`{name}({arg})`: unknown arrangement"));
                                         return None;
                                     }
                                 }
@@ -9821,18 +9871,18 @@ impl<'a> Compiler<'a> {
                     }
                     "play" => Action::Play(self.anim_ref(arg, p.line)),
                     "emit" if arg.is_empty() => {
-                        self.error("G0052", p.line, "`emit()` names what it raises — `emit(saved)`");
+                        self.error_in(p.origin, "G0052", p.line, "`emit()` names what it raises — `emit(saved)`");
                         return None;
                     }
                     "emit" => Action::Emit(self.intern(arg)),
                     other => {
-                        self.error("G0052", p.line, format!("`{other}(…)` is not an action (play, go, toggle, emit, or a handler name)"));
+                        self.error_in(p.origin, "G0052", p.line, format!("`{other}(…)` is not an action (play, go, toggle, emit, or a handler name)"));
                         return None;
                     }
                 }
             }
             other => {
-                self.error("G0052", p.line, format!("`on:{word}` needs a handler name or an action, not `{}`", spell(other)));
+                self.error_in(p.origin, "G0052", p.line, format!("`on:{word}` needs a handler name or an action, not `{}`", spell(other)));
                 return None;
             }
         };
@@ -9854,7 +9904,7 @@ impl<'a> Compiler<'a> {
         let AstValue::Call { name, args } = &p.value else { return false };
         let Some(target) = args.first().and_then(AstValue::as_ident).filter(|_| name == "emit" && args.len() == 1) else { return false };
         let outer: u16 = self.enter_origin(p.origin);
-        self.error("G5014", p.line, format!("`on:{word}=emit({target})` on a page: `emit` raises a signal of the widget a node is in, and a page has none — write the handler's name: `on:{word}={target}`"));
+        self.error_in(p.origin, "G5014", p.line, format!("`on:{word}=emit({target})` on a page: `emit` raises a signal of the widget a node is in, and a page has none — write the handler's name: `on:{word}={target}`"));
         self.origin = outer;
         true
     }
@@ -9892,7 +9942,7 @@ impl<'a> Compiler<'a> {
                     None => format!("declare a signal (`signal {}`) and raise it: `on:{event}=emit({})`", crate::emit::snake_case(word), crate::emit::snake_case(word)),
                 };
                 let outer: u16 = self.enter_origin(p.origin);
-                self.error("G5008", p.line, format!("`on:{event}={word}` in widget `{widget}`, which has no `code` line: a widget's file names no handler of the page — {hint}; the line that places the widget names the page's handler (`on:<signal>={word}`)"));
+                self.error_in(p.origin, "G5008", p.line, format!("`on:{event}={word}` in widget `{widget}`, which has no `code` line: a widget's file names no handler of the page — {hint}; the line that places the widget names the page's handler (`on:<signal>={word}`)"));
                 self.origin = outer;
                 None
             }
@@ -9915,7 +9965,7 @@ impl<'a> Compiler<'a> {
         let outer_origin: u16 = self.enter_origin(p.origin);
         let Some(decl) = level.signals.iter().find(|s| s.name == signal).cloned() else {
             let list: String = if level.signals.is_empty() { "it declares none".to_string() } else { format!("its signals: {}", level.signals.iter().map(|s| format!("`{}`", s.name)).collect::<Vec<_>>().join(", ")) };
-            self.error("G5007", p.line, format!("`emit({signal})`: widget `{}` has no signal `{signal}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
+            self.error_in(p.origin, "G5007", p.line, format!("`emit({signal})`: widget `{}` has no signal `{signal}` — {list}; a widget raises the signals its `signal` line declares", level.widget));
             self.origin = outer_origin;
             return None;
         };
@@ -9933,7 +9983,7 @@ impl<'a> Compiler<'a> {
                         EventCarries::OnOff => "an on/off (`bool`)",
                         EventCarries::Other => "a value no signal type takes (text, a pick)",
                     };
-                    self.error("G5007", p.line, format!("`on:{event}=emit({signal})`: `{signal}` carries `{ty}`, and `{event}` on a {kind:?} carries {what} — raise a signal with no value here, or with the type the event carries; a value of another type comes from the widget's code (`cx.emit`)"));
+                    self.error_in(p.origin, "G5007", p.line, format!("`on:{event}=emit({signal})`: `{signal}` carries `{ty}`, and `{event}` on a {kind:?} carries {what} — raise a signal with no value here, or with the type the event carries; a value of another type comes from the widget's code (`cx.emit`)"));
                     self.origin = outer_origin;
                     return None;
                 }
@@ -10030,9 +10080,9 @@ impl<'a> Compiler<'a> {
         let blocks: usize = inner.iter().filter(|k| k.type_word == "layout").count();
         let shown: &str = n.name.as_deref().unwrap_or("tabs");
         if blocks == 0 {
-            self.error("G9020", n.line, format!("a `Tabs` says how its tabs lie, in a `layout` block that holds them — a strip: `Tabs {shown} {{ layout Row {{ Tab home …  Tab files … }} }}`; tabs down a side: `layout Column {{ … }}`"));
+            self.error_in(n.origin, "G9020", n.line, format!("a `Tabs` says how its tabs lie, in a `layout` block that holds them — a strip: `Tabs {shown} {{ layout Row {{ Tab home …  Tab files … }} }}`; tabs down a side: `layout Column {{ … }}`"));
         } else if blocks > 1 {
-            self.error("G9020", n.line, "a `Tabs` has one `layout` block — it holds every tab; a `when` turns it another way (`tabs.layout = Column`)");
+            self.error_in(n.origin, "G9020", n.line, "a `Tabs` has one `layout` block — it holds every tab; a `when` turns it another way (`tabs.layout = Column`)");
         }
         if let Some(k) = inner.iter().find(|k| !matches!(k.type_word.as_str(), "layout" | "template" | "when" | "transition" | "theme")) {
             let hint: &str = match k.type_word.as_str() {
@@ -10040,16 +10090,16 @@ impl<'a> Compiler<'a> {
                 "empty" => "a Tabs has no `empty { }`: with no tab it shows nothing",
                 _ => "a box beside the tabs is written beside the `Tabs`, and a tab's content in a `ChildPage` the page sets",
             };
-            self.error("G9020", k.line, format!("`{}` in a Tabs' body — a `Tabs` holds its `template` lines and its `layout` block; {hint}", k.type_word));
+            self.error_in(k.origin, "G9020", k.line, format!("`{}` in a Tabs' body — a `Tabs` holds its `template` lines and its `layout` block; {hint}", k.type_word));
         }
         if n.name.is_none() {
-            self.error("G9020", n.line, "a `Tabs` needs a name: its tabs' enum is named from it (`Tabs tabs` gives `Tab`, `Tabs side` gives `SideTab`)");
+            self.error_in(n.origin, "G9020", n.line, "a `Tabs` needs a name: its tabs' enum is named from it (`Tabs tabs` gives `Tab`, `Tabs side` gives `SideTab`)");
         }
         let has_repeat: bool = inner.iter().filter(|k| k.type_word == "layout").flat_map(|k| &k.children).any(|i| matches!(i, AstItem::Node(k) if k.type_word == "repeat"));
         if let Some(p) = n.props.iter().find(|p| p.key == "on:reorder")
             && !has_repeat
         {
-            self.error("G9020", p.line, "`on:reorder=` on a `Tabs` with no `repeat` — the user drags the tabs a `repeat` makes, whose order is your data; a `Tab` line keeps the place the file gives it");
+            self.error_in(p.origin, "G9020", p.line, "`on:reorder=` on a `Tabs` with no `repeat` — the user drags the tabs a `repeat` makes, whose order is your data; a `Tab` line keeps the place the file gives it");
         }
     }
 
@@ -10198,7 +10248,7 @@ impl<'a> Compiler<'a> {
         let layouts: Vec<String> = made.iter().filter_map(|m| m.for_layout.clone()).collect();
         let is_typed: bool = made.iter().any(|m| m.for_type.is_some());
         if is_typed && !layouts.is_empty() {
-            self.error("G9019", n.line, "templates for a layout (`for_layout=`) and templates for a type of row (`for_type=`) in one List — a row would need a body for each layout of each type; keep one of the two, and let a body's parts follow the other with `when`");
+            self.error_in(n.origin, "G9019", n.line, "templates for a layout (`for_layout=`) and templates for a type of row (`for_type=`) in one List — a row would need a body for each layout of each type; keep one of the two, and let a body's parts follow the other with `when`");
         }
         for m in &made {
             let body: Option<RowBody> = layouts.is_empty().then(|| RowBody { for_type: m.for_type.as_deref().map_or(NO_STR, |word| self.intern(word)), height: m.row_height.map_or(Epx::ZERO, |(height, _)| height) });
@@ -10223,7 +10273,7 @@ impl<'a> Compiler<'a> {
             _ => None,
         }).unwrap_or("Column");
         if has_row_without_body && !made.is_empty() && !has_fallback && !layouts.iter().any(|l| l == base) {
-            self.error("G9019", n.line, format!("this List's rows lie as `{base}`, and none of its templates is for it ({}) — write `template {row_word} for_layout={base} … {{ … }}`, or one with no `for_layout=`", layouts.iter().map(|l| format!("`for_layout={l}`")).collect::<Vec<_>>().join(", ")));
+            self.error_in(n.origin, "G9019", n.line, format!("this List's rows lie as `{base}`, and none of its templates is for it ({}) — write `template {row_word} for_layout={base} … {{ … }}`, or one with no `for_layout=`", layouts.iter().map(|l| format!("`for_layout={l}`")).collect::<Vec<_>>().join(", ")));
         }
         (out, layouts.clone(), TemplateCover { all: has_fallback || !has_row_without_body, layouts })
     }
@@ -10234,7 +10284,7 @@ impl<'a> Compiler<'a> {
     fn row_template(&mut self, t: &AstNode, row_word: &str, row_kind: Kind, place: usize, made: &[RowTemplate]) -> Option<RowTemplate> {
         if t.name.as_deref() != Some(row_word) {
             let shown: &str = t.name.as_deref().unwrap_or("");
-            self.error("G9019", t.line, format!("`template {shown}` — a template names the kind of row it is the body of, and this List's rows are `{row_word}`s: `template {row_word} $title=\"\" {{ … }}`"));
+            self.error_in(t.origin, "G9019", t.line, format!("`template {shown}` — a template names the kind of row it is the body of, and this List's rows are `{row_word}`s: `template {row_word} $title=\"\" {{ … }}`"));
             return None;
         }
         let mut for_layout: Option<String> = None;
@@ -10245,18 +10295,18 @@ impl<'a> Compiler<'a> {
                 "for_layout" => match p.value.as_ident().filter(|w| LAYOUT_WORDS.contains(w)) {
                     Some(word) => for_layout = Some(word.to_string()),
                     None => {
-                        self.error("G9019", p.line, "`for_layout=` takes a word a `layout` block takes: Row, Column, Flow or Tiles");
+                        self.error_in(p.origin, "G9019", p.line, "`for_layout=` takes a word a `layout` block takes: Row, Column, Flow or Tiles");
                         return None;
                     }
                 },
                 "for_type" => match p.value.as_ident() {
                     Some(word) if row_kind != Kind::Tab => for_type = Some(word.to_string()),
                     Some(_) => {
-                        self.error("G9019", p.line, "`for_type=` on a Tabs' template — a List's and a Tree's rows have types; a tab with another body writes it on its own `Tab` line");
+                        self.error_in(p.origin, "G9019", p.line, "`for_type=` on a Tabs' template — a List's and a Tree's rows have types; a tab with another body writes it on its own `Tab` line");
                         return None;
                     }
                     None => {
-                        self.error("G9019", p.line, format!("`for_type=` takes one word, the type of the rows this body is for: `template {row_word} for_type=folder`; a row says its type with `type=$item.type`"));
+                        self.error_in(p.origin, "G9019", p.line, format!("`for_type=` takes one word, the type of the rows this body is for: `template {row_word} for_type=folder`; a row says its type with `type=$item.type`"));
                         return None;
                     }
                 },
@@ -10265,7 +10315,7 @@ impl<'a> Compiler<'a> {
                     row_height = Some((height?, p.line));
                 }
                 _ => {
-                    self.error("G9019", p.line, format!("`{}=` on a `template` line — the line names the row's kind, what rows it is for (`for_type=`, or `for_layout=`), how tall they are (`row_height=`) and its `$params`; a look goes on the node inside", p.key));
+                    self.error_in(p.origin, "G9019", p.line, format!("`{}=` on a `template` line — the line names the row's kind, what rows it is for (`for_type=`, or `for_layout=`), how tall they are (`row_height=`) and its `$params`; a look goes on the node inside", p.key));
                     return None;
                 }
             }
@@ -10274,30 +10324,30 @@ impl<'a> Compiler<'a> {
         // `$params`, which the parser keeps apart from the words.
         let rank = |key: &str| -> u8 { if key == "row_height" { 1 } else { 0 } };
         if t.props.windows(2).any(|pair| rank(&pair[0].key) > rank(&pair[1].key)) {
-            self.error("G9019", t.line, "`for_type=` and `for_layout=` come first on a `template` line, then `row_height=`, then the `$params`");
+            self.error_in(t.origin, "G9019", t.line, "`for_type=` and `for_layout=` come first on a `template` line, then `row_height=`, then the `$params`");
         }
         if let Some(style) = t.styles.first() {
-            self.error("G9019", t.line, format!("`.{style}` on a `template` line is worn by nothing — put it on the node inside"));
+            self.error_in(t.origin, "G9019", t.line, format!("`.{style}` on a `template` line is worn by nothing — put it on the node inside"));
             return None;
         }
         if made.iter().any(|m| m.for_layout == for_layout && m.for_type == for_type) {
             match &for_layout {
-                _ if let Some(word) = &for_type => self.error("G9019", t.line, format!("a second `template {row_word} for_type={word}` — one template a type")),
-                Some(layout) => self.error("G9019", t.line, format!("a second `template {row_word} for_layout={layout}` — one template a layout")),
-                None => self.error("G9019", t.line, format!("a second `template {row_word}` with no `for_layout=` — one template serves the rows the others leave; say which rows this one is for (`for_type=folder`), or which layout (`for_layout=Row`)")),
+                _ if let Some(word) = &for_type => self.error_in(t.origin, "G9019", t.line, format!("a second `template {row_word} for_type={word}` — one template a type")),
+                Some(layout) => self.error_in(t.origin, "G9019", t.line, format!("a second `template {row_word} for_layout={layout}` — one template a layout")),
+                None => self.error_in(t.origin, "G9019", t.line, format!("a second `template {row_word}` with no `for_layout=` — one template serves the rows the others leave; say which rows this one is for (`for_type=folder`), or which layout (`for_layout=Row`)")),
             }
             return None;
         }
         let roots: usize = t.children.iter().filter(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "anim" | "style"))).count();
         if roots != 1 {
-            self.error("G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines go beside it"));
+            self.error_in(t.origin, "G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines go beside it"));
             return None;
         }
         // A `$param` and a word of the row itself would be one word with
         // two meanings on the row's line.
         for p in &t.params {
             if PropKey::from_word(&p.key).is_some_and(|key| !matches!(key, PropKey::Other(_)) && legal(row_kind, key)) {
-                self.error("G9019", p.line, format!("`${}` is named as a word a `{row_word}` takes itself — on a row's line `{}=` would mean two things; give the parameter a name of its own", p.key, p.key));
+                self.error_in(p.origin, "G9019", p.line, format!("`${}` is named as a word a `{row_word}` takes itself — on a row's line `{}=` would mean two things; give the parameter a name of its own", p.key, p.key));
                 return None;
             }
         }
@@ -10563,20 +10613,20 @@ impl<'a> Compiler<'a> {
             match item {
                 AstItem::Assign { key, dollar: false, value, line } => lines.push(AstProp { key: key.clone(), value: value.clone(), line: *line, origin: w.origin }),
                 AstItem::Assign { key, line, .. } => self.error("G0054", *line, format!("`${key}` — a when block sets properties, not theme values")),
-                AstItem::Node(c) => self.error("G0054", c.line, format!("a when block sets properties, not `{}` nodes", c.type_word)),
+                AstItem::Node(c) => self.error_in(c.origin, "G0054", c.line, format!("a when block sets properties, not `{}` nodes", c.type_word)),
             }
         }
         for p in &lines {
             if p.key == "seat" || p.key.ends_with(".seat") {
                 // Same rule as the node line: re-parenting is view
                 // geometry (GPAR73).
-                self.error("G1016", p.line, "a seat move is a view-level `when` response — top level: `when <state> { node.seat = seatName }`");
+                self.error_in(p.origin, "G1016", p.line, "a seat move is a view-level `when` response — top level: `when <state> { node.seat = seatName }`");
                 continue;
             }
             if p.key == "margin" || p.key.ends_with(".margin") {
                 // GPAR94 (the addon's pose rule): a pose moves one edge
                 // at a time; `margin=` re-declares all four.
-                self.error("G1014", p.line, "a pose moves one edge at a time — write `margin_left=`/`margin_top=`/… (`margin=` re-declares all four edges)");
+                self.error_in(p.origin, "G1014", p.line, "a pose moves one edge at a time — write `margin_left=`/`margin_top=`/… (`margin=` re-declares all four edges)");
                 continue;
             }
             if p.key.starts_with("slot.") {
@@ -10588,7 +10638,7 @@ impl<'a> Compiler<'a> {
                         props.push(prop);
                     }
                 } else {
-                    self.error("G3002", p.line, format!("`{}`: slot paths restyle a widget's slots — nothing here declares slots", p.key));
+                    self.error_in(p.origin, "G3002", p.line, format!("`{}`: slot paths restyle a widget's slots — nothing here declares slots", p.key));
                 }
                 continue;
             }
@@ -10608,7 +10658,7 @@ impl<'a> Compiler<'a> {
         if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) {
             for pr in &props {
                 if pr.key.is_placement() {
-                    self.error("G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state.word(&self.page)));
+                    self.error_in(w.origin, "G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state.word(&self.page)));
                     break;
                 }
             }
@@ -11354,7 +11404,8 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                     if let Some(p) = wa.props.iter().find(|p| wb.props.iter().any(|q| q.key == p.key)) {
-                        self.error_at(i, "G0054", wb.line, format!("two `when {}` blocks both set `{:?}` (lines {} and {}) — one writer per condition and property", wa.state.word(&self.page), p.key, wa.line, wb.line));
+                        let places: (String, String) = (self.place(wa.origin, wa.line), self.place(wb.origin, wb.line));
+                        self.error_in(wb.origin, "G0054", wb.line, format!("two `when {}` blocks both set `{:?}` (at {} and {}) — one writer per condition and property", wa.state.word(&self.page), p.key, places.0, places.1));
                     }
                 }
             }
@@ -11392,6 +11443,7 @@ impl<'a> Compiler<'a> {
                 let pf = self.page.props.len() as u32;
                 self.page.props.extend(w.props);
                 let pc = self.page.props.len() as u32 - pf;
+                self.when_origins.push(self.origin_of(w.origin));
                 self.page.whens.push(When { state: w.state, props: (pf, pc), of: of[i][j], line: w.line });
                 // A copy of a `when` keeps its properties: its file is
                 // found by where they start (`WordLines::when_file`).
@@ -11792,17 +11844,20 @@ impl<'a> Compiler<'a> {
             let n0 = self.page.whens.len() as u32;
             for wi in w0..w0 + wc {
                 let w = self.page.whens[wi as usize];
+                self.when_origins.push(self.when_origins[wi as usize]);
                 self.page.whens.push(w);
             }
             let line = self.page.nodes[i].line;
             for (state, color) in add {
                 let p0 = self.page.props.len() as u32;
                 self.page.props.push(Prop { key: PropKey::Background, value: Value::VColor(color) });
+                self.when_origins.push(self.node_origin(i));
                 self.page.whens.push(When { state, props: (p0, 1), of: NO_NODE, line });
             }
             if folds {
                 let p0 = self.page.props.len() as u32;
                 self.page.props.push(Prop { key: PropKey::Visibility, value: crate::prop::PropValue::into_value(crate::prop::Visibility::Gone) });
+                self.when_origins.push(self.node_origin(i));
                 self.page.whens.push(When { state: State::Folded, props: (p0, 1), of: NO_NODE, line });
             }
             let count = self.page.whens.len() as u32 - n0;
@@ -11824,11 +11879,13 @@ impl<'a> Compiler<'a> {
             let n0 = self.page.whens.len() as u32;
             for wi in w0..w0 + wc {
                 let w = self.page.whens[wi as usize];
+                self.when_origins.push(self.when_origins[wi as usize]);
                 self.page.whens.push(w);
             }
             let p0 = self.page.props.len() as u32;
             self.page.props.push(Prop { key: PropKey::BorderColor, value: Value::VColor(BUTTON_FOCUS_RING) });
             self.page.props.push(Prop { key: PropKey::BorderThickness, value: Value::VLen(BUTTON_FOCUS_RING_EPX) });
+            self.when_origins.push(self.node_origin(i));
             self.page.whens.push(When { state: State::Focused, props: (p0, 2), of: NO_NODE, line: self.page.nodes[i].line });
             self.page.nodes[i].whens = (n0, wc + 1);
         }
@@ -12010,20 +12067,20 @@ impl<'a> Compiler<'a> {
                     "duration" => duration = p.value.as_num(),
                     "easing" => easing = self.easing_spec(&n.props, p.line).unwrap_or(NO_STR),
                     other if EASING_PARAM_KEYS.contains(&other) => {}
-                    "anim" => self.error("G3007", p.line, "a property transition times the change itself — `anim=` plays with a state change (`transition base -> edit anim=…`)"),
-                    other => self.error("G3007", p.line, format!("a property transition takes duration= and easing= (+ its parameters) — not `{other}`")),
+                    "anim" => self.error_in(p.origin, "G3007", p.line, "a property transition times the change itself — `anim=` plays with a state change (`transition base -> edit anim=…`)"),
+                    other => self.error_in(p.origin, "G3007", p.line, format!("a property transition takes duration= and easing= (+ its parameters) — not `{other}`")),
                 }
             }
             let duration: f32 = match duration {
                 Some(d) if d > 0.0 => d,
                 _ => {
-                    self.error("G3007", n.line, "a property transition needs `duration=` above 0 (seconds) — without one the change snaps anyway");
+                    self.error_in(n.origin, "G3007", n.line, "a property transition needs `duration=` above 0 (seconds) — without one the change snaps anyway");
                     continue;
                 }
             };
             for arg in &n.args {
                 let Some(word) = arg.as_ident() else {
-                    self.error("G3007", n.line, "a property transition names `node.prop` targets — `transition commandBar.opacity duration=0.4`");
+                    self.error_in(n.origin, "G3007", n.line, "a property transition names `node.prop` targets — `transition commandBar.opacity duration=0.4`");
                     continue;
                 };
                 let (node_name, props): (&str, Vec<&str>) = match word.split_once(".{") {
@@ -12031,13 +12088,13 @@ impl<'a> Compiler<'a> {
                     None => match word.split_once('.') {
                         Some((node, prop)) => (node, vec![prop]),
                         None => {
-                            self.error("G3007", n.line, format!("`{word}` — a property transition names `node.prop` (`{word}.opacity`), and a state change is `transition A -> B`"));
+                            self.error_in(n.origin, "G3007", n.line, format!("`{word}` — a property transition names `node.prop` (`{word}.opacity`), and a state change is `transition A -> B`"));
                             continue;
                         }
                     },
                 };
                 let Some(id) = self.page.find(node_name).or_else(|| self.root_aliases.get(node_name).and_then(|t| self.page.find(t))) else {
-                    self.error("G0060", n.line, format!("`{word}`: no node named `{node_name}`"));
+                    self.error_in(n.origin, "G0060", n.line, format!("`{word}`: no node named `{node_name}`"));
                     continue;
                 };
                 let kind = self.page.nodes[id].kind;
@@ -12047,11 +12104,11 @@ impl<'a> Compiler<'a> {
                         "padding" => vec![PropKey::PaddingLeft, PropKey::PaddingTop, PropKey::PaddingRight, PropKey::PaddingBottom],
                         _ => match PropKey::from_word(prop) {
                             Some(PropKey::Visibility) => {
-                                self.error("G3007", n.line, format!("`{node_name}.visibility` snaps — showing and hiding never slide; fade with `{node_name}.opacity`, or give the node `on:show`/`on:hide` anims"));
+                                self.error_in(n.origin, "G3007", n.line, format!("`{node_name}.visibility` snaps — showing and hiding never slide; fade with `{node_name}.opacity`, or give the node `on:show`/`on:hide` anims"));
                                 continue;
                             }
                             Some(PropKey::Other(_)) | None => {
-                                self.error("G2001", n.line, unknown_property(prop, kind));
+                                self.error_in(n.origin, "G2001", n.line, unknown_property(prop, kind));
                                 continue;
                             }
                             Some(key) if crate::runtime::animatable(key) => {
@@ -12061,17 +12118,18 @@ impl<'a> Compiler<'a> {
                                 vec![key]
                             }
                             _ => {
-                                self.error("G3007", n.line, format!("`{node_name}.{prop}` doesn't slide — a transition moves colors, opacity, sizes, margins, paddings, corner_radius, border_thickness, font_size and the motion words"));
+                                self.error_in(n.origin, "G3007", n.line, format!("`{node_name}.{prop}` doesn't slide — a transition moves colors, opacity, sizes, margins, paddings, corner_radius, border_thickness, font_size and the motion words"));
                                 continue;
                             }
                         },
                     };
                     for key in keys {
-                        if let Some(first) = self.page.prop_transitions.iter().find(|t| t.node == id && t.key == key) {
-                            let first_line: u32 = first.line;
-                            self.error("G3008", n.line, format!("`{node_name}.{}` is already timed by the transition on line {first_line} — one rule per property", key.word()));
+                        if let Some(at) = self.page.prop_transitions.iter().position(|t| t.node == id && t.key == key) {
+                            let first: String = self.place(self.prop_transition_origins[at], self.page.prop_transitions[at].line);
+                            self.error_in(n.origin, "G3008", n.line, format!("`{node_name}.{}` is already timed by the transition at {first} — one rule per property", key.word()));
                             continue;
                         }
+                        self.prop_transition_origins.push(self.origin_of(n.origin));
                         self.page.prop_transitions.push(PropTransition { node: id, key, duration, easing, line: n.line });
                     }
                 }
@@ -12081,17 +12139,19 @@ impl<'a> Compiler<'a> {
         // A state-change rule times every property its flip's `when`
         // responses move; a property rule on one of them is a second
         // timing for the same change.
-        let mut errs: Vec<(u32, String)> = Vec::new();
-        for pt in &self.page.prop_transitions {
+        let mut errs: Vec<(u16, u32, String)> = Vec::new();
+        debug_assert_eq!((self.when_origins.len(), self.transition_origins.len(), self.prop_transition_origins.len()), (self.page.whens.len(), self.page.transitions.len(), self.page.prop_transitions.len()), "one file for each `when` and each transition of the page");
+        for (at_rule, pt) in self.page.prop_transitions.iter().enumerate() {
             let node = &self.page.nodes[pt.node];
             let (w0, wc) = node.whens;
-            for w in &self.page.whens[w0 as usize..(w0 + wc) as usize] {
+            for at_when in w0 as usize..(w0 + wc) as usize {
+                let w = &self.page.whens[at_when];
                 if !self.page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| p.key == pt.key) {
                     continue;
                 }
                 let view_state = matches!(w.state, State::Arrangement(_) | State::ScreenOrientation(_) | State::ScreenClass(_));
                 let owner = if w.of == NO_NODE { pt.node } else { w.of };
-                let timer = self.page.transitions.iter().find(|t| {
+                let timer = self.page.transitions.iter().position(|t| {
                     t.duration > 0.0
                         && if view_state {
                             t.node == NO_NODE || (t.node == pt.node && t.from.is_some() && t.to.is_some())
@@ -12099,17 +12159,19 @@ impl<'a> Compiler<'a> {
                             t.node == owner || t.node == pt.node
                         }
                 });
-                if let Some(t) = timer {
+                if let Some(at_timer) = timer {
+                    let t = &self.page.transitions[at_timer];
                     let name = self.page.str(node.name).to_string();
                     let ends = |e: Option<State>| e.map(|x| x.word(&self.page)).unwrap_or_else(|| "any".to_string());
                     let rule = if t.from.is_none() && t.to.is_none() { "transition".to_string() } else { format!("transition {} -> {}", ends(t.from), ends(t.to)) };
-                    errs.push((pt.line, format!("`{name}.{}` gets two timings: this transition, and `{rule}` (line {}) over `when {}` (line {}), which sets it — keep one: drop the property here, or move its value out of the `when`", pt.key.word(), t.line, w.state.word(&self.page), w.line)));
+                    let (timer_at, when_at): (String, String) = (self.place(self.transition_origins[at_timer], t.line), self.place(self.when_origins[at_when], w.line));
+                    errs.push((self.prop_transition_origins[at_rule], pt.line, format!("`{name}.{}` gets two timings: this transition, and `{rule}` (at {}) over `when {}` (at {}), which sets it — keep one: drop the property here, or move its value out of the `when`", pt.key.word(), timer_at, w.state.word(&self.page), when_at)));
                     break;
                 }
             }
         }
-        for (line, msg) in errs {
-            self.error("G3008", line, msg);
+        for (origin, line, msg) in errs {
+            self.error_in(origin, "G3008", line, msg);
         }
     }
 

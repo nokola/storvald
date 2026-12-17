@@ -272,7 +272,7 @@ fn json_import_errors_say_what_the_export_got_wrong() {
     f.insert("res://ui/stale.json", br#"{"frames": {}, "meta": {"image": "ui.png", "size": {"w": 256, "h": 256}}}"#.to_vec());
     f.insert("res://ui/broken.json", b"{\"frames\": {".to_vec());
     let read = |p: &str| f.get(p).cloned().ok_or_else(|| "no such file".to_string());
-    for (json, needle) in [("rot", "turn off rotation"), ("clash", "both become the name `a`"), ("stale", "export the atlas again"), ("broken", "line 1")] {
+    for (json, needle) in [("rot", "turn off rotation"), ("clash", "both become the name `a`"), ("stale", "export the atlas again"), ("broken", "res://ui/broken.json:1: ")] {
         let c = compile_with(&format!("atlas x from=\"res://ui/{json}.json\"\nView v {{ }}"), &|_| None, CompileOptions { assets: Some(&read), ..CompileOptions::default() });
         let d = c.diags.iter().find(|d| d.code == "G2017").unwrap_or_else(|| panic!("{json}: {:?}", c.diags));
         assert!(d.message.contains(needle), "{json}: {}", d.message);

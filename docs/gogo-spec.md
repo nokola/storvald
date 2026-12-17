@@ -974,12 +974,15 @@ in prose — property spellings (`` `areas=` ``), values (`` `fill` ``), type
 words (`` `Panel` ``), keywords, whole example lines — wear `` `backticks` ``
 (rustc's convention): backticks say "type this".
 
-Two output shapes:
-
-- from a build (`build_pages`), one line per problem:
-  `<path>:<line>: <severity> <code>: <message>`
-- a diagnostic printed on its own:
-  `<severity> <code> line <line>: <message>`
+One output shape, everywhere a line is named (the user, 2026-12-17:
+"name lines with file:line every time, easier for parsers and tools"):
+`<file>:<line>: <severity> <code>: <message>`, one line per problem
+(`Diagnostic::to_text`). A build (`build_pages`), the hot reload's
+overlay and Storvald's preview print it; a message that points at a
+second line names it as `<file>:<line>` too. The file is the one the
+line is in: a widget's boxes, its top box too, are lines of the
+widget's file; a word the line placing it writes names the placing
+file.
 
 ```text
 ui/menu.gogo:3: error G2001: `anim=` is not a gogo word — timing belongs on a `transition` line (`transition any -> held duration=0.1`); a `when` holds standing values
