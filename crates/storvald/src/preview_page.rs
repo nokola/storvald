@@ -44,6 +44,40 @@ pub struct BoxLine {
     pub line: u32,
 }
 
+/// Where the boxes of a page shown were written: each box's own line, and
+/// the lines that place a widget (`EffectTile btnColorize …`), which write
+/// no box of their own.
+#[derive(Clone, Debug, Default)]
+struct BoxLines {
+    /// Each box's own line, by its number; `None` for a box the preview
+    /// made (the list of a file of widgets).
+    own: Vec<Option<BoxLine>>,
+    /// The lines that place a widget, with the widget's outermost box,
+    /// lowest box first, innermost widget first.
+    placings: Vec<(NodeId, BoxLine)>,
+}
+
+impl BoxLines {
+    /// The line `node` is written on.
+    fn own(&self, node: NodeId) -> Option<&BoxLine> {
+        self.own.get(node.index()).and_then(Option::as_ref)
+    }
+
+    /// `node`'s own line, then the lines that place it as a widget's
+    /// outermost box, innermost widget first.
+    fn all_of(&self, node: NodeId) -> impl Iterator<Item = &BoxLine> {
+        let at: usize = self.placings.partition_point(|(placed, _)| placed.index() < node.index());
+        self.own(node).into_iter().chain(self.placings[at..].iter().take_while(move |(placed, _)| *placed == node).map(|(_, line)| line))
+    }
+
+    /// The boxes line `line` of the `.gogo` file itself writes or places.
+    fn boxes_of(&self, line: u32) -> impl Iterator<Item = NodeId> {
+        let is_it = move |at: &BoxLine| at.file.is_none() && at.line == line;
+        let own = self.own.iter().enumerate().filter(move |(_, at)| at.as_ref().is_some_and(is_it)).map(|(node, _)| NodeId::from_index(node));
+        own.chain(self.placings.iter().filter(move |(_, at)| is_it(at)).map(|(node, _)| *node))
+    }
+}
+
 /// How long the page waits for its file's first compile when it is made:
 /// a page file of a few hundred lines compiles in a few milliseconds, and
 /// the pane opens with its page in it. A compile after a save is not
@@ -100,9 +134,8 @@ struct Preview {
     /// What the file and those files hold, as one number: the same files
     /// give the same page.
     stamp: u64,
-    /// Where each box of the page was written, by its number; `None` for a
-    /// box the preview made (the list of a file of widgets).
-    lines: Vec<Option<BoxLine>>,
+    /// Where each box of the page was written.
+    lines: BoxLines,
     /// The arrangements the page's file declares, in its order.
     arrangements: Vec<String>,
     /// The theme variants the page's files declare, by name.
@@ -121,7 +154,7 @@ struct Preview {
 impl Preview {
     /// A compile that brought no page: `problem` says why.
     fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
-        Preview { page: None, problem: Some(problem), uses, stamp, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
+        Preview { page: None, problem: Some(problem), uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
     }
 }
 
@@ -193,26 +226,31 @@ fn variants_of(compiled: &Compiled) -> Vec<String> {
 /// written: `asked` says which file of the project each `uses` line found,
 /// by the name it asked for. On a page of widgets (`is_widgets`), a box of
 /// the file itself is one the preview made.
-fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_widgets: bool) -> Vec<Option<BoxLine>> {
-    compiled
-        .page
-        .node_ids()
-        .map(|node| {
-            let line: u32 = compiled.page.nodes[node.index()].line;
-            if line == 0 {
-                return None;
+fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_widgets: bool) -> BoxLines {
+    // The line `line` of the file `uses` asked for as `name` (`None`: the
+    // file compiled).
+    let line_in = |name: Option<&str>, line: u32| -> Option<BoxLine> {
+        let file: Option<String> = match name {
+            None if is_widgets => return None,
+            None => None,
+            Some(name) => {
+                let found: &str = asked.iter().find(|(asked, _)| asked == name).map(|(_, found)| found.as_str())?;
+                (found != path).then(|| found.to_string())
             }
-            let file: Option<String> = match compiled.file_of(node) {
-                None if is_widgets => return None,
-                None => None,
-                Some(name) => {
-                    let found: &str = asked.iter().find(|(asked, _)| asked == name).map(|(_, found)| found.as_str())?;
-                    (found != path).then(|| found.to_string())
-                }
-            };
-            Some(BoxLine { file, line })
-        })
-        .collect()
+        };
+        Some(BoxLine { file, line })
+    };
+    let mut lines: BoxLines = BoxLines::default();
+    for node in compiled.page.node_ids() {
+        let line: u32 = compiled.page.nodes[node.index()].line;
+        lines.own.push(if line == 0 { None } else { line_in(compiled.file_of(node), line) });
+        for (file, line) in compiled.word_lines.placing_lines(node) {
+            if let Some(at) = line_in(Some(file).filter(|file| !file.is_empty()), line) {
+                lines.placings.push((node, at));
+            }
+        }
+    }
+    lines
 }
 
 /// What the preview says of a file that makes no page and has no widget:
@@ -372,7 +410,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     if has_longer_texts {
         compiled.page.lengthen_texts();
     }
-    let lines: Vec<Option<BoxLine>> = box_lines(&compiled, path, &asked.borrow(), is_widgets);
+    let lines: BoxLines = box_lines(&compiled, path, &asked.borrow(), is_widgets);
     let arrangements: Vec<String> = compiled.page.arrangements.iter().map(|name| compiled.page.str(*name).to_string()).collect();
     let variants: Vec<String> = variants_of(&compiled);
     let shape: u64 = shape_of(&compiled);
@@ -409,7 +447,7 @@ pub struct PreviewPage {
     /// The compile that runs.
     compiling: Option<Receiver<Preview>>,
     /// Where each box of the page that shows was written (`Preview::lines`).
-    lines: Vec<Option<BoxLine>>,
+    lines: BoxLines,
     /// The last save had a mistake: the page from before it shows, and its
     /// lines may no longer be the file's.
     has_mistake: bool,
@@ -438,6 +476,9 @@ pub struct PreviewPage {
     /// toolbar shows it in a state. Kept through saves that keep the
     /// page's boxes.
     picked: Option<NodeId>,
+    /// The line the box picked last with Pick went to: its own, or a line
+    /// that places it as a widget (`box_to_pick`).
+    picked_line: Option<BoxLine>,
     /// The boxes of the page that shows (`Preview::shape`).
     shape: u64,
     /// How many made-up rows each repeat of the page shows, as picked on
@@ -457,7 +498,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -502,8 +543,7 @@ impl PreviewPage {
         let mut marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = Vec::new();
         if !self.has_mistake {
             if let Some(line) = self.line_shown {
-                let is_of_line = |at: &Option<BoxLine>| at.as_ref().is_some_and(|at| at.file.is_none() && at.line == line);
-                marks.extend(self.lines.iter().enumerate().filter(|(_, at)| is_of_line(at)).map(|(node, _)| (NodeId::from_index(node), LINE_MARK)));
+                marks.extend(self.lines.boxes_of(line).map(|node| (node, LINE_MARK)));
             }
             // The box under the mouse once, when it is the one picked.
             marks.extend(self.picked.into_iter().chain(self.hovered.filter(|hovered| Some(*hovered) != self.picked)).map(|node| (node, PICK_MARK)));
@@ -521,14 +561,16 @@ impl PreviewPage {
         found
     }
 
-    /// The box a click with Pick on at `at` picks: the top box with a line
-    /// there, and on a click again at the place of the last one, the next
-    /// box with a line under the one picked, back to the top one after the
-    /// lowest.
+    /// The box a click with Pick on at `at` picks, and the line it goes
+    /// to: the top box with a line there, and on a click again at the
+    /// place of the last one, the next line under the one picked, back to
+    /// the top after the lowest. A widget's outermost box comes with its
+    /// own line, then the lines that place the widget.
     ///
     /// Needed so every box under the mouse can be picked: a parent its
-    /// child fills, a picture under a label.
-    fn box_to_pick(&mut self, host: &mut Host<AppState>, at: PointEpx) -> Option<NodeId> {
+    /// child fills, a picture under a label, the line `EffectTile
+    /// btnColorize …` that places a widget.
+    fn box_to_pick(&mut self, host: &mut Host<AppState>, at: PointEpx) -> Option<(NodeId, BoxLine)> {
         let is_again: bool = self.last_click.is_some_and(|last| last.distance_to(at) <= CLICK_AGAIN_EPX);
         self.last_click = Some(at);
         let mut written: Vec<NodeId> = Vec::new();
@@ -543,14 +585,15 @@ impl PreviewPage {
                 }
             }
         });
-        let at_picked: Option<usize> = self.picked.filter(|_| is_again).and_then(|picked| written.iter().position(|node| *node == picked));
-        written.get(at_picked.map_or(0, |at| (at + 1) % written.len())).copied()
+        let picks: Vec<(NodeId, &BoxLine)> = written.iter().flat_map(|node| self.lines.all_of(*node).map(|line| (*node, line))).collect();
+        let at_picked: Option<usize> = self.picked.zip(self.picked_line.as_ref()).filter(|_| is_again).and_then(|(picked, line)| picks.iter().position(|(node, at)| *node == picked && *at == line));
+        picks.get(at_picked.map_or(0, |at| (at + 1) % picks.len())).map(|(node, line)| (*node, (*line).clone()))
     }
 
     /// `node` or the nearest box it is in that has a line of the file;
     /// `None` when none has (a box a widget of another file made).
     fn written_box(&self, page: &gogo::Page, mut node: NodeId) -> Option<NodeId> {
-        while self.lines.get(node.index()).is_none_or(Option::is_none) {
+        while self.lines.own(node).is_none() {
             if node.index() == 0 {
                 return None;
             }
@@ -567,6 +610,7 @@ impl PreviewPage {
             host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.force_states(before, 0));
         }
         self.picked = node;
+        self.picked_line = None;
         host.ui.runtime.pick(NAMES.shown_as, ShownAs::AsRest);
         host.ui.set_visible(NAMES.state_tools, node.is_some());
         // Each layout of the page tells why the box has its size; the
@@ -590,7 +634,7 @@ impl PreviewPage {
         let mut why: Option<String> = None;
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
             let Some(story) = host.ui.size_story() else { return };
-            let line_of = |box_id: NodeId| self.lines.get(box_id.index()).cloned().flatten();
+            let line_of = |box_id: NodeId| self.lines.own(box_id).cloned();
             why = Some(why_text(node, story, &host.ui.page, &host.ui.runtime, &self.words, &line_of));
         });
         match why {
@@ -828,9 +872,10 @@ impl Page<AppState> for PreviewPage {
             // turned off, for one box after another.
             Handler::PickPressed => {
                 let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
-                let Some(node) = self.box_to_pick(host, picker_origin(host) + sample.at) else { return };
-                self.pick = self.lines[node.index()].clone();
+                let Some((node, line)) = self.box_to_pick(host, picker_origin(host) + sample.at) else { return };
+                self.pick = Some(line.clone());
                 self.pick_box(host, Some(node));
+                self.picked_line = Some(line);
                 host.emit(Signal::Picked);
             }
         }

@@ -8,18 +8,23 @@ use gogo_ui::compile;
 use gogo_ui::draw::Draw;
 use gogo_ui::input::{Buttons, EventList, Input, Key, Mods, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, Page};
+use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx};
+use gogo_ui::{Epx, KeptFrame, MOUSE_ID, PointEpx};
 
 const DT: f32 = 1.0 / 60.0;
 
 /// A field before the toolbar and a button after it; in the toolbar three
-/// buttons, a line between the first two, and the third one off.
-const TOOLS: &str = "View v {
+/// buttons, a line between the first two, and the third one off. Its "…"
+/// button wears the style `Dim`.
+const TOOLS: &str = "style Dim background=#404040
+View v {
     Column page width=fill, height=fill {
         Input before width=200, height=30
         Toolbar tools width=fill, height=40, spacing=4, padding=4, background=#202020, overflow=more {
+            template More .Dim, font_size=10 {
+                when hovered background=#505050
+            }
             Button cut text=\"Cut\", width=60, height=24
             Rectangle line width=1, height=20, color=#808080
             Button copy text=\"Copy\", width=60, height=24
@@ -30,6 +35,13 @@ const TOOLS: &str = "View v {
     }
 }
 ";
+
+/// `TOOLS` with a Toolbar that wraps: no `height=`, and no `template More`.
+fn wrapping_tools() -> String {
+    let template: &str = "            template More .Dim, font_size=10 {\n                when hovered background=#505050\n            }\n";
+    assert_eq!(TOOLS.matches(template).count(), 1, "TOOLS has its template once");
+    TOOLS.replace("height=40, spacing=4, padding=4, background=#202020, overflow=more", "spacing=4, padding=4, background=#202020, overflow=wrap").replace(template, "")
+}
 
 struct Fx {
     page: Page,
@@ -166,18 +178,53 @@ fn a_toolbar_takes_a_rows_words() {
 /// `when`, and a Toolbar with a list takes a width it is given.
 ///
 /// Red when a Toolbar without the word builds, or the word is taken from a
-/// style or a `when`, or `overflow=more` builds with `width=hug`.
+/// style or a `when`, or `overflow=more` builds with `width=hug` or with no
+/// `template More`.
 #[test]
 fn a_toolbar_says_what_it_does_with_tools_that_do_not_fit() {
     let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
     assert_eq!(errors("View v { Toolbar t { Button b text=\"b\" } }"), ["G7029"], "no word");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill { Button b text=\"b\" } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More\n Button b text=\"b\"\n } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill { Button b text=\"b\" } }"), ["G7029"], "no template More");
     assert_eq!(errors("View v { Toolbar t overflow=wrap { Button b text=\"b\" } }"), Vec::<String>::new());
     assert_eq!(errors("View v { Toolbar t overflow=sideways { Button b text=\"b\" } }"), ["G0057"], "a word of its own");
     assert_eq!(errors("style Bar overflow=wrap\nView v { Toolbar t .Bar, overflow=wrap { Button b text=\"b\" } }"), ["G7029"], "in a style");
-    assert_eq!(errors("View v { Toolbar t overflow=more {\n Button b text=\"b\"\n when hovered overflow=wrap\n } }"), ["G7029"], "in a when");
-    assert_eq!(errors("View v { Toolbar t overflow=more, width=hug { Button b text=\"b\" } }"), ["G7029"], "hugging its tools");
+    assert_eq!(errors("View v { Toolbar t overflow=more {\n template More\n Button b text=\"b\"\n when hovered overflow=wrap\n } }"), ["G7029"], "in a when");
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=hug {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "hugging its tools");
     assert_eq!(errors("View v { Row r overflow=more { Button b text=\"b\" } }"), ["G2002"], "a Toolbar's word only");
+}
+
+/// A Toolbar with `overflow=more` says how its "…" button looks in one
+/// line of its body, `template More`: a Button's words, its styles and its
+/// `when` lines. Its text is "…" until the line writes another. Any other
+/// template, a second one, one in a Toolbar that wraps, a `$param` on it
+/// and `toggle=` do not build.
+///
+/// Red when the button does not wear the line's words, style or `when`,
+/// loses its "…", or a wrong template line builds.
+#[test]
+fn a_toolbars_more_button_looks_as_its_template_more_says() {
+    let fx = Fx::new(TOOLS);
+    let more: NodeId = fx.id("tools#more");
+    let text = |page: &Page| match page.prop(more, PropKey::Text) {
+        Some(Value::VText { text, .. }) => page.str(text).to_string(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(fx.page.prop(more, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x40, 0x40, 0x40, 0xFF]))), "its style");
+    assert_eq!(fx.page.prop(more, PropKey::FontSize), Some(Value::VLen(Epx(10.0))), "its own word");
+    assert_eq!(text(&fx.page), "…", "the made text");
+    let (first, count): (u32, u32) = fx.page.nodes[more].whens;
+    let hovered: bool = fx.page.whens[first as usize..(first + count) as usize].iter().any(|when| fx.page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize].iter().any(|p| p.key == PropKey::Background));
+    assert!(hovered, "its `when hovered`");
+    let fx = Fx::new(&TOOLS.replace("template More .Dim, font_size=10 {", "template More .Dim, font_size=10, text=\"More\" {"));
+    assert_eq!(text(&fx.page), "More", "a text it writes");
+    let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
+    let with = |line: &str| format!("View v {{ Toolbar t overflow=more, width=fill {{\n template More\n {line}\n Button b text=\"b\"\n }} }}");
+    assert_eq!(errors(&with("template Less")), ["G7029"], "another template");
+    assert_eq!(errors(&with("template More")), ["G7029"], "a second one");
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More $size=1\n Button b text=\"b\"\n } }"), ["G7029"], "a param");
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill {\n template More toggle=false\n Button b text=\"b\"\n } }"), ["G7029"], "toggle=");
+    assert_eq!(errors("View v { Toolbar t overflow=wrap {\n template More\n Button b text=\"b\"\n } }"), ["G7029"], "a Toolbar that wraps");
 }
 
 /// The tools that do not fit an `overflow=more` Toolbar's width leave its
@@ -244,7 +291,7 @@ fn tools_that_do_not_fit_wait_in_the_list_the_more_button_opens() {
 /// grow to hold its second line.
 #[test]
 fn a_wrapping_toolbar_puts_the_tools_that_do_not_fit_on_a_new_line() {
-    let mut fx = Fx::new(&TOOLS.replace("height=40, spacing=4, padding=4, background=#202020, overflow=more", "spacing=4, padding=4, background=#202020, overflow=wrap"));
+    let mut fx = Fx::new(&wrapping_tools());
     fx.resize(200.0);
     let bar: RectEpx = fx.rect("tools");
     let (cut, find): (RectEpx, RectEpx) = (fx.rect("cut"), fx.rect("find"));
@@ -296,7 +343,7 @@ fn a_tool_takes_a_press_over_its_toolbars_whole_height() {
     assert!(events.iter().any(|event| event.node == fx.id("cut")), "the toolbar's top edge presses the tool under it: {events:?}");
     let events: EventList = fx.click(PointEpx::new(cut.x.0 + cut.w.0 / 2.0, bar.bottom().0 - 1.0));
     assert!(events.iter().any(|event| event.node == fx.id("cut")), "its bottom edge too: {events:?}");
-    let mut fx = Fx::new(&TOOLS.replace("height=40, spacing=4, padding=4, background=#202020, overflow=more", "spacing=4, padding=4, background=#202020, overflow=wrap"));
+    let mut fx = Fx::new(&wrapping_tools());
     fx.resize(200.0);
     let (bar, cut): (RectEpx, RectEpx) = (fx.rect("tools"), fx.rect("cut"));
     let events: EventList = fx.click(PointEpx::new(cut.x.0 + cut.w.0 / 2.0, bar.y.0 + 1.0));

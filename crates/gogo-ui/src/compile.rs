@@ -412,6 +412,11 @@ struct TmpNode {
     /// Its words in `WordLines::words`, as (first, count), with
     /// `CompileOptions::keeps_word_lines`; (0, 0) without.
     words: (u32, u32),
+    /// The lines that place it as a widget's outermost box in
+    /// `WordLines::placing_lines`, as (first, count), innermost widget
+    /// first; (0, 0) on every other node and without
+    /// `CompileOptions::keeps_word_lines`.
+    placings: (u32, u32),
 }
 
 /// The slot names in a widget body whose `automatic=` is a radial kind
@@ -1518,6 +1523,12 @@ pub struct WordLines {
     /// `Page::props`: a `when` the compiler copies or sorts keeps its
     /// properties, so it keeps its file.
     when_files: Vec<(u32, u16)>,
+    /// Each line that places a widget, as (file, line): `EffectTile
+    /// btnColorize …`. A box's are side by side, innermost widget first.
+    placing_lines: Vec<(u16, u32)>,
+    /// Each widget's outermost box and its lines in `placing_lines`: (box,
+    /// first, count), lowest box first.
+    placed: Vec<(NodeId, u32, u32)>,
     /// The files `uses` read, as the loader was asked for them
     /// (`Compiled::uses`).
     files: Vec<String>,
@@ -1548,6 +1559,32 @@ impl WordLines {
         let at: usize = self.boxes.partition_point(|(box_id, _, _)| box_id.index() < node.index());
         let (first, count): (u32, u32) = self.boxes.get(at).filter(|(box_id, _, _)| *box_id == node).map_or((0, 0), |(_, first, count)| (*first, *count));
         self.words[first as usize..(first + count) as usize].iter().map(|(key, origin, line)| WordLine { key: *key, file: self.file(*origin), line: *line })
+    }
+
+    /// The lines that place `node` as a widget's outermost box, innermost
+    /// widget first, as (file, line); the file is `""` for the file
+    /// compiled. None for every other box.
+    ///
+    /// Needed because a box keeps the line it is written on, in the
+    /// widget's body, and `EffectTile btnColorize …` writes no box of its
+    /// own: a tool that goes from a box to its line, or from a line to its
+    /// boxes, finds the line that placed the widget here.
+    pub fn placing_lines(&self, node: NodeId) -> impl Iterator<Item = (&str, u32)> {
+        let at: usize = self.placed.partition_point(|(box_id, _, _)| box_id.index() < node.index());
+        let (first, count): (u32, u32) = self.placed.get(at).filter(|(box_id, _, _)| *box_id == node).map_or((0, 0), |(_, first, count)| (*first, *count));
+        self.placing_lines[first as usize..(first + count) as usize].iter().map(|(origin, line)| (self.file(*origin), *line))
+    }
+
+    /// Adds the line that places a widget to the lines of its outermost
+    /// box, `placings` (`TmpNode::placings`).
+    ///
+    /// Gotcha: a widget whose body's outermost box is another widget is
+    /// placed right after that one, so a box's lines stay side by side.
+    fn note_placing(&mut self, placings: &mut (u32, u32), origin: u16, line: u32) {
+        let next: u32 = self.placing_lines.len() as u32;
+        debug_assert!(placings.1 == 0 || placings.0 + placings.1 == next, "a box's placing lines are side by side");
+        self.placing_lines.push((origin, line));
+        *placings = if placings.1 == 0 { (next, 1) } else { (placings.0, placings.1 + 1) };
     }
 
     /// The file `when` is written in; `""` for the file compiled. `None`
@@ -2655,7 +2692,7 @@ impl<'a> Compiler<'a> {
     fn task_template(&mut self, style: Option<(&str, u32)>, root: NodeId) -> NodeId {
         let ast: AstNode = AstNode { type_word: "Check".to_string(), styles: style.iter().map(|(name, _)| name.to_string()).collect(), line: style.map_or(0, |(_, line)| line), ..AstNode::default() };
         let tmp: TmpNode = self.node(&ast, Some(self.page.nodes[root].kind), None);
-        let id: NodeId = self.push_slot(tmp.node, tmp.props, tmp.handlers, tmp.whens, tmp.transitions, tmp.custom_states, tmp.arrangements, tmp.anims, tmp.key_claim, tmp.wearing, tmp.driver, tmp.follows, tmp.words, root);
+        let id: NodeId = self.push_slot(tmp.node, tmp.props, tmp.handlers, tmp.whens, tmp.transitions, tmp.custom_states, tmp.arrangements, tmp.anims, tmp.key_claim, tmp.wearing, tmp.driver, tmp.follows, tmp.words, tmp.placings, root);
         self.place_children(id, tmp.children);
         self.page.task_templates.push(id);
         id
@@ -7107,7 +7144,7 @@ impl<'a> Compiler<'a> {
             if self.widget_stack.iter().any(|w| w == &n.type_word) {
                 let path = self.widget_stack.join(" -> ");
                 self.error("G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
-                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
+                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0) };
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
@@ -7261,6 +7298,9 @@ impl<'a> Compiler<'a> {
                 &body_baked
             };
             let mut t = self.node(body, parent_kind, Some(n));
+            if self.options.keeps_word_lines && n.origin != crate::ast::ORIGIN_UNSET {
+                self.word_lines.note_placing(&mut t.placings, n.origin, n.line);
+            }
             if matches!(t.node.kind, Kind::Tabs | Kind::Dock) && t.node.name != NO_STR && let Some(own) = &def.body.name {
                 let own: StrId = self.intern(own);
                 self.page.tabs_roots.push((t.node.name, own));
@@ -7517,7 +7557,7 @@ impl<'a> Compiler<'a> {
         }
         if n.type_word == "template" {
             self.error("G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
-            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
+            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0) };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
         // by the word after `layout`. Its rules (G9017, the addon's):
@@ -7681,7 +7721,7 @@ impl<'a> Compiler<'a> {
             self.names.insert(name.clone());
             node.name = self.intern(name);
         }
-        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
+        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0), placings: (0, 0) };
 
         if kind == Kind::Gap {
             self.gap(&mut tmp.node, n, parent_kind);
@@ -9330,13 +9370,13 @@ impl<'a> Compiler<'a> {
             self.error("G7019", root.node.line, "a Popup is written inside the node it opens beside (a Button, a Check) — as the file's root it has no such node");
         }
         let origin: u16 = root.origin;
-        let id = self.push_slot(root.node, root.props, root.handlers, root.whens, root.transitions, root.custom_states, root.arrangements, root.anims, root.key_claim, root.wearing, root.driver, root.follows, root.words, NO_NODE);
+        let id = self.push_slot(root.node, root.props, root.handlers, root.whens, root.transitions, root.custom_states, root.arrangements, root.anims, root.key_claim, root.wearing, root.driver, root.follows, root.words, root.placings, NO_NODE);
         self.note_origin(id, origin);
         self.place_children(id, root.children);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), parent: NodeId) -> NodeId {
+    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), placings: (u32, u32), parent: NodeId) -> NodeId {
         // Keyboard reach bakes here (GP26): the kinds that answer a tap
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
@@ -9374,6 +9414,9 @@ impl<'a> Compiler<'a> {
         }
         if words.1 > 0 {
             self.word_lines.boxes.push((id, words.0, words.1));
+        }
+        if placings.1 > 0 {
+            self.word_lines.placed.push((id, placings.0, placings.1));
         }
         node.parent = parent;
         let pf = self.page.props.len() as u32;
@@ -9419,7 +9462,7 @@ impl<'a> Compiler<'a> {
         for child in children {
             let origin: u16 = child.origin;
             let row_body: Option<RowBody> = child.row_body;
-            let cid = self.push_slot(child.node, child.props, child.handlers, child.whens, child.transitions, child.custom_states, child.arrangements, child.anims, child.key_claim, child.wearing, child.driver, child.follows, child.words, id);
+            let cid = self.push_slot(child.node, child.props, child.handlers, child.whens, child.transitions, child.custom_states, child.arrangements, child.anims, child.key_claim, child.wearing, child.driver, child.follows, child.words, child.placings, id);
             self.note_origin(cid, origin);
             if let Some(body) = row_body {
                 self.row_bodies.push((cid, body));

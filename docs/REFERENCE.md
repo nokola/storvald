@@ -2102,6 +2102,7 @@ a few `Radio`s in a `choice`, a line between groups.
 ```kdl
 View page {
     Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38, overflow=more {
+        template More text="…", padding=4
         Button cut text="Cut"
         Button copy text="Copy"
         Rectangle line width=1, height=20, color=#5A5F6B
@@ -2119,6 +2120,11 @@ View page {
     is used, at a press beside it, at back, and with its button. While
     every tool fits there is no button. Such a Toolbar takes the width it
     is given: write `width=fill` or a number (`width=hug` is G7029).
+    Its body says how the "…" button looks, in one line `template More`
+    (G7029 without it): a Button's words, a style, its `when` lines, and
+    what it shows if not "…" (`template More .Tool, text="More" { when
+    hovered background=#3A3F4B }`). With no words it is gogo's plain
+    Button. It turns on while its list shows, so it takes no `toggle=`.
   - `overflow=wrap`: they go on to a new line under the first, each in
     the middle of its line, and the Toolbar grows to hold the lines.
 

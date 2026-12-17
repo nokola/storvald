@@ -2047,8 +2047,11 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   theirs. It draws nothing of its own. `overflow=more|wrap`, required on
   its own line (G7029), says where the tools that do not fit its width
   go: into a list a "…" button the build makes at its end opens
-  (`crate::toolbar`), or onto new lines as a `Flow` lays them out. A
-  tool takes a press up and down the whole Toolbar.
+  (`crate::toolbar`), or onto new lines as a `Flow` lays them out. With
+  `more`, its body's `template More` line (required, G7029) is that
+  button's look: a Button's words, styles and `when` lines, with no
+  `$params` and no `toggle=`. A tool takes a press up and down the whole
+  Toolbar.
 - **`AdBanner`** — the box an ad banner sits on. The banner is a view
   the platform draws over the window, so gogo draws none of it: the host
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)

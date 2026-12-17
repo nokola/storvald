@@ -136,7 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
-| MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; PENDING - the build, and the ⋯ button's look words to discuss |
+| MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; BUILT 2026-12-17 (Storvald `dbc784b`); the "…" button's look: DECIDED 2026-12-17 (the user: "b"), a `template More` line, written with every `overflow=more`; BUILT 2026-12-17, PENDING - the user's eyes on it |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
@@ -1296,6 +1296,24 @@ no folder dialog, no sound, no setting it saves.
       wait behind "…". Storvald's tests now frame at 2400 wide so that
       every tool shows. PENDING - the user's call: the tools' order
       (Pick first?) or the room the preview gets.
+      - DECIDED 2026-12-17 (the user: "keep pick as-is, it's a good
+        position"): the order stays.
+    - DECIDED 2026-12-17 (the user: "1- b"): way B of the three Claude
+      put (A: a `template More` line a Toolbar may write; B: the same
+      line, written with every `overflow=more`; C: no words, the
+      Toolbar's Button style): a Toolbar with `overflow=more` writes how
+      its "…" button looks in its body, as Dock writes `template
+      Splitter`. PENDING - the build.
+      - BUILT 2026-12-17 (Claude's choices, for review): `template More`
+        holds a Button's words, styles and `when` lines, and what it
+        shows; its words come after the made `text="…"`, so a `text=` of
+        its own wins. G7029 for a Toolbar `overflow=more` without it, a
+        second one, another `template` name, a `$param`, `toggle=` (the
+        button turns on with its list by itself), and `template More` in
+        a Toolbar that wraps. The preview's toolbar writes `template More
+        .ToolPick, font_size=12, font_color=$ink`. Test
+        `a_toolbars_more_button_looks_as_its_template_more_says`; eight
+        red checks went red. PENDING - the user's eyes on it.
 
 - <span style='color:orange'>PENDING</span> **MP27: Copy a file's path.**
   The user, 2026-12-16: "next to FanRust/crates/app/... subtitle text

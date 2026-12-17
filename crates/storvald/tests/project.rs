@@ -1238,6 +1238,35 @@ fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize,
     })
 }
 
+/// A click again with Pick on a widget goes through the lines of its own
+/// boxes, then to the line that places it (`Tile colorize …`), then to
+/// the boxes around it. A caret on that line outlines the widget.
+///
+/// Red when the line that places a widget is never picked, or outlines
+/// nothing.
+#[test]
+fn a_click_again_reaches_the_line_that_places_a_widget() {
+    let folder: PathBuf = project("pick_widget_line");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text: &str = "widget Tile $label=\"\" {\n    Panel padding=6, width=120, height=60 {\n        Label caption text=$label, width=fill, height=fill\n    }\n}\nView menu {\n    Column list {\n        Tile colorize label=\"Colorize\"\n    }\n}\n";
+    std::fs::write(folder.join("ui/menu.gogo"), text).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "colorize").0, None);
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 8));
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("colorize".to_string(), true)], "the line that places the widget outlines it");
+    let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 2.0);
+    let tile: PointEpx = shown_at(&mut program, "ui/menu.gogo", "colorize");
+    for (step, line) in [3, 2, 8, 7, 6, 3].into_iter().enumerate() {
+        program.mouse_button(Buttons::PRIMARY, true, tile, 3.0 + step as f64, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, tile, 3.05 + step as f64, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+        assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((line, line)), "click {step}");
+    }
+}
+
 /// A line selected in a `.gogo` file's text outlines each box it makes in
 /// the page beside it. With Pick on, the box under the mouse has an
 /// outline of its own, and a click selects the line that wrote it, here

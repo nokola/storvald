@@ -3064,6 +3064,13 @@ which boxes the build makes, and those do not change with a state. A
 Toolbar with `overflow=more` takes the width it is given, so `width=hug`
 is refused beside it.
 
+A Toolbar with `overflow=more` also says how its "…" button looks, in
+one line of its body: `template More`, with a Button's words. The code
+refuses a Toolbar with `overflow=more` and no such line, a second one,
+another `template`, a `$param` on it, `toggle=` on it (the button turns on
+and off with its list by itself), and `template More` in a Toolbar that
+wraps (it has no button).
+
 Wrong:
 
 ```kdl error=G7029
@@ -3080,6 +3087,7 @@ Fix: say where the tools go.
 ```kdl
 View page {
     Toolbar tools width=fill, overflow=more {
+        template More text="…"
         Button cut text="Cut"
         Button copy text="Copy"
     }
