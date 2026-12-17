@@ -514,7 +514,6 @@ fn the_cpu_draws_a_box_over_the_letters_drawn_before_it() {
 }
 
 /// A dark page whose label code gives a rich text.
-#[cfg(all(feature = "gpu", target_os = "windows"))]
 const RICH_LABEL: &str = r#"
 View page background=#101010 {
     Layers all width=fill, height=fill {

@@ -112,7 +112,7 @@ no folder dialog, no sound, no setting it saves.
 
 | id | scope | status |
 |---|---|---|
-| MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:orange'>PENDING</span> - gogo's own default look, an open question (Q1); Storvald's own Buttons built 2026-12-14 (Claude) |
+| MP1 | Buttons show a default, a hovered and a pressed look | <span style='color:orange'>PENDING</span> - the user's eyes on Storvald's Buttons and tools (plates 2026-12-16); Storvald's own Buttons built 2026-12-14 (Claude); gogo's own Button stays as it is (Q1 DECIDED 2026-12-17, the user) |
 | MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:orange'>PENDING</span> - the three folder buttons do nothing but say so (MP5), the list has no row (MP6), the icon is a stand-in (Q11); the page built 2026-12-14 (Claude) |
 | MP3 | Home's backdrop: stars flying at the camera | <span style='color:orange'>PENDING</span> - a shader node as its own design, and stars that stop when the window is not in front; way A (`Surface draw=commands`) built 2026-12-14 (Claude) |
 | MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - the user's ears on the real music; sounds that play once (a click) are not built; no sound on Android. Music built 2026-12-14: TurboDot's `host.sound` and its cargo feature `sound`, Storvald's switch plays and stops it |
@@ -136,7 +136,7 @@ no folder dialog, no sound, no setting it saves.
 | MP22 | A folder's row says how much of the todo files in it is done | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
-| MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use |
+| MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; PENDING - the build, and the ⋯ button's look words to discuss |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
@@ -171,6 +171,7 @@ no folder dialog, no sound, no setting it saves.
     links are the accent, underlined; list rows and the tree's rows
     light up under the mouse; a tab's "x" stays a sign. Q1 bears on it:
     a gogo Button with no look of its own still draws none.
+    - DECIDED 2026-12-17 (the user): Q1 - gogo's Button stays as it is.
 
 - <span style='color:red'>TODO</span> **MP2: Home looks like a game: a menu at the left, recent projects at the right.**
   The user's parts: at the left an icon and the title "Storvald", the
@@ -1252,6 +1253,19 @@ no folder dialog, no sound, no setting it saves.
       toolbar, the tool used last forgotten.
     - Docs: REFERENCE (the kinds table, `### Toolbar`), gogo-spec, the
       kind-words block, `docs/cards/Toolbar.md`, the VS Code grammar.
+  - 2026-12-17 (the user): "Toolbar - I'd like it to show some overflow
+    button in case not enough space". Asked how; the user: "both built
+    in ... option and wrap to second line option. required parameter to
+    set for every toolbar, to make it discoverable. Also need to discuss
+    ergo/discoverability for the ... button templating. also make sure
+    toolbar buttons are full height (or at least full height
+    touch_margin - easier to click)".
+    DECIDED 2026-12-17 (the user): a Toolbar writes how it handles tools
+    that do not fit, on every Toolbar (a build error without it), one of
+    two ways: a "more" button (⋯) at its end that opens a Popup with
+    those tools, or the tools wrapped onto more lines. PENDING - the
+    build; the way a file restyles the ⋯ button, to discuss with the
+    user first; tools that take a press over the toolbar's whole height.
 
 - <span style='color:orange'>PENDING</span> **MP27: Copy a file's path.**
   The user, 2026-12-16: "next to FanRust/crates/app/... subtitle text
@@ -1356,6 +1370,10 @@ no folder dialog, no sound, no setting it saves.
     hovered and a pressed look to a Button that writes none, and may
     change nothing a Button shows at rest or already writes. Not
     built; the look itself is not designed.
+  - DECIDED 2026-12-17 (the user, asked again with the rule that what
+    can be clicked looks it): "Q1 - keep button as-is". A gogo Button
+    with no look of its own stays as it is; each app's styles give its
+    Buttons their looks.
 - Q2 (MP2): where is "Open Existing": a fourth button in the menu, or
   a button over the recent projects?
 - Q3 (MP4): which music, carried inside the one file or beside it?

@@ -2,8 +2,9 @@
 // with the file over it when a save has a mistake (`src/preview_page.rs`).
 uses "look.gogo"
 
-// A link of the box picked's readout: the accent, underlined.
-text_theme WhyText {
+// The box picked's readout: its lines close together, and a link in the
+// accent, underlined.
+text_theme WhyText spacing=4 {
     link font_color=$accent
 }
 
@@ -95,12 +96,16 @@ page {
                 // boxes, and presses none of them.
                 Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed
             }
+            // The bar over the readout: dragged, it gives the page or the
+            // readout more room. The height is kept between runs, for
+            // every file.
+            Splitter whySplit color=$rule, on:change=WhySized
             // Why the box picked with Pick is as big as it is, and the line
             // each of its words is written on; a link goes to its line.
             // Under the page, so it hides none of it, and one height
             // whatever it says, so the page does not move from one pick to
-            // the next. Shown while a box is picked.
-            Scroll whyPanel width=fill, height=200, background=$side, visibility=gone {
+            // the next. Shown while a box is picked, with its bar.
+            Scroll whyPanel width=fill, height=200, min_height=48, background=$side, visibility=gone {
                 Label why text="", width=fill, wrap=true, padding=10, padding_left=16, padding_right=16,
                     font_size=12, font_color=$ink, text_theme=WhyText, on:run_activate=WhyLinkPressed
             }

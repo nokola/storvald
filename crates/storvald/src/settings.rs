@@ -27,13 +27,17 @@ pub struct Settings {
     /// Side of the "Entrances" switch over a `.gogo` file's page: whether
     /// its `on:show` entrances play when it shows and at each save.
     pub plays_preview_entrances: bool,
+    /// Height of the readout under a `.gogo` file's page (`whyPanel`),
+    /// whole epx, as its bar was dragged last; `None`: never dragged, the
+    /// height its file writes.
+    pub why_panel_height: Option<u32>,
 }
 
 /// A first start's settings: no recent project, the music off, and a
 /// page's entrances playing, as its program plays them.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), is_music_on: false, plays_preview_entrances: true }
+        Settings { recent_projects: Vec::new(), is_music_on: false, plays_preview_entrances: true, why_panel_height: None }
     }
 }
 
@@ -104,7 +108,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, why_panel_height: Some(260) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

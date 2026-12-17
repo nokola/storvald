@@ -24,7 +24,7 @@ use std::sync::Arc;
 use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
-use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, hit, resolve};
+use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, resolve};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 use gogo_ui::{SizeEpx, SizePx, SizeStory};
 
@@ -1302,6 +1302,15 @@ impl PageUi {
     /// no press, and `hit` passes it.
     pub fn box_at(&self, at: PointEpx) -> Option<NodeId> {
         hit(&self.page, self.kept.frame(), self.to_page(at), true)
+    }
+
+    /// Every box drawn under `at`, a point of the window, the one on top
+    /// first (`box_at` is the first), written into `out`.
+    ///
+    /// Needed by a tool that points at the boxes of a page: a click again
+    /// at the same place goes on to the box under the one it picked.
+    pub fn boxes_at(&self, at: PointEpx, out: &mut Vec<NodeId>) {
+        boxes_at(&self.page, self.kept.frame(), self.to_page(at), out);
     }
 
     /// Whether `at` is on the `above_children` node or inside it.

@@ -7,7 +7,8 @@
 //! second engine's letters with the same renderer. A sixth draws letters
 //! new to the atlas and counts the texels of it the renderer sent. Three
 //! more draw letters too big for the atlas, each from a texture of its
-//! own. One draws a rich text, each run in its format.
+//! own. One draws a rich text, each run in its format. One swings a
+//! tapped picture and reads it back through the swing.
 //!
 //! Needed because nothing else in this repository runs the shader: the
 //! unit tests cover the gradient tables only, and a renderer whose quads
@@ -1338,5 +1339,59 @@ fn a_picked_radios_dot_is_at_its_rings_middle_on_a_scaled_screen() {
             }
             assert!(dot > 40, "scale {scale}: the dot is drawn, {dot} pixels of it");
         }
+    }
+}
+
+/// A tile 140 x 140 whose picture fills it, and that swings when tapped.
+const SWUNG_TILE: &str = r#"
+View card background=#303030 {
+    Button tile tap_pulse=true, width=140, height=140, halign=left, valign=top, margin=30, background=#00000000 {
+        Image pic source="res://pic.png", width=fill, height=fill
+    }
+}
+"#;
+
+/// A picture in a tile that swings under a tap shows its own pixels all
+/// through the swing.
+///
+/// Needed because the shader picks what a pixel draws by the quad's kind,
+/// and under a swing's perspective a blended kind of 5.0 (a picture)
+/// reached some pixels as 4.9999: those drew as a white rectangle, and
+/// every tapped picture flashed white stripes for its swing's first frames.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_swung_picture_shows_its_pixels_through_the_swing() {
+    const SWING_TILE: WholeSizePx = WholeSizePx::new(240, 200);
+    const PICTURE_BLUE: u8 = 90;
+    let compiled: Compiled = compile(SWUNG_TILE, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let key: ImageKey = compiled.images.get("res://pic.png").expect("the picture's key");
+    let mut page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let mut runtime: Runtime = Runtime::new(&page);
+    let tile_node = page.find("tile").expect("the tile");
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    // Three bands that change color across, one blue all over, no white.
+    let side: u32 = 100;
+    let picture: Vec<u8> = (0..side).flat_map(|y| (0..side).flat_map(move |x| [(x * 2) as u8, [40u8, 140, 240][(y * 3 / side) as usize], PICTURE_BLUE, 255])).collect();
+    ui.write_image_texture_only(&device, &queue, key, &picture, WholeSizePx::new(side, side));
+
+    runtime.tap_pulse(tile_node);
+    // Out to the widest swing, then on the way back.
+    for step in [0.02, 0.03, 0.04, 0.05] {
+        runtime.tick(&mut page, step);
+        let angle: f32 = runtime.tap_pulse_angle(tile_node);
+        let screen: RectEpx = RectEpx::new(0.0, 0.0, SWING_TILE.w as f32, SWING_TILE.h as f32);
+        let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+        let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+        let draws: Vec<Draw> = draw(&page, kept.frame());
+        assert!(draws.iter().any(|d| matches!(d, Draw::SwingPush { .. })), "at {angle} degrees the tile is drawn swung");
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, SWING_TILE);
+        let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+        let white: usize = pixels.chunks(4).filter(|p| p[0] > 245 && p[1] > 245 && p[2] > 245).count();
+        let shown: usize = pixels.chunks(4).filter(|p| p[2].abs_diff(PICTURE_BLUE) <= 3).count();
+        assert_eq!(white, 0, "at {angle} degrees no pixel is white");
+        assert!(shown > 10_000, "at {angle} degrees the picture shows: {shown} of its pixels");
     }
 }

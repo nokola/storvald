@@ -1633,6 +1633,38 @@ pub fn hit_reaching(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: E
 /// Needed by the wheel: it turns the list the mouse is over, up to the
 /// list's very edge, where a press takes the bar.
 pub(crate) fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
+    with_drawn_places(page, f, at, |res, rects, pts| hit_laid_at(page, res, rects, at, any, reach, pts))
+}
+
+/// Every box drawn at `at` on the drawn frame `f`, the one on top first,
+/// written into `out` (cleared first): the boxes that take no input too,
+/// and none that is hidden or cut off there.
+///
+/// Needed by a tool that picks a box with the mouse: a click again at the
+/// same place can pick the box under the one picked, so a box covered by
+/// another, or a parent its child fills, can be picked too.
+pub fn boxes_at(page: &Page, f: Frame<'_>, at: PointEpx, out: &mut Vec<NodeId>) {
+    out.clear();
+    if page.nodes.is_empty() {
+        return;
+    }
+    with_drawn_places(page, f, at, |res, rects, pts| {
+        for &id in res.tree.paint_order().iter().rev() {
+            let turned_back: PointEpx = pts.and_then(|p| p.get(id.index()).copied()).unwrap_or(at);
+            if rects[id.index()].contains(turned_back) && is_drawn_at(page, res, rects, id, at, pts) {
+                out.push(id);
+            }
+        }
+    });
+}
+
+/// Runs `walk` over the places `f` is drawn at: each box's rectangle as
+/// an anim moves it, and, while some box is turned, the point each node's
+/// test reads.
+///
+/// Needed so the walks that ask what is at a place (`hit_laid_at`,
+/// `boxes_at`) read the same picture the eye sees.
+fn with_drawn_places<R>(page: &Page, f: Frame<'_>, at: PointEpx, walk: impl FnOnce(&Resolved, &[RectEpx], Option<&[PointEpx]>) -> R) -> R {
     let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
     // The finger lands on the DRAWN picture: while an anim moves a box,
     // the un-moved layout rects would take taps where controls WILL be,
@@ -1650,7 +1682,7 @@ pub(crate) fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: 
     // keeps the raw screen point: a wedge mask cuts in screen space,
     // rotation or not. Zero cost while nothing rotates.
     if !res.motion.iter().any(|m| m.rotate != 0.0) {
-        return hit_laid_at(page, res, rects, at, any, reach, None);
+        return walk(res, rects, None);
     }
     TURNED_POINTS.with(|kept| {
         let mut pts = kept.borrow_mut();
@@ -1678,7 +1710,7 @@ pub(crate) fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: 
                 }
             }
         }
-        hit_laid_at(page, res, rects, at, any, reach, Some(&pts))
+        walk(res, rects, Some(&pts))
     })
 }
 
@@ -1955,43 +1987,7 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
                 continue;
             }
         }
-        // Hidden/gone, or inside a hidden/gone ancestor, or outside a Scroll ancestor's clip.
-        let mut ok = true;
-        let mut a = id;
-        loop {
-            if res.gone(page, a) || res.hidden(page, a) {
-                ok = false;
-                break;
-            }
-            // GP33: an arc wedge cuts input the way it cuts pixels — the
-            // hit area is what's visible (§4.5).
-            if let crate::page::Auto::Arc { from, sweep, .. } = page.nodes[a].auto {
-                let ra = rects[a];
-                if !wedge_contains(PointEpx { x: at.x - (ra.x + ra.w / 2.0), y: at.y - (ra.y + ra.h / 2.0) }, from, sweep * res.auto_frac(page, a)) {
-                    ok = false;
-                    break;
-                }
-            }
-            // PLACED parents: the finger follows the drawn tree, so a
-            // seated button takes taps when its declared parent is gone
-            // and none when its seat host is (B25).
-            let parent = res.placed_parent(page, a);
-            if parent == NO_NODE {
-                break;
-            }
-            // A clipping ancestor cuts input at its own rectangle the
-            // same way it cuts pixels (GPAR37) — Scroll viewports,
-            // `clip_contents=true` and written-size overflow alike. Its
-            // own turned-back point: inside a turned box the clip is
-            // turned with it.
-            let at_for_clip: PointEpx = pts.and_then(|p| p.get(parent.index()).copied()).unwrap_or(at);
-            if clips(page, res, rects, parent) && !rects[parent].contains(at_for_clip) {
-                ok = false;
-                break;
-            }
-            a = parent;
-        }
-        if ok {
+        if is_drawn_at(page, res, rects, id, at, pts) {
             if HAS_MARGINS {
                 if let Some(distance) = margin_distance {
                     if in_margin_of.is_none_or(|(nearest, _)| distance < nearest) {
@@ -2009,6 +2005,47 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
         }
     }
     if HAS_MARGINS { in_margin_of.map(|(_, with_margin)| with_margin) } else { None }
+}
+
+/// Whether `id`, whose rectangle holds `at`, is drawn there: neither it
+/// nor a box it is in is hidden or gone, an arc's wedge does not cut it
+/// off there, and no box it is in that clips cuts it off there.
+///
+/// Needed so a touch and a tool's list of the boxes at a place
+/// (`boxes_at`) skip the same boxes the eye does not see.
+#[inline]
+fn is_drawn_at(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, at: PointEpx, pts: Option<&[PointEpx]>) -> bool {
+    let mut a = id;
+    loop {
+        if res.gone(page, a) || res.hidden(page, a) {
+            return false;
+        }
+        // GP33: an arc wedge cuts input the way it cuts pixels — the
+        // hit area is what's visible (§4.5).
+        if let crate::page::Auto::Arc { from, sweep, .. } = page.nodes[a].auto {
+            let ra = rects[a];
+            if !wedge_contains(PointEpx { x: at.x - (ra.x + ra.w / 2.0), y: at.y - (ra.y + ra.h / 2.0) }, from, sweep * res.auto_frac(page, a)) {
+                return false;
+            }
+        }
+        // PLACED parents: the finger follows the drawn tree, so a
+        // seated button takes taps when its declared parent is gone
+        // and none when its seat host is (B25).
+        let parent = res.placed_parent(page, a);
+        if parent == NO_NODE {
+            return true;
+        }
+        // A clipping ancestor cuts input at its own rectangle the
+        // same way it cuts pixels (GPAR37) — Scroll viewports,
+        // `clip_contents=true` and written-size overflow alike. Its
+        // own turned-back point: inside a turned box the clip is
+        // turned with it.
+        let at_for_clip: PointEpx = pts.and_then(|p| p.get(parent.index()).copied()).unwrap_or(at);
+        if clips(page, res, rects, parent) && !rects[parent].contains(at_for_clip) {
+            return false;
+        }
+        a = parent;
+    }
 }
 
 /// Whether two rectangles share some room: an edge they share alone is

@@ -2301,9 +2301,12 @@ View home {
   wide as the window shows them, over the page and its child pages.
   Each outline is drawn from the layout of the frame that draws it, so
   it stays on a box that moves. `host.ui.box_at(at)` gives the box drawn
-  at a point of the window, a Label too. A tool that points at the boxes
-  of a page uses them, as Storvald's Pick does; `Compiled::file_of(node)`
-  says which `uses` file wrote a box (`Node::line` its line).
+  at a point of the window, a Label too, and `host.ui.boxes_at(at, &mut
+  out)` every box drawn there, the one on top first. A tool that points
+  at the boxes of a page uses them, as Storvald's Pick does (a click
+  again at the same place picks the box under the one picked);
+  `Compiled::file_of(node)` says which `uses` file wrote a box
+  (`Node::line` its line).
 - **Why a box is this size.** On TurboDot,
   `host.ui.explain_size_of(Some(node))` asks each layout of a page to
   tell why `node` has its size, and `host.ui.size_story()` gives what
@@ -5626,6 +5629,7 @@ glide freezes mid-flight until the next input.
 | `Event::on(&page, node, kind)` | An event made in code (a test's tap, a host handing one on), with the action the file wires to it, as the input gives it: a widget's routing reads that action, so an event made with none raises none of the widget's signals. |
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
 | `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. |
+| `gogo_ui::boxes_at(&page, frame, at, &mut out)` | Every box drawn at a point of the last frame, the one on top first: those that take no input too, and none hidden or cut off there. A tool that picks boxes with the mouse goes from one to the next with it. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
 | `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |

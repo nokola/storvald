@@ -49,15 +49,25 @@ struct Quad {
     @location(8) eye: vec4<f32>,           // the swing's camera: on x, y (device px)
 };
 
+// What a quad's vertex hands its pixels. Its place in the quad (`local`,
+// `uv`) and the turned clip's mask (`wedge`, ui_turned_clip.wgsl) change
+// across the quad and are blended; the rest is the quad's own numbers,
+// the same at all six corners, and is handed over unblended (`flat`).
+//
+// Needed because a blended number is NOT exactly the number written: under
+// a swing's perspective a quad's kind 5.0 reached some pixels as 4.9999,
+// `kind == 5.0` failed there, and a picture showed as white stripes while
+// a tile swung under a tap. `either`: any corner's copy is right, and every
+// backend (GL included) can give one.
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) local: vec2<f32>,
-    @location(1) color: vec4<f32>,
-    @location(2) border_color: vec4<f32>,
-    @location(3) params: vec4<f32>,
-    @location(4) size: vec2<f32>,
+    @location(1) @interpolate(flat, either) color: vec4<f32>,
+    @location(2) @interpolate(flat, either) border_color: vec4<f32>,
+    @location(3) @interpolate(flat, either) params: vec4<f32>,
+    @location(4) @interpolate(flat, either) size: vec2<f32>,
     @location(5) uv: vec2<f32>,
-    @location(6) band: vec4<f32>,
+    @location(6) @interpolate(flat, either) band: vec4<f32>,
     @location(7) wedge: vec4<f32>,
 };
 
@@ -75,9 +85,9 @@ fn vs_main(@builtin(vertex_index) vi: u32, q: Quad) -> VsOut {
     // hinge at x = swing.z, going AWAY from the viewer on the positive
     // side (z = dx·sin), then a camera `swing.w` in front of `eye` sees
     // it in perspective — Silverlight's PlaneProjection. The clip w is
-    // the depth ratio, so every varying interpolates perspective-correct
-    // across the turned quad (a rounded corner or a glyph stays true on
-    // the door).
+    // the depth ratio, so every blended varying interpolates perspective-
+    // correct across the turned quad (a rounded corner or a glyph stays
+    // true on the door).
     var w = 1.0;
     if (q.swing.w > 0.0) {
         let dx = px.x - q.swing.z;
@@ -294,11 +304,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         // the two agree at every slot edge — then the pair's two stops
         // blend by where the run sits between them. Before the first stop
         // or past the last, t clamps and the edge color holds.
-        // The row and the slot count are whole numbers interpolated across
-        // the quad: rounded, so a varying that lands at 2.9999 on a lower-
-        // precision GPU still names row 3.
-        let n = floor(in.band.y + 0.5);
-        let row = i32(in.band.x + 0.5);
+        // The row and the slot count are whole numbers, handed over
+        // unblended (`VsOut`).
+        let n = in.band.y;
+        let row = i32(in.band.x);
         let slot = clamp(i32(floor(run * n)), 0, i32(n) - 1);
         let pair = i32(textureLoad(grad_map, vec2<i32>(slot, row), 0).r);
         let c0 = grad_stop_color(pair * 2, row);

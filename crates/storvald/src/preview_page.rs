@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use turbodot::gogo;
 use turbodot::gogo::page::When;
+use turbodot::gogo::prop::{self, Sizing};
 use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
@@ -48,6 +49,11 @@ pub struct BoxLine {
 /// the pane opens with its page in it. A compile after a save is not
 /// waited for: the page before it stays until it comes.
 const WAIT_FOR_PAGE: Duration = Duration::from_millis(30);
+
+/// How far from the last click with Pick on a click still counts as a
+/// click again at the same place: a hand that clicks over and over moves
+/// the mouse a little.
+const CLICK_AGAIN_EPX: Epx = Epx(4.0);
 
 /// The screen the page is laid out on for `size`, a pick of the preview's
 /// toolbar: a phone's and a tablet's held upright, a laptop's window;
@@ -412,6 +418,9 @@ pub struct PreviewPage {
     line_shown: Option<u32>,
     /// The box under the mouse while Pick is on.
     hovered: Option<NodeId>,
+    /// Where the last click with Pick on was, in the window: a click again
+    /// there picks the next box under it (`box_to_pick`).
+    last_click: Option<PointEpx>,
     /// Where the box picked with Pick was written, until the file's page
     /// takes it (`take_pick`).
     pick: Option<BoxLine>,
@@ -439,13 +448,16 @@ pub struct PreviewPage {
     has_longer_texts: bool,
     /// Where each word of the page that shows is written.
     words: Words,
+    /// The readout's height this page wrote last from the settings
+    /// (`Settings::why_panel_height`).
+    why_height: Option<u32>,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default() }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -504,19 +516,47 @@ impl PreviewPage {
     fn box_with_line(&self, host: &mut Host<AppState>, at: PointEpx) -> Option<NodeId> {
         let mut found: Option<NodeId> = None;
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
-            let mut node: NodeId = match host.ui.box_at(at) {
-                Some(node) => node,
-                None => return,
-            };
-            while self.lines.get(node.index()).is_none_or(Option::is_none) {
-                if node.index() == 0 {
-                    return;
-                }
-                node = host.ui.page.nodes[node.index()].parent;
-            }
-            found = Some(node);
+            found = host.ui.box_at(at).and_then(|node| self.written_box(&host.ui.page, node));
         });
         found
+    }
+
+    /// The box a click with Pick on at `at` picks: the top box with a line
+    /// there, and on a click again at the place of the last one, the next
+    /// box with a line under the one picked, back to the top one after the
+    /// lowest.
+    ///
+    /// Needed so every box under the mouse can be picked: a parent its
+    /// child fills, a picture under a label.
+    fn box_to_pick(&mut self, host: &mut Host<AppState>, at: PointEpx) -> Option<NodeId> {
+        let is_again: bool = self.last_click.is_some_and(|last| last.distance_to(at) <= CLICK_AGAIN_EPX);
+        self.last_click = Some(at);
+        let mut written: Vec<NodeId> = Vec::new();
+        host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
+            let mut under: Vec<NodeId> = Vec::new();
+            host.ui.boxes_at(at, &mut under);
+            for node in under {
+                if let Some(node) = self.written_box(&host.ui.page, node)
+                    && !written.contains(&node)
+                {
+                    written.push(node);
+                }
+            }
+        });
+        let at_picked: Option<usize> = self.picked.filter(|_| is_again).and_then(|picked| written.iter().position(|node| *node == picked));
+        written.get(at_picked.map_or(0, |at| (at + 1) % written.len())).copied()
+    }
+
+    /// `node` or the nearest box it is in that has a line of the file;
+    /// `None` when none has (a box a widget of another file made).
+    fn written_box(&self, page: &gogo::Page, mut node: NodeId) -> Option<NodeId> {
+        while self.lines.get(node.index()).is_none_or(Option::is_none) {
+            if node.index() == 0 {
+                return None;
+            }
+            node = page.nodes[node.index()].parent;
+        }
+        Some(node)
     }
 
     /// Makes `node` the box picked (`None`: none): it keeps its outline,
@@ -542,7 +582,7 @@ impl PreviewPage {
     /// layout placed it, and the line each of its words is written on.
     /// Hidden with no box picked, and while the last save has a mistake:
     /// its lines may no longer be the file's.
-    fn show_why(&self, host: &mut Host<AppState>) {
+    fn show_why(&mut self, host: &mut Host<AppState>) {
         let Some(node) = self.picked.filter(|_| !self.has_mistake) else {
             host.ui.set_visible(NAMES.why_panel, false);
             return;
@@ -557,6 +597,15 @@ impl PreviewPage {
             Some(text) => {
                 host.ui.set_markdown(NAMES.why, &text);
                 host.ui.set_visible(NAMES.why_panel, true);
+                // The height dragged last, in this file's preview or
+                // another's.
+                let kept: Option<u32> = host.app.settings.why_panel_height;
+                if kept != self.why_height {
+                    self.why_height = kept;
+                    if let Some(height) = kept {
+                        host.ui.runtime.set_prop(NAMES.why_panel, prop::HEIGHT, Sizing::Exact(Epx(height as f32)));
+                    }
+                }
             }
             None => host.ui.set_visible(NAMES.why_panel, false),
         }
@@ -567,6 +616,7 @@ impl PreviewPage {
     fn set_picking(&mut self, host: &mut Host<AppState>, is_on: bool) {
         host.ui.set_checked(NAMES.pick, is_on);
         host.ui.set_visible(NAMES.picker, is_on);
+        self.last_click = None;
         if !is_on {
             self.hovered = None;
         }
@@ -759,17 +809,26 @@ impl Page<AppState> for PreviewPage {
                     let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
                 });
             }
+            // The readout's bar let go: its height, for every file and the
+            // next runs. An error: the settings file cannot be written;
+            // the height holds for this run.
+            Handler::WhySized(height) => {
+                let height: u32 = height.round().max(0.0) as u32;
+                self.why_height = Some(height);
+                let _ = host.app.set_why_panel_height(height);
+            }
             // A link of the readout: its line, here or in another file.
             Handler::WhyLinkPressed(link) => {
                 let Some(at) = host.ui.link_url(NAMES.why, link).and_then(place_of_link) else { return };
                 self.pick = Some(at);
                 host.emit(Signal::Picked);
             }
-            // A click: the box it is on is picked. Pick stays on until it
-            // is turned off, for one box after another.
+            // A click: the box it is on is picked, and a click again at the
+            // same place picks the box under it. Pick stays on until it is
+            // turned off, for one box after another.
             Handler::PickPressed => {
                 let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
-                let Some(node) = self.box_with_line(host, picker_origin(host) + sample.at) else { return };
+                let Some(node) = self.box_to_pick(host, picker_origin(host) + sample.at) else { return };
                 self.pick = self.lines[node.index()].clone();
                 self.pick_box(host, Some(node));
                 host.emit(Signal::Picked);
@@ -777,6 +836,9 @@ impl Page<AppState> for PreviewPage {
         }
     }
 }
+
+/// A line break inside a Markdown paragraph: two spaces at a line's end.
+const HARD_BREAK: &str = "  \n";
 
 /// `value` as the readout writes it: whole, or with one figure after the
 /// point.
@@ -820,7 +882,8 @@ fn link_text(at: Option<BoxLine>) -> String {
 /// The readout of `node`, the box picked, as Markdown: why it is as wide
 /// and as tall as `story` says, the room its parent gives it, and where
 /// each of its words is written, with a link to each line. `line_of`
-/// gives the line that wrote a box.
+/// gives the line that wrote a box. The size's lines are one paragraph,
+/// a line each (`HARD_BREAK`), so no empty room stands between them.
 ///
 /// Needed so a size can be understood without reading the layout's
 /// rules, and the line to change is one click away.
@@ -828,7 +891,7 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
     let box_node = &page.nodes[node.index()];
     let kind: &str = if box_node.widget != NO_STR { page.str(box_node.widget) } else { box_node.kind.word() };
     let name: &str = if box_node.name != NO_STR { page.str(box_node.name) } else { "" };
-    let mut out: String = format!("**{kind} {name}**{}\n\n", link_text(line_of(node)));
+    let mut out: String = format!("**{kind} {name}**{}", link_text(line_of(node)));
     // The line of the last word of `keys` written for the box.
     let word_at = |keys: &[PropKey]| words.lines.of(node).filter(|word| keys.contains(&word.key)).last().and_then(|word| words.place(word.file, word.line));
     let parent: String = match &story.parent {
@@ -859,7 +922,7 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
             SizeWhy::Aspect => format!("worked out from its {other} by `aspect=`{}", link_text(word_at(&[PropKey::Aspect]))),
             SizeWhy::ByParent => format!("{parent} gives it this place"),
         };
-        out.push_str(&format!("**{title} {}** — {why}.\n\n", num(side.size)));
+        out.push_str(&format!("{HARD_BREAK}**{title} {}** — {why}.", num(side.size)));
     }
     match &story.parent {
         Some(parent) => {
@@ -867,10 +930,11 @@ fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtim
                 Some(line) => format!("; {} boxes {}, {} apart; this one is box {} of {}", line.count, if line.is_across { "side by side" } else { "one under another" }, num(line.spacing), line.place + 1, line.count),
                 None => String::new(),
             };
-            out.push_str(&format!("**Its {}**{} — {} × {} inside its padding{in_line}.\n\n", page.nodes[parent.node.index()].kind.word(), link_text(line_of(parent.node)), num(parent.room.w), num(parent.room.h)));
+            out.push_str(&format!("{HARD_BREAK}**Its {}**{} — {} × {} inside its padding{in_line}.", page.nodes[parent.node.index()].kind.word(), link_text(line_of(parent.node)), num(parent.room.w), num(parent.room.h)));
         }
-        None => out.push_str("It is the page's root: it has the whole page.\n\n"),
+        None => out.push_str(&format!("{HARD_BREAK}It is the page's root: it has the whole page.")),
     }
+    out.push_str("\n\n");
     // Each key once, where it was written last: the word that counts.
     let mut written: Vec<(PropKey, Option<BoxLine>)> = Vec::new();
     for word in words.lines.of(node) {

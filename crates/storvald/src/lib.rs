@@ -171,6 +171,15 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Keeps `height` as the height of the readout under a `.gogo` file's
+    /// page, for every file and the next runs, and writes the settings.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_why_panel_height(&mut self, height: u32) -> Result<(), String> {
+        self.settings.why_panel_height = Some(height);
+        self.write_settings()
+    }
+
     /// Writes the settings into their file, when there is one.
     fn write_settings(&self) -> Result<(), String> {
         match &self.data_folder {

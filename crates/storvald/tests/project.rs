@@ -1560,6 +1560,75 @@ fn a_picked_box_says_why_it_is_this_size() {
     assert!(why.starts_with("**Label low** · [line 7](line:7)"), "a box at the page's bottom: {why}");
 }
 
+/// A click again with Pick at the same place picks the box under the one
+/// picked: a label, the plate under it, the box that holds both, the
+/// page, and the label again. A click at another place, or the first one
+/// after Pick is turned on again, picks the top box there. The readout's size lines are one block, a line each; its bar
+/// drags its height, and the height is kept for the next file's readout.
+///
+/// Red when a click again picks the same box, the boxes under the mouse
+/// are not all picked in turn, the size lines stand apart, or a dragged
+/// height is lost.
+#[test]
+fn a_click_again_picks_the_box_under_and_the_readout_has_a_bar() {
+    let folder: PathBuf = project("pick_under");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let text: &str = "View menu {\n    Layers stack width=200, height=100, halign=left, valign=top {\n        Panel back width=fill, height=fill, background=#203040\n        Label word text=\"Word\", halign=center, valign=center\n    }\n}\n";
+    std::fs::write(folder.join("ui/menu.gogo"), text).expect("written");
+    std::fs::write(folder.join("ui/other.gogo"), "View other {\n    Label hi text=\"Hi\"\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "word"), (None, Some("Word".to_string())));
+    let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 2.0);
+    let click = |program: &mut Program<AppState>, at: PointEpx, t: f64| {
+        program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
+        frame(program, 1.0 / 60.0);
+    };
+    let title = |program: &mut Program<AppState>| why_shown(program, "ui/menu.gogo").expect("a box picked: its readout").lines().next().unwrap_or_default().to_string();
+    let word: PointEpx = shown_at(&mut program, "ui/menu.gogo", "word");
+    for (step, picked) in ["**Label word**", "**Panel back**", "**Layers stack**", "**View menu**", "**Label word**"].into_iter().enumerate() {
+        // A hand moves a little between its clicks.
+        click(&mut program, PointEpx { x: word.x + Epx(step as f32), y: word.y }, 3.0 + step as f64);
+        assert!(title(&mut program).starts_with(picked), "click {step}: {}", title(&mut program));
+    }
+    let back: PointEpx = PointEpx { x: word.x - Epx(80.0), y: word.y };
+    click(&mut program, back, 9.0);
+    assert!(title(&mut program).starts_with("**Panel back**"), "the top box at another place: {}", title(&mut program));
+    // Pick off and on: the next click starts at the top again.
+    tap_at(&mut program, pick, 9.5);
+    tap_at(&mut program, pick, 9.6);
+    click(&mut program, back, 9.7);
+    assert!(title(&mut program).starts_with("**Panel back**"), "Pick turned on again: {}", title(&mut program));
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
+    let size_block: &str = why.split("\n\n").next().unwrap_or_default();
+    assert!(size_block.contains("  \n**Width ") && size_block.contains("  \n**Height ") && size_block.contains("  \n**Its Layers**"), "one block, a line each: {why:?}");
+
+    let (bar, panel): (RectEpx, RectEpx) = in_preview(&mut program, "ui/menu.gogo", |_, host| (rect(host.ui, PREVIEW.why_split), rect(host.ui, PREVIEW.why_panel))).expect("the file has a preview");
+    assert!(bar.h > Epx::ZERO && bar.bottom() <= panel.y + Epx(0.5), "the bar over the readout: {bar:?} {panel:?}");
+    let grab: PointEpx = PointEpx { x: bar.x + bar.w / 2.0, y: bar.y + bar.h / 2.0 };
+    program.mouse_moved(grab, 10.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, true, grab, 10.1, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.mouse_moved(PointEpx { x: grab.x, y: grab.y - Epx(60.0) }, 10.2, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.mouse_button(Buttons::PRIMARY, false, PointEpx { x: grab.x, y: grab.y - Epx(60.0) }, 10.3, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    let taller: Epx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.why_panel).h).expect("the file has a preview");
+    assert!((taller - panel.h - Epx(60.0)).0.abs() < 1.0, "dragged 60 up: {} to {}", panel.h.0, taller.0);
+    assert_eq!(program.app().settings.why_panel_height, Some(taller.0.round() as u32), "kept");
+
+    open(&mut program, "ui/other.gogo");
+    assert_eq!(previewed(&mut program, "ui/other.gogo", "hi"), (None, Some("Hi".to_string())));
+    let pick: PointEpx = in_preview(&mut program, "ui/other.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 11.0);
+    let hi: PointEpx = shown_at(&mut program, "ui/other.gogo", "hi");
+    click(&mut program, hi, 12.0);
+    let other: Epx = in_preview(&mut program, "ui/other.gogo", |_, host| rect(host.ui, PREVIEW.why_panel).h).expect("the file has a preview");
+    assert!((other - taller).0.abs() < 1.0, "the other file's readout as tall, in the frame it shows: {} and {}", other.0, taller.0);
+}
+
 /// The rows of the repeat `tasks` of the page beside the open `.gogo`
 /// file at `path`, and whether its Button `pin` is on.
 fn task_rows(program: &mut Program<AppState>, path: &str) -> (usize, bool) {
