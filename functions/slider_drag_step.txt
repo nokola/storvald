@@ -1,38 +1,38 @@
-# `slider_drag_step` at commit daaa8f747498e2fddf7115612240f2d3806b5f5c: instructions by function, 61942 in all.
+# `slider_drag_step` at commit dbc784b39c849aabfd251f55738ed68ff5fc0705: instructions by function, 61968 in all.
 # A function's own code only: what it calls is counted at the called function.
-13976 gogo_ui::draw::walk'2
+13990 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5411 <gogo_ui::runtime::Resolved>::prop_by_id
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3303 __memcpy_avx_unaligned_erms
-2318 gogo_ui::runtime::resolve_into
+3279 __memcpy_avx_unaligned_erms
+2337 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1062 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 730 gogo_ui::input::event_action
 706 <gogo_ui::draw::DrawCache>::patch
-681 gogo_ui::draw::walk
-442 gogo_ui::runtime::settle_seats
+684 gogo_ui::draw::walk
+459 gogo_ui::runtime::settle_seats
 348 <gogo_ui::input::Input>::tell_kept
 339 <gogo_ui::runtime::Runtime>::tick
 322 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 299 <gogo_ui::runtime::Resolved>::follow
-281 __memcmp_avx2_movbe
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame
+267 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
 201 <gogo_ui::input::Input>::tick
 199 <gogo_ui::layout::LayoutCache>::patch
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
+189 <gogo_ui::runtime::Runtime>::frame_retained
 189 gogo_ui::runtime::resolve_into::{closure#45}
 188 <turbodot::pages::PageUi>::relayout
 187 <gogo_ui::draw::DrawCache>::emit
-186 <gogo_ui::runtime::Runtime>::frame_retained
 180 gogo_ui::draw::shows_a_part
 180 roundf
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -40,7 +40,7 @@
 164 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 158 gogo_ui::runtime::shown_for_key
 153 <gogo_ui::layout::LayoutCache>::run
-146 <gogo_ui::input::Input>::touch
+144 <gogo_ui::input::Input>::touch
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 122 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -61,6 +61,7 @@
 82 gogo_ui::runtime::compose_anim
 77 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#1}>::{closure#1}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
 77 gogo_ui::draw::clips
+76 <gogo_ui::input::Input>::push_event
 74 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
 74 <gogo_ui::draw::DrawCache>::run
 74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
@@ -69,7 +70,6 @@
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::input::slider_value
-66 <gogo_ui::input::Input>::push_event
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 <turbodot::pages::PageStack>::one_and_other_slots
 63 gogo_ui::layout::diff_pairs::<f32>
