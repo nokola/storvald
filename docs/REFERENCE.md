@@ -5418,6 +5418,15 @@ host.frame(0.0);
   the page's first frame has the page's looks. If the Document's looks
   changed meanwhile (a theme turned dark), the next frame reads the text
   again itself, so it never shows in old looks.
+- **Code in its colors.** `reader.read_code(text, Syntax::Gogo)` reads a
+  `.gogo` file as `read_plain` does, a block a line, each word in the
+  color of what it is: a keyword (`View`, `when`), a kind that begins a
+  line (`Button`, a widget's name), a property before its `=`, a
+  `$value`, a `.Style`, words in quotes, a number or a color, a comment.
+  The colors come from the Document's text color: a dark page's set for
+  light text, a light page's for dark text, and a text whose color turns
+  is read again in the new set. They only paint: a colored line takes
+  the room a plain one does. `Syntax::None` is `read_plain`.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves
@@ -5470,6 +5479,11 @@ host.frame(0.0);
   between other blocks.
 - **`selection_color=`** paints the highlight; unwritten, the text's
   color at a quarter, which shows on a light page and on a dark one.
+- **`line_numbers=true`** shows each line of a plain text (`set_text`,
+  `TextReader::read_plain`) with its number at its left, dimmed, on the
+  line's first row, in a margin as wide as the largest number: the words
+  move right by it, and a press, a selection and its highlight follow
+  them. A Markdown text has no lines to number and shows none.
 - **A picture alone in its paragraph is a block**, as wide as the text at
   most, where its text theme's `picture halign=` puts it (left
   unwritten). Its height is guessed from its size once known. One that

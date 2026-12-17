@@ -615,6 +615,7 @@ keys! {
     TAP_PULSE: bool = TapPulse;
     CAPTURE_MOUSE: bool = CaptureMouse;
     DEPTH: bool = Depth;
+    LINE_NUMBERS: bool = LineNumbers;
     // Colors.
     BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Background;
     COLOR: Color_Straight_Srgb_4xU8_RGBA = Color;

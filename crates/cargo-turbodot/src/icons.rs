@@ -397,8 +397,12 @@ mod tests {
     const PLATE: [u8; 3] = [0x0A, 0x0D, 0x18];
 
     /// The red square as an app's icon, its picture in a folder of its own.
+    ///
+    /// Needed under `icons/`: a crate's tests run at once, and a test of
+    /// `project.rs` makes and deletes a folder `write` of its own: with
+    /// one name, this test's picture was gone before it read it.
     fn red_icon(folder: &str) -> AppIcon {
-        let dir: PathBuf = std::env::temp_dir().join("cargo-turbodot-tests").join(folder);
+        let dir: PathBuf = std::env::temp_dir().join("cargo-turbodot-tests").join("icons").join(folder);
         std::fs::create_dir_all(&dir).unwrap();
         let picture: PathBuf = dir.join("red.svg");
         std::fs::write(&picture, RED_SQUARE).unwrap();

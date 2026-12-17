@@ -269,6 +269,28 @@ impl<'a, A: 'static> Host<'a, A> {
         self.call_other_page(id, call)
     }
 
+    /// Gives the keyboard to `node` of this page, as a tap on it does: a
+    /// text field's caret lands at the end of its text, and every other
+    /// page lets go of the keyboard.
+    ///
+    /// Needed when a page shows a field to type in at once, with no tap:
+    /// a find bar Ctrl+F opens, a box Ctrl+P opens. Keys go to the topmost
+    /// page that holds the keyboard, and a page this one holds may hold it
+    /// too.
+    ///
+    /// Gotcha: a box hidden or gone at the last layout does not take it.
+    /// A page that has just shown the box gives it the keyboard after the
+    /// next layout (`Page::after_layout`). A field of another page that
+    /// lets go is not heard (its `on:change`), nor this page's own.
+    pub fn focus(&mut self, node: impl gogo_ui::NodeName) {
+        for other in self.others.before.iter_mut().chain(self.others.after.iter_mut()).flatten() {
+            if other.input.focused().is_some() {
+                let _ = other.input.focus_on(&other.page, &mut other.runtime, other.kept.frame(), None);
+            }
+        }
+        let _ = self.ui.focus(node);
+    }
+
     /// Calls `call` now with child page in box `node` of this page, when
     /// its struct is a `P`. Allocates nothing.
     ///
@@ -919,8 +941,25 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// A key held with Ctrl or Alt (Ctrl+F, Alt+Left), offered before the
+    /// control that has the keyboard: first to the page that has it, then
+    /// to each page that holds that page, out to the first one; with the
+    /// keyboard on no page, from the topmost page drawn.
+    ///
+    /// Needed so a page has shortcuts of its own while one of its controls
+    /// or a page it holds has the keyboard: a press in a text gives the
+    /// text the keyboard, and Ctrl+F there is the page's.
+    ///
+    /// Returns whether the page took the key: no other page hears it, and
+    /// no control. Unless a page writes it, none does.
+    fn shortcut(&mut self, host: &mut Host<'_, A>, key: gogo_ui::input::Key, mods: gogo_ui::input::Mods) -> bool {
+        let _ = (host, key, mods);
+        false
+    }
+
     /// Answers back request: Android back key, Esc on PC, page's own
-    /// `Nav::back`.
+    /// `Nav::back`. A child page is asked while it, or a page it holds,
+    /// has the keyboard, before the page on screen.
     ///
     /// Not asked when a Popup took the request: `back_closed_popup` is
     /// called in its place.
@@ -1248,6 +1287,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::shortcut`.
+    fn shortcut(&mut self, host: &mut Host<'_, A>, key: gogo_ui::input::Key, mods: gogo_ui::input::Mods) -> bool {
+        let _ = (host, key, mods);
+        false
+    }
+
     /// As `Page::back`.
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         let _ = host;
@@ -1379,6 +1424,7 @@ pub(crate) trait PageObject<A> {
     fn quitting(&mut self, host: &mut Host<'_, A>);
     fn focus_lost(&mut self, host: &mut Host<'_, A>);
     fn memory_low(&mut self, host: &mut Host<'_, A>);
+    fn shortcut(&mut self, host: &mut Host<'_, A>, key: gogo_ui::input::Key, mods: gogo_ui::input::Mods) -> bool;
     fn back(&mut self, host: &mut Host<'_, A>) -> Back;
     fn back_closed_popup(&mut self, host: &mut Host<'_, A>);
     fn image_picked(&mut self, host: &mut Host<'_, A>, image: Option<PickedImage>);
@@ -1677,6 +1723,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn memory_low(&mut self, host: &mut Host<'_, A>) {
         self.0.memory_low(host);
     }
+    fn shortcut(&mut self, host: &mut Host<'_, A>, key: gogo_ui::input::Key, mods: gogo_ui::input::Mods) -> bool {
+        self.0.shortcut(host, key, mods)
+    }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
     }
@@ -1824,6 +1873,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn memory_low(&mut self, host: &mut Host<'_, A>) {
         self.0.memory_low(host);
+    }
+    fn shortcut(&mut self, host: &mut Host<'_, A>, key: gogo_ui::input::Key, mods: gogo_ui::input::Mods) -> bool {
+        self.0.shortcut(host, key, mods)
     }
     fn back(&mut self, host: &mut Host<'_, A>) -> Back {
         self.0.back(host)
@@ -2157,6 +2209,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn quitting(&mut self, _host: &mut Host<'_, A>) {}
     fn focus_lost(&mut self, _host: &mut Host<'_, A>) {}
     fn memory_low(&mut self, _host: &mut Host<'_, A>) {}
+    fn shortcut(&mut self, _host: &mut Host<'_, A>, _key: gogo_ui::input::Key, _mods: gogo_ui::input::Mods) -> bool {
+        false
+    }
     fn back(&mut self, _host: &mut Host<'_, A>) -> Back {
         Back::Leave
     }

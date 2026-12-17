@@ -3184,6 +3184,11 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: open Storvald's largest source file and time its first
   screen; select 100 lines and copy them.
   DESIGN.
+  - BUILT in part 2026-12-17 (FanRust D329): a Document numbers the lines
+    of a plain text (`line_numbers=true`) and colors a `.gogo` file's
+    words (`TextReader::read_code`, colors that only paint, as above);
+    Storvald finds words in a file (Ctrl+F). PENDING - the rest above:
+    tab stops, lines that do not wrap, editing.
 
 - P3 · <span style='color:red'>TODO</span> · **RT13: Pictures and previews inside code.**
   The user, 2026-12-11: "another idea I have - code with embedded

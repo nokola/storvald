@@ -1703,6 +1703,27 @@ ideas, and what the code says:
       callers.
     - The next run (`daaa8f7`) was green against it. No allocation
       count moved.
+  - RED by Claude's own push, 2026-12-17, GitHub's run of `dbc784b` (a
+    Toolbar's `overflow=`, MP26), against `daaa8f7`: a list page's
+    second first frame +0.70 % (8,108,397 to 8,164,867), a splitter's
+    drag step +0.49 %, a dock bar's +0.46 %, the controls page's open
+    +0.24 % and first frame +0.22 %, a list page's first frame +0.20 %.
+    - Cause, read from the per-function lists (`git show
+      origin/perf-data:functions/<scenario>.txt` against `~1`):
+      `layout::laying_kind` +41,085 in the list page, +45,870 in the
+      splitter step, a function of its own now. It asks every box for
+      its kind at every layout, and the push wrote a Toolbar's
+      `overflow=` read into it: it was no longer inlined. The
+      controls page's open: `memcpy` +314, a Toolbar's seat list.
+    - FIXED 2026-12-17 (a mistake in code just written, one obvious
+      fix): the read is in `toolbar_laying_kind`, `#[inline(never)]`,
+      called for a Toolbar alone. PENDING - GitHub's run of the push
+      that carries it, to show the rise gone.
+  - RED 2026-12-17, GitHub's run of `fe9b965` (the line that places a
+    widget, `template More`), against `dbc784b`: a dock drop +0.38 %
+    (2,202,936 to 2,211,413), all of it `memcmp` (+8,477), as at
+    `54ffb62` and `de832aa` above; no other scenario past 0.1 %. Its
+    callers not found. No allocation count moved.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

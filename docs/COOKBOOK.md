@@ -2163,6 +2163,39 @@ pretend ad service and tests.
 
 ---
 
+## How do I give a page a shortcut that works while a text has the keyboard?
+
+Someone reads a long file in your program. They click in its text to
+select a line, then press Ctrl+F to look for a word. The click gave the
+text the keyboard, so a key goes to the text, and the text does nothing
+with Ctrl+F.
+
+In TurboDot a page answers such a key in `Page::shortcut(host, key,
+mods)`: return `true` for a key it takes. A key held with Ctrl or Alt is
+offered there before the control that has the keyboard hears it: first
+to the page that has the keyboard, then to each page that holds it in a
+`ChildPage` box, out to the first page. So a file's page takes Ctrl+F
+over its own text, and the page that holds the files takes Ctrl+P from
+any of them. With the keyboard on no page, the topmost page drawn is
+asked first.
+
+The page then shows its field (`host.ui.set_visible(...)`), and gives
+it the keyboard after the layout that shows it, in `Page::after_layout`,
+with `host.focus(NAMES.find_text)`: a box that was hidden at the last
+layout takes no keyboard. `host.focus` makes every other page let go of
+the keyboard too, so the keys typed reach the field and not the text a
+page below it still held.
+
+Back (Esc on a PC) closes the field: a page under the page on top is
+asked `Page::back` while it, or a page it holds, has the keyboard, before
+the page on top and before a selection is dropped. Return `Back::Stay`
+when it closed something.
+
+Storvald's file page does all three for its find bar (`src/file_page.rs`),
+its project page for Ctrl+P (`src/project_page.rs`).
+
+---
+
 ## How do I bring the user back to the pages they left, after the phone ended the program?
 
 Someone is writing a note in your program. They switch to their

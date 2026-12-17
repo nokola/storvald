@@ -1739,6 +1739,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.after_program_input();
             }
             None => {
+                if self.ui.program.shortcut(k, mods) {
+                    self.after_program_input();
+                    return;
+                }
                 let taken: bool = self.with_hooks(|h, cx| h.key(cx, k, mods));
                 if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) && let Some((_, events)) = self.ui.key(k, mods) {
                     self.dispatch(&events);

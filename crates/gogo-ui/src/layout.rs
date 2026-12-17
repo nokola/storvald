@@ -4267,27 +4267,39 @@ pub(crate) fn rows_spacing(page: &Page, res: &Resolved, repeat: NodeId) -> Epx {
 }
 
 /// The kind a box lays out what it holds as: its own, for every box but
-/// one. The box a List's `layout` block makes lays out as the List's
+/// two. The box a List's `layout` block makes lays out as the List's
 /// `layout` word says now, when a `when` or code wrote one
-/// (`picker.layout = Column`).
+/// (`picker.layout = Column`), and a Toolbar that wraps (`overflow=wrap`)
+/// as a Flow.
 ///
 /// Needed so a List turns from a strip into a column with its rows kept:
 /// the rows' box stays the node it is, and only how it places them
 /// changes.
 ///
-/// Costs a box that is no Row, Column, Flow or Tiles one compare, and one
-/// of those outside a List two.
+/// Costs a box that is no Row, Column, Flow, Tiles or Toolbar two
+/// compares, and one of those outside a List three.
+///
+/// WARNING: runs for every box of every layout. Keep what only some boxes
+/// need in a function of its own (`toolbar_laying_kind`): a property
+/// read here (about 270 instructions) stopped it from being inlined, and
+/// a list page's first frame counted 41,000 instructions more.
 #[inline]
 pub(crate) fn laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
     let node: &Node = &page.nodes[id];
-    // A Toolbar that wraps its tools lays them out as a Flow does.
-    if node.kind == Kind::Toolbar && prop::Overflow::read(res, page, id, PropKey::Overflow) == Some(prop::Overflow::Wrap) {
-        return Kind::Flow;
+    if node.kind == Kind::Toolbar {
+        return toolbar_laying_kind(page, res, id);
     }
     if !matches!(node.kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) || node.parent == NO_NODE || !page.nodes[node.parent].kind.holds_rows() {
         return node.kind;
     }
     written_rows_kind(page, res, node.parent, id)
+}
+
+/// `laying_kind` of a Toolbar: a Flow when it wraps its tools
+/// (`overflow=wrap`), else a Toolbar.
+#[inline(never)]
+fn toolbar_laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
+    if prop::Overflow::read(res, page, id, PropKey::Overflow) == Some(prop::Overflow::Wrap) { Kind::Flow } else { Kind::Toolbar }
 }
 
 /// `laying_kind` of a Row, Column, Flow or Tiles that is a List's child.

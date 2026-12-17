@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use turbodot::gogo::{Key, Mods};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -45,6 +46,51 @@ const WAIT_FOR_ROWS: Duration = Duration::from_millis(100);
 
 /// What an empty tree says.
 const READING_NOTE: &str = "Reading the folder…";
+
+/// How many files the Ctrl+P box lists at most: more than its height
+/// shows, and few enough that a letter typed lists them at once.
+const GO_TO_ROWS: usize = 50;
+
+/// Where `letters` are in `hay`, each after the one before, with no notice
+/// of capitals in A to Z: how many letters lie between the first found
+/// and the last that are not among them.
+///
+/// Returns `None` when a letter is not there in its order.
+fn gaps_of(hay: &[u8], letters: &[u8]) -> Option<usize> {
+    let mut at: usize = 0;
+    let mut first: Option<usize> = None;
+    for letter in letters {
+        let found: usize = at + hay[at..].iter().position(|byte| byte.eq_ignore_ascii_case(letter))?;
+        first.get_or_insert(found);
+        at = found + 1;
+    }
+    Some(first.map_or(0, |first| at - first - letters.len()))
+}
+
+/// How well the file at `path` answers `letters` typed in the Ctrl+P box,
+/// as a rank, the lower the better: the letters all in the file's own
+/// name first, then with fewer letters between them, then the shorter
+/// path. Spaces typed count for nothing.
+///
+/// Returns `None` when the path does not have the letters in their order.
+pub fn go_to_rank(path: &str, letters: &str) -> Option<(u8, usize, usize)> {
+    let letters: Vec<u8> = letters.bytes().filter(|byte| !byte.is_ascii_whitespace()).collect();
+    let name: &str = path.rsplit('/').next().unwrap_or(path);
+    if let Some(gaps) = gaps_of(name.as_bytes(), &letters) {
+        return Some((0, gaps, path.len()));
+    }
+    gaps_of(path.as_bytes(), &letters).map(|gaps| (1, gaps, path.len()))
+}
+
+/// The Ctrl+P box while it shows.
+#[derive(Debug, Default)]
+struct GoTo {
+    /// The box showed in this frame: its field takes the keyboard after
+    /// the layout that shows it (`Host::focus`).
+    is_focus_due: bool,
+    /// The files it lists, first to last.
+    shown: Vec<String>,
+}
 const EMPTY_NOTE: &str = "This folder is empty.";
 const GONE_NOTE: &str = "Missing folder";
 
@@ -137,6 +183,11 @@ pub struct ProjectPage {
     /// A file whose page is to be made with this line of its text selected
     /// (`open_at_line`), until its pane shows.
     line_due: Option<(String, u32)>,
+    /// The files opened, the last one first: what the Ctrl+P box lists
+    /// before a letter is typed.
+    opened_last: Vec<String>,
+    /// The Ctrl+P box while it shows; `None` while it does not.
+    go_to: Option<GoTo>,
 }
 
 impl ProjectPage {
@@ -161,7 +212,76 @@ impl ProjectPage {
             files_with_page: HashSet::new(),
             file_in_use: None,
             line_due: None,
+            opened_last: Vec::new(),
+            go_to: None,
         }
+    }
+
+    /// Shows the Ctrl+P box, empty, with the files opened last.
+    fn open_go_to(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_text(NAMES.go_to_text, "");
+        host.ui.set_visible(NAMES.go_to, true);
+        self.go_to = Some(GoTo { is_focus_due: true, shown: Vec::new() });
+        self.show_go_to(host);
+    }
+
+    /// Lists in the Ctrl+P box the files that answer the letters in its
+    /// field (`go_to_rank`), the first one picked; with no letters, the
+    /// files opened last. Until the project was looked through, only the
+    /// files opened are known.
+    fn show_go_to(&mut self, host: &mut Host<AppState>) {
+        if self.go_to.is_none() {
+            return;
+        }
+        let letters: String = host.ui.text_of(NAMES.go_to_text).unwrap_or_default().to_string();
+        let opened = self.opened_last.iter().chain(&self.open_files);
+        let mut shown: Vec<String> = Vec::new();
+        if letters.trim().is_empty() {
+            for path in opened {
+                if !shown.contains(path) && shown.len() < GO_TO_ROWS {
+                    shown.push(path.clone());
+                }
+            }
+        } else {
+            let known: Vec<&String> = match &self.todo_files {
+                Some(todo_files) => todo_files.every_file.iter().collect(),
+                None => opened.collect(),
+            };
+            let mut ranked: Vec<((u8, usize, usize), &String)> = known.into_iter().filter_map(|path| Some((go_to_rank(path, &letters)?, path))).collect();
+            ranked.sort();
+            ranked.dedup_by(|a, b| a.1 == b.1);
+            shown.extend(ranked.into_iter().take(GO_TO_ROWS).map(|(_, path)| path.clone()));
+        }
+        let note: &str = if self.todo_files.is_none() && !letters.trim().is_empty() { "Looking through the project…" } else { "No file has these letters." };
+        host.ui.set_text(NAMES.go_to_none, note);
+        let items: Vec<Item> = shown.iter().map(|path| {
+            let (folder, name): (&str, &str) = path.rsplit_once('/').unwrap_or(("", path));
+            Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(name.to_string())), ("folder".to_string(), ItemValue::Str(folder.to_string()))])
+        }).collect();
+        // An error: two rows of one path, which `shown` has not.
+        let _ = host.ui.set_items(NAMES.go_to_rows, &items);
+        let first: Vec<ItemKey> = shown.first().map(|path| ItemKey::from(path.as_str())).into_iter().collect();
+        // An error: more than one key, which this is not.
+        let _ = host.ui.set_selected(NAMES.go_to_files, &first);
+        if let Some(go_to) = self.go_to.as_mut() {
+            go_to.shown = shown;
+        }
+    }
+
+    /// Opens the file at `path` from the Ctrl+P box, as a press on its row
+    /// in the tree does, and closes the box.
+    fn go_to_file(&mut self, host: &mut Host<AppState>, path: String) {
+        self.close_go_to(host);
+        if self.folder.join(&path).is_file() {
+            self.open_file(host, path.clone());
+            self.show_in_tree(host, &path);
+        }
+    }
+
+    /// Hides the Ctrl+P box.
+    fn close_go_to(&mut self, host: &mut Host<AppState>) {
+        self.go_to = None;
+        host.ui.set_visible(NAMES.go_to, false);
     }
 
     /// The project's folder.
@@ -330,6 +450,9 @@ impl ProjectPage {
     /// one is temporary: it takes the place of the one that was, and the
     /// next file takes its place, unless it is kept (`keep_file`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
+        self.opened_last.retain(|opened| *opened != path);
+        self.opened_last.insert(0, path.clone());
+        self.opened_last.truncate(GO_TO_ROWS);
         if !self.open_files.contains(&path) {
             let before: Option<usize> = self.temporary_file.take().and_then(|before| self.open_files.iter().position(|open| *open == before));
             match before {
@@ -431,6 +554,8 @@ impl ProjectPage {
         if let Some(todo_files) = read.todo_files {
             self.todo_files = Some(todo_files);
             self.sum_folders();
+            // Letters typed before the project was looked through.
+            self.show_go_to(host);
         }
         self.show_rows(host);
         if let Some(left) = self.left.take() {
@@ -535,6 +660,31 @@ impl Page<AppState> for ProjectPage {
         self.is_reading()
     }
 
+    /// Ctrl+P: a file of the project by letters of its name.
+    fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if key != Key::Char('p') || !mods.ctrl || mods.alt {
+            return false;
+        }
+        self.open_go_to(host);
+        true
+    }
+
+    /// Back (Esc) closes the Ctrl+P box.
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.go_to.is_none() {
+            return Back::Leave;
+        }
+        self.close_go_to(host);
+        Back::Stay
+    }
+
+    /// Gives the Ctrl+P box's field the keyboard once it is laid out.
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        let Some(go_to) = self.go_to.as_mut().filter(|go_to| go_to.is_focus_due) else { return };
+        go_to.is_focus_due = false;
+        host.focus(NAMES.go_to_text);
+    }
+
     /// Something in the project changed on the disk. A saved todo file is
     /// counted again, and its folders with it; a file or a folder that came
     /// or went where the tree shows its neighbours has the open folders
@@ -567,6 +717,11 @@ impl Page<AppState> for ProjectPage {
                 continue;
             }
             let (is_there, is_folder): (bool, bool) = std::fs::metadata(path).map_or((false, false), |is| (true, is.is_dir()));
+            // A file that came where the look went: git does not ignore its
+            // folder.
+            if is_there && !is_folder && is_looked_into && let Some(todo_files) = &mut self.todo_files {
+                todo_files.every_file.insert(key.clone());
+            }
             let is_known: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.files.contains(&key));
             // The look that runs may have passed by here before.
             self.is_look_due |= self.reading.is_some() && is_looked_into && !is_there;
@@ -589,6 +744,7 @@ impl Page<AppState> for ProjectPage {
                     let before: usize = todo_files.files.len();
                     todo_files.files.retain(|file| !is_in(file, &key));
                     todo_files.folders.retain(|folder| !is_in(folder, &key));
+                    todo_files.every_file.retain(|file| !is_in(file, &key));
                     is_file_gone |= todo_files.files.len() != before;
                 }
             } else if is_folder && is_looked_into && self.todo_files.as_ref().is_some_and(|todo_files| !todo_files.folders.contains(&key)) {
@@ -642,6 +798,15 @@ impl Page<AppState> for ProjectPage {
             Handler::FolderOpened(_, false) => {}
             // The path of the file whose pane the button is in: its row's
             // key.
+            Handler::GoToTyped => self.show_go_to(host),
+            // Enter in the field: the first file listed.
+            Handler::GoToPicked => {
+                if let Some(path) = self.go_to.as_ref().and_then(|go_to| go_to.shown.first().cloned()) {
+                    self.go_to_file(host, path);
+                }
+            }
+            Handler::GoToFile(ItemKey::Str(path)) => self.go_to_file(host, path),
+            Handler::GoToFile(_) => {}
             Handler::PathCopied(_) => {
                 if let Some(ItemKey::Str(path)) = host.ui.runtime.item_key(&host.ui.page, event.node) {
                     let path: String = path.clone();

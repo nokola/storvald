@@ -1238,6 +1238,161 @@ fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize,
     })
 }
 
+/// Ctrl+P with the keyboard in a file's text shows a box over the project
+/// whose field takes the keys. With no letters typed it lists the files
+/// opened, the last one first. Typed letters list the files whose path has
+/// them in their order, those with all of them in their own name first;
+/// what git ignores is not listed. Enter opens the first, and the tree
+/// selects it; Esc closes the box.
+///
+/// Red when Ctrl+P from a file's text does nothing, the field does not
+/// take the keys, the files opened last do not come first, a file with
+/// the letters in its folders comes before one with them in its name, a
+/// file git ignores is listed, or Enter opens nothing.
+#[test]
+fn ctrl_p_opens_a_file_by_letters_of_its_name() {
+    let folder: PathBuf = project("go_to");
+    std::fs::create_dir_all(folder.join("planets")).expect("the folder can be made");
+    std::fs::write(folder.join("planets/moon.txt"), "Moon").expect("written");
+    // The letters close together, in its folder's name only.
+    std::fs::create_dir_all(folder.join("pln")).expect("the folder can be made");
+    std::fs::write(folder.join("pln/a.txt"), "A").expect("written");
+    std::fs::create_dir_all(folder.join("target")).expect("the folder can be made");
+    std::fs::write(folder.join("target/plan_old.md"), "Old").expect("written");
+    std::fs::write(folder.join(".gitignore"), "target/\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    read_to_the_end(&mut program);
+    open(&mut program, "readme.md");
+    open(&mut program, "src/main.rs");
+    read_file_to_the_end(&mut program, "src/main.rs");
+    let listed = |program: &mut Program<AppState>| -> (bool, Vec<String>) {
+        let ui: &PageUi = content(program);
+        let is_shown: bool = ui.layout().expect("laid out").rect(PROJECT.go_to).h > Epx::ZERO;
+        let paths: Vec<String> = ui.rows(PROJECT.go_to_rows).into_iter().filter_map(|row| match ui.runtime.item_key(&ui.page, row) {
+            Some(ItemKey::Str(path)) => Some(path.clone()),
+            _ => None,
+        }).collect();
+        (is_shown, paths)
+    };
+    // A press in the text of the file open: the keyboard is there.
+    let text: PointEpx = in_file(&mut program, "src/main.rs", |_, host| rect(host.ui, FILE.code).center());
+    tap_at(&mut program, text, 2.0);
+    program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(listed(&mut program), (true, vec!["src/main.rs".to_string(), "readme.md".to_string()]), "the files opened, the last first");
+    for letter in "PLN".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(listed(&mut program).1, ["docs/plan.md", "pln/a.txt", "planets/moon.txt"], "its name's letters first, then the letters closest; no file git ignores");
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!listed(&mut program).0, "the box closes");
+    assert_eq!(shown_file(&program).map(|(path, _)| path), Some("docs/plan.md".to_string()), "the file opens");
+    let selected: Vec<ItemKey> = content(&program).runtime.selected_keys(&content(&program).page, PROJECT.files.node());
+    assert_eq!(selected, [ItemKey::from("docs/plan.md")], "the tree selects it");
+    program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    assert!(listed(&mut program).0);
+    assert!(program.back(), "Esc is the box's");
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!listed(&mut program).0, "Esc closes the box");
+}
+
+/// A `.gogo` file's text shows its words in their colors, and every text
+/// file its lines' numbers.
+///
+/// Red when a `.gogo` file reads as plain text, or a text has no numbers.
+#[test]
+fn a_gogo_files_text_has_colors_and_line_numbers() {
+    let folder: PathBuf = project("colors");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Hello\"\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    read_file_to_the_end(&mut program, "ui/menu.gogo");
+    frame(&mut program, 1.0 / 60.0);
+    let (colored, numbers): (Vec<String>, Vec<String>) = in_file(&mut program, "ui/menu.gogo", |_, host| {
+        let mut colored: Vec<String> = Vec::new();
+        let mut numbers: Vec<String> = Vec::new();
+        for draw in &host.ui.draws {
+            let Draw::RichText { rich, .. } = draw else { continue };
+            let shown = host.ui.page.rich(*rich);
+            if shown.text().chars().all(|letter| letter.is_ascii_digit()) {
+                numbers.push(shown.text().to_string());
+            }
+            colored.extend(shown.spans().filter(|(_, format)| shown.format(*format).color.is_some()).map(|(range, _)| shown.text()[range].to_string()));
+        }
+        (colored, numbers)
+    });
+    assert!(colored.iter().any(|word| word == "View") && colored.iter().any(|word| word == "Label") && colored.iter().any(|word| word == "text"), "its words in their colors: {colored:?}");
+    assert!(["1", "2", "3"].iter().all(|number| numbers.iter().any(|shown| shown == number)), "its lines' numbers: {numbers:?}");
+}
+
+/// Ctrl+F over a file's text shows the find bar, and its field takes the
+/// keyboard. Typed words are looked for with no notice of capitals: the
+/// first place is selected, and the bar says which of how many it is.
+/// Enter and the bar's buttons go on, round at the ends. Esc closes the
+/// bar at once, with a place selected. Words selected in the text fill
+/// the field at the next Ctrl+F.
+///
+/// Red when Ctrl+F in a text that has the keyboard does nothing, the
+/// field does not take the keys, a place is not selected or counted,
+/// Enter or a button does not go on, or Esc leaves the bar.
+#[test]
+fn ctrl_f_finds_words_in_a_files_text() {
+    let folder: PathBuf = project("find_words");
+    std::fs::write(folder.join("notes.txt"), "One two\nthree one\nONE four\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "notes.txt");
+    read_file_to_the_end(&mut program, "notes.txt");
+    let ctrl_f = |program: &mut Program<AppState>| {
+        program.key(Key::Char('f'), Mods { ctrl: true, ..Mods::NONE });
+        frame(program, 1.0 / 60.0);
+    };
+    let look = |program: &mut Program<AppState>| -> (bool, String, String) {
+        in_file(program, "notes.txt", |_, host| {
+            let is_shown: bool = rect(host.ui, FILE.find_bar).h > Epx::ZERO;
+            let count: String = host.ui.text_of(FILE.find_count.node()).unwrap_or_default().to_string();
+            let selected: String = host.ui.runtime.selected_source(FILE.code).unwrap_or_default().to_string();
+            (is_shown, count, selected)
+        })
+    };
+    // A press in the text: it has the keyboard.
+    let text: PointEpx = in_file(&mut program, "notes.txt", |_, host| rect(host.ui, FILE.code).center());
+    tap_at(&mut program, text, 2.0);
+    ctrl_f(&mut program);
+    assert!(look(&mut program).0, "Ctrl+F shows the bar");
+    for letter in "one".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(look(&mut program), (true, "1 of 3".to_string(), "One".to_string()), "typed: the first place");
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(look(&mut program), (true, "2 of 3".to_string(), "one".to_string()), "Enter: the next");
+    let button = |program: &mut Program<AppState>, node: NodeId| in_file(program, "notes.txt", |_, host| rect(host.ui, node).center());
+    let back: PointEpx = button(&mut program, FILE.find_back.node());
+    tap_at(&mut program, back, 3.0);
+    assert_eq!(look(&mut program).1, "1 of 3", "Up: the one before");
+    tap_at(&mut program, back, 3.5);
+    assert_eq!(look(&mut program), (true, "3 of 3".to_string(), "ONE".to_string()), "round at the start");
+    let next: PointEpx = button(&mut program, FILE.find_next.node());
+    tap_at(&mut program, next, 4.0);
+    assert_eq!(look(&mut program).1, "1 of 3", "round at the end");
+    assert!(program.back(), "Esc is the bar's");
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!look(&mut program).0, "Esc closes the bar");
+    // The words selected now, "One", fill the field.
+    in_file(&mut program, "notes.txt", |_, host| host.ui.set_text(FILE.find_text.node(), "four"));
+    ctrl_f(&mut program);
+    let words: String = in_file(&mut program, "notes.txt", |_, host| host.ui.text_of(FILE.find_text.node()).unwrap_or_default().to_string());
+    assert_eq!(words, "One", "the selected words");
+    assert_eq!(look(&mut program).1, "1 of 3");
+}
+
 /// A click again with Pick on a widget goes through the lines of its own
 /// boxes, then to the line that places it (`Tile colorize …`), then to
 /// the boxes around it. A caret on that line outlines the widget.

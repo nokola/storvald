@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::gogo::{SourceByte, WholeSizePx};
+use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -95,7 +95,7 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
 
 /// Reads the file at `path` and says what it holds: a Markdown text read
 /// into blocks by `markdown`, the reader of the Document that shows
-/// Markdown, any other text by `code`'s.
+/// Markdown, any other text by `code`'s, a `.gogo` file's in gogo's colors.
 ///
 /// WARNING: reads the disk, decodes pictures and reads texts into blocks:
 /// call it on a thread.
@@ -122,6 +122,9 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
     match text_of(bytes) {
         Some(text) if text.is_empty() => FileContent::Note("This file is empty.".to_string()),
         Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(markdown.read_markdown(text)),
+        // A `.gogo` file's words in their colors: kinds, properties,
+        // values, comments.
+        Some(text) if ending == "gogo" => FileContent::Text(code.read_code(text, Syntax::Gogo)),
         Some(text) => FileContent::Text(code.read_plain(text)),
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file.")),
     }
@@ -165,6 +168,44 @@ fn without_percent_codes(link: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// The places of `words` in `text`, where each starts, with no notice of
+/// capitals in the letters A to Z. Empty words are found nowhere.
+///
+/// Needed by the find bar (Ctrl+F): a place is where a selection starts,
+/// and `text` is the Document's own text, so a capital found in an
+/// accented letter would move every place after it.
+pub fn places_of(text: &str, words: &str) -> Vec<usize> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let (text, words): (&[u8], &[u8]) = (text.as_bytes(), words.as_bytes());
+    let mut places: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at + words.len() <= text.len() {
+        if text[at..at + words.len()].eq_ignore_ascii_case(words) {
+            places.push(at);
+            at += words.len();
+        } else {
+            at += 1;
+        }
+    }
+    places
+}
+
+/// What the find bar (Ctrl+F) looks for, and where.
+#[derive(Debug, Default)]
+struct Find {
+    /// The words typed; empty when none.
+    words: String,
+    /// Where they are in the text shown, in order.
+    places: Vec<usize>,
+    /// The place selected, among `places`.
+    at: Option<usize>,
+    /// The bar showed in this frame: its field takes the keyboard after
+    /// the layout that shows it (`Host::focus`).
+    is_focus_due: bool,
+}
+
 /// The page of one open file.
 pub struct FilePage {
     /// The project's folder.
@@ -177,6 +218,15 @@ pub struct FilePage {
     reading: Option<Receiver<FileContent>>,
     /// A `.gogo` file's page shows beside its text (`PreviewPage`).
     has_preview: bool,
+    /// The file shows as Markdown, as it reads: the find bar looks in
+    /// that Document, else in the text's.
+    is_markdown: bool,
+    /// The file shows as text, Markdown or not: Ctrl+F has something to
+    /// look in.
+    shows_text: bool,
+    /// The find bar's state while it shows (Ctrl+F); `None` while it does
+    /// not.
+    find: Option<Find>,
     /// A line to select once the text shows (`show_line`).
     line_due: Option<u32>,
 }
@@ -184,7 +234,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, line_due: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None }
     }
 
     /// The page of the file, with line `line` of its text selected and in
@@ -272,6 +322,79 @@ impl FilePage {
 
     /// Shows `content` in its box and hides the others. A `.gogo` file's
     /// text has its page beside it, made at its first show.
+    /// The Document the find bar looks in: the one the file shows in.
+    fn searched(&self) -> NodeId {
+        if self.is_markdown { NAMES.markdown } else { NAMES.code }
+    }
+
+    /// Shows the find bar, with the words selected in the text in its
+    /// field when they are on one line, and looks for its words.
+    fn open_find(&mut self, host: &mut Host<AppState>) {
+        let doc: NodeId = self.searched();
+        let selected: Option<String> = host.ui.runtime.selected_source(doc).filter(|words| !words.is_empty() && !words.contains('\n')).map(str::to_string);
+        if let Some(words) = &selected {
+            host.ui.set_text(NAMES.find_text, words);
+        }
+        host.ui.set_visible(NAMES.find_bar, true);
+        let find: &mut Find = self.find.get_or_insert_with(Find::default);
+        find.is_focus_due = true;
+        let words: String = host.ui.text_of(NAMES.find_text).unwrap_or_default().to_string();
+        self.find_words(host, words);
+    }
+
+    /// Looks for `words` in the text shown and selects the first place
+    /// from the selection's start on, else the first.
+    fn find_words(&mut self, host: &mut Host<AppState>, words: String) {
+        let doc: NodeId = self.searched();
+        let Some(find) = self.find.as_mut() else { return };
+        let text: &str = host.ui.runtime.source_of(doc).unwrap_or_default();
+        find.places = places_of(text, &words);
+        find.words = words;
+        let from: usize = host.ui.runtime.selection_start(doc).map_or(0, |start| start.0);
+        find.at = (!find.places.is_empty()).then(|| find.places.iter().position(|place| *place >= from).unwrap_or(0));
+        self.show_found(host);
+    }
+
+    /// Goes to the next place of the find bar's words, or the one before
+    /// (`is_back`), round at the ends.
+    fn find_step(&mut self, host: &mut Host<AppState>, is_back: bool) {
+        let Some(find) = self.find.as_mut() else { return };
+        let count: usize = find.places.len();
+        if count == 0 {
+            return;
+        }
+        find.at = Some(match (find.at, is_back) {
+            (None, false) => 0,
+            (None, true) => count - 1,
+            (Some(at), false) => (at + 1) % count,
+            (Some(at), true) => (at + count - 1) % count,
+        });
+        self.show_found(host);
+    }
+
+    /// Selects the place found and says which of how many it is: "2 of
+    /// 5", "No results".
+    fn show_found(&mut self, host: &mut Host<AppState>) {
+        let doc: NodeId = self.searched();
+        let Some(find) = self.find.as_ref() else { return };
+        let count: String = match find.at {
+            _ if find.words.is_empty() => String::new(),
+            Some(at) => format!("{} of {}", at + 1, find.places.len()),
+            None => "No results".to_string(),
+        };
+        host.ui.set_text(NAMES.find_count, &count);
+        if let Some(start) = find.at.map(|at| find.places[at]) {
+            host.ui.runtime.select_places(doc, SourceByte(start)..SourceByte(start + find.words.len()));
+        }
+    }
+
+    /// Hides the find bar.
+    fn close_find(&mut self, host: &mut Host<AppState>) {
+        self.find = None;
+        host.ui.set_visible(NAMES.find_bar, false);
+        host.ui.set_text(NAMES.find_count, "");
+    }
+
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
         let is_preview: bool = matches!(content, FileContent::Text(_)) && is_gogo(&self.path);
         host.ui.set_visible(NAMES.split, is_preview);
@@ -281,7 +404,13 @@ impl FilePage {
             let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
             host.nav.show_child_page(NAMES.preview, "preview", move || PreviewPage::new(folder, path));
         }
-        host.ui.set_visible(NAMES.markdown, matches!(content, FileContent::Markdown(_)));
+        self.is_markdown = matches!(content, FileContent::Markdown(_));
+        host.ui.set_visible(NAMES.markdown, self.is_markdown);
+        self.shows_text = matches!(content, FileContent::Markdown(_) | FileContent::Text(_));
+        // A file that shows no text has nothing to look in.
+        if !self.shows_text {
+            self.close_find(host);
+        }
         host.ui.set_visible(NAMES.text, matches!(content, FileContent::Text(_)));
         host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
@@ -304,6 +433,10 @@ impl FilePage {
             }
             FileContent::Note(words) => host.ui.set_text(NAMES.note, &words),
         }
+        // A save: the words are looked for in the text as it is now.
+        if let Some(words) = self.find.as_ref().map(|find| find.words.clone()) {
+            self.find_words(host, words);
+        }
     }
 }
 
@@ -324,6 +457,33 @@ impl Page<AppState> for FilePage {
         self.is_reading()
     }
 
+    /// Ctrl+F: the find bar, over a file that shows as text.
+    fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if key != Key::Char('f') || !mods.ctrl || mods.alt || !self.shows_text {
+            return false;
+        }
+        self.open_find(host);
+        true
+    }
+
+    /// Back (Esc) closes the find bar.
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.find.is_none() {
+            return Back::Leave;
+        }
+        self.close_find(host);
+        Back::Stay
+    }
+
+    /// Gives the find bar's field the keyboard once it is laid out, with
+    /// its words selected: a key typed takes their place.
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        let Some(find) = self.find.as_mut().filter(|find| find.is_focus_due) else { return };
+        find.is_focus_due = false;
+        host.focus(NAMES.find_text);
+        host.ui.input.select_all(&host.ui.page, &mut host.ui.runtime);
+    }
+
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
             // A web page opens in the browser, a mail in the mail program:
@@ -340,6 +500,13 @@ impl Page<AppState> for FilePage {
             }
             // The selection of the text moved: the preview outlines the
             // boxes its line makes.
+            Handler::FindTyped => {
+                let words: String = host.ui.text_of(NAMES.find_text).unwrap_or_default().to_string();
+                self.find_words(host, words);
+            }
+            Handler::FindNext => self.find_step(host, false),
+            Handler::FindBack => self.find_step(host, true),
+            Handler::FindClosed => self.close_find(host),
             Handler::CodeSelected => {
                 if self.has_preview {
                     let line: Option<u32> = FilePage::selected_line(host);

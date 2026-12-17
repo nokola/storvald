@@ -1374,6 +1374,9 @@ pub enum PropKey {
     /// templates is its body (`template TreeItem for_type=folder`), and
     /// so how tall it is when the types have heights.
     RowType,
+    /// `line_numbers=true` on a Document: each line of plain text has its
+    /// number beside it, in a margin at the left as wide as the largest.
+    LineNumbers,
     Other(StrId),
 }
 
@@ -1513,6 +1516,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("level", PropKey::Level),
     ("leaf", PropKey::LeafProp),
     ("type", PropKey::RowType),
+    ("line_numbers", PropKey::LineNumbers),
 ];
 
 impl PropKey {
@@ -1546,7 +1550,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1849,7 +1853,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],

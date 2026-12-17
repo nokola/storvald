@@ -10,23 +10,40 @@ text_theme FileText {
 }
 
 View filePage background=$back {
-    // A Markdown file, as it reads.
-    Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
-        text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
-    // Any other text, a line a line. Beside a `.gogo` file's text, the
-    // page it makes, drawn by gogo (`src/preview_page.rs`); the bar between
-    // them trades their room.
-    Row text width=fill, height=fill, visibility=gone {
-        Document code width=fill, height=fill, min_width=200, padding=16, font="res://assets/Roboto Mono Regular.ttf",
-            font_size=13, font_color=$ink, on:select=CodeSelected
-        Splitter split color=$rule, visibility=gone
-        ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
-            on:picked=BoxPicked
+    Column width=fill, height=fill {
+        // Ctrl+F over a text: the words typed are looked for in it, with
+        // no notice of capitals, and the first place from the selection on
+        // is selected. Enter and the arrows go to the next place and the
+        // one before; Esc and the cross close it.
+        Row findBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
+            Input findText width=260, placeholder_text="Find in the file", font_size=13,
+                on:edit=FindTyped, on:change=FindNext
+            Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
+            Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
+            Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
+            Button findClose .TabClose, text="x", valign=center, on:activate=FindClosed
+        }
+        Layers width=fill, height=fill {
+            // A Markdown file, as it reads.
+            Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
+                text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+            // Any other text, a line a line, each with its number. Beside a
+            // `.gogo` file's text, the page it makes, drawn by gogo
+            // (`src/preview_page.rs`); the bar between them trades their
+            // room.
+            Row text width=fill, height=fill, visibility=gone {
+                Document code width=fill, height=fill, min_width=200, padding=16, font="res://assets/Roboto Mono Regular.ttf",
+                    font_size=13, font_color=$ink, line_numbers=true, on:select=CodeSelected
+                Splitter split color=$rule, visibility=gone
+                ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
+                    on:picked=BoxPicked
+            }
+            // A picture, whole: made smaller to the pane, never larger than
+            // it is. The code writes its size into the two `max_` words.
+            Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, margin=16,
+                halign=center, valign=center, visibility=gone
+            // What a file is that shows in none of them.
+            Label note text="", width=fill, padding=32, wrap=true, font_size=14, font_color=$dim, visibility=gone
+        }
     }
-    // A picture, whole: made smaller to the pane, never larger than it is.
-    // The code writes its size into the two `max_` words.
-    Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, margin=16,
-        halign=center, valign=center, visibility=gone
-    // What a file is that shows in none of them.
-    Label note text="", width=fill, padding=32, wrap=true, font_size=14, font_color=$dim, visibility=gone
 }

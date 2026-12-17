@@ -114,4 +114,30 @@ View projectPage background=$back {
             }
         }
     }
+    // Ctrl+P: a file of the project by letters of its name. With none
+    // typed, the files opened last; typed, the files whose path has the
+    // letters in their order, those with them in their own name first.
+    // Enter opens the first, a press or Enter on a row that one; Esc
+    // closes it.
+    Column goTo width=560, halign=center, valign=top, margin_top=48, padding=8, spacing=6, background=$side,
+        border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
+        Input goToText width=fill, placeholder_text="Go to a file: letters of its name", font_size=13,
+            on:edit=GoToTyped, on:change=GoToPicked
+        List goToFiles width=fill, height=340, select=one, on:activate=GoToFile {
+            empty {
+                Label goToNone text="No file has these letters.", padding=8, font_size=12, font_color=$dim
+            }
+            repeat goToRows by $item.path {
+                ListItem padding=4, padding_left=8, padding_right=8 {
+                    Row width=fill, spacing=10 {
+                        Label text=$item.name, font_size=13, font_color=$ink
+                        // Its folder: two files may have one name.
+                        Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=center
+                    }
+                    when hovered background=$hover
+                    when selected background=$pick
+                }
+            }
+        }
+    }
 }

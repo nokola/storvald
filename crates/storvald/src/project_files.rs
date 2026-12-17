@@ -115,11 +115,12 @@ pub(crate) fn count(folder: &Path, path: &str) -> Option<Progress> {
     progress_of(&String::from_utf8_lossy(&text))
 }
 
-/// The folders of a project and the todo files in them, all of them but
-/// what git ignores.
+/// The folders of a project, its files and the todo files among them,
+/// all of them but what git ignores.
 ///
 /// Needed for the percent a folder's row shows: it is of every todo file
 /// in the folder, at any depth, and a closed folder's files have no rows.
+/// And for Ctrl+P, which finds any file of the project by its name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TodoFiles {
     /// Every folder that was looked into, the project's own as "".
@@ -127,6 +128,8 @@ pub struct TodoFiles {
     /// Every file in them that is a todo file by its name, with items in
     /// it or none.
     pub(crate) files: HashSet<String>,
+    /// Every file in them, by its path from the project's folder.
+    pub(crate) every_file: HashSet<String>,
 }
 
 impl TodoFiles {
@@ -141,8 +144,11 @@ impl TodoFiles {
             let Some(key) = key_of(folder, entry.path()) else { continue };
             if entry.file_type().is_some_and(|kind| kind.is_dir()) {
                 found.folders.insert(key);
-            } else if is_todo_file(&key) {
-                found.files.insert(key);
+            } else {
+                if is_todo_file(&key) {
+                    found.files.insert(key.clone());
+                }
+                found.every_file.insert(key);
             }
         }
         found

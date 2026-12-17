@@ -1313,6 +1313,14 @@ impl PageUi {
         boxes_at(&self.page, self.kept.frame(), self.to_page(at), out);
     }
 
+    /// Gives the keyboard to `node` of this page alone (`Host::focus`).
+    ///
+    /// Returns the events the hand-over raised: a field that had the
+    /// keyboard commits its text (`on:change`).
+    pub(crate) fn focus(&mut self, node: impl NodeName) -> EventList {
+        self.input.focus_on(&self.page, &mut self.runtime, self.kept.frame(), Some(node.node()))
+    }
+
     /// Whether `at` is on the `above_children` node or inside it.
     ///
     /// Needed so a finger that lands on a part painted over a child page

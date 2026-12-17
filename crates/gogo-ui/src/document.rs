@@ -37,6 +37,14 @@ pub(crate) const LIST_INDENT_EM: f32 = 1.6;
 /// The room between an item's bullet or number and its words, in ems.
 const MARKER_GAP_EM: f32 = 0.4;
 
+/// The room between a line's number and its words, in ems
+/// (`line_numbers=true`).
+const LINE_NUMBER_GAP_EM: f32 = 1.2;
+
+/// How much of the text's color a line's number takes, out of 255: dim
+/// beside the words, on a light page and a dark one.
+const LINE_NUMBER_SHARE: u32 = 115;
+
 /// How far a quote's words move in for each quote they are in, in ems.
 const QUOTE_INDENT_EM: f32 = 1.0;
 
@@ -274,6 +282,8 @@ pub(crate) struct ViewPlace<'a> {
     /// Where the text starts below the top of the content: under the
     /// Document's statics.
     pub(crate) text_top: Epx,
+    /// Each line of plain text shows its number (`line_numbers=true`).
+    pub(crate) is_numbered: bool,
 }
 
 /// What `DocumentView::lay_out` did.
@@ -384,8 +394,16 @@ pub(crate) struct DocumentView {
     pub(crate) taps_serial: u64,
     /// Where the text's top-left sits in the Document's own space, with
     /// its content at offset 0: inside its padding and border, under its
-    /// statics.
+    /// statics, right of its lines' numbers.
     pub(crate) text_origin: PointEpx,
+    /// The room left of the text that its lines' numbers take
+    /// (`line_numbers=true`); 0 without them.
+    pub(crate) gutter: Epx,
+    /// The digits and the font size `gutter` was measured for.
+    gutter_for: (usize, Epx),
+    /// The shown blocks' markers are lines' numbers: shown blocks are
+    /// written again when it turns.
+    is_numbered: bool,
     /// The offset the shown blocks were placed for: the draw reads this,
     /// not the look's offset, which learns of a correction a frame later.
     pub(crate) scroll: Epx,
@@ -457,6 +475,9 @@ impl DocumentView {
             task_checks_key: (crate::page::NO_NODE, 0),
             taps_serial: 0,
             text_origin: PointEpx::ZERO,
+            gutter: Epx::ZERO,
+            gutter_for: (0, Epx::ZERO),
+            is_numbered: false,
             scroll: Epx::ZERO,
             scroll_range: Epx::ZERO,
             content_height: Epx::ZERO,
@@ -747,6 +768,10 @@ impl DocumentView {
             self.task_checks_key = task_checks_key;
             self.is_read = true;
         }
+        if at.is_numbered != self.is_numbered {
+            self.is_numbered = at.is_numbered;
+            self.is_read = true;
+        }
         let is_read: bool = self.is_read;
         self.is_read = false;
         if self.show(top, at, text, rich_texts, is_read) {
@@ -813,6 +838,14 @@ impl DocumentView {
                         BlockKind::ListItem { number, .. } if number.is_some() || !self.blocks.is_task(index) => {
                             let marker: RichId = self.take_rich(rich_texts);
                             write_marker(number, at.bullet, &mut rich_texts[marker.index()]);
+                            marker
+                        }
+                        BlockKind::Line if at.is_numbered => {
+                            let marker: RichId = self.take_rich(rich_texts);
+                            let out: &mut RichText = &mut rich_texts[marker.index()];
+                            out.clear();
+                            let mut digits: [u8; 24] = [0; 24];
+                            out.push(number_text(index as u64 + 1, &mut digits));
                             marker
                         }
                         _ => NO_RICH,
@@ -1523,6 +1556,23 @@ fn narrowest_with_pictures(words: RichStr<'_>, at: &ViewPlace<'_>, text: &dyn Te
     text.narrowest_wrap_rich(words.with_boxes(&boxes), at.measure.font_size, at.font)
 }
 
+/// The room left of a Document's text that the numbers of its `lines`
+/// lines take (`line_numbers=true`): the largest number's width, then the
+/// room before the words. Measured again only when the count of digits or
+/// the font size changed since `view`'s last.
+///
+/// Needed so the text moves right by as much as its numbers need: a file
+/// of 9 lines and one of 12,000 differ by four digits.
+pub(crate) fn line_number_room(view: &mut DocumentView, lines: usize, font_size: Epx, font: Option<&str>, text: &dyn TextMeasure) -> Epx {
+    const ZEROS: &str = "00000000000000000000";
+    let digits: usize = (lines.max(1).ilog10() as usize + 1).min(ZEROS.len());
+    if view.gutter_for != (digits, font_size) {
+        view.gutter_for = (digits, font_size);
+        view.gutter = text.measure(&ZEROS[..digits], font_size, None, font).w + font_size * LINE_NUMBER_GAP_EM;
+    }
+    view.gutter
+}
+
 /// Writes an item's bullet, or its number and a dot, into `out`.
 fn write_marker(number: Option<u64>, bullet: &str, out: &mut RichText) {
     out.clear();
@@ -1558,6 +1608,9 @@ fn write_marker(number: Option<u64>, bullet: &str, out: &mut RichText) {
 pub struct TextReader {
     #[cfg(feature = "markdown")]
     pub(crate) formats: crate::markdown::MarkdownFormats,
+    /// The colors of code's words (`read_code`), from the Document's
+    /// text color.
+    pub(crate) code: crate::syntax::CodeColors,
 }
 
 impl TextReader {
@@ -1575,6 +1628,20 @@ impl TextReader {
     pub fn read_plain(&self, text: String) -> ReadText {
         let mut read: ReadBlocks = ReadBlocks::default();
         read_plain(&text, &mut read.blocks, &mut read.sources);
+        ReadText { text, read }
+    }
+
+    /// `text`, code in `syntax`'s language, read as `read_plain` reads
+    /// it, each word in its color (`syntax::CodeColors`): a `.gogo` file's
+    /// kinds, properties and comments apart at a glance. With
+    /// `Syntax::None`, `read_plain`.
+    ///
+    /// Gotcha: when the Document's colors changed since its reader was
+    /// taken (its text turned light), the next frame reads the text
+    /// again itself, in the new colors.
+    pub fn read_code(&self, text: String, syntax: crate::syntax::Syntax) -> ReadText {
+        let mut read: ReadBlocks = ReadBlocks { syntax, code: (syntax != crate::syntax::Syntax::None).then(|| self.code.clone()), ..ReadBlocks::default() };
+        read_code(&text, syntax, &self.code, &mut read.blocks, &mut read.sources);
         ReadText { text, read }
     }
 }
@@ -1609,6 +1676,10 @@ pub(crate) struct ReadBlocks {
     /// The formats a Markdown text was read in; `None` for plain text.
     #[cfg(feature = "markdown")]
     pub(crate) formats: Option<crate::markdown::MarkdownFormats>,
+    /// The language a plain text was colored as (`TextReader::read_code`).
+    pub(crate) syntax: crate::syntax::Syntax,
+    /// The colors it was colored in; `None` for a text not colored.
+    pub(crate) code: Option<crate::syntax::CodeColors>,
 }
 
 impl ReadBlocks {
@@ -1632,6 +1703,33 @@ pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap
         sources.note(out.letters().len(), at, true);
         out.push(line.strip_suffix('\r').unwrap_or(line));
         at += line.len() + 1;
+    }
+    sources.end(out.letters().len(), source.len());
+}
+
+/// Reads `source`, code in `syntax`'s language, into `out` as `read_plain`
+/// does, each word that is a keyword, a kind, a property and so on in its
+/// format of `colors`.
+pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &crate::syntax::CodeColors, out: &mut Blocks, sources: &mut SourceMap) {
+    if syntax == crate::syntax::Syntax::None {
+        return read_plain(source, out, sources);
+    }
+    out.clear();
+    sources.clear();
+    let mut at: usize = 0;
+    let mut quotes: u8 = 0;
+    for raw in source.split('\n') {
+        out.push_block(BlockKind::Line);
+        sources.note(out.letters().len(), at, true);
+        let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
+        let mut written: usize = 0;
+        crate::syntax::gogo_words(line, &mut quotes, |start, end, word| {
+            out.push(&line[written..start]);
+            out.push_with(&line[start..end], colors.of(word));
+            written = end;
+        });
+        out.push(&line[written..]);
+        at += raw.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
 }
@@ -1687,6 +1785,14 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+            }
+            // A line's number, at the right of the room left of the text,
+            // on the line's first row.
+            BlockKind::Line if shown.marker != NO_RICH => {
+                let room: Epx = (view.gutter - em * LINE_NUMBER_GAP_EM).max(Epx::ZERO);
+                let marker: RectEpx = RectEpx { x: words.x - view.gutter, y: words.y, w: room, h: words.h };
+                let dim: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
+                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: dim, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {
                 let thin = |rect: RectEpx| Draw::Quad { rect, color: table_line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border };
@@ -1764,6 +1870,7 @@ mod tests {
         view.end_read();
         let at: ViewPlace<'_> = ViewPlace {
             task_checks: &[],
+            is_numbered: false,
             measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
             font: None,
             bullet: BULLET,
@@ -1806,6 +1913,7 @@ mod tests {
         fn at(&self) -> ViewPlace<'static> {
             ViewPlace {
                 task_checks: &[],
+            is_numbered: false,
                 measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
                 font: None,
                 bullet: BULLET,

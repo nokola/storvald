@@ -8,7 +8,8 @@ use gogo_ui::layout::{FixedAdvance, RectEpx, ShownRich, TextMeasure};
 use gogo_ui::page::Action;
 use gogo_ui::rich::{FormatId, LinkId, RichStr};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Buttons, Draw, Epx, EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, SizeEpx, SourceByte, Touch, compile, has_errors};
+use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, RichId};
+use gogo_ui::{Buttons, CodeColors, CodeWord, Draw, Epx, EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, SizeEpx, SourceByte, Syntax, Touch, compile, has_errors};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
 
@@ -423,6 +424,90 @@ fn plain_text_on_a_document_shows_a_line_a_block() {
     let four: RectEpx = fx.rect_of("four").expect("line four");
     assert_eq!(two.y, one.y + one.h, "no room between lines");
     assert_eq!(four.y, two.y + two.h * 2.0, "an empty line is one line tall");
+}
+
+/// A Document with `line_numbers=true` shows each line of its plain text
+/// with its number at its left, on the line's row, in a margin as wide as
+/// the largest number; the words move right by it. A drag over words
+/// still selects the words under the mouse, and the highlight lies under
+/// them. A Markdown text shows no numbers.
+///
+/// Red when a line has no number or another line's, a number lies over
+/// the words, the margin does not grow with the digits, a press lands a
+/// margin away from the words under it, or Markdown is numbered.
+#[test]
+fn a_plain_texts_lines_show_their_numbers() {
+    let mut fx: Fx = Fx::new(&PAGE.replace("Document doc height=300,", "Document doc height=300, line_numbers=true,"));
+    let doc: NodeId = fx.id("doc");
+    let lines = |count: u32| (1..=count).map(|line| format!("line {line}")).collect::<Vec<String>>().join("\n");
+    fx.rt.set_text(&mut fx.page, doc, &lines(9));
+    fx.frame();
+    let nine_x: Epx = fx.rect_of("line 1").expect("line 1").x;
+    fx.rt.set_text(&mut fx.page, doc, &lines(10));
+    fx.frame();
+    let texts: Vec<(String, RectEpx)> = fx.texts();
+    let number = |of: &str| texts.iter().find(|(text, _)| text == of).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("the number {of} shows"));
+    let (one, ten): (RectEpx, RectEpx) = (fx.rect_of("line 1").expect("line 1"), fx.rect_of("line 10").expect("line 10"));
+    assert!(number("1").right() <= one.x && number("1").y == one.y, "1 left of its line, on its row: {:?} {one:?}", number("1"));
+    assert!(number("10").right() <= ten.x && number("10").y == ten.y, "10 on line 10's row");
+    // 8.25 epx a digit in 15 epx text: one more digit, the words that much
+    // further right.
+    assert_eq!(one.x - nine_x, Epx(8.25), "the margin grows by a digit");
+    fx.mouse(Phase::Down, fx.letter("line 3", 0), 1.0, Mods::NONE);
+    fx.mouse(Phase::Move, fx.letter("line 3", 4), 0.05, Mods::NONE);
+    fx.mouse(Phase::Up, fx.letter("line 3", 4), 0.05, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("line"), "the words under the mouse");
+    let three: RectEpx = fx.rect_of("line 3").expect("line 3");
+    assert!(fx.highlights().iter().all(|rect| rect.x >= three.x), "the highlight under the words: {:?} {three:?}", fx.highlights());
+    // Code turns them off: the words move back in the same frame.
+    fx.rt.set_prop(doc, gogo_ui::prop::LINE_NUMBERS, false);
+    fx.frame();
+    assert!(fx.rect_of("line 1").expect("line 1").x + Epx(20.0) < nine_x && !fx.texts().iter().any(|(text, _)| text == "1"), "no numbers, no margin");
+    fx.rt.set_prop(doc, gogo_ui::prop::LINE_NUMBERS, true);
+    fx.rt.set_markdown(&mut fx.page, doc, "# Title\n\nWords.");
+    fx.frame();
+    assert!(!fx.texts().iter().any(|(text, _)| text == "1" || text == "2"), "no numbers on Markdown: {:?}", fx.texts());
+    assert!(fx.rect_of("Words.").expect("the words").x + Epx(20.0) < nine_x, "no margin for numbers on Markdown");
+}
+
+/// Code read as gogo (`TextReader::read_code`) shows each word in its
+/// color, on the lines a plain read gives, with the same letters. Its
+/// colors follow the text's color: text turned dark reads the text again
+/// in a light page's colors.
+///
+/// Red when a word shows in the text's own color, a line's letters
+/// change, or a text whose color turned keeps the colors it was read in.
+#[test]
+fn gogo_code_shows_its_words_in_their_colors() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let read = fx.rt.text_reader(&fx.page, doc).read_code("Button copy text=\"Copy\"\n// a tool".to_string(), Syntax::Gogo);
+    fx.rt.set_read_text(&mut fx.page, doc, read);
+    fx.frame();
+    let colors = |fx: &Fx, start: &str| -> Vec<(String, Option<[u8; 4]>)> {
+        let rich: RichId = fx.draws.iter().find_map(|draw| match draw {
+            Draw::RichText { rich, .. } if fx.page.rich(*rich).text().starts_with(start) => Some(*rich),
+            _ => None,
+        }).unwrap_or_else(|| panic!("`{start}` shows"));
+        let shown: RichStr<'_> = fx.page.rich(rich);
+        shown.spans().map(|(range, format)| (shown.text()[range].to_string(), shown.format(format).color.map(|color| color.0))).collect()
+    };
+    // gogo's text color is light: a dark page's colors.
+    let dark_page = |word: CodeWord| CodeColors::new(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF)).of(word).color.map(|color| color.0);
+    let light_page_kind: Option<[u8; 4]> = CodeColors::new(Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020)).of(CodeWord::Kind).color.map(|color| color.0);
+    assert_eq!(colors(&fx, "Button"), [("Button".to_string(), dark_page(CodeWord::Kind)), (" copy ".to_string(), None), ("text".to_string(), dark_page(CodeWord::Property)), ("=".to_string(), None), ("\"Copy\"".to_string(), dark_page(CodeWord::Quoted))]);
+    assert_eq!(colors(&fx, "// a tool"), [("// a tool".to_string(), dark_page(CodeWord::Comment))]);
+    fx.rt.set_prop(doc, gogo_ui::prop::FONT_COLOR, Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
+    fx.frame();
+    assert_eq!(colors(&fx, "Button")[0], ("Button".to_string(), light_page_kind), "dark text: a light page's colors");
+    // A text read in the colors before the text turned light again is
+    // read again in the colors it shows in.
+    let read = fx.rt.text_reader(&fx.page, doc).read_code("Label late\n".to_string(), Syntax::Gogo);
+    fx.rt.set_prop(doc, gogo_ui::prop::FONT_COLOR, Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF));
+    fx.frame();
+    fx.rt.set_read_text(&mut fx.page, doc, read);
+    fx.frame();
+    assert_eq!(colors(&fx, "Label")[0], ("Label".to_string(), dark_page(CodeWord::Kind)), "a read in old colors is read again");
 }
 
 /// `source_of` gives the text code wrote on a Document as written, marks

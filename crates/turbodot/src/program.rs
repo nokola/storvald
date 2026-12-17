@@ -2524,12 +2524,41 @@ impl<A: App> Program<A> {
             return;
         }
         let taken: Option<(PageId, EventList)> = if gogo_ui::Input::is_tabs_key(key, mods) { self.tabs_key(key, mods) } else { None };
+        if taken.is_none() && self.shortcut(key, mods) {
+            return;
+        }
         let Some((id, events)) = taken.or_else(|| self.stack.key(key, mods)) else { return };
         // One at a time: what a page asked for at an event is carried
         // out before it hears the next.
         for event in &events {
             self.hand_events(id, std::slice::from_ref(event));
         }
+    }
+
+    /// Offers a key held with Ctrl or Alt to the pages as a shortcut
+    /// (`Page::shortcut`): the page that has the keyboard first, then
+    /// each page that holds it, out to the first one. With the keyboard on
+    /// no page, the topmost page drawn starts.
+    ///
+    /// Needed before the control that has the keyboard hears the key: a
+    /// press in a text gives the text the keyboard, and Ctrl+F there is
+    /// its page's.
+    ///
+    /// Returns whether a page took it. A key with neither Ctrl nor Alt
+    /// asks no page.
+    pub fn shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        if !(mods.ctrl || mods.alt) {
+            return false;
+        }
+        let mut at: Option<PageId> = self.stack.focused().or_else(|| self.stack.order.iter().rev().copied().find(|id| !is_set(&self.is_asleep, *id) && self.stack.get(*id).kept.is_laid_out()));
+        while let Some(id) = at {
+            if self.call(id, |page, host| page.shortcut(host, key, mods)) {
+                self.carry_out_requests();
+                return true;
+            }
+            at = self.parent_of[id.index()].map(|(parent, _)| parent);
+        }
+        false
     }
 
     /// Hands a `Tabs`' key (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W:
@@ -3522,6 +3551,14 @@ impl<A: App> Program<A> {
         if self.stack.cancel_drag() {
             return true;
         }
+        // A child page that has the keyboard, and the pages that hold it,
+        // are asked before a selection is dropped: a find bar that
+        // selected what it found closes at the first Esc.
+        let top: PageId = self.top();
+        if self.back_to_focused(top) {
+            self.carry_out_requests();
+            return true;
+        }
         // A Document's selection goes first, as on a phone: the back key
         // drops it, and the page stays.
         if self.stack.drop_selection() {
@@ -4070,6 +4107,24 @@ impl<A: App> Program<A> {
             Back::Stay => true,
             Back::Leave => self.leave(),
         }
+    }
+
+    /// Asks the child page that has the keyboard, then each page that
+    /// holds it, out to `top` (not asked here), whether back is theirs.
+    ///
+    /// Needed so a panel a child page opened closes at back while it has
+    /// the keyboard: a find bar in a page shown in a tab closes at Esc.
+    ///
+    /// Returns true when one said `Back::Stay`.
+    fn back_to_focused(&mut self, top: PageId) -> bool {
+        let mut at: Option<PageId> = self.stack.focused().filter(|id| *id != top && self.parent_of[id.index()].is_some());
+        while let Some(id) = at.filter(|id| *id != top) {
+            if self.call(id, |page, host| page.back(host)) == Back::Stay {
+                return true;
+            }
+            at = self.parent_of[id.index()].map(|(parent, _)| parent);
+        }
+        false
     }
 
     /// Hides the topmost Popup that shows on `top` or on a child page

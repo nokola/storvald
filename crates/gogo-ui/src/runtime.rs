@@ -5631,13 +5631,20 @@ impl Runtime {
         if self.resolved.placement.len() != page.nodes.len() {
             self.resolve_retained(page);
         }
+        let code: crate::syntax::CodeColors = self.code_colors(page, node);
         #[cfg(feature = "markdown")]
         {
             let theme: Option<TextThemeDef> = self.text_theme_of(page, node).copied();
-            crate::document::TextReader { formats: self.markdown_formats(page, node, theme.as_ref()) }
+            crate::document::TextReader { formats: self.markdown_formats(page, node, theme.as_ref()), code }
         }
         #[cfg(not(feature = "markdown"))]
-        crate::document::TextReader {}
+        crate::document::TextReader { code }
+    }
+
+    /// The colors of code's words on the Document `node`
+    /// (`TextReader::read_code`): gogo's for its text color.
+    fn code_colors(&self, page: &Page, node: NodeId) -> crate::syntax::CodeColors {
+        crate::syntax::CodeColors::new(self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR))
     }
 
     /// Shows `read`, a text read into blocks on another thread
@@ -5671,13 +5678,14 @@ impl Runtime {
         assert!(page.nodes[node].kind == Kind::Document, "`set_read_text` shows a text on a Document, and node {node:?} is a {:?}", page.nodes[node].kind);
         let crate::document::ReadText { text, read } = read;
         let is_markdown: bool = read.is_markdown();
+        let syntax: crate::syntax::Syntax = read.syntax;
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.is_same(&text, is_markdown, folder) => return,
+            Some(kept) if kept.is_same(&text, is_markdown, syntax, folder) => return,
             Some(kept) => {
                 kept.source = text;
-                kept.wrote(is_markdown, folder, Some(read));
+                kept.wrote(is_markdown, syntax, folder, Some(read));
             }
-            None => self.document_sources.push(DocumentSource::new(node, text, is_markdown, folder, Some(read))),
+            None => self.document_sources.push(DocumentSource::new(node, text, is_markdown, syntax, folder, Some(read))),
         }
         #[cfg(feature = "markdown")]
         self.owe_tasks(node);
@@ -5901,14 +5909,15 @@ impl Runtime {
     /// plain, for the next frame to read (`read_documents`). The same text
     /// written again changes nothing.
     fn set_document_source(&mut self, node: NodeId, source: &str, is_markdown: bool, folder: Option<&Path>) {
+        let syntax: crate::syntax::Syntax = crate::syntax::Syntax::None;
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.is_same(source, is_markdown, folder) => return,
+            Some(kept) if kept.is_same(source, is_markdown, syntax, folder) => return,
             Some(kept) => {
                 kept.source.clear();
                 kept.source.push_str(source);
-                kept.wrote(is_markdown, folder, None);
+                kept.wrote(is_markdown, syntax, folder, None);
             }
-            None => self.document_sources.push(DocumentSource::new(node, source.to_string(), is_markdown, folder, None)),
+            None => self.document_sources.push(DocumentSource::new(node, source.to_string(), is_markdown, syntax, folder, None)),
         }
         #[cfg(feature = "markdown")]
         self.owe_tasks(node);
@@ -5927,6 +5936,14 @@ impl Runtime {
         let mut sources: Vec<DocumentSource> = std::mem::take(&mut self.document_sources);
         for kept in sources.iter_mut() {
             let theme: Option<TextThemeDef> = self.text_theme_of(page, kept.node).copied();
+            // Code is read again in the colors of this frame's text color.
+            if kept.syntax != crate::syntax::Syntax::None {
+                let colors: crate::syntax::CodeColors = self.code_colors(page, kept.node);
+                if kept.code.as_ref() != Some(&colors) {
+                    kept.code = Some(colors);
+                    kept.is_owed = true;
+                }
+            }
             #[cfg_attr(not(feature = "markdown"), allow(unused_mut))]
             let mut code_background: Option<Color_Straight_Srgb_4xU8_RGBA> = None;
             #[cfg(feature = "markdown")]
@@ -5959,21 +5976,27 @@ impl Runtime {
             // Blocks read on another thread (`set_read_text`) show as they
             // are, unless they were read in other formats than this
             // frame's: then the text is read again here.
+            let is_code_read_as_now = |read: &crate::document::ReadBlocks| read.syntax == kept.syntax && read.code.as_ref() == kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
             #[cfg(feature = "markdown")]
-            let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(|read| read.formats.as_ref() == kept.formats.as_ref().filter(|_| kept.is_markdown));
+            let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(|read| read.formats.as_ref() == kept.formats.as_ref().filter(|_| kept.is_markdown) && is_code_read_as_now(read));
             #[cfg(not(feature = "markdown"))]
-            let read: Option<crate::document::ReadBlocks> = kept.read.take();
+            let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(is_code_read_as_now);
             match read {
                 Some(read) => view.start_read_from(read.blocks, read.sources),
                 None => {
                     let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
+                    let code: Option<&crate::syntax::CodeColors> = kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
                     #[cfg(feature = "markdown")]
-                    match kept.formats.as_ref().filter(|_| kept.is_markdown) {
-                        Some(formats) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
-                        None => crate::document::read_plain(&kept.source, blocks, sources),
+                    match (kept.formats.as_ref().filter(|_| kept.is_markdown), code) {
+                        (Some(formats), _) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
+                        (None, Some(code)) => crate::document::read_code(&kept.source, kept.syntax, code, blocks, sources),
+                        (None, None) => crate::document::read_plain(&kept.source, blocks, sources),
                     }
                     #[cfg(not(feature = "markdown"))]
-                    crate::document::read_plain(&kept.source, blocks, sources);
+                    match code {
+                        Some(code) => crate::document::read_code(&kept.source, kept.syntax, code, blocks, sources),
+                        None => crate::document::read_plain(&kept.source, blocks, sources),
+                    }
                 }
             }
             view.end_read();
@@ -6154,6 +6177,13 @@ impl Runtime {
             // `i` for task `i`.
             let template: NodeId = self.task_template_of(page, node);
             let task_checks: &[NodeId] = self.text_placed.iter().find(|group| group.host == node && group.template == template).map_or(&[], |group| group.nodes.as_slice());
+            // Each line's number left of the text, for plain text: a
+            // Markdown text's blocks are no lines.
+            let is_numbered: bool = res.bool(page, node, PropKey::LineNumbers).unwrap_or(false) && !view.blocks.is_empty() && view.blocks.kind(0) == crate::blocks::BlockKind::Line;
+            let font_name: Option<&str> = (font != NO_STR).then(|| &*page.strings[font]);
+            let gutter: Epx = if is_numbered { crate::document::line_number_room(view, view.blocks.len(), font_size, font_name, text) } else { Epx::ZERO };
+            view.gutter = gutter;
+            let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
                 measure: crate::document::Measure {
                     width: inner.w,
@@ -6172,6 +6202,7 @@ impl Runtime {
                 scroll,
                 text_top,
                 task_checks,
+                is_numbered,
             };
             let laid: crate::document::LaidOut = view.lay_out(&at, text, &mut page.rich_texts, &mut scratch, &mut found);
             view.text_origin = PointEpx { x: inner.x - rect.x, y: inner.y - rect.y + text_top };
@@ -9202,6 +9233,10 @@ struct DocumentSource {
     folder: Option<PathBuf>,
     /// Markdown (`set_markdown`), else plain text (`set_text`).
     is_markdown: bool,
+    /// The language a plain text is colored as (`TextReader::read_code`).
+    syntax: crate::syntax::Syntax,
+    /// The colors code was last read in: others read it again.
+    code: Option<crate::syntax::CodeColors>,
     /// Written since the last frame: the frame reads it.
     is_owed: bool,
     /// The formats of its parts it was last read in: others read it again.
@@ -9220,12 +9255,14 @@ struct DocumentSource {
 }
 
 impl DocumentSource {
-    fn new(node: NodeId, source: String, is_markdown: bool, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {
+    fn new(node: NodeId, source: String, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {
         DocumentSource {
             node,
             source,
             folder: folder.map(Path::to_path_buf),
             is_markdown,
+            code: read.as_ref().and_then(|read| read.code.clone()),
+            syntax,
             is_owed: true,
             #[cfg(feature = "markdown")]
             formats: None,
@@ -9236,16 +9273,20 @@ impl DocumentSource {
         }
     }
 
-    /// Whether `source`, read as `is_markdown` says, with pictures in
-    /// `folder`, is what it already shows.
-    fn is_same(&self, source: &str, is_markdown: bool, folder: Option<&Path>) -> bool {
-        self.source == source && self.is_markdown == is_markdown && self.folder.as_deref() == folder
+    /// Whether `source`, read as `is_markdown` and `syntax` say, with
+    /// pictures in `folder`, is what it already shows.
+    fn is_same(&self, source: &str, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>) -> bool {
+        self.source == source && self.is_markdown == is_markdown && self.syntax == syntax && self.folder.as_deref() == folder
     }
 
     /// After a new `source` was written: it is read at the next frame,
     /// from `read` when blocks were read on another thread.
-    fn wrote(&mut self, is_markdown: bool, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) {
+    fn wrote(&mut self, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) {
         self.is_markdown = is_markdown;
+        self.syntax = syntax;
+        if let Some(code) = read.as_ref().and_then(|read| read.code.clone()) {
+            self.code = Some(code);
+        }
         if self.folder.as_deref() != folder {
             self.folder = folder.map(Path::to_path_buf);
         }
