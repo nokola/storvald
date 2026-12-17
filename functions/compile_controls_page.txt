@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 3152539 in all.
+# `compile_controls_page` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 3152676 in all.
 # A function's own code only: what it calls is counted at the called function.
 274830 _int_malloc
 250958 <gogo_ui::compile::Compiler>::node_inner'2
-221259 __memcpy_avx_unaligned_erms
+221263 __memcpy_avx_unaligned_erms
 207894 <gogo_ui::page::PropKey>::from_word
 170758 gogo_ui::lexer::lex
-153959 _int_free_merge_chunk
-138354 __memcmp_avx2_movbe
+153974 _int_free_merge_chunk
+138376 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 109455 free
 81928 <gogo_ui::page::Page>::intern
@@ -19,7 +19,7 @@
 46336 _int_free_maybe_trim
 45149 __libc_malloc2
 44394 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-40488 unlink_chunk.isra.0
+40545 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 32822 _int_free_chunk
@@ -97,7 +97,7 @@
 1740 <gogo_ui::surface::SurfaceDraw>::of_by_id
 1643 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
 1629 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
-1571 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
+1610 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1479 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#26}>>>::from_iter
 1446 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
