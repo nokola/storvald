@@ -807,6 +807,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Not called in a frame that did not lay page out: nothing of it
     /// changed. Page laid out while it was not drawn (cached, under a
     /// fullscreen page) is called in first frame it is drawn again.
+    /// Called too in a frame that laid out a child page of page that
+    /// explains a box (`PageUi::explain_size_of`): its `size_story` is
+    /// new.
     ///
     /// What page writes here is laid out once more before the draw, and
     /// that layout makes no second call. A child page of this

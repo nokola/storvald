@@ -160,6 +160,17 @@ no folder dialog, no sound, no setting it saves.
     look and a `transition` of 0.08 s between them. Check:
     `a_menu_button_looks_hovered_under_the_mouse_and_pressed_under_a_press`
     (`crates/storvald/tests/home.rs`).
+  - 2026-12-16 (the user, after "Copy" beside a file's path read as plain
+    text): "make it look like a button, not plain text. In general UI -
+    everything that's clickable, should look clickable - buttons, links
+    etc."
+    SHIPPED 2026-12-16 (Claude): `ToolPick`, the style of the preview's
+    toolbar tools, rests on a plate (`$rule`) and has a held look; "Copy"
+    wears `QuietButton`. Audit of Storvald's pages: Home's menu
+    (`MenuButton`), Back and About (`QuietButton`) had plates; Markdown
+    links are the accent, underlined; list rows and the tree's rows
+    light up under the mouse; a tab's "x" stays a sign. Q1 bears on it:
+    a gogo Button with no look of its own still draws none.
 
 - <span style='color:red'>TODO</span> **MP2: Home looks like a game: a menu at the left, recent projects at the right.**
   The user's parts: at the left an icon and the title "Storvald", the

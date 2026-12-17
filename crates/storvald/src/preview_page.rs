@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, EventKind, HoverPhase, NO_STR, NodeId, NodeName, Phase, PointEpx, Severity, SizeEpx, compile_with};
+use turbodot::gogo;
+use turbodot::gogo::page::When;
+use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
@@ -106,12 +108,46 @@ struct Preview {
     /// The page has a `repeat`: the toolbar shows how many made-up rows
     /// it gets.
     has_repeats: bool,
+    /// Where each word of the page's boxes is written (`WordLines`).
+    words: Words,
 }
 
 impl Preview {
     /// A compile that brought no page: `problem` says why.
     fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
-        Preview { page: None, problem: Some(problem), uses, stamp, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false }
+        Preview { page: None, problem: Some(problem), uses, stamp, lines: Vec::new(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
+    }
+}
+
+/// Where each word of a page's boxes is written, as the file of the
+/// project it is in.
+#[derive(Default)]
+struct Words {
+    /// The line each word is written on, each file as `uses` named it.
+    lines: WordLines,
+    /// Each `uses` name with the file of the project it found.
+    asked: Vec<(String, String)>,
+    /// The `.gogo` file, from the project's folder.
+    path: String,
+    /// The page is the list of a file of widgets: its own lines are the
+    /// preview's, in no file.
+    is_widgets: bool,
+}
+
+impl Words {
+    /// Line `line` of `file`, a file as the compile names it (`""`: the
+    /// file compiled), as a place in the project. `None` for a line of
+    /// the list the preview makes of a file of widgets, for a file not
+    /// found, and for line 0 (a widget's default pose).
+    fn place(&self, file: &str, line: u32) -> Option<BoxLine> {
+        if line == 0 {
+            return None;
+        }
+        if file.is_empty() {
+            return (!self.is_widgets).then_some(BoxLine { file: None, line });
+        }
+        let found: &str = self.asked.iter().find(|(asked, _)| asked == file).map(|(_, found)| found.as_str())?;
+        Some(BoxLine { file: (found != self.path).then(|| found.to_string()), line })
     }
 }
 
@@ -303,7 +339,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
         let file: PathBuf = res_folders.iter().map(|at| at.join(name)).find(|file| file.is_file()).unwrap_or_else(|| res_folders[0].join(name));
         std::fs::read(&file).map_err(|why| format!("{}: {why}", file.display()))
     };
-    let options = || CompileOptions { source_name: name, assets: Some(&read_asset), ..CompileOptions::default() };
+    let options = || CompileOptions { source_name: name, assets: Some(&read_asset), keeps_word_lines: true, ..CompileOptions::default() };
     let mut compiled: Compiled = compile_with(&text, &loader, options());
     let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(in_words);
     // A file of widgets: its own widgets, each one under another.
@@ -335,6 +371,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     let variants: Vec<String> = variants_of(&compiled);
     let shape: u64 = shape_of(&compiled);
     let has_repeats: bool = !compiled.page.repeats.is_empty();
+    let words: Words = Words { lines: std::mem::take(&mut compiled.word_lines), asked: asked.into_inner(), path: path.to_string(), is_widgets };
     let page: PageWithFiles = PageWithFiles::read(compiled, res_folders);
     // Its pictures and fonts are its workspace's, which is not open: some
     // may not be found, or be other files of the same names.
@@ -348,7 +385,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats }
+    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -400,13 +437,15 @@ pub struct PreviewPage {
     /// The page's texts are about 40% longer (`Page::lengthen_texts`), as
     /// switched on the toolbar. Kept through saves.
     has_longer_texts: bool,
+    /// Where each word of the page that shows is written.
+    words: Words,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: Vec::new(), has_mistake: false, line_shown: None, hovered: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default() }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -490,7 +529,37 @@ impl PreviewPage {
         self.picked = node;
         host.ui.runtime.pick(NAMES.shown_as, ShownAs::AsRest);
         host.ui.set_visible(NAMES.state_tools, node.is_some());
+        // Each layout of the page tells why the box has its size; the
+        // readout shows it (`show_why`).
+        host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.explain_size_of(node));
+        if node.is_none() {
+            host.ui.set_visible(NAMES.why_panel, false);
+        }
         self.mark_boxes(host);
+    }
+
+    /// Shows why the box picked is as big as it is, as the page's last
+    /// layout placed it, and the line each of its words is written on.
+    /// Hidden with no box picked, and while the last save has a mistake:
+    /// its lines may no longer be the file's.
+    fn show_why(&self, host: &mut Host<AppState>) {
+        let Some(node) = self.picked.filter(|_| !self.has_mistake) else {
+            host.ui.set_visible(NAMES.why_panel, false);
+            return;
+        };
+        let mut why: Option<String> = None;
+        host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
+            let Some(story) = host.ui.size_story() else { return };
+            let line_of = |box_id: NodeId| self.lines.get(box_id.index()).cloned().flatten();
+            why = Some(why_text(node, story, &host.ui.page, &host.ui.runtime, &self.words, &line_of));
+        });
+        match why {
+            Some(text) => {
+                host.ui.set_markdown(NAMES.why, &text);
+                host.ui.set_visible(NAMES.why_panel, true);
+            }
+            None => host.ui.set_visible(NAMES.why_panel, false),
+        }
     }
 
     /// Pick on or off: the cover over the page that takes the mouse
@@ -594,6 +663,7 @@ impl PreviewPage {
                 }
                 self.arrangements = preview.arrangements;
                 self.variants = preview.variants;
+                self.words = preview.words;
                 host.ui.set_visible(NAMES.row_tools, preview.has_repeats);
                 self.hovered = None;
                 self.show_names(host);
@@ -623,6 +693,12 @@ impl Page<AppState> for PreviewPage {
 
     fn needs_frames(&self, _app: &AppState) -> bool {
         self.is_compiling()
+    }
+
+    /// The page shown beside the file was laid out, or this pane was: the
+    /// readout of the box picked tells that layout.
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        self.show_why(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -683,6 +759,12 @@ impl Page<AppState> for PreviewPage {
                     let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
                 });
             }
+            // A link of the readout: its line, here or in another file.
+            Handler::WhyLinkPressed(link) => {
+                let Some(at) = host.ui.link_url(NAMES.why, link).and_then(place_of_link) else { return };
+                self.pick = Some(at);
+                host.emit(Signal::Picked);
+            }
             // A click: the box it is on is picked. Pick stays on until it
             // is turned off, for one box after another.
             Handler::PickPressed => {
@@ -694,6 +776,127 @@ impl Page<AppState> for PreviewPage {
             }
         }
     }
+}
+
+/// `value` as the readout writes it: whole, or with one figure after the
+/// point.
+fn num(value: Epx) -> String {
+    let tenths: f32 = (value.0 * 10.0).round() / 10.0;
+    if tenths.fract() == 0.0 { format!("{}", tenths as i64) } else { format!("{tenths}") }
+}
+
+/// The link of the readout to `at`: `line:12`, or `line:3:ui/look.gogo`
+/// for a line of another file (`place_of_link` reads it back).
+fn link_to(at: &BoxLine) -> String {
+    match &at.file {
+        None => format!("line:{}", at.line),
+        Some(file) => format!("line:{}:{file}", at.line),
+    }
+}
+
+/// The place a link of the readout leads to (`link_to`); `None` for an
+/// address that is no such link.
+fn place_of_link(address: &str) -> Option<BoxLine> {
+    let rest: &str = address.strip_prefix("line:")?;
+    let (line, file): (&str, Option<&str>) = match rest.split_once(':') {
+        Some((line, file)) => (line, Some(file)),
+        None => (rest, None),
+    };
+    Some(BoxLine { file: file.map(str::to_string), line: line.parse().ok()? })
+}
+
+/// ` · [line 12](line:12)`, or ` · [look.gogo, line 3](…)` for a line of
+/// another file: the link the readout puts after what a line wrote.
+/// Empty with no place.
+fn link_text(at: Option<BoxLine>) -> String {
+    let Some(at) = at else { return String::new() };
+    let name: String = match &at.file {
+        None => format!("line {}", at.line),
+        Some(file) => format!("{}, line {}", file.rsplit('/').next().unwrap_or(file), at.line),
+    };
+    format!(" · [{name}]({})", link_to(&at))
+}
+
+/// The readout of `node`, the box picked, as Markdown: why it is as wide
+/// and as tall as `story` says, the room its parent gives it, and where
+/// each of its words is written, with a link to each line. `line_of`
+/// gives the line that wrote a box.
+///
+/// Needed so a size can be understood without reading the layout's
+/// rules, and the line to change is one click away.
+fn why_text(node: NodeId, story: &SizeStory, page: &gogo::Page, runtime: &Runtime, words: &Words, line_of: &dyn Fn(NodeId) -> Option<BoxLine>) -> String {
+    let box_node = &page.nodes[node.index()];
+    let kind: &str = if box_node.widget != NO_STR { page.str(box_node.widget) } else { box_node.kind.word() };
+    let name: &str = if box_node.name != NO_STR { page.str(box_node.name) } else { "" };
+    let mut out: String = format!("**{kind} {name}**{}\n\n", link_text(line_of(node)));
+    // The line of the last word of `keys` written for the box.
+    let word_at = |keys: &[PropKey]| words.lines.of(node).filter(|word| keys.contains(&word.key)).last().and_then(|word| words.place(word.file, word.line));
+    let parent: String = match &story.parent {
+        Some(parent) => format!("its {}", page.nodes[parent.node.index()].kind.word()),
+        None => "the page".to_string(),
+    };
+    let sides = [(&story.width, "Width", "wide", "narrower", "wider", [PropKey::Width, PropKey::Size], PropKey::MinWidth, PropKey::MaxWidth, "width", "halign", "height"), (&story.height, "Height", "tall", "shorter", "taller", [PropKey::Height, PropKey::Size], PropKey::MinHeight, PropKey::MaxHeight, "height", "valign", "width")];
+    for (side, title, big, smaller, bigger, size_keys, min_key, max_key, word, align, other) in sides {
+        let size_link: String = link_text(word_at(&size_keys));
+        let holds: String = num(side.holds);
+        let why: String = match side.why {
+            SizeWhy::Written => format!("the number written for it{size_link}"),
+            SizeWhy::Floor => format!("raised to its `min_{word}=`{}; what it holds is {holds}", link_text(word_at(&[min_key, PropKey::MinSize]))),
+            SizeWhy::Cap => format!("cut to its `max_{word}=`{}; what it holds is {holds}", link_text(word_at(&[max_key]))),
+            SizeWhy::Hugs => format!("as {big} as what it holds{size_link}"),
+            SizeWhy::FillsRoom { room, is_stretched: true } => format!("all the {} {parent} gives it: no `{word}=` and no `{align}=`", num(room)),
+            SizeWhy::FillsRoom { room, is_stretched: false } => format!("`{word}=fill`{size_link}: all the {} {parent} gives it", num(room)),
+            SizeWhy::FillsLine { left, sharers } => {
+                let shared: String = match sharers {
+                    0 => String::new(),
+                    1 => ", shared by weight with 1 other box that fills".to_string(),
+                    n => format!(", shared by weight with {n} other boxes that fill"),
+                };
+                format!("`{word}=fill`{size_link}: what {parent} has left after the other boxes and the spacing ({}){shared}", num(left))
+            }
+            SizeWhy::GivesWay { words: wide } => format!("{smaller} than its words ({}): {parent} is short, and a cut label (`clip_text=`{}) gives way first", num(wide), link_text(word_at(&[PropKey::ClipText]))),
+            SizeWhy::Content { room } => format!("{bigger} than the {} {parent} gives it: a box that fills is never {smaller} than what it holds", num(room)),
+            SizeWhy::Aspect => format!("worked out from its {other} by `aspect=`{}", link_text(word_at(&[PropKey::Aspect]))),
+            SizeWhy::ByParent => format!("{parent} gives it this place"),
+        };
+        out.push_str(&format!("**{title} {}** — {why}.\n\n", num(side.size)));
+    }
+    match &story.parent {
+        Some(parent) => {
+            let in_line: String = match parent.line {
+                Some(line) => format!("; {} boxes {}, {} apart; this one is box {} of {}", line.count, if line.is_across { "side by side" } else { "one under another" }, num(line.spacing), line.place + 1, line.count),
+                None => String::new(),
+            };
+            out.push_str(&format!("**Its {}**{} — {} × {} inside its padding{in_line}.\n\n", page.nodes[parent.node.index()].kind.word(), link_text(line_of(parent.node)), num(parent.room.w), num(parent.room.h)));
+        }
+        None => out.push_str("It is the page's root: it has the whole page.\n\n"),
+    }
+    // Each key once, where it was written last: the word that counts.
+    let mut written: Vec<(PropKey, Option<BoxLine>)> = Vec::new();
+    for word in words.lines.of(node) {
+        let at: Option<BoxLine> = words.place(word.file, word.line);
+        match written.iter_mut().find(|(key, _)| *key == word.key) {
+            Some(kept) => kept.1 = at,
+            None => written.push((word.key, at)),
+        }
+    }
+    let whens: &[When] = &page.whens[box_node.whens.0 as usize..(box_node.whens.0 + box_node.whens.1) as usize];
+    let whens: Vec<(&When, Option<BoxLine>)> = whens.iter().filter_map(|when| words.lines.when_file(when).map(|file| (when, words.place(file, when.line)))).collect();
+    if !written.is_empty() || !whens.is_empty() {
+        out.push_str("**Written for it**\n\n");
+    }
+    for (key, at) in &written {
+        out.push_str(&format!("- `{}=`{}\n", key.word(), link_text(at.clone())));
+    }
+    for (when, at) in whens {
+        let mut keys: Vec<&str> = page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize].iter().map(|prop| prop.key.word()).collect();
+        keys.dedup();
+        let shown: String = keys.iter().map(|key| format!("`{key}=`")).collect::<Vec<String>>().join(", ");
+        let of: NodeId = if when.of == NO_NODE { node } else { when.of };
+        let now: &str = if runtime.state_active(page, of, when.state) { "now" } else { "not now" };
+        out.push_str(&format!("- `when {}`{}: {shown}, {now}\n", when.state.word(page), link_text(at)));
+    }
+    out
 }
 
 /// Where the cover over the page that takes the mouse while Pick is on
@@ -720,6 +923,22 @@ mod tests {
         for (line, name) in lines {
             assert_eq!(text.lines().nth(line as usize - 1).map(str::trim), Some(format!("{name} widget{}", if name == "Chip" { 0 } else { 1 }).as_str()));
         }
+    }
+
+    /// A link of the readout leads back to the line it was made for, in
+    /// the file itself or in another file of the project.
+    ///
+    /// Red when a link loses its line or its file, or an address that is
+    /// no such link leads somewhere.
+    #[test]
+    fn a_link_of_the_readout_leads_to_its_line() {
+        for at in [BoxLine { file: None, line: 12 }, BoxLine { file: Some("ui/look.gogo".to_string()), line: 3 }] {
+            assert_eq!(place_of_link(&link_to(&at)), Some(at.clone()));
+        }
+        assert_eq!(place_of_link("https://example.com"), None);
+        assert_eq!(place_of_link("line:x"), None);
+        assert_eq!(link_text(Some(BoxLine { file: Some("ui/look.gogo".to_string()), line: 3 })), " · [look.gogo, line 3](line:3:ui/look.gogo)");
+        assert_eq!((num(Epx(236.0)), num(Epx(12.25)), num(Epx(0.04))), ("236".to_string(), "12.3".to_string(), "0".to_string()));
     }
 
     #[test]

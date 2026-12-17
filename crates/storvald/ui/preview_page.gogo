@@ -2,6 +2,11 @@
 // with the file over it when a save has a mistake (`src/preview_page.rs`).
 uses "look.gogo"
 
+// A link of the box picked's readout: the accent, underlined.
+text_theme WhyText {
+    link font_color=$accent
+}
+
 page {
     // A box of the page was picked with the Pick tool: the file's page
     // takes it (`PreviewPage::take_pick`) and shows its line.
@@ -89,6 +94,15 @@ page {
                 // Over the page while Pick is on: the mouse points at its
                 // boxes, and presses none of them.
                 Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed
+            }
+            // Why the box picked with Pick is as big as it is, and the line
+            // each of its words is written on; a link goes to its line.
+            // Under the page, so it hides none of it, and one height
+            // whatever it says, so the page does not move from one pick to
+            // the next. Shown while a box is picked.
+            Scroll whyPanel width=fill, height=200, background=$side, visibility=gone {
+                Label why text="", width=fill, wrap=true, padding=10, padding_left=16, padding_right=16,
+                    font_size=12, font_color=$ink, text_theme=WhyText, on:run_activate=WhyLinkPressed
             }
         }
     }

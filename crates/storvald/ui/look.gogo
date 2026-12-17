@@ -33,10 +33,12 @@ style MenuButton width=264, height=52, background=#FFFFFF14, font_color=$ink, fo
     when held background=$accent
 }
 
-// A tool of a Toolbar that stays picked, as a `Radio` of a `choice`:
-// nothing but its letters until the mouse is on it or it is the pick.
-style ToolPick background=#00000000, padding=4, padding_left=10, padding_right=10, corner_radius=4 {
+// A tool of a Toolbar: a button, or a `Radio` of a `choice` that stays
+// picked. A plate as it lies, as every Button of Storvald has: what can
+// be pressed looks like it can be.
+style ToolPick background=$rule, padding=4, padding_left=10, padding_right=10, corner_radius=4 {
     when hovered background=$hover
+    when held background=$pick
     when selected background=$pick
 }
 

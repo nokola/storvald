@@ -288,6 +288,11 @@ mod tests {
     ///
     /// Needed for every `when hovered` look: red when a hover lays the
     /// page's texts out again or shapes them again.
+    ///
+    /// Runs on Windows only: the CPU drawing it compares
+    /// (`turbodot::debug_cpu_picture`) is the one a window draws there
+    /// while it waits for its GPU.
+    #[cfg(target_os = "windows")]
     #[test]
     fn a_hover_lays_out_no_text() {
         let mut program: Program<AppState> = started(AppState::default());

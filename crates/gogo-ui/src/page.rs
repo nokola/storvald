@@ -2294,6 +2294,41 @@ pub const SCREEN_CLASSES: &[&str] = &[
 pub const SCREEN_ORIENTATIONS: &[&str] = &[Orientation::Portrait.word(), Orientation::Landscape.word()];
 
 impl State {
+    /// The state as a file spells it: `hovered`, `screen.phone`, an
+    /// arrangement's name.
+    ///
+    /// Needed by a build error that names a `when`, and by a tool that
+    /// says which `when` a word of a box comes from.
+    pub fn word(self, page: &Page) -> String {
+        // A widget's arrangement as the file spells it; `base` for an
+        // instance with none on.
+        let widget_arrangement = |place: ArrangementId| -> &str {
+            match page.widget_arrangement_names.get(place.index()) {
+                Some(name) if *name != NO_STR => page.str(*name),
+                _ => "base",
+            }
+        };
+        let arrangement = |place: ArrangementId| -> &str { page.arrangements.get(place.index()).map_or("base", |name| page.str(*name)) };
+        match self {
+            State::Held => "held".to_string(),
+            State::Hovered => "hovered".to_string(),
+            State::Focused => "focused".to_string(),
+            State::FocusWithin => "focus_within".to_string(),
+            State::Selected => "selected".to_string(),
+            State::StateDisabled => "disabled".to_string(),
+            State::Opened => "opened".to_string(),
+            State::Leaf => "leaf".to_string(),
+            State::Folded => "folded".to_string(),
+            State::Arrangement(place) => arrangement(place).to_string(),
+            State::ScreenOrientation(word) | State::ScreenClass(word) => format!("screen.{}", page.str(word)),
+            State::ArrangementScreen(place, word) => format!("{} screen.{}", arrangement(place), page.str(word)),
+            State::ScreenPair(first, second) => format!("screen.{} screen.{}", page.str(first), page.str(second)),
+            State::Custom(name) => page.str(name).to_string(),
+            State::WidgetArrangement(place) => widget_arrangement(place).to_string(),
+            State::WidgetArrangementScreen(place, word) => format!("{} screen.{}", widget_arrangement(place), page.str(word)),
+        }
+    }
+
     /// True for an arrangement of one widget instance, alone or with a
     /// screen word (`WidgetArrangement`, `WidgetArrangementScreen`).
     pub fn is_widget_arrangement(self) -> bool {

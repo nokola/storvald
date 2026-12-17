@@ -1490,6 +1490,76 @@ fn a_picked_box_is_shown_in_a_state() {
     assert!(!has_states(&mut program) && !is_held(&mut program), "other boxes: no box picked");
 }
 
+/// The readout of the box picked in the page beside the open `.gogo`
+/// file at `path`, as Markdown; `None` while it does not show.
+fn why_shown(program: &mut Program<AppState>, path: &str) -> Option<String> {
+    in_preview(program, path, |_, host| (rect(host.ui, PREVIEW.why_panel).h > Epx::ZERO).then(|| host.ui.source_of(PREVIEW.why).unwrap_or_default().to_string())).expect("the file has a preview")
+}
+
+/// A box picked with Pick says why it is as big as it is, the room its
+/// parent gives it, and where each of its words is written, with a link
+/// to each line: a cut path that gives way in its Row; a Button whose
+/// style and `when` are in another file, the `when` "now" once the
+/// toolbar holds the Button hovered. A save of the same boxes tells the
+/// new sizes. The readout sits under the page and hides none of it: a box
+/// at the page's bottom is picked too.
+///
+/// Red when the readout does not show for a box picked, tells another
+/// rule than the layout's, names a line or a file wrongly, stays behind a
+/// forced state or a save, or hides a part of the page.
+#[test]
+fn a_picked_box_says_why_it_is_this_size() {
+    let folder: PathBuf = project("why_size");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/look.gogo"), "style Tool padding=4 {\n    when hovered background=#FF0000\n}\n").expect("written");
+    let text = |width: u32| format!("uses \"look.gogo\"\nView menu {{\n    Row bar width={width}, height=40, spacing=4 {{\n        Label path text=\"crates/app/ui/effect_select.gogo\", clip_text=path\n        Button copy .Tool, text=\"Copy\"\n    }}\n    Label low text=\"Low\", valign=bottom\n}}\n");
+    std::fs::write(folder.join("ui/menu.gogo"), text(200)).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "copy"), (None, Some("Copy".to_string())));
+    assert_eq!(why_shown(&mut program, "ui/menu.gogo"), None, "no box picked");
+    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    let pick: PointEpx = tool(&mut program, PREVIEW.pick);
+    tap_at(&mut program, pick, 2.0);
+    let click = |program: &mut Program<AppState>, at: PointEpx, t: f64| {
+        program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
+        frame(program, 1.0 / 60.0);
+    };
+    let path: PointEpx = shown_at(&mut program, "ui/menu.gogo", "path");
+    click(&mut program, path, 3.0);
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
+    assert!(why.starts_with("**Label path** · [line 4](line:4)"), "{why}");
+    assert!(why.contains("Width ") && why.contains("its Row is short, and a cut label (`clip_text=` · [line 4](line:4)) gives way first."), "{why}");
+    assert!(why.contains("**Its Row** · [line 3](line:3) — 200 × ") && why.contains("; 2 boxes side by side, 4 apart; this one is box 1 of 2."), "{why}");
+    assert!(why.contains("- `clip_text=` · [line 4](line:4)"), "{why}");
+    let is_under: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let pane: RectEpx = rect(host.ui, PREVIEW.pane);
+        rect(host.ui, PREVIEW.why_panel).y >= pane.y + pane.h
+    })
+    .expect("the file has a preview");
+    assert!(is_under, "the readout under the page");
+    let copy: PointEpx = shown_at(&mut program, "ui/menu.gogo", "copy");
+    click(&mut program, copy, 4.0);
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
+    assert!(why.starts_with("**Button copy** · [line 5](line:5)"), "{why}");
+    assert!(why.contains("- `padding=` · [look.gogo, line 1](line:1:ui/look.gogo)"), "{why}");
+    assert!(why.contains("- `when hovered` · [look.gogo, line 2](line:2:ui/look.gogo): `background=`, not now"), "{why}");
+    let hovered: PointEpx = tool(&mut program, PREVIEW.as_hovered);
+    tap_at(&mut program, hovered, 5.0);
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
+    assert!(why.contains("`background=`, now"), "held hovered by the toolbar, in the frame it was asked: {why}");
+    std::fs::write(folder.join("ui/menu.gogo"), text(260)).expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "copy"), (None, Some("Copy".to_string())));
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("the same boxes: still picked");
+    assert!(why.contains("**Its Row** · [line 3](line:3) — 260 × 40 "), "the saved width, in the frame it shows: {why}");
+    let low: PointEpx = shown_at(&mut program, "ui/menu.gogo", "low");
+    click(&mut program, low, 6.0);
+    let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
+    assert!(why.starts_with("**Label low** · [line 7](line:7)"), "a box at the page's bottom: {why}");
+}
+
 /// The rows of the repeat `tasks` of the page beside the open `.gogo`
 /// file at `path`, and whether its Button `pin` is on.
 fn task_rows(program: &mut Program<AppState>, path: &str) -> (usize, bool) {

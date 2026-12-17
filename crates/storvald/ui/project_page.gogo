@@ -98,7 +98,7 @@ View projectPage background=$back {
                                 // name and "Copy" stay in view.
                                 Label filePath text=$item.path, clip_text=path, font_size=11, font_color=$dim, valign=center
                                 // Puts the path on the clipboard.
-                                Button copyPath .ToolPick, text="Copy", font_size=11, font_color=$dim, padding=0, padding_left=6, padding_right=6, valign=center, on:activate=PathCopied
+                                Button copyPath .QuietButton, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=center, on:activate=PathCopied
                                 gap fill
                                 // What a tracker's items say, every status
                                 // of them.

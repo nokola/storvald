@@ -2963,24 +2963,38 @@ struct GlFrameHold {
 
 impl GlFrameHold {
     fn begin(device: &wgpu::Device) -> GlFrameHold {
-        let held: bool = !crate::build_threads::any_running()
-            // SAFETY: only the hal device's context is read; nothing is
-            // created or destroyed through it.
-            && unsafe { device.as_hal::<wgpu::hal::api::Gles>() }.is_some_and(|hal| hal.context().hold_current());
+        let held: bool = !crate::build_threads::any_running() && hold_gl_context(device);
         GlFrameHold { device: device.clone(), held }
     }
 }
 
 impl Drop for GlFrameHold {
     fn drop(&mut self) {
-        if !self.held {
-            return;
-        }
-        // SAFETY: as in `begin`.
-        if let Some(hal) = unsafe { self.device.as_hal::<wgpu::hal::api::Gles>() } {
-            hal.context().release_current();
+        if self.held {
+            crate::build_threads::let_go_of_frame_hold(&self.device);
         }
     }
+}
+
+/// Makes wgpu's GL context current until it is let go of
+/// (`build_threads::let_go_of_frame_hold`).
+///
+/// Needed so `GlFrameHold` names wgpu's GL backend only where wgpu builds
+/// one: on Apple's systems it does not, and the name does not compile.
+///
+/// Returns false on Vulkan, and when the context would not hold.
+#[cfg(any(windows, target_os = "android", target_os = "linux"))]
+fn hold_gl_context(device: &wgpu::Device) -> bool {
+    // SAFETY: only the hal device's context is read; nothing is created or
+    // destroyed through it.
+    unsafe { device.as_hal::<wgpu::hal::api::Gles>() }.is_some_and(|hal| hal.context().hold_current())
+}
+
+/// Holds nothing: wgpu has no GL backend here (Apple, the web), so no
+/// frame has a context to hold.
+#[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
+fn hold_gl_context(_device: &wgpu::Device) -> bool {
+    false
 }
 
 /// Copies the presented frame into a mapped-readable buffer (rows padded

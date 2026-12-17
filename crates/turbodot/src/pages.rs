@@ -26,7 +26,7 @@ use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, hit, resolve};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
-use gogo_ui::{SizeEpx, SizePx};
+use gogo_ui::{SizeEpx, SizePx, SizeStory};
 
 /// A picture file's bytes: written into the program by its build, or read
 /// while it runs, for a page it was not built with (`PageWithFiles`).
@@ -794,6 +794,12 @@ pub struct PageUi {
     child_sizes: Vec<(NodeId, SizeEpx)>,
     /// The boxes a tool outlined, each with its color (`set_marks`).
     marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)>,
+    /// The box a tool asked about (`explain_size_of`): each layout tells
+    /// why it has its size.
+    explained: Option<NodeId>,
+    /// Why `explained` has its size, as the last layout placed it
+    /// (`size_story`).
+    size_story: Option<SizeStory>,
     /// The rectangle the page lays out in, in epx; `None` = the whole
     /// window. The program sets it for a child page and for a backdrop
     /// page shown in a box, on whole device pixels.
@@ -920,6 +926,8 @@ impl PageUi {
             fit: None,
             child_sizes: Vec::new(),
             marks: Vec::new(),
+            explained: None,
+            size_story: None,
             viewport: None,
             mouse_capture_seen: None,
             is_layout_new: false,
@@ -988,6 +996,8 @@ impl PageUi {
         self.input.set_px_per_epx(px_per_epx);
         let measure = assets.page_measure(px_per_epx);
         self.kept.frame_retained(&mut self.runtime, &mut self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
+        // The box a tool asked about, told by the layout that placed it.
+        self.size_story = self.explained.filter(|node| node.index() < self.page.nodes.len()).map(|node| gogo_ui::size_story(&self.page, self.kept.look(), viewport, &measure, node));
         self.is_layout_new = true;
         self.layouts = self.layouts.wrapping_add(1);
         let surface_asks: u8 = if self.runtime.has_surface_to_draw() { SURFACE_ASKS } else { 0 };
@@ -1140,6 +1150,38 @@ impl PageUi {
     /// The boxes a tool outlined, each with its color (`set_marks`).
     pub fn marks(&self) -> &[(NodeId, Color_Straight_Srgb_4xU8_RGBA)] {
         &self.marks
+    }
+
+    /// Asks each layout of the page to tell why `node` has its size
+    /// (`size_story`); `None` stops it. The page is laid out at its next
+    /// frame. A page made again from its file with the same boxes
+    /// (`FileOnlyPage::keeping_state`) keeps the ask.
+    ///
+    /// Needed by a tool that explains a box picked in a page it shows as
+    /// a child page: the story is told by the layout that placed the box,
+    /// and the page that shows it hears of each one (`Page::after_layout`)
+    /// in the frame it is drawn.
+    ///
+    /// WARNING: each layout of the page lays it out once more for the
+    /// story. For a tool, not for a program's own pages.
+    pub fn explain_size_of(&mut self, node: Option<NodeId>) {
+        if self.explained != node {
+            self.explained = node;
+            self.size_story = None;
+            self.runtime.dirty = true;
+        }
+    }
+
+    /// Why the box `explain_size_of` names has its size, as the page's
+    /// last layout placed it. `None` before that layout, and with no box
+    /// named.
+    pub fn size_story(&self) -> Option<&SizeStory> {
+        self.size_story.as_ref()
+    }
+
+    /// The box a tool asked the page to explain (`explain_size_of`).
+    pub(crate) fn explained(&self) -> Option<NodeId> {
+        self.explained
     }
 
     /// The outlines of the boxes a tool marked (`set_marks`), as the page's

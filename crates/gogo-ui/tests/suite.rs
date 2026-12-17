@@ -113,6 +113,7 @@ mod splitter;
 mod dock;
 mod scroll_cross_axis;
 mod scroll_into_view;
+mod size_story;
 mod states_themes_styles;
 mod strings;
 mod style_formats;

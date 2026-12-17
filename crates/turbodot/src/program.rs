@@ -1898,20 +1898,33 @@ impl<A: App> Program<A> {
         let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
         let size: Option<SizeEpx> = if node == NO_NODE { None } else { parent_ui.child_page_size(node) };
         let page: &mut PageUi = self.stack.get_mut(id);
-        let Some(size) = size else {
-            page.viewport = Some(rect);
-            page.fit = None;
-            let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
-            page.pose = PagePose::both(node_pose, page.root_pose());
-            return moves;
+        let moves: bool = match size {
+            None => {
+                page.viewport = Some(rect);
+                page.fit = None;
+                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
+                page.pose = PagePose::both(node_pose, page.root_pose());
+                moves
+            }
+            Some(size) => {
+                let fit: PageFit = PageFit::of(size, rect);
+                page.viewport = Some(RectEpx { x: rect.x, y: rect.y, w: size.w, h: size.h });
+                page.fit = Some(fit);
+                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size), &self.assets);
+                // The root's own slide is in the page's size: smaller with it.
+                let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
+                page.pose = PagePose::both(node_pose, root_pose);
+                moves
+            }
         };
-        let fit: PageFit = PageFit::of(size, rect);
-        page.viewport = Some(RectEpx { x: rect.x, y: rect.y, w: size.w, h: size.h });
-        page.fit = Some(fit);
-        let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size), &self.assets);
-        // The root's own slide is in the page's size: smaller with it.
-        let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
-        page.pose = PagePose::both(node_pose, root_pose);
+        // A child page that explains a box for its parent page
+        // (`PageUi::explain_size_of`) has a new story at each layout: the
+        // parent hears of it in this frame (`Page::after_layout`), and
+        // what it writes there is drawn in this frame too.
+        let page: &PageUi = self.stack.get(id);
+        if page.is_layout_new && page.explained().is_some() {
+            self.stack.get_mut(parent).is_layout_new = true;
+        }
         moves
     }
 
@@ -3767,10 +3780,12 @@ impl<A: App> Program<A> {
         // the same boxes, as a hot reload carries it.
         if let Some(old) = state_of.filter(|old| self.stack.contains(*old)) {
             let old: &PageUi = self.stack.get(old);
-            if gogo_ui::reload::same_shape(&old.page, &page_ui.page).is_ok()
-                && let Ok(runtime) = old.runtime.carried_to(&old.page, &mut page_ui.page)
-            {
-                page_ui.runtime = runtime;
+            if gogo_ui::reload::same_shape(&old.page, &page_ui.page).is_ok() {
+                // The box a tool asked about is the same box.
+                page_ui.explain_size_of(old.explained());
+                if let Ok(runtime) = old.runtime.carried_to(&old.page, &mut page_ui.page) {
+                    page_ui.runtime = runtime;
+                }
             }
         }
         page.read_handler_names(&page_ui);

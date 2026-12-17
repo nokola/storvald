@@ -77,6 +77,13 @@ pub struct CompileOptions<'a> {
     /// a `code` line added, taken out or changed would do nothing until a
     /// rebuild. `None` at build time.
     pub built_widget_code: Option<&'a [(&'a str, &'a str)]>,
+    /// Keep the line each word of a box is written on, and each
+    /// `when`'s file (`Compiled::word_lines`).
+    ///
+    /// Needed by a tool that shows where a box's words come from: its
+    /// line, a style in another file, a `when`. Off by default: a build
+    /// never reads them, and keeping them costs a list.
+    pub keeps_word_lines: bool,
 }
 
 /// The gogo events; anything else on `on:` is a raw signal — gone (§7).
@@ -328,6 +335,9 @@ struct Fills {
 }
 
 struct WhenTmp {
+    /// The file the `when` is written in (`AstProp::origin`);
+    /// `ORIGIN_UNSET` for one gogo makes itself (a Splitter's accent).
+    origin: u16,
     state: State,
     /// The `when` block's source line: between two of a node's own
     /// `when`s of equal rank (`State::priority`) the later line wins. 0
@@ -398,6 +408,9 @@ struct TmpNode {
     /// The file this node's line is in (`Compiler::origin` as it stood
     /// when the node was compiled), kept per node in `node_origins`.
     origin: u16,
+    /// Its words in `WordLines::words`, as (first, count), with
+    /// `CompileOptions::keeps_word_lines`; (0, 0) without.
+    words: (u32, u32),
 }
 
 /// The slot names in a widget body whose `automatic=` is a radial kind
@@ -1192,6 +1205,9 @@ pub struct Compiler<'a> {
     /// a page's pose on the same instance wins.
     /// The last part of each: the file the block is in (`AstProp::origin`).
     deferred_whens: Vec<(State, Vec<AstItem>, u32, bool, u16)>,
+    /// The line each box's words are written on
+    /// (`CompileOptions::keeps_word_lines`).
+    word_lines: WordLines,
     /// Top-level property rules (`transition commandBar.opacity
     /// duration=0.4`), compiled at finish — they name nodes.
     deferred_prop_transitions: Vec<AstNode>,
@@ -1466,6 +1482,9 @@ pub struct Compiled {
     /// The nodes written in a `uses` file, each with that file's place
     /// in `uses` plus one, lowest node first (`file_of`).
     node_origins: Vec<(NodeId, u16)>,
+    /// The line each word of a box is written on, and each `when`'s
+    /// file; empty unless `CompileOptions::keeps_word_lines` asked.
+    pub word_lines: WordLines,
 }
 
 impl Compiled {
@@ -1477,6 +1496,64 @@ impl Compiled {
     pub fn file_of(&self, node: NodeId) -> Option<&str> {
         let at: usize = self.node_origins.binary_search_by_key(&node.index(), |(n, _)| n.index()).ok()?;
         self.uses.get(self.node_origins[at].1 as usize - 1).map(String::as_str)
+    }
+}
+
+/// The line each word of a page's boxes is written on, and the file of
+/// each `when` (`CompileOptions::keeps_word_lines`).
+///
+/// Needed by a tool that shows where a box's words come from: a word may
+/// be on the box's line, in a style in another file, or on the line that
+/// places a widget.
+#[derive(Clone, Debug, Default)]
+pub struct WordLines {
+    /// Each word as read: its key, its file (0: the file compiled, k:
+    /// `files[k - 1]`) and its line. A box's words are in the order the
+    /// compiler reads them, so of two words of one key the later wins.
+    words: Vec<(PropKey, u16, u32)>,
+    /// Each box's words in `words`: (box, first, count), lowest box first.
+    boxes: Vec<(NodeId, u32, u32)>,
+    /// Each `when`'s file, by where its properties start in
+    /// `Page::props`: a `when` the compiler copies or sorts keeps its
+    /// properties, so it keeps its file.
+    when_files: Vec<(u32, u16)>,
+    /// The files `uses` read, as the loader was asked for them
+    /// (`Compiled::uses`).
+    files: Vec<String>,
+}
+
+/// A word written for a box, and where (`WordLines::of`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WordLine<'a> {
+    pub key: PropKey,
+    /// The file, as `uses` names it; `""` for the file compiled.
+    pub file: &'a str,
+    /// The line, from 1.
+    pub line: u32,
+}
+
+impl WordLines {
+    /// The name of file `origin` (`AstProp::origin`); `""` for the file
+    /// compiled.
+    fn file(&self, origin: u16) -> &str {
+        if origin == 0 { "" } else { self.files.get(origin as usize - 1).map_or("", String::as_str) }
+    }
+
+    /// The words written for `node` on its line, in its styles and on the
+    /// line that places its widget, in the order read: of two words of
+    /// one key, the later wins. None for a box the page made while it ran
+    /// (a row of a `repeat`).
+    pub fn of(&self, node: NodeId) -> impl Iterator<Item = WordLine<'_>> {
+        let at: usize = self.boxes.partition_point(|(box_id, _, _)| box_id.index() < node.index());
+        let (first, count): (u32, u32) = self.boxes.get(at).filter(|(box_id, _, _)| *box_id == node).map_or((0, 0), |(_, first, count)| (*first, *count));
+        self.words[first as usize..(first + count) as usize].iter().map(|(key, origin, line)| WordLine { key: *key, file: self.file(*origin), line: *line })
+    }
+
+    /// The file `when` is written in; `""` for the file compiled. `None`
+    /// for a `when` gogo made itself (a Button's focus ring) and for one a
+    /// page made while it ran.
+    pub fn when_file(&self, when: &When) -> Option<&str> {
+        self.when_files.iter().find(|(start, _)| *start == when.props.0).map(|(_, origin)| self.file(*origin))
     }
 }
 
@@ -1560,6 +1637,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         local_keys: Keys::default(),
         local_images: Images::default(),
         deferred_whens: Vec::new(),
+        word_lines: WordLines::default(),
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
         style_wearers: HashMap::new(),
@@ -1667,7 +1745,11 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     c.page.file_nodes = c.page.nodes.len() as u32;
     let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins }
+    let mut word_lines: WordLines = c.word_lines;
+    if c.options.keeps_word_lines {
+        word_lines.files = c.uses_read.clone();
+    }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -2571,7 +2653,7 @@ impl<'a> Compiler<'a> {
     fn task_template(&mut self, style: Option<(&str, u32)>, root: NodeId) -> NodeId {
         let ast: AstNode = AstNode { type_word: "Check".to_string(), styles: style.iter().map(|(name, _)| name.to_string()).collect(), line: style.map_or(0, |(_, line)| line), ..AstNode::default() };
         let tmp: TmpNode = self.node(&ast, Some(self.page.nodes[root].kind), None);
-        let id: NodeId = self.push_slot(tmp.node, tmp.props, tmp.handlers, tmp.whens, tmp.transitions, tmp.custom_states, tmp.arrangements, tmp.anims, tmp.key_claim, tmp.wearing, tmp.driver, tmp.follows, root);
+        let id: NodeId = self.push_slot(tmp.node, tmp.props, tmp.handlers, tmp.whens, tmp.transitions, tmp.custom_states, tmp.arrangements, tmp.anims, tmp.key_claim, tmp.wearing, tmp.driver, tmp.follows, tmp.words, root);
         self.place_children(id, tmp.children);
         self.page.task_templates.push(id);
         id
@@ -5489,7 +5571,7 @@ impl<'a> Compiler<'a> {
         // a word of the page: no flip goes from one to the other, so the
         // rule would time nothing.
         if let (Some(from), Some(to)) = (t.from, t.to) && matches!(from, State::WidgetArrangement(_)) != matches!(to, State::WidgetArrangement(_)) {
-            self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", state_word(&self.page, from), state_word(&self.page, to)));
+            self.error("G0034", n.line, format!("`transition {} -> {}` times nothing — both ends are arrangements of the widget (a name, `base` or `any`), or neither is", from.word(&self.page), to.word(&self.page)));
         }
         for p in &n.props {
             match p.key.as_str() {
@@ -7016,7 +7098,7 @@ impl<'a> Compiler<'a> {
             if self.widget_stack.iter().any(|w| w == &n.type_word) {
                 let path = self.widget_stack.join(" -> ");
                 self.error("G5003", n.line, format!("widget cycle: {path} -> {} — a widget cannot contain itself", n.type_word));
-                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
+                return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
             }
             // A `for=` widget fills its host's body and nothing else —
             // anywhere else its `when` lines would answer the wrong node.
@@ -7419,7 +7501,7 @@ impl<'a> Compiler<'a> {
         }
         if n.type_word == "template" {
             self.error("G9019", n.line, "a `template` is written in the body of a `List` or of a `Tabs`, beside its rows: it is the body each row with none takes — `List picker { template ListItem $title=\"\" { Label text=$title }  empty { }  repeat rows by $item.id { ListItem title=$item.title } }`");
-            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
+            return TmpNode { node: Node::fresh(Kind::Layers, n.line), props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: Vec::new(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
         }
         // `layout Flow { … }` inside a List: the items' container, spelled
         // by the word after `layout`. Its rules (G9017, the addon's):
@@ -7583,7 +7665,7 @@ impl<'a> Compiler<'a> {
             self.names.insert(name.clone());
             node.name = self.intern(name);
         }
-        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin };
+        let mut tmp = TmpNode { node, props: Vec::new(), handlers: Vec::new(), whens: Vec::new(), transitions: Vec::new(), children: Vec::new(), custom_states: Vec::new(), arrangements: (0, 0, BASE), anims: (0, 0), key_claim: 0, wearing: n.styles.iter().cloned().chain(instance.iter().flat_map(|i| i.styles.iter().cloned())).collect(), row_body: None, driver: None, follows: Vec::new(), origin: self.origin, words: (0, 0) };
 
         if kind == Kind::Gap {
             self.gap(&mut tmp.node, n, parent_kind);
@@ -7878,6 +7960,7 @@ impl<'a> Compiler<'a> {
         let child_page_signals: Option<Vec<SignalDecl>> = if kind == Kind::ChildPage { self.child_page_line(n) } else { None };
         let mut placement_props: Vec<Prop> = Vec::new();
         let mut on_seen: usize = 0;
+        let words_from: u32 = self.word_lines.words.len() as u32;
         for p in &all_props {
             if p.key == "seat" {
                 // Re-parenting is view geometry, not a node's own look
@@ -7963,6 +8046,9 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let Some(prop) = self.prop(p, kind) else { continue };
+            if self.options.keeps_word_lines && p.origin != crate::ast::ORIGIN_UNSET {
+                self.word_lines.words.push((prop.key, p.origin, p.line));
+            }
             if let Some((root, step)) = self.prop_follow.take() {
                 // The control's value writes this property; a `when` on
                 // the same node holding the same key is a second writer —
@@ -8005,6 +8091,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.stops_ctx = None;
+        tmp.words = (words_from, self.word_lines.words.len() as u32 - words_from);
         tmp.props.extend(subtree_defaults);
         // A Run takes no room, draws nothing and takes no touch: it is a
         // format for its Label's words.
@@ -8518,7 +8605,7 @@ impl<'a> Compiler<'a> {
     /// otherwise by writing the same state.
     fn splitter_whens(&mut self, line: u32) -> Vec<WhenTmp> {
         let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, line, Some(PropKey::Color));
-        [State::Focused, State::Hovered, State::Held].into_iter().map(|state| WhenTmp { state, line, props: vec![Prop { key: PropKey::Color, value: accent }], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false }).collect()
+        [State::Focused, State::Hovered, State::Held].into_iter().map(|state| WhenTmp { origin: crate::ast::ORIGIN_UNSET, state, line, props: vec![Prop { key: PropKey::Color, value: accent }], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false }).collect()
     }
 
     /// Lists each `Splitter` with its two panes (`Page::splitters`), and
@@ -9227,13 +9314,13 @@ impl<'a> Compiler<'a> {
             self.error("G7019", root.node.line, "a Popup is written inside the node it opens beside (a Button, a Check) — as the file's root it has no such node");
         }
         let origin: u16 = root.origin;
-        let id = self.push_slot(root.node, root.props, root.handlers, root.whens, root.transitions, root.custom_states, root.arrangements, root.anims, root.key_claim, root.wearing, root.driver, root.follows, NO_NODE);
+        let id = self.push_slot(root.node, root.props, root.handlers, root.whens, root.transitions, root.custom_states, root.arrangements, root.anims, root.key_claim, root.wearing, root.driver, root.follows, root.words, NO_NODE);
         self.note_origin(id, origin);
         self.place_children(id, root.children);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, parent: NodeId) -> NodeId {
+    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<Transition>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), parent: NodeId) -> NodeId {
         // Keyboard reach bakes here (GP26): the kinds that answer a tap
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
@@ -9268,6 +9355,9 @@ impl<'a> Compiler<'a> {
         }
         for s in wearing {
             self.style_wearers.entry(s).or_default().push(id);
+        }
+        if words.1 > 0 {
+            self.word_lines.boxes.push((id, words.0, words.1));
         }
         node.parent = parent;
         let pf = self.page.props.len() as u32;
@@ -9313,7 +9403,7 @@ impl<'a> Compiler<'a> {
         for child in children {
             let origin: u16 = child.origin;
             let row_body: Option<RowBody> = child.row_body;
-            let cid = self.push_slot(child.node, child.props, child.handlers, child.whens, child.transitions, child.custom_states, child.arrangements, child.anims, child.key_claim, child.wearing, child.driver, child.follows, id);
+            let cid = self.push_slot(child.node, child.props, child.handlers, child.whens, child.transitions, child.custom_states, child.arrangements, child.anims, child.key_claim, child.wearing, child.driver, child.follows, child.words, id);
             self.note_origin(cid, origin);
             if let Some(body) = row_body {
                 self.row_bodies.push((cid, body));
@@ -10284,7 +10374,7 @@ impl<'a> Compiler<'a> {
         if covers {
             self.warning("G9019", line, "`background=` here is the row's, and the template's node has a `background=` of its own that is drawn over it — name the node (`when selected card.background = …`), or take its own background off");
         }
-        body.whens.push(WhenTmp { state: when.state, line, props: std::mem::take(&mut when.props), descendants: Vec::new(), host: false, styled: true, template: true, to_row: true });
+        body.whens.push(WhenTmp { origin: when.origin, state: when.state, line, props: std::mem::take(&mut when.props), descendants: Vec::new(), host: false, styled: true, template: true, to_row: true });
     }
 
     /// Makes the root `t` of a template's body show by its List's layout:
@@ -10305,11 +10395,11 @@ impl<'a> Compiler<'a> {
         if let Some(layout) = &show.shown_for {
             t.props.push(word(Visibility::Gone));
             let state: StrId = self.intern(&layout_state_name(layout));
-            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Visible)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
+            t.whens.push(WhenTmp { origin: crate::ast::ORIGIN_UNSET, state: State::Custom(state), line, props: vec![word(Visibility::Visible)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
         }
         for layout in &show.hidden_for {
             let state: StrId = self.intern(&layout_state_name(layout));
-            t.whens.push(WhenTmp { state: State::Custom(state), line, props: vec![word(Visibility::Gone)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
+            t.whens.push(WhenTmp { origin: crate::ast::ORIGIN_UNSET, state: State::Custom(state), line, props: vec![word(Visibility::Gone)], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
         }
     }
 
@@ -10374,12 +10464,12 @@ impl<'a> Compiler<'a> {
         if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) {
             for pr in &props {
                 if pr.key.is_placement() {
-                    self.error("G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state_word(&self.page, state)));
+                    self.error("G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state.word(&self.page)));
                     break;
                 }
             }
         }
-        Some(WhenTmp { state, line: w.line, props, descendants, host: false, styled: false, template: false, to_row: false })
+        Some(WhenTmp { origin: w.origin, state, line: w.line, props, descendants, host: false, styled: false, template: false, to_row: false })
     }
 
     // ----- placement ------------------------------------------------------
@@ -10843,7 +10933,7 @@ impl<'a> Compiler<'a> {
                     // each keep their own line for the later-line tie-break.
                     match self.node_whens[id].iter_mut().find(|w| w.state == state && w.line == line) {
                         Some(w) => w.props.push(prop),
-                        None => self.node_whens[id].push(WhenTmp { state, line, props: vec![prop], descendants: Vec::new(), host: false, styled: default_pose, template: false, to_row: false }),
+                        None => self.node_whens[id].push(WhenTmp { origin: self.origin, state, line, props: vec![prop], descendants: Vec::new(), host: false, styled: default_pose, template: false, to_row: false }),
                     }
                 }
             }
@@ -10984,7 +11074,7 @@ impl<'a> Compiler<'a> {
                         // response is a build error, not a silently dead
                         // line (docs/todo-gogo-parity.md GPAR82).
                         Some(t) if !self.check_prop_kind(&word, prop.key, self.page.nodes[t].kind, line, true) => {}
-                        Some(t) => moved.push((t, owner, WhenTmp { state: w.state, line: w.line, props: vec![prop], descendants: Vec::new(), host: w.host, styled: w.styled, template: w.template, to_row: false })),
+                        Some(t) => moved.push((t, owner, WhenTmp { origin: w.origin, state: w.state, line: w.line, props: vec![prop], descendants: Vec::new(), host: w.host, styled: w.styled, template: w.template, to_row: false })),
                         None => {
                             let line = self.page.nodes[owner].line;
                             self.error("G0060", line, format!("`when … {name}.…`: no node named `{name}`"));
@@ -11119,7 +11209,7 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                     if let Some(p) = wa.props.iter().find(|p| wb.props.iter().any(|q| q.key == p.key)) {
-                        self.error_at(i, "G0054", wb.line, format!("two `when {}` blocks both set `{:?}` (lines {} and {}) — one writer per condition and property", state_word(&self.page, wa.state), p.key, wa.line, wb.line));
+                        self.error_at(i, "G0054", wb.line, format!("two `when {}` blocks both set `{:?}` (lines {} and {}) — one writer per condition and property", wa.state.word(&self.page), p.key, wa.line, wb.line));
                     }
                 }
             }
@@ -11158,6 +11248,11 @@ impl<'a> Compiler<'a> {
                 self.page.props.extend(w.props);
                 let pc = self.page.props.len() as u32 - pf;
                 self.page.whens.push(When { state: w.state, props: (pf, pc), of: of[i][j], line: w.line });
+                // A copy of a `when` keeps its properties: its file is
+                // found by where they start (`WordLines::when_file`).
+                if self.options.keeps_word_lines && pc > 0 && w.origin != crate::ast::ORIGIN_UNSET {
+                    self.word_lines.when_files.push((pf, w.origin));
+                }
             }
             self.page.nodes[i].whens = (first, self.page.whens.len() as u32 - first);
         }
@@ -11732,7 +11827,7 @@ impl<'a> Compiler<'a> {
                         let tname = if target.name == NO_STR { format!("{:?}", target.kind) } else { self.page.str(target.name).to_string() };
                         // A per-wearer self-bound copy shows its author name.
                         let aname = self.page.str(t.anim).rsplit('/').next().unwrap_or_default().to_string();
-                        let state = state_word(&self.page, w.state);
+                        let state = w.state.word(&self.page);
                         found.push((t.line, format!("'{word}' on {tname} is held by its `when {state}` AND driven by anim '{aname}' — two writers would fight on every flip; the loser flickers")));
                     }
                 }
@@ -11861,9 +11956,9 @@ impl<'a> Compiler<'a> {
                 });
                 if let Some(t) = timer {
                     let name = self.page.str(node.name).to_string();
-                    let ends = |e: Option<State>| e.map(|x| state_word(&self.page, x)).unwrap_or_else(|| "any".to_string());
+                    let ends = |e: Option<State>| e.map(|x| x.word(&self.page)).unwrap_or_else(|| "any".to_string());
                     let rule = if t.from.is_none() && t.to.is_none() { "transition".to_string() } else { format!("transition {} -> {}", ends(t.from), ends(t.to)) };
-                    errs.push((pt.line, format!("`{name}.{}` gets two timings: this transition, and `{rule}` (line {}) over `when {}` (line {}), which sets it — keep one: drop the property here, or move its value out of the `when`", pt.key.word(), t.line, state_word(&self.page, w.state), w.line)));
+                    errs.push((pt.line, format!("`{name}.{}` gets two timings: this transition, and `{rule}` (line {}) over `when {}` (line {}), which sets it — keep one: drop the property here, or move its value out of the `when`", pt.key.word(), t.line, w.state.word(&self.page), w.line)));
                     break;
                 }
             }
@@ -11891,14 +11986,14 @@ impl<'a> Compiler<'a> {
             if t.node == NO_NODE || live_node {
                 for e in [t.from, t.to].into_iter().flatten() {
                     if is_screen(&e) {
-                        errs.push((t.line, format!("`{}` cannot end a transition rule — a screen change lands at once; rules time arrangement and state changes", state_word(&self.page, e))));
+                        errs.push((t.line, format!("`{}` cannot end a transition rule — a screen change lands at once; rules time arrangement and state changes", e.word(&self.page))));
                     }
                 }
             }
             if t.node == NO_NODE {
                 for e in [t.from, t.to].into_iter().flatten() {
                     if is_state(&e) {
-                        errs.push((t.line, format!("'{}' is a state of a node — its transitions live inside the style/node block", state_word(&self.page, e))));
+                        errs.push((t.line, format!("'{}' is a state of a node — its transitions live inside the style/node block", e.word(&self.page))));
                     }
                 }
             } else if live_node {
@@ -11910,11 +12005,11 @@ impl<'a> Compiler<'a> {
                     // is played from the view's rules only.
                     (Some(a), Some(b)) if is_arr(&a) && is_arr(&b) => {
                         if t.anim != NO_STR {
-                            errs.push((t.line, format!("`anim=` on a node's arrangement rule never plays — write the rule at the top level (`transition {} -> {} anim=…`)", state_word(&self.page, a), state_word(&self.page, b))));
+                            errs.push((t.line, format!("`anim=` on a node's arrangement rule never plays — write the rule at the top level (`transition {} -> {} anim=…`)", a.word(&self.page), b.word(&self.page))));
                         }
                     }
                     (Some(a), Some(b)) if is_state(&a) && is_state(&b) => {
-                        errs.push((t.line, format!("states stack — time them one side at a time (`any -> {}` enters, `{}` -> any` leaves)", state_word(&self.page, b), state_word(&self.page, a))));
+                        errs.push((t.line, format!("states stack — time them one side at a time (`any -> {}` enters, `{}` -> any` leaves)", b.word(&self.page), a.word(&self.page))));
                     }
                     (a, b) => {
                         let one_arr = a.map(|x| is_named_arr(&x)).unwrap_or(false) != b.map(|x| is_named_arr(&x)).unwrap_or(false);
@@ -11927,7 +12022,7 @@ impl<'a> Compiler<'a> {
             if t.node == NO_NODE || live_node {
                 let key = (t.node, t.from, t.to);
                 if seen.contains(&key) {
-                    let w = |e: Option<State>| e.map(|x| state_word(&self.page, x)).unwrap_or_else(|| "any".to_string());
+                    let w = |e: Option<State>| e.map(|x| x.word(&self.page)).unwrap_or_else(|| "any".to_string());
                     errs.push((t.line, format!("two transitions cover {} -> {}", w(t.from), w(t.to))));
                 } else {
                     seen.push(key);
@@ -11937,37 +12032,6 @@ impl<'a> Compiler<'a> {
         for (line, msg) in errs {
             self.error("G0034", line, msg);
         }
-    }
-}
-
-/// The state as the file spells it, for a message.
-fn state_word(page: &Page, state: State) -> String {
-    match state {
-        State::Held => "held".to_string(),
-        State::Hovered => "hovered".to_string(),
-        State::Focused => "focused".to_string(),
-        State::FocusWithin => "focus_within".to_string(),
-        State::Selected => "selected".to_string(),
-        State::StateDisabled => "disabled".to_string(),
-        State::Opened => "opened".to_string(),
-        State::Leaf => "leaf".to_string(),
-        State::Folded => "folded".to_string(),
-        State::Arrangement(i) => page.arrangements.get(i.index()).map(|a| page.str(*a).to_string()).unwrap_or_else(|| "base".to_string()),
-        State::ScreenOrientation(w) | State::ScreenClass(w) => format!("screen.{}", page.str(w)),
-        State::ArrangementScreen(i, w) => format!("{} screen.{}", page.arrangements.get(i.index()).map(|a| page.str(*a)).unwrap_or("base"), page.str(w)),
-        State::ScreenPair(a, b) => format!("screen.{} screen.{}", page.str(a), page.str(b)),
-        State::Custom(s) => page.str(s).to_string(),
-        State::WidgetArrangement(i) => widget_arrangement_word(page, i).to_string(),
-        State::WidgetArrangementScreen(i, w) => format!("{} screen.{}", widget_arrangement_word(page, i), page.str(w)),
-    }
-}
-
-/// A widget's arrangement as the file spells it; `base` for an instance
-/// with none on.
-fn widget_arrangement_word(page: &Page, place: ArrangementId) -> &str {
-    match page.widget_arrangement_names.get(place.index()) {
-        Some(name) if *name != NO_STR => page.str(*name),
-        _ => "base",
     }
 }
 

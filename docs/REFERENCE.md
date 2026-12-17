@@ -2304,6 +2304,24 @@ View home {
   at a point of the window, a Label too. A tool that points at the boxes
   of a page uses them, as Storvald's Pick does; `Compiled::file_of(node)`
   says which `uses` file wrote a box (`Node::line` its line).
+- **Why a box is this size.** On TurboDot,
+  `host.ui.explain_size_of(Some(node))` asks each layout of a page to
+  tell why `node` has its size, and `host.ui.size_story()` gives what
+  the last one told (`SizeStory`): for its width and its height, the
+  size, what the box holds, and the rule that gave the size (`SizeWhy`:
+  a number written, raised to its `min_`, cut to its `max_`, as big as
+  what it holds, all the room its parent gives, what a Row's or a
+  Column's line leaves a `fill` box, a cut label that gives way, larger
+  than its room for what it holds); and the box that placed it, with
+  the room inside its padding and, in a Row or a Column, its place in
+  the line. A child page that tells a story tells its parent page in
+  `after_layout`, in the frame it is drawn. With no TurboDot,
+  `gogo_ui::size_story(page, look, viewport, measure, node)` tells it
+  after a layout. `CompileOptions { keeps_word_lines: true, .. }` keeps
+  the line each word of a box is written on (`Compiled::word_lines`:
+  `of(node)`, and `when_file(when)` for a `when`), and `State::word`
+  spells a `when`'s state as the file does. Storvald's preview shows
+  them under a box picked with Pick.
 
 ### Surface
 

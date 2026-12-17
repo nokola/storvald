@@ -54,6 +54,9 @@ use crate::tree::Children;
 pub use crate::units::RectEpx;
 use crate::units::*;
 
+mod story;
+pub use story::{AxisStory, ParentRoom, SizeStory, SizeWhy, StackLine, size_story};
+
 /// What a node shows as words (`Lay::text_extent`): letters in
 /// one format, or a rich text.
 #[derive(Clone, Copy)]
