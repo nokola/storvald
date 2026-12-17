@@ -1266,6 +1266,36 @@ no folder dialog, no sound, no setting it saves.
     those tools, or the tools wrapped onto more lines. PENDING - the
     build; the way a file restyles the ⋯ button, to discuss with the
     user first; tools that take a press over the toolbar's whole height.
+    - BUILT 2026-12-17 (FanRust D328; Claude's choices, for review):
+      `overflow=more|wrap` on every Toolbar's own line (G7029 without it,
+      in a style, in a `when`, and for `more` beside `width=hug`). `more`:
+      the build makes a "…" Button at the Toolbar's end (gogo's plain
+      Button look until the look words are decided), a Popup it opens
+      under the Toolbar, with a Column on the Toolbar's plate, and a box
+      never shown; the layout cuts the row by each tool's own width, the
+      tools past the cut move into the list by a seat (the same nodes),
+      and a cut that moved is laid out again in the same frame. A line
+      between tools is never last before the button nor a row of the
+      list. The list closes after a tool in it is used, at a press
+      beside it, at back and with its button. `wrap`: laid out as a Flow,
+      each tool in the middle of its line. Every tool takes a press up
+      and down the whole Toolbar (its line's, in `wrap`). The preview's
+      toolbar is `overflow=more`. Tests: gogo
+      `a_toolbar_says_what_it_does_with_tools_that_do_not_fit`,
+      `tools_that_do_not_fit_wait_in_the_list_the_more_button_opens`,
+      `a_toolbars_list_closes_after_a_pick_and_at_a_press_beside_it`,
+      `a_tool_takes_a_press_over_its_toolbars_whole_height`,
+      `a_wrapping_toolbar_puts_the_tools_that_do_not_fit_on_a_new_line`;
+      Storvald `the_previews_tools_that_do_not_fit_wait_behind_a_more_button`.
+      Seventeen red checks went red. PENDING - the user's eyes on it, and
+      the "…" button's look words (to discuss); the arrows do not go
+      into the list (not built).
+    - FOUND 2026-12-17 (Claude): in a window of the size Storvald opens
+      at (1100 wide), a `.gogo` file's preview keeps only Fill, Phone,
+      Tablet and Window in its toolbar; Pick, Entrances and Longer text
+      wait behind "…". Storvald's tests now frame at 2400 wide so that
+      every tool shows. PENDING - the user's call: the tools' order
+      (Pick first?) or the room the preview gets.
 
 - <span style='color:orange'>PENDING</span> **MP27: Copy a file's path.**
   The user, 2026-12-16: "next to FanRust/crates/app/... subtitle text

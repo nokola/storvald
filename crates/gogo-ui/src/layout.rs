@@ -714,6 +714,10 @@ struct Lay<'a> {
     /// Where the text engine put a Label's boxes, kept so placing them
     /// allocates nothing (`place_line_boxes`).
     box_places: Vec<(NodeId, RectEpx)>,
+    /// Where each `Toolbar overflow=more` placed so far cuts its row
+    /// (`Lay::toolbar_cut`), by the Toolbar: the frame road reads it after
+    /// the pass (`LayoutCache::toolbar_cut`).
+    toolbar_cuts: Vec<(NodeId, u32)>,
 }
 
 /// The room a box took in a sentence's line: its size, margins in, and
@@ -742,6 +746,7 @@ struct Tables {
     spare_stack_lists: Vec<StackLists>,
     box_room: Vec<BoxRoom>,
     box_places: Vec<(NodeId, RectEpx)>,
+    toolbar_cuts: Vec<(NodeId, u32)>,
 }
 
 /// The tables a plain `layout` works in, kept by a caller that lays out
@@ -779,6 +784,7 @@ pub fn layout_into<'b>(page: &Page, res: &Resolved, viewport: RectEpx, text: &dy
     tables.is_placed.clear();
     tables.is_placed.resize(n, false);
     tables.box_room.clear();
+    tables.toolbar_cuts.clear();
     tables.memo.iter_mut().for_each(Vec::clear);
     tables.memo.resize_with(n, Vec::new);
     let mut lay = Lay::new(page, res, text, tables);
@@ -801,6 +807,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
             PropKey::Text
                 | PropKey::Wrap
                 | PropKey::ClipText
+                | PropKey::Overflow
                 | PropKey::FontSize
                 | PropKey::Font
                 | PropKey::Bold
@@ -846,13 +853,13 @@ enum Axis {
 
 impl<'a> Lay<'a> {
     fn new(page: &'a Page, res: &'a Resolved, text: &'a dyn TextMeasure, tables: Tables) -> Lay<'a> {
-        let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places } = tables;
-        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists: RefCell::new(spare_stack_lists), box_room, box_places }
+        let Tables { rects, written, memo, is_placed, spare_stack_lists, box_room, box_places, toolbar_cuts } = tables;
+        Lay { page, res, text, rects, written, memo: RefCell::new(memo), measured: Cell::new(0), is_placed, spare_stack_lists: RefCell::new(spare_stack_lists), box_room, box_places, toolbar_cuts }
     }
 
     /// The tables back, for a caller that keeps them.
     fn into_tables(self) -> Tables {
-        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists.into_inner(), box_room: self.box_room, box_places: self.box_places }
+        Tables { rects: self.rects, written: self.written, memo: self.memo.into_inner(), is_placed: self.is_placed, spare_stack_lists: self.spare_stack_lists.into_inner(), box_room: self.box_room, box_places: self.box_places, toolbar_cuts: self.toolbar_cuts }
     }
 
     /// Writes the rect a box gives `id`. Every rect of the pass is
@@ -1242,6 +1249,57 @@ impl<'a> Lay<'a> {
             parent = self.res.tree.parent(parent);
         }
         parent != NO_NODE && matches!(self.laying_kind(parent), Kind::Row | Kind::Toolbar)
+    }
+
+    /// The boxes the build made for `id` when it is a `Toolbar
+    /// overflow=more`; `None` for any other node.
+    #[inline]
+    fn toolbar_more(&self, id: NodeId) -> Option<&'a ToolbarMore> {
+        let page: &'a Page = self.page;
+        page.toolbar_mores.iter().find(|more| more.toolbar == id)
+    }
+
+    /// What a `Toolbar overflow=more` asks of its parent: as wide as its
+    /// "…" button, as tall as its tallest tool.
+    ///
+    /// Needed because it takes the width it is given and keeps in its
+    /// row the tools that fit: asking for all of them would make a Toolbar
+    /// that fills its parent as wide as its tools, and none would ever
+    /// leave the row. Each tool counts wherever it sits now, in the row or
+    /// in the list, so the answer does not change with the cut.
+    fn toolbar_more_min(&self, more: &ToolbarMore) -> (Epx, Epx) {
+        let (more_w, more_h): (Epx, Epx) = self.size_at(more.more, None);
+        let tallest: Epx = more.tools(self.page).filter(|tool| !self.gone(*tool)).map(|tool| self.size_at(tool, None).1).fold(more_h, Epx::max);
+        (more_w, tallest)
+    }
+
+    /// Where a `Toolbar overflow=more` cuts its row `width` wide: the tools
+    /// before the cut stay in it, the rest go to the list its "…" button
+    /// opens (`crate::toolbar`). `u32::MAX` when every tool fits. A tool
+    /// that is `gone` takes no room.
+    ///
+    /// Each tool counts at its own width, wherever it sits now, so the
+    /// layout of the row and the one after the tools moved give one
+    /// answer.
+    fn toolbar_cut(&self, more: &ToolbarMore, width: Epx) -> u32 {
+        // A hair of room, so a width that rounds a little either way does
+        // not move a tool at every layout.
+        const SLACK_EPX: Epx = Epx(0.01);
+        let spacing: Epx = self.spacing(more.toolbar);
+        let widths = || more.tools(self.page).enumerate().filter(|(_, tool)| !self.gone(*tool)).map(|(at, tool)| (at, self.size_at(tool, None).0));
+        let all: Epx = widths().enumerate().map(|(count, (_, w))| if count > 0 { w + spacing } else { w }).fold(Epx::ZERO, |sum, w| sum + w);
+        if all <= width + SLACK_EPX {
+            return u32::MAX;
+        }
+        let room: Epx = width - self.size_at(more.more, None).0 - spacing;
+        let mut used: Epx = Epx::ZERO;
+        for (count, (at, w)) in widths().enumerate() {
+            used += if count > 0 { w + spacing } else { w };
+            if used > room + SLACK_EPX {
+                return at as u32;
+            }
+        }
+        more.tools(self.page).count() as u32
     }
 
     /// Whether Label `id` is cut (`clip_text=end` or `path`) and hugs its
@@ -1830,6 +1888,7 @@ impl<'a> Lay<'a> {
             // the box; its text is the viewport's business, past the
             // parent's offer.
             Kind::Document => self.stack_min(id, Axis::Y, inner_w),
+            Kind::Toolbar if let Some(more) = self.toolbar_more(id) => self.toolbar_more_min(more),
             Kind::Row | Kind::Toolbar => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),
             Kind::Tiles => self.tiles_min(id, inner_w),
@@ -2396,6 +2455,13 @@ impl<'a> Lay<'a> {
     }
 
     fn place_stack(&mut self, id: NodeId, inner: RectEpx, axis: Axis) {
+        if axis == Axis::X && self.node(id).kind == Kind::Toolbar && let Some(more) = self.toolbar_more(id) {
+            let cut: u32 = self.toolbar_cut(more, inner.w);
+            match self.toolbar_cuts.iter_mut().find(|(node, _)| *node == id) {
+                Some(kept) => kept.1 = cut,
+                None => self.toolbar_cuts.push((id, cut)),
+            }
+        }
         let spacing = self.spacing(id);
         let mut lists: StackLists = self.spare_stack_lists.get_mut().pop().unwrap_or_default();
         lists.children.clear();
@@ -2434,8 +2500,15 @@ impl<'a> Lay<'a> {
         self.narrow_panes(axis, room, &lists.children, &mut lists.slots);
         self.give_way(axis, room, &lists.children, &mut lists.slots);
         star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
+        // A Toolbar's "…" button sits at its end: the room its tools leave
+        // goes before it.
+        let more_at: Option<usize> = if axis == Axis::X && self.node(id).kind == Kind::Toolbar { self.toolbar_more(id).and_then(|more| lists.children.iter().position(|c| *c == more.more)) } else { None };
+        let end_room: Epx = if more_at.is_some() { (room - lists.sizes.iter().fold(Epx::ZERO, |sum, size| sum + *size)).max(Epx::ZERO) } else { Epx::ZERO };
         let mut cursor = if axis == Axis::Y { inner.y } else { inner.x };
         for i in 0..lists.children.len() {
+            if Some(i) == more_at {
+                cursor += end_room;
+            }
             let c: &NodeId = &lists.children[i];
             let size = lists.sizes[i];
             let node = self.node(*c);
@@ -2537,7 +2610,7 @@ impl<'a> Lay<'a> {
                     let c = children[i];
                     let (w, h) = sizes[i];
                     let mut p = *self.placement(c);
-                    image_center_default(Kind::Flow, self.node(c).kind, &mut p);
+                    image_center_default(self.node(id).kind, self.node(c).kind, &mut p);
                     let h = if let Len::Fill(n) = p.height {
                         let stretched = if weights > 0.0 { h + extra * n / weights } else { h };
                         p.max_height.map_or(stretched, |c| stretched.min(c))
@@ -2571,7 +2644,7 @@ impl<'a> Lay<'a> {
                 // A Flow is a container (the addon's FlowContainer): the
                 // Image centring default holds on the line's cross axis.
                 let mut p = *self.placement(c);
-                image_center_default(Kind::Flow, self.node(c).kind, &mut p);
+                image_center_default(self.node(id).kind, self.node(c).kind, &mut p);
                 let w = if let Len::Fill(n) = p.width {
                     // The stretch stops at a numeric cap (the cap law:
                     // a box never grows past its cap).
@@ -3787,6 +3860,13 @@ impl LayoutCache {
         self.tables.box_room.get(node.index()).copied().unwrap_or_default()
     }
 
+    /// Where the last layout that placed `toolbar`, a `Toolbar
+    /// overflow=more`, cuts its row (`Lay::toolbar_cut`); `None` before
+    /// one placed it.
+    pub(crate) fn toolbar_cut(&self, toolbar: NodeId) -> Option<u32> {
+        self.tables.toolbar_cuts.iter().find(|(node, _)| *node == toolbar).map(|(_, cut)| *cut)
+    }
+
     /// The switch: off = every run is the full road (for the equivalence
     /// pin and for bisecting a layout that differs between the roads).
     pub fn set_on(&mut self, on: bool) {
@@ -3851,6 +3931,7 @@ impl LayoutCache {
         tables.is_placed.clear();
         tables.is_placed.resize(n, false);
         tables.box_room.clear();
+        tables.toolbar_cuts.clear();
         tables.memo.resize_with(n, Vec::new);
         for m in &mut tables.memo {
             m.clear();
@@ -4199,6 +4280,10 @@ pub(crate) fn rows_spacing(page: &Page, res: &Resolved, repeat: NodeId) -> Epx {
 #[inline]
 pub(crate) fn laying_kind(page: &Page, res: &Resolved, id: NodeId) -> Kind {
     let node: &Node = &page.nodes[id];
+    // A Toolbar that wraps its tools lays them out as a Flow does.
+    if node.kind == Kind::Toolbar && prop::Overflow::read(res, page, id, PropKey::Overflow) == Some(prop::Overflow::Wrap) {
+        return Kind::Flow;
+    }
     if !matches!(node.kind, Kind::Row | Kind::Column | Kind::Flow | Kind::Tiles) || node.parent == NO_NODE || !page.nodes[node.parent].kind.holds_rows() {
         return node.kind;
     }

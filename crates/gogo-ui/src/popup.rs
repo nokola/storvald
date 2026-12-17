@@ -148,7 +148,7 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: RectEpx, rects
             continue;
         }
         let own: RectEpx = rects[popup.index()];
-        let corner: PointEpx = popup_corner(rects[parent.index()], own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds);
+        let corner: PointEpx = popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds);
         let step: PointEpx = corner - own.origin();
         if step == PointEpx::ZERO {
             continue;
@@ -157,6 +157,20 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: RectEpx, rects
             let rect: &mut RectEpx = &mut rects[node.index()];
             *rect = rect.moved(step);
         }
+    }
+}
+
+/// The rectangle `popup` opens against: its parent's. A Toolbar's list
+/// (`crate::toolbar`) opens against its "…" button across the Toolbar's
+/// whole height, so it lies under the Toolbar and not over its padding.
+fn opened_against(page: &Page, rects: &[RectEpx], popup: NodeId, parent: NodeId) -> RectEpx {
+    let button: RectEpx = rects[parent.index()];
+    match page.toolbar_mores.iter().find(|more| more.list == popup) {
+        Some(more) if more.toolbar.index() < rects.len() => {
+            let toolbar: RectEpx = rects[more.toolbar.index()];
+            RectEpx { y: toolbar.y, h: toolbar.h, ..button }
+        }
+        _ => button,
     }
 }
 

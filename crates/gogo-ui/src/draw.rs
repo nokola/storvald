@@ -1840,12 +1840,12 @@ pub(crate) fn drawn_contains(page: &Page, f: Frame<'_>, node: NodeId, at: PointE
     };
     let drawn: RectEpx = drawn_rect(page, res, rects, node);
     // A press that began in the box's touch margin ends there too.
-    drawn.contains(turned_back) || (has_touch_margins(page, res) && touch_margin_distance(page, res, node, drawn, turned_back).is_some())
+    drawn.contains(turned_back) || (has_touch_margins(page, res) && touch_margin_distance(page, res, rects, node, drawn, turned_back).is_some())
 }
 
 /// Whether some box of the page may have a touch margin
-/// (`touch_margin=` or a side's word): the file writes one, or code
-/// did.
+/// (`touch_margin=` or a side's word, or the band a Toolbar's tool takes
+/// a press in): the file writes one, or code did.
 ///
 /// Needed so a page with none finds the box under a pointer by the walk
 /// it always had, with no word read.
@@ -1862,10 +1862,13 @@ fn has_touch_margins(page: &Page, res: &Resolved) -> bool {
 /// Needed by the walk that finds the box under a pointer: of two boxes
 /// whose margins hold the pointer, the nearer one takes it.
 ///
+/// A tool of a Toolbar takes a press up and down its Toolbar's whole
+/// height, padding in (`toolbar_band`), as if its margin reached there.
+///
 /// Returns `None` when `node` has no touch margin, and when `at` is not
 /// in it.
 #[inline(never)]
-fn touch_margin_distance(page: &Page, res: &Resolved, node: NodeId, drawn: RectEpx, at: PointEpx) -> Option<f32> {
+fn touch_margin_distance(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, drawn: RectEpx, at: PointEpx) -> Option<f32> {
     if !page.nodes[node].has_touch_margin && !res.is_touch_margin_written_by_code {
         return None;
     }
@@ -1875,7 +1878,11 @@ fn touch_margin_distance(page: &Page, res: &Resolved, node: NodeId, drawn: RectE
     // The rectangle grown by the margin holds its left and top edges
     // alone, as every rectangle does: two boxes whose margins meet
     // never both hold one place.
-    let grown: RectEpx = RectEpx { x: drawn.x - Epx(left), y: drawn.y - Epx(top), w: drawn.w + Epx(left + right), h: drawn.h + Epx(top + bottom) };
+    let mut grown: RectEpx = RectEpx { x: drawn.x - Epx(left), y: drawn.y - Epx(top), w: drawn.w + Epx(left + right), h: drawn.h + Epx(top + bottom) };
+    if let Some((band_top, band_bottom)) = toolbar_band(page, res, rects, node, drawn) {
+        let (top_edge, bottom_edge): (Epx, Epx) = (grown.y.min(band_top), grown.bottom().max(band_bottom));
+        grown = RectEpx { y: top_edge, h: bottom_edge - top_edge, ..grown };
+    }
     if !grown.contains(at) || drawn.contains(at) {
         return None;
     }
@@ -1970,7 +1977,7 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
                 if !HAS_MARGINS {
                     continue;
                 }
-                margin_distance = touch_margin_distance(page, res, id, rects[i], turned_back);
+                margin_distance = touch_margin_distance(page, res, rects, id, rects[i], turned_back);
                 if margin_distance.is_none() {
                     continue;
                 }
@@ -2046,6 +2053,45 @@ fn is_drawn_at(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, at: P
         }
         a = parent;
     }
+}
+
+/// The top and the bottom of the band a tool of a Toolbar takes a press
+/// in: the Toolbar's own top and bottom, padding in. In a Toolbar that
+/// wraps its tools, the top and the bottom of the tool's line, the first
+/// line's from the Toolbar's top and the last line's to its bottom.
+///
+/// Needed so a press just above or under a tool, in the Toolbar's
+/// padding or beside a shorter tool, is the tool's: a toolbar is pressed
+/// fast and seldom looked at.
+///
+/// Returns `None` for a node that is no tool of a Toolbar: one whose
+/// Toolbar is not the nearest box it sits in that lays out other boxes.
+fn toolbar_band(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, drawn: RectEpx) -> Option<(Epx, Epx)> {
+    // The Toolbar: the node's own box, or the box its group sits in (a
+    // `choice`'s Radios, a Row of tools).
+    let mut toolbar: NodeId = res.placed_parent(page, node);
+    for _ in 0..2 {
+        if toolbar == NO_NODE || page.nodes[toolbar].kind == Kind::Toolbar {
+            break;
+        }
+        toolbar = res.placed_parent(page, toolbar);
+    }
+    if toolbar == NO_NODE || page.nodes[toolbar].kind != Kind::Toolbar {
+        return None;
+    }
+    let bar: RectEpx = *rects.get(toolbar.index())?;
+    if crate::layout::laying_kind(page, res, toolbar) != Kind::Flow {
+        return Some((bar.y, bar.bottom()));
+    }
+    // A Toolbar that wraps: the line is the tools whose rectangles lie
+    // across the same rows as this one's.
+    let tools = || res.children(page, toolbar).filter_map(|tool| rects.get(tool.index()).copied()).filter(|rect| rect.h > Epx::ZERO);
+    let in_line = |rect: &RectEpx| rect.y < drawn.bottom() && drawn.y < rect.bottom();
+    let line_top: Epx = tools().filter(in_line).map(|rect| rect.y).fold(drawn.y, Epx::min);
+    let line_bottom: Epx = tools().filter(in_line).map(|rect| rect.bottom()).fold(drawn.bottom(), Epx::max);
+    let is_first: bool = !tools().any(|rect| rect.bottom() <= line_top);
+    let is_last: bool = !tools().any(|rect| rect.y >= line_bottom);
+    Some((if is_first { bar.y } else { line_top }, if is_last { bar.bottom() } else { line_bottom }))
 }
 
 /// Whether two rectangles share some room: an edge they share alone is

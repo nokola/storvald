@@ -2440,6 +2440,9 @@ impl Input {
         if let Some(action) = action {
             rt.carry_out(page, node, action);
         }
+        if !page.toolbar_mores.is_empty() && matches!(kind, EventKind::Activate | EventKind::Change(_)) {
+            crate::toolbar::close_list_of(page, rt, node);
+        }
         events.push(Event { node, kind, action });
     }
 
@@ -4126,6 +4129,9 @@ impl Input {
             return self.drag_tab(page, rt, f, drag, &t);
         }
         if t.phase == Phase::Down {
+            if !page.toolbar_mores.is_empty() {
+                crate::toolbar::close_lists_beside(page, rt, rects, t.at);
+            }
             rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
             if crate::splitter::has_bars(page, f.look()) && t.buttons.has(Buttons::PRIMARY) && !self.presses.iter().any(|p| p.id == t.id) && self.take_splitter(page, rt, f, &t) {
                 return EventList::new();

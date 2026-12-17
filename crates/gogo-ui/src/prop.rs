@@ -431,6 +431,17 @@ word_enum! {
 }
 
 word_enum! {
+    /// What a Toolbar does with the tools that do not fit its width
+    /// (`overflow=`).
+    Overflow:
+        /// `more`: they leave the row from its end, and a "…" button at
+        /// its end opens a list of them.
+        More = "more",
+        /// `wrap`: they go on to a new line under the first.
+        Wrap = "wrap"
+}
+
+word_enum! {
     /// Which way a stretched text is mirrored (`text_flip=`).
     TextFlip:
         /// `none`.
@@ -626,6 +637,7 @@ keys! {
     TEXT_FIT: TextFit = TextFit;
     TEXT_FLIP: TextFlip = TextFlip;
     CLIP_TEXT: ClipText = ClipText;
+    OVERFLOW: Overflow = Overflow;
     ALLOW: Allow = Allow;
     BARS: Bars = Bars;
     CELLS: Cells = Cells;
@@ -675,7 +687,7 @@ mod tests {
     /// enum's own order must be that set's for each key it is written to.
     #[test]
     fn every_word_enum_has_its_keys_words_in_order() {
-        let cases: [(PropKey, &[&str]); 20] = [
+        let cases: [(PropKey, &[&str]); 21] = [
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),
@@ -685,6 +697,7 @@ mod tests {
             (PropKey::TextFit, TextFit::WORDS),
             (PropKey::TextFlip, TextFlip::WORDS),
             (PropKey::ClipText, ClipText::WORDS),
+            (PropKey::Overflow, Overflow::WORDS),
             (PropKey::Allow, Allow::WORDS),
             (PropKey::Bars, Bars::WORDS),
             (PropKey::Cells, Cells::WORDS),

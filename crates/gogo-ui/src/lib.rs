@@ -55,6 +55,7 @@ pub mod splitter;
 mod tab_drag;
 pub mod surface;
 pub mod tabs;
+pub mod toolbar;
 pub mod tree;
 pub mod units;
 pub mod widget;

@@ -3,7 +3,7 @@ a few choices, a line between groups.
 
 ```
 View page {
-    Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38 {
+    Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38, overflow=more {
         Button cut text="Cut"
         Button copy text="Copy"
         Rectangle line width=1, height=20, color=#5A5F6B
@@ -17,4 +17,8 @@ View page {
 - The keyboard takes it as one stop: Tab goes in at the tool used last
   there and the next Tab leaves it. Left and Right go from tool to tool,
   Home and End to the first and the last; a tool that is off is passed.
+- `overflow=` says where the tools that do not fit its width go, on
+  every Toolbar: `more` keeps them in a list a "…" button at its end
+  opens, `wrap` puts them on a new line.
+- A tool takes a press up and down the whole Toolbar.
 - It draws nothing of its own: its looks are its words.

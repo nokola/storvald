@@ -9,7 +9,7 @@ use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value};
+use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, Gpu, Picture, PlatformAsk, Program};
 
@@ -24,9 +24,19 @@ const FILE: file_page::Names = file_page::NAMES;
 /// Nodes of a `.gogo` file's preview.
 const PREVIEW: preview_page::Names = preview_page::NAMES;
 
-/// One frame at size window opens at, `dt` seconds after last.
+/// The window size of every test frame: as tall as the window the app
+/// opens at, and wide enough that every tool of a preview fits in its
+/// toolbar.
+///
+/// Needed because at the width the app opens at, a preview's tools wait in
+/// the list behind its "…" button, so a test pressing one would press
+/// whatever is under the tool's empty place. The narrow toolbar has its own
+/// test.
+const TEST_WINDOW_EPX: SizeEpx = SizeEpx::new(2400.0, WINDOW_SIZE_EPX.h.0);
+
+/// One frame at `TEST_WINDOW_EPX`, `dt` seconds after last.
 fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
-    program.frame(WINDOW_SIZE_EPX, dt)
+    program.frame(TEST_WINDOW_EPX, dt)
 }
 
 /// A folder of one test's own in the system's temporary folder, with a
@@ -1627,6 +1637,40 @@ fn a_click_again_picks_the_box_under_and_the_readout_has_a_bar() {
     click(&mut program, hi, 12.0);
     let other: Epx = in_preview(&mut program, "ui/other.gogo", |_, host| rect(host.ui, PREVIEW.why_panel).h).expect("the file has a preview");
     assert!((other - taller).0.abs() < 1.0, "the other file's readout as tall, in the frame it shows: {} and {}", other.0, taller.0);
+}
+
+/// In a narrow window the preview's tools that do not fit its toolbar
+/// wait in a list its "…" button opens; in a wide one every tool is in
+/// the toolbar and there is no button.
+///
+/// Red when a tool runs past the toolbar's edge in a narrow window, or
+/// the button shows while every tool fits.
+#[test]
+fn the_previews_tools_that_do_not_fit_wait_behind_a_more_button() {
+    let folder: PathBuf = project("narrow_tools");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Hello\"\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
+    // (the toolbar's right edge, the "…" button's width, the right edge of
+    // its last tool in the row, `longerTexts`)
+    let tools = |program: &mut Program<AppState>| {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let more: NodeId = host.ui.page.find("tools#more").expect("the toolbar's button");
+            (rect(host.ui, PREVIEW.tools).right(), rect(host.ui, more).w, rect(host.ui, PREVIEW.longer_texts).right())
+        })
+        .expect("the file has a preview")
+    };
+    let wide: SizeEpx = SizeEpx::new(2400.0, WINDOW_SIZE_EPX.h.0);
+    program.frame(wide, 1.0 / 60.0);
+    let (bar_right, more_w, last_right) = tools(&mut program);
+    assert!(more_w == Epx::ZERO && last_right > Epx::ZERO && last_right <= bar_right, "wide: every tool in the toolbar, no button, in the frame of the new size ({bar_right:?}, {more_w:?}, {last_right:?})");
+    let narrow: SizeEpx = SizeEpx::new(700.0, WINDOW_SIZE_EPX.h.0);
+    program.frame(narrow, 1.0 / 60.0);
+    let (bar_right, more_w, last_right) = tools(&mut program);
+    assert!(more_w > Epx::ZERO, "narrow: the button shows ({bar_right:?})");
+    assert!(last_right <= bar_right, "no tool past the toolbar's edge: {last_right:?} past {bar_right:?}");
 }
 
 /// The rows of the repeat `tasks` of the page beside the open `.gogo`

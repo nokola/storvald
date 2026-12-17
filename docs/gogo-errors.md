@@ -3054,6 +3054,38 @@ A `Dock` in a row of a `repeat` is not built yet and is refused with this
 code too. So is one in a widget's copy that has no name: code and a saved
 layout find the Dock by that name. Write `MyWidget left`, not `MyWidget`.
 
+## G7029 — a `Toolbar` that does not say where its extra tools go
+
+A Toolbar whose tools do not fit its width needs somewhere to put the
+rest. Its own line says where, on every Toolbar: `overflow=more` keeps
+them in a list a "…" button at its end opens, `overflow=wrap` puts them
+on a new line. The word is refused in a style and in a `when`: it says
+which boxes the build makes, and those do not change with a state. A
+Toolbar with `overflow=more` takes the width it is given, so `width=hug`
+is refused beside it.
+
+Wrong:
+
+```kdl error=G7029
+View page {
+    Toolbar tools width=fill {
+        Button cut text="Cut"
+        Button copy text="Copy"
+    }
+}
+```
+
+Fix: say where the tools go.
+
+```kdl
+View page {
+    Toolbar tools width=fill, overflow=more {
+        Button cut text="Cut"
+        Button copy text="Copy"
+    }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

@@ -4526,6 +4526,7 @@ mod tests {
 
     /// State hears that the GPU is there, with the device.
     #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
     fn the_programs_state_hears_that_the_gpu_is_there() {
         let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
         let mut program: Program<Heard> = hearing_program();

@@ -1006,6 +1006,15 @@ pub struct Runtime {
     /// lie in (`Resolved::seat` says only which box), and a strip's tabs
     /// have an order the person gave them.
     pub(crate) dock_seats: Vec<(NodeId, NodeId)>,
+    /// Where each `Toolbar overflow=more` cuts its row, one a Toolbar in
+    /// `Page::toolbar_mores`' order: the tools before the cut stay in the
+    /// row, the ones from it on are in the "…" list (`crate::toolbar`).
+    /// `u32::MAX`: every tool fits.
+    pub(crate) toolbar_cuts: Vec<u32>,
+    /// Where the cuts seat the Toolbars' boxes: a tool that does not fit
+    /// in the "…" list's column, a line between tools or the "…" button
+    /// that shows not in the Toolbar's hidden box (`ToolbarMore::away`).
+    pub(crate) toolbar_seats: Vec<(NodeId, NodeId)>,
     /// The bars between the groups of the Docks.
     pub(crate) dock_bars: Vec<crate::splitter::SplitBar>,
     /// The Splitter the mouse came over, and the seconds until its
@@ -1447,7 +1456,7 @@ pub struct Runtime {
     pending_rewrites: Vec<NodeId>,
     /// The retained layout and draw list (B36-DES stage 3):
     /// `layout_retained`, `draw_retained`.
-    retained_layout: LayoutCache,
+    pub(crate) retained_layout: LayoutCache,
     retained_draw: DrawCache,
     /// The page's `Surface draw=commands` nodes, found once for
     /// `command_surfaces_for` nodes: a page with none pays one compare a
@@ -1504,6 +1513,8 @@ impl Runtime {
             pane_sizes: Vec::new(),
             docks: Vec::new(),
             dock_seats: Vec::new(),
+            toolbar_cuts: Vec::new(),
+            toolbar_seats: Vec::new(),
             dock_bars: Vec::new(),
             bar_lights_in: None,
             drop_mark: None,
@@ -1669,6 +1680,11 @@ impl Runtime {
         if !page.docks.is_empty() {
             rt.make_docks(page);
             rt.changes.clear();
+        }
+        // Every tool in its Toolbar's row, the "…" buttons away, until a
+        // layout cuts a row (`settle_toolbars`).
+        if !page.toolbar_mores.is_empty() {
+            rt.seat_toolbars(page);
         }
         rt
     }
@@ -1849,6 +1865,8 @@ impl Runtime {
             docks,
             // Reset: placed again by the next frame.
             dock_seats: _,
+            toolbar_cuts: _,
+            toolbar_seats: _,
             dock_bars: _,
             bar_lights_in: _,
             drop_mark: _,
@@ -8202,6 +8220,9 @@ impl Runtime {
         // before (its first frame): its rows are made now and shown in
         // this frame.
         let mut is_again: bool = !self.tab_reveal.is_empty() && self.reveal_picked_tabs(page, rects);
+        // A Toolbar whose cut moved: its tools sit where the cut says, in
+        // this frame.
+        is_again |= !page.toolbar_mores.is_empty() && self.settle_toolbars(page);
         is_again |= !self.row_reveals.is_empty() && self.reveal_rows(page, rects);
         is_again |= !self.rows_changed.is_empty() && self.bring_offsets_into_range(page, rects);
         if self.has_windows {
@@ -9050,9 +9071,10 @@ pub struct Resolved {
     pub(crate) row_windows: Vec<RowWindowLook>,
     /// Where the rows of `row_windows` lie (`RowWindowLook::rows`).
     pub(crate) window_rows: Vec<WindowRowLook>,
-    /// Where the nodes of the page's Docks sit, and the bars between their
-    /// groups (copied from the Runtime).
-    pub(crate) dock_seats: Vec<(NodeId, NodeId)>,
+    /// Where the nodes a control seats in a box of its own sit: a Dock's
+    /// (`Runtime::dock_seats`), then a Toolbar's (`Runtime::toolbar_seats`).
+    /// And the bars between a Dock's groups (copied from the Runtime).
+    pub(crate) host_seats: Vec<(NodeId, NodeId)>,
     pub(crate) dock_bars: Vec<crate::splitter::SplitBar>,
     /// The placed tree as tables (`PlacedTree`): every walk's children,
     /// parents and subtrees — built once per resolve that moved a seat,
@@ -9315,7 +9337,7 @@ impl Clone for Resolved {
         copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
         self.row_windows.clone_from(&from.row_windows);
         self.window_rows.clone_from(&from.window_rows);
-        self.dock_seats.clone_from(&from.dock_seats);
+        self.host_seats.clone_from(&from.host_seats);
         self.dock_bars.clone_from(&from.dock_bars);
         self.tree.clone_from(&from.tree);
         self.hiding.clone_from(&from.hiding);
@@ -9383,7 +9405,7 @@ impl Resolved {
         }
         if changes.has_changed_rows {
             copy_repeat_rows(&mut self.repeat_rows, &from.repeat_rows);
-            self.dock_seats.clone_from(&from.dock_seats);
+            self.host_seats.clone_from(&from.host_seats);
             self.dock_bars.clone_from(&from.dock_bars);
         }
         self.row_windows.clone_from(&from.row_windows);
@@ -9439,7 +9461,7 @@ impl Resolved {
             && self.states == from.states
             && self.raised == from.raised
             && self.repeat_rows == from.repeat_rows
-            && self.dock_seats == from.dock_seats
+            && self.host_seats == from.host_seats
             && self.dock_bars == from.dock_bars
             && self.row_windows == from.row_windows
             && self.window_rows == from.window_rows
@@ -10005,7 +10027,7 @@ pub fn resolve(page: &Page, rt: &Runtime) -> Resolved {
     let mut touched: Vec<NodeId> = Vec::new();
     compose_anim(page, rt, &mut r, &mut touched);
     rt.show_windows(&mut r);
-    r.tree.build(page, &r.seat, &r.dock_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
+    r.tree.build(page, &r.seat, &r.host_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
     r
 }
 
@@ -10161,7 +10183,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), dock_seats: rt.dock_seats.clone(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -10335,8 +10357,9 @@ fn settle_seats(page: &Page, rt: &Runtime, seat: &mut [NodeId], outbid: &mut Vec
             seat[popup] = NodeId::new(0);
         }
     }
-    // So are a Dock's nodes: any number sit in one box of it.
-    for &(host, node) in &rt.dock_seats {
+    // So are a Dock's nodes, and a Toolbar's: any number sit in one box
+    // of it.
+    for &(host, node) in rt.host_seats() {
         seat[node] = host;
     }
 }
@@ -10967,12 +10990,13 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // A Dock's layout changed: boxes, panes or tabs sit elsewhere, or in
     // another order. The seats of the last look are given back first: a box
     // of a Dock holds many nodes, where a file's `seat` holds one.
-    for (_, node) in &r.dock_seats {
+    for (_, node) in &r.host_seats {
         r.seat[*node] = NO_NODE;
     }
-    if r.dock_seats != rt.dock_seats || r.dock_bars != rt.dock_bars {
+    if !r.host_seats.iter().eq(rt.host_seats()) || r.dock_bars != rt.dock_bars {
         rows_changed = true;
-        r.dock_seats.clone_from(&rt.dock_seats);
+        r.host_seats.clear();
+        r.host_seats.extend(rt.host_seats().copied());
         r.dock_bars.clone_from(&rt.dock_bars);
     }
     // The tail, first half: the code writes win over states. A node the
@@ -11358,7 +11382,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     // the node count — else last resolve's tables stand.
     let has_rebuilt_tree: bool = full || raised_changed || rows_changed || rt.retained.seat_moved || rt.is_text_placed_moved || r.tree.len() != n;
     if has_rebuilt_tree {
-        r.tree.build(page, &r.seat, &r.dock_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
+        r.tree.build(page, &r.seat, &r.host_seats, &r.repeat_rows, &rt.text_placed, &r.raised);
         rt.is_text_placed_moved = false;
     }
     // What shows now, per node — the live value a new play starts from.

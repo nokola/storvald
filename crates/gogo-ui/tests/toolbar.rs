@@ -1,14 +1,16 @@
 //! `Toolbar`: a row of tools, each in the middle of its height, that the
 //! keyboard takes as one stop of Tab, with the arrows going from tool to
-//! tool inside it.
+//! tool inside it. The tools that do not fit its width wait in a list a
+//! "…" button opens (`overflow=more`) or go on to a new line
+//! (`overflow=wrap`).
 
 use gogo_ui::compile;
 use gogo_ui::draw::Draw;
-use gogo_ui::input::{Input, Key, Mods};
+use gogo_ui::input::{Buttons, EventList, Input, Key, Mods, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::KeptFrame;
+use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -17,7 +19,7 @@ const DT: f32 = 1.0 / 60.0;
 const TOOLS: &str = "View v {
     Column page width=fill, height=fill {
         Input before width=200, height=30
-        Toolbar tools width=fill, height=40, spacing=4, padding=4, background=#202020 {
+        Toolbar tools width=fill, height=40, spacing=4, padding=4, background=#202020, overflow=more {
             Button cut text=\"Cut\", width=60, height=24
             Rectangle line width=1, height=20, color=#808080
             Button copy text=\"Copy\", width=60, height=24
@@ -35,6 +37,10 @@ struct Fx {
     kept: KeptFrame,
     input: Input,
     draws: Vec<Draw>,
+    /// The page's width.
+    width: f32,
+    /// The clock of the presses, in seconds.
+    t: f64,
 }
 
 impl Fx {
@@ -42,7 +48,7 @@ impl Fx {
         let c = compile(src, &|_| None);
         assert!(!gogo_ui::has_errors(&c.diags), "{src}\n{:#?}", c.diags);
         let rt = Runtime::new(&c.page);
-        let mut fx = Fx { page: c.page, rt, kept: KeptFrame::default(), input: Input::default(), draws: Vec::new() };
+        let mut fx = Fx { page: c.page, rt, kept: KeptFrame::default(), input: Input::default(), draws: Vec::new(), width: 600.0, t: 0.0 };
         fx.frame();
         fx
     }
@@ -52,7 +58,30 @@ impl Fx {
         if self.kept.rects().len() == self.page.nodes.len() {
             self.input.tick(&self.page, &mut self.rt, self.kept.frame(), DT);
         }
-        self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx::new(0.0, 0.0, 600.0, 400.0), &FixedAdvance, &mut self.draws, None);
+        self.kept.frame_retained(&mut self.rt, &mut self.page, RectEpx::new(0.0, 0.0, self.width, 400.0), &FixedAdvance, &mut self.draws, None);
+    }
+
+    /// The page `width` wide, in one frame.
+    fn resize(&mut self, width: f32) {
+        self.width = width;
+        self.frame();
+    }
+
+    /// A press and a lift of the mouse at `at`.
+    fn click(&mut self, at: PointEpx) -> EventList {
+        let mut events: EventList = EventList::new();
+        for phase in [Phase::Down, Phase::Up] {
+            self.t += 0.05;
+            events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at, t: self.t, id: MOUSE_ID, tool: Tool::Mouse, buttons: Buttons::PRIMARY, ..Touch::PLAIN }));
+            self.frame();
+        }
+        events
+    }
+
+    /// The middle of the box named `name`.
+    fn middle(&self, name: &str) -> PointEpx {
+        let rect: RectEpx = self.rect(name);
+        PointEpx::new(rect.x.0 + rect.w.0 / 2.0, rect.y.0 + rect.h.0 / 2.0)
     }
 
     fn id(&self, name: &str) -> NodeId {
@@ -128,6 +157,148 @@ fn the_keyboard_takes_a_toolbar_as_one_stop() {
 #[test]
 fn a_toolbar_takes_a_rows_words() {
     let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
-    assert_eq!(errors("View v { Toolbar t spacing=4, padding=2, background=#000000, corner_radius=4 { Button b text=\"b\" } }"), Vec::<String>::new());
-    assert_eq!(errors("View v { Toolbar t cols=2 { Button b text=\"b\" } }"), ["G2002"]);
+    assert_eq!(errors("View v { Toolbar t spacing=4, padding=2, background=#000000, corner_radius=4, overflow=wrap { Button b text=\"b\" } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t cols=2, overflow=wrap { Button b text=\"b\" } }"), ["G2002"]);
+}
+
+/// Every Toolbar says on its own line what it does with the tools that do
+/// not fit: `overflow=more` or `overflow=wrap`. Not in a style, not in a
+/// `when`, and a Toolbar with a list takes a width it is given.
+///
+/// Red when a Toolbar without the word builds, or the word is taken from a
+/// style or a `when`, or `overflow=more` builds with `width=hug`.
+#[test]
+fn a_toolbar_says_what_it_does_with_tools_that_do_not_fit() {
+    let errors = |src: &str| -> Vec<String> { compile(src, &|_| None).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| diag.code).collect() };
+    assert_eq!(errors("View v { Toolbar t { Button b text=\"b\" } }"), ["G7029"], "no word");
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=fill { Button b text=\"b\" } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t overflow=wrap { Button b text=\"b\" } }"), Vec::<String>::new());
+    assert_eq!(errors("View v { Toolbar t overflow=sideways { Button b text=\"b\" } }"), ["G0057"], "a word of its own");
+    assert_eq!(errors("style Bar overflow=wrap\nView v { Toolbar t .Bar, overflow=wrap { Button b text=\"b\" } }"), ["G7029"], "in a style");
+    assert_eq!(errors("View v { Toolbar t overflow=more {\n Button b text=\"b\"\n when hovered overflow=wrap\n } }"), ["G7029"], "in a when");
+    assert_eq!(errors("View v { Toolbar t overflow=more, width=hug { Button b text=\"b\" } }"), ["G7029"], "hugging its tools");
+    assert_eq!(errors("View v { Row r overflow=more { Button b text=\"b\" } }"), ["G2002"], "a Toolbar's word only");
+}
+
+/// The tools that do not fit an `overflow=more` Toolbar's width leave its
+/// row from the end, and a "…" button at its end opens a list of them
+/// under it; a line between tools does not end the row. When the page is
+/// wide enough again, every tool is back in the row and the button and
+/// its list are gone, in the frame of the new width.
+///
+/// Red when a tool runs past the toolbar's edge, the button shows while
+/// every tool fits, the list does not hold the tools that left, or the
+/// tools come back a frame late.
+#[test]
+fn tools_that_do_not_fit_wait_in_the_list_the_more_button_opens() {
+    let mut fx = Fx::new(TOOLS);
+    let more: NodeId = fx.id("tools#more");
+    assert_eq!(fx.rect("tools#more").w.0, 0.0, "every tool fits: no button");
+    assert!(fx.rect("find").right() <= fx.rect("tools").right(), "{:?}", fx.rect("find"));
+    // 200 wide: the toolbar holds 192 inside its padding.
+    fx.resize(200.0);
+    let bar: RectEpx = fx.rect("tools");
+    let button: RectEpx = fx.rect("tools#more");
+    assert!(button.w.0 > 0.0 && (button.right().0 - (bar.right().0 - 4.0)).abs() < 0.5, "the button at the toolbar's end: {button:?} in {bar:?}");
+    assert!(fx.rect("cut").w.0 > 0.0 && fx.rect("cut").right() <= button.x, "the first tool stays");
+    for tool in ["paste", "find"] {
+        assert_eq!(fx.rect(tool).w.0, 0.0, "`{tool}` waits in the closed list");
+    }
+    let (in_row, in_list): (Vec<&str>, Vec<&str>) = ["cut", "copy", "paste", "find"].iter().partition(|tool| fx.kept.look().placed_parent(&fx.page, fx.id(tool)) == fx.id("tools"));
+    assert!(!in_row.is_empty() && in_list.iter().all(|tool| fx.kept.look().placed_parent(&fx.page, fx.id(tool)) == fx.id("tools#tools")), "row {in_row:?}, list {in_list:?}");
+    if in_row.last() == Some(&"cut") {
+        assert_ne!(fx.kept.look().placed_parent(&fx.page, fx.id("line")), fx.id("tools"), "no line before the button");
+    }
+    // 120 wide: the first tool and the line after it fit, and the line
+    // does not stay last before the button.
+    let mut narrow: Fx = Fx::new(&TOOLS.replace("Input before width=200", "Input before width=50"));
+    narrow.resize(120.0);
+    let parent_of = |fx: &Fx, name: &str| fx.kept.look().placed_parent(&fx.page, fx.id(name));
+    assert_eq!(parent_of(&narrow, "cut"), narrow.id("tools"), "the first tool stays");
+    assert_eq!(parent_of(&narrow, "copy"), narrow.id("tools#tools"), "the second goes to the list");
+    assert_ne!(parent_of(&narrow, "line"), narrow.id("tools"), "no line last before the button");
+    assert_ne!(parent_of(&narrow, "line"), narrow.id("tools#tools"), "nor a row of the list");
+    // The button opens the list, under the toolbar, with the tools that left.
+    fx.click(fx.middle("tools#more"));
+    assert!((fx.rt.states[more.index()] & gogo_ui::runtime::SELECTED != 0), "the button is on");
+    let list: RectEpx = fx.rect("tools#list");
+    assert!(list.y >= bar.bottom() - gogo_ui::Epx(0.5) && list.w.0 > 0.0, "the list under the toolbar: {list:?}");
+    for tool in &in_list {
+        let rect: RectEpx = fx.rect(tool);
+        assert!(rect.w.0 > 0.0 && rect.y >= list.y && rect.bottom() <= list.bottom(), "`{tool}` in the list: {rect:?} in {list:?}");
+    }
+    // Wide again: every tool in the row, in this frame.
+    fx.resize(600.0);
+    assert_eq!(fx.rect("tools#more").w.0, 0.0, "no button");
+    assert!(!(fx.rt.states[more.index()] & gogo_ui::runtime::SELECTED != 0), "its list closed with it");
+    for tool in ["cut", "copy", "find"] {
+        let rect: RectEpx = fx.rect(tool);
+        assert!(rect.w.0 > 0.0 && rect.y >= fx.rect("tools").y && rect.right() <= fx.rect("tools").right(), "`{tool}` back in the row: {rect:?}");
+    }
+}
+
+/// The tools that do not fit an `overflow=wrap` Toolbar's width go on to a
+/// new line under the first, each in the middle of its line.
+///
+/// Red when a tool runs past the toolbar's edge, or the toolbar does not
+/// grow to hold its second line.
+#[test]
+fn a_wrapping_toolbar_puts_the_tools_that_do_not_fit_on_a_new_line() {
+    let mut fx = Fx::new(&TOOLS.replace("height=40, spacing=4, padding=4, background=#202020, overflow=more", "spacing=4, padding=4, background=#202020, overflow=wrap"));
+    fx.resize(200.0);
+    let bar: RectEpx = fx.rect("tools");
+    let (cut, find): (RectEpx, RectEpx) = (fx.rect("cut"), fx.rect("find"));
+    assert!(find.right() <= bar.right() && find.y >= cut.bottom(), "on a line under the first: {find:?} after {cut:?}");
+    assert!(bar.bottom() >= find.bottom(), "the toolbar holds both lines: {bar:?}");
+    let (line, cut_mid): (RectEpx, f32) = (fx.rect("line"), cut.y.0 + cut.h.0 / 2.0);
+    assert!((line.y.0 + line.h.0 / 2.0 - cut_mid).abs() < 0.5, "the line in the middle of its line");
+}
+
+/// A Toolbar's list closes after a tool in it was used, and at a press
+/// beside it; a press on its "…" button opens and closes it.
+///
+/// Red when a list stays open over the page after its tool did its work,
+/// or after a press elsewhere.
+#[test]
+fn a_toolbars_list_closes_after_a_pick_and_at_a_press_beside_it() {
+    let mut fx = Fx::new(TOOLS);
+    fx.resize(200.0);
+    let more: NodeId = fx.id("tools#more");
+    let is_open = |fx: &Fx| fx.rt.states[more.index()] & gogo_ui::runtime::SELECTED != 0;
+    fx.click(fx.middle("tools#more"));
+    assert!(is_open(&fx));
+    fx.click(fx.middle("tools#more"));
+    assert!(!is_open(&fx), "the button closes it again");
+    fx.click(fx.middle("tools#more"));
+    let events: EventList = fx.click(fx.middle("find"));
+    assert!(events.iter().any(|event| event.node == fx.id("find")), "the tool in the list is pressed: {events:?}");
+    assert!(!is_open(&fx), "closed after its tool was used");
+    fx.click(fx.middle("tools#more"));
+    assert!(is_open(&fx));
+    fx.click(PointEpx::new(20.0, 300.0));
+    assert!(!is_open(&fx), "closed at a press beside it");
+    fx.click(fx.middle("tools#more"));
+    assert!(fx.input.hide_top_popup(&fx.page, &mut fx.rt).is_some(), "back hides it");
+    assert!(!is_open(&fx), "closed at back");
+}
+
+/// A tool takes a press anywhere up and down its Toolbar, in the
+/// Toolbar's padding too; in a Toolbar that wraps, up and down its line,
+/// the first line from the Toolbar's top.
+///
+/// Red when a press in the padding over a tool presses nothing.
+#[test]
+fn a_tool_takes_a_press_over_its_toolbars_whole_height() {
+    let mut fx = Fx::new(TOOLS);
+    let (bar, cut): (RectEpx, RectEpx) = (fx.rect("tools"), fx.rect("cut"));
+    assert!(cut.y.0 > bar.y.0 + 1.0, "the tool is shorter than its toolbar: {cut:?} in {bar:?}");
+    let events: EventList = fx.click(PointEpx::new(cut.x.0 + cut.w.0 / 2.0, bar.y.0 + 1.0));
+    assert!(events.iter().any(|event| event.node == fx.id("cut")), "the toolbar's top edge presses the tool under it: {events:?}");
+    let events: EventList = fx.click(PointEpx::new(cut.x.0 + cut.w.0 / 2.0, bar.bottom().0 - 1.0));
+    assert!(events.iter().any(|event| event.node == fx.id("cut")), "its bottom edge too: {events:?}");
+    let mut fx = Fx::new(&TOOLS.replace("height=40, spacing=4, padding=4, background=#202020, overflow=more", "spacing=4, padding=4, background=#202020, overflow=wrap"));
+    fx.resize(200.0);
+    let (bar, cut): (RectEpx, RectEpx) = (fx.rect("tools"), fx.rect("cut"));
+    let events: EventList = fx.click(PointEpx::new(cut.x.0 + cut.w.0 / 2.0, bar.y.0 + 1.0));
+    assert!(events.iter().any(|event| event.node == fx.id("cut")), "the first line from the toolbar's top: {events:?}");
 }

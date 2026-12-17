@@ -45,7 +45,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
 | `Dock` | a page's panes, which a person arranges: bars between them, tabs where panes share a place (see Dock) |
 | `Pane` | one pane of a `Dock`, in its `layout` block; holds what the pane shows |
-| `Toolbar` | a row of tools: laid out as a `Row`, each tool in its middle; one stop of Tab, the arrows go from tool to tool (see Toolbar) |
+| `Toolbar` | a row of tools: laid out as a `Row`, each tool in its middle; one stop of Tab, the arrows go from tool to tool; `overflow=more` or `wrap` says where the tools that do not fit go (see Toolbar) |
 | `Toggle` | the on/off switch; its knob glides to the other end in 0.12 s, or by the bare `transition` line in its block (`duration=0` jumps) |
 | `List` | selection over a `repeat`'s items — self-scrolling (see List) |
 | `ListItem` | a List row's root — the selectable/focusable/tappable unit (only there, G9013) |
@@ -2101,7 +2101,7 @@ a few `Radio`s in a `choice`, a line between groups.
 
 ```kdl
 View page {
-    Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38 {
+    Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38, overflow=more {
         Button cut text="Cut"
         Button copy text="Copy"
         Rectangle line width=1, height=20, color=#5A5F6B
@@ -2109,6 +2109,25 @@ View page {
     }
 }
 ```
+
+- **Every Toolbar says where the tools that do not fit its width go**,
+  on its own line (G7029 without it):
+  - `overflow=more`: they leave the row from its end, and a "…" button
+    at the end opens a list of them under the Toolbar. In the list they
+    are the same tools: a toggle is still on, a `choice` still holds its
+    pick, and their events are theirs. The list closes after a tool in it
+    is used, at a press beside it, at back, and with its button. While
+    every tool fits there is no button. Such a Toolbar takes the width it
+    is given: write `width=fill` or a number (`width=hug` is G7029).
+  - `overflow=wrap`: they go on to a new line under the first, each in
+    the middle of its line, and the Toolbar grows to hold the lines.
+
+  A line between tools (a `Rectangle`, a `gap`) is never the last thing
+  before the "…" button, nor a row of the list. The word is not taken
+  from a style or a `when`: it says which boxes the build makes.
+- **A tool takes a press up and down the whole Toolbar**, its padding
+  in: a press just over a short tool is the tool's. In a Toolbar that
+  wraps, up and down its line.
 
 - **It lays its tools out as a `Row` does**, and takes a Row's words
   (`spacing`, `padding`, `background`, the corners, the border). Each
@@ -2121,8 +2140,9 @@ View page {
   (`disabled=true`) is passed. Up and Down, and the keys a text field or
   a Slider takes, stay with the tool.
 - **Its looks are its words**: it draws nothing of its own.
-- Not built: one tool over another (a toolbar down a side), and tools
-  that do not fit going into a list at its end.
+- Not built: one tool over another (a toolbar down a side), a look of
+  your own for the "…" button (it is a gogo Button with no style), and
+  the arrows going into the list.
 
 ### Splitter
 

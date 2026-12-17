@@ -18,7 +18,7 @@ page {
             // How the page is tried. The size: the pane's own, or a screen's.
             // A page laid out on a screen larger than the pane is drawn
             // smaller, never larger than it is.
-            Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, background=$side {
+            Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, background=$side, overflow=more {
                 choice size value=fill, on:change=SizePicked {
                     Radio fill .ToolPick { Label text="Fill", font_size=12, font_color=$ink }
                     // 412 by 915: a phone held upright.

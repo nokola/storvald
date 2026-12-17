@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 mod dock;
+mod toolbar;
 
 use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURVE};
 use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
@@ -1739,6 +1740,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     c.page.slices = std::borrow::Cow::Owned(slices);
     c.page.mark_text_styles();
     c.page.mark_touch_margins();
+    c.page.list_toolbar_mores();
     c.page.note_file_fonts();
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
@@ -3307,6 +3309,9 @@ impl<'a> Compiler<'a> {
             self.error("G0025", n.line, "`style` needs a name");
             return;
         };
+        if let Some(p) = n.props.iter().find(|p| p.key == "overflow") {
+            self.error("G7029", p.line, "`overflow=` in a style — it says which boxes the build makes for a Toolbar, so it stands on the Toolbar's own line: `Toolbar tools overflow=more`");
+        }
         let def = self.style_def(&name, n);
         self.styles.insert(name, def);
     }
@@ -6685,6 +6690,10 @@ impl<'a> Compiler<'a> {
             return None;
         }
         match p.key.as_str() {
+            "overflow" if self.in_when > 0 => {
+                self.error("G7029", p.line, "`overflow=` in a `when` — it says which boxes the build makes for a Toolbar, so it does not change with a state or a screen; write it once, on the Toolbar's own line");
+                return None;
+            }
             "anchors" | "offset_left" | "offset_top" | "offset_right" | "offset_bottom" | "size_flags_horizontal" | "size_flags_vertical" => {
                 self.error("G0041", p.line, format!("`{}` is gone — placement says it all (halign/valign, width/height, margins)", p.key));
                 return None;
@@ -7463,6 +7472,13 @@ impl<'a> Compiler<'a> {
             self.scope_roots.pop();
             let _ = def.line;
             return t;
+        }
+
+        // A Toolbar's lines: what it does with the tools that do not fit,
+        // and the "…" button and its list for `overflow=more`.
+        if n.type_word == "Toolbar" && !toolbar::is_read(n) {
+            let lines: AstNode = self.toolbar_lines(n);
+            return self.node_inner(&lines, parent_kind, instance);
         }
 
         // A Dock's lines: its panes, and the pools its boxes come from.

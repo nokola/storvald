@@ -834,6 +834,7 @@ pub struct ValueFollow {
 
 pub use crate::dock::{DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
+pub use crate::toolbar::ToolbarMore;
 
 /// Every node-type word and its kind, in the order the docs list them.
 /// `Custom` has no word (a node of an unknown type).
@@ -1183,6 +1184,9 @@ pub enum PropKey {
     /// content dims when no `when disabled` on it says otherwise.
     DisabledOpacity,
     ClipText,
+    /// `overflow=more|wrap` on a Toolbar: what it does with the tools that
+    /// do not fit its width. Every Toolbar writes it, on its own line.
+    Overflow,
     /// `text_fit=stretch` on a Label: its text is ONE glyph whose ink
     /// box is stretched to fill the Label's box, each axis its own
     /// stretch — a speech bubble is one character of an ornament font
@@ -1434,6 +1438,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("color.a", PropKey::ColorA),
     ("disabled_opacity", PropKey::DisabledOpacity),
     ("clip_text", PropKey::ClipText),
+    ("overflow", PropKey::Overflow),
     ("text_fit", PropKey::TextFit),
     ("text_flip", PropKey::TextFlip),
     ("clip_contents", PropKey::ClipContents),
@@ -1562,6 +1567,7 @@ impl PropKey {
             PropKey::TextFit => Some(&["none", "stretch"]),
             PropKey::TextFlip => Some(&["none", "horizontal", "vertical", "both"]),
             PropKey::ClipText => Some(&["none", "end", "path"]),
+            PropKey::Overflow => Some(&["more", "wrap"]),
             PropKey::Allow => Some(&["horizontal", "vertical", "both"]),
             PropKey::Bars => Some(&["auto", "never", "always", "reserve"]),
             PropKey::Cells => Some(&["lattice", "natural"]),
@@ -1809,7 +1815,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
     match kind {
         Kind::View => &[BOX, PLATE, PADDING, &[PropKey::DisabledOpacity]],
         Kind::Panel | Kind::Layers | Kind::Custom | Kind::Dock | Kind::Pane => SHARED,
-        Kind::Column | Kind::Row | Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
+        Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
+        Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Overflow]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
         Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars]],
         Kind::Grid => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Areas, PropKey::RowHeight, PropKey::Spacing]],
@@ -3001,6 +3008,8 @@ pub struct StaticPage {
     pub key_claims: &'static [(NodeId, u8)],
     /// Every `Popup` of the file, in the file's order.
     pub popups: &'static [NodeId],
+    /// See `Page::toolbar_mores`.
+    pub toolbar_mores: &'static [ToolbarMore],
     /// See `Page::box_labels`.
     pub box_labels: &'static [NodeId],
     /// See `Page::splitters`.
@@ -3107,6 +3116,12 @@ pub struct Page {
     /// where a frame seats them (`crate::popup`), and no walk of its
     /// nodes.
     pub popups: Vec<NodeId>,
+    /// Every `Toolbar overflow=more`, in the file's order, with the boxes
+    /// the build made for it (`crate::toolbar`).
+    ///
+    /// Needed as a list so a page with no such Toolbar pays one length
+    /// check where a frame reads the cuts, and no walk of its nodes.
+    pub toolbar_mores: Vec<ToolbarMore>,
     /// Every Label that holds a child that is no `Run`, in the order the
     /// compiler placed them, then those of rows cloned since.
     ///
@@ -3524,6 +3539,7 @@ impl Page {
             custom_states: s.custom_states.to_vec(),
             key_claims: s.key_claims.to_vec(),
             popups: s.popups.to_vec(),
+            toolbar_mores: s.toolbar_mores.to_vec(),
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
             docks: s.docks.to_vec(),
@@ -3734,6 +3750,7 @@ impl Page {
     /// another way (an arrangement's, another box's `when`) marks every
     /// box: more boxes are read than need to be, and none is missed.
     pub(crate) fn mark_touch_margins(&mut self) {
+        self.mark_toolbar_tools();
         if !self.props.iter().any(|prop| prop.key.is_touch_margin()) {
             return;
         }
@@ -3759,7 +3776,26 @@ impl Page {
         }
         let is_any_uncounted: bool = self.props.iter().zip(&is_counted).any(|(prop, is_counted)| prop.key.is_touch_margin() && !is_counted);
         for (node, mark) in self.nodes.iter_mut().zip(marks) {
-            node.has_touch_margin = mark || is_any_uncounted;
+            node.has_touch_margin |= mark || is_any_uncounted;
+        }
+    }
+
+    /// Marks every box in a Toolbar as a box with a touch margin: a tool
+    /// takes a press over the Toolbar's whole height
+    /// (`draw::toolbar_band`).
+    ///
+    /// Needed so the walk that finds the box under a pointer asks a tool
+    /// for that band, and a page with no Toolbar walks as before.
+    fn mark_toolbar_tools(&mut self) {
+        let toolbars: Vec<NodeId> = self.node_ids().filter(|node| self.nodes[*node].kind == Kind::Toolbar).collect();
+        if toolbars.is_empty() {
+            return;
+        }
+        self.has_touch_margin = true;
+        for node in self.node_ids().collect::<Vec<NodeId>>() {
+            if toolbars.iter().any(|toolbar| node != *toolbar && self.is_under(node, *toolbar)) {
+                self.nodes[node].has_touch_margin = true;
+            }
         }
     }
 
@@ -3780,6 +3816,7 @@ impl Page {
             || self.widget_arrangements.iter().any(|entry| entry.root >= first)
             || self.widget_anims.iter().any(|entry| entry.root >= first)
             || self.popups.iter().any(|node| *node >= first)
+            || self.toolbar_mores.iter().any(|more| more.toolbar >= first)
             || self.box_labels.iter().any(|node| *node >= first)
             || self.splitters.iter().any(|split| split.bar >= first)
             || self.docks.iter().any(|plan| plan.dock >= first)
@@ -4062,6 +4099,12 @@ impl Page {
         if !self.popups.is_empty() {
             let popups: Vec<NodeId> = self.popups.iter().filter(|n| **n >= src && **n < end).map(|n| shift(*n)).collect();
             self.popups.extend(popups);
+        }
+        // A cloned row's Toolbars cut their rows as the template's do,
+        // with the same one compare for a page with none.
+        if !self.toolbar_mores.is_empty() {
+            let mores: Vec<ToolbarMore> = self.toolbar_mores.iter().filter(|more| more.toolbar >= src && more.toolbar < end).map(|more| ToolbarMore { toolbar: shift(more.toolbar), more: shift(more.more), list: shift(more.list), column: shift(more.column), away: shift(more.away) }).collect();
+            self.toolbar_mores.extend(mores);
         }
         // A cloned row's Labels that hold a box are listed like the
         // template's, with the same one compare for a page with none.

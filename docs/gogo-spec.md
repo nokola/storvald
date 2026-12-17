@@ -2044,7 +2044,11 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   last there (the first before any) and the next Tab leaves it; Left,
   Right, Home and End go from tool to tool inside it, round at the ends,
   past a tool that is off. A text field's and a Slider's own keys stay
-  theirs. It draws nothing of its own.
+  theirs. It draws nothing of its own. `overflow=more|wrap`, required on
+  its own line (G7029), says where the tools that do not fit its width
+  go: into a list a "…" button the build makes at its end opens
+  (`crate::toolbar`), or onto new lines as a `Flow` lays them out. A
+  tool takes a press up and down the whole Toolbar.
 - **`AdBanner`** — the box an ad banner sits on. The banner is a view
   the platform draws over the window, so gogo draws none of it: the host
   says how big a banner is for a width (`TextMeasure::ad_banner_size`)

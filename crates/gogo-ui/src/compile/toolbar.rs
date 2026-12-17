@@ -1,0 +1,137 @@
+//! What a `Toolbar`'s line becomes: the check that it says what it does
+//! with the tools that do not fit (`overflow=`), and for `overflow=more`
+//! the boxes the build makes after its tools (`crate::toolbar`).
+
+use super::Compiler;
+use crate::ast::{AstItem, AstNode, AstValue};
+use crate::page::{Kind, NodeId, Page};
+use crate::parser::parse;
+use crate::toolbar::ToolbarMore;
+
+/// The boxes of a `Toolbar overflow=more`, as a file would write them,
+/// with stand-in names (`made_name`). The "…" Button shows the list while
+/// it is on; the list's Column takes the Toolbar's looks; `AWAY` is never
+/// shown.
+const MORE_LINES: &str = "Button MORE toggle=true, text=\"…\" {
+    Popup LIST side=bottom, align=end, visibility=gone {
+        Column TOOLS
+    }
+    when selected LIST.visibility = visible
+}
+Layers AWAY visibility=gone
+";
+
+/// The words of a Toolbar's line its list takes too, so the tools that do
+/// not fit lie on the same plate as the ones that do.
+const LIST_LOOKS: &[&str] = &["background", "corner_radius", "border_color", "border_thickness", "padding", "padding_left", "padding_top", "padding_right", "padding_bottom", "spacing"];
+
+/// Whether a Toolbar's lines are read already (`Compiler::toolbar_lines`).
+pub(super) fn is_read(n: &AstNode) -> bool {
+    n.flags.iter().any(|flag| flag == READ)
+}
+
+/// The flag on a Toolbar whose lines are read. No flag a file writes has
+/// a `#`.
+const READ: &str = "#read";
+
+/// The name the build gives a box it makes for the Toolbar named `base`:
+/// `tools#more`. No name a file writes has a `#`.
+fn made_name(base: &str, stand_in: &str) -> String {
+    format!("{base}#{}", stand_in.to_lowercase())
+}
+
+/// `node` and everything in it as if written on `at`'s line, in its
+/// file, with the stand-in names made (`made_name`).
+fn place(node: &mut AstNode, at: &AstNode, base: &str) {
+    node.line = at.line;
+    node.origin = at.origin;
+    if let Some(name) = node.name.as_mut()
+        && name.chars().all(|letter| letter.is_ascii_uppercase())
+    {
+        *name = made_name(base, name);
+    }
+    for prop in &mut node.props {
+        prop.line = at.line;
+        prop.origin = at.origin;
+        if let Some((target, word)) = prop.key.split_once('.')
+            && target.chars().all(|letter| letter.is_ascii_uppercase())
+        {
+            prop.key = format!("{}.{word}", made_name(base, target));
+        }
+    }
+    for item in &mut node.children {
+        match item {
+            AstItem::Node(child) => place(child, at, base),
+            AstItem::Assign { key, line, .. } => {
+                *line = at.line;
+                if let Some((target, word)) = key.split_once('.')
+                    && target.chars().all(|letter| letter.is_ascii_uppercase())
+                {
+                    *key = format!("{}.{word}", made_name(base, target));
+                }
+            }
+        }
+    }
+}
+
+impl Compiler<'_> {
+    /// Reads the Toolbar `n`'s line: it says what the Toolbar does with the
+    /// tools that do not fit its width (`overflow=`), and a Toolbar that
+    /// keeps them in a list (`overflow=more`) gets the boxes for it after
+    /// its tools.
+    ///
+    /// Needed on every Toolbar: a toolbar whose tools run past its edge
+    /// hides them with no sign, so the file says on its own line what
+    /// happens instead.
+    ///
+    /// Returns the lines to build in its place.
+    pub(super) fn toolbar_lines(&mut self, n: &AstNode) -> AstNode {
+        let mut out: AstNode = n.clone();
+        out.flags.push(READ.to_string());
+        let Some(overflow) = n.props.iter().find(|p| p.key == "overflow") else {
+            self.error("G7029", n.line, "a `Toolbar` says what it does with tools that do not fit its width, on its own line: `overflow=more` (they wait in a list a \"…\" button at its end opens) or `overflow=wrap` (they go on to a new line)");
+            return out;
+        };
+        let is_more: bool = matches!(&overflow.value, AstValue::Ident { word, .. } if word == "more");
+        if !is_more {
+            return out;
+        }
+        if n.props.iter().any(|p| p.key == "width" && matches!(&p.value, AstValue::Ident { word, .. } if word == "hug")) {
+            self.error("G7029", n.line, "`overflow=more` with `width=hug` — a Toolbar that keeps its tools in a list takes the width it is given and no more, so as wide as what it holds is no width at all; write `width=fill` or a number");
+        }
+        let base: String = n.name.clone().unwrap_or_else(|| format!("toolbar{}", n.line));
+        let mut diags = Vec::new();
+        let mut made: Vec<AstItem> = parse(MORE_LINES, &mut diags).items;
+        debug_assert!(diags.is_empty(), "the lines of a Toolbar's list read: {diags:?}");
+        for item in &mut made {
+            if let AstItem::Node(node) = item {
+                place(node, n, &base);
+            }
+        }
+        // The list's Column on the Toolbar's plate.
+        if let Some(AstItem::Node(more)) = made.first_mut()
+            && let Some(AstItem::Node(list)) = more.children.first_mut()
+            && let Some(AstItem::Node(column)) = list.children.first_mut()
+        {
+            column.props.extend(n.props.iter().filter(|p| LIST_LOOKS.contains(&p.key.as_str())).cloned());
+        }
+        out.children.extend(made);
+        out
+    }
+}
+
+impl Page {
+    /// Lists each `Toolbar overflow=more` with the boxes the build made for
+    /// it (`Page::toolbar_mores`), once every node has its id.
+    pub(crate) fn list_toolbar_mores(&mut self) {
+        let made = |page: &Page, parent: NodeId, kind: Kind, end: &str| page.children(parent).find(|child| page.nodes[*child].kind == kind && page.str(page.nodes[*child].name).ends_with(end));
+        let mut mores: Vec<ToolbarMore> = Vec::new();
+        for toolbar in self.node_ids().filter(|node| self.nodes[*node].kind == Kind::Toolbar) {
+            let (Some(more), Some(away)) = (made(self, toolbar, Kind::Button, "#more"), made(self, toolbar, Kind::Layers, "#away")) else { continue };
+            let Some(list) = self.children(more).find(|child| self.nodes[*child].kind == Kind::Popup) else { continue };
+            let Some(column) = self.children(list).next() else { continue };
+            mores.push(ToolbarMore { toolbar, more, list, column, away });
+        }
+        self.toolbar_mores = mores;
+    }
+}

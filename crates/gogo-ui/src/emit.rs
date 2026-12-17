@@ -483,8 +483,10 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         // A `TreeItem`'s name is its row's key, when its file writes the
         // row out: its press is heard by an `on:activate=`, the row's own
         // or its Tree's.
+        // A box the build made (a Toolbar's "…" button, `tools#more`) is
+        // no page's to hear: its name has a `#`, which no file writes.
         let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem);
-        if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') {
+        if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') && !page.str(node.name).contains('#') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
             // A Radio is named for its pick (`Size::Phone`), which its
             // choice reports; a toggle Button that writes `on:change=`
@@ -1882,6 +1884,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
     out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            toolbar_mores: {},\n", slice(&page.toolbar_mores)));
     out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
     out.push_str(&format!("            docks: {},\n", slice(&page.docks)));

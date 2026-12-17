@@ -1682,6 +1682,27 @@ ideas, and what the code says:
       page's first frame measures 192 nodes, not 253. Its Scroll writes
       no `allow=` and now pans down only, so its content is measured at
       the Scroll's width alone, not also at its own width.
+    - CHECKED 2026-12-17, GitHub's run of `631a2ea`: green. Against
+      `b082af0`: the list page's draw -2.0 % (2,734,615 to 2,679,082),
+      a scroll step -1.6 %: 55,533 of the 58,677 gone
+      (`kind_default`, `override_of`, `prop`, `ClipText::read`). The
+      draw walk's own code keeps +1,535 of it.
+  - RED 2026-12-17, GitHub's run of `54ffb62` (why a picked box is its
+    size, tools and Copy on a plate; GT13 in `todo-gogo-tools.md`),
+    against `2c36e74`: a dock drop +0.51 % (2,201,366 to 2,212,548)
+    and leaving a page and coming back +0.44 % (107,525 to 107,993),
+    the job's red; opening the controls page +0.28 % (176,900 to
+    177,396).
+    - Cause, read from the per-function lists: the C library, as for
+      `de832aa` above. The dock drop's rise is `memcmp` (+11,284);
+      leaving and coming back's is `memcmp` (+233) and the frees;
+      opening the controls page's is `memcpy` (+480). The one gogo or
+      TurboDot function that rose is `PageUi::relayout`, +24 a call.
+      Building the controls page went down 0.32 % (`memcpy` -11,772).
+      Which compares read more is not found: the lists have no
+      callers.
+    - The next run (`daaa8f7`) was green against it. No allocation
+      count moved.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
