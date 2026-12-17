@@ -172,7 +172,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G1014", "a margin on a child of a box that places its children (Column, Row, Choice, List, Flow, Grid, Tiles)"),
     ("G1015", "a seat declaration's shape — a named, empty socket in a container"),
     ("G1017", "`aspect=` contract — one driven axis, a free parent, a positive ratio"),
-    ("G1018", "a List's `max_height=` rides `height=hug` — the cap bounds the hug, then the list scrolls"),
+    ("G1018", "a List's or a Document's `max_height=` rides `height=hug` — the cap bounds the hug, then it scrolls; a Document's hug needs its cap"),
     ("G1016", "a seat move's rules — a declared seat, a container home, one writer, no cycles"),
     ("G1019", "a floor or a cap beside an exact size for the same side"),
     ("G1020", "a Scroll that is 0 long on a side it pans, or that can never reach what it cuts"),

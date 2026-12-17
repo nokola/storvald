@@ -24,9 +24,9 @@ use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, numb
 use crate::draw::{Draw, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, RichId, StrId};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, NO_RICH, RichStr, RichText};
-use crate::runtime::TapPlace;
+use crate::runtime::{Resolved, TapPlace};
 use crate::units::{Epx, PointEpx, RectEpx};
 
 /// How far an item of a list moves in for each list it is in, in ems of
@@ -188,6 +188,26 @@ pub(crate) struct Measure {
 impl Measure {
     /// Before the first frame: no height was laid out for it.
     const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0) };
+
+    /// The measures of the text of Document `node`, whose blocks look as
+    /// `looks` says, laid out `width` wide: its font and size, the room
+    /// between its blocks and in them.
+    ///
+    /// Needed so its view and a layout that asks how tall its words are
+    /// (`hug_height`) lay its blocks out alike.
+    pub(crate) fn of(page: &Page, res: &Resolved, node: NodeId, looks: &BlockLooks, width: Epx) -> Measure {
+        let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+        Measure {
+            width,
+            font_size,
+            font: res.font(page, node).unwrap_or(NO_STR),
+            spacing: looks.spacing.unwrap_or(font_size * SPACING_EM),
+            code_pad: looks.code_pad,
+            rule_height: looks.rule_height,
+            list_indent: looks.list_indent.unwrap_or(font_size * LIST_INDENT_EM),
+            table_pad: looks.table.padding.unwrap_or(font_size * TABLE_PAD_EM),
+        }
+    }
 }
 
 /// The looks of a Document's blocks besides their words' formats: its
@@ -1063,12 +1083,19 @@ impl DocumentView {
     /// Block `index`'s height laid out by the text engine: its words in the
     /// width they take.
     fn measure_block(&mut self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
+        if let BlockKind::TableRow { .. } = self.blocks.kind(index) {
+            return self.measure_row(index, at, text, scratch);
+        }
+        self.words_height(index, at, text, scratch)
+    }
+
+    /// Block `index`'s height laid out by the text engine, for a block
+    /// that is no table row: a rule's, or its words' in the width they
+    /// take, a block of code's with the room around its lines.
+    fn words_height(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
         let kind: BlockKind = self.blocks.kind(index);
         if kind == BlockKind::Rule {
-            return self.measure.rule_height;
-        }
-        if let BlockKind::TableRow { .. } = kind {
-            return self.measure_row(index, at, text, scratch);
+            return at.measure.rule_height;
         }
         self.write_words(index, at, text, scratch);
         let height: Epx = if scratch.text().is_empty() {
@@ -1077,7 +1104,31 @@ impl DocumentView {
         } else {
             text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.words_width(kind)), at.font).h
         };
-        if kind == BlockKind::Code { height + self.measure.code_pad * 2.0 } else { height }
+        if kind == BlockKind::Code { height + at.measure.code_pad * 2.0 } else { height }
+    }
+
+    /// How tall this view's text is laid out in `at`, its blocks one by one
+    /// as `lay_out` lays them, up to `cap`: past the cap, the rest is not
+    /// laid out.
+    ///
+    /// Gotcha: a table's rows take their guessed heights: their columns are
+    /// worked out as the view lays them out.
+    fn text_height(&self, at: &ViewPlace<'_>, text: &dyn TextMeasure, cap: Epx) -> Epx {
+        let mut scratch: RichText = RichText::new();
+        let mut height: Epx = Epx::ZERO;
+        for index in 0..self.blocks.len() {
+            if index > 0 {
+                height += gap_between(self.blocks.kind(index - 1), self.blocks.kind(index), at.measure.spacing);
+            }
+            height += match self.blocks.kind(index) {
+                BlockKind::TableRow { .. } => self.guess(index, at, text),
+                _ => self.words_height(index, at, text, &mut scratch),
+            };
+            if height >= cap {
+                return cap;
+            }
+        }
+        height
     }
 
     /// Writes block `index`'s words into `out`, as drawn: a block of code's
@@ -1660,13 +1711,66 @@ fn narrowest_with_pictures(words: RichStr<'_>, at: &ViewPlace<'_>, text: &dyn Te
 /// Needed so the text moves right by as much as its numbers need: a file
 /// of 9 lines and one of 12,000 differ by four digits.
 pub(crate) fn line_number_room(view: &mut DocumentView, lines: usize, font_size: Epx, font: Option<&str>, text: &dyn TextMeasure) -> Epx {
-    const ZEROS: &str = "00000000000000000000";
-    let digits: usize = (lines.max(1).ilog10() as usize + 1).min(ZEROS.len());
+    let digits: usize = line_number_digits(lines);
     if view.gutter_for != (digits, font_size) {
         view.gutter_for = (digits, font_size);
-        view.gutter = text.measure(&ZEROS[..digits], font_size, None, font).w + font_size * LINE_NUMBER_GAP_EM;
+        view.gutter = line_number_width(digits, font_size, font, text);
     }
     view.gutter
+}
+
+/// The most digits a line's number has a margin for: the count of digits
+/// of the number of the last of `lines` lines.
+fn line_number_digits(lines: usize) -> usize {
+    (lines.max(1).ilog10() as usize + 1).min(LINE_NUMBER_ZEROS.len())
+}
+
+/// The digits the widest line number is measured as.
+const LINE_NUMBER_ZEROS: &str = "00000000000000000000";
+
+/// The room left of the text that numbers of `digits` digits take: their
+/// width, then the room before the words.
+fn line_number_width(digits: usize, font_size: Epx, font: Option<&str>, text: &dyn TextMeasure) -> Epx {
+    text.measure(&LINE_NUMBER_ZEROS[..digits], font_size, None, font).w + font_size * LINE_NUMBER_GAP_EM
+}
+
+/// How tall Document `node` is with all of its text: its statics
+/// (`statics` tall), its `spacing=` under them, and its text's blocks laid
+/// out one by one as its view lays them out, `width` wide inside, up to
+/// `cap`. `None` for the width: as wide as the words are.
+///
+/// Needed so a Document that hugs its words (`height=hug`, capped with
+/// `max_height=`) is as tall as they are in the frame its text changes,
+/// not the next: its view lays its text out after the layout.
+///
+/// Gotcha: a table's rows take their guessed heights; a picture by a path
+/// relative to the text's folder, and a task's Check, take the room they
+/// take with no picture and no Check of the page's.
+pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Option<Epx>, statics: Epx, cap: Epx, text: &dyn TextMeasure) -> Epx {
+    let Some(view) = page.documents.iter().find(|view| view.node == node) else { return statics.min(cap) };
+    if view.blocks.is_empty() {
+        return statics.min(cap);
+    }
+    let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+    let text_top: Epx = if statics > Epx::ZERO { statics + res.length(page, node, PropKey::Spacing).unwrap_or(font_size * SPACING_EM) } else { Epx::ZERO };
+    let font_key: StrId = res.font(page, node).unwrap_or(NO_STR);
+    let font: Option<&str> = (font_key != NO_STR).then(|| &*page.strings[font_key]);
+    // The width of words that never wrap: a Document asked for its widest.
+    let width: Epx = width.unwrap_or(Epx(1.0e7));
+    let is_numbered: bool = res.bool(page, node, PropKey::LineNumbers).unwrap_or(false) && view.blocks.kind(0) == BlockKind::Line;
+    let gutter: Epx = if is_numbered { line_number_width(line_number_digits(view.blocks.len()), font_size, font, text) } else { Epx::ZERO };
+    let at: ViewPlace<'_> = ViewPlace {
+        measure: Measure::of(page, res, node, &view.looks, (width - gutter).max(Epx::ZERO)),
+        task_checks: &[],
+        font,
+        bullet: if view.looks.bullet == NO_STR { BULLET } else { &page.strings[view.looks.bullet] },
+        folder: None,
+        view_height: cap,
+        scroll: Epx::ZERO,
+        text_top,
+        is_numbered,
+    };
+    (text_top + view.text_height(&at, text, (cap - text_top).max(Epx::ZERO))).min(cap)
 }
 
 /// Writes an item's bullet, or its number and a dot, into `out`.

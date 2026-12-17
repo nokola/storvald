@@ -171,6 +171,15 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Keeps `look` as how the next preview opened tries its page, for the
+    /// next runs too, and writes the settings.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_preview_look(&mut self, look: settings::PreviewLook) -> Result<(), String> {
+        self.settings.preview = look;
+        self.write_settings()
+    }
+
     /// Keeps `height` as the height of the readout under a `.gogo` file's
     /// page, for every file and the next runs, and writes the settings.
     ///

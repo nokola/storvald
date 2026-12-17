@@ -1886,8 +1886,21 @@ impl<'a> Lay<'a> {
             }
             // Viewport doctrine, as a List's (D121/D127): its statics size
             // the box; its text is the viewport's business, past the
-            // parent's offer.
-            Kind::Document => self.stack_min(id, Axis::Y, inner_w),
+            // parent's offer. A Document that hugs its words (`height=hug`,
+            // capped with `max_height=`) is as tall as its statics and its
+            // text, to its cap.
+            Kind::Document => {
+                let (w, statics) = self.stack_min(id, Axis::Y, inner_w);
+                let p = self.placement(id);
+                match (p.height, p.max_height) {
+                    (Len::Hug(_), Some(cap)) => {
+                        let width: Option<Epx> = inner_w.map(|w| (w - document_lane(self.page, self.res, id)).max(Epx::ZERO));
+                        let cap: Epx = (cap - inset[1] - inset[3]).max(Epx::ZERO);
+                        (w, crate::document::hug_height(self.page, self.res, id, width, statics, cap, self.text))
+                    }
+                    _ => (w, statics),
+                }
+            }
             Kind::Toolbar if let Some(more) = self.toolbar_more(id) => self.toolbar_more_min(more),
             Kind::Row | Kind::Toolbar => self.stack_min(id, Axis::X, inner_w),
             Kind::Flow => self.flow_min(id, inner_w),

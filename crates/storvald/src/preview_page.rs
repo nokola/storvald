@@ -26,6 +26,7 @@ use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
+use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::{folder_of, is_in};
 use crate::ui::preview_page::{Handler, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 
@@ -128,6 +129,56 @@ fn count_of(rows: SampleRows) -> usize {
     }
 }
 
+/// The pick of the preview's toolbar that shows `count` made-up rows; 3
+/// for a count it has no pick for.
+fn rows_of(count: usize) -> SampleRows {
+    match count {
+        0 => SampleRows::NoRows,
+        10 => SampleRows::TenRows,
+        _ => SampleRows::ThreeRows,
+    }
+}
+
+impl From<PreviewSize> for Size {
+    fn from(size: PreviewSize) -> Size {
+        match size {
+            PreviewSize::Fill => Size::Fill,
+            PreviewSize::Phone => Size::Phone,
+            PreviewSize::Tablet => Size::Tablet,
+            PreviewSize::Window => Size::Window,
+        }
+    }
+}
+
+impl From<Size> for PreviewSize {
+    fn from(size: Size) -> PreviewSize {
+        match size {
+            Size::Fill => PreviewSize::Fill,
+            Size::Phone => PreviewSize::Phone,
+            Size::Tablet => PreviewSize::Tablet,
+            Size::Window => PreviewSize::Window,
+        }
+    }
+}
+
+impl From<PreviewOrientation> for Orientation {
+    fn from(orientation: PreviewOrientation) -> Orientation {
+        match orientation {
+            PreviewOrientation::Portrait => Orientation::Portrait,
+            PreviewOrientation::Landscape => Orientation::Landscape,
+        }
+    }
+}
+
+impl From<Orientation> for PreviewOrientation {
+    fn from(orientation: Orientation) -> PreviewOrientation {
+        match orientation {
+            Orientation::Portrait => PreviewOrientation::Portrait,
+            Orientation::Landscape => PreviewOrientation::Landscape,
+        }
+    }
+}
+
 /// Whether the file at `path` is a `.gogo` file: one that has a preview.
 pub fn is_gogo(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("gogo"))
@@ -140,6 +191,9 @@ struct Preview {
     /// The first mistake in words, with its line; beside a page, the first
     /// picture or font file it names that is not there.
     problem: Option<String>,
+    /// The code of the mistake (`G2028`), whose entry of gogo's error
+    /// catalog shows under it; `None` for a problem of no code.
+    code: Option<String>,
     /// The files the page is made from besides the file, from the project's
     /// folder: those it `uses`, and the picture and font files it names.
     /// One not found is listed where it was looked for.
@@ -167,7 +221,13 @@ struct Preview {
 impl Preview {
     /// A compile that brought no page: `problem` says why.
     fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
-        Preview { page: None, problem: Some(problem), uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
+        Preview { page: None, problem: Some(problem), code: None, uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
+    }
+
+    /// This preview, its problem a mistake of code `code` (`G2028`).
+    fn with_code(mut self, code: &str) -> Preview {
+        self.code = Some(code.to_string());
+        self
     }
 }
 
@@ -264,6 +324,24 @@ fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_wid
         }
     }
     lines
+}
+
+/// gogo's error catalog, `docs/gogo-errors.md` (a copy the program
+/// carries): an entry for each code, what its message means and how to
+/// fix it.
+const ERROR_CATALOG: &str = include_str!("../assets/gogo-errors.md");
+
+/// The entry of gogo's error catalog for the code `code` (`G2028`), as
+/// Markdown: its title, bold, then what it says, up to the next entry.
+/// `None` for a code the catalog has no entry for.
+///
+/// Needed so the preview explains a mistake where it shows it, with no
+/// search in the docs.
+fn error_card(code: &str) -> Option<String> {
+    let start: usize = ERROR_CATALOG.find(&format!("\n## {code} — "))? + 1;
+    let (title, rest): (&str, &str) = ERROR_CATALOG[start..].split_once('\n')?;
+    let body: &str = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
+    Some(format!("**{}**\n{}", title.trim_start_matches("## "), body.trim_end()))
 }
 
 /// What the preview says of a file that makes no page and has no widget:
@@ -488,7 +566,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     };
     let options = || CompileOptions { source_name: name, assets: Some(&read_asset), keeps_word_lines: true, ..CompileOptions::default() };
     let mut compiled: Compiled = compile_with(&text, &loader, options());
-    let mistake: Option<String> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(|diag| problem_text(diag, path, &asked.borrow()));
+    let mistake: Option<(String, String)> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(|diag| (problem_text(diag, path, &asked.borrow()), diag.code.clone()));
     // A file of widgets: its own widgets, each one under another.
     let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
     if is_widgets {
@@ -501,13 +579,13 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let problem: String = widget_problem(diag, &parts, path, name, &text, &asked.borrow());
-            return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish());
+            return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish()).with_code(&diag.code);
         }
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
-    if let Some(mistake) = mistake {
-        return Preview::without_page(mistake, uses, stamp.finish());
+    if let Some((mistake, code)) = mistake {
+        return Preview::without_page(mistake, uses, stamp.finish()).with_code(&code);
     }
     if has_longer_texts {
         compiled.page.lengthen_texts();
@@ -531,7 +609,7 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
+    Preview { page: Some(page), problem, code: None, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
 }
 
 /// The page made by one `.gogo` file, beside its text.
@@ -627,6 +705,23 @@ impl PreviewPage {
             host.ui.runtime.set_state(*radio, gogo::runtime::DISABLED, self.size == Size::Fill);
         }
         host.ui.set_child_page_size(NAMES.page, screen_of(self.size, self.orientation));
+    }
+
+    /// Keeps a pick of this preview's toolbar, made by `change`, as the way
+    /// the next preview opened starts (`Settings::preview`).
+    ///
+    /// Needed so a size, a turn or a count of rows picked once holds for
+    /// every file opened after, and the next runs: a person tries many
+    /// files the same way. A preview already open keeps its own.
+    ///
+    /// Gotcha: only the pick made is kept. A theme variant picked in one
+    /// file stays kept while a file without it is tried in another size.
+    /// A settings file that cannot be written keeps the pick for this run
+    /// alone.
+    fn keep_look(host: &mut Host<AppState>, change: impl FnOnce(&mut PreviewLook)) {
+        let mut look: PreviewLook = host.app.settings.preview.clone();
+        change(&mut look);
+        let _ = host.app.set_preview_look(look);
     }
 
     /// Where the box picked with Pick was written, once: the file's page
@@ -886,7 +981,10 @@ impl PreviewPage {
             None => {}
         }
         host.ui.set_visible(NAMES.problem, !problem.is_empty());
-        host.ui.set_text(NAMES.problem, &problem);
+        host.ui.set_text(NAMES.problem.node(), &problem);
+        let card: Option<String> = preview.code.as_deref().and_then(error_card);
+        host.ui.set_visible(NAMES.error_card, card.is_some());
+        host.ui.set_markdown(NAMES.error_card, card.as_deref().unwrap_or(""));
         self.mark_boxes(host);
     }
 }
@@ -895,9 +993,19 @@ impl Page<AppState> for PreviewPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Compiles the file, so the pane's first frame has its page in it.
+    /// Starts as the preview picked last tried its page, and compiles the
+    /// file, so the pane's first frame has its page in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_checked(NAMES.entrances, host.app.settings.plays_preview_entrances);
+        let look: PreviewLook = host.app.settings.preview.clone();
+        self.size = Size::from(look.size);
+        self.orientation = Orientation::from(look.orientation);
+        self.sample_rows = count_of(rows_of(look.sample_rows));
+        self.has_longer_texts = look.has_longer_texts;
+        self.variant = look.variant;
+        host.ui.runtime.pick(NAMES.size, self.size);
+        host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
+        host.ui.set_checked(NAMES.longer_texts, self.has_longer_texts);
         self.show_screen(host);
         self.follow_file(host, WAIT_FOR_PAGE);
     }
@@ -922,10 +1030,13 @@ impl Page<AppState> for PreviewPage {
                 self.size = size;
                 self.orientation = own_orientation(size);
                 self.show_screen(host);
+                let orientation: PreviewOrientation = PreviewOrientation::from(self.orientation);
+                Self::keep_look(host, |look| (look.size, look.orientation) = (PreviewSize::from(size), orientation));
             }
             Handler::OrientationPicked(orientation) => {
                 self.orientation = orientation;
                 self.show_screen(host);
+                Self::keep_look(host, |look| look.orientation = PreviewOrientation::from(orientation));
             }
             Handler::PickToggled(is_on) => self.set_picking(host, is_on),
             // The box picked, held in the state picked.
@@ -966,12 +1077,15 @@ impl Page<AppState> for PreviewPage {
                 let variant: String = self.variant.clone().unwrap_or_default();
                 host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.runtime.set_theme_variant(&host.ui.page, &variant));
                 self.show_names(host);
+                let variant: Option<String> = self.variant.clone();
+                Self::keep_look(host, |look| look.variant = variant);
             }
             // The page is made again from its file, in the other language,
             // keeping what was done in it: its boxes are the same.
             Handler::LongerTextsToggled(is_on) => {
                 self.has_longer_texts = is_on;
                 self.is_compile_due = true;
+                Self::keep_look(host, |look| look.has_longer_texts = is_on);
             }
             // An error: no made-up item fits a row; that repeat shows none.
             Handler::SampleRowsPicked(rows) => {
@@ -981,6 +1095,7 @@ impl Page<AppState> for PreviewPage {
                     let ui = &mut *host.ui;
                     let _ = ui.runtime.show_sample_rows(&mut ui.page, n);
                 });
+                Self::keep_look(host, |look| look.sample_rows = n);
             }
             // The readout's bar let go: its height, for every file and the
             // next runs. An error: the settings file cannot be written;
@@ -1175,6 +1290,21 @@ mod tests {
         assert_eq!(problem("look.gogo", 3), "ui/look.gogo:3: error G2028: why", "a line of another file");
         assert_eq!((widget_at(text, 3), widget_at(text, 4), widget_at("// top\n", 1)), (Some("Fine"), Some("Odd"), None));
         assert_eq!((declared_line(text, "Odd"), declared_line(text, "Gone")), (Some(4), None));
+    }
+
+    /// The entry of gogo's error catalog for a code is its own title, bold,
+    /// and what follows it, up to the next entry; a code with no entry has
+    /// none.
+    ///
+    /// Red when an entry runs into the next, loses its title, or a code
+    /// with no entry shows another's.
+    #[test]
+    fn an_errors_card_is_its_codes_entry() {
+        let card: String = error_card("G2001").expect("G2001 has an entry");
+        assert!(card.starts_with("**G2001 — unknown property**\n"), "{card}");
+        assert!(!card.contains("\n## ") && !card.contains("G2002 —"), "its entry alone: {card}");
+        assert_eq!(error_card("G9999"), None);
+        assert_eq!(error_card("G200"), None, "a code is whole");
     }
 
     /// A compile that crashes brings its message as an internal error; one

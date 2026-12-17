@@ -11762,15 +11762,22 @@ impl<'a> Compiler<'a> {
         }
         // G9015 (advisory) for a Document, as for a viewport List: its
         // least size is its statics', so a Scroll or an anchored or hug
-        // stack above it, or its own `height=hug`, leaves its text no room.
+        // stack above it leaves its text no room. One that hugs its words
+        // has their size, to its cap (G1018: the cap rides the hug, and a
+        // hug with no cap would lay a long text out whole).
         for i in 0..self.page.nodes.len() {
             if self.page.nodes[i].kind != Kind::Document {
                 continue;
             }
             let (line, own) = (self.page.nodes[i].line, self.page.nodes[i].placement);
             if matches!(own.height, Len::Hug(_)) {
-                self.warning_at(i, "G9015", line, "a Document's own size is its statics', not its text's — `height=hug` leaves its text no room; give it `height=` or `height=fill`, it scrolls by itself");
+                if own.max_height.is_none() {
+                    self.error_at(i, "G1018", line, "a Document's `height=hug` needs `max_height=` — it grows with its words to the cap, then scrolls; with no cap a long text would be laid out whole, as on a Label");
+                }
                 continue;
+            }
+            if own.max_height.is_some() || own.max_height_fill {
+                self.error_at(i, "G1018", line, "a Document's `max_height=` caps `height=hug` — write `height=hug` (the box grows with its words to the cap, then scrolls)");
             }
             if matches!(own.height, Len::Exact(_)) || own.min_height > Epx(0.0) {
                 continue;

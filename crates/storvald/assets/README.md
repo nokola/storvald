@@ -23,3 +23,8 @@ Nokola's own (the holder of this repository's copyright, as
 `LICENSE-MIT` names). Not written down yet: what others may do with
 the file, since the crate's license line names the code's licenses
 and the fonts' only.
+
+`gogo-errors.md` is gogo's error catalog, the same file as
+`docs/gogo-errors.md` at the top of the repository: the preview shows
+the entry of an error's code under the error. Here for the same reason
+as the fonts; `tests/error_catalog_copy.rs` keeps the two the same.

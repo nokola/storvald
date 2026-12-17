@@ -6211,16 +6211,7 @@ impl Runtime {
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
-                measure: crate::document::Measure {
-                    width: inner.w,
-                    font_size,
-                    font,
-                    spacing: looks.spacing.unwrap_or(font_size * crate::document::SPACING_EM),
-                    code_pad: looks.code_pad,
-                    rule_height: looks.rule_height,
-                    list_indent: looks.list_indent.unwrap_or(font_size * crate::document::LIST_INDENT_EM),
-                    table_pad: looks.table.padding.unwrap_or(font_size * crate::document::TABLE_PAD_EM),
-                },
+                measure: crate::document::Measure::of(page, res, node, &looks, inner.w),
                 font: (font != NO_STR).then(|| &*page.strings[font]),
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
                 folder: folder.as_deref(),

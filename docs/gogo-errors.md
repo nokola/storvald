@@ -977,12 +977,32 @@ that drives the ratio. The ratio is positive width/height;
 `aspect=natural` follows the shape of a picture, so it goes on an Image
 or a `Surface draw=picture` only.
 
-## G1018 — a List's cap rides its hug
+## G1018 — a List's or a Document's cap rides its hug
 
 `max_height=` on a List bounds `height=hug` (the box grows with its
 rows to the cap, then scrolls); on any other height the cap would fight
 the viewport. A `layout Row` strip runs sideways: its cap is
 `max_width=` on `width=hug`.
+
+A Document grows with its words the same way, and its hug needs the
+cap: a Document holds texts of megabytes, and with no cap its whole
+text would be laid out at once, as a Label's is.
+
+Wrong:
+
+```kdl error=G1018
+View page {
+    Document note width=fill, height=hug
+}
+```
+
+Fix:
+
+```kdl
+View page {
+    Document note width=fill, height=hug, max_height=200
+}
+```
 
 ## G1019 — a floor or a cap beside an exact size for the same side
 
@@ -3366,9 +3386,10 @@ Column menu valign=center {
 ```
 
 A Document starves the same way: its least size is its statics' (the
-nodes written inside it), and its own `height=hug` is that size too, so
-its text has no room. Give it a `height=`, or `height=fill` in a sized
-parent; it scrolls by itself.
+nodes written inside it), so its text has no room. Give it a `height=`,
+`height=fill` in a sized parent, or `height=hug` with its cap
+(`max_height=`, G1018) to be as tall as its words; it scrolls by
+itself.
 
 Warns:
 

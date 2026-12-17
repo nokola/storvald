@@ -5459,7 +5459,12 @@ host.frame(0.0);
   the Document goes on from there.
 - **It scrolls itself, as a List does.** Never wrap a Document in a
   `Scroll`. It takes the room its parent gives, and its statics are its
-  least size. `bars=` takes a Scroll's words. The text is as wide with a
+  least size.
+- **`height=hug, max_height=…` makes it as tall as its words**, to the
+  cap, then it scrolls: a short text that may run long, such as an error
+  under a field. The hug needs its cap (G1018): with none, a text of
+  megabytes would be laid out whole. Its text is laid out to the cap in
+  the frame it changes, so the box is never a frame late. `bars=` takes a Scroll's words. The text is as wide with a
   bar as without one, so a reply that grows past the view is not laid out
   again when its bar shows.
 - **Its statics** stack at the top, in the order the file writes them,

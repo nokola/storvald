@@ -939,7 +939,7 @@ fn previewed(program: &mut Program<AppState>, path: &str, node: &str) -> (Option
     frame(program, 1.0 / 60.0);
     in_preview(program, path, |_, host| {
         let is_problem_shown: bool = rect(host.ui, PREVIEW.problem).h > Epx::ZERO;
-        let problem: Option<String> = host.ui.text_of(PREVIEW.problem.node()).filter(|_| is_problem_shown).map(str::to_string);
+        let problem: Option<String> = host.ui.source_of(PREVIEW.problem).filter(|_| is_problem_shown).map(str::to_string);
         let mut words: Option<String> = None;
         host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
             let label: NodeId = host.ui.page.find(node).unwrap_or_else(|| panic!("the page has `{node}`"));
@@ -948,6 +948,44 @@ fn previewed(program: &mut Program<AppState>, path: &str, node: &str) -> (Option
         (problem, words)
     })
     .expect("the file has a preview")
+}
+
+/// The entry of gogo's error catalog the preview of the open file at
+/// `path` shows under its error, as Markdown; `None` while none shows.
+fn error_card_shown(program: &mut Program<AppState>, path: &str) -> Option<String> {
+    in_preview(program, path, |_, host| host.ui.source_of(PREVIEW.error_card).filter(|_| rect(host.ui, PREVIEW.error_card).h > Epx::ZERO).map(str::to_string)).expect("the file has a preview")
+}
+
+/// The preview's error is words the reader selects and copies, exactly as
+/// shown, and under it the entry of gogo's error catalog for its code
+/// says what it means. A problem of no code shows no entry.
+///
+/// Red when the error is a text that cannot be selected, a copy differs
+/// from the error, the entry does not show or is another code's, or an
+/// entry shows for a problem of no code.
+#[test]
+fn the_previews_error_is_copied_and_explained() {
+    let folder: PathBuf = project("error_copy");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Wrong\", font_colr=#FF0000\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    let problem: String = previewed(&mut program, "ui/menu.gogo", "hello").0.expect("the mistake shows");
+    assert!(problem.starts_with("ui/menu.gogo:2: error G2001: `font_colr=`"), "{problem}");
+    let card: String = error_card_shown(&mut program, "ui/menu.gogo").expect("its entry shows under it");
+    assert!(card.starts_with("**G2001 — unknown property**\n") && !card.contains("\n## "), "one entry, its own: {card}");
+    let at: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.problem).center()).expect("the file has a preview");
+    tap_at(&mut program, at, 2.0);
+    assert!(program.has_focus(), "a press on the error gives it the keyboard");
+    // A Document's selection is found at the next frame's lay-out.
+    program.key(Key::Char('a'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    // What Ctrl+C puts on the clipboard (the window's loop asks for it).
+    assert_eq!(program.selected_text(), Some(problem), "the error, as shown");
+    std::fs::write(folder.join("ui/odd.gogo"), "$ink = #FF0000\n").expect("written");
+    open(&mut program, "ui/odd.gogo");
+    assert_eq!(previewed(&mut program, "ui/odd.gogo", "name0").0.as_deref(), Some("No View or widget to show."));
+    assert_eq!(error_card_shown(&mut program, "ui/odd.gogo"), None, "no code: no entry");
 }
 
 /// Whether the open file at `path` shows its preview beside its text, with
@@ -2240,6 +2278,89 @@ fn a_widgets_wrapping_text_wraps_at_the_previews_width() {
     .expect("the file has a preview");
     assert!(about.right() <= list.right(), "inside the preview's width: {about:?} in {list:?}");
     assert!(about.h > Epx(40.0), "on more than one line: {about:?}");
+}
+
+/// A size, a turn, a count of rows, "Longer text" and a theme variant
+/// picked in one file's preview start the next preview opened, and the
+/// next run's; a preview already open keeps its own. A pick in a file
+/// with no theme variant keeps the variant picked.
+///
+/// Red when a new preview starts on the pane's size, upright, with 3 rows
+/// or the texts as written, a pick in one preview changes another one
+/// open, a next run forgets the picks, or a pick in a file with no theme
+/// variant forgets the variant.
+#[test]
+fn a_new_preview_starts_as_the_last_was_picked() {
+    let folder: PathBuf = project("preview_look");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    for (name, theme) in [("a", "$size = 10\ntheme dark { $size = 40 }\n"), ("b", "$size = 10\n")] {
+        let text: String = format!("{theme}View {name} {{\n    Column width=fill {{\n        Label hello text=\"Hello\", height=$size\n        repeat tasks by $item.id {{\n            Label text=$item.title\n        }}\n    }}\n}}\n");
+        std::fs::write(folder.join(format!("ui/{name}.gogo")), text).expect("written");
+    }
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["ui/a.gogo"]}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        read_to_the_end(&mut program);
+        program
+    };
+    // How a file's preview tries its page: the page's screen, Phone,
+    // Landscape, "10 rows" and "Longer text" lit, its made-up rows and its
+    // Label's text.
+    let tried = |program: &mut Program<AppState>, path: &str| -> ((Epx, Epx), [bool; 4], usize, Option<String>) {
+        let text: Option<String> = previewed(program, path, "hello").1;
+        in_preview(program, path, |_, host| {
+            let lit: [bool; 4] = [host.ui.is_checked(PREVIEW.phone), host.ui.is_checked(PREVIEW.landscape), host.ui.is_checked(PREVIEW.ten_rows.node()), host.ui.is_checked(PREVIEW.longer_texts)];
+            let mut seen: Option<((Epx, Epx), usize)> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let root: RectEpx = rect(host.ui, NodeId::new(0));
+                let tasks: NodeId = host.ui.page.find("tasks").expect("the page has its repeat");
+                seen = Some(((root.w, root.h), host.ui.rows(tasks).len()));
+            });
+            let (screen, rows) = seen.expect("a page shows");
+            (screen, lit, rows, text)
+        })
+        .expect("the file has a preview")
+    };
+    // Whether the page of a's preview shows in its theme variant `dark`.
+    let is_dark = |program: &mut Program<AppState>| -> bool {
+        in_preview(program, "ui/a.gogo", |_, host| {
+            let mut is_dark: bool = false;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| is_dark = rect(host.ui, host.ui.page.find("hello").expect("the page has its Label")).h > Epx(30.0));
+            is_dark
+        })
+        .expect("the file has a preview")
+    };
+    let picked = ((Epx(915.0), Epx(412.0)), [true; 4], 10, Some("Héllöhé".to_string()));
+    let mut program: Program<AppState> = start();
+    assert_eq!(previewed(&mut program, "ui/a.gogo", "hello"), (None, Some("Hello".to_string())));
+    let (screen, lit, rows, _) = tried(&mut program, "ui/a.gogo");
+    assert!(screen != picked.0 && lit == [false; 4] && rows == 3, "a first run: the pane's size, upright, 3 rows");
+    for (tool, t) in [(PREVIEW.phone, 2.0), (PREVIEW.landscape, 3.0), (PREVIEW.ten_rows.node(), 4.0), (PREVIEW.longer_texts, 5.0)] {
+        let at: PointEpx = in_preview(&mut program, "ui/a.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+        tap_at(&mut program, at, t);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert_eq!(tried(&mut program, "ui/a.gogo"), picked, "picked in a's preview");
+    let dark: PointEpx = in_preview(&mut program, "ui/a.gogo", |_, host| rect(host.ui, host.ui.rows(PREVIEW.variants.node())[1]).center()).expect("the file has a preview");
+    tap_at(&mut program, dark, 5.5);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(is_dark(&mut program), "dark picked in a's preview");
+    open(&mut program, "ui/b.gogo");
+    assert_eq!(tried(&mut program, "ui/b.gogo"), picked, "b's new preview starts as a's was picked");
+    let portrait: PointEpx = in_preview(&mut program, "ui/b.gogo", |_, host| rect(host.ui, PREVIEW.portrait).center()).expect("the file has a preview");
+    tap_at(&mut program, portrait, 6.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(tried(&mut program, "ui/b.gogo").0, (Epx(412.0), Epx(915.0)), "b turned upright");
+    assert_eq!(tried(&mut program, "ui/a.gogo"), picked, "a's preview keeps its own");
+    let mut next: Program<AppState> = start();
+    let upright = ((Epx(412.0), Epx(915.0)), [true, false, true, true], 10, Some("Héllöhé".to_string()));
+    assert_eq!(tried(&mut next, "ui/a.gogo"), upright, "a next run starts as picked last");
+    assert!(is_dark(&mut next), "the variant picked in a, kept through a pick in b, which has none");
 }
 
 /// A `.gogo` file open at a start shows its page beside its text: the

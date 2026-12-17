@@ -4,10 +4,11 @@ description = "Storvald: an AI-first creative environment for unslop games and a
 keywords = ["gamedev", "ai", "agent", "ide", "tooling"]
 categories = ["development-tools", "game-development"]
 readme = "../../README.md"
-# This test reads `.claude/skills` at the top of the repository, which a
-# crates.io package does not carry, so it stays out of the package
-# (`scripts/test-packages.sh` checks that `cargo test` passes on it).
-exclude = ["tests/agent_copies.rs"]
+# These tests read `.claude/skills` and `docs/` at the top of the
+# repository, which a crates.io package does not carry, so they stay out
+# of the package (`scripts/test-packages.sh` checks that `cargo test`
+# passes on it).
+exclude = ["tests/agent_copies.rs", "tests/error_catalog_copy.rs"]
 version.workspace = true
 edition.workspace = true
 # The workspace's license, and the SIL Open Font License of Roboto Mono,

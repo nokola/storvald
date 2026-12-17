@@ -31,14 +31,65 @@ pub struct Settings {
     /// whole epx, as its bar was dragged last; `None`: never dragged, the
     /// height its file writes.
     pub why_panel_height: Option<u32>,
+    /// How a `.gogo` file's page is tried, as picked last on a preview's
+    /// toolbar: a preview opened next starts so.
+    pub preview: PreviewLook,
 }
 
 /// A first start's settings: no recent project, the music off, and a
 /// page's entrances playing, as its program plays them.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), is_music_on: false, plays_preview_entrances: true, why_panel_height: None }
+        Settings { recent_projects: Vec::new(), is_music_on: false, plays_preview_entrances: true, why_panel_height: None, preview: PreviewLook::default() }
     }
+}
+
+/// How a `.gogo` file's page is tried in its preview: the picks of the
+/// preview's toolbar that are no file's own. The arrangement picked is the
+/// file's (its names are its own), and Pick is a tool, not a look.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PreviewLook {
+    /// The screen the page is laid out on.
+    pub size: PreviewSize,
+    /// How that screen is held.
+    pub orientation: PreviewOrientation,
+    /// How many made-up rows each `repeat` of the page shows: 0, 3 or 10.
+    pub sample_rows: usize,
+    /// The page's texts are made longer, as other languages make them.
+    pub has_longer_texts: bool,
+    /// The theme variant picked (`dark`), shown when a file has it;
+    /// `None`: the page's own.
+    pub variant: Option<String>,
+}
+
+/// The pane's own size, upright, 3 rows, the texts as written, the page's
+/// own theme.
+impl Default for PreviewLook {
+    fn default() -> PreviewLook {
+        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, sample_rows: 3, has_longer_texts: false, variant: None }
+    }
+}
+
+/// The screen a preview lays a page out on: the pane's own size, or a
+/// device's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewSize {
+    #[default]
+    Fill,
+    Phone,
+    Tablet,
+    Window,
+}
+
+/// How a preview's screen is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewOrientation {
+    #[default]
+    Portrait,
+    Landscape,
 }
 
 impl Settings {
@@ -108,7 +159,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, why_panel_height: Some(260) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()) } };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

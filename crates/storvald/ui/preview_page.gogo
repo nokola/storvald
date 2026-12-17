@@ -8,6 +8,13 @@ text_theme WhyText spacing=4 {
     link font_color=$accent
 }
 
+// An error's entry in gogo's error catalog: its code in letters all one
+// width, as a file's text shows it.
+text_theme CardText spacing=6 {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+}
+
 page {
     // A box of the page was picked with the Pick tool: the file's page
     // takes it (`PreviewPage::take_pick`) and shows its line.
@@ -96,10 +103,16 @@ page {
                     }
                 }
             }
-            // The mistake and its line. The page under it is the last one the
-            // file made with none.
-            Label problem text="", width=fill, padding=6, padding_left=16, padding_right=16, wrap=true,
+            // The mistake and its line, as a build prints it, and under it
+            // what its code means, from gogo's error catalog: words the
+            // reader selects and copies (a press and a drag, Ctrl+A,
+            // Ctrl+C). Each as tall as its words, to a cap, then it
+            // scrolls. The page under them is the last one the file made
+            // with none.
+            Document problem width=fill, height=hug, max_height=96, padding=6, padding_left=16, padding_right=16,
                 font_size=12, font_color=$warn, visibility=gone
+            Document errorCard width=fill, height=hug, max_height=240, padding=6, padding_left=16, padding_right=16,
+                font_size=12, font_color=$ink, background=$side, text_theme=CardText, visibility=gone
             Layers pane width=fill, height=fill {
                 // The file's page, drawn by gogo: the mouse, a press and an
                 // animation work in it, and none of it reaches code.

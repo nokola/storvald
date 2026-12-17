@@ -616,9 +616,49 @@ fn a_document_builds_with_its_words_and_refuses_the_rest() {
     // Its text with no room: a centered stack, a Scroll, its own hug.
     assert_eq!(codes("View v { Column c valign=center { Document d } }"), vec!["G9015"]);
     assert_eq!(codes("View v { Scroll s { Document d } }"), vec!["G9015"]);
-    assert_eq!(codes("View v { Document d height=hug }"), vec!["G9015"]);
+    // Its hug needs its cap, and its cap its hug (G1018).
+    assert_eq!(codes("View v { Document d height=hug }"), vec!["G1018"]);
+    assert_eq!(codes("View v { Document d max_height=200 }"), vec!["G1018"]);
+    assert_eq!(codes("View v { Column c valign=center { Document d height=hug, max_height=200 } }"), Vec::<String>::new());
     assert_eq!(codes("View v { Column c valign=center { Document d height=300 } }"), Vec::<String>::new());
     assert_eq!(codes("View v { Document d selection_color=#3366FF55 }"), Vec::<String>::new());
+}
+
+/// A Document that hugs its words, under its cap.
+const HUGGING: &str = r#"
+View v {
+    Column col valign=top {
+        Document doc width=300, height=hug, max_height=200
+        Label after text="after", height=20
+    }
+}
+"#;
+
+/// A Document with `height=hug, max_height=…` is as tall as its text, in
+/// the frame its text changes, and the boxes under it move with it; a
+/// text taller than the cap makes it as tall as the cap, and it scrolls.
+/// Its lines past the cap are not measured to find its height.
+///
+/// Red when the Document keeps its statics' size (nothing), is a frame
+/// late, grows past its cap, or measures a long text whole.
+#[test]
+fn a_hugging_document_is_as_tall_as_its_words_to_its_cap() {
+    let mut fx: Fx = Fx::new(HUGGING);
+    let (doc, after): (NodeId, NodeId) = (fx.id("doc"), fx.id("after"));
+    fx.rt.set_text(&mut fx.page, doc, "one\ntwo\nthree");
+    fx.frame();
+    let (one, three): (RectEpx, RectEpx) = (fx.rect_of("one").expect("line one"), fx.rect_of("three").expect("line three"));
+    let shown: RectEpx = fx.kept.rects()[doc.index()];
+    assert!(shown.h > Epx(0.0) && shown.h == three.bottom() - one.y, "as tall as its three lines, in the frame they came: {shown:?} {one:?} {three:?}");
+    assert_eq!(fx.kept.rects()[after.index()].y, shown.bottom(), "the Label under it moves with it");
+    fx.rt.set_text(&mut fx.page, doc, &(0..1000).map(|line| format!("line {line}")).collect::<Vec<String>>().join("\n"));
+    let measured: u32 = fx.measured(1);
+    assert_eq!(fx.kept.rects()[doc.index()].h, Epx(200.0), "as tall as its cap");
+    assert!(fx.rect_of("line 999").is_none(), "its end is scrolled out of view");
+    assert!(measured < 100, "the lines that fit in its cap, and those near its view, not 1000: {measured}");
+    fx.rt.set_text(&mut fx.page, doc, "one");
+    fx.frame();
+    assert_eq!(fx.kept.rects()[doc.index()].h, fx.rect_of("one").expect("line one").h, "back to one line");
 }
 
 /// A press of the mouse on a Document's words and a drag to a later line
