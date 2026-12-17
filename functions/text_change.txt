@@ -1,4 +1,4 @@
-# `text_change` at commit fe9b96532363fd149cc7a3a55d47a72bc48ee805: instructions by function, 67418 in all.
+# `text_change` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 67391 in all.
 # A function's own code only: what it calls is counted at the called function.
 13957 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5563 <gogo_ui::page::Page>::prop_by_id
 5215 <gogo_ui::runtime::Resolved>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3083 __memcpy_avx_unaligned_erms
+3081 __memcpy_avx_unaligned_erms
 2138 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -27,12 +27,12 @@
 260 <gogo_ui::layout::Lay>::text_extent
 256 <gogo_ui::runtime::Runtime>::tick
 256 gogo_text::parley_parts::layout_key
+237 <gogo_ui::layout::Lay>::content_min
 213 <gogo_ui::input::Input>::tell_kept
-213 <gogo_ui::layout::Lay>::content_min
 204 gogo_ui::draw::own_opacity
 194 <gogo_ui::input::Input>::tick
 192 <gogo_ui::layout::LookCopy>::follow
-189 <gogo_ui::runtime::Runtime>::frame_retained
+188 <gogo_ui::runtime::Runtime>::frame_retained
 188 <turbodot::pages::PageUi>::relayout
 187 <gogo_ui::draw::DrawCache>::emit
 168 <gogo_ui::runtime::Resolved>::font
@@ -85,7 +85,6 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::draw::walk::{closure#1}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
-48 gogo_ui::layout::laying_kind
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects

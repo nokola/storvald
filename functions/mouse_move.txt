@@ -1,4 +1,4 @@
-# `mouse_move` at commit fe9b96532363fd149cc7a3a55d47a72bc48ee805: instructions by function, 116330 in all.
+# `mouse_move` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 116326 in all.
 # A function's own code only: what it calls is counted at the called function.
 16302 gogo_ui::runtime::resolve_into
 15486 gogo_ui::draw::walk'2
@@ -9,7 +9,7 @@
 5352 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3724 gogo_ui::draw::hit_walk::<false, false>
-2964 __memcpy_avx_unaligned_erms
+2962 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1740 gogo_ui::draw::hit_under_splitters
 1638 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -42,7 +42,7 @@
 213 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
 199 <gogo_ui::layout::LayoutCache>::patch
-189 <gogo_ui::runtime::Runtime>::frame_retained
+188 <gogo_ui::runtime::Runtime>::frame_retained
 187 <gogo_ui::draw::DrawCache>::emit
 171 <turbodot::pages::PageUi>::relayout
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -99,8 +99,8 @@
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 42 gogo_ui::layout::diff_pairs::<bool>
-41 gogo_ui::layout::scroll_axes_of
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
+40 gogo_ui::layout::scroll_axes_of
 38 <gogo_ui::scroll_bar::ScrollBars>::tick::<<gogo_ui::input::Input>::tick::{closure#0}>::{closure#0}
 38 <turbodot::program::Program<storvald_perf::AppState>>::hand_hover_events
 35 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
