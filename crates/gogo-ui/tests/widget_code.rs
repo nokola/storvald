@@ -91,11 +91,12 @@ View page {
     assert_eq!(signals, [("changed", None), ("value_changed", Some("f64")), ("picked", Some("crate::model::Pick"))]);
 }
 
-/// Each widget says the kind of box its body is, through a body that is
-/// another widget; a `for=` widget's is its host's.
+/// Each widget says the kind of box its body is and the control it must be
+/// the body of, through a body that is another widget.
 ///
 /// Red when a widget made to be a List's row through another widget is
-/// not told apart, or a `for=` widget names its body's kind.
+/// not told apart, a `for=` widget's control is not told, or a widget
+/// whose body is a `for=` widget does not say that widget's control.
 #[test]
 fn a_widget_says_the_kind_of_its_body() {
     let c: Compiled = compiled("widget FileRow {
@@ -110,10 +111,22 @@ widget Dot for=Radio {
 widget Card {
     Panel plate width=10, height=10
 }
+widget BigDot {
+    Dot inner
+}
 View page { Label text=\"x\" }
 ");
-    let roots: Vec<(&str, Option<Kind>)> = c.widgets.iter().map(|w| (w.name.as_str(), w.root)).collect();
-    assert_eq!(roots, [("Card", Some(Kind::Panel)), ("Dot", Some(Kind::Radio)), ("FileRow", Some(Kind::ListItem)), ("NamedRow", Some(Kind::ListItem))]);
+    let roots: Vec<(&str, Option<Kind>, Option<Kind>)> = c.widgets.iter().map(|w| (w.name.as_str(), w.root, w.host)).collect();
+    assert_eq!(
+        roots,
+        [
+            ("BigDot", Some(Kind::Panel), Some(Kind::Radio)),
+            ("Card", Some(Kind::Panel), None),
+            ("Dot", Some(Kind::Panel), Some(Kind::Radio)),
+            ("FileRow", Some(Kind::ListItem), None),
+            ("NamedRow", Some(Kind::ListItem), None)
+        ]
+    );
 }
 
 #[test]

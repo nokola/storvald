@@ -2122,11 +2122,10 @@ fn a_file_of_widgets_shows_its_widgets() {
 
 /// A widget made to be a List's row (its body a `ListItem`) shows as the
 /// rows of a List, and one made to be a Tree's row (a `TreeItem`) as the
-/// rows of a Tree: as many as the rows tool says, 3 at first. A widget
-/// that cannot show says which one, and why.
+/// rows of a Tree: as many as the rows tool says, 3 at first.
 ///
-/// Red when a row's widget shows a problem and no page, its rows do not
-/// follow the rows tool, or a widget that cannot show is not named.
+/// Red when a row's widget shows a problem and no page, or its rows do not
+/// follow the rows tool.
 #[test]
 fn a_rows_widget_shows_as_rows_of_a_list() {
     let folder: PathBuf = project("row_widgets");
@@ -2164,10 +2163,54 @@ fn a_rows_widget_shows_as_rows_of_a_list() {
     let none: PointEpx = tool(&mut program, PREVIEW.no_rows.node());
     tap_at(&mut program, none, 3.0);
     assert_eq!(rows(&mut program), (0, 0), "the rows tool's 0");
-    std::fs::write(folder.join("ui/odd.gogo"), "widget Odd for=Radio {\n    Panel plate width=20, height=20\n}\n").expect("written");
+}
+
+/// The look of a control (`widget Dot for=Radio`) shows as the body of
+/// that control: in a Radio, picked and not, in a Check, on and off, in a
+/// Button. A widget whose body is a Radio shows twice in a `choice`. A
+/// widget that cannot show says which one, why, and the line it is on.
+///
+/// Red when a control's look or a Radio shows a problem and no page, a
+/// Radio or a Check does not show both of its sides, or a widget that
+/// cannot show is not named, or another is named in its place.
+#[test]
+fn a_controls_look_shows_in_its_control() {
+    let folder: PathBuf = project("control_looks");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(
+        folder.join("ui/looks.gogo"),
+        "widget Dot for=Radio {\n    Panel plate width=20, height=20\n}\nwidget Tick for=Check {\n    Panel plate width=20, height=20\n}\nwidget Face for=Button {\n    Panel plate width=20, height=20\n}\nwidget Size {\n    Radio size text=\"Size\"\n}\n",
+    )
+    .expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/looks.gogo");
+    assert_eq!(previewed(&mut program, "ui/looks.gogo", "name0"), (None, Some("Dot".to_string())), "no problem: a page");
+    // The widgets show by name: Dot, Face, Size, Tick.
+    let shown: Vec<(String, bool, Epx)> = in_preview(&mut program, "ui/looks.gogo", |_, host| {
+        let mut shown: Vec<(String, bool, Epx)> = Vec::new();
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            for name in ["on0", "off0", "widget0", "also0", "host1", "widget1", "widget2", "also2", "on3", "off3", "widget3", "also3"] {
+                let node: NodeId = host.ui.page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"));
+                shown.push((name.to_string(), host.ui.runtime.has(node, turbodot::gogo::runtime::SELECTED), rect(host.ui, node).h));
+            }
+        });
+        shown
+    })
+    .expect("the file has a preview");
+    let picked: Vec<&str> = shown.iter().filter(|(_, is_picked, _)| *is_picked).map(|(name, _, _)| name.as_str()).collect();
+    assert_eq!(picked, ["on0", "on3"], "the first Radio picked, the first Check on: {shown:?}");
+    assert!(shown.iter().all(|(_, _, tall)| *tall >= Epx(20.0)), "each shows whole: {shown:?}");
+    // A `Run` sits in a Label or a Document only: its error names its own
+    // line 5, a number the page's part for `Fine` would hold.
+    std::fs::write(folder.join("ui/odd.gogo"), "widget Fine {\n    Panel plate width=20, height=20\n}\nwidget Odd {\n    Run part\n}\n").expect("written");
     open(&mut program, "ui/odd.gogo");
     let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/odd.gogo", "name0");
-    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Odd`: ")) && words.is_none(), "{problem:?}");
+    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Odd`, line 5: a `Run` sits inside")) && words.is_none(), "{problem:?}");
+    // The same, on a box inside the widget: an error under the file's name.
+    std::fs::write(folder.join("ui/deep.gogo"), "widget Deep {\n    Column inside {\n        Run part\n    }\n}\n").expect("written");
+    open(&mut program, "ui/deep.gogo");
+    let (problem, _): (Option<String>, Option<String>) = previewed(&mut program, "ui/deep.gogo", "name0");
+    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Deep`, line 3: a `Run` sits inside")), "{problem:?}");
 }
 
 /// A widget's text that wraps wraps at the width the preview shows, as a

@@ -18,6 +18,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use turbodot::gogo;
+use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::page::When;
 use turbodot::gogo::prop::{self, Sizing};
 use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, Kind, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
@@ -275,41 +276,89 @@ const NOTHING_TO_SHOW: &str = "No View or widget to show.";
 /// Needed because a compile lists the widgets of the files the file `uses`
 /// too, and a file of widgets shows its own.
 fn declares(text: &str, name: &str) -> bool {
-    text.lines().any(|line| line.trim_start().strip_prefix("widget ").is_some_and(|rest| rest.trim_start().split(|c: char| !(c.is_alphanumeric() || c == '_')).next() == Some(name)))
+    text.lines().any(|line| declared_on(line) == Some(name))
 }
 
-/// A page that shows each widget of `widgets` (its name, the kind of box
-/// its body is), declared in the file `file` (`menu_widgets.gogo`), one
-/// under another with its name over it, in a list that scrolls down. A
-/// widget made to be a row (its body a `ListItem` or a `TreeItem`) shows
-/// as the rows of a List or a Tree, as many as the preview's rows tool
-/// says.
+/// The widget `line`, a line of a `.gogo` file, declares (`Pill` of
+/// `widget Pill $label="" {`), or `None` for a line that declares none.
+fn declared_on(line: &str) -> Option<&str> {
+    let rest: &str = line.trim_start().strip_prefix("widget ")?.trim_start();
+    rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().filter(|name| !name.is_empty())
+}
+
+/// The widget of `text`, a `.gogo` file, whose lines hold its line `line`:
+/// the last declared on that line or above it.
+fn widget_at(text: &str, line: u32) -> Option<&str> {
+    text.lines().take(line as usize).filter_map(declared_on).last()
+}
+
+/// What the preview says of `diag`, an error of the page that shows the
+/// widgets of the file `file` (`parts.gogo`, its text `text`), whose
+/// widgets' parts lie at `parts` (`widgets_page`): the widget that cannot
+/// show, why, and the line of the file the error is on, if any.
+///
+/// Needed so the error names the widget that cannot show, not a line of a
+/// page nobody wrote.
+///
+/// Gotcha: an error on a widget's top box names the file that places the
+/// widget, the page here, with a line of the widget's own file: a line no
+/// part of the page holds is such a line (the page's lines come after the
+/// file's).
+fn widget_problem(diag: &Diagnostic, parts: &[(RangeInclusive<u32>, String)], file: &str, text: &str) -> String {
+    let is_files_line: bool = diag.file == file || (diag.file.is_empty() && diag.line as usize <= text.lines().count());
+    if let Some((_, widget)) = parts.iter().find(|(lines, _)| diag.file.is_empty() && lines.contains(&diag.line)) {
+        format!("Can't preview widget `{widget}`: {}", diag.message)
+    } else if let Some(widget) = widget_at(text, diag.line).filter(|_| is_files_line) {
+        format!("Can't preview widget `{widget}`, line {}: {}", diag.line, diag.message)
+    } else {
+        in_words(diag)
+    }
+}
+
+/// A page that shows each widget of `widgets`, declared in the file `file`
+/// (`menu_widgets.gogo`), one under another with its name over it, in a
+/// list that scrolls down. A widget shows where it has to be to build:
+/// - a row (its body a `ListItem` or a `TreeItem`): as the rows of a List
+///   or a Tree, as many as the preview's rows tool says;
+/// - the look of a control (`widget Dot for=Radio`): as the body of that
+///   control, twice for a Radio or a Check, on and off;
+/// - a Radio (its body one): twice, in a `choice`.
 ///
 /// Needed so a widget is laid out at the width the preview shows, as a
 /// page is: a list that also pans sideways offers its widgets endless
-/// width, and a text that wraps shows as one line cut at the edge. A row
-/// needs a List or a Tree around it to build at all.
+/// width, and a text that wraps shows as one line cut at the edge. A row,
+/// a control's look and a Radio do not build on their own.
+///
+/// The page's own lines come after the `file_lines` lines of the file:
+/// an error on a widget's top box comes with a line of the file, under
+/// the page's name (`widget_problem`).
 ///
 /// Gotcha: a widget wider than the preview is cut at its edge, as a page
 /// is.
 ///
 /// Returns the page's text, and the lines of each widget's part of it.
-fn widgets_page(file: &str, widgets: &[(&str, Option<Kind>)]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
-    let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
+fn widgets_page(file: &str, file_lines: usize, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
+    let mut text: String = "\n".repeat(file_lines);
+    text.push_str(&format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n"));
     let mut lines: Vec<(RangeInclusive<u32>, String)> = Vec::with_capacity(widgets.len());
-    for (at, (name, root)) in widgets.iter().enumerate() {
-        let first: u32 = text.lines().count() as u32 + 1;
+    for (at, widget) in widgets.iter().enumerate() {
+        let name: &str = &widget.name;
+        let first: u32 = text.matches('\n').count() as u32 + 1;
         text.push_str(&format!("            Column shown{at} width=fill, spacing=4 {{\n                Label name{at} text=\"{name}\", font_size=11, font_color=#8A8F98\n"));
-        let holder: Option<&str> = match root {
-            Some(Kind::ListItem) => Some("List"),
-            Some(Kind::TreeItem) => Some("Tree"),
-            _ => None,
+        let shown: String = match (widget.host, widget.root) {
+            (Some(Kind::Radio), _) => format!("choice pick{at} value=on{at} {{\n    Radio on{at} {{\n        {name} widget{at}\n    }}\n    Radio off{at} {{\n        {name} also{at}\n    }}\n}}\n"),
+            (Some(Kind::Check), _) => format!("Check on{at} selected=true {{\n    {name} widget{at}\n}}\nCheck off{at} {{\n    {name} also{at}\n}}\n"),
+            (Some(host), _) => format!("{} host{at} {{\n    {name} widget{at}\n}}\n", host.word()),
+            (None, Some(Kind::ListItem)) => format!("List rows{at} width=fill, height=hug {{\n    empty {{ }}\n    repeat row{at} by $item.id {{\n        {name} widget{at}\n    }}\n}}\n"),
+            (None, Some(Kind::TreeItem)) => format!("Tree rows{at} width=fill, height=hug {{\n    empty {{ }}\n    repeat row{at} by $item.id {{\n        {name} widget{at}\n    }}\n}}\n"),
+            (None, Some(Kind::Radio)) => format!("choice pick{at} {{\n    {name} widget{at}\n    {name} also{at}\n}}\n"),
+            (None, _) => format!("{name} widget{at}\n"),
         };
-        match holder {
-            Some(holder) => text.push_str(&format!("                {holder} rows{at} width=fill, height=hug {{\n                    empty {{ }}\n                    repeat row{at} by $item.id {{\n                        {name} widget{at}\n                    }}\n                }}\n            }}\n")),
-            None => text.push_str(&format!("                {name} widget{at}\n            }}\n")),
+        for line in shown.lines() {
+            text.push_str(&format!("                {line}\n"));
         }
-        lines.push((first..=text.lines().count() as u32, name.to_string()));
+        text.push_str("            }\n");
+        lines.push((first..=text.matches('\n').count() as u32, name.to_string()));
     }
     text.push_str("        }\n    }\n}\n");
     (text, lines)
@@ -436,16 +485,15 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     // A file of widgets: its own widgets, each one under another.
     let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
     if is_widgets {
-        let own: Vec<(&str, Option<Kind>)> = compiled.widgets.iter().filter(|widget| declares(&text, &widget.name)).map(|widget| (widget.name.as_str(), widget.root)).collect();
+        let own: Vec<&WidgetInfo> = compiled.widgets.iter().filter(|widget| declares(&text, &widget.name)).collect();
         if own.is_empty() {
             return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish());
         }
-        let (shown, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, &own);
+        let (shown, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, text.lines().count(), &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
-            let widget: Option<&str> = lines.iter().find(|(lines, _)| diag.file.is_empty() && lines.contains(&diag.line)).map(|(_, widget)| widget.as_str());
-            let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("Can't preview widget `{widget}`: {}", diag.message));
+            let problem: String = widget_problem(diag, &parts, name, &text);
             return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish());
         }
     }
@@ -1099,6 +1147,26 @@ mod tests {
         assert!(!declares(text, "Gone") && !declares(text, "Pil") && !declares(text, "look"));
     }
 
+    /// An error of the page of a file's widgets names the widget that
+    /// cannot show: by its part of the page, or by the line of the file the
+    /// error is on, under the page's name or the file's.
+    ///
+    /// Red when an error on a line of the file is taken for a line of the
+    /// page, and names the widget whose part holds that number.
+    #[test]
+    fn an_error_names_the_widget_that_cannot_show() {
+        let text: &str = "widget Fine {\n    Panel p width=10, height=10\n}\nwidget Odd {\n    Run part\n}\n";
+        let widget = |name: &str| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root: Some(Kind::Panel), host: None };
+        let (fine, odd): (WidgetInfo, WidgetInfo) = (widget("Fine"), widget("Odd"));
+        let (_, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("odd.gogo", text.lines().count(), &[&fine, &odd]);
+        let problem = |file: &str, line: u32| widget_problem(&Diagnostic { file: file.to_string(), ..Diagnostic::error("G2028", line, "why") }, &parts, "odd.gogo", text);
+        assert_eq!(problem("", 5), "Can't preview widget `Odd`, line 5: why", "a line of the file, under the page's name");
+        assert_eq!(problem("odd.gogo", 2), "Can't preview widget `Fine`, line 2: why", "a line of the file, under its name");
+        assert_eq!(problem("", *parts[1].0.start() + 2), "Can't preview widget `Odd`: why", "a line of the page");
+        assert_eq!(problem("look.gogo", 3), "look.gogo, line 3: why", "a line of another file");
+        assert_eq!((widget_at(text, 3), widget_at(text, 4), widget_at("// top\n", 1)), (Some("Fine"), Some("Odd"), None));
+    }
+
     /// A compile that crashes brings its message as an internal error; one
     /// that does not, its preview.
     ///
@@ -1117,8 +1185,18 @@ mod tests {
 
     #[test]
     fn each_widget_shown_has_its_line() {
-        let (text, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("parts.gogo", &[("Chip", Some(Kind::Panel)), ("FileRow", Some(Kind::ListItem)), ("Pill", None)]);
-        assert!(text.starts_with("uses \"parts.gogo\"\n"), "{text}");
+        let widget = |name: &str, root: Option<Kind>, host: Option<Kind>| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root, host };
+        let widgets: [WidgetInfo; 7] = [
+            widget("Chip", Some(Kind::Panel), None),
+            widget("FileRow", Some(Kind::ListItem), None),
+            widget("Pill", None, None),
+            widget("Dot", Some(Kind::Panel), Some(Kind::Radio)),
+            widget("Tick", Some(Kind::Panel), Some(Kind::Check)),
+            widget("Face", Some(Kind::Panel), Some(Kind::Button)),
+            widget("SizeRadio", Some(Kind::Radio), None),
+        ];
+        let (text, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("parts.gogo", 9, &widgets.iter().collect::<Vec<&WidgetInfo>>());
+        assert!(text.starts_with("\n\n\n\n\n\n\n\n\nuses \"parts.gogo\"\n"), "the page's lines after the file's 9: {text}");
         let all: Vec<&str> = text.lines().collect();
         for (at, (range, name)) in lines.iter().enumerate() {
             let part: &[&str] = &all[*range.start() as usize - 1..*range.end() as usize];

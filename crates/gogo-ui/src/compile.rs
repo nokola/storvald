@@ -613,29 +613,38 @@ pub struct WidgetInfo {
     pub code: Option<String>,
     pub signals: Vec<SignalDecl>,
     /// The kind of box its body is, through a body that is another
-    /// widget: `ListItem` for a widget made to be a List's row, the
-    /// host for a `for=` widget. `None` when the body names no kind.
+    /// widget: `ListItem` for a widget made to be a List's row. `None`
+    /// when the body names no kind.
     ///
     /// Needed so a tool can place a widget where it belongs (a List's
     /// row in a List) without reading the file again.
     pub root: Option<Kind>,
+    /// The control it must be the body of: its `for=` (`Radio` for
+    /// `widget Dot for=Radio`), or that of the widget its body is.
+    /// `None` for a widget that may go anywhere.
+    ///
+    /// Needed so a tool can place a `for=` widget in its control: placed
+    /// anywhere else it does not build.
+    pub host: Option<Kind>,
 }
 
-/// The kind of box the body of widget `def` is, following a body that is
-/// another widget of `widgets`; `None` for a body of an unknown word or a
+/// The kind of box the body of widget `def` is, and the control it must
+/// be the body of, following a body that is another widget of `widgets`.
+///
+/// Returns `None` for the kind when the body is a word of no kind or a
 /// widget that, through others, is its own body.
-fn root_kind(widgets: &HashMap<String, WidgetDef>, def: &WidgetDef) -> Option<Kind> {
+fn root_and_host(widgets: &HashMap<String, WidgetDef>, def: &WidgetDef) -> (Option<Kind>, Option<Kind>) {
     let mut def: &WidgetDef = def;
+    let mut host: Option<Kind> = None;
     for _ in 0..=widgets.len() {
-        if let Some(host) = def.host {
-            return Some(host);
-        }
+        host = host.or(def.host);
         if let Some(kind) = Kind::from_word(&def.body.type_word) {
-            return Some(kind);
+            return (Some(kind), host);
         }
-        def = widgets.get(&def.body.type_word)?;
+        let Some(body) = widgets.get(&def.body.type_word) else { return (None, host) };
+        def = body;
     }
-    None
+    (None, host)
 }
 
 /// The placement of the widget instance whose body is being built, as
@@ -1810,7 +1819,14 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
     c.page.file_nodes = c.page.nodes.len() as u32;
-    let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone(), root: root_kind(&c.widgets, def) }).collect();
+    let mut widgets: Vec<WidgetInfo> = c
+        .widgets
+        .iter()
+        .map(|(name, def)| {
+            let (root, host): (Option<Kind>, Option<Kind>) = root_and_host(&c.widgets, def);
+            WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone(), root, host }
+        })
+        .collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
     let mut word_lines: WordLines = c.word_lines;
     if c.options.keeps_word_lines {
