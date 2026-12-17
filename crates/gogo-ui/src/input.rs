@@ -2630,7 +2630,9 @@ impl Input {
     /// control value steps come with the §5.5 round). To a focused
     /// Input, characters edit at the caret and stream `edit`, Enter
     /// commits `change` once per genuine change (the shipped
-    /// changed-means-CHANGED law), Home/End move the caret.
+    /// changed-means-CHANGED law), Home/End move the caret. An Input
+    /// with `on:key=` also hears every Enter and the keys it does not
+    /// use (Up, Down, PageUp, PageDown).
     pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> EventList {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
@@ -2693,6 +2695,20 @@ impl Input {
         {
             if hears_keys(page, rt, f) {
                 self.pick_row_by_unused_key(page, rt, res, rects, list, k, &mut events);
+            }
+            return events;
+        }
+        // A field with `on:key=` hears the keys it does not use, and
+        // keeps the keyboard. Needed so a search field can step through
+        // what it found with Up and Down; without the line an arrow
+        // moves to the nearest box, as from any other control.
+        if in_field
+            && matches!(k, Key::Up | Key::Down | Key::PageUp | Key::PageDown)
+            && let Some(f) = self.focus
+            && let Some(action) = event_action(page, f, "key")
+        {
+            if hears_keys(page, rt, f) {
+                self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, Some(action));
             }
             return events;
         }
@@ -2937,6 +2953,12 @@ impl Input {
                 if now != self.committed {
                     self.committed = now;
                     self.push_event(page, rt, &mut events, f, EventKind::Change(text_value(page, rt, f)), event_action(page, f, "change"));
+                }
+                // `key` comes at EVERY Enter, after `change`, with Shift
+                // told apart. Needed so Enter can act again on the same
+                // text (find the next match), which `change` never does.
+                if let Some(action) = event_action(page, f, "key") {
+                    self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, Some(action));
                 }
                 return events;
             }

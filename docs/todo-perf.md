@@ -1732,6 +1732,20 @@ ideas, and what the code says:
     (2,202,936 to 2,211,413), all of it `memcmp` (+8,477), as at
     `54ffb62` and `de832aa` above; no other scenario past 0.1 %. Its
     callers not found. No allocation count moved.
+  - RED 2026-12-17, GitHub's run of `8639309` (every Ctrl+F match lit,
+    the text cursor, Up and Down in Ctrl+P), against `186904e`: eleven
+    counts rose, the most +0.26 %. A mouse move +151 (116,326 to
+    116,477): `cursor_over` +125, the check for the text cursor over
+    words. A list page's first frame +1,145, a splitter's drag step
+    +1,155, a dock bar's step +1,212: each `Lay::inner_inset` about
+    +1,120, whose code did not change; likely a lookup it holds inlined
+    (`length` of a box's border) over the list of prop words, two
+    longer (`highlight_color`, `unused_keys_to`). A list page's open
+    +1,361: `clone_subtree` +2,854 less `memcmp` -1,419. Leaving and
+    coming back +275, `memcmp` +233. No allocation count moved. The
+    test job: Linux, Windows and the packages green; macOS never ran
+    (GitHub had no macOS runner to give). PENDING - `inner_inset`'s
+    rise, with the `memcpy` above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

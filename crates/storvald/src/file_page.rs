@@ -509,6 +509,15 @@ impl Page<AppState> for FilePage {
             }
             Handler::FindNext => self.find_step(host, false),
             Handler::FindBack => self.find_step(host, true),
+            Handler::FindKey => match event.kind {
+                EventKind::Key { key: Key::Enter, mods } => self.find_step(host, mods.shift),
+                EventKind::Key { key: Key::Down, .. } => self.find_step(host, false),
+                EventKind::Key { key: Key::Up, .. } => self.find_step(host, true),
+                _ => {}
+            },
+            // The field's `change` (Enter on new words, the keyboard
+            // leaving): the places were found as the words were typed.
+            Handler::FindText => {}
             Handler::FindClosed => self.close_find(host),
             // The selection of the text moved: the preview outlines the
             // boxes its line makes.

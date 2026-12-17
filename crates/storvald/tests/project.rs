@@ -1262,13 +1262,13 @@ fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize,
 /// them in their order, those with all of them in their own name first;
 /// what git ignores is not listed. The first is picked; Down and Up pick
 /// another while the field keeps the keys. Enter opens the one picked,
-/// and the tree selects it; Esc closes the box.
+/// letters typed or not, and the tree selects it; Esc closes the box.
 ///
 /// Red when Ctrl+P from a file's text does nothing, the field does not
 /// take the keys, the files opened last do not come first, a file with
 /// the letters in its folders comes before one with them in its name, a
 /// file git ignores is listed, Down and Up pick nothing, or Enter opens
-/// another file than the one picked.
+/// another file than the one picked, or nothing when no letter is typed.
 #[test]
 fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     let folder: PathBuf = project("go_to");
@@ -1300,6 +1300,16 @@ fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(listed(&mut program), (true, vec!["src/main.rs".to_string(), "readme.md".to_string()]), "the files opened, the last first");
+    // No letters: Down picks the second file opened last, Enter opens it.
+    for key in [Key::Down, Key::Enter] {
+        program.key(key, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!listed(&mut program).0, "no letters: Enter opens too");
+    assert_eq!(shown_file(&program).map(|(path, _)| path), Some("readme.md".to_string()), "the file picked with no letters opens");
+    program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
     for letter in "PLN".chars() {
         program.key(Key::Char(letter), Mods::NONE);
     }
@@ -1371,13 +1381,17 @@ fn a_gogo_files_text_has_colors_and_line_numbers() {
 /// keyboard. Typed words are looked for with no notice of capitals: every
 /// place is lit, the first is selected, and the bar says which of how
 /// many it is.
-/// Enter and the bar's buttons go on, round at the ends. Esc closes the
-/// bar at once, with a place selected. Words selected in the text fill
-/// the field at the next Ctrl+F.
+/// Enter (at every press), Down and the bar's Down button go on;
+/// Shift+Enter, Up and the bar's Up button go back; round at the ends.
+/// The field keeps the keyboard. Esc closes the bar at once, with a place
+/// selected. Words selected in the text fill the field at the next
+/// Ctrl+F.
 ///
 /// Red when Ctrl+F in a text that has the keyboard does nothing, the
 /// field does not take the keys, a place is not lit, selected or counted,
-/// Enter or a button does not go on, Esc leaves the bar or the places lit.
+/// Enter (the first or a second on the same words), Shift+Enter, an arrow
+/// or a button does not move, an arrow takes the keyboard out of the
+/// field, Esc leaves the bar or the places lit.
 #[test]
 fn ctrl_f_finds_words_in_a_files_text() {
     let folder: PathBuf = project("find_words");
@@ -1419,6 +1433,17 @@ fn ctrl_f_finds_words_in_a_files_text() {
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(look(&mut program), (true, "2 of 3".to_string(), "one".to_string()), "Enter: the next");
+    let press = |program: &mut Program<AppState>, key: Key, mods: Mods| -> String {
+        program.key(key, mods);
+        frame(program, 1.0 / 60.0);
+        look(program).1
+    };
+    assert_eq!(press(&mut program, Key::Enter, Mods::NONE), "3 of 3", "Enter again, on the same words: the next");
+    assert_eq!(press(&mut program, Key::Enter, Mods::SHIFT), "2 of 3", "Shift+Enter: the one before");
+    assert_eq!(press(&mut program, Key::Down, Mods::NONE), "3 of 3", "Down: the next");
+    assert_eq!(press(&mut program, Key::Up, Mods::NONE), "2 of 3", "Up: the one before");
+    let focused: Option<NodeId> = in_file(&mut program, "notes.txt", |_, host| host.ui.input.focused());
+    assert_eq!(focused, Some(FILE.find_text.node()), "the field keeps the keyboard");
     let button = |program: &mut Program<AppState>, node: NodeId| in_file(program, "notes.txt", |_, host| rect(host.ui, node).center());
     let back: PointEpx = button(&mut program, FILE.find_back.node());
     tap_at(&mut program, back, 3.0);
@@ -2093,6 +2118,56 @@ fn a_file_of_widgets_shows_its_widgets() {
     assert_eq!(names, 2, "its own two widgets, not Badge of the file it uses");
     open(&mut program, "ui/look.gogo");
     assert_eq!(previewed(&mut program, "ui/look.gogo", "name0"), (Some("No View or widget to show.".to_string()), None));
+}
+
+/// A widget made to be a List's row (its body a `ListItem`) shows as the
+/// rows of a List, and one made to be a Tree's row (a `TreeItem`) as the
+/// rows of a Tree: as many as the rows tool says, 3 at first. A widget
+/// that cannot show says which one, and why.
+///
+/// Red when a row's widget shows a problem and no page, its rows do not
+/// follow the rows tool, or a widget that cannot show is not named.
+#[test]
+fn a_rows_widget_shows_as_rows_of_a_list() {
+    let folder: PathBuf = project("row_widgets");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/rows.gogo"), "widget FileRow {\n    ListItem height=24 {\n        Label words text=\"File\"\n    }\n}\nwidget FolderRow {\n    TreeItem height=24 {\n        Label words text=\"Folder\"\n    }\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/rows.gogo");
+    assert_eq!(previewed(&mut program, "ui/rows.gogo", "name0"), (None, Some("FileRow".to_string())), "no problem: a page");
+    let rows = |program: &mut Program<AppState>| -> (usize, usize) {
+        in_preview(program, "ui/rows.gogo", |_, host| {
+            let mut rows: Option<(usize, usize)> = None;
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let count = |name: &str| host.ui.rows(host.ui.page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"))).len();
+                rows = Some((count("row0"), count("row1")));
+            });
+            rows.expect("a page shows")
+        })
+        .expect("the file has a preview")
+    };
+    assert_eq!(rows(&mut program), (3, 3), "3 rows at first, in the List and in the Tree");
+    let tall: (Epx, Epx) = in_preview(&mut program, "ui/rows.gogo", |_, host| {
+        let mut tall: Option<(Epx, Epx)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let h = |name: &str| rect(host.ui, host.ui.page.find(name).unwrap_or_else(|| panic!("the page has `{name}`"))).h;
+            tall = Some((h("rows0"), h("rows1")));
+        });
+        tall.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    assert!(tall.0 >= Epx(72.0) && tall.1 >= Epx(72.0), "the 3 rows show whole: {tall:?}");
+    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/rows.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    let ten: PointEpx = tool(&mut program, PREVIEW.ten_rows.node());
+    tap_at(&mut program, ten, 2.0);
+    assert_eq!(rows(&mut program), (10, 10), "the rows tool's 10");
+    let none: PointEpx = tool(&mut program, PREVIEW.no_rows.node());
+    tap_at(&mut program, none, 3.0);
+    assert_eq!(rows(&mut program), (0, 0), "the rows tool's 0");
+    std::fs::write(folder.join("ui/odd.gogo"), "widget Odd for=Radio {\n    Panel plate width=20, height=20\n}\n").expect("written");
+    open(&mut program, "ui/odd.gogo");
+    let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/odd.gogo", "name0");
+    assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("Can't preview widget `Odd`: ")) && words.is_none(), "{problem:?}");
 }
 
 /// A widget's text that wraps wraps at the width the preview shows, as a

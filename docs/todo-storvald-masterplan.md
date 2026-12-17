@@ -1200,6 +1200,18 @@ no folder dialog, no sound, no setting it saves.
         shows ("gogo crashed while compiling this file: … Save the file
         to try again."), and a thread that cannot start says "Can't start
         compiling: …". PENDING - the user's call on them.
+        - DECIDED 2026-12-17 (the user: "Make these both as 'Internal
+          gogo error. Please contact the developers: <windows' error or
+          crash message>'"): a crash of gogo's compiler and a compile
+          thread that cannot start both say "Internal gogo error. Please
+          contact the developers: …" with the crash's message or the
+          system's error. PENDING - the build.
+          - BUILT 2026-12-17 (FanRust D331): the compile thread catches
+            a crash of the compile and brings its message; a thread the
+            system does not give brings the system's error; a compile
+            that ends with no answer says so. A stack overflow is no
+            crash a thread can catch: it still ends the program. Test
+            `a_crash_of_a_compile_says_so`; two red checks went red.
     - BUILT 2026-12-16, GT6 (arrangements) and GT10's theme variants
       (not pushed yet); the rows of
       [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.

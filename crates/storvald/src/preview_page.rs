@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -19,7 +20,7 @@ use std::time::Duration;
 use turbodot::gogo;
 use turbodot::gogo::page::When;
 use turbodot::gogo::prop::{self, Sizing};
-use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
+use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, Kind, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
@@ -277,28 +278,63 @@ fn declares(text: &str, name: &str) -> bool {
     text.lines().any(|line| line.trim_start().strip_prefix("widget ").is_some_and(|rest| rest.trim_start().split(|c: char| !(c.is_alphanumeric() || c == '_')).next() == Some(name)))
 }
 
-/// A page that shows each widget of `names`, declared in the file `file`
-/// (`menu_widgets.gogo`), one under another with its name over it, in a
-/// list that scrolls down.
+/// A page that shows each widget of `widgets` (its name, the kind of box
+/// its body is), declared in the file `file` (`menu_widgets.gogo`), one
+/// under another with its name over it, in a list that scrolls down. A
+/// widget made to be a row (its body a `ListItem` or a `TreeItem`) shows
+/// as the rows of a List or a Tree, as many as the preview's rows tool
+/// says.
 ///
 /// Needed so a widget is laid out at the width the preview shows, as a
 /// page is: a list that also pans sideways offers its widgets endless
-/// width, and a text that wraps shows as one line cut at the edge.
+/// width, and a text that wraps shows as one line cut at the edge. A row
+/// needs a List or a Tree around it to build at all.
 ///
 /// Gotcha: a widget wider than the preview is cut at its edge, as a page
 /// is.
 ///
-/// Returns the page's text, and the line of each widget in it.
-fn widgets_page(file: &str, names: &[&str]) -> (String, Vec<(u32, String)>) {
+/// Returns the page's text, and the lines of each widget's part of it.
+fn widgets_page(file: &str, widgets: &[(&str, Option<Kind>)]) -> (String, Vec<(RangeInclusive<u32>, String)>) {
     let mut text: String = format!("uses \"{file}\"\nView widgets {{\n    Scroll all width=fill, height=fill, allow=vertical {{\n        Column list width=fill, padding=16, spacing=16 {{\n");
-    let mut lines: Vec<(u32, String)> = Vec::with_capacity(names.len());
-    for (at, name) in names.iter().enumerate() {
+    let mut lines: Vec<(RangeInclusive<u32>, String)> = Vec::with_capacity(widgets.len());
+    for (at, (name, root)) in widgets.iter().enumerate() {
+        let first: u32 = text.lines().count() as u32 + 1;
         text.push_str(&format!("            Column shown{at} width=fill, spacing=4 {{\n                Label name{at} text=\"{name}\", font_size=11, font_color=#8A8F98\n"));
-        lines.push((text.lines().count() as u32 + 1, name.to_string()));
-        text.push_str(&format!("                {name} widget{at}\n            }}\n"));
+        let holder: Option<&str> = match root {
+            Some(Kind::ListItem) => Some("List"),
+            Some(Kind::TreeItem) => Some("Tree"),
+            _ => None,
+        };
+        match holder {
+            Some(holder) => text.push_str(&format!("                {holder} rows{at} width=fill, height=hug {{\n                    empty {{ }}\n                    repeat row{at} by $item.id {{\n                        {name} widget{at}\n                    }}\n                }}\n            }}\n")),
+            None => text.push_str(&format!("                {name} widget{at}\n            }}\n")),
+        }
+        lines.push((first..=text.lines().count() as u32, name.to_string()));
     }
     text.push_str("        }\n    }\n}\n");
     (text, lines)
+}
+
+/// What a compile brought, or, when it crashed, the crash's message as an
+/// internal error.
+///
+/// Needed so a crash of gogo's compiler on a file shows what happened and
+/// who to tell, where the preview shows a file's mistakes; without it the
+/// compile thread ends with no answer.
+///
+/// Gotcha: a stack overflow is no crash a thread can catch: it ends the
+/// program.
+fn compile_or_crash(compile: impl FnOnce() -> Preview) -> Preview {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(compile)).unwrap_or_else(|crash| {
+        let why: &str = crash.downcast_ref::<&str>().copied().or_else(|| crash.downcast_ref::<String>().map(String::as_str)).unwrap_or("a crash with no message");
+        Preview::without_page(internal_error(why), Vec::new(), 0)
+    })
+}
+
+/// The words the preview shows for a fault of gogo's or of the OS, not of
+/// the file: `why` is the crash's or the OS's message.
+fn internal_error(why: &str) -> String {
+    format!("Internal gogo error. Please contact the developers: {why}")
 }
 
 /// `diag`, an error of a compile, in words with its line: "Line 12: …", or
@@ -400,16 +436,16 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     // A file of widgets: its own widgets, each one under another.
     let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
     if is_widgets {
-        let own: Vec<&str> = compiled.widgets.iter().map(|widget| widget.name.as_str()).filter(|widget| declares(&text, widget)).collect();
+        let own: Vec<(&str, Option<Kind>)> = compiled.widgets.iter().filter(|widget| declares(&text, &widget.name)).map(|widget| (widget.name.as_str(), widget.root)).collect();
         if own.is_empty() {
             return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish());
         }
-        let (shown, lines): (String, Vec<(u32, String)>) = widgets_page(name, &own);
+        let (shown, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
-            let widget: Option<&str> = lines.iter().find(|(line, _)| diag.file.is_empty() && *line == diag.line).map(|(_, widget)| widget.as_str());
-            let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("{widget} cannot show alone: {}", diag.message));
+            let widget: Option<&str> = lines.iter().find(|(lines, _)| diag.file.is_empty() && lines.contains(&diag.line)).map(|(_, widget)| widget.as_str());
+            let problem: String = widget.map_or_else(|| in_words(diag), |widget| format!("Can't preview widget `{widget}`: {}", diag.message));
             return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish());
         }
     }
@@ -712,13 +748,17 @@ impl PreviewPage {
 
     fn start_compile(&mut self) {
         let (to_page, of_thread) = mpsc::channel();
+        let to_page_from_thread: mpsc::Sender<Preview> = to_page.clone();
         let (folder, path, has_longer_texts): (PathBuf, String, bool) = (self.folder.clone(), self.path.clone(), self.has_longer_texts);
-        // An error: the OS has no thread to give. The page then hears that
-        // the compile ended with nothing.
-        let _ = std::thread::Builder::new().name("storvald-preview".to_string()).spawn(move || {
+        let started = std::thread::Builder::new().name("storvald-preview".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(compile_file(&folder, &path, has_longer_texts));
+            let _ = to_page_from_thread.send(compile_or_crash(|| compile_file(&folder, &path, has_longer_texts)));
         });
+        // The OS had no thread to give: the page hears why, as from a
+        // compile. An error of the send: the page is gone.
+        if let Err(why) = started {
+            let _ = to_page.send(Preview::without_page(internal_error(&why.to_string()), Vec::new(), 0));
+        }
         self.compiling = Some(of_thread);
     }
 
@@ -735,7 +775,7 @@ impl PreviewPage {
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Preview::without_page("Cannot be compiled now.".to_string(), Vec::new(), 0),
+            Err(RecvTimeoutError::Disconnected) => Preview::without_page(internal_error("the compile ended with no answer"), Vec::new(), 0),
         };
         self.compiling = None;
         self.show(host, preview);
@@ -1059,13 +1099,34 @@ mod tests {
         assert!(!declares(text, "Gone") && !declares(text, "Pil") && !declares(text, "look"));
     }
 
+    /// A compile that crashes brings its message as an internal error; one
+    /// that does not, its preview.
+    ///
+    /// Red when a crash ends the compile with no answer, or loses its
+    /// message.
+    #[test]
+    fn a_crash_of_a_compile_says_so() {
+        let crashed: Preview = compile_or_crash(|| panic!("index out of bounds: the len is 3 but the index is 7"));
+        assert_eq!(crashed.problem.as_deref(), Some("Internal gogo error. Please contact the developers: index out of bounds: the len is 3 but the index is 7"));
+        let words: String = "no line".to_string();
+        let crashed: Preview = compile_or_crash(|| panic!("{words} 12"));
+        assert_eq!(crashed.problem.as_deref(), Some("Internal gogo error. Please contact the developers: no line 12"), "a message made at the crash");
+        let fine: Preview = compile_or_crash(|| Preview::without_page("Line 2: x".to_string(), Vec::new(), 7));
+        assert_eq!((fine.problem.as_deref(), fine.stamp), (Some("Line 2: x"), 7));
+    }
+
     #[test]
     fn each_widget_shown_has_its_line() {
-        let (text, lines): (String, Vec<(u32, String)>) = widgets_page("parts.gogo", &["Chip", "Pill"]);
+        let (text, lines): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("parts.gogo", &[("Chip", Some(Kind::Panel)), ("FileRow", Some(Kind::ListItem)), ("Pill", None)]);
         assert!(text.starts_with("uses \"parts.gogo\"\n"), "{text}");
-        for (line, name) in lines {
-            assert_eq!(text.lines().nth(line as usize - 1).map(str::trim), Some(format!("{name} widget{}", if name == "Chip" { 0 } else { 1 }).as_str()));
+        let all: Vec<&str> = text.lines().collect();
+        for (at, (range, name)) in lines.iter().enumerate() {
+            let part: &[&str] = &all[*range.start() as usize - 1..*range.end() as usize];
+            assert!(part[0].trim().starts_with(&format!("Column shown{at} ")), "{text}");
+            assert!(part.iter().any(|line| line.trim() == format!("{name} widget{at}")), "{text}");
+            assert_eq!(part.iter().filter(|line| line.contains('{')).count(), part.iter().filter(|line| line.contains('}')).count(), "a whole part: {part:?}");
         }
+        assert!(lines.windows(2).all(|two| two[0].0.end() + 1 == *two[1].0.start()), "one part after another: {lines:?}");
     }
 
     /// A link of the readout leads back to the line it was made for, in

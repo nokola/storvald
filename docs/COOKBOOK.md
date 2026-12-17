@@ -2208,7 +2208,7 @@ Write `unused_keys_to=` on the field, naming the list:
 ```kdl
 View page {
     Column {
-        Input search width=300, unused_keys_to=results, on:edit=Typed, on:change=Opened
+        Input search width=300, unused_keys_to=results, on:edit=Typed, on:key=Opened
         List results width=300, height=200, select=one {
             empty { }
             repeat rows by $item.name {
@@ -2226,8 +2226,18 @@ Right, Home, End and Enter stay its own.
 
 Your code does the rest. At each `Typed` it fills the list and picks
 the first row (`set_selected`), so Enter alone takes the best match. At
-`Opened` (Enter) it reads the row picked (`selected_keys`) and opens it.
+`Opened` it reads the row picked (`selected_keys`) and opens it.
 Storvald's Ctrl+P box does both (`src/project_page.rs`).
+
+`on:key=` hears every Enter. `on:change=` would hear Enter only when
+the text is new since the last Enter: someone who picks a row with
+Down and presses Enter, with nothing typed, would open nothing. With
+`unused_keys_to=` on the field, Enter is the only key `on:key=` hears.
+
+A field without `unused_keys_to=` hears Up, Down, Page Up and Page
+Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
+steps through the matches it found that way: Enter and Down go to the
+next, Shift+Enter and Up to the one before (`src/file_page.rs`).
 
 A name that is no List or Tree does not build:
 

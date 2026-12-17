@@ -9,7 +9,7 @@
 use gogo_ui::emit::{WidgetCode, emit_rust_with, emit_widget_code, handler_names};
 use gogo_ui::page::{Action, HandlerValue};
 use gogo_ui::input::{Event, EventKind};
-use gogo_ui::page::Value;
+use gogo_ui::page::{Kind, Value};
 use gogo_ui::{Compiled, Diagnostic, Page, Severity, compile, has_errors};
 
 /// `source` compiled with no `uses` files, checked free of errors.
@@ -89,6 +89,31 @@ View page {
     assert_eq!(c.widgets[1].code.as_deref(), Some("crate::ui::Stepper"));
     let signals: Vec<(&str, Option<&str>)> = c.widgets[1].signals.iter().map(|s| (s.name.as_str(), s.ty.as_deref())).collect();
     assert_eq!(signals, [("changed", None), ("value_changed", Some("f64")), ("picked", Some("crate::model::Pick"))]);
+}
+
+/// Each widget says the kind of box its body is, through a body that is
+/// another widget; a `for=` widget's is its host's.
+///
+/// Red when a widget made to be a List's row through another widget is
+/// not told apart, or a `for=` widget names its body's kind.
+#[test]
+fn a_widget_says_the_kind_of_its_body() {
+    let c: Compiled = compiled("widget FileRow {
+    ListItem height=24 { Label text=\"a\" }
+}
+widget NamedRow {
+    FileRow inner
+}
+widget Dot for=Radio {
+    Panel plate width=10, height=10
+}
+widget Card {
+    Panel plate width=10, height=10
+}
+View page { Label text=\"x\" }
+");
+    let roots: Vec<(&str, Option<Kind>)> = c.widgets.iter().map(|w| (w.name.as_str(), w.root)).collect();
+    assert_eq!(roots, [("Card", Some(Kind::Panel)), ("Dot", Some(Kind::Radio)), ("FileRow", Some(Kind::ListItem)), ("NamedRow", Some(Kind::ListItem))]);
 }
 
 #[test]

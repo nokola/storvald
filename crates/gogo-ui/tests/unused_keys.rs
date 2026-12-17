@@ -1,6 +1,7 @@
-//! `unused_keys_to=` on an Input: the keys the field does not use (Up,
-//! Down, Page Up, Page Down) pick the rows of a List or a Tree while the
-//! field keeps the keyboard and its typing.
+//! The keys an Input does not use (Up, Down, Page Up, Page Down): with
+//! `unused_keys_to=` they pick the rows of a List or a Tree, with
+//! `on:key=` the field hears them (and every Enter). Either way the field
+//! keeps the keyboard and its typing.
 
 use gogo_ui::draw::Draw;
 use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Touch};
@@ -77,7 +78,11 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, Mods::NONE);
+        self.key_with(key, Mods::NONE)
+    }
+
+    fn key_with(&mut self, key: Key, mods: Mods) -> EventList {
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
         self.frame();
         events
     }
@@ -156,6 +161,57 @@ fn a_fields_unused_keys_pick_the_rows_of_its_list() {
     fx.key(Key::Up);
     assert_ne!(fx.input.focused(), Some(plain), "Up leaves a field that sends its keys nowhere");
     assert_eq!(fx.picked("files").as_deref(), Some("r15"), "and picks nothing");
+}
+
+/// The events a key raised, in order, in words: `change`, `key Enter`,
+/// `key Enter shift`, etc.
+fn said(events: &EventList) -> Vec<String> {
+    events
+        .iter()
+        .map(|event| match &event.kind {
+            EventKind::Change(_) => "change".to_string(),
+            EventKind::Key { key, mods } => format!("key {key:?}{}", if mods.shift { " shift" } else { "" }),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+/// A field with `on:key=` hears every Enter, Shift told apart, after a
+/// `change` when the text changed, and the keys it does not use (Up,
+/// Down, Page Up, Page Down), keeping the keyboard and its typing. A
+/// field without the line hears Enter only as `change`, once per new
+/// text, and Up moves the keyboard on.
+///
+/// Red when a second Enter on the same text raises nothing, Shift is
+/// lost, `key` comes before `change`, an arrow leaves the field or raises
+/// nothing, or a field without the line raises `key`.
+#[test]
+fn a_field_with_on_key_hears_every_enter_and_its_unused_keys() {
+    let mut fx: Fx = Fx::new("View v {
+    Column halign=left, valign=top {
+        Input field width=200, height=30, on:key=Stepped, on:change=Committed
+        Input plain width=200, height=30, on:change=Committed
+    }
+}");
+    let field: NodeId = fx.id("field");
+    fx.click(field);
+    fx.key(Key::Char('a'));
+    assert_eq!(said(&fx.key(Key::Enter)), ["change", "key Enter"], "a new text: change, then key");
+    assert_eq!(said(&fx.key(Key::Enter)), ["key Enter"], "the same text again: key alone");
+    assert_eq!(said(&fx.key_with(Key::Enter, Mods::SHIFT)), ["key Enter shift"], "Shift+Enter");
+    for k in [Key::Down, Key::Up, Key::PageDown, Key::PageUp] {
+        assert_eq!(said(&fx.key(k)), [format!("key {k:?}")], "{k:?}");
+        assert!(fx.rt.has(field, FOCUSED) && fx.input.focused() == Some(field), "{k:?}: the field keeps the keyboard");
+    }
+    fx.key(Key::Char('b'));
+    assert_eq!(fx.text("field"), "ab", "typing goes on");
+    let plain: NodeId = fx.id("plain");
+    fx.click(plain);
+    fx.key(Key::Char('c'));
+    assert_eq!(said(&fx.key(Key::Enter)), ["change"], "no `on:key=`: change alone");
+    assert!(fx.key(Key::Enter).is_empty(), "no `on:key=`, the same text: nothing");
+    fx.key(Key::Up);
+    assert_ne!(fx.input.focused(), Some(plain), "Up leaves a field without the line");
 }
 
 /// In a widget used twice, each field sends its keys to its own List.

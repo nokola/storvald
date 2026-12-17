@@ -1422,7 +1422,10 @@ Per kind: **Slider** brackets its drag with `press`/`release`
 `change` only, no `edit` (an `edit` landing in the same
 instant as its commit adds nothing). **Input** streams `edit` per
 keystroke that changes the text; `change` commits on Enter or focus
-loss. **Toggle**:
+loss. An Input with `on:key=` also raises `key` at every Enter (after
+`change`, Shift told apart) and at the keys a one-line field does not
+use, Up, Down, Page Up and Page Down, which then stay in the field.
+**Toggle**:
 `selected` flips LIVE as the thumb crosses the midpoint (state =
 presentation); `change` fires on settle, only when the settled
 side differs from the pre-gesture side — wiggling across the middle is

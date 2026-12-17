@@ -612,6 +612,30 @@ pub struct WidgetInfo {
     /// (`crate::ui::code::Lamp`), or `None` for a widget with no code.
     pub code: Option<String>,
     pub signals: Vec<SignalDecl>,
+    /// The kind of box its body is, through a body that is another
+    /// widget: `ListItem` for a widget made to be a List's row, the
+    /// host for a `for=` widget. `None` when the body names no kind.
+    ///
+    /// Needed so a tool can place a widget where it belongs (a List's
+    /// row in a List) without reading the file again.
+    pub root: Option<Kind>,
+}
+
+/// The kind of box the body of widget `def` is, following a body that is
+/// another widget of `widgets`; `None` for a body of an unknown word or a
+/// widget that, through others, is its own body.
+fn root_kind(widgets: &HashMap<String, WidgetDef>, def: &WidgetDef) -> Option<Kind> {
+    let mut def: &WidgetDef = def;
+    for _ in 0..=widgets.len() {
+        if let Some(host) = def.host {
+            return Some(host);
+        }
+        if let Some(kind) = Kind::from_word(&def.body.type_word) {
+            return Some(kind);
+        }
+        def = widgets.get(&def.body.type_word)?;
+    }
+    None
 }
 
 /// The placement of the widget instance whose body is being built, as
@@ -1786,7 +1810,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
     c.page.file_nodes = c.page.nodes.len() as u32;
-    let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone() }).collect();
+    let mut widgets: Vec<WidgetInfo> = c.widgets.iter().map(|(name, def)| WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone(), root: root_kind(&c.widgets, def) }).collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
     let mut word_lines: WordLines = c.word_lines;
     if c.options.keeps_word_lines {

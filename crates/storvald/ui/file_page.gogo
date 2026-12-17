@@ -18,12 +18,12 @@ View filePage background=$back {
             Column textSide width=fill, height=fill, min_width=200 {
                 // Ctrl+F, over the text alone: the words typed are looked
                 // for in it, with no notice of capitals; every place is lit,
-                // and the first from the selection on is selected. Enter and
-                // the arrows go to the next place and the one before; Esc
-                // and the cross close it.
+                // and the first from the selection on is selected. Enter or
+                // Down goes to the next place, Shift+Enter or Up to the one
+                // before, as do the bar's buttons; Esc and the cross close it.
                 Row findBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
                     Input findText width=260, placeholder_text="Find in the file", font_size=13,
-                        on:edit=FindTyped, on:change=FindNext
+                        on:edit=FindTyped, on:key=FindKey
                     Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
                     Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
                     Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext

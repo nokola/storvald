@@ -3155,7 +3155,8 @@ List picker select=many, spacing=4 {
   view's length, as below; the row picked scrolls into view, and a
   changed pick raises `change` as a tap does. The field keeps its
   typing, its Left, Right, Home, End and its Enter: code opens the row
-  picked at the field's `change`. In a widget's body the name is a box
+  picked at the field's `key` (`on:key=`, raised at every Enter). In a
+  widget's body the name is a box
   of that body. A List with `select=off` picks nothing. A name of no
   List or Tree does not build (G2039).
 - **Home, End and the page keys**, with the keyboard's cursor on a row:
@@ -4559,7 +4560,10 @@ View settings {
 Per kind: **Slider** — `edit` streams while dragging (`held`),
 `change` commits on release; a key step commits directly (`change`
 only, no `edit`). **Splitter** — as a Slider. **Input** — `edit` per keystroke that changes the text; `change` on Enter or
-focus loss. **Toggle** — `change` on settle, only if the settled side
+focus loss. With `on:key=`, `key` at every Enter (after `change`; Shift
+told apart in `mods`) and at Up, Down, Page Up and Page Down, which then
+stay in the field (with `unused_keys_to=` they pick rows instead).
+**Toggle** — `change` on settle, only if the settled side
 differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —
 `change` on the List when the selection changed, then `activate` on the

@@ -793,12 +793,16 @@ impl Page<AppState> for ProjectPage {
             Handler::FolderOpened(_, false) => {}
             Handler::GoToTyped => self.show_go_to(host),
             // Enter in the field: the file picked, the first listed until
-            // Up or Down picks another.
+            // Up or Down picks another. Only Enter comes here: the field
+            // sends its other keys to the list.
             Handler::GoToPicked => {
                 if let Some(ItemKey::Str(path)) = host.ui.selected_keys(NAMES.go_to_files).into_iter().next() {
                     self.go_to_file(host, path);
                 }
             }
+            // The field's `change` (Enter on new letters, the keyboard
+            // leaving): the list followed the letters as they were typed.
+            Handler::GoToText => {}
             Handler::GoToFile(ItemKey::Str(path)) => self.go_to_file(host, path),
             Handler::GoToFile(_) => {}
             // The path of the file whose pane the button is in: its row's
