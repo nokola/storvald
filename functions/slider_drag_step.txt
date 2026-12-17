@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 61986 in all.
+# `slider_drag_step` at commit 86393091ee10a9e2767da9e75e5b6f0466db439f: instructions by function, 61998 in all.
 # A function's own code only: what it calls is counted at the called function.
 13990 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3277 __memcpy_avx_unaligned_erms
+3279 __memcpy_avx_unaligned_erms
 2337 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -27,10 +27,10 @@
 204 gogo_ui::draw::own_opacity
 201 <gogo_ui::input::Input>::tick
 199 <gogo_ui::layout::LayoutCache>::patch
+194 <gogo_ui::runtime::Runtime>::frame_retained
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
 189 gogo_ui::runtime::resolve_into::{closure#45}
-188 <gogo_ui::runtime::Runtime>::frame_retained
 188 <turbodot::pages::PageUi>::relayout
 187 <gogo_ui::draw::DrawCache>::emit
 180 gogo_ui::draw::shows_a_part
@@ -95,8 +95,8 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <gogo_ui::runtime::Resolved>::num_by_id
 30 gogo_ui::input::value_of
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut

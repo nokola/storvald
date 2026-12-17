@@ -1,4 +1,4 @@
-# `scroll_step` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 3324610 in all.
+# `scroll_step` at commit 86393091ee10a9e2767da9e75e5b6f0466db439f: instructions by function, 3324622 in all.
 # A function's own code only: what it calls is counted at the called function.
 690201 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63880 __memcpy_avx_unaligned_erms
+63882 __memcpy_avx_unaligned_erms
 42596 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -51,7 +51,7 @@
 293 <gogo_ui::input::Input>::touch_press
 256 <gogo_ui::runtime::Runtime>::tick
 245 <turbodot::program::Program<storvald_perf::AppState>>::frame
-227 <gogo_ui::runtime::Runtime>::frame_retained
+233 <gogo_ui::runtime::Runtime>::frame_retained
 224 <gogo_ui::input::Input>::tick
 216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
@@ -106,8 +106,8 @@
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut

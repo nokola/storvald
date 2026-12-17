@@ -1,4 +1,4 @@
-# `text_change` at commit 186904e246e9fc975c12e0a9621710e237fd49ef: instructions by function, 67391 in all.
+# `text_change` at commit 86393091ee10a9e2767da9e75e5b6f0466db439f: instructions by function, 67405 in all.
 # A function's own code only: what it calls is counted at the called function.
 13957 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5563 <gogo_ui::page::Page>::prop_by_id
 5215 <gogo_ui::runtime::Resolved>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3081 __memcpy_avx_unaligned_erms
+3083 __memcpy_avx_unaligned_erms
 2138 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -31,8 +31,8 @@
 213 <gogo_ui::input::Input>::tell_kept
 204 gogo_ui::draw::own_opacity
 194 <gogo_ui::input::Input>::tick
+194 <gogo_ui::runtime::Runtime>::frame_retained
 192 <gogo_ui::layout::LookCopy>::follow
-188 <gogo_ui::runtime::Runtime>::frame_retained
 188 <turbodot::pages::PageUi>::relayout
 187 <gogo_ui::draw::DrawCache>::emit
 168 <gogo_ui::runtime::Resolved>::font
@@ -43,7 +43,7 @@
 150 gogo_ui::draw::shows_a_part
 136 <gogo_text::TextEngine>::measured_keyed
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-130 <gogo_ui::layout::Lay>::inner_inset
+132 <gogo_ui::layout::Lay>::inner_inset
 126 gogo_ui::runtime::resolve_into::{closure#45}
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -99,10 +99,10 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 33 <turbodot::pages::PageStack>::get_mut
 30 <gogo_ui::runtime::Resolved>::font_size
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
 28 gogo_ui::font_style::split_style
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
