@@ -1,8 +1,8 @@
-# `open_list_page_again` at commit 29f67f4c2868272d6f95025b459bfbb2c951212b: instructions by function, 1783553 in all.
+# `open_list_page_again` at commit bfa46bbe8a0bcd9c26a29297bb6e33ce70b32084: instructions by function, 1783523 in all.
 # A function's own code only: what it calls is counted at the called function.
 251228 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
-149788 __memcpy_avx_unaligned_erms
+149786 __memcpy_avx_unaligned_erms
 115837 <gogo_ui::runtime::Runtime>::write_prop_by_id
 74974 <gogo_ui::page::Page>::clone_subtree
 63620 _int_free_merge_chunk
@@ -15,7 +15,7 @@
 36700 <gogo_ui::runtime::Runtime>::bind_slot
 33600 core::fmt::write
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32949 __memcmp_avx2_movbe
+32921 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 28800 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>

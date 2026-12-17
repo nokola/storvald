@@ -9,25 +9,25 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-17T19:44:30Z, commit [29f67f4](https://github.com/nokola/storvald/commit/29f67f4c2868272d6f95025b459bfbb2c951212b), rustc 1.100.1, machine `github-ubuntu26`. 298 runs so far.
+2026-12-17T21:25:52Z, commit [bfa46bb](https://github.com/nokola/storvald/commit/bfa46bbe8a0bcd9c26a29297bb6e33ce70b32084), rustc 1.100.1, machine `github-ubuntu26`. 299 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,150,842 | -0.0 % | 3,290 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,151,397 | +0.0 % | 3,290 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 749,363 | +0.0 % | 248 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 177,951 | +0.0 % | 69 | 0 | 0 |
+| `open_controls_page` | tap that opens the controls page: page is made | 177,948 | -0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,086,390 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,793,894 | +0.0 % | 2,563 | 0 | 0 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,793,772 | -0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 16,943,799 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,783,553 | +0.0 % | 2,557 | 0 | 0 |
+| `open_list_page_again` | same tap, at page's second open | 1,783,523 | -0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,147,280 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,680,104 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,124 | +0.0 % | 0 | 0 | 0 |
-| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 116,462 | -0.0 % | 0 | 0 | 0 |
+| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 116,477 | +0.0 % | 0 | 0 | 0 |
 | `scroll_step` | finger pans the list one step, and the frame after | 3,324,622 | +0.0 % | 0 | 0 | 0 |
-| `slider_drag_step` | finger drags a slider one step, and the frame after | 62,005 | +0.0 % | 0 | 0 | 0 |
-| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,469 | +0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,550 | +0.0 % | 2 | 436 | 718 |
+| `slider_drag_step` | finger drags a slider one step, and the frame after | 61,998 | -0.0 % | 0 | 0 | 0 |
+| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,462 | -0.0 % | 2 | 413 | 708 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,543 | -0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,118 | +0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,207,738 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,405 | +0.0 % | 3 | 0 | 2 |
