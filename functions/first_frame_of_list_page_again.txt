@@ -1,10 +1,10 @@
-# `first_frame_of_list_page_again` at commit b082af0e429807dea17c405e8e6db8c0e36cd0a2: instructions by function, 8173327 in all.
+# `first_frame_of_list_page_again` at commit 631a2ea918aa3f8666a07766e6a6931444d26ac4: instructions by function, 8117787 in all.
 # A function's own code only: what it calls is counted at the called function.
-1503271 <gogo_ui::page::Page>::kind_default::{closure#0}
-1245758 <gogo_ui::runtime::Resolved>::override_of_by_id
-1026478 <gogo_ui::page::Page>::prop_by_id
-848792 <gogo_ui::runtime::Resolved>::prop_by_id
-687552 gogo_ui::draw::walk'2
+1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
+1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
+1016423 <gogo_ui::page::Page>::prop_by_id
+837536 <gogo_ui::runtime::Resolved>::prop_by_id
+689080 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
 249359 __memcpy_avx_unaligned_erms
 187938 gogo_ui::runtime::resolve_into
@@ -79,12 +79,11 @@
 4170 <gogo_ui::layout::Lay>::placing_parent_kind
 3479 <gogo_ui::layout::LayoutCache>::full
 3324 <gogo_ui::runtime::Runtime>::frame_retained
-3015 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2400 _int_free_maybe_trim
 1700 _int_free_chunk
-1674 gogo_ui::draw::walk
+1681 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
 1545 alloc_perturb
 1513 gogo_ui::runtime::settle_seats
@@ -133,11 +132,11 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
-111 __memcmp_avx2_movbe
 108 <gogo_ui::input::Input>::tell_kept
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 106 gogo_ui::draw::walk::{closure#1}
+104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 97 <gogo_ui::input::Input>::tick

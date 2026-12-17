@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit b082af0e429807dea17c405e8e6db8c0e36cd0a2: instructions by function, 61875 in all.
+# `slider_drag_step` at commit 631a2ea918aa3f8666a07766e6a6931444d26ac4: instructions by function, 61902 in all.
 # A function's own code only: what it calls is counted at the called function.
-13942 gogo_ui::draw::walk'2
+13976 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5411 <gogo_ui::runtime::Resolved>::prop_by_id
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -14,15 +14,15 @@
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 730 gogo_ui::input::event_action
 706 <gogo_ui::draw::DrawCache>::patch
-674 gogo_ui::draw::walk
+681 gogo_ui::draw::walk
 442 gogo_ui::runtime::settle_seats
 348 <gogo_ui::input::Input>::tell_kept
 339 <gogo_ui::runtime::Runtime>::tick
 322 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 299 <gogo_ui::runtime::Resolved>::follow
-281 __memcmp_avx2_movbe
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame
+267 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
 201 <gogo_ui::input::Input>::tick

@@ -1,14 +1,14 @@
-# `dock_drop` at commit b082af0e429807dea17c405e8e6db8c0e36cd0a2: instructions by function, 2208554 in all.
+# `dock_drop` at commit 631a2ea918aa3f8666a07766e6a6931444d26ac4: instructions by function, 2201366 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
-228256 <gogo_ui::page::Page>::kind_default::{closure#0}
-169814 <gogo_ui::runtime::Resolved>::override_of_by_id
+227662 <gogo_ui::page::Page>::kind_default::{closure#0}
+169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165455 gogo_ui::runtime::resolve_into
-147009 <gogo_ui::runtime::Resolved>::prop_by_id
-121727 <gogo_ui::page::Page>::prop_by_id
-121514 __memcmp_avx2_movbe
+146673 <gogo_ui::runtime::Resolved>::prop_by_id
+121417 <gogo_ui::page::Page>::prop_by_id
 119442 __memcpy_avx_unaligned_erms
-45942 gogo_ui::draw::walk'2
+115844 __memcmp_avx2_movbe
+46068 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
 27026 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -43,7 +43,7 @@
 2224 <gogo_ui::layout::Lay>::text_extent
 2104 <gogo_ui::layout::Lay>::seat
 1879 <gogo_ui::layout::Lay>::content_min
-1744 gogo_ui::draw::walk
+1751 gogo_ui::draw::walk
 1669 <gogo_ui::layout::LayoutCache>::full
 1660 gogo_ui::runtime::settle_seats
 1654 gogo_ui::layout::star_split
@@ -144,7 +144,6 @@
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 93 <gogo_ui::dock::Dock>::give_nodes
 90 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>'2
-90 <gogo_ui::prop::ClipText as gogo_ui::prop::PropValue>::read
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 88 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>

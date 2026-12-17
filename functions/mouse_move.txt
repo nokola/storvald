@@ -1,7 +1,7 @@
-# `mouse_move` at commit b082af0e429807dea17c405e8e6db8c0e36cd0a2: instructions by function, 116204 in all.
+# `mouse_move` at commit 631a2ea918aa3f8666a07766e6a6931444d26ac4: instructions by function, 116276 in all.
 # A function's own code only: what it calls is counted at the called function.
 16283 gogo_ui::runtime::resolve_into
-15420 gogo_ui::draw::walk'2
+15472 gogo_ui::draw::walk'2
 15005 <gogo_ui::page::Page>::kind_default::{closure#0}
 10668 <gogo_ui::runtime::Resolved>::prop_by_id
 9471 <gogo_ui::page::Page>::prop_by_id
@@ -19,7 +19,7 @@
 890 gogo_ui::draw::clips
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
-657 gogo_ui::draw::walk
+665 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 446 <gogo_ui::input::Input>::apply_hover
 442 gogo_ui::runtime::settle_seats
@@ -73,6 +73,7 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
+70 __memcmp_avx2_movbe
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 <turbodot::program::Program<storvald_perf::AppState>>::page_that_takes
 66 <gogo_ui::runtime::Runtime>::compose_motion
@@ -85,7 +86,6 @@
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
 55 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
-55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
@@ -94,8 +94,8 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::draw::walk::{closure#1}
 48 <alloc::vec::Vec<(turbodot::pages::PageId, gogo_ui::input::Event)>>::extend_desugared::<core::iter::adapters::map::Map<gogo_ui::input::EventListIntoIter, <turbodot::pages::PageStack>::hover::{closure#0}>>
-48 gogo_ui::layout::scroll_axes_of
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 gogo_ui::layout::scroll_axes_of
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 42 gogo_ui::layout::diff_pairs::<bool>
