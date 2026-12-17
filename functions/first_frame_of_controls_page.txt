@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 60e0a0ee24d581d52872a1dfbf02717012590653: instructions by function, 4086390 in all.
+# `first_frame_of_controls_page` at commit 24ffe1062ff363d2cfc72a7f7ec710abdd6554c4: instructions by function, 4086595 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -39,8 +39,8 @@
 20554 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 20262 <gogo_ui::layout::Lay>::inner_inset
 20064 <gogo_ui::runtime::Resolved>::gone_by_id
+19951 <gogo_ui::layout::Lay>::content_min'2
 19773 <gogo_ui::runtime::Resolved>::kind_default_of
-19763 <gogo_ui::layout::Lay>::content_min'2
 18800 <fontique::charmap::Charmap>::map::<char>
 18476 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 17909 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -113,8 +113,8 @@
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 5952 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+5760 __memcmp_avx2_movbe
 5750 <gogo_ui::layout::Lay>::reveal
-5746 __memcmp_avx2_movbe
 5580 <fontique::collection::query::QueryState>::clear
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
@@ -229,7 +229,7 @@
 1364 clock_gettime@@GLIBC_2.17
 1364 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
 1357 <gogo_ui::tree::PlacedTree>::write_paint_order
-1304 <gogo_ui::layout::LayoutCache>::full
+1303 <gogo_ui::layout::LayoutCache>::full
 1302 <fontique::source_cache::SourceCache>::prune
 1302 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 1300 <gogo_ui::layout::Lay>::narrow_panes
@@ -256,7 +256,7 @@
 743 <gogo_ui::layout::Lay>::seat
 717 <gogo_ui::draw::DrawCache>::emit
 667 gogo_ui::draw::walk
-568 <gogo_ui::layout::Lay>::content_min
+572 <gogo_ui::layout::Lay>::content_min
 565 gogo_ui::runtime::settle_seats
 558 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
 540 gogo_ui::page::palette_color
@@ -334,7 +334,7 @@
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
-68 0x00000000050f9680
+68 0x00000000050fb680
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 <gogo_ui::layout::LookCopy>::take
 67 gogo_ui::runtime::find_rule

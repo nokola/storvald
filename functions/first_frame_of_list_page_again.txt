@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 60e0a0ee24d581d52872a1dfbf02717012590653: instructions by function, 8147280 in all.
+# `first_frame_of_list_page_again` at commit 24ffe1062ff363d2cfc72a7f7ec710abdd6554c4: instructions by function, 8148003 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -15,7 +15,7 @@
 83682 _int_malloc
 81675 <gogo_ui::layout::Lay>::stack_min'2
 81543 <gogo_ui::layout::Lay>::stack_min
-76526 <gogo_ui::layout::Lay>::content_min'2
+77133 <gogo_ui::layout::Lay>::content_min'2
 73656 <gogo_ui::layout::Lay>::inner_inset
 65211 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 64677 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -54,7 +54,7 @@
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 9744 <alloc::raw_vec::RawVec<gogo_ui::layout::Memo>>::grow_one
 9100 <gogo_ui::layout::Lay>::pane_limits
-8982 <gogo_ui::layout::Lay>::content_min
+9085 <gogo_ui::layout::Lay>::content_min
 8306 <alloc::vec::Vec<gogo_ui::units::RectEpx>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::layout::Lay>::show_all::{closure#0}>>
 8080 gogo_ui::draw::text_align
 7714 <gogo_ui::layout::Lay>::aspect_ratio
@@ -77,7 +77,7 @@
 4649 <gogo_ui::tree::PlacedTree>::write_paint_order
 4642 <gogo_ui::layout::Lay>::show_all
 4366 <gogo_ui::layout::Lay>::placing_parent_kind
-3490 <gogo_ui::layout::LayoutCache>::full
+3489 <gogo_ui::layout::LayoutCache>::full
 3338 <gogo_ui::runtime::Runtime>::frame_retained
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
@@ -113,7 +113,7 @@
 196 gogo_ui::runtime::compose_anim
 178 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-170 0x00000000050f9680
+170 0x00000000050fb680
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
@@ -130,13 +130,13 @@
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
+118 __memcmp_avx2_movbe
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
 108 <gogo_ui::input::Input>::tell_kept
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 106 gogo_ui::draw::walk::{closure#1}
-104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 97 <gogo_ui::input::Input>::tick

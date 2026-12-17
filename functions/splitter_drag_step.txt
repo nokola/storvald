@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 60e0a0ee24d581d52872a1dfbf02717012590653: instructions by function, 7562448 in all.
+# `splitter_drag_step` at commit 24ffe1062ff363d2cfc72a7f7ec710abdd6554c4: instructions by function, 7563137 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -12,7 +12,7 @@
 110659 <gogo_ui::runtime::Resolved>::gone_by_id
 85635 <gogo_ui::layout::Lay>::stack_min
 84054 <gogo_ui::layout::Lay>::stack_min'2
-79010 <gogo_ui::layout::Lay>::content_min'2
+79615 <gogo_ui::layout::Lay>::content_min'2
 78448 <gogo_ui::layout::LookCopy>::diff
 73590 <gogo_ui::layout::Lay>::inner_inset
 65553 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -56,7 +56,7 @@
 9532 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 9261 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 9180 gogo_ui::draw::shows_a_part
-8981 <gogo_ui::layout::Lay>::content_min
+9084 <gogo_ui::layout::Lay>::content_min
 8200 <gogo_ui::layout::Lay>::gives_way
 8080 gogo_ui::draw::text_align
 7695 <gogo_ui::layout::Lay>::aspect_ratio
@@ -88,7 +88,7 @@
 402 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-340 __memcmp_avx2_movbe
+333 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 280 parley::layout::alignment::align::<u16>
 279 <turbodot::program::Program<storvald_perf::AppState>>::frame
@@ -172,7 +172,6 @@
 43 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 43 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
 42 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
-42 gogo_ui::font_style::split_lines
 42 gogo_ui::layout::diff_pairs::<bool>
 41 storvald_perf::counts::counted::<storvald_perf::scenarios::dock_bar_step::{closure#2}>::{closure#0}
 40 <alloc::raw_vec::RawVecInner>::finish_grow
@@ -185,6 +184,7 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <std::sys::pal::unix::time::Timespec>::now
 31 <harfrust::buffer::Buffer>::new
+30 gogo_ui::font_style::split_lines
 29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 27 gogo_text::parley_parts::takes_lines_of_a_look

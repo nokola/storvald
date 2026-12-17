@@ -1,4 +1,4 @@
-# `start_program` at commit 60e0a0ee24d581d52872a1dfbf02717012590653: instructions by function, 749363 in all.
+# `start_program` at commit 24ffe1062ff363d2cfc72a7f7ec710abdd6554c4: instructions by function, 749424 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 50704 __memcpy_avx_unaligned_erms
@@ -81,11 +81,11 @@
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1061 harfrust::tag::tags_from_language
 1014 <gogo_ui::layout::Lay>::stack_min
+1009 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 967 <gogo_ui::layout::Lay>::size_at_flag'2
-955 __memcmp_avx2_movbe
 924 <gogo_ui::layout::Lay>::inner_inset
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 902 <gogo_ui::layout::Lay>::size_at_flag
@@ -113,8 +113,8 @@
 672 <harfrust::buffer::Buffer>::set_glyph_flags
 667 gogo_ui::draw::walk
 666 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
+665 <gogo_ui::layout::Lay>::content_min'2
 660 <fontique::collection::Inner>::family
-660 <gogo_ui::layout::Lay>::content_min'2
 650 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 647 free
 641 harfrust::algs::sift_down::<harfrust::ot::map::FeatureMap, <harfrust::ot::map::FeatureMap as core::cmp::Ord>::cmp>
@@ -135,7 +135,7 @@
 530 <gogo_ui::layout::Lay>::place_children'2
 527 <swash::strike::BitmapStrikesProxy>::from_font
 525 <harfrust::ot::lookup::coverage::Coverage>::new
-522 <gogo_ui::layout::LayoutCache>::full
+521 <gogo_ui::layout::LayoutCache>::full
 520 <parlance::generic_family::GenericFamily>::parse
 520 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
 512 gogo_text::parley_parts::layout_key
@@ -145,7 +145,7 @@
 500 <read_fonts::FileRef>::new
 494 <gogo_ui::layout::Lay>::seat
 486 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
-482 <gogo_ui::layout::Lay>::content_min
+485 <gogo_ui::layout::Lay>::content_min
 477 gogo_ui::runtime::ladder_motion_and_seat
 461 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>
 460 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
@@ -526,7 +526,7 @@
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 35 <turbodot::pages::PageStack>::next_selects
-34 0x00000000050f9680
+34 0x00000000050fb680
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::sync::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>

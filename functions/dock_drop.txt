@@ -1,13 +1,13 @@
-# `dock_drop` at commit 60e0a0ee24d581d52872a1dfbf02717012590653: instructions by function, 2238797 in all.
+# `dock_drop` at commit 24ffe1062ff363d2cfc72a7f7ec710abdd6554c4: instructions by function, 2205085 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165514 gogo_ui::runtime::resolve_into
-152545 __memcmp_avx2_movbe
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
 121417 <gogo_ui::page::Page>::prop_by_id
 119466 __memcpy_avx_unaligned_erms
+118791 __memcmp_avx2_movbe
 46137 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -36,17 +36,17 @@
 3800 <gogo_ui::layout::Lay>::size_at_flag
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 3268 <gogo_ui::layout::Lay>::stack_min'2
-3074 <gogo_ui::layout::Lay>::content_min'2
+3097 <gogo_ui::layout::Lay>::content_min'2
 2904 <gogo_ui::runtime::Resolved>::kind_default_of
 2723 <gogo_ui::layout::Lay>::place_children'2
 2560 gogo_text::parley_parts::layout_key
 2256 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 2224 <gogo_ui::layout::Lay>::text_extent
 2104 <gogo_ui::layout::Lay>::seat
-1959 <gogo_ui::layout::Lay>::content_min
+1980 <gogo_ui::layout::Lay>::content_min
 1759 gogo_ui::runtime::settle_seats
 1754 gogo_ui::draw::walk
-1680 <gogo_ui::layout::LayoutCache>::full
+1679 <gogo_ui::layout::LayoutCache>::full
 1654 gogo_ui::layout::star_split
 1328 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 1328 gogo_ui::layout::free_axis
@@ -71,7 +71,7 @@
 715 gogo_ui::runtime::ladder_node::<false>
 695 <gogo_ui::layout::Lay>::pane_limits
 690 gogo_ui::draw::shows_a_part
-650 <gogo_ui::runtime::Runtime>::frame_retained
+649 <gogo_ui::runtime::Runtime>::frame_retained
 640 roundf
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded
