@@ -1030,11 +1030,13 @@ Scroll page allow=vertical, height=hug {
 }
 ```
 
-## G1021 — a Scroll that hugs both sides never scrolls (warning)
+## G1021 — a Scroll that pans no way never scrolls (warning)
 
-`Scroll width=hug, height=hug`: as big as its content on both sides, it
-is a plain box and nothing scrolls. Give a side a size: `height=fill`, a
-number, or `height=hug, max_height=300`.
+A Scroll with no `allow=` pans down only, and a height that hugs its
+content leaves nothing to scroll there: `Scroll width=fill, height=hug`
+is a plain box. Give it a height (`height=fill`, a number, or
+`height=hug, max_height=300`), or name the side it pans: a strip that
+pans sideways is `allow=horizontal`.
 
 ## G2001 — unknown property
 

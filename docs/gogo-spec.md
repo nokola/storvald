@@ -782,8 +782,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       triad rule grown up): `allow=vertical|horizontal|both` names the pan
       axes outright and owns BOTH axes when present (listed axes scroll,
       the rest are off — the fill-width page that must not pan sideways).
-      Absent, the triad infers: a `hug` axis is content-sized — nothing
-      left to scroll; numbers, `fill` and unkeyed axes scroll. `bars=auto|never|always|reserve` says
+      Absent, the Scroll pans down only (FanRust D327): its width is a
+      box's width like any other and holds its content, so wrap text
+      wraps; down, a `hug` height is content-sized — nothing left to
+      scroll — and a number, `fill` or no height word scrolls. `bars=auto|never|always|reserve` says
       when the scrolling axes' bars show (`auto` = over the content, coming
       and going; `never` = hidden but panning, the handheld look; `reserve`
       = as auto, with the bar's space always held; `always` = always there,
@@ -797,7 +799,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       pans asks its parent for no room); a capped side left out of
       `allow=` (what lies past the cap could not be reached); a hug side
       capped with `fill` (it would grow with its content and never
-      scroll). Both sides hugged bare is a warning (G1021): nothing
+      scroll). A Scroll that pans no way is a warning (G1021): nothing
       scrolls. `Scroll
       height=100, width=hug` = WPF's default ScrollViewer: content-wide,
       exactly 100 tall, scrolls vertically. On `List`, `bars=` reaches the

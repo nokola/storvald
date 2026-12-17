@@ -222,6 +222,39 @@ fn hug_axis_is_content_sized_and_off_while_the_exact_axis_scrolls() {
     assert_eq!((s.w, s.h), (Epx(120.0), Epx(100.0)), "{s:?}");
 }
 
+/// A Scroll with no `allow=` pans down only: its content is as wide as
+/// the Scroll, so a text that wraps wraps there, and a box wider than the
+/// Scroll pokes past its edge on its own instead of widening the text
+/// beside it.
+///
+/// Red when a Scroll with no `allow=` pans sideways too: the text is then
+/// one line as long as its words.
+#[test]
+fn a_scroll_with_no_allow_pans_down_only_and_its_text_wraps() {
+    let words: String = "a few words that wrap ".repeat(10);
+    let fx = Fx::new(&format!("View v {{ Scroll s width=200, height=100, halign=left, valign=top {{ Column c {{ Label t text=\"{words}\", wrap=true; Rectangle wide width=1000, height=50 }} }} }}"));
+    assert_eq!(fx.axes("s"), (false, true));
+    let t = fx.rect("t");
+    assert!(t.w <= Epx(200.0) && t.h > Epx(40.0), "wrapped at the Scroll's width: {t:?}");
+}
+
+/// With no `allow=` a Scroll's width is a box's width like any other
+/// (`width=hug, max_width=fill` builds), and a Scroll that pans no way
+/// warns (G1021) and names `allow=horizontal`: a strip that hugs its
+/// height and once panned sideways by itself is one.
+///
+/// Red when the warning goes, or the width of a Scroll that pans down
+/// only is checked as a side that pans.
+#[test]
+fn a_scroll_that_pans_no_way_warns_and_names_allow() {
+    assert!(codes("View v { Scroll s width=hug, max_width=fill, height=100 { Column c { Rectangle r 40x40, color=red } } }").is_empty());
+    let strip = compile("View v { Scroll s width=fill, height=hug { Row r { Rectangle a 400x40, color=red } } }", &|_| None);
+    assert!(strip.diags.iter().any(|d| d.code == "G1021" && d.message.contains("allow=horizontal")), "{:#?}", strip.diags);
+    assert!(codes("View v { Scroll s width=fill, height=hug, allow=horizontal { Row r { Rectangle a 400x40, color=red } } }").is_empty(), "written, it pans sideways");
+    let capped = errors("View v { Scroll s width=hug, max_width=300, height=100, allow=vertical { Column c { Rectangle r 40x40, color=red } } }");
+    assert!(capped.iter().any(|e| e.starts_with("G1020") && !e.contains("drop `allow=`")), "a capped width left out of allow= says to name it: {capped:?}");
+}
+
 /// `_scroll_hug_tests` 9086-9089 `scroll.both-hug-warns`: both axes hugged
 /// means the box fits its content and nothing scrolls — Godot warns.
 #[test]
@@ -279,16 +312,20 @@ fn bars_reserve_builds() {
 }
 
 /// `_scroll_allow_bars_tests` 9135-9142 (`scroll.bars-reserve-modes`,
-/// `bars-reserve-min-counts-bar`): `bars=reserve` alone paints BOTH
-/// inferred scrolling axes (no hug, no `allow=` = both scroll) in reserve
-/// mode, the lane is held even with nothing overflowing, and the minimum
-/// counts it.
+/// `bars-reserve-min-counts-bar`): `bars=reserve` paints each scrolling
+/// axis in reserve mode, the lane is held even with nothing overflowing,
+/// and the minimum counts it. With `allow=both` both lanes are held; with
+/// no `allow=` the Scroll pans down only and holds the one lane at its
+/// side.
 #[test]
-fn bars_reserve_holds_the_lane_on_both_inferred_axes() {
-    let fx = Fx::new("View v { Scroll s width=100, height=100, bars=reserve, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
-    assert_eq!(fx.axes("s"), (true, true), "no hug, no allow=: both axes scroll");
+fn bars_reserve_holds_the_lane_of_each_scrolling_axis() {
+    let fx = Fx::new("View v { Scroll s width=100, height=100, allow=both, bars=reserve, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
+    assert_eq!(fx.axes("s"), (true, true));
     let c = fx.rect("c");
     assert_eq!((c.w, c.h), (Epx(100.0) - SCROLL_BAR_EPX, Epx(100.0) - SCROLL_BAR_EPX), "the reserved lanes stay out of the content: {c:?}");
+    let down = Fx::new("View v { Scroll s width=100, height=100, bars=reserve, halign=left, valign=top { Column c { Rectangle r 40x40, color=red } } }");
+    assert_eq!(down.axes("s"), (false, true), "no allow=: down only");
+    assert_eq!(down.rect("c").w, Epx(100.0) - SCROLL_BAR_EPX, "the side lane stays out of the content: {:?}", down.rect("c"));
 }
 
 /// `_scroll_allow_bars_tests` 9145-9148 `scroll.allow-raw-refuses` — FLIP

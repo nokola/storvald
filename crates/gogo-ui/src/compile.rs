@@ -8854,20 +8854,26 @@ impl<'a> Compiler<'a> {
     ///   cap cannot be reached;
     /// - a hug side capped with `fill`: it grows with its content, past
     ///   its parent, and never scrolls;
-    /// - both sides hugging (a warning): the Scroll is a plain box.
+    /// - no side that pans (a warning): the Scroll is a plain box. With no
+    ///   `allow=` a Scroll pans down only, so a Scroll that once panned
+    ///   sideways by itself and hugs its height is one.
     ///
     /// The axes are read as `layout::scroll_axes_of` reads them.
     fn scroll_guard(&mut self, n: &AstNode, p: &Placement) {
         let allow: Option<&str> = n.props.iter().find(|q| q.key == "allow").and_then(|q| q.value.as_ident());
-        let mut idle_hugs: u32 = 0;
+        let mut is_panning: bool = false;
         for (word, pan_word, len, align, cap, cap_fill, allowed) in [
             ("width", "sideways", p.width, p.halign, p.max_width, p.max_width_fill, allow.map(|a| matches!(a, "horizontal" | "both"))),
             ("height", "up and down", p.height, p.valign, p.max_height, p.max_height_fill, allow.map(|a| matches!(a, "vertical" | "both"))),
         ] {
+            // With no `allow=` a Scroll pans down only: its width is a
+            // box's width like any other, and nothing here can be wrong.
+            let is_width_unwritten: bool = word == "width" && allowed.is_none();
             // An aligned side with no size word hugs, like any box.
             let hugs: bool = matches!(len, Len::Hug(_)) || (len == Len::Unset && align != Align::AlignUnset);
-            let pans: bool = allowed.unwrap_or(!matches!(len, Len::Hug(_)) || cap.is_some());
-            if !hugs {
+            let pans: bool = !is_width_unwritten && allowed.unwrap_or(!matches!(len, Len::Hug(_)) || cap.is_some());
+            is_panning |= pans;
+            if !hugs || is_width_unwritten {
                 continue;
             }
             if cap_fill && !(pans && allowed == Some(true)) {
@@ -8875,13 +8881,12 @@ impl<'a> Compiler<'a> {
             } else if pans && cap.is_none() {
                 self.error("G1020", n.line, format!("a Scroll that pans {pan_word} needs a {word} of its own — hugging, it is 0 long there (a side that pans asks for no room); write `{word}=fill`, a number, or `{word}=hug, max_{word}=300` (as long as its content up to 300, then it scrolls)"));
             } else if !pans && cap.is_some() {
-                self.error("G1020", n.line, format!("`max_{word}=` cuts this Scroll's content and `allow=` leaves that side out, so what lies past the cap can't be reached — name the side in `allow=`, or drop `allow=` (a capped hug side scrolls by itself)"));
-            } else if !pans {
-                idle_hugs += 1;
+                let dropped: &str = if word == "height" { ", or drop `allow=` (a capped hug height scrolls by itself)" } else { "" };
+                self.error("G1020", n.line, format!("`max_{word}=` cuts this Scroll's content and `allow=` leaves that side out, so what lies past the cap can't be reached — name the side in `allow=`{dropped}"));
             }
         }
-        if idle_hugs == 2 {
-            self.warning("G1021", n.line, "a Scroll that hugs both sides never scrolls — it is as big as its content, a plain box; give a side a size (`height=fill`, a number, or `height=hug, max_height=300`)");
+        if !is_panning {
+            self.warning("G1021", n.line, "a Scroll that pans no way never scrolls — with no `allow=` it pans down only, and a height that hugs its content leaves nothing to scroll; give it a height (`height=fill`, a number, or `height=hug, max_height=300`), or `allow=horizontal` to pan sideways");
         }
     }
 

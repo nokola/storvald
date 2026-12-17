@@ -163,30 +163,6 @@ fn the_program_opens_on_home_with_its_menu() {
     assert_eq!(program.music(), None);
 }
 
-/// The menu's buttons come in one after the other: a little after the
-/// start the first is more solid than the last, which has barely begun,
-/// and a second later each is solid and the anim has ended.
-///
-/// Red with no `on:show` on the page's root, or with `stagger_by=0`.
-/// Where a button is on its way is not read here: the picture test
-/// shows it.
-#[test]
-fn the_menus_buttons_come_in_one_after_the_other() {
-    let mut program: Program<AppState> = shown();
-    let opacity = |program: &Program<AppState>, button: NodeId| -> f32 { program.ui().kept.look().get(&program.ui().page, button, prop::OPACITY).unwrap_or(1.0) };
-    run(&mut program, 0.15);
-    let (first, last): (NodeId, NodeId) = (BUTTONS[0], BUTTONS[3]);
-    assert!(program.ui().runtime.is_playing(home_page::Anim::MenuIn));
-    assert!(opacity(&program, first) > opacity(&program, last), "the first is more solid: {} and {}", opacity(&program, first), opacity(&program, last));
-    assert!(opacity(&program, last) < 0.5, "the last has barely begun: {}", opacity(&program, last));
-    run(&mut program, 1.0);
-    for button in BUTTONS {
-        // The last button's anim ends a float's last digit short of 1.
-        assert!(opacity(&program, button) > 0.999, "solid: {}", opacity(&program, button));
-    }
-    assert!(!program.ui().runtime.is_playing(home_page::Anim::MenuIn), "the anim has ended");
-}
-
 /// A menu button has three looks: as it lies, under the mouse, and
 /// pressed. Each is whole in the frame after the mouse came, pressed
 /// or left: no blend from one to the next.

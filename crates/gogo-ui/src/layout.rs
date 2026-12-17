@@ -3127,9 +3127,9 @@ fn shown_from(align: Align, hidden: Epx) -> Epx {
     }
 }
 
-/// Which axes a Scroll pans: `allow=` when present, else inferred from
-/// the triad (a hug axis is content-sized, nothing to scroll). The one
-/// rule for layout and input.
+/// Which axes a Scroll pans: `allow=` when present, else down only, and
+/// down only when its height is no bare hug (a hug height is as tall as
+/// its content, nothing to scroll). The one rule for layout and input.
 pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
         // A Document scrolls down its text, its statics with it.
         if page.nodes[id].kind == Kind::Document {
@@ -3148,13 +3148,14 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
                 Allow::Vertical => (false, true),
             };
         }
-        // D138: no `allow=` — the sizing triad infers. A hug axis is
-        // content-sized, nothing left to scroll (disabled); a capped hug
-        // scrolls past its cap; every other mode scrolls (GP36).
+        // No `allow=`: a Scroll pans down only, so its content is as wide
+        // as the Scroll and a text that wraps wraps there; sideways is
+        // written (`allow=horizontal`). Down, a hug height is
+        // content-sized, nothing left to scroll; a capped hug scrolls past
+        // its cap; every other height scrolls (GP36).
         let p = &res.placement[id];
-        let sx = !matches!(p.width, Len::Hug(_)) || p.max_width.is_some();
         let sy = !matches!(p.height, Len::Hug(_)) || p.max_height.is_some();
-        (sx, sy)
+        (false, sy)
 }
 
 // ----- the retained road (B36-DES stage 3) --------------------------------

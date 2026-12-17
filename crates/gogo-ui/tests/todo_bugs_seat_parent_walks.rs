@@ -165,8 +165,9 @@ fn a_seated_label_inherits_its_seat_hosts_font_size() {
 
 // ------------------------------------------------------------ B31-DES
 
-/// A Scroll whose content is ten times wider than its viewport.
-const WIDE: &str = "View v { Scroll sv width=100, height=100, halign=left, valign=top { Row list { Rectangle wide width=1000, height=50 } } }";
+/// A Scroll that pans sideways, its content ten times wider than its
+/// viewport.
+const WIDE: &str = "View v { Scroll sv width=100, height=100, allow=horizontal, halign=left, valign=top { Row list { Rectangle wide width=1000, height=50 } } }";
 
 /// A code-set offset past the range is clamped by the next input tick:
 /// the write dirties the page at once (a raw write never did), and the
@@ -217,7 +218,7 @@ fn the_clamp_waits_while_a_finger_pans_the_scroll() {
 /// machine's focus owner is dropped on its next tick.
 #[test]
 fn reset_view_state_forgets_scroll_focus_and_caret() {
-    let mut fx = Fx::new("View v { Column c halign=left, valign=top { Scroll sv width=100, height=100 { Row list { Rectangle wide width=1000, height=50 } }; Button b text=\"go\" } }");
+    let mut fx = Fx::new("View v { Column c halign=left, valign=top { Scroll sv width=100, height=100, allow=horizontal { Row list { Rectangle wide width=1000, height=50 } }; Button b text=\"go\" } }");
     let sv = fx.id("sv");
     let b = fx.id("b");
     fx.rt.set_scroll(sv, PointEpx::new(50.0, 0.0));

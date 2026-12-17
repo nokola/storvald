@@ -1842,15 +1842,18 @@ with **no input tuning**:
   Heights are measured without a budget, so a sideways Scroll holds its
   content's height when its own height is a number or comes from one
   (`height=60`, `height=hug`, inside a box with a written height).
-- **`allow=` names the pan axes; the sizing triad infers them** (D138;
-  D125 grown up): `allow=vertical|horizontal|both` owns both axes when
-  present — listed axes scroll, the rest are off (the fill-width page that
-  must not pan sideways, in one word). Absent, the triad infers: a `hug`
-  axis is content-sized, and a content-sized axis has nothing to scroll;
-  a number,
-  `fill` or an unkeyed axis scrolls. `Scroll height=100, width=hug` is a
-  menu: as wide as its widest row, exactly 100 tall, panning vertically —
-  the WPF default ScrollViewer, spelled out.
+- **A Scroll pans down; `allow=` names any other way** (D138; FanRust
+  D327): with no `allow=` a Scroll pans down only. Its content is as
+  wide as the Scroll, so text with `wrap=true` wraps on screen, and a box
+  too wide to wrap pokes past the edge on its own. Its width is a box's
+  width like any other (`fill`, a number, `hug`, `width=hug,
+  max_width=fill`). Down, the triad decides: a `hug` height is
+  content-sized and has nothing to scroll; a number, `fill` or no height
+  word scrolls. `allow=vertical|horizontal|both` names the pan axes
+  outright and owns both axes when present — listed axes scroll, the
+  rest are off: a strip that pans sideways is `allow=horizontal`.
+  `Scroll height=100, width=hug` is a menu: as wide as its widest row,
+  exactly 100 tall, panning down.
 - **`bars=` says when the scrolling axes' bars show** (D138):
   `auto|never|always|reserve`. `auto`, also with no word: the bar lies
   over the content and takes no room. It fades in while the mouse is over
@@ -1874,8 +1877,9 @@ with **no input tuning**:
   its frame, or cap at a number); a bare hug axis that pans, listed in
   `allow=` or aligned with no size word (it would be 0 long: a panning
   axis asks its parent for no room); and a capped axis left out of
-  `allow=` (cut at its cap with no way to scroll). Both axes hugged
-  bare = nothing left to scroll: a warning (G1021).
+  `allow=` (cut at its cap with no way to scroll). A Scroll that pans no
+  way — a hugging height and no `allow=` naming a side — warns (G1021):
+  a strip that pans sideways says `allow=horizontal`.
 
 ### Input
 

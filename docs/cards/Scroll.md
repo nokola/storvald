@@ -1,4 +1,4 @@
-Touch-pannable scrolling (a pan cancels the child's press). One child; size the Scroll, let the content grow. Which axes pan: `allow=vertical|horizontal|both` says it outright (listed axes scroll, the rest are off); without it the sizing triad infers — a `hug` axis fits the content and turns scrolling OFF on that axis (a content-sized axis has nothing to scroll), every other axis scrolls. So a menu hugs its width and pans vertically:
+Touch-pannable scrolling (a pan cancels the child's press). One child; size the Scroll, let the content grow. With no `allow=` a Scroll pans down only: its width is a box's width like any other, and a `hug` height fits the content, so nothing is left to scroll. `allow=vertical|horizontal|both` names the pan axes outright (listed axes scroll, the rest are off): a strip that pans sideways is `allow=horizontal`. A menu hugs its width and pans down:
 
 ```
 Scroll height=100, width=hug {
@@ -9,7 +9,7 @@ Scroll height=100, width=hug {
 }
 ```
 
-On an axis that does not pan, the content is held to the Scroll: a `fill` column is the Scroll's width, wrap text wraps there, and one line too long to wrap is cut at the edge on its own instead of widening every row with it.
+On an axis that does not pan, sideways by default, the content is held to the Scroll: a `fill` column is the Scroll's width, wrap text wraps there, and one line too long to wrap is cut at the edge on its own instead of widening every row with it.
 
 `bars=auto|never|always|reserve` says when the scroll bar shows — `auto` (default) over the content, coming and going with the mouse and the scroll; `never` hides it but the axis still pans (the handheld look); `reserve` comes and goes beside the content, in room held for it; `always` is always there. The mouse drags a bar; a finger drags the content.
 

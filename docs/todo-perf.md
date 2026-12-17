@@ -1665,6 +1665,23 @@ ideas, and what the code says:
       `next_selects` asking each page `has_selects_owed()`.
     - ACCEPTED 2026-12-16 (the user: "+53 is ok"): the still frame's
       +53. Nothing of these two runs is left.
+    - RUN 2026-12-16, `80e85b0` (`clip_text=` a word): red, the list
+      page's draw +2.2 % (+58,677), a scroll step +1.8 % (+58,677), the
+      first frames, the dock and splitter steps +0.3 to +0.7 %. All of it
+      a Label's `clip_text=` read twice in a draw: once for the clip
+      rule, once for the text's new `clip` (`Page::kind_default`,
+      `Resolved::override_of_by_id`, `prop_by_id`, `ClipText::read`);
+      the splitter step adds `Lay::gives_way` (+6,800), asked for each
+      child of a Row its children overflow. The next push (`b082af0`)
+      was green only because it compares with this run.
+    - FIXED 2026-12-16: the draw walk reads a Label's `clip_text=` once
+      and hands it to the clip rule and to the text (as it does
+      `text_fit=`). PENDING - GitHub's run of that push to show the
+      rise gone.
+    - MOVED 2026-12-16, on purpose, in the same push: the controls
+      page's first frame measures 192 nodes, not 253. Its Scroll writes
+      no `allow=` and now pans down only, so its content is measured at
+      the Scroll's width alone, not also at its own width.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

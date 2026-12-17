@@ -619,7 +619,12 @@ fn authored_disabled_opacity(page: &Page, id: NodeId) -> bool {
 /// disagree (GPAR37): draw pushes the clip and `hit` rejects a point a
 /// clipping ancestor cut — a button's clipped half takes no taps.
 pub(crate) fn clips(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId) -> bool {
-    clips_knowing(page, res, rects, id, || is_stretched_label(page, res, id))
+    clips_knowing(page, res, rects, id, || is_stretched_label(page, res, id), || label_clip_text(page, res, id))
+}
+
+/// How a Label cuts a text too long for its box (`clip_text=`).
+fn label_clip_text(page: &Page, res: &Resolved, id: NodeId) -> ClipText {
+    ClipText::read(res, page, id, PropKey::ClipText).unwrap_or(ClipText::NoClip)
 }
 
 /// Whether a Label is `text_fit=stretch`: its one glyph pulled over its
@@ -628,14 +633,16 @@ fn is_stretched_label(page: &Page, res: &Resolved, id: NodeId) -> bool {
     TextFit::read(res, page, id, PropKey::TextFit) == Some(TextFit::Stretch)
 }
 
-/// `clips`, for a caller that knows the Label's `text_fit=` already:
-/// `is_stretched` is asked only for a Label with a written size.
+/// `clips`, for a caller that knows the Label's `text_fit=` and
+/// `clip_text=` already: `is_stretched` is asked only for a Label with a
+/// written size, `clip_text` only for a Label.
 ///
 /// Needed because a property's read is about 270 instructions, and the
-/// draw walk reads a Label's `text_fit=` for the Label's own draw: asked
-/// a second time here, a page of forty sized Labels drew its first frame
-/// 0.3 % slower.
-fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_stretched: impl FnOnce() -> bool) -> bool {
+/// draw walk reads a Label's `text_fit=` and `clip_text=` for the
+/// Label's own draw: asked a second time here, a page of forty sized
+/// Labels drew its first frame 0.3 % slower, and the list page's draw
+/// 2.2 %.
+fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_stretched: impl FnOnce() -> bool, clip_text: impl FnOnce() -> ClipText) -> bool {
     let node = &page.nodes[id];
     let pl = &res.placement[id];
     let written_x = pl.max_width.is_some() || pl.max_width_fill || matches!(pl.width, Len::Exact(_));
@@ -657,7 +664,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
                 px || py
             })
         });
-    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && ClipText::read(res, page, id, PropKey::ClipText).is_some_and(|clip| clip != ClipText::NoClip)) || written_overflow || shows_a_part(page, res, id)
+    node.kind.is_scroller() || (node.kind == Kind::Slot && slot_content_leaves(page, res, rects, rects[id], id)) || res.bool(page, id, PropKey::ClipContents).unwrap_or(false) || (node.kind == Kind::Label && clip_text() != ClipText::NoClip) || written_overflow || shows_a_part(page, res, id)
 }
 
 /// Does anything inside the slot region `region` (rect `own`) reach past
@@ -841,10 +848,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // A templated Check/Radio/Toggle (a body of its own) is a blank toggle
     // surface: no chrome unless the file paints it.
     let templated = node.kind.is_press_surface() && node.kind != Kind::Button && page.has_body(id);
-    // A Label's `text_fit=`, read once for the clip rule and for the
-    // Label's own draw below.
+    // A Label's `text_fit=` and `clip_text=`, read once for the clip rule
+    // and for the Label's own draw below.
     let is_stretched: bool = node.kind == Kind::Label && is_stretched_label(page, res, id);
-    let clip = clips_knowing(page, res, rects, id, || is_stretched);
+    let clip_text: ClipText = if node.kind == Kind::Label { label_clip_text(page, res, id) } else { ClipText::NoClip };
+    let clip = clips_knowing(page, res, rects, id, || is_stretched, || clip_text);
     if let Some(p) = patch.as_deref_mut() {
         p.clip[id.index()] = clip;
     }
@@ -1224,7 +1232,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Start),
                         wrap: res.bool(page, id, PropKey::Wrap).unwrap_or(false),
                         font: res.font(page, id).unwrap_or(NO_STR),
-                        clip: ClipText::read(res, page, id, PropKey::ClipText).unwrap_or(ClipText::NoClip),
+                        clip: clip_text,
                     });
                 }
             }

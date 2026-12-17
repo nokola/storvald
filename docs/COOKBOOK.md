@@ -2819,9 +2819,9 @@ A cut Label is as wide as its words only in a `Row`. In a `Column` or a tile it 
 
 Give the exact size to a `Scroll` — a Scroll axis is allowed to be smaller
 than its content (that's its whole job); any other exact-size box cuts off
-what does not fit. A
-`hug` axis on the Scroll fits the content and turns scrolling off on that
-axis, so a menu hugs its width and pans vertically:
+what does not fit. A Scroll pans down only unless `allow=` says
+otherwise, and its width is a box's width like any other, so a menu hugs
+its width and pans down:
 
 ```kdl
 Scroll halign=center, valign=center, height=100, width=hug {
@@ -2837,8 +2837,8 @@ Scroll halign=center, valign=center, height=100, width=hug {
 
 The centering moved to the Scroll — it is the 100-tall box now; the Column
 inside takes the viewport and scrolls past it (touch pan, fling, springy
-edges — see "How do I let a list scroll under the notch?" for insets). Both
-axes `hug` leave nothing to scroll, and the build warns (G1021). For selectable
+edges — see "How do I let a list scroll under the notch?" for insets). A
+height that hugs too leaves nothing to scroll, and the build warns (G1021). For selectable
 rows use a `List` instead; it scrolls itself and must not sit in a `Scroll`.
 
 Don't know how tall the menu should be? Cap the hug instead of picking a
@@ -2854,10 +2854,11 @@ Scroll halign=center, valign=center, width=hug, height=hug, max_height=300 {
 }
 ```
 
-Two more words tune the axes: `allow=vertical` pins panning to one axis
-outright (a fill-width page that must not pan sideways; its content is then
-exactly the Scroll's width, so text with `wrap=true` wraps on screen and one
-line too long to wrap is cut at the edge on its own), and `bars=never`
+Two more words tune the axes: `allow=horizontal` (or `both`) names the
+sides that pan outright (a strip of pictures that pans sideways; a Scroll
+that pans down only, the default, holds its content to its width, so text
+with `wrap=true` wraps on screen and one line too long to wrap is cut at
+the edge on its own), and `bars=never`
 hides the scroll bar while the axis keeps panning — the handheld look.
 Without it the bar lies over the content while the mouse is there, so
 nothing moves when it comes or goes; `bars=reserve` puts it beside the
