@@ -40,6 +40,7 @@ style ToolPick background=$rule, padding=4, padding_left=10, padding_right=10, c
     when hovered background=$hover
     when held background=$pick
     when selected background=$pick
+    when disabled opacity=0.4
 }
 
 // A tab's close button: nothing but its sign until the mouse is on it.

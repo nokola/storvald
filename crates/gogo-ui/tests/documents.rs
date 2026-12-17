@@ -495,7 +495,7 @@ fn gogo_code_shows_its_words_in_their_colors() {
     // gogo's text color is light: a dark page's colors.
     let dark_page = |word: CodeWord| CodeColors::new(Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF)).of(word).color.map(|color| color.0);
     let light_page_kind: Option<[u8; 4]> = CodeColors::new(Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020)).of(CodeWord::Kind).color.map(|color| color.0);
-    assert_eq!(colors(&fx, "Button"), [("Button".to_string(), dark_page(CodeWord::Kind)), (" copy ".to_string(), None), ("text".to_string(), dark_page(CodeWord::Property)), ("=".to_string(), None), ("\"Copy\"".to_string(), dark_page(CodeWord::Quoted))]);
+    assert_eq!(colors(&fx, "Button"), [("Button".to_string(), dark_page(CodeWord::Kind)), (" ".to_string(), None), ("copy".to_string(), dark_page(CodeWord::Name)), (" ".to_string(), None), ("text".to_string(), dark_page(CodeWord::Property)), ("=".to_string(), dark_page(CodeWord::Symbol)), ("\"Copy\"".to_string(), dark_page(CodeWord::Quoted))]);
     assert_eq!(colors(&fx, "// a tool"), [("// a tool".to_string(), dark_page(CodeWord::Comment))]);
     fx.rt.set_prop(doc, gogo_ui::prop::FONT_COLOR, Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
     fx.frame();
@@ -889,6 +889,109 @@ fn a_selection_marks_a_block_once_while_it_scrolls() {
         fx.frame();
     }
     assert!(fx.text.range_asks.get() <= 2, "the blocks that came into view alone: {}", fx.text.range_asks.get());
+}
+
+/// Places code highlights (`Runtime::highlight_places`) show at once,
+/// each under its words, in the selection's color at half its strength
+/// (`highlight_color=` when written), under the selection where a place
+/// is selected too. A block that stays in view keeps its rectangles while
+/// the text scrolls. An empty list, and a new text, take them away.
+///
+/// Red when a place shows nowhere or a word away from its words, every
+/// frame asks the text engine again, the selection is drawn under a
+/// highlight, `highlight_color=` is not read, or a highlight outlives
+/// its places or its text.
+#[test]
+fn code_highlights_every_place_a_search_found() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let text: String = (0..60).map(|line| format!("alpha beta {line}")).collect::<Vec<String>>().join("\n");
+    fx.rt.set_text(&mut fx.page, doc, &text);
+    fx.frame();
+    let places: Vec<std::ops::Range<SourceByte>> = text.match_indices("beta").map(|(at, words)| SourceByte(at)..SourceByte(at + words.len())).collect();
+    fx.rt.highlight_places(doc, &places);
+    fx.frame();
+    let lit_in = |fx: &Fx, color: [u8; 4]| -> Vec<(usize, RectEpx)> {
+        fx.draws.iter().enumerate().filter_map(|(at, draw)| match draw {
+            Draw::Quad { rect, color: drawn, .. } if drawn.0 == color => Some((at, *rect)),
+            _ => None,
+        }).collect()
+    };
+    // The text's color, white, at a quarter for the selection: an eighth.
+    let half: [u8; 4] = [255, 255, 255, 32];
+    let lines: Vec<RectEpx> = fx.texts().into_iter().filter(|(text, _)| text.starts_with("alpha beta")).map(|(_, rect)| rect).collect();
+    let lit: Vec<(usize, RectEpx)> = lit_in(&fx, half);
+    assert!(lines.len() > 5 && lit.len() == lines.len(), "a place a line shown: {} lines, {:?}", lines.len(), lit);
+    for (line, (_, rect)) in lines.iter().zip(&lit) {
+        // 8.25 epx a letter: "beta" after "alpha ".
+        assert_eq!((rect.x - line.x, rect.y, rect.w), (Epx(8.25 * 6.0), line.y, Epx(8.25 * 4.0)), "under its words");
+    }
+    fx.text.range_asks.set(0);
+    fx.frame();
+    assert_eq!(fx.text.range_asks.get(), 0, "a frame with no change asks nothing");
+    for step in 1..=10 {
+        fx.scroll_to(step as f32 * 2.0);
+        fx.frame();
+    }
+    assert!(fx.text.range_asks.get() <= 3, "the lines that came into view alone: {}", fx.text.range_asks.get());
+    fx.scroll_to(0.0);
+    fx.rt.select_places(doc, places[1].clone());
+    fx.frame();
+    let selected: (usize, RectEpx) = lit_in(&fx, [255, 255, 255, 64])[0];
+    assert!(lit_in(&fx, half).iter().any(|(at, rect)| *rect == selected.1 && *at < selected.0), "the highlight under the selection");
+    fx.rt.set_prop(doc, gogo_ui::prop::HIGHLIGHT_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 200]));
+    fx.frame();
+    assert!(lit_in(&fx, half).is_empty() && lit_in(&fx, [255, 0, 0, 200]).len() == lines.len(), "highlight_color=");
+    fx.rt.highlight_places(doc, &[]);
+    fx.frame();
+    assert!(lit_in(&fx, [255, 0, 0, 200]).is_empty(), "an empty list takes them away");
+    fx.rt.highlight_places(doc, &places);
+    fx.frame();
+    assert!(!lit_in(&fx, [255, 0, 0, 200]).is_empty(), "back");
+    fx.rt.set_text(&mut fx.page, doc, &text.replace("alpha", "omega"));
+    fx.frame();
+    assert!(lit_in(&fx, [255, 0, 0, 200]).is_empty(), "a new text takes them away");
+}
+
+/// The mouse shows the text cursor over words a drag selects, an Input's
+/// and a Document's; the hand over a Document's link; the arrow over a
+/// Label, a disabled Input and a Document's scroll bar.
+///
+/// Red when a text a drag selects keeps the arrow, or a link, a Label, a
+/// disabled field or a bar shows the text cursor.
+#[test]
+fn the_mouse_shows_the_text_cursor_over_words_a_drag_selects() {
+    let mut fx: Fx = Fx::new(r#"
+View v {
+    Column col valign=top {
+        Input field width=200, height=30
+        Input off width=200, height=30, disabled=true
+        Document doc height=300 {
+            Label title text="Title", height=40
+        }
+    }
+}
+"#);
+    let doc: NodeId = fx.id("doc");
+    let long: String = (0..80).map(|line| format!("Line {line}.")).collect::<Vec<String>>().join("\n\n");
+    fx.rt.set_markdown(&mut fx.page, doc, &format!("[A link](https://example.com) and words.\n\n{long}"));
+    fx.frame();
+    let hover = |fx: &mut Fx, at: PointEpx| -> gogo_ui::MouseCursor {
+        fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), at);
+        fx.frame();
+        fx.input.mouse_cursor()
+    };
+    let center = |fx: &Fx, name: &str| fx.kept.rects()[fx.id(name).index()].center();
+    let (field, off, title): (PointEpx, PointEpx, PointEpx) = (center(&fx, "field"), center(&fx, "off"), center(&fx, "title"));
+    assert_eq!(hover(&mut fx, field), gogo_ui::MouseCursor::Text, "an Input");
+    assert_eq!(hover(&mut fx, off), gogo_ui::MouseCursor::Arrow, "a disabled Input");
+    assert_eq!(hover(&mut fx, title), gogo_ui::MouseCursor::Arrow, "a Label in the Document");
+    let words: PointEpx = fx.letter("A link and words.", 10);
+    assert_eq!(hover(&mut fx, words), gogo_ui::MouseCursor::Text, "a Document's words");
+    let link: PointEpx = fx.letter("A link", 1);
+    assert_eq!(hover(&mut fx, link), gogo_ui::MouseCursor::Hand, "a link");
+    let view: RectEpx = fx.kept.rects()[doc.index()];
+    assert_eq!(hover(&mut fx, PointEpx { x: view.right() - Epx(2.0), y: view.center().y }), gogo_ui::MouseCursor::Arrow, "the scroll bar");
 }
 
 /// A finger's sideways drag on a Document, which scrolls nothing that

@@ -3,7 +3,7 @@ Single-line text entry, with `placeholder_text=` for the hint and
 within the field's box (WPF TextBox Padding, verbatim). Each keystroke
 that changes the text fires `edit` (the live stream; a letter typed into
 a full field changes nothing and fires nothing); Enter or focus loss commits and fires
-`change(String)` — once per genuine change. A text written from code
+`change(String)` — once per genuine change. `unused_keys_to=results` sends the keys the field does not use (Up, Down, Page Up, Page Down) to the List or Tree `results`: they pick its rows, scrolled into view, while the field keeps the keyboard and its typing, so a search field picks in the list it sorts out. A text written from code
 (`Runtime::set_text`) shows and fires nothing at the write. The field's
 plate takes the box words of a Panel: `background=`, a border,
 `border_dash=`, `corner_radius=` and the four corner radii.

@@ -1190,6 +1190,16 @@ no folder dialog, no sound, no setting it saves.
       The compiler's own words show as they are; G0049's list of events
       had fallen behind (no `run_activate`, `task_toggle`, `select`, …)
       and is now made from the list the compiler checks.
+      - CHANGED 2026-12-17 (the user: "'Showing the last good page.'
+        -> 'Showing last good page.'", "'Cannot be read:...' ->
+        'Can't read file: ...'"): " Showing last good page."; "Can't
+        read file: …" in the preview's line and in a file's pane. The
+        user asked what "Chip cannot show alone: …" and "Cannot be
+        compiled now." mean (GT29 has the first). Claude's proposals:
+        when gogo's compiler crashes on a file (a gogo bug), its message
+        shows ("gogo crashed while compiling this file: … Save the file
+        to try again."), and a thread that cannot start says "Can't start
+        compiling: …". PENDING - the user's call on them.
     - BUILT 2026-12-16, GT6 (arrangements) and GT10's theme variants
       (not pushed yet); the rows of
       [todo-gogo-tools.md](todo-gogo-tools.md) say the rest.

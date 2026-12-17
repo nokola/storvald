@@ -111,7 +111,7 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
     }
     let bytes: Vec<u8> = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(why) => return FileContent::Note(format!("{is}\nCannot be read: {why}")),
+        Err(why) => return FileContent::Note(format!("{is}\nCan't read file: {why}")),
     };
     if is_picture {
         return match turbodot::pictures::decode_picture(&bytes) {
@@ -320,8 +320,6 @@ impl FilePage {
         self.show_content(host, content);
     }
 
-    /// Shows `content` in its box and hides the others. A `.gogo` file's
-    /// text has its page beside it, made at its first show.
     /// The Document the find bar looks in: the one the file shows in.
     fn searched(&self) -> NodeId {
         if self.is_markdown { NAMES.markdown } else { NAMES.code }
@@ -349,6 +347,8 @@ impl FilePage {
         let Some(find) = self.find.as_mut() else { return };
         let text: &str = host.ui.runtime.source_of(doc).unwrap_or_default();
         find.places = places_of(text, &words);
+        let lit: Vec<std::ops::Range<SourceByte>> = find.places.iter().map(|place| SourceByte(*place)..SourceByte(place + words.len())).collect();
+        host.ui.runtime.highlight_places(doc, &lit);
         find.words = words;
         let from: usize = host.ui.runtime.selection_start(doc).map_or(0, |start| start.0);
         find.at = (!find.places.is_empty()).then(|| find.places.iter().position(|place| *place >= from).unwrap_or(0));
@@ -388,13 +388,17 @@ impl FilePage {
         }
     }
 
-    /// Hides the find bar.
+    /// Hides the find bar, and the places it lit.
     fn close_find(&mut self, host: &mut Host<AppState>) {
-        self.find = None;
+        if self.find.take().is_some() {
+            host.ui.runtime.highlight_places(self.searched(), &[]);
+        }
         host.ui.set_visible(NAMES.find_bar, false);
         host.ui.set_text(NAMES.find_count, "");
     }
 
+    /// Shows `content` in its box and hides the others. A `.gogo` file's
+    /// text has its page beside it, made at its first show.
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
         let is_preview: bool = matches!(content, FileContent::Text(_)) && is_gogo(&self.path);
         host.ui.set_visible(NAMES.split, is_preview);
@@ -406,12 +410,13 @@ impl FilePage {
         }
         self.is_markdown = matches!(content, FileContent::Markdown(_));
         host.ui.set_visible(NAMES.markdown, self.is_markdown);
+        host.ui.set_visible(NAMES.code, matches!(content, FileContent::Text(_)));
         self.shows_text = matches!(content, FileContent::Markdown(_) | FileContent::Text(_));
         // A file that shows no text has nothing to look in.
         if !self.shows_text {
             self.close_find(host);
         }
-        host.ui.set_visible(NAMES.text, matches!(content, FileContent::Text(_)));
+        host.ui.set_visible(NAMES.text, self.shows_text);
         host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
         match content {
@@ -498,8 +503,6 @@ impl Page<AppState> for FilePage {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
                 }
             }
-            // The selection of the text moved: the preview outlines the
-            // boxes its line makes.
             Handler::FindTyped => {
                 let words: String = host.ui.text_of(NAMES.find_text).unwrap_or_default().to_string();
                 self.find_words(host, words);
@@ -507,6 +510,8 @@ impl Page<AppState> for FilePage {
             Handler::FindNext => self.find_step(host, false),
             Handler::FindBack => self.find_step(host, true),
             Handler::FindClosed => self.close_find(host),
+            // The selection of the text moved: the preview outlines the
+            // boxes its line makes.
             Handler::CodeSelected => {
                 if self.has_preview {
                     let line: Option<u32> = FilePage::selected_line(host);

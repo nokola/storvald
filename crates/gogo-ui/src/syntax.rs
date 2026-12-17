@@ -26,28 +26,38 @@ pub enum Syntax {
 /// What a word of code is, for its color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodeWord {
-    /// A word the language reads as a keyword: `View`, `when`, `style`.
+    /// A word the language keeps for itself: `View`, `when`, `style`,
+    /// `hovered`, `fill`, `true`.
     Keyword,
-    /// The kind a line makes: `Button`, `Label`, a widget's name.
+    /// The first word of a line, what the line makes: `Button`, `Label`, a
+    /// widget's name, a text theme's `link`.
     Kind,
+    /// Any other bare word: a box's name (`copy`), a step's.
+    Name,
     /// A property's word before its `=`: `width=`, `on:activate=`.
     Property,
-    /// A value of the file's theme: `$accent`, `$item.title`.
+    /// A word after an `=`: `center`, a handler's name (`FindNext`).
     Value,
-    /// A style a box wears: `.ToolPick`.
+    /// A word that stands for one written elsewhere: `$accent`,
+    /// `$item.title`, a text's translation key (`/copyText`).
+    Reference,
+    /// A style's name, after its `.`: `ToolPick`.
     Style,
     /// Words in quotes: `"Copy"`, `rich"""…"""`.
     Quoted,
     /// A number, a size, a color written as one: `12`, `48x48`,
-    /// `#2C2F38`, `true`.
+    /// `#2C2F38`.
     Number,
-    /// A comment: `// …` to the end of its line.
+    /// A comment, `// …` to the end of its line, and a number's unit
+    /// (`200ms`, `5%`), dimmed alike.
     Comment,
+    /// A mark between words: `{`, `}`, `,`, `=`, `.`.
+    Symbol,
 }
 
 impl CodeWord {
     /// How many kinds of word there are.
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 11;
 }
 
 /// The look of each kind of word of code, by its place in `CodeWord`.
@@ -57,21 +67,25 @@ pub struct CodeColors {
 }
 
 impl CodeColors {
-    /// gogo's colors for code shown in text of `color`: a dark page's set
-    /// for light text, a light page's for dark text.
+    /// gogo's colors for code shown in text of `color`: Godot's script
+    /// editor's, its dark theme's for light text and its light theme's for
+    /// dark text, each kind of word in the color Godot gives its nearest
+    /// kind (a kind in an engine type's, a property in a member's, a `$name`
+    /// in an annotation's), as gogo's Godot plugin colored it.
     ///
     /// Needed from the text's own color, so code reads on a light page
     /// and a dark one with no words written.
     pub fn new(color: Color_Straight_Srgb_4xU8_RGBA) -> CodeColors {
         let [red, green, blue, _]: [u8; 4] = color.0;
         let is_dark_page: bool = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 128_000;
-        // Keyword, Kind, Property, Value, Style, Quoted, Number, Comment.
-        let rgb: [u32; CodeWord::COUNT] = if is_dark_page {
-            [0xC586C0, 0x4EC9B0, 0x9CDCFE, 0x4FC1FF, 0xD7BA7D, 0xCE9178, 0xB5CEA8, 0x6A9955]
+        // Keyword, Kind, Name, Property, Value, Reference, Style, Quoted,
+        // Number, Comment, Symbol; red, green, blue, alpha.
+        let rgba: [u32; CodeWord::COUNT] = if is_dark_page {
+            [0xFF7085FF, 0x8FFFDBFF, 0x57B3FFFF, 0xBCE0FFFF, 0xFF8CCCFF, 0xFFB373FF, 0xC7FFEDFF, 0xFFEDA1FF, 0xA1FFE0FF, 0xFFFFFF80, 0xABC9FFFF]
         } else {
-            [0xAF00DB, 0x267F99, 0x0451A5, 0x0070C1, 0x795E26, 0xA31515, 0x098658, 0x008000]
+            [0xE62282FF, 0x1C8C66FF, 0x0039E6FF, 0x0066ADFF, 0xBD1FCCFF, 0xBF5900FF, 0x2E7366FF, 0x996B00FF, 0x008C47FF, 0x14141480, 0x00009CFF]
         };
-        CodeColors { formats: rgb.map(|rgb| TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA::opaque(rgb)), ..TextFormat::PLAIN }) }
+        CodeColors { formats: rgba.map(|rgba| TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA(rgba.to_be_bytes())), ..TextFormat::PLAIN }) }
     }
 
     /// The look of `word`.
@@ -93,11 +107,11 @@ fn is_word_byte(byte: u8) -> bool {
 /// Needed by `read_code`, a line at a time: a file's first screen colors
 /// with no look at the rest.
 ///
-/// Gotcha: it reads a line as the language's own reader does in the
-/// common case, not in every case: a word is a `Property` when an `=`
-/// follows it, a `Kind` when it begins its line with a capital, and a
-/// `Keyword` when it is one of the parser's keywords and begins its line
-/// (or follows `{`), or is `by`.
+/// Gotcha: it reads a line by the part each word plays, not as the
+/// language's own reader does: a word is a `Property` when an `=` follows
+/// it, else a `Keyword` when it is one of the parser's keywords, a `Value`
+/// after an `=`, a `Kind` when it begins its line (or follows `{`), and a
+/// `Name` anywhere else.
 pub fn gogo_words(line: &str, quotes: &mut u8, mut each: impl FnMut(usize, usize, CodeWord)) {
     let bytes: &[u8] = line.as_bytes();
     let mut at: usize = 0;
@@ -113,18 +127,21 @@ pub fn gogo_words(line: &str, quotes: &mut u8, mut each: impl FnMut(usize, usize
     }
     // At a line's start, or after `{`: the next word starts a line.
     let mut is_line_start: bool = at == 0;
+    // Right after an `=`: the next word is a value.
+    let mut is_after_equals: bool = false;
     while at < bytes.len() {
         let byte: u8 = bytes[at];
         let next: u8 = bytes.get(at + 1).copied().unwrap_or(0);
+        let was_after_equals: bool = std::mem::take(&mut is_after_equals);
         match byte {
-            b' ' | b'\t' | b'\r' => at += 1,
+            b' ' | b'\t' | b'\r' => {
+                is_after_equals = was_after_equals;
+                at += 1;
+                continue;
+            }
             b'/' if next == b'/' => {
                 each(at, bytes.len(), CodeWord::Comment);
                 return;
-            }
-            b'{' => {
-                is_line_start = true;
-                at += 1;
             }
             b'"' => {
                 let count: usize = bytes[at..].iter().take_while(|byte| **byte == b'"').count();
@@ -140,63 +157,100 @@ pub fn gogo_words(line: &str, quotes: &mut u8, mut each: impl FnMut(usize, usize
                 } else {
                     end_of_string(bytes, at + 1)
                 };
-                // A translation key after it: `"Copy"/copyText`.
-                let end: usize = if bytes.get(end) == Some(&b'/') { end + 1 + bytes[end + 1..].iter().take_while(|byte| is_word_byte(**byte)).count() } else { end };
                 each(start, end, CodeWord::Quoted);
-                is_line_start = false;
                 at = end;
+                // A translation key after it: `"Copy"/copyText`.
+                if bytes.get(at) == Some(&b'/') && bytes.get(at + 1).is_some_and(|byte| is_word_byte(*byte)) {
+                    let end: usize = at + 1 + bytes[at + 1..].iter().take_while(|byte| is_word_byte(**byte)).count();
+                    each(at, end, CodeWord::Reference);
+                    at = end;
+                }
             }
             b'#' if next.is_ascii_hexdigit() => {
                 let end: usize = at + 1 + bytes[at + 1..].iter().take_while(|byte| byte.is_ascii_hexdigit()).count();
                 each(at, end, CodeWord::Number);
-                is_line_start = false;
                 at = end;
             }
             b'$' if is_word_byte(next) => {
                 let end: usize = at + 1 + bytes[at + 1..].iter().take_while(|byte| is_word_byte(**byte) || **byte == b'.').count();
-                each(at, end, CodeWord::Value);
-                is_line_start = false;
+                each(at, end, CodeWord::Reference);
                 at = end;
             }
-            b'.' if next.is_ascii_uppercase() && (at == 0 || matches!(bytes[at - 1], b' ' | b'\t' | b',')) => {
+            b'.' if is_word_byte(next) && !next.is_ascii_digit() => {
+                each(at, at + 1, CodeWord::Symbol);
                 let end: usize = at + 1 + bytes[at + 1..].iter().take_while(|byte| is_word_byte(**byte)).count();
-                each(at, end, CodeWord::Style);
-                is_line_start = false;
+                each(at + 1, end, CodeWord::Style);
                 at = end;
             }
             b'0'..=b'9' | b'-' if byte != b'-' || next.is_ascii_digit() => {
-                let end: usize = at + 1 + bytes[at + 1..].iter().take_while(|byte| is_word_byte(**byte) || **byte == b'.' || **byte == b'%').count();
+                let end: usize = end_of_number(bytes, at + 1);
                 each(at, end, CodeWord::Number);
-                is_line_start = false;
-                at = end;
+                // Its unit, dimmed: `200ms`, `5%`.
+                let unit: usize = end + bytes[end..].iter().take_while(|byte| byte.is_ascii_alphabetic()).count();
+                let unit: usize = if bytes.get(unit) == Some(&b'%') { unit + 1 } else { unit };
+                if unit > end {
+                    each(end, unit, CodeWord::Comment);
+                }
+                at = unit;
             }
             _ if is_word_byte(byte) => {
                 let end: usize = at + bytes[at..].iter().take_while(|byte| is_word_byte(**byte) || **byte == b'.' || **byte == b':').count();
                 let word: &str = &line[at..end];
-                let equals: usize = end + bytes[end..].iter().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
-                let kind: Option<CodeWord> = if bytes.get(equals) == Some(&b'=') && bytes.get(equals + 1) != Some(&b'=') {
-                    Some(CodeWord::Property)
-                } else if matches!(word, "true" | "false") {
-                    Some(CodeWord::Number)
-                } else if word == "by" || (is_line_start && KEYWORDS.contains(&word)) || (is_line_start && word == "View") {
-                    Some(CodeWord::Keyword)
-                } else if is_line_start && byte.is_ascii_uppercase() {
-                    Some(CodeWord::Kind)
-                } else {
-                    None
-                };
-                if let Some(kind) = kind {
-                    each(at, end, kind);
+                // A rich text's word: its quotes take it in.
+                if word == "rich" && bytes.get(end) == Some(&b'"') {
+                    at = end;
+                    continue;
                 }
-                is_line_start = false;
+                let equals: usize = end + bytes[end..].iter().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
+                let kind: CodeWord = if bytes.get(equals) == Some(&b'=') && bytes.get(equals + 1) != Some(&b'=') {
+                    CodeWord::Property
+                } else if KEYWORDS.contains(&word) || (is_line_start && word == "View") {
+                    CodeWord::Keyword
+                } else if word.len() > 1 && word.starts_with('x') && word[1..].bytes().all(|byte| byte.is_ascii_digit()) {
+                    // A size with no width: `x110`.
+                    CodeWord::Number
+                } else if was_after_equals {
+                    CodeWord::Value
+                } else if is_line_start {
+                    CodeWord::Kind
+                } else {
+                    CodeWord::Name
+                };
+                each(at, end, kind);
                 at = end;
             }
-            _ => {
-                is_line_start = false;
+            _ if byte.is_ascii_punctuation() => {
+                each(at, at + 1, CodeWord::Symbol);
+                is_after_equals = byte == b'=';
                 at += 1;
+                if byte == b'{' {
+                    is_line_start = true;
+                    continue;
+                }
             }
+            _ => at += 1,
         }
+        is_line_start = false;
     }
+}
+
+/// The byte after a number whose second byte is at `from`: its digits,
+/// a point between digits, and a size's `x` (`48x48`, `220x`).
+fn end_of_number(bytes: &[u8], mut from: usize) -> usize {
+    while let Some(byte) = bytes.get(from) {
+        let next: Option<u8> = bytes.get(from + 1).copied();
+        let goes_on: bool = match byte {
+            b'0'..=b'9' => true,
+            b'.' => next.is_some_and(|next| next.is_ascii_digit()),
+            b'x' => !next.is_some_and(|next| next.is_ascii_alphabetic() || next == b'_'),
+            _ => false,
+        };
+        if !goes_on {
+            break;
+        }
+        from += 1;
+    }
+    from
 }
 
 /// The byte after the quote that closes a string whose letters start at
@@ -240,10 +294,12 @@ mod tests {
         out
     }
 
-    /// A `.gogo` file's words come out as what they are: keywords and
-    /// kinds that begin a line, properties before their `=`, values,
-    /// styles, quoted words with their key, numbers, colors, sizes and
-    /// comments. A string of three quotes runs on over its lines.
+    /// A `.gogo` file's words come out as what they are, by the part they
+    /// play: keywords anywhere, kinds that begin a line, names,
+    /// properties before their `=`, values after it, references, styles
+    /// after their `.`, quoted words with their key, numbers with their
+    /// units, colors, sizes, comments and the marks between. A string of
+    /// three quotes runs on over its lines.
     ///
     /// Red when a word is read as another kind, a comment's `//` inside
     /// quotes starts a comment, or a long string ends at its line.
@@ -253,45 +309,104 @@ mod tests {
         let words = words_of(&[
             "View menu {",
             "    // The tools.",
-            "    Button copy .Tool, text=\"Copy // all\"/copyText, width=48x48, background=#2C2F38",
+            "    Button copy .Tool, text=\"Copy // all\"/copyText, width=48x48, background=#2C2F38, halign=center",
             "    when hovered copy.opacity = 0.5",
-            "    EffectTile btnColorize label=$item.title, on:tapped=btnColorize, is_on=true",
-            "    repeat rows by $item.id {",
+            "    EffectTile btnColorize label=$item.title, on:tapped=Tapped, is_on=true, delay=200ms, height=x110",
+            "    repeat rows by $item.id { Label text=\"a\" }",
             "        Label notes text=rich\"\"\"",
             "            A line // not a comment",
             "        \"\"\", padding=-4",
         ]);
         let expected: Vec<(&str, CodeWord)> = vec![
             ("View", Keyword),
+            ("menu", Name),
+            ("{", Symbol),
             ("// The tools.", Comment),
             ("Button", Kind),
-            (".Tool", Style),
+            ("copy", Name),
+            (".", Symbol),
+            ("Tool", Style),
+            (",", Symbol),
             ("text", Property),
-            ("\"Copy // all\"/copyText", Quoted),
+            ("=", Symbol),
+            ("\"Copy // all\"", Quoted),
+            ("/copyText", Reference),
+            (",", Symbol),
             ("width", Property),
+            ("=", Symbol),
             ("48x48", Number),
+            (",", Symbol),
             ("background", Property),
+            ("=", Symbol),
             ("#2C2F38", Number),
+            (",", Symbol),
+            ("halign", Property),
+            ("=", Symbol),
+            ("center", Value),
             ("when", Keyword),
+            ("hovered", Keyword),
             ("copy.opacity", Property),
+            ("=", Symbol),
             ("0.5", Number),
             ("EffectTile", Kind),
+            ("btnColorize", Name),
             ("label", Property),
-            ("$item.title", Value),
+            ("=", Symbol),
+            ("$item.title", Reference),
+            (",", Symbol),
             ("on:tapped", Property),
+            ("=", Symbol),
+            ("Tapped", Value),
+            (",", Symbol),
             ("is_on", Property),
-            ("true", Number),
+            ("=", Symbol),
+            ("true", Keyword),
+            (",", Symbol),
+            ("delay", Property),
+            ("=", Symbol),
+            ("200", Number),
+            ("ms", Comment),
+            (",", Symbol),
+            ("height", Property),
+            ("=", Symbol),
+            ("x110", Number),
             ("repeat", Keyword),
+            ("rows", Name),
             ("by", Keyword),
-            ("$item.id", Value),
+            ("$item.id", Reference),
+            ("{", Symbol),
             ("Label", Kind),
             ("text", Property),
+            ("=", Symbol),
+            ("\"a\"", Quoted),
+            ("}", Symbol),
+            ("Label", Kind),
+            ("notes", Name),
+            ("text", Property),
+            ("=", Symbol),
             ("rich\"\"\"", Quoted),
             ("            A line // not a comment", Quoted),
             ("        \"\"\"", Quoted),
+            (",", Symbol),
             ("padding", Property),
+            ("=", Symbol),
             ("-4", Number),
         ];
         assert_eq!(words, expected.into_iter().map(|(text, word)| (text.to_string(), word)).collect::<Vec<_>>());
+    }
+
+    /// The colors are Godot's script editor's: its dark theme's for light
+    /// text, its light theme's for dark text.
+    ///
+    /// Red when a kind of word wears another color than Godot gives it.
+    #[test]
+    fn code_wears_godots_colors() {
+        let color_of = |text: u32, word: CodeWord| CodeColors::new(Color_Straight_Srgb_4xU8_RGBA::opaque(text)).of(word).color.map(|color| color.0);
+        // Godot's keyword_color (1, 0.44, 0.52); comment_color white at
+        // half.
+        assert_eq!(color_of(0xE0E0E0, CodeWord::Keyword), Some([0xFF, 0x70, 0x85, 0xFF]));
+        assert_eq!(color_of(0xE0E0E0, CodeWord::Comment), Some([0xFF, 0xFF, 0xFF, 0x80]));
+        // Its light theme's keyword_color (0.9, 0.135, 0.51).
+        assert_eq!(color_of(0x202020, CodeWord::Keyword), Some([0xE6, 0x22, 0x82, 0xFF]));
     }
 }

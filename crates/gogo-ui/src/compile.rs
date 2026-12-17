@@ -1211,6 +1211,9 @@ pub struct Compiler<'a> {
     /// a page's pose on the same instance wins.
     /// The last part of each: the file the block is in (`AstProp::origin`).
     deferred_whens: Vec<(State, Vec<AstItem>, u32, bool, u16)>,
+    /// Each `unused_keys_to=` name, in its scope (`inst/files`), with its
+    /// line and file: checked once every box is built.
+    unused_keys_names: Vec<(String, u32, u16)>,
     /// The line each box's words are written on
     /// (`CompileOptions::keeps_word_lines`).
     word_lines: WordLines,
@@ -1675,6 +1678,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         local_keys: Keys::default(),
         local_images: Images::default(),
         deferred_whens: Vec::new(),
+        unused_keys_names: Vec::new(),
         word_lines: WordLines::default(),
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
@@ -5740,7 +5744,7 @@ impl<'a> Compiler<'a> {
     /// (GPAR30 — `font_color=accent` used to fall through to the white
     /// default with a clean build).
     fn is_color_key(key: PropKey) -> bool {
-        matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+        matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// A palette word's bytes for one mode, following override links and
@@ -6701,6 +6705,44 @@ impl<'a> Compiler<'a> {
         prop
     }
 
+    /// `unused_keys_to=files` on an Input's line: the name of the List or
+    /// Tree that takes the field's unused keys, in the scope it is written
+    /// in (`inst/files` in a widget's body), checked once every box is
+    /// built (`check_unused_keys_names`).
+    ///
+    /// Needed apart from `prop_checked_inner`: the name is a box's, not a
+    /// word of the property's own. Out of line because few lines write it.
+    #[cold]
+    #[inline(never)]
+    fn unused_keys_to_prop(&mut self, p: &AstProp) -> Option<Prop> {
+        let Some(name) = p.value.as_ident() else {
+            self.error("G2039", p.line, "`unused_keys_to=` names a List or a Tree of the page: `unused_keys_to=files`");
+            return None;
+        };
+        if self.in_when > 0 {
+            self.error("G2039", p.line, "`unused_keys_to=` is written on the Input's own line — a `when` cannot send the keys elsewhere");
+            return None;
+        }
+        let scoped: String = self.scoped_name(name, false);
+        let value: Value = Value::VIdent(self.intern(&scoped));
+        self.unused_keys_names.push((scoped, p.line, self.origin));
+        Some(Prop { key: PropKey::UnusedKeysTo, value })
+    }
+
+    /// Refuses each `unused_keys_to=` that names no List or Tree of the
+    /// page (G2039).
+    fn check_unused_keys_names(&mut self) {
+        for (name, line, origin) in std::mem::take(&mut self.unused_keys_names) {
+            self.origin = origin;
+            let shown: &str = name.rsplit('/').next().unwrap_or(&name);
+            match self.page.find(&name).map(|node| self.page.nodes[node].kind) {
+                Some(Kind::List | Kind::Tree) => {}
+                Some(kind) => self.error("G2039", line, format!("`unused_keys_to={shown}` names a {} — the keys a field does not use go to a List or a Tree, which picks its rows by them", kind_name(kind))),
+                None => self.error("G2039", line, format!("`unused_keys_to={shown}`: no List or Tree named `{shown}` here")),
+            }
+        }
+    }
+
     /// `text_theme=Reader` on a node's line: the text theme it picks.
     ///
     /// Needed apart from `prop_checked_inner`: a text theme is read when
@@ -6759,6 +6801,9 @@ impl<'a> Compiler<'a> {
         }
         if matches!(key, PropKey::TextTheme) {
             return self.text_theme_prop(p);
+        }
+        if matches!(key, PropKey::UnusedKeysTo) {
+            return self.unused_keys_to_prop(p);
         }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap
@@ -10946,6 +10991,7 @@ impl<'a> Compiler<'a> {
             self.compile_anim_decl(i, &decls, &mut anim_compiled, &mut anim_stack);
         }
         self.bind_self_anims();
+        self.check_unused_keys_names();
         // Top-level `when <arrangement> { node.prop = value }`.
         let deferred = std::mem::take(&mut self.deferred_whens);
         let mut seat_claims: Vec<(NodeId, StrId, State, u32)> = Vec::new();

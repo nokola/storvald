@@ -1264,7 +1264,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 // quarter, which shows on a light page and a dark one.
                 let [red, green, blue, alpha]: [u8; 4] = color.0;
                 let selection: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * 64 + 127) / 255) as u8]));
-                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection };
+                // `highlight_color=`; unwritten, the selection's at half its
+                // strength: a place both selected and highlighted stands out.
+                let mut half: Color_Straight_Srgb_4xU8_RGBA = selection;
+                half.0[3] /= 2;
+                let highlight: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::HighlightColor, opacity).unwrap_or(half);
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight };
                 crate::document::push_draws(view, origin, &look, out);
             }
         }

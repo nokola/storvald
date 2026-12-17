@@ -32,6 +32,15 @@ page {
                     Radio window .ToolPick { Label text="Window", font_size=12, font_color=$ink }
                 }
                 Rectangle width=1, height=16, color=$rule
+                // How the screen is held. A size picked shows its own way
+                // (a phone and a tablet upright, a window on its side), and
+                // these turn it. Greyed out under Fill: the pane's size does
+                // not turn.
+                choice orientation value=portrait, on:change=OrientationPicked {
+                    Radio portrait .ToolPick { Label text="Portrait", font_size=12, font_color=$ink }
+                    Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
+                }
+                Rectangle width=1, height=16, color=$rule
                 // On: the box under the mouse has an outline, and a click
                 // lands on the line that wrote it. On until turned off.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled

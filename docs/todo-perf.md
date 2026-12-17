@@ -1719,6 +1719,14 @@ ideas, and what the code says:
       fix): the read is in `toolbar_laying_kind`, `#[inline(never)]`,
       called for a Toolbar alone. PENDING - GitHub's run of the push
       that carries it, to show the rise gone.
+      - CHECKED 2026-12-17, GitHub's run of `186904e` (green):
+        `laying_kind` is inlined again, gone from the lists. A list
+        page's second first frame is still +0.47 % against `daaa8f7`
+        (8,108,397 to 8,146,143), a splitter's drag step +0.21 %: of it
+        `memcpy` +20,911, there since `dbc784b`, and about +16,000 in
+        `Lay::content_min`, `place_children` and `place_stack`, which
+        hold `laying_kind`'s code again. Under the job's bar. PENDING -
+        what the `memcpy` copies more of since the Toolbar push.
   - RED 2026-12-17, GitHub's run of `fe9b965` (the line that places a
     widget, `template More`), against `dbc784b`: a dock drop +0.38 %
     (2,202,936 to 2,211,413), all of it `memcmp` (+8,477), as at

@@ -3147,6 +3147,17 @@ List picker select=many, spacing=4 {
   keyboard, and neither is ever selected). A `Button`
   inside a row takes its own presses — tapping it fires the button, not
   the row (WP semantics).
+- **A field picks in its List** with `unused_keys_to=` on the Input
+  (`Input search unused_keys_to=results`): while the field has the
+  keyboard, the keys it does not use go to the List or Tree it names.
+  Down and Up pick the row after and before the one picked (with none
+  picked, Down the first and Up the last), Page Down and Page Up a
+  view's length, as below; the row picked scrolls into view, and a
+  changed pick raises `change` as a tap does. The field keeps its
+  typing, its Left, Right, Home, End and its Enter: code opens the row
+  picked at the field's `change`. In a widget's body the name is a box
+  of that body. A List with `select=off` picks nothing. A name of no
+  List or Tree does not build (G2039).
 - **Home, End and the page keys**, with the keyboard's cursor on a row:
   Home and End go to the first and the last row. Page Down goes to the
   last row whole in view, and from that row one view's length further;
@@ -4912,7 +4923,11 @@ View saved {
   pressed, of a Markdown link and of a link code wrote, the mouse shows
   the system's hand: TurboDot's window does it, and a host with a window
   of its own reads `Program::mouse_cursor()` (`MouseCursor::Hand` or
-  `Arrow` there; with no TurboDot, `input.mouse_cursor()`). Not built yet: Tab
+  `Arrow` there; with no TurboDot, `input.mouse_cursor()`). Over the
+  rest of a Document's text and over an `Input`, whose words a drag
+  selects, it shows the system's text cursor (`MouseCursor::Text`); over
+  a disabled one, a scroll bar and the nodes written in a Document, the
+  arrow. Not built yet: Tab
   and Enter on a `Run`, and a press on a run code makes.
 - `{name}` lays the Label's child `name` into the line: a picture, a
   Button or a widget between the words, as one letter that never
@@ -5420,13 +5435,19 @@ host.frame(0.0);
   again itself, so it never shows in old looks.
 - **Code in its colors.** `reader.read_code(text, Syntax::Gogo)` reads a
   `.gogo` file as `read_plain` does, a block a line, each word in the
-  color of what it is: a keyword (`View`, `when`), a kind that begins a
-  line (`Button`, a widget's name), a property before its `=`, a
-  `$value`, a `.Style`, words in quotes, a number or a color, a comment.
-  The colors come from the Document's text color: a dark page's set for
-  light text, a light page's for dark text, and a text whose color turns
-  is read again in the new set. They only paint: a colored line takes
-  the room a plain one does. `Syntax::None` is `read_plain`.
+  color of the part it plays (`syntax::CodeWord`): a keyword (`View`,
+  `when`, `hovered`, `true`), the kind that begins a line (`Button`, a
+  widget's name), a name (`copy`), a property before its `=`, a word
+  after it (`center`, a handler), a `$value` or a text's `/key`, a
+  `.Style`, words in quotes, a number or a color (its unit dimmed), a
+  comment, the marks between (`{ , = .`). The colors are Godot's script
+  editor's, as gogo's Godot plugin colored a file: a kind in Godot's
+  engine type color, a property in its member color, a `$value` in its
+  annotation color. They come from the Document's text color: Godot's
+  dark theme's set for light text, its light theme's for dark text, and
+  a text whose color turns is read again in the new set. They only
+  paint: a colored line takes the room a plain one does. `Syntax::None`
+  is `read_plain`.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves
@@ -5484,6 +5505,13 @@ host.frame(0.0);
   line's first row, in a margin as wide as the largest number: the words
   move right by it, and a press, a selection and its highlight follow
   them. A Markdown text has no lines to number and shows none.
+- **Code highlights places of the text** with
+  `Runtime::highlight_places(node, &places)`, each place a range of the
+  text it wrote, as `select_places` takes one: every place a search
+  found, at once. Their words show over `highlight_color=`; unwritten,
+  the selection's color at half its strength, so a place both
+  highlighted and selected shows stronger than the others. They stay
+  until the next call (an empty list takes them away) or a new text.
 - **A picture alone in its paragraph is a block**, as wide as the text at
   most, where its text theme's `picture halign=` puts it (left
   unwritten). Its height is guessed from its size once known. One that

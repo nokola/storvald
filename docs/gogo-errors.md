@@ -1704,6 +1704,42 @@ error[G2038]: this text has more of Markdown than a sentence (a heading, a list,
 Fix: turn the feature on (`features = ["markdown"]`), or write the text
 as sentences, one Label each.
 
+## G2039 — `unused_keys_to=` names no List or Tree of the page
+
+`unused_keys_to=` on an Input sends the keys the field does not use (Up,
+Down, Page Up, Page Down) to a List or a Tree, which picks its rows by
+them. The word names that List or Tree, as a `when` line names a box: in
+a widget's body, a box of the same body. A name that is no box, a box of
+another kind, a name in quotes, and the word in a `when` (the keys would
+go one place or another as a state comes and goes) do not build.
+
+Wrong:
+
+```kdl error=G2039
+View page {
+    Column {
+        Input search unused_keys_to=results
+        Label results text="No results"
+    }
+}
+```
+
+Fix (name the List the field sorts out):
+
+```kdl
+View page {
+    Column {
+        Input search unused_keys_to=results
+        List results height=200 {
+            empty { }
+            repeat rows by $item.name {
+                ListItem { Label text=$item.name }
+            }
+        }
+    }
+}
+```
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value

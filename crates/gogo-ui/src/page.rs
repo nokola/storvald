@@ -1377,6 +1377,14 @@ pub enum PropKey {
     /// `line_numbers=true` on a Document: each line of plain text has its
     /// number beside it, in a margin at the left as wide as the largest.
     LineNumbers,
+    /// `highlight_color=` on a Document: the color under the words code
+    /// highlighted (`Runtime::highlight_places`). Unset: the selection's
+    /// color at half its strength.
+    HighlightColor,
+    /// `unused_keys_to=files` on an Input: the List or Tree that takes the
+    /// keys the field does not use (Up, Down, Page Up, Page Down), and
+    /// picks its rows by them while the field keeps the keyboard.
+    UnusedKeysTo,
     Other(StrId),
 }
 
@@ -1517,6 +1525,8 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("leaf", PropKey::LeafProp),
     ("type", PropKey::RowType),
     ("line_numbers", PropKey::LineNumbers),
+    ("highlight_color", PropKey::HighlightColor),
+    ("unused_keys_to", PropKey::UnusedKeysTo),
 ];
 
 impl PropKey {
@@ -1544,7 +1554,7 @@ impl PropKey {
     /// moves alpha alone, and whose anim layer stores `VNum` alphas for
     /// `compose_anim` to put on the ladder's hue.
     pub fn is_color(self) -> bool {
-        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
@@ -1846,14 +1856,14 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Arc => &[BOX, &[PropKey::Color, PropKey::ColorA, PropKey::From, PropKey::Sweep, PropKey::Thickness, PropKey::Dash]],
         // A Slider's `background=` is its track, `color=` the filled part.
         Kind::Slider => &[BOX, &[PropKey::Background, PropKey::CornerRadius, PropKey::Color, PropKey::Value, PropKey::Min, PropKey::Max, PropKey::Step]],
-        Kind::Input => &[BOX, PLATE, PADDING, TEXT, &[PropKey::PlaceholderText, PropKey::MaxLength, PropKey::SelectionColor]],
+        Kind::Input => &[BOX, PLATE, PADDING, TEXT, &[PropKey::PlaceholderText, PropKey::MaxLength, PropKey::SelectionColor, PropKey::UnusedKeysTo]],
         Kind::Check | Kind::Radio => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp]],
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::HighlightColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],

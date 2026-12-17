@@ -101,11 +101,12 @@ impl Phase {
 
 /// The shape of the mouse's cursor over a page (`Input::mouse_cursor`).
 ///
-/// Needed so a reader sees which words open something before a click:
-/// a host with a window shows the system's own cursor of that shape.
+/// Needed so a reader sees what a click does before it: open a link,
+/// select words, move a bar. A host with a window shows the system's own
+/// cursor of that shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseCursor {
-    /// The system's arrow: over everything but a link.
+    /// The system's arrow: over everything but these.
     #[default]
     Arrow,
     /// The system's hand: over a link's words (a `Run` with `url=` or
@@ -116,16 +117,21 @@ pub enum MouseCursor {
     ResizeColumn,
     /// The system's arrows up and down: over a Splitter of a Column.
     ResizeRow,
+    /// The system's text cursor (an I-beam): over words a press and a
+    /// drag select, an `Input`'s and a `Document`'s, but a link's.
+    Text,
 }
 
 /// The cursor the mouse shows over `node` at `at`, as drawn on the frame
-/// `f`: the hand on the words of a link a click there would open, else
-/// the arrow.
+/// `f`: the hand on the words of a link a click there would open, the
+/// text cursor over an `Input` and a `Document`, whose words a drag
+/// selects, else the arrow.
 ///
 /// A `Run` the hit names is one that takes a press (`draw::hit`); a link
 /// code wrote is found on its Label or its Document, on its letters
-/// alone, with no finger's reach around them. A task's words and a
-/// disabled text keep the arrow.
+/// alone, with no finger's reach around them. A disabled box, a scroll
+/// bar and the nodes written in a Document (a title over its text) keep
+/// the arrow.
 fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at: PointEpx) -> MouseCursor {
     let Some(node) = node else { return MouseCursor::Arrow };
     if page.nodes[node].kind == Kind::Splitter {
@@ -140,7 +146,20 @@ fn cursor_over(page: &Page, rt: &Runtime, f: Frame<'_>, node: Option<NodeId>, at
         Kind::Label | Kind::Document => matches!(crate::draw::words_tap_at(page, f, node, at, Epx::ZERO), Some(Tap::Link(_))),
         _ => false,
     };
-    if is_link && !rt.disabled(page, node) { MouseCursor::Hand } else { MouseCursor::Arrow }
+    if rt.disabled(page, node) {
+        return MouseCursor::Arrow;
+    }
+    // A Document's text starts under the nodes written in it (a title).
+    let is_over_text = || {
+        page.documents.iter().find(|view| view.node == node).is_some_and(|view| at.y >= f.rects()[node.index()].y + view.text_origin.y - view.scroll)
+    };
+    match page.nodes[node].kind {
+        _ if is_link => MouseCursor::Hand,
+        _ if rt.scroll_bars.under_mouse.is_some() => MouseCursor::Arrow,
+        Kind::Input => MouseCursor::Text,
+        Kind::Document if is_over_text() => MouseCursor::Text,
+        _ => MouseCursor::Arrow,
+    }
 }
 
 /// What `on:hover=` tells its box.
@@ -2664,6 +2683,19 @@ impl Input {
                 return events;
             }
         }
+        // A field's keys it does not use, sent to a List or a Tree
+        // (`unused_keys_to=`): its rows are picked by them, and the field
+        // keeps the keyboard.
+        if in_field
+            && matches!(k, Key::Up | Key::Down | Key::PageUp | Key::PageDown)
+            && let Some(f) = self.focus
+            && let Some(list) = res.ident(page, f, PropKey::UnusedKeysTo).and_then(|name| page.find(name))
+        {
+            if hears_keys(page, rt, f) {
+                self.pick_row_by_unused_key(page, rt, res, rects, list, k, &mut events);
+            }
+            return events;
+        }
         match k {
             Key::Tab | Key::TabBack => {
                 let target: Option<NodeId> = self.tab_stop(page, rt, res, self.focus, k == Key::TabBack);
@@ -3205,6 +3237,42 @@ impl Input {
         }
     }
 
+    /// Picks the row of `list`, a List or a Tree, that a key a field does
+    /// not use moves to (`unused_keys_to=`): Up and Down the row before
+    /// and after the one picked, Page Up and Page Down a view's length, as
+    /// on the list's own rows; with no row picked, Down and Page Down the
+    /// first, Up and Page Up the last. The row is scrolled into view, and
+    /// a changed pick raises `change` on it, as a tap's does.
+    ///
+    /// Needed so a field that sorts out a list (Ctrl+P's box) picks in it
+    /// while it keeps the keyboard: typing and picking need no press
+    /// between them.
+    ///
+    /// Gotcha: no row that way, a list with `select=off` and a list whose
+    /// `repeat` has no `by` pick nothing.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_row_by_unused_key(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], list: NodeId, k: Key, events: &mut EventList) {
+        let rows: Vec<RowAt> = rt.rows_in_order(page, list).into_iter().filter(|row| is_row_reachable(page, rt, res, *row)).collect();
+        let picked: Option<ItemKey> = rt.selected_keys(page, list).into_iter().next();
+        let at: Option<usize> = picked.as_ref().and_then(|key| rows.iter().position(|row| rt.key_at(page, *row) == Some(key)));
+        let target: Option<RowAt> = match (at, k) {
+            (None, Key::Down | Key::PageDown) => rows.first().copied(),
+            (None, _) => rows.last().copied(),
+            (Some(at), Key::Down) => rows.get(at + 1).copied(),
+            (Some(at), Key::Up) => at.checked_sub(1).map(|before| rows[before]),
+            (Some(at), _) => {
+                let one: Option<RowAt> = if k == Key::PageDown { rows.get(at + 1).copied() } else { at.checked_sub(1).map(|before| rows[before]) };
+                rt.row_node(page, rows[at]).and_then(|row| self.row_key_target(page, rt, res, rects, row, k)).or(one)
+            }
+        };
+        let Some(key) = target.and_then(|row| rt.key_at(page, row)).cloned() else { return };
+        let is_changed: bool = rt.set_selected(page, list, std::slice::from_ref(&key)).unwrap_or(false);
+        rt.ask_to_reveal(list, &key, None);
+        if is_changed && let Some(row) = target.and_then(|target| rt.row_node(page, target)) {
+            self.push_row_change(page, rt, row, events);
+        }
+    }
+
     /// The row Home, End, Page Up or Page Down moves the keyboard's
     /// cursor to from the row `row`.
     ///
@@ -3670,7 +3738,8 @@ impl Input {
     }
 
     /// The cursor the mouse shows where it hovers on this page: the hand
-    /// over a link's words, else the arrow. It follows `hover_sample`
+    /// over a link's words, the text cursor over words a drag selects, a
+    /// Splitter's arrows, else the arrow. It follows `hover_sample`
     /// and `unhover`; a page the mouse is not over answers the arrow.
     ///
     /// Needed by a host with a window: it shows the system's cursor of

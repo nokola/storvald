@@ -88,8 +88,6 @@ struct GoTo {
     /// The box showed in this frame: its field takes the keyboard after
     /// the layout that shows it (`Host::focus`).
     is_focus_due: bool,
-    /// The files it lists, first to last.
-    shown: Vec<String>,
 }
 const EMPTY_NOTE: &str = "This folder is empty.";
 const GONE_NOTE: &str = "Missing folder";
@@ -221,7 +219,7 @@ impl ProjectPage {
     fn open_go_to(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.go_to_text, "");
         host.ui.set_visible(NAMES.go_to, true);
-        self.go_to = Some(GoTo { is_focus_due: true, shown: Vec::new() });
+        self.go_to = Some(GoTo { is_focus_due: true });
         self.show_go_to(host);
     }
 
@@ -263,9 +261,6 @@ impl ProjectPage {
         let first: Vec<ItemKey> = shown.first().map(|path| ItemKey::from(path.as_str())).into_iter().collect();
         // An error: more than one key, which this is not.
         let _ = host.ui.set_selected(NAMES.go_to_files, &first);
-        if let Some(go_to) = self.go_to.as_mut() {
-            go_to.shown = shown;
-        }
     }
 
     /// Opens the file at `path` from the Ctrl+P box, as a press on its row
@@ -796,17 +791,18 @@ impl Page<AppState> for ProjectPage {
             Handler::FolderOpened(_, true) => self.read_rows(host),
             // A folder closed: the tree has folded its rows away.
             Handler::FolderOpened(_, false) => {}
-            // The path of the file whose pane the button is in: its row's
-            // key.
             Handler::GoToTyped => self.show_go_to(host),
-            // Enter in the field: the first file listed.
+            // Enter in the field: the file picked, the first listed until
+            // Up or Down picks another.
             Handler::GoToPicked => {
-                if let Some(path) = self.go_to.as_ref().and_then(|go_to| go_to.shown.first().cloned()) {
+                if let Some(ItemKey::Str(path)) = host.ui.selected_keys(NAMES.go_to_files).into_iter().next() {
                     self.go_to_file(host, path);
                 }
             }
             Handler::GoToFile(ItemKey::Str(path)) => self.go_to_file(host, path),
             Handler::GoToFile(_) => {}
+            // The path of the file whose pane the button is in: its row's
+            // key.
             Handler::PathCopied(_) => {
                 if let Some(ItemKey::Str(path)) = host.ui.runtime.item_key(&host.ui.page, event.node) {
                     let path: String = path.clone();

@@ -2196,6 +2196,47 @@ its project page for Ctrl+P (`src/project_page.rs`).
 
 ---
 
+## How do I let a search field pick in the list it sorts out?
+
+Someone types "pln" in your program's search field, and the list under
+it shows three files. They want the second. Down moves the keyboard out
+of the field and into the list, so the next letter they type goes
+nowhere, and they reach for the mouse.
+
+Write `unused_keys_to=` on the field, naming the list:
+
+```kdl
+View page {
+    Column {
+        Input search width=300, unused_keys_to=results, on:edit=Typed, on:change=Opened
+        List results width=300, height=200, select=one {
+            empty { }
+            repeat rows by $item.name {
+                ListItem { Label text=$item.name }
+            }
+        }
+    }
+}
+```
+
+That one word does two things for you. Up, Down, Page Up and Page Down,
+which a one-line field does not use, now pick a row of `results` and
+scroll it into view. And the field keeps the keyboard: typing, Left,
+Right, Home, End and Enter stay its own.
+
+Your code does the rest. At each `Typed` it fills the list and picks
+the first row (`set_selected`), so Enter alone takes the best match. At
+`Opened` (Enter) it reads the row picked (`selected_keys`) and opens it.
+Storvald's Ctrl+P box does both (`src/project_page.rs`).
+
+A name that is no List or Tree does not build:
+
+```text
+error[G2039]: `unused_keys_to=results` names a Label — the keys a field does not use go to a List or a Tree, which picks its rows by them
+```
+
+---
+
 ## How do I bring the user back to the pages they left, after the phone ended the program?
 
 Someone is writing a note in your program. They switch to their
@@ -4050,9 +4091,10 @@ Three things to know:
 A host with its own window also shows the cursor's shape: it reads
 `Program::mouse_cursor()` after each move of the mouse and each frame,
 and shows the system's hand for `MouseCursor::Hand` (the mouse is over a
-link's words), its two resize cursors for `MouseCursor::ResizeColumn` and
-`MouseCursor::ResizeRow` (over a `Splitter`), and its arrow for
-`MouseCursor::Arrow`.
+link's words), its text cursor for `MouseCursor::Text` (over the words of
+an `Input` or a `Document`, which a drag selects), its two resize cursors
+for `MouseCursor::ResizeColumn` and `MouseCursor::ResizeRow` (over a
+`Splitter`), and its arrow for `MouseCursor::Arrow`.
 
 A host with its own window reads `Program::is_mouse_captured()` after
 each frame: on true it hides and holds the cursor and hands the device's

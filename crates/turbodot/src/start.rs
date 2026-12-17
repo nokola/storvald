@@ -1978,8 +1978,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// Shows the system's cursor of the shape the pages ask for where
-    /// the mouse is: its hand over a link's words, its resize arrows over a
-    /// `Splitter`, else its arrow.
+    /// the mouse is: its hand over a link's words, its text cursor over
+    /// words a drag selects, its resize arrows over a `Splitter`, else its
+    /// arrow.
     ///
     /// Needed after each move of the mouse, and after each frame: a
     /// click's lift reads again what is under the mouse.
@@ -1994,6 +1995,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             gogo_ui::MouseCursor::Hand => winit::window::CursorIcon::Pointer,
             gogo_ui::MouseCursor::ResizeColumn => winit::window::CursorIcon::ColResize,
             gogo_ui::MouseCursor::ResizeRow => winit::window::CursorIcon::RowResize,
+            gogo_ui::MouseCursor::Text => winit::window::CursorIcon::Text,
         });
         self.cursor_shown = wanted;
     }

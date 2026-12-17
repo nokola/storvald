@@ -3464,7 +3464,10 @@ impl Runtime {
         is_there
     }
 
-    fn ask_to_reveal(&mut self, list: NodeId, key: &ItemKey, hidden: Option<Epx>) {
+    /// Scrolls `list` in the next frame to the row of `key`: to `hidden`
+    /// of it above the view's top, or, with `None`, the least that brings
+    /// it whole into view.
+    pub(crate) fn ask_to_reveal(&mut self, list: NodeId, key: &ItemKey, hidden: Option<Epx>) {
         self.row_reveals.retain(|(of, _, _)| *of != list);
         self.row_reveals.push((list, key.clone(), hidden));
         self.dirty = true;
@@ -5845,6 +5848,29 @@ impl Runtime {
         self.ask_select(node, SelectAsk::Places { start, end: end.max(start) });
     }
 
+    /// Highlights `places` in the text code wrote on the Document `node`,
+    /// each from where its words start to where they end: their words
+    /// show over the Document's `highlight_color=`, until the next call
+    /// or a new text. An empty list highlights nothing.
+    ///
+    /// Needed to show at once every place a search found, the one
+    /// selected among them.
+    ///
+    /// Does nothing on a node that has no text from code.
+    pub fn highlight_places(&mut self, node: impl NodeName, places: &[std::ops::Range<SourceByte>]) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        if kept.highlights.is_empty() && places.is_empty() {
+            return;
+        }
+        let len: usize = kept.source.len();
+        kept.highlights.clear();
+        kept.highlights.extend(places.iter().map(|place| (SourceByte(place.start.0.min(len)), SourceByte(place.end.0.min(len)))));
+        kept.highlights.sort_unstable_by_key(|(start, _)| *start);
+        kept.are_highlights_owed = true;
+        self.dirty = true;
+    }
+
     /// The `on:select` events of the Documents whose selection the last
     /// layout changed, each Document once, with its line's action carried
     /// out first, as an input call does.
@@ -6236,6 +6262,18 @@ impl Runtime {
                     view.mark(selected, has_handles, &at, &page.rich_texts, text);
                     is_changed = true;
                 }
+            }
+            // The highlights: mapped to the blocks once each change, then
+            // the rectangles of their words in the blocks shown.
+            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node)
+                && kept.are_highlights_owed
+            {
+                kept.are_highlights_owed = false;
+                view.set_highlights(&kept.highlights);
+            }
+            if view.is_light_owed(laid.is_changed) {
+                view.light(&at, &page.rich_texts, text);
+                is_changed = true;
             }
             if laid.scroll != scroll {
                 self.scroll[node].y = laid.scroll;
@@ -9249,6 +9287,12 @@ struct DocumentSource {
     asks: Vec<SelectAsk>,
     /// A place the next frame brings into view (`Runtime::select_places`).
     reveal: Option<SourceByte>,
+    /// The places code highlighted (`Runtime::highlight_places`), in
+    /// `source`, in order.
+    highlights: Vec<(SourceByte, SourceByte)>,
+    /// `highlights` changed since the last frame, or the text did: the
+    /// frame maps them to its blocks again.
+    are_highlights_owed: bool,
     /// Blocks read on another thread (`Runtime::set_read_text`), for the
     /// next frame to show in place of a read of `source`.
     read: Option<crate::document::ReadBlocks>,
@@ -9269,6 +9313,8 @@ impl DocumentSource {
             selection: None,
             asks: Vec::new(),
             reveal: None,
+            highlights: Vec::new(),
+            are_highlights_owed: false,
             read,
         }
     }
@@ -9295,6 +9341,8 @@ impl DocumentSource {
         // Its places were places of the text before.
         self.selection = None;
         self.asks.clear();
+        self.are_highlights_owed |= !self.highlights.is_empty();
+        self.highlights.clear();
     }
 }
 

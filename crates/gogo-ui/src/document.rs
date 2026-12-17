@@ -106,6 +106,10 @@ const HEADING_RATIOS: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
 /// A shown block's marks when it has none (`ShownBlock::marked`).
 const NOT_MARKED: (u32, u32) = (u32::MAX, u32::MAX);
 
+/// A shown block's highlight stamp when its rectangles were never made
+/// (`ShownBlock::lit_stamp`).
+const NOT_LIT: u32 = u32::MAX;
+
 /// How much a press selects: a letter's place (a click), a word (a double
 /// click, a long press) or a block (a triple click).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +323,12 @@ pub(crate) struct ShownBlock {
     /// The bytes of its words the marks were made for; `NOT_MARKED` when
     /// none were.
     marked: (u32, u32),
+    /// Its highlighted words' rectangles, from its words' top-left: these
+    /// of `DocumentView::lit`.
+    lit: (u32, u32),
+    /// The `DocumentView::highlight_stamp` they were made for; `NOT_LIT`
+    /// when none were.
+    lit_stamp: u32,
     /// Its bytes of its block's letters, from the block's start: all of
     /// them, or a table cell's.
     letters: (u32, u32),
@@ -425,6 +435,20 @@ pub(crate) struct DocumentView {
     pub(crate) marked_for: Option<(usize, usize)>,
     /// The marks were made for another width or font: each is made again.
     are_marks_stale: bool,
+    /// The places code highlighted (`Runtime::highlight_places`): bytes
+    /// of the blocks' letters, in order.
+    highlights: Vec<(usize, usize)>,
+    /// The rectangles of the shown blocks' highlighted words
+    /// (`ShownBlock::lit`).
+    lit: Vec<RectEpx>,
+    /// `lit` of the frame before, kept so a block that stays in view
+    /// keeps its rectangles without asking the text engine again.
+    lit_before: Vec<RectEpx>,
+    /// Counts each change of `highlights` and of the width or font: a
+    /// shown block whose rectangles carry another count makes them again.
+    highlight_stamp: u32,
+    /// The `highlight_stamp` that `lit` was made for.
+    lit_stamp: u32,
     /// A block written since the last `pictures_landed` had a picture
     /// still loading. A `Cell`: blocks are written through a shared
     /// reference.
@@ -486,6 +510,11 @@ impl DocumentView {
             marks_before: Vec::new(),
             marked_for: None,
             are_marks_stale: false,
+            highlights: Vec::new(),
+            lit: Vec::new(),
+            lit_before: Vec::new(),
+            highlight_stamp: 0,
+            lit_stamp: 0,
             saw_loading: Cell::new(false),
             handles: [None, None],
             columns: Vec::new(),
@@ -684,6 +713,7 @@ impl DocumentView {
             self.measure = at.measure;
             self.is_guess_owed = true;
             self.are_marks_stale = true;
+            self.restamp_highlights();
             is_changed = true;
         }
         if self.is_guess_owed {
@@ -852,7 +882,7 @@ impl DocumentView {
                     };
                     is_changed = true;
                     let letters: (u32, u32) = (0, (self.blocks.letters_end(index) - self.blocks.letters_start(index)) as u32);
-                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED, letters, halign: self.halign_of(kind) }
+                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, letters, halign: self.halign_of(kind) }
                 }
             };
             self.shown.push(block);
@@ -887,7 +917,7 @@ impl DocumentView {
                     self.write_cell_words(index, from, to, at, text, &mut rich_texts[rich.index()]);
                     is_written = true;
                     let halign: TextAlign = self.blocks.table_columns(index)[column];
-                    ShownBlock { index: index as u32, kind, rich, marker: NO_RICH, words, plate: row, marks: (0, 0), marked: NOT_MARKED, letters: (from as u32, to as u32), halign }
+                    ShownBlock { index: index as u32, kind, rich, marker: NO_RICH, words, plate: row, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, letters: (from as u32, to as u32), halign }
                 }
             };
             self.shown.push(shown);
@@ -1450,6 +1480,72 @@ impl DocumentView {
         self.marked_for = selected;
     }
 
+    /// Highlights `places` of the text code wrote, as `sources` maps them
+    /// to bytes of the blocks' letters: their words get rectangles at the
+    /// next `light`.
+    pub(crate) fn set_highlights(&mut self, places: &[(SourceByte, SourceByte)]) {
+        self.highlights.clear();
+        for (start, end) in places {
+            let (from, to): (usize, usize) = (self.sources.words_at(*start), self.sources.words_at(*end));
+            if from < to {
+                self.highlights.push((from, to));
+            }
+        }
+        self.restamp_highlights();
+    }
+
+    /// Makes every shown block's highlight rectangles stale.
+    fn restamp_highlights(&mut self) {
+        self.highlight_stamp = (self.highlight_stamp + 1) % NOT_LIT;
+    }
+
+    /// Whether `light` has work: the shown blocks changed
+    /// (`is_shown_changed`), or the highlights, the width or the font did,
+    /// and there are highlights to show or to take away.
+    pub(crate) fn is_light_owed(&self, is_shown_changed: bool) -> bool {
+        (is_shown_changed || self.lit_stamp != self.highlight_stamp) && !(self.highlights.is_empty() && self.lit.is_empty())
+    }
+
+    /// Makes the rectangles of the highlighted words of the shown blocks
+    /// (`lit`).
+    ///
+    /// Needed after each lay-out that changed the shown blocks or the
+    /// highlights: a block that stays in view keeps its rectangles, so a
+    /// scroll asks the text engine nothing.
+    pub(crate) fn light(&mut self, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
+        let before: Vec<RectEpx> = std::mem::take(&mut self.lit);
+        let mut lit: Vec<RectEpx> = std::mem::take(&mut self.lit_before);
+        lit.clear();
+        for place in 0..self.shown.len() {
+            let shown: ShownBlock = self.shown[place];
+            let first: usize = lit.len();
+            if shown.lit_stamp == self.highlight_stamp {
+                lit.extend_from_slice(&before[shown.lit.0 as usize..shown.lit.1 as usize]);
+            } else {
+                let (start, end): (usize, usize) = self.letters_of(&shown);
+                let from: usize = self.highlights.partition_point(|(_, to)| *to <= start);
+                for &(place_start, place_end) in self.highlights[from..].iter().take_while(|(place_start, _)| *place_start < end) {
+                    self.range_rects(&shown, place_start.max(start) - start, place_end.min(end) - start, at, rich_texts, text, &mut lit);
+                }
+            }
+            self.shown[place].lit = (first as u32, lit.len() as u32);
+            self.shown[place].lit_stamp = self.highlight_stamp;
+        }
+        self.lit = lit;
+        self.lit_before = before;
+        self.lit_stamp = self.highlight_stamp;
+    }
+
+    /// Adds to `out` the rectangles of bytes `from` to `to` of `shown`'s
+    /// letters, from their start, each from its words' top-left.
+    #[allow(clippy::too_many_arguments)]
+    fn range_rects(&self, shown: &ShownBlock, from: usize, to: usize, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
+        let written: &RichText = &rich_texts[shown.rich.index()];
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let bytes: std::ops::Range<usize> = self.written_at(shown, from, written)..self.written_at(shown, to, written);
+        text.rich_range_rects(rich, bytes, out);
+    }
+
     /// Where the selection's handles hang from, in the Document's own
     /// space: the bottom of its first letter and of its last, each `None`
     /// when its end is not in view or the selection has none.
@@ -1632,8 +1728,9 @@ impl TextReader {
     }
 
     /// `text`, code in `syntax`'s language, read as `read_plain` reads
-    /// it, each word in its color (`syntax::CodeColors`): a `.gogo` file's
-    /// kinds, properties and comments apart at a glance. With
+    /// it, each word in its color (`syntax::CodeColors`, Godot's script
+    /// editor's): a `.gogo` file's kinds, properties and comments apart
+    /// at a glance. With
     /// `Syntax::None`, `read_plain`.
     ///
     /// Gotcha: when the Document's colors changed since its reader was
@@ -1745,6 +1842,8 @@ pub(crate) struct DocumentLook {
     pub(crate) opacity: f32,
     /// The highlight under selected words (`selection_color=`).
     pub(crate) selection: Color_Straight_Srgb_4xU8_RGBA,
+    /// The color under the words code highlighted (`highlight_color=`).
+    pub(crate) highlight: Color_Straight_Srgb_4xU8_RGBA,
 }
 
 /// Pushes the draws of `view`'s shown blocks onto `out`, the text's
@@ -1813,6 +1912,11 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
             }
             // A task's item, with no bullet: its box is in its words.
             BlockKind::ListItem { .. } | BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
+        }
+        // Under the selection: a highlighted place that is selected too
+        // shows the two colors over each other.
+        for lit in &view.lit[shown.lit.0 as usize..shown.lit.1 as usize] {
+            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + lit.x, y: words.y + lit.y, ..*lit }, color: look.highlight, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
         }
         for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
             crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
@@ -2201,7 +2305,7 @@ mod tests {
         let (line, plate): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00));
         laid.view.set_looks(BlockLooks { table: TableLooks { border: Some(line), header_background: Some(plate), padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(10.0), y: Epx(20.0) }, &look, &mut draws);
         let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };

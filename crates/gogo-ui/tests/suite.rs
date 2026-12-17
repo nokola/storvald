@@ -134,6 +134,7 @@ mod todo_bugs_motion_and_glide;
 mod todo_bugs_seat_parent_walks;
 mod touch_margin;
 mod untranslated_check;
+mod unused_keys;
 mod whats_new_layout;
 mod widget_anims;
 mod widget_arrangements;

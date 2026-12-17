@@ -1005,7 +1005,7 @@ fn a_gogo_files_page_shows_beside_its_text() {
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Wrong\", font_colr=$ink\n}\n");
     let (problem, words): (Option<String>, Option<String>) = previewed(&mut program, "ui/menu.gogo", "hello");
     let problem: String = problem.expect("the mistake shows");
-    assert!(problem.starts_with("Line 3: ") && problem.ends_with("Showing the last good page."), "{problem}");
+    assert!(problem.starts_with("Line 3: ") && problem.ends_with("Showing last good page."), "{problem}");
     assert_eq!(words, Some("Saved".to_string()), "the last good page stays");
     save(&mut program, "ui/menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=\"Fixed\", font_color=$ink\n}\n");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Fixed".to_string())));
@@ -1154,12 +1154,30 @@ fn a_preview_tries_its_page_on_a_phone() {
     })
     .expect("the file has a preview");
     assert!(is_on, "the press reached the Button drawn under it");
-    // Fill: the pane's size again.
+    // Turned: the phone on its side; a window shows on its side, and
+    // turns upright.
+    let turn = |program: &mut Program<AppState>, radio: NodeId, t: f64| -> (Epx, Epx) {
+        let at: PointEpx = tool(program, radio);
+        tap_at(program, at, t);
+        frame(program, 1.0 / 60.0);
+        let (_, root, ..) = seen(program);
+        (root.w, root.h)
+    };
+    assert_eq!(turn(&mut program, PREVIEW.landscape, 3.5), (Epx(915.0), Epx(412.0)), "a phone on its side");
+    assert_eq!(turn(&mut program, PREVIEW.tablet, 3.6), (Epx(800.0), Epx(1280.0)), "a tablet shows upright");
+    assert_eq!(turn(&mut program, PREVIEW.window, 3.7), (Epx(1280.0), Epx(800.0)), "a window shows on its side");
+    let is_lit = |program: &mut Program<AppState>, radio: NodeId| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(radio)).expect("the file has a preview");
+    assert!(is_lit(&mut program, PREVIEW.landscape) && !is_lit(&mut program, PREVIEW.portrait), "lit as it is held");
+    assert_eq!(turn(&mut program, PREVIEW.portrait, 3.9), (Epx(800.0), Epx(1280.0)), "a window upright");
+    // Fill: the pane's size again, and the way it is held greyed out.
     let fill: PointEpx = tool(&mut program, PREVIEW.fill);
     tap_at(&mut program, fill, 4.0);
     frame(&mut program, 1.0 / 60.0);
     let (pane, root, fit, _, is_phone) = seen(&mut program);
     assert_eq!((fit, root.w, root.h, is_phone), (None, pane.w, pane.h, false), "the pane's size and the window's screen");
+    let is_greyed: bool = in_preview(&mut program, "ui/menu.gogo", |_, host| [PREVIEW.portrait, PREVIEW.landscape].iter().all(|radio| host.ui.runtime.has(*radio, turbodot::gogo::runtime::DISABLED))).expect("the file has a preview");
+    assert!(is_greyed, "greyed out under Fill");
+    assert_eq!(turn(&mut program, PREVIEW.landscape, 4.5), (pane.w, pane.h), "a press turns nothing");
 }
 
 /// A page tried on a phone is drawn smaller in its pane: its color fills
@@ -1242,13 +1260,15 @@ fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize,
 /// whose field takes the keys. With no letters typed it lists the files
 /// opened, the last one first. Typed letters list the files whose path has
 /// them in their order, those with all of them in their own name first;
-/// what git ignores is not listed. Enter opens the first, and the tree
-/// selects it; Esc closes the box.
+/// what git ignores is not listed. The first is picked; Down and Up pick
+/// another while the field keeps the keys. Enter opens the one picked,
+/// and the tree selects it; Esc closes the box.
 ///
 /// Red when Ctrl+P from a file's text does nothing, the field does not
 /// take the keys, the files opened last do not come first, a file with
 /// the letters in its folders comes before one with them in its name, a
-/// file git ignores is listed, or Enter opens nothing.
+/// file git ignores is listed, Down and Up pick nothing, or Enter opens
+/// another file than the one picked.
 #[test]
 fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     let folder: PathBuf = project("go_to");
@@ -1285,13 +1305,20 @@ fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     }
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(listed(&mut program).1, ["docs/plan.md", "pln/a.txt", "planets/moon.txt"], "its name's letters first, then the letters closest; no file git ignores");
+    let picked = |program: &mut Program<AppState>| content(program).runtime.selected_keys(&content(program).page, PROJECT.go_to_files.node());
+    assert_eq!(picked(&mut program), [ItemKey::from("docs/plan.md")], "the first picked");
+    for key in [Key::Down, Key::Down, Key::Up] {
+        program.key(key, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert_eq!(picked(&mut program), [ItemKey::from("pln/a.txt")], "Down, Down, Up: the second");
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     frame(&mut program, 1.0 / 60.0);
     assert!(!listed(&mut program).0, "the box closes");
-    assert_eq!(shown_file(&program).map(|(path, _)| path), Some("docs/plan.md".to_string()), "the file opens");
+    assert_eq!(shown_file(&program).map(|(path, _)| path), Some("pln/a.txt".to_string()), "the file picked opens");
     let selected: Vec<ItemKey> = content(&program).runtime.selected_keys(&content(&program).page, PROJECT.files.node());
-    assert_eq!(selected, [ItemKey::from("docs/plan.md")], "the tree selects it");
+    assert_eq!(selected, [ItemKey::from("pln/a.txt")], "the tree selects it");
     program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
     assert!(listed(&mut program).0);
@@ -1329,18 +1356,28 @@ fn a_gogo_files_text_has_colors_and_line_numbers() {
     });
     assert!(colored.iter().any(|word| word == "View") && colored.iter().any(|word| word == "Label") && colored.iter().any(|word| word == "text"), "its words in their colors: {colored:?}");
     assert!(["1", "2", "3"].iter().all(|number| numbers.iter().any(|shown| shown == number)), "its lines' numbers: {numbers:?}");
+    // Its find bar lies over its text alone: the page beside it stays
+    // where it was.
+    let preview_top: Epx = in_file(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, FILE.preview).y);
+    let text: PointEpx = in_file(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, FILE.code).center());
+    tap_at(&mut program, text, 2.0);
+    program.key(Key::Char('f'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    let (bar, split, preview): (RectEpx, RectEpx, RectEpx) = in_file(&mut program, "ui/menu.gogo", |_, host| (rect(host.ui, FILE.find_bar), rect(host.ui, FILE.split), rect(host.ui, FILE.preview)));
+    assert!(bar.h > Epx::ZERO && bar.right() <= split.x && preview.y == preview_top, "over the text alone: {bar:?} {split:?} {preview:?}");
 }
 
 /// Ctrl+F over a file's text shows the find bar, and its field takes the
-/// keyboard. Typed words are looked for with no notice of capitals: the
-/// first place is selected, and the bar says which of how many it is.
+/// keyboard. Typed words are looked for with no notice of capitals: every
+/// place is lit, the first is selected, and the bar says which of how
+/// many it is.
 /// Enter and the bar's buttons go on, round at the ends. Esc closes the
 /// bar at once, with a place selected. Words selected in the text fill
 /// the field at the next Ctrl+F.
 ///
 /// Red when Ctrl+F in a text that has the keyboard does nothing, the
-/// field does not take the keys, a place is not selected or counted,
-/// Enter or a button does not go on, or Esc leaves the bar.
+/// field does not take the keys, a place is not lit, selected or counted,
+/// Enter or a button does not go on, Esc leaves the bar or the places lit.
 #[test]
 fn ctrl_f_finds_words_in_a_files_text() {
     let folder: PathBuf = project("find_words");
@@ -1370,6 +1407,15 @@ fn ctrl_f_finds_words_in_a_files_text() {
     }
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(look(&mut program), (true, "1 of 3".to_string(), "One".to_string()), "typed: the first place");
+    // Lit: in the text's color at an eighth, a quarter's half (the
+    // selection's).
+    let lit = |program: &mut Program<AppState>| -> usize {
+        in_file(program, "notes.txt", |_, host| {
+            let code: RectEpx = rect(host.ui, FILE.code);
+            host.ui.draws.iter().filter(|draw| matches!(draw, Draw::Quad { rect, color, .. } if color.0[3] == 32 && rect.x >= code.x && rect.right() <= code.right())).count()
+        })
+    };
+    assert_eq!(lit(&mut program), 3, "every place lit");
     program.key(Key::Enter, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(look(&mut program), (true, "2 of 3".to_string(), "one".to_string()), "Enter: the next");
@@ -1385,6 +1431,7 @@ fn ctrl_f_finds_words_in_a_files_text() {
     assert!(program.back(), "Esc is the bar's");
     frame(&mut program, 1.0 / 60.0);
     assert!(!look(&mut program).0, "Esc closes the bar");
+    assert_eq!(lit(&mut program), 0, "and nothing stays lit");
     // The words selected now, "One", fill the field.
     in_file(&mut program, "notes.txt", |_, host| host.ui.set_text(FILE.find_text.node(), "four"));
     ctrl_f(&mut program);

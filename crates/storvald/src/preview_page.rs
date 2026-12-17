@@ -25,7 +25,7 @@ use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
 use crate::project_files::{folder_of, is_in};
-use crate::ui::preview_page::{Handler, NAMES, PAGE, SampleRows, ShownAs, Signal, Size};
+use crate::ui::preview_page::{Handler, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 
 /// The outline of each box the line picked in the file's text makes: the
 /// accent of `look.gogo`.
@@ -89,19 +89,30 @@ const WAIT_FOR_PAGE: Duration = Duration::from_millis(30);
 /// the mouse a little.
 const CLICK_AGAIN_EPX: Epx = Epx(4.0);
 
-/// The screen the page is laid out on for `size`, a pick of the preview's
-/// toolbar: a phone's and a tablet's held upright, a laptop's window;
-/// `None`: the pane.
+/// The screen the page is laid out on for `size` held as `orientation`
+/// says, both picks of the preview's toolbar: a phone's, a tablet's, a
+/// laptop's window; `None`: the pane.
 ///
 /// Needed so a page is tried at the sizes it is written for: its `when
 /// screen` lines and its rows that wrap read the screen's size, and a pane
 /// beside a file's text is a size of no screen.
-pub fn screen_of(size: Size) -> Option<SizeEpx> {
+pub fn screen_of(size: Size, orientation: Orientation) -> Option<SizeEpx> {
+    let screen: SizeEpx = match size {
+        Size::Fill => return None,
+        Size::Phone => SizeEpx::new(412.0, 915.0),
+        Size::Tablet => SizeEpx::new(800.0, 1280.0),
+        Size::Window => SizeEpx::new(1280.0, 800.0),
+    };
+    let is_turned: bool = (screen.w > screen.h) != (orientation == Orientation::Landscape);
+    Some(if is_turned { SizeEpx { w: screen.h, h: screen.w } } else { screen })
+}
+
+/// How the screen of `size` is held when it is picked: a phone and a
+/// tablet upright, a window on its side.
+fn own_orientation(size: Size) -> Orientation {
     match size {
-        Size::Fill => None,
-        Size::Phone => Some(SizeEpx::new(412.0, 915.0)),
-        Size::Tablet => Some(SizeEpx::new(800.0, 1280.0)),
-        Size::Window => Some(SizeEpx::new(1280.0, 800.0)),
+        Size::Window => Orientation::Landscape,
+        Size::Fill | Size::Phone | Size::Tablet => Orientation::Portrait,
     }
 }
 
@@ -353,7 +364,7 @@ fn declares_workspace(folder: &Path) -> bool {
 fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
     let text: String = match std::fs::read_to_string(folder.join(path)) {
         Ok(text) => text,
-        Err(why) => return Preview::without_page(format!("Cannot be read: {why}"), Vec::new(), 0),
+        Err(why) => return Preview::without_page(format!("Can't read file: {why}"), Vec::new(), 0),
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     (text.as_str(), has_longer_texts).hash(&mut *stamp.borrow_mut());
@@ -492,13 +503,17 @@ pub struct PreviewPage {
     /// The readout's height this page wrote last from the settings
     /// (`Settings::why_panel_height`).
     why_height: Option<u32>,
+    /// The screen size picked on the toolbar.
+    size: Size,
+    /// How the screen picked is held, as picked on the toolbar.
+    orientation: Orientation,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -511,6 +526,16 @@ impl PreviewPage {
     pub fn show_line(&mut self, host: &mut Host<AppState>, line: Option<u32>) {
         self.line_shown = line;
         self.mark_boxes(host);
+    }
+
+    /// Lays the page out on the screen picked, held as picked, and lights
+    /// the way it is held; under Fill that pick is greyed out.
+    fn show_screen(&self, host: &mut Host<AppState>) {
+        host.ui.runtime.pick(NAMES.orientation, self.orientation);
+        for radio in NAMES.orientation.radios() {
+            host.ui.runtime.set_state(*radio, gogo::runtime::DISABLED, self.size == Size::Fill);
+        }
+        host.ui.set_child_page_size(NAMES.page, screen_of(self.size, self.orientation));
     }
 
     /// Where the box picked with Pick was written, once: the file's page
@@ -762,7 +787,7 @@ impl PreviewPage {
                 self.hovered = None;
                 self.show_names(host);
             }
-            None if self.shown_stamp.is_some() => problem.push_str(" Showing the last good page."),
+            None if self.shown_stamp.is_some() => problem.push_str(" Showing last good page."),
             None => {}
         }
         host.ui.set_visible(NAMES.problem, !problem.is_empty());
@@ -778,6 +803,7 @@ impl Page<AppState> for PreviewPage {
     /// Compiles the file, so the pane's first frame has its page in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_checked(NAMES.entrances, host.app.settings.plays_preview_entrances);
+        self.show_screen(host);
         self.follow_file(host, WAIT_FOR_PAGE);
     }
 
@@ -797,7 +823,15 @@ impl Page<AppState> for PreviewPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::SizePicked(size) => host.ui.set_child_page_size(NAMES.page, screen_of(size)),
+            Handler::SizePicked(size) => {
+                self.size = size;
+                self.orientation = own_orientation(size);
+                self.show_screen(host);
+            }
+            Handler::OrientationPicked(orientation) => {
+                self.orientation = orientation;
+                self.show_screen(host);
+            }
             Handler::PickToggled(is_on) => self.set_picking(host, is_on),
             // The box picked, held in the state picked.
             Handler::StateForced(shown) => {
