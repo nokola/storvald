@@ -1,4 +1,4 @@
-# `scroll_step` at commit cb93344133f1651c7211a59e74d0e191cb80c1ad: instructions by function, 3325765 in all.
+# `scroll_step` at commit 4851f69e3ac727a8f52d5d73b821fe06b793a9d2: instructions by function, 3325833 in all.
 # A function's own code only: what it calls is counted at the called function.
 690201 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63826 __memcpy_avx_unaligned_erms
+63850 __memcpy_avx_unaligned_erms
 42596 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -72,6 +72,7 @@
 107 <gogo_ui::runtime::Runtime>::resolve_retained
 98 gogo_ui::draw::walk::{closure#1}
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+96 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 93 <gogo_ui::runtime::Runtime>::root_pose
 89 <gogo_ui::layout::LayoutCache>::remember_part
 89 <turbodot::pages::PageStack>::pointer_to
@@ -79,7 +80,6 @@
 86 __memset_avx2_unaligned_erms
 82 gogo_ui::runtime::compose_anim
 74 <gogo_ui::draw::DrawCache>::run
-74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 74 gogo_ui::runtime::compose_anim::{closure#0}
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::input::apply_accum
@@ -100,6 +100,7 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::runtime::Runtime>::set_screen
 45 <core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&gogo_ui::input::Fling, gogo_ui::page::NodeId, (), <gogo_ui::input::Input>::tell_kept::{closure#4}, core::iter::traits::iterator::Iterator::for_each::call<gogo_ui::page::NodeId, <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>::{closure#0}>::{closure#0}>::{closure#0}>
+44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 43 core::ptr::drop_glue::<gogo_ui::layout::Tables>
@@ -111,7 +112,6 @@
 29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 core::slice::sort::stable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 24 gogo_ui::layout::sym_diff_nodes
-22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
 20 <gogo_ui::runtime::Runtime>::build_sentences
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving

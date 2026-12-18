@@ -1,13 +1,13 @@
-# `dock_drop` at commit cb93344133f1651c7211a59e74d0e191cb80c1ad: instructions by function, 2215189 in all.
+# `dock_drop` at commit 4851f69e3ac727a8f52d5d73b821fe06b793a9d2: instructions by function, 2223740 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165514 gogo_ui::runtime::resolve_into
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
-127142 __memcmp_avx2_movbe
+135647 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
-119336 __memcpy_avx_unaligned_erms
+119338 __memcpy_avx_unaligned_erms
 46210 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -143,6 +143,7 @@
 98 <gogo_ui::runtime::Runtime>::scroll_into_view_along
 98 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+95 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 93 <gogo_ui::dock::Dock>::give_nodes
 90 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>'2
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
@@ -153,7 +154,6 @@
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 75 <gogo_ui::runtime::Runtime>::drop_in_dock
-73 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 72 <alloc::raw_vec::RawVec<char>>::grow_one
 72 <gogo_ui::input::Input>::touch
 70 <gogo_ui::runtime::Runtime>::picked_tab_row::<gogo_ui::page::NodeId>
@@ -188,6 +188,7 @@
 46 <gogo_ui::runtime::Runtime>::set_screen
 45 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::group_count::{closure#0}>
 45 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::write_looks::{closure#1}>'2
+44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 43 core::ptr::drop_glue::<gogo_ui::layout::Tables>
@@ -212,7 +213,6 @@
 27 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>
 24 <gogo_ui::dock::Part>::find::<<gogo_ui::runtime::Runtime>::dock_tabs::{closure#0}::{closure#0}>::{closure#0}
 22 <gogo_ui::runtime::Runtime>::set_prop_by_id
-22 <turbodot::pages::PageStack>::get
 22 <turbodot::pages::PageStack>::get_mut
 21 __rustc::__rust_alloc
 20 <gogo_ui::runtime::Runtime>::build_sentences

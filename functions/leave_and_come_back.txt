@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit cb93344133f1651c7211a59e74d0e191cb80c1ad: instructions by function, 109697 in all.
+# `leave_and_come_back` at commit 4851f69e3ac727a8f52d5d73b821fe06b793a9d2: instructions by function, 109909 in all.
 # A function's own code only: what it calls is counted at the called function.
 10547 _int_free_merge_chunk
 7823 free
@@ -12,9 +12,9 @@
 3128 <gogo_ui::anim::Player>::apply_at
 2716 <gogo_ui::input::Input>::tick
 2438 __memcpy_avx_unaligned_erms
+2337 __memcmp_avx2_movbe
 2296 <turbodot::pages::PageUi>::frame
 2278 _int_free_chunk
-2127 __memcmp_avx2_movbe
 2027 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1951 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -83,7 +83,7 @@
 129 <gogo_ui::runtime::Resolved>::override_of_by_id
 126 gogo_ui::layout::diff_pairs::<bool>
 120 <turbodot::pages::PageStack>::order_top
-115 <turbodot::program::Program<storvald_perf::AppState>>::free
+117 <turbodot::program::Program<storvald_perf::AppState>>::free
 112 <gogo_ui::runtime::Resolved>::prop_by_id
 111 core::ptr::drop_glue::<gogo_ui::draw::DrawCache>
 107 <alloc::vec::Vec<gogo_ui::layout::StackLists> as core::ops::drop::Drop>::drop

@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit cb93344133f1651c7211a59e74d0e191cb80c1ad: instructions by function, 16947314 in all.
+# `first_frame_of_list_page` at commit 4851f69e3ac727a8f52d5d73b821fe06b793a9d2: instructions by function, 16944938 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483273 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 708880 parley::shape::shape_text::<()>
 690099 gogo_ui::draw::walk'2
 579190 parley_engine::analysis::analyze_text
-560500 __memcpy_avx_unaligned_erms
+558124 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311407 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -319,7 +319,7 @@
 138 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 132 <gogo_ui::input::Input>::tell_kept
-128 0x000000000510d680
+128 0x000000000510e680
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
