@@ -1895,6 +1895,11 @@ impl TextMeasure for EpxMeasure<'_> {
         e.rich_index_at(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, Px(at.x.0 * scale - drawn.x.0), Px(at.y.0 * scale - drawn.top.0))
     }
 
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
+        let mut e = self.engine.borrow_mut();
+        e.caret_places(text, TextPx::from_epx(font_size, self.px_per_epx), width * self.px_per_epx, font.or(self.font.as_deref()), self.px_per_epx, places);
+    }
+
     /// As `rich_index_at`, for the word at `at`.
     fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
         let mut e = self.engine.borrow_mut();

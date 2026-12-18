@@ -17,6 +17,9 @@ pub fn icon_of(name: &str, is_file: bool, progress: Option<&Progress>) -> ImageK
     if !is_file {
         return icons::FOLDER;
     }
+    if name == crate::chat::FILE_NAME {
+        return icons::CHAT;
+    }
     let lower: String = name.to_ascii_lowercase();
     if let Some(progress) = progress {
         return if progress.percent() >= 100 { icons::TODO_DONE } else { icons::TODO };
@@ -61,5 +64,6 @@ mod tests {
         assert_eq!(icon_of("hero.svg", true, None), icons::IMAGE);
         assert_eq!(icon_of("water.wgsl", true, None), icons::SHADER);
         assert_eq!(icon_of("LICENSE", true, None), icons::OTHER);
+        assert_eq!(icon_of("chat.jsonl", true, None), icons::CHAT);
     }
 }

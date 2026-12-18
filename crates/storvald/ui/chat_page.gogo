@@ -1,0 +1,48 @@
+// A chat with Claude Code, in its pane of a project's page. What was said is
+// one Document that grows; under it what Claude does now, what it asks, and
+// the box the person writes in (`src/chat_page.rs`).
+uses "look.gogo"
+
+// The person's words are a quote with the accent's bar beside it, Claude's
+// are plain.
+text_theme ChatText {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+    quote font_color=$ink
+    quote_bar color=$accent, width=3
+}
+
+View chatPage background=$back {
+    Column width=fill, height=fill {
+        Layers width=fill, height=fill {
+            Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                on:run_activate=LinkPressed
+            Label nothingSaid text="Say what to make or change. Claude works in this project's folder.",
+                halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
+        }
+        // What Claude may do only when the person says so: the command, or
+        // the lines it would change.
+        Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
+            Label questionTitle text="", width=fill, wrap=true, font_size=13, bold=true, font_color=$warn
+            Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText
+            Row width=fill, spacing=8 {
+                Button allow .QuietButton, text="Allow", background=$accent, padding_left=16, padding_right=16, on:activate=AllowPressed
+                Button deny .QuietButton, text="Deny", padding_left=16, padding_right=16, on:activate=DenyPressed
+                Label moreQuestions text="", font_size=12, font_color=$dim, valign=center
+            }
+        }
+        Column width=fill, padding=10, padding_left=16, padding_right=16, spacing=6, background=$side {
+            // What Claude does now, or why a message could not go.
+            Label doing text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+            Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
+            // What was said while Claude is at work: it goes once that is over.
+            Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+            Row width=fill, spacing=8 {
+                Input prompt width=fill, multiline=true, commit_on_enter=true, max_height=220, font_size=14,
+                    placeholder_text="Message Claude. Enter sends, Shift+Enter starts a line.", on:key=PromptKey
+                Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
+                Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
+            }
+        }
+    }
+}

@@ -67,6 +67,7 @@ mod handler_name;
 mod image_window;
 mod images_lint;
 mod input_and_controls;
+mod input_multiline;
 mod input_text;
 mod isolation;
 mod kind_words;

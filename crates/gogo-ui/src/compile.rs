@@ -1068,8 +1068,9 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Bold | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
         PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
         PropKey::ClipText if matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle) => format!("`clip_text=` cuts a Label's text — a {name} folds its own text with `wrap=true`; to cut it, give the {name} a Label (`{name} {{ Label text=\"…\", clip_text=end }}`)"),
-        PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text"),
+        PropKey::Wrap | PropKey::ClipText if kind == Kind::Input => format!("`{word}=` is a Label's word — an Input shows one line of text, or many that fold at its width with `multiline=true`"),
         PropKey::TextHalign | PropKey::TextValign if kind == Kind::Input => format!("`{word}=` places a Label's text in its box — an Input's text starts at its left edge, centered top to bottom"),
+        PropKey::Multiline | PropKey::CommitOnEnter => format!("`{word}=` is for a field the user types in, an Input — a {name} takes no typing"),
         PropKey::Value if kind == Kind::Input => "`value=` on an Input — the field's text is `text=`".to_string(),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::Tab => format!("`{word}=` on a Tab moves nothing — a Tabs places its tabs itself; a tab takes `halign=`, `width=`, `max_width=` and `max_height=`"),
         PropKey::Valign | PropKey::Aspect | PropKey::Overlay if kind == Kind::TreeItem => format!("`{word}=` on a TreeItem moves nothing — a Tree places its rows itself; a row takes `halign=`, `width=`, `max_width=` and `max_height=`"),
@@ -8353,6 +8354,17 @@ impl<'a> Compiler<'a> {
         }
         if kind == Kind::Button {
             self.check_autorepeat(&tmp, n.line);
+        }
+        // Two words of an Input that its count of lines makes pointless.
+        if kind == Kind::Input {
+            let has = |key: PropKey| tmp.props.iter().any(|pr| pr.key == key);
+            let is_multiline: bool = tmp.props.iter().rev().find(|pr| pr.key == PropKey::Multiline).is_some_and(|pr| pr.value != Value::VBool(false));
+            if has(PropKey::CommitOnEnter) && !is_multiline {
+                self.error_in(n.origin, "G2040", n.line, "`commit_on_enter=` says what Enter does in an Input of many lines — this one has one line, and Enter always commits it; write `multiline=true` beside it, or drop the word");
+            }
+            if has(PropKey::UnusedKeysTo) && is_multiline {
+                self.error_in(n.origin, "G2040", n.line, "`unused_keys_to=` on an Input with `multiline=true` — Up, Down, Page Up and Page Down go from line to line there, so no key is left for the list; drop one of the two");
+            }
         }
         // An Image showing an atlas slice: the slice already IS a part of
         // its picture, and a 9-slice always fills its rectangle.

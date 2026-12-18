@@ -616,6 +616,8 @@ keys! {
     CAPTURE_MOUSE: bool = CaptureMouse;
     DEPTH: bool = Depth;
     LINE_NUMBERS: bool = LineNumbers;
+    MULTILINE: bool = Multiline;
+    COMMIT_ON_ENTER: bool = CommitOnEnter;
     // Colors.
     BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Background;
     COLOR: Color_Straight_Srgb_4xU8_RGBA = Color;

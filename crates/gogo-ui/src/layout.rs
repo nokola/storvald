@@ -153,6 +153,20 @@ pub trait TextMeasure {
         index..index
     }
 
+    /// Where a caret can stand in `text`, its lines folded at `width`, as
+    /// a wrapping label draws it: written to `places`, which is empty.
+    ///
+    /// Needed by an Input of many lines (`crate::field`): Up, Down, a
+    /// press and the selection are read from these places.
+    ///
+    /// This default measures each letter alone and folds between words. A
+    /// measure that shapes text answers from its own line breaker.
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut crate::field::CaretPlaces) {
+        crate::field::places_by_letters(text, width, places, |letter| self.measure(letter, font_size, None, font).w);
+        let line: Epx = self.measure("", font_size, None, font).h;
+        (places.pitch, places.line_height) = (line, line);
+    }
+
     /// The rectangles the bytes `bytes` of a rich text cover as `shown`
     /// draws it, one for each line they are on, pushed to `rects`.
     ///
@@ -491,6 +505,11 @@ impl TextMeasure for FixedAdvance {
     fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, _font: Option<&str>) -> SizeEpx {
         let advance: Epx = font_size * 0.55;
         let line_h: Epx = font_size * 1.25;
+        // A line break ends a line; the lines after it are as tall.
+        if let Some((line, rest)) = text.split_once('\n') {
+            let (first, rest): (SizeEpx, SizeEpx) = (self.measure(line, font_size, max_width, None), self.measure(rest, font_size, max_width, None));
+            return SizeEpx { w: first.w.max(rest.w), h: first.h + rest.h };
+        }
         let Some(max_w) = max_width else {
             let chars = text.chars().count() as f32;
             return SizeEpx { w: chars * advance, h: line_h };
@@ -833,6 +852,8 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::RowSpan
                 | PropKey::RowHeight
                 | PropKey::SeatOf
+                | PropKey::Multiline
+                | PropKey::PlaceholderText
                 | PropKey::Layout
                 | PropKey::Level
                 | PropKey::Indent
@@ -1968,6 +1989,7 @@ impl<'a> Lay<'a> {
                 let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::splitter::SPLITTER_EPX);
                 if crate::splitter::is_sideways(self.page, self.res, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
             }
+            Kind::Input if crate::field::is_multiline(self.page, self.res, id) => (Epx::ZERO, self.field_height(id, inner_w)),
             Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
             // As thick as its line across its stack, and no size along: the
             // stack stretches it.
@@ -1977,6 +1999,25 @@ impl<'a> Lay<'a> {
             }
         };
         (cw + inset[0] + inset[2], ch + inset[1] + inset[3])
+    }
+
+    /// How tall an Input of many lines is that is as tall as its words
+    /// (`height=hug`, the default), `width` wide inside its padding: the
+    /// words', or the placeholder's while it is empty.
+    fn field_height(&self, id: NodeId, width: Option<Epx>) -> Epx {
+        let font: Option<&str> = self.font_key(id);
+        let font_size: Epx = self.font_size(id);
+        let shown = |key: PropKey| match self.res.prop(self.page, id, key) {
+            Some(Value::VText { text, key }) => crate::locale::display(self.page, self.res.locale.as_deref(), text, key),
+            _ => "",
+        };
+        let mut text: &str = shown(PropKey::Text);
+        if text.is_empty() {
+            text = shown(PropKey::PlaceholderText);
+        }
+        let width: Option<Epx> = width.map(|width| (width - crate::field::FIELD_SIDE * 2.0).max(Epx::ZERO));
+        let line: Epx = self.text.measure("", font_size, None, font).h;
+        self.text.measure(text, font_size, width, font).h + crate::field::field_pad(line) * 2.0
     }
 
     /// The ratio (width / height) an `aspect=` asks for: the number

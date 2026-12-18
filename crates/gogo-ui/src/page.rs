@@ -1390,6 +1390,13 @@ pub enum PropKey {
     /// keys the field does not use (Up, Down, Page Up, Page Down), and
     /// picks its rows by them while the field keeps the keyboard.
     UnusedKeysTo,
+    /// `multiline=true` on an Input: its text has many lines, folded at its
+    /// width (`crate::field`).
+    Multiline,
+    /// `commit_on_enter=true` on an Input of many lines: Enter commits it
+    /// and Shift+Enter starts a line. Unset, Enter starts a line and
+    /// Ctrl+Enter commits. An Input of one line always commits on Enter.
+    CommitOnEnter,
     Other(StrId),
 }
 
@@ -1532,6 +1539,8 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("line_numbers", PropKey::LineNumbers),
     ("highlight_color", PropKey::HighlightColor),
     ("unused_keys_to", PropKey::UnusedKeysTo),
+    ("multiline", PropKey::Multiline),
+    ("commit_on_enter", PropKey::CommitOnEnter),
 ];
 
 impl PropKey {
@@ -1565,7 +1574,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1861,7 +1870,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Arc => &[BOX, &[PropKey::Color, PropKey::ColorA, PropKey::From, PropKey::Sweep, PropKey::Thickness, PropKey::Dash]],
         // A Slider's `background=` is its track, `color=` the filled part.
         Kind::Slider => &[BOX, &[PropKey::Background, PropKey::CornerRadius, PropKey::Color, PropKey::Value, PropKey::Min, PropKey::Max, PropKey::Step]],
-        Kind::Input => &[BOX, PLATE, PADDING, TEXT, &[PropKey::PlaceholderText, PropKey::MaxLength, PropKey::SelectionColor, PropKey::UnusedKeysTo]],
+        Kind::Input => &[BOX, PLATE, PADDING, TEXT, &[PropKey::PlaceholderText, PropKey::MaxLength, PropKey::SelectionColor, PropKey::UnusedKeysTo, PropKey::Multiline, PropKey::CommitOnEnter]],
         Kind::Check | Kind::Radio => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp]],
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
@@ -1908,7 +1917,8 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
     match kind {
         // A press control folds its own text (`wrap=`); it never cuts it.
         Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
-        // An Input shows one line of text that starts at its left edge.
+        // An Input's text starts at its left edge: one line, or many that
+        // fold at its width (`multiline=true`).
         Kind::Input => matches!(key, PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign),
         // A List places its rows itself, and so do a Tabs and a Tree.
         Kind::ListItem | Kind::Tab | Kind::TreeItem => matches!(key, PropKey::Valign | PropKey::Aspect | PropKey::Overlay),
@@ -3216,6 +3226,9 @@ pub struct Page {
     /// What each Document code wrote a text on shows (`crate::document`),
     /// one view per such Document. Empty on a page as built.
     pub(crate) documents: Vec<crate::document::DocumentView>,
+    /// Where the letters of each Input of many lines are, as the last frame
+    /// laid it out (`crate::field`). Empty on a page as built.
+    pub(crate) fields: Vec<crate::field::FieldView>,
     /// The page's rich texts, by `RichId`: first one for each of the
     /// page's sentences (`Sentence::rich`, empty until the running program
     /// builds it), then a node's own that code wrote (`Runtime::set_rich`).
@@ -3579,6 +3592,7 @@ impl Page {
             follows: crate::reload::Follows::of_built(s),
             surface_lists: Vec::new(),
             documents: Vec::new(),
+            fields: Vec::new(),
             // One empty rich text a sentence: nothing is allocated for a
             // page with none.
             rich_texts: s.sentences.iter().map(|_| crate::rich::RichText::new()).collect(),

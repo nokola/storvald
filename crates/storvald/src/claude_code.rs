@@ -54,10 +54,24 @@ pub fn parse_sessions(json: &str) -> Result<Vec<LiveSession>, String> {
     let mut sessions: Vec<LiveSession> = lines
         .into_iter()
         .filter_map(|line| serde_json::from_value::<AgentLine>(line).ok())
-        .map(|line| LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name: line.name.filter(|name| !name.trim().is_empty()), status: line.status.unwrap_or_default(), started_ms: line.started_at })
+        .map(|line| {
+            let name: Option<String> = line.name.filter(|name| !name.trim().is_empty() && !is_made_up(name, &line.cwd));
+            LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name, status: line.status.unwrap_or_default(), started_ms: line.started_at }
+        })
         .collect();
     sessions.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| a.id.cmp(&b.id)));
     Ok(sessions)
+}
+
+/// Whether `name` is what Claude Code lists a session as that has no name:
+/// the name of its folder and a number (`moon-lander-53` in `Moon Lander`).
+///
+/// Needed because Storvald keeps the first name a session has: that one would
+/// stay when Claude Code names the session after its first message.
+fn is_made_up(name: &str, folder: &Path) -> bool {
+    let letters = |text: &str| -> String { text.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    let of_folder: String = folder.file_name().map(|name| letters(&name.to_string_lossy())).unwrap_or_default();
+    name.rsplit_once('-').is_some_and(|(start, number)| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()) && letters(start) == of_folder)
 }
 
 /// Whether a session in the folder `inner` works in the project in
@@ -194,6 +208,43 @@ pub fn session_in_terminal(claude: &Path, folder: &Path, conversation: Conversat
     ProgramStart { program: claude.to_path_buf(), args, folder: as_on_disk(folder), left_out: left_out_of(own_variables()) }
 }
 
+/// The words that have `claude` talk in lines of JSON (`agent::ClaudeAgent`)
+/// with no screen of its own.
+///
+/// Auto mode lets most work through with no question
+/// (docs/todo-claude.md/CL25). What it does not decide is asked of the
+/// person: `--permission-prompt-tool stdio` has the question come as a line,
+/// and without that word Claude Code refuses by itself.
+///
+/// Claude asks in its reply, not with its own form for questions: nothing
+/// here draws that form.
+const IN_LINES: [&str; 15] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-mode",
+    "auto",
+    "--permission-prompts",
+    "host",
+    "--permission-prompt-tool",
+    "stdio",
+    "--disallowedTools",
+    "AskUserQuestion",
+];
+
+/// The start of `claude` for a chat inside Storvald. The rest is as
+/// `session_in_terminal` takes it.
+pub fn session_in_chat(claude: &Path, folder: &Path, conversation: Conversation<'_>, name: Option<&str>, settings: Option<&Path>, plugin: Option<&Path>) -> ProgramStart {
+    let mut start: ProgramStart = session_in_terminal(claude, folder, conversation, name, settings, plugin);
+    let after: Vec<String> = std::mem::take(&mut start.args);
+    start.args = IN_LINES.iter().map(ToString::to_string).chain(after).collect();
+    start
+}
+
 /// `folder` with the capitals it has on the disk.
 ///
 /// Needed because Claude Code keeps what it knows of a folder (that it is
@@ -222,10 +273,13 @@ mod tests {
         let json: &str = r#"[
             {"pid": 1, "cwd": "d:\\games\\moon", "kind": "interactive", "startedAt": 10, "sessionId": "a", "name": "Boss fight", "status": "busy"},
             {"pid": 2, "cwd": "D:/games/moon/web", "startedAt": 20, "sessionId": "b", "name": "", "new_field": [1]},
+            {"pid": 3, "cwd": "/games/Moon Lander_2", "startedAt": 5, "sessionId": "c", "name": "moon-lander-2-53"},
+            {"pid": 4, "cwd": "/games/Moon Lander_2", "startedAt": 4, "sessionId": "d", "name": "moon-lander-2-levels"},
+            {"pid": 5, "cwd": "/games/moon", "startedAt": 3, "sessionId": "e", "name": "Level-2"},
             {"kind": "of a later version"}
         ]"#;
         let sessions: Vec<LiveSession> = parse_sessions(json).expect("a list");
-        assert_eq!(sessions.iter().map(|session| (session.pid, session.id.as_str(), session.name.as_deref(), session.status.as_str())).collect::<Vec<_>>(), [(2, "b", None, ""), (1, "a", Some("Boss fight"), "busy")], "the last started first");
+        assert_eq!(sessions.iter().map(|session| (session.pid, session.id.as_str(), session.name.as_deref(), session.status.as_str())).collect::<Vec<_>>(), [(2, "b", None, ""), (1, "a", Some("Boss fight"), "busy"), (3, "c", None, ""), (4, "d", Some("moon-lander-2-levels"), ""), (5, "e", Some("Level-2"), "")], "the last started first; a name made of the folder's and a number is none");
         assert_eq!(parse_sessions("[]"), Ok(Vec::new()));
         assert!(parse_sessions("claude: not signed in").is_err());
     }

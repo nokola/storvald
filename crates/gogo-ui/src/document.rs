@@ -1927,7 +1927,7 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
         sources.note(out.letters().len(), at, true);
         let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
         let mut written: usize = 0;
-        crate::syntax::gogo_words(line, &mut quotes, |start, end, word| {
+        syntax.words(line, &mut quotes, |start, end, word| {
             out.push(&line[written..start]);
             out.push_with(&line[start..end], colors.of(word));
             written = end;

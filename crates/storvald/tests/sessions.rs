@@ -1,220 +1,17 @@
 //! The sessions of Claude Code and the terminals of a project's side pane,
-//! run with no window, no `claude` and no terminal: the programs beside
-//! Storvald are a stand-in that says what runs and keeps what was started.
+//! run with no window, no `claude` and no terminal (`place`).
+
+mod place;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use storvald::claude_code::{LiveSession, ProgramStart};
-use storvald::programs::Programs;
-use storvald::project_page::ProjectPage;
+use place::*;
+use storvald::AppState;
 use storvald::session_watch::SessionWatch;
 use storvald::side_rows::{List, RowKey};
-use storvald::ui::{project_page, shell_page};
-use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
-use turbodot::gogo::{Key, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx};
-use turbodot::prelude::{Epx, ItemKey, PageUi};
-
-/// Nodes of the window's page.
-const SHELL: shell_page::Names = shell_page::NAMES;
-/// Nodes of a project's page.
-const PROJECT: project_page::Names = project_page::NAMES;
-
-type WhenEnded = Box<dyn FnOnce() + Send>;
-
-/// The programs beside Storvald, as a test says they are.
-#[derive(Default)]
-struct StandIn {
-    has_claude: bool,
-    live: Mutex<Vec<LiveSession>>,
-    /// What was started, each with the id 100, 101, … in its order.
-    started: Mutex<Vec<(ProgramStart, Option<WhenEnded>)>>,
-    /// The programs that have a window.
-    with_window: Mutex<Vec<u32>>,
-    shown: Mutex<Vec<u32>>,
-}
-
-impl Programs for StandIn {
-    fn claude(&self) -> Option<PathBuf> {
-        self.has_claude.then(|| PathBuf::from("claude"))
-    }
-
-    fn sessions(&self) -> Result<Vec<LiveSession>, String> {
-        if self.has_claude { Ok(self.live.lock().unwrap().clone()) } else { Err("not installed".to_string()) }
-    }
-
-    fn open_terminal(&self, start: &ProgramStart, when_ended: WhenEnded) -> Result<u32, String> {
-        let mut started = self.started.lock().unwrap();
-        started.push((start.clone(), Some(when_ended)));
-        let pid: u32 = 99 + started.len() as u32;
-        self.with_window.lock().unwrap().push(pid);
-        Ok(pid)
-    }
-
-    fn show_window(&self, pid: u32) -> bool {
-        let has_window: bool = self.with_window.lock().unwrap().contains(&pid);
-        if has_window {
-            self.shown.lock().unwrap().push(pid);
-        }
-        has_window
-    }
-}
-
-impl StandIn {
-    fn args(&self, at: usize) -> Vec<String> {
-        self.started.lock().unwrap()[at].0.args.clone()
-    }
-
-    /// What follows `word` in the call of the program started at `at`.
-    fn arg_after(&self, at: usize, word: &str) -> Option<String> {
-        let args: Vec<String> = self.args(at);
-        args.iter().position(|arg| arg == word).map(|found| args[found + 1].clone())
-    }
-
-    /// The program started at `at` ends.
-    fn end(&self, at: usize) {
-        let when_ended: WhenEnded = self.started.lock().unwrap()[at].1.take().expect("it runs");
-        when_ended();
-    }
-
-    fn set_live(&self, live: &[(u32, &str, Option<&str>, &str, &Path)]) {
-        *self.live.lock().unwrap() = live.iter().map(|(pid, id, name, status, folder)| LiveSession { pid: *pid, folder: folder.to_path_buf(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0 }).collect();
-    }
-}
-
-/// A project in a repository, in a folder of one test's own, with Storvald's
-/// and Claude Code's folders beside it.
-struct Place {
-    folder: PathBuf,
-    data: PathBuf,
-    claude: PathBuf,
-    programs: Arc<StandIn>,
-}
-
-impl Place {
-    fn new(name: &str, files: &[&str]) -> Place {
-        let all: PathBuf = std::env::temp_dir().join(format!("storvald_work_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&all);
-        let place = Place { folder: all.join("Moon Lander"), data: all.join("data"), claude: all.join("claude"), programs: Arc::new(StandIn { has_claude: true, ..StandIn::default() }) };
-        for folder in [&place.folder.join(".git"), &place.data, &place.claude] {
-            std::fs::create_dir_all(folder).expect("the folder can be made");
-        }
-        for file in files {
-            std::fs::write(place.folder.join(file), "text").expect("the file can be written");
-        }
-        place
-    }
-
-    /// Storvald started with the project's tab picked, its files read.
-    fn start(&self) -> Program<AppState> {
-        if !self.data.join("tabs.json").exists() {
-            std::fs::write(self.data.join("tabs.json"), format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?}}}]}}"#, self.folder.display().to_string())).expect("the file can be written");
-        }
-        let start = Start { data_folder: Some(self.data.clone()), claude_folder: Some(self.claude.clone()), programs: Some(self.programs.clone()), ..Start::default() };
-        let mut program: Program<AppState> = storvald::program(start).expect("the pages can be shown");
-        frame(&mut program);
-        until(&mut program, |program| !page(program).is_reading());
-        program
-    }
-
-    /// As `start`, once the first look at the sessions has its answer.
-    fn start_and_look(&self) -> Program<AppState> {
-        let mut program: Program<AppState> = self.start();
-        let folder: PathBuf = self.folder.clone();
-        until(&mut program, move |program| program.app().settings.projects_set_up.contains(&folder));
-        program
-    }
-
-    /// The folders of the sessions Storvald started, in their order.
-    fn sessions(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(self.folder.join(".storvald/sessions")).map(|entries| entries.filter_map(Result::ok).filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
-        names.sort();
-        names
-    }
-}
-
-fn frame(program: &mut Program<AppState>) {
-    program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
-}
-
-/// Frames until `is_it` says yes.
-fn until(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
-    let started: std::time::Instant = std::time::Instant::now();
-    while !is_it(program) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "it comes; the side pane says {:#?}", side_pane(program));
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        frame(program);
-    }
-    frame(program);
-}
-
-fn page(program: &Program<AppState>) -> &ProjectPage {
-    program.child_page::<ProjectPage>(SHELL.content).expect("the project's page")
-}
-
-fn content(program: &Program<AppState>) -> &PageUi {
-    program.child_page_ui(SHELL.content).expect("a page under the tabs")
-}
-
-fn rect(program: &Program<AppState>, node: impl NodeName) -> RectEpx {
-    content(program).layout().expect("laid out").rect(node)
-}
-
-fn is_shown(program: &Program<AppState>, node: impl NodeName) -> bool {
-    rect(program, node).h > Epx::ZERO
-}
-
-/// The rows over Todos as the page has them, two spaces a level, with their
-/// status.
-fn side_pane(program: &Program<AppState>) -> Vec<String> {
-    page(program).side_rows().iter().take_while(|row| row.key != RowKey::List(List::Todos)).map(|row| format!("{}{}{}", "  ".repeat(usize::from(row.level)), row.title, if row.status.is_empty() { String::new() } else { format!(" [{}]", row.status) })).collect()
-}
-
-/// The sessions and what "Earlier" has: the rows under "+ New session".
-fn working_on(program: &Program<AppState>) -> Vec<String> {
-    side_pane(program).into_iter().skip(2).take_while(|row| row != "Terminals").collect()
-}
-
-fn tap_at(program: &mut Program<AppState>, at: PointEpx) {
-    let t: f64 = program.app().terminals.len() as f64 + program_clock();
-    program.touch(Phase::Down, at, t);
-    program.touch(Phase::Up, at, t + 0.05);
-    frame(program);
-    frame(program);
-}
-
-/// A time later than at the call before, in seconds: two taps are no double
-/// tap.
-fn program_clock() -> f64 {
-    static TAPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-    f64::from(TAPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) * 10.0
-}
-
-fn tap(program: &mut Program<AppState>, key: &RowKey) {
-    let ui: &PageUi = content(program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`: {:#?}", side_pane(program)));
-    let rect: RectEpx = rect(program, row);
-    assert!(rect.h > Epx::ZERO, "{key:?} shows");
-    tap_at(program, PointEpx { x: rect.x + Epx(60.0), y: rect.y + rect.h / 2.0 });
-}
-
-fn session_key(program: &Program<AppState>, at: usize) -> RowKey {
-    page(program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Session(_))).nth(at).expect("a session's row").key.clone()
-}
-
-/// Presses "+ New session", types `name` and presses Enter.
-fn start_session(program: &mut Program<AppState>, name: &str) {
-    tap(program, &RowKey::NewSession);
-    assert!(is_shown(program, PROJECT.new_session), "the box for the name");
-    for letter in name.chars() {
-        program.key(Key::Char(letter), Mods::NONE);
-    }
-    program.key(Key::Enter, Mods::NONE);
-    frame(program);
-    frame(program);
-    assert!(!is_shown(program, PROJECT.new_session), "the box is gone");
-}
+use turbodot::gogo::PointEpx;
 
 /// A session is started under the name typed, in a folder of its own, with
 /// Storvald's rules, skills and notes; its row says that it starts, then what
@@ -226,9 +23,9 @@ fn start_session(program: &mut Program<AppState>, name: &str) {
 fn a_session_is_started_followed_and_gone_on_with() {
     let place: Place = Place::new("started", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    assert_eq!(side_pane(&program), ["Working on", "  + New session", "Terminals", "  + New terminal"]);
+    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New session in a terminal", "Terminals", "  + New terminal"]);
 
-    tap(&mut program, &RowKey::NewSession);
+    tap(&mut program, &RowKey::NewSessionInTerminal);
     assert!(is_shown(&program, PROJECT.new_session));
     assert!(program.back(), "Esc closes the box");
     frame(&mut program);
@@ -373,9 +170,11 @@ fn without_claude_code_a_press_says_what_is_missing() {
     let mut place: Place = Place::new("none", &["main.rs"]);
     place.programs = Arc::new(StandIn::default());
     let mut program: Program<AppState> = place.start();
-    start_session(&mut program, "boss");
-    assert!(content(&program).text_of(PROJECT.notice).is_some_and(|words| words.contains("not installed")));
-    assert!(working_on(&program).is_empty() && place.sessions().is_empty() && !place.folder.join(".gitignore").exists());
+    for row in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
+        start_session_by(&mut program, &row, "boss");
+        assert!(content(&program).text_of(PROJECT.notice).is_some_and(|words| words.contains("not installed")));
+    }
+    assert!(page(&program).open_files().is_empty() && working_on(&program).is_empty() && place.sessions().is_empty() && !place.folder.join(".gitignore").exists());
 }
 
 /// The window is woken for a list that changed, not for one that is the

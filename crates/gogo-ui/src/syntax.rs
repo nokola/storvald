@@ -1,5 +1,5 @@
 //! Colors for the words of a code file a Document shows as text, and of
-//! a Markdown block of code tagged `gogo`: what each word of a line is
+//! a Markdown block of code tagged `gogo` or `diff`: what each word of a line is
 //! (`CodeWord`), read by a small scanner of the file's language
 //! (`Syntax`), and the look of each (`CodeColors`).
 //!
@@ -23,6 +23,31 @@ pub enum Syntax {
     None,
     /// A `.gogo` file (`gogo_words`).
     Gogo,
+    /// The lines a change adds and takes away, as `git diff` writes them
+    /// (`diff_words`).
+    Diff,
+}
+
+impl Syntax {
+    /// The language a Markdown block of code tagged `tag` is colored as.
+    pub fn of_tag(tag: &str) -> Syntax {
+        match tag {
+            "gogo" => Syntax::Gogo,
+            "diff" => Syntax::Diff,
+            _ => Syntax::None,
+        }
+    }
+
+    /// Calls `each(start, end, word)` for each colored word of `line`, in
+    /// order, by byte; none for `Syntax::None`. `quotes`: as `gogo_words`
+    /// takes it, 0 at a text's first line.
+    pub fn words(self, line: &str, quotes: &mut u8, each: impl FnMut(usize, usize, CodeWord)) {
+        match self {
+            Syntax::None => {}
+            Syntax::Gogo => gogo_words(line, quotes, each),
+            Syntax::Diff => diff_words(line, each),
+        }
+    }
 }
 
 /// What a word of code is, for its color.
@@ -55,11 +80,15 @@ pub enum CodeWord {
     Comment,
     /// A mark between words: `{`, `}`, `,`, `=`, `.`.
     Symbol,
+    /// A line a change adds, `+` and all.
+    Added,
+    /// A line a change takes away, `-` and all.
+    Removed,
 }
 
 impl CodeWord {
     /// How many kinds of word there are.
-    pub const COUNT: usize = 11;
+    pub const COUNT: usize = 13;
 }
 
 /// The look of each kind of word of code, by its place in `CodeWord`.
@@ -73,7 +102,8 @@ impl CodeColors {
     /// editor's, its dark theme's for light text and its light theme's for
     /// dark text, each kind of word in the color Godot gives its nearest
     /// kind (a kind in an engine type's, a property in a member's, a `$name`
-    /// in an annotation's), as gogo's Godot plugin colored it.
+    /// in an annotation's), as gogo's Godot plugin colored it. A change's
+    /// lines are green and red.
     ///
     /// Needed from the text's own color, so code reads on a light page
     /// and a dark one with no words written.
@@ -81,11 +111,11 @@ impl CodeColors {
         let [red, green, blue, _]: [u8; 4] = color.0;
         let is_dark_page: bool = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 128_000;
         // Keyword, Kind, Name, Property, Value, Reference, Style, Quoted,
-        // Number, Comment, Symbol; red, green, blue, alpha.
+        // Number, Comment, Symbol, Added, Removed; red, green, blue, alpha.
         let rgba: [u32; CodeWord::COUNT] = if is_dark_page {
-            [0xFF7085FF, 0x8FFFDBFF, 0x57B3FFFF, 0xBCE0FFFF, 0xFF8CCCFF, 0xFFB373FF, 0xC7FFEDFF, 0xFFEDA1FF, 0xA1FFE0FF, 0xFFFFFF80, 0xABC9FFFF]
+            [0xFF7085FF, 0x8FFFDBFF, 0x57B3FFFF, 0xBCE0FFFF, 0xFF8CCCFF, 0xFFB373FF, 0xC7FFEDFF, 0xFFEDA1FF, 0xA1FFE0FF, 0xFFFFFF80, 0xABC9FFFF, 0x7EE787FF, 0xFF7B72FF]
         } else {
-            [0xE62282FF, 0x1C8C66FF, 0x0039E6FF, 0x0066ADFF, 0xBD1FCCFF, 0xBF5900FF, 0x2E7366FF, 0x996B00FF, 0x008C47FF, 0x14141480, 0x00009CFF]
+            [0xE62282FF, 0x1C8C66FF, 0x0039E6FF, 0x0066ADFF, 0xBD1FCCFF, 0xBF5900FF, 0x2E7366FF, 0x996B00FF, 0x008C47FF, 0x14141480, 0x00009CFF, 0x1A7F37FF, 0xCF222EFF]
         };
         CodeColors { formats: rgba.map(|rgba| TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA(rgba.to_be_bytes())), ..TextFormat::PLAIN }) }
     }
@@ -94,6 +124,27 @@ impl CodeColors {
     pub fn of(&self, word: CodeWord) -> &TextFormat {
         &self.formats[word as usize]
     }
+}
+
+/// Calls `each(start, end, word)` for `line`, a line of a change as `git
+/// diff` writes it: the whole line is one word. A line with neither mark
+/// stands in both texts and has no color.
+///
+/// Needed so a change reads at a glance wherever Markdown shows one: the
+/// edits in a chat.
+///
+/// Gotcha: `+++ b/boss.rs` and `--- a/boss.rs` name the files, and are
+/// dimmed with the lines that start with `@@`. A taken line of text that
+/// starts with `-- ` reads as such a name too.
+pub fn diff_words(line: &str, mut each: impl FnMut(usize, usize, CodeWord)) {
+    let is_a_name = |mark: &str| line.strip_prefix(mark).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+    let word: CodeWord = match line.as_bytes().first() {
+        Some(b'+') if !is_a_name("+++") => CodeWord::Added,
+        Some(b'-') if !is_a_name("---") => CodeWord::Removed,
+        Some(b'+' | b'-' | b'@') => CodeWord::Comment,
+        _ => return,
+    };
+    each(0, line.len(), word);
 }
 
 /// Whether `byte` goes on a word: a letter, a digit, `_`.

@@ -32,6 +32,8 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use swash::FontRef;
 
+use gogo_ui::field::{CaretPlace, CaretPlaces};
+use gogo_ui::{Epx, PxPerEpx};
 use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
 
 use gogo_ui::font_style::BOLD_SUFFIX;
@@ -2993,6 +2995,74 @@ impl TextEngine {
         self.lay_out_to_ask(&rich, max_width);
         let (layout_x, layout_y): (f32, f32) = to_layout(&self.parley.rich_layout, rich.size, box_w, halign, x, y);
         text_at(rich.rich, Cursor::from_point(&self.parley.rich_layout, layout_x, layout_y).index())
+    }
+
+    /// Where a caret can stand in `text`, drawn as `shape_into` draws it
+    /// with its lines folded at `max_width`: written to `out`, which is
+    /// empty, in epx of `px_per_epx` pixels each.
+    ///
+    /// Needed by an Input of many lines
+    /// (`gogo_ui::layout::TextMeasure::caret_places`). Each paragraph is
+    /// laid out by itself, as a long text's are (`cut_into_groups`), so an
+    /// empty line is a line with one place.
+    ///
+    /// A letter that shares its glyphs with the ones before it (an accent
+    /// written apart, the parts of an emoji) has the place of the first.
+    pub fn caret_places(&mut self, text: &str, size: TextPx, max_width: Px, font: Option<&str>, px_per_epx: PxPerEpx, out: &mut CaretPlaces) {
+        let font: Option<&str> = laid_key(&self.faces, &self.default_face, font);
+        let metrics: FaceMetrics = face_in(&self.faces, &self.default_face, font).map_or(FaceMetrics::FALLBACK, |face| face.metrics);
+        (out.pitch, out.line_height) = (metrics.line_height(size) / px_per_epx, metrics.font_height(size.font_size) / px_per_epx);
+        let direction: BaseDirection = text_direction(text);
+        // Each letter run of a paragraph: its first byte, its line, and how
+        // far right its start is.
+        let mut starts: Vec<(usize, u32, f32)> = Vec::new();
+        for paragraph in text.split('\n') {
+            let first_line: u32 = out.line_widths.len() as u32;
+            starts.clear();
+            let mut end: (u32, f32) = (first_line, 0.0);
+            if !paragraph.is_empty() {
+                self.lay_out(paragraph, size, Some(max_width), font, direction, None);
+                let layout = &self.parley.layout;
+                let is_rtl: bool = layout.is_rtl();
+                for (line, number) in layout.lines().zip(first_line..) {
+                    let width: f32 = line_width(&line);
+                    // The spaces a right-to-left line ends with hang out at
+                    // its left (`line_start`).
+                    let mut x: f32 = if is_rtl { width - line.metrics().advance } else { 0.0 };
+                    for run in line.runs() {
+                        for cluster in run.visual_clusters() {
+                            let wide: f32 = cluster.advance();
+                            starts.push((cluster.text_range().start, number, if cluster.is_rtl() { x + wide } else { x }));
+                            x += wide;
+                        }
+                    }
+                    end = (number, if is_rtl { 0.0 } else { width });
+                    out.line_widths.push(Px(width) / px_per_epx);
+                }
+                // A caret after a space at the text's end stands after it.
+                if !is_rtl && let Some(line) = layout.lines().last() {
+                    end.1 = line.metrics().advance;
+                }
+                // Right-to-left letters came in the order they are drawn.
+                starts.sort_unstable_by_key(|(byte, _, _)| *byte);
+            }
+            if out.line_widths.len() as u32 == first_line {
+                out.line_widths.push(Epx::ZERO);
+            }
+            let mut next: usize = 0;
+            let mut place: CaretPlace = CaretPlace { line: first_line, x: Epx::ZERO };
+            for (byte, _) in paragraph.char_indices() {
+                while let Some((start, line, x)) = starts.get(next).copied().filter(|(start, _, _)| *start <= byte) {
+                    if start == byte {
+                        place = CaretPlace { line, x: Px(x) / px_per_epx };
+                    }
+                    next += 1;
+                }
+                out.places.push(place);
+            }
+            // Before the line break, or after the text's last letter.
+            out.places.push(CaretPlace { line: end.0, x: Px(end.1) / px_per_epx });
+        }
     }
 
     /// The bytes of the word of a rich text at (`x`, `y`), the text drawn

@@ -1944,6 +1944,44 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   hears a mouse that moves over the box with no button down, and
   `on:wheel=<name>` its wheel; both need `interactive=true` too.
 
+### An Input of many lines
+
+`multiline=true` makes an `Input` a box for many lines: a prompt, a note, a
+description. Its text folds at its width.
+
+```gogo
+View page {
+    Column {
+        Input prompt multiline=true, max_height=200, commit_on_enter=true,
+            placeholder_text="What shall we make?", on:change=sent
+    }
+}
+```
+
+- **How tall it is** is the box's own words. `height=hug`, the default,
+  makes it as tall as its text: 36 with one line, as an `Input` without
+  `multiline=`, and a line taller with each line. `max_height=` stops it
+  there, and `height=fill` or a number gives it a height of its own.
+- **Text taller than the field scrolls inside it**: after the caret, and
+  under the mouse's wheel. A field that shows all its text leaves the
+  wheel to the `Scroll` around it. Do not put it in a `Scroll` of its own.
+- **Enter starts a line and Ctrl+Enter commits** (`change`). With
+  `commit_on_enter=true` it is the other way: Enter commits and
+  Shift+Enter starts a line, as in a chat. An `Input` of one line always
+  commits on Enter, so the word without `multiline=true` does not build
+  (G2040).
+- **Up, Down, Home, End, Page Up and Page Down** move the caret from line
+  to line, a folded line counting as one; Ctrl+Home and Ctrl+End go to the
+  text's ends, and Shift selects. Up on the first line and Down on the
+  last have no line to go to: with `on:key=` the field raises `key` for
+  them (a prompt brings back what was sent before), without it the caret
+  goes to the text's start or end. The keyboard never leaves for the next
+  box but with Tab. `unused_keys_to=` has no key to send here (G2040).
+- **A paste** keeps its lines and tabs, each line break one `\n`, which is
+  what `change` and `edit` carry. `max_length=` counts a break as a letter.
+- Code turns a field into one of many lines and back with
+  `set_prop(node, prop::MULTILINE, true)`.
+
 ### Button content sizing
 
 A Button sizes to its content, as a WPF Button does: a button with
@@ -4622,7 +4660,8 @@ Per kind: **Slider** — `edit` streams while dragging (`held`),
 only, no `edit`). **Splitter** — as a Slider. **Input** — `edit` per keystroke that changes the text; `change` on Enter or
 focus loss. With `on:key=`, `key` at every Enter (after `change`; Shift
 told apart in `mods`) and at Up, Down, Page Up and Page Down, which then
-stay in the field (with `unused_keys_to=` they pick rows instead).
+stay in the field (with `unused_keys_to=` they pick rows instead). With
+`multiline=true` Enter may start a line: see "An Input of many lines".
 **Toggle** — `change` on settle, only if the settled side
 differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —
@@ -5275,9 +5314,10 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - **A block of code tagged `gogo`** (its fence's first word, as in
   `gogo partial`) shows each word in gogo's colors, as a `.gogo` file
   shown as text: its kinds, properties, values, strings and comments
-  apart, over code's look. `formats.gogo_code` holds the colors,
-  made from the text's color for a light page or a dark one. A block
-  tagged otherwise, or with no tag, is in code's look alone.
+  apart, over code's look. A block tagged `diff` shows a change: the
+  lines it adds green, the ones it takes away red. `formats.code_colors`
+  holds the colors, made from the text's color for a light page or a dark
+  one. A block tagged otherwise, or with no tag, is in code's look alone.
 - **A part's format goes on top of its block's**: a bold word in a
   heading is the heading's size, and bold.
 - **`Blocks::write_rich`** writes one rich text: an empty line between
@@ -5517,7 +5557,10 @@ host.frame(0.0);
   dark theme's set for light text, its light theme's for dark text, and
   a text whose color turns is read again in the new set. They only
   paint: a colored line takes the room a plain one does. `Syntax::None`
-  is `read_plain`.
+  is `read_plain`. `Syntax::Diff` reads the lines of a change as `git
+  diff` writes them: a line that starts with `+` is green, one with `-`
+  red, the files' names and the `@@` lines dimmed. A Markdown block of
+  code tagged `gogo` or `diff` has these colors too.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves
@@ -6038,7 +6081,7 @@ arrays (the list kind exists but only Grid's `cols=`/`areas=`, Gradient's
 one), a `%` unit for sizes (a `%` is read in two places
 only: an anim's `translate.x`/`translate.y` ends, as a share of the node's
 own width or height, and a behavior's `key_unit=`), `Slider orientation=`,
-multiline `Input`, true ellipses (Circle draws from the short side).
+true ellipses (Circle draws from the short side).
 Repeat's own fences: nested `repeat`s (addressability — the future form
 sources its collection from the outer item), a declarative `items=` binding
 (collections are code-set until a data layer exists), dictionary

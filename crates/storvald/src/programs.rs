@@ -5,10 +5,25 @@
 //! says which sessions run and sees what was started, with no window on the
 //! screen and no use of the person's plan.
 
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::claude_code::{LiveSession, ProgramStart, find_claude, left_out_of, own_variables, parse_sessions};
+
+/// What a program started with `Programs::start_piped` said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromProgram {
+    /// A line it wrote.
+    Line(String),
+    /// It has ended, or never started. Not empty: why, when that was no
+    /// plain end.
+    Ended(String),
+}
+
+/// What hears such a program, on a thread of its own.
+pub type HearProgram = Box<dyn FnMut(FromProgram) + Send>;
 
 /// What a page asks of the programs beside Storvald.
 ///
@@ -36,6 +51,14 @@ pub trait Programs: Send + Sync {
     /// Returns false when it has none: it runs in another program, as a
     /// session of an editor does.
     fn show_window(&self, pid: u32) -> bool;
+
+    /// Starts `start` with no window, and calls `hear` with each line it
+    /// writes and with its end. It ends with Storvald, however that ends.
+    ///
+    /// Returns at once what its lines go to it through: the program starts on
+    /// a thread, which can take a tenth of a second. Dropped, the program
+    /// hears that no more comes, and ends.
+    fn start_piped(&self, start: ProgramStart, hear: HearProgram) -> Sender<String>;
 }
 
 /// The start of a terminal with the PC's own shell, in the folder `folder`.
@@ -97,7 +120,107 @@ impl Programs for OsPrograms {
     fn show_window(&self, pid: u32) -> bool {
         show_window_of(pid)
     }
+
+    fn start_piped(&self, start: ProgramStart, mut hear: HearProgram) -> Sender<String> {
+        let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
+        // An error: the OS has no thread to give. What is said then goes
+        // nowhere, as to a program that has ended.
+        let _ = std::thread::Builder::new().name("storvald-claude".to_string()).spawn(move || {
+            let why: String = run_piped(&start, lines, &mut hear).unwrap_or_else(|why| format!("{}: {why}", start.program.display()));
+            hear(FromProgram::Ended(why));
+        });
+        to_program
+    }
 }
+
+/// How much of what a program said of its own troubles is kept.
+const TROUBLE_LETTERS: usize = 2_000;
+
+/// Runs `start` until it ends: hands it `lines`, and `hear` the lines it
+/// writes.
+///
+/// Returns why it ended, "" for a plain end; an error when it did not start.
+fn run_piped(start: &ProgramStart, lines: Receiver<String>, hear: &mut HearProgram) -> std::io::Result<String> {
+    let mut command: std::process::Command = start.command();
+    let pipe = std::process::Stdio::piped;
+    command.stdin(pipe()).stdout(pipe()).stderr(pipe());
+    without_window(&mut command);
+    let mut child: std::process::Child = command.spawn()?;
+    end_with_storvald(&child);
+    let no_pipe = || std::io::Error::other("it has no input or output");
+    let mut input: std::process::ChildStdin = child.stdin.take().ok_or_else(no_pipe)?;
+    let output: std::process::ChildStdout = child.stdout.take().ok_or_else(no_pipe)?;
+    let mut errors: std::process::ChildStderr = child.stderr.take().ok_or_else(no_pipe)?;
+    // Ends when the page lets go of the other end, or the program takes no
+    // more. Its end closes the program's input.
+    std::thread::Builder::new().name("storvald-to-claude".to_string()).spawn(move || {
+        for line in lines {
+            if input.write_all(format!("{line}\n").as_bytes()).and_then(|()| input.flush()).is_err() {
+                break;
+            }
+        }
+    })?;
+    // Read while the program runs: one that nobody reads stops once its pipe
+    // is full.
+    let trouble: std::thread::JoinHandle<String> = std::thread::Builder::new().name("storvald-claude-errors".to_string()).spawn(move || {
+        let mut bytes: Vec<u8> = Vec::new();
+        let _ = errors.read_to_end(&mut bytes);
+        let text: String = String::from_utf8_lossy(&bytes).trim().to_string();
+        let letters: usize = text.chars().count();
+        text.chars().skip(letters.saturating_sub(TROUBLE_LETTERS)).collect()
+    })?;
+    let mut output = std::io::BufReader::new(output);
+    let mut bytes: Vec<u8> = Vec::new();
+    while output.read_until(b'\n', &mut bytes)? > 0 {
+        let line: String = String::from_utf8_lossy(&bytes).trim_end().to_string();
+        bytes.clear();
+        if !line.is_empty() {
+            hear(FromProgram::Line(line));
+        }
+    }
+    let status: std::process::ExitStatus = child.wait()?;
+    let trouble: String = trouble.join().unwrap_or_default();
+    Ok(match (status.success(), trouble.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => status.to_string(),
+        (false, false) => trouble,
+    })
+}
+
+/// Has Windows end `child`, and every program it starts, when Storvald ends.
+///
+/// Needed because Windows lets a program live on when the one that started it
+/// is gone: after a crash of Storvald, a `claude` at work would go on with
+/// nobody to see it.
+///
+/// Gotcha: an OS that refuses says nothing here: the program then ends as it
+/// does elsewhere, when its input closes.
+#[cfg(windows)]
+fn end_with_storvald(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
+    /// The one job of all of them. Its handle stays open for as long as
+    /// Storvald runs; Windows closes it with the process, and so ends them.
+    static JOB: OnceLock<HANDLE> = OnceLock::new();
+    let job: HANDLE = *JOB.get_or_init(|| {
+        // SAFETY: no name and no rights of its own are asked for. The limits
+        // are a plain block of numbers, zero but for one flag, read during
+        // the call.
+        unsafe {
+            let job: HANDLE = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32);
+            job
+        }
+    });
+    // SAFETY: `child` is a process Storvald started and still holds.
+    unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) };
+}
+
+#[cfg(not(windows))]
+fn end_with_storvald(_child: &std::process::Child) {}
 
 /// Has a console program started by `command` open no window: one would
 /// blink on the screen at each look at the sessions.

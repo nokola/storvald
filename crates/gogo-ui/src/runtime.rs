@@ -1477,6 +1477,11 @@ pub struct Runtime {
     /// `usize::MAX` before the first frame. A `repeat` that gains rows
     /// adds nodes, and with them Surfaces.
     command_surfaces_for: usize,
+    /// The page's Inputs, found once for `inputs_for` nodes as
+    /// `command_surfaces` is: the ones of many lines are laid out each
+    /// frame (`lay_out_fields`).
+    inputs: Vec<NodeId>,
+    inputs_for: usize,
     /// The Surfaces whose commands code must write, as the last
     /// `frame_retained` found them, less the ones taken since
     /// (`next_surface_to_draw`).
@@ -1655,6 +1660,8 @@ impl Runtime {
             retained_draw: DrawCache::default(),
             command_surfaces: Vec::new(),
             command_surfaces_for: usize::MAX,
+            inputs: Vec::new(),
+            inputs_for: usize::MAX,
             surface_asks: Vec::new(),
             capture_surfaces: Vec::new(),
             mouse_capture: None,
@@ -1823,6 +1830,8 @@ impl Runtime {
             pending_rewrites: _,
             command_surfaces: _,
             command_surfaces_for: _,
+            inputs: _,
+            inputs_for: _,
             surface_asks: _,
             capture_surfaces: _,
             mouse_capture: _,
@@ -6312,6 +6321,58 @@ impl Runtime {
         self.tap_scratch = found;
     }
 
+    /// Reads where the letters of each Input of many lines are
+    /// (`FieldView::lay_out`), and notes the ones drawn another way than
+    /// before. A page with no such Input pays a look at each of its Inputs.
+    ///
+    /// Needed in the frame road where `lay_out_documents` is: after the
+    /// layout, which says how wide a field is, and before the draw.
+    fn lay_out_fields(&mut self, page: &mut Page, text: &dyn TextMeasure, rects: &[RectEpx]) {
+        if self.inputs_for != page.nodes.len() {
+            self.inputs_for = page.nodes.len();
+            self.inputs.clear();
+            self.inputs.extend(page.node_ids().filter(|node| page.nodes[*node].kind == Kind::Input));
+        }
+        for &node in &self.inputs {
+            let res: &Resolved = &self.resolved;
+            let kept: Option<usize> = page.fields.iter().position(|view| view.node == node);
+            if !crate::field::is_multiline(page, res, node) {
+                if let Some(at) = kept {
+                    page.fields.swap_remove(at);
+                }
+                continue;
+            }
+            let Some(&rect) = rects.get(node.index()) else { continue };
+            if res.gone(page, node) || res.hidden(page, node) {
+                continue;
+            }
+            // Out of the page while it lays out: it reads the page's words.
+            let mut view: crate::field::FieldView = kept.map_or_else(|| crate::field::FieldView::new(node), |at| page.fields.swap_remove(at));
+            if view.lay_out(page, res, rect, text) {
+                self.resolve_changes.rewritten.push(node);
+            }
+            page.fields.push(view);
+        }
+    }
+
+    /// Moves the words of the Input `node` up by `by`, as far as they go;
+    /// down for a `by` below 0. Only an Input of many lines
+    /// (`multiline=true`) with more words than it shows has anything to
+    /// move.
+    ///
+    /// Needed by a host for a turn of the mouse's wheel: a field is no
+    /// `Scroll`, and one that shows all its words leaves the wheel to the
+    /// box around it.
+    ///
+    /// Returns whether the field has more words than it shows.
+    pub fn scroll_input(&mut self, page: &mut Page, node: impl NodeName, by: Epx) -> bool {
+        let node: NodeId = node.node();
+        let Some(view) = page.fields.iter_mut().find(|view| view.node == node) else { return false };
+        let is_the_fields: bool = view.scroll_by(by);
+        self.dirty |= is_the_fields;
+        is_the_fields
+    }
+
     /// Reads the Markdown of each Label `set_markdown` wrote since the
     /// last frame, or of every one when the words changed (the theme
     /// variant, the language, a page value), into its rich text, and notes
@@ -8325,6 +8386,7 @@ impl Runtime {
         if !page.documents.is_empty() {
             self.lay_out_documents(page, text, rects.as_mut_slice());
         }
+        self.lay_out_fields(page, text, rects);
         // A page with no sentence has no box in a line and no link: one
         // check a frame.
         let has_sentences: bool = !page.sentences.is_empty();

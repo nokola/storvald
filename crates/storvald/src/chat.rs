@@ -1,0 +1,469 @@
+//! One chat with Claude Code inside Storvald: what was said, kept as it is
+//! said in the session's folder (`chat.jsonl`), and the agent that answers.
+//!
+//! It goes on whether its page shows or not: the agent is heard on a thread
+//! of its own, which writes what it says here and wakes the window. The page
+//! (`chat_page`) shows what is new at its next frame.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use serde::{Deserialize, Serialize};
+
+use crate::agent::{Agent, AgentEvent, ClaudeAgent, Question, ToolCall};
+use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
+use crate::claude_code::ProgramStart;
+use crate::programs::Programs;
+use crate::session_watch::Wake;
+
+/// The chat's file in its session's folder.
+pub const FILE_NAME: &str = "chat.jsonl";
+
+/// Who a piece of a chat is from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Author {
+    /// The person.
+    You,
+    Claude,
+    /// A tool Claude used: its line, and what it changed or wrote.
+    Tool,
+    /// Storvald itself: why a turn ended.
+    Storvald,
+}
+
+/// One finished piece of a chat: a line of its file (docs/todo-claude.md/
+/// CL28). What is still being written is not in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    /// When it was finished (`2026-12-18T22:14:05`).
+    pub at: String,
+    pub by: Author,
+    /// The words as they were said; a tool's are Markdown (`chat_text::used`).
+    pub text: String,
+}
+
+/// Adds `piece` to `markdown`, whose last piece is `last`'s.
+fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece) {
+    let text: String = match piece.by {
+        Author::You => said_by_the_person(&piece.text),
+        Author::Claude => said_by_the_agent(&piece.text),
+        Author::Tool => format!("- {}", piece.text),
+        Author::Storvald => format!("*{}*", plain(piece.text.trim())),
+    };
+    if text.trim().is_empty() {
+        return;
+    }
+    begin(markdown, last, piece.by);
+    markdown.push_str(&text);
+}
+
+/// Parts what `markdown` has from a piece of `by` that comes next.
+fn begin(markdown: &mut String, last: &mut Option<Author>, by: Author) {
+    if !markdown.is_empty() {
+        // Two tools in a row are one list, with no room between them.
+        markdown.push_str(if by == Author::Tool && *last == Some(Author::Tool) { "\n" } else { "\n\n" });
+    }
+    *last = Some(by);
+}
+
+/// The pieces in `text`, a chat's file. A line that is no piece is passed
+/// over: a crash can tear the last one.
+pub fn pieces_in(text: &str) -> Vec<Piece> {
+    text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+}
+
+/// What Claude does, for the line under a chat.
+const THINKING: &str = "Claude is thinking…";
+const WRITING: &str = "Claude is writing…";
+const STOPPING: &str = "Stopping…";
+
+/// What a chat says whose conversation Claude Code deleted.
+const FORGOT: &str = "Claude Code does not have this conversation any more. It starts a new one, and does not know what is above.";
+
+/// What a chat is now.
+#[derive(Default)]
+struct State {
+    /// Its file was read.
+    is_loaded: bool,
+    /// All of it as Markdown, the words that still arrive too. Only ever
+    /// grows: a page keeps how much of it it has.
+    markdown: String,
+    last: Option<Author>,
+    /// Where in `markdown` the words that still arrive start.
+    arriving: Option<usize>,
+    /// The person said something in it before: Claude Code has the
+    /// conversation and goes on with it.
+    has_begun: bool,
+    /// It runs. Dropped, its program ends.
+    agent: Option<Box<dyn Agent>>,
+    /// Counts the programs this chat had: what one that was let go of still
+    /// says is not heard.
+    program: u32,
+    is_working: bool,
+    /// The person pressed Stop, and the turn is not over yet.
+    is_stopping: bool,
+    doing: String,
+    /// The tools in use, by the agent's numbers.
+    uses: HashMap<String, ToolCall>,
+    questions: VecDeque<Question>,
+    /// What the person said while Claude was at work: said once its turn is
+    /// over.
+    waiting: Vec<String>,
+    /// What was said to this program last.
+    said: String,
+    /// The name Claude Code gave it.
+    name: Option<String>,
+    /// The person gave it none: Claude Code names it after the next words.
+    is_nameless: bool,
+    /// A page shows it.
+    has_page: bool,
+}
+
+/// What a page shows of a chat, from the last look on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look {
+    /// The Markdown that came since.
+    pub more: String,
+    pub is_working: bool,
+    /// What Claude does, in words; "" while it waits for the person.
+    pub doing: String,
+    /// What it asks first, and how many more it asks.
+    pub question: Option<Question>,
+    pub more_questions: usize,
+    /// What the person said that waits for Claude's turn to end.
+    pub waiting: Vec<String>,
+}
+
+/// One chat: a session of a project.
+pub struct Chat {
+    /// The project's folder.
+    pub project: PathBuf,
+    /// The session's folder's name.
+    pub session: String,
+    file: PathBuf,
+    state: Mutex<State>,
+    wake: Option<Wake>,
+}
+
+impl Chat {
+    /// The chat whose file is `file`, of the session `session` of the project
+    /// in `project`. Reads nothing yet (`load`). `wake` has the window draw a
+    /// frame.
+    pub fn new(project: &Path, session: &str, file: PathBuf, wake: Option<Wake>) -> Arc<Chat> {
+        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, state: Mutex::new(State::default()), wake })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// All that was said, as Markdown: read from its file at the first call.
+    ///
+    /// WARNING: reads the disk then: call it on a thread.
+    pub fn load(&self) -> String {
+        let mut state = self.state();
+        if !state.is_loaded {
+            state.is_loaded = true;
+            let text: String = std::fs::read(&self.file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+            let mut markdown: String = String::with_capacity(text.len());
+            let mut last: Option<Author> = None;
+            for piece in pieces_in(&text) {
+                state.has_begun |= piece.by == Author::You;
+                add_to(&mut markdown, &mut last, &piece);
+            }
+            (state.markdown, state.last) = (markdown, last);
+            // Said before the file was read.
+            self.say_what_waits(&mut state);
+        }
+        state.markdown.clone()
+    }
+
+    /// What there is beyond the first `shown` bytes of its Markdown, and what
+    /// Claude does now.
+    pub fn look(&self, shown: usize) -> Look {
+        let state = self.state();
+        Look {
+            more: state.markdown.get(shown..).unwrap_or_default().to_string(),
+            is_working: state.is_working,
+            doing: if state.is_working && state.questions.is_empty() { state.doing.clone() } else { String::new() },
+            question: state.questions.front().cloned(),
+            more_questions: state.questions.len().saturating_sub(1),
+            waiting: state.waiting.clone(),
+        }
+    }
+
+    /// Whether its agent's program runs.
+    pub fn is_running(&self) -> bool {
+        self.state().agent.is_some()
+    }
+
+    /// Whether the person said something in it before. False until its file
+    /// was read.
+    pub fn has_begun(&self) -> bool {
+        self.state().has_begun
+    }
+
+    /// The name Claude Code gave it, since Storvald started it.
+    pub fn name(&self) -> Option<String> {
+        self.state().name.clone()
+    }
+
+    /// What its row in the side pane says, while its program runs: Claude
+    /// Code's own words for a session in a terminal, and `asks` while the
+    /// person is to answer.
+    pub fn status(&self) -> Option<&'static str> {
+        let state = self.state();
+        state.agent.as_ref()?;
+        Some(if !state.questions.is_empty() {
+            "asks"
+        } else if state.is_working {
+            "busy"
+        } else {
+            "idle"
+        })
+    }
+
+    /// Has `start` (`claude_code::session_in_chat`) answer in this chat. Does
+    /// nothing when its program runs. `is_nameless`: the person gave the
+    /// session no name, so Claude Code names it after what is said first.
+    pub fn start(self: &Arc<Self>, programs: &dyn Programs, start: ProgramStart, is_nameless: bool) {
+        // Held until the agent is in its place: a program that ends at once is
+        // heard after that.
+        let mut state = self.state();
+        if state.agent.is_some() {
+            return;
+        }
+        state.program += 1;
+        let program: u32 = state.program;
+        // Weak: the program ends once nobody keeps the chat.
+        let chat: Weak<Chat> = Arc::downgrade(self);
+        let agent: ClaudeAgent = ClaudeAgent::start(
+            programs,
+            start,
+            Box::new(move |event| {
+                if let Some(chat) = chat.upgrade() {
+                    chat.hear(program, event);
+                }
+            }),
+        );
+        state.agent = Some(Box::new(agent));
+        state.is_nameless = is_nameless;
+        self.say_what_waits(&mut state);
+    }
+
+    /// Says `words`, the person's, to Claude: now, or once its turn is over.
+    /// Its program must run (`start`).
+    pub fn say(&self, words: &str) {
+        let mut state = self.state();
+        state.waiting.push(words.to_string());
+        self.say_what_waits(&mut state);
+    }
+
+    /// Says what waits, all of it at once, when Claude waits for the person.
+    fn say_what_waits(&self, state: &mut State) {
+        if state.is_working || !state.is_loaded || state.waiting.is_empty() || state.agent.is_none() {
+            return;
+        }
+        let words: String = std::mem::take(&mut state.waiting).join("\n\n");
+        self.keep(state, Author::You, words.clone());
+        (state.has_begun, state.is_working) = (true, true);
+        state.doing = THINKING.to_string();
+        let is_nameless: bool = std::mem::take(&mut state.is_nameless);
+        if let Some(agent) = &mut state.agent {
+            agent.say(&words);
+            if is_nameless {
+                agent.name_after(&words);
+            }
+        }
+        state.said = words;
+    }
+
+    /// Answers the question with the number `id`, when it still stands.
+    pub fn answer(&self, id: &str, is_allowed: bool) {
+        let mut state = self.state();
+        let Some(at) = state.questions.iter().position(|question| question.id == id) else { return };
+        if let Some(question) = state.questions.remove(at)
+            && let Some(agent) = &mut state.agent
+        {
+            agent.answer(&question, is_allowed);
+        }
+    }
+
+    /// Has Claude stop what it does. What it asked needs no answer then.
+    pub fn stop(&self) {
+        let mut state = self.state();
+        if !state.is_working {
+            return;
+        }
+        state.is_stopping = true;
+        state.doing = STOPPING.to_string();
+        let questions: VecDeque<Question> = std::mem::take(&mut state.questions);
+        if let Some(agent) = &mut state.agent {
+            for question in &questions {
+                agent.answer(question, false);
+            }
+            agent.stop();
+        }
+    }
+
+    /// A page shows it (`true`), or its tab is closed. A chat with no page
+    /// goes on until Claude's turn is over, and its program then ends.
+    pub fn set_has_page(&self, has_page: bool) {
+        let mut state = self.state();
+        state.has_page = has_page;
+        self.end_unseen(&mut state);
+    }
+
+    fn end_unseen(&self, state: &mut State) {
+        if !state.has_page && !state.is_working {
+            state.agent = None;
+        }
+    }
+
+    /// Takes in what the agent did, as the program number `program` said it,
+    /// and wakes the window.
+    fn hear(&self, program: u32, event: AgentEvent) {
+        let mut state = self.state();
+        if state.program != program || state.agent.is_none() {
+            return;
+        }
+        match event {
+            AgentEvent::Thinks => state.doing = THINKING.to_string(),
+            AgentEvent::Words(words) => {
+                state.doing = WRITING.to_string();
+                if state.arriving.is_none() {
+                    let State { markdown, last, .. } = &mut *state;
+                    begin(markdown, last, Author::Claude);
+                    state.arriving = Some(state.markdown.len());
+                }
+                state.markdown.push_str(&words);
+            }
+            AgentEvent::Said(words) => match state.arriving.take() {
+                // All of it arrived, but for what closes it.
+                Some(start) => {
+                    let whole: String = said_by_the_agent(&words);
+                    let rest: Option<String> = whole.strip_prefix(&state.markdown[start..]).map(str::to_string);
+                    state.markdown.push_str(&rest.unwrap_or_default());
+                    self.write(&mut state, Author::Claude, words);
+                }
+                None => self.keep(&mut state, Author::Claude, words),
+            },
+            AgentEvent::Uses(id, call) => {
+                state.doing = doing(&call, &self.project);
+                state.uses.insert(id, call);
+            }
+            AgentEvent::Used(id, end) => {
+                if let Some(call) = state.uses.remove(&id) {
+                    let text: String = used(&call, &end, &self.project);
+                    self.keep(&mut state, Author::Tool, text);
+                }
+                state.doing = state.uses.values().next().map_or_else(|| THINKING.to_string(), |call| doing(call, &self.project));
+            }
+            AgentEvent::Asks(question) => state.questions.push_back(question),
+            AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
+            AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::TurnEnded(why) => {
+                let was_stopped: bool = state.is_stopping;
+                self.end_turn(&mut state);
+                if let Some(why) = why {
+                    self.keep(&mut state, Author::Storvald, format!("Claude Code could not go on: {why}"));
+                } else if was_stopped {
+                    self.keep(&mut state, Author::Storvald, "Stopped.".to_string());
+                }
+                self.say_what_waits(&mut state);
+                self.end_unseen(&mut state);
+            }
+            AgentEvent::Ended(why) => {
+                state.agent = None;
+                let was_working: bool = state.is_working;
+                self.end_turn(&mut state);
+                if !why.is_empty() || was_working {
+                    let why: &str = if why.is_empty() { "its program closed" } else { why.trim() };
+                    self.keep(&mut state, Author::Storvald, format!("Claude Code ended: {why}"));
+                }
+            }
+            // What was said to it waits for the new one.
+            AgentEvent::Forgot => {
+                state.agent = None;
+                self.end_turn(&mut state);
+                state.has_begun = false;
+                self.keep(&mut state, Author::Storvald, FORGOT.to_string());
+                let said: String = std::mem::take(&mut state.said);
+                if !said.is_empty() {
+                    state.waiting.insert(0, said);
+                }
+            }
+        }
+        drop(state);
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
+
+    /// Nothing is at work any more. Words that never became whole stay as
+    /// they arrived, and are kept.
+    fn end_turn(&self, state: &mut State) {
+        if let Some(start) = state.arriving.take() {
+            let words: String = state.markdown[start..].to_string();
+            let closed: String = said_by_the_agent(&words);
+            let rest: Option<String> = closed.strip_prefix(words.trim_end()).map(str::to_string);
+            state.markdown.push_str(&rest.unwrap_or_default());
+            self.write(state, Author::Claude, words);
+        }
+        (state.is_working, state.is_stopping) = (false, false);
+        state.uses.clear();
+        state.questions.clear();
+    }
+
+    /// Adds a finished piece to what shows and to the file.
+    fn keep(&self, state: &mut State, by: Author, text: String) {
+        let piece: Piece = Piece { at: now(), by, text };
+        let State { markdown, last, .. } = &mut *state;
+        add_to(markdown, last, &piece);
+        self.append(state, &piece);
+    }
+
+    /// Adds a finished piece that shows already to the file.
+    fn write(&self, state: &mut State, by: Author, text: String) {
+        self.append(state, &Piece { at: now(), by, text });
+    }
+
+    /// Adds `piece` to the end of the file. One that cannot be written is
+    /// told of in the chat, which goes on.
+    fn append(&self, state: &mut State, piece: &Piece) {
+        if piece.text.trim().is_empty() {
+            return;
+        }
+        let write = || -> std::io::Result<()> {
+            let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
+            let line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;
+            // A line a crash tore stays a line of its own.
+            let is_torn: bool = !ends_a_line(&mut file)?;
+            file.write_all(format!("{}{line}\n", if is_torn { "\n" } else { "" }).as_bytes())
+        };
+        if let Err(why) = write() {
+            begin(&mut state.markdown, &mut state.last, Author::Storvald);
+            state.markdown.push_str(&format!("*{}*", plain(&format!("This could not be kept in {}: {why}", self.file.display()))));
+        }
+    }
+}
+
+/// Whether `file` is empty or its last byte ends a line.
+fn ends_a_line(file: &mut std::fs::File) -> std::io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    if file.seek(SeekFrom::End(0))? == 0 {
+        return Ok(true);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last: [u8; 1] = [0];
+    file.read_exact(&mut last)?;
+    Ok(last[0] == b'\n')
+}
+
+/// The date and the time now, as a piece has them.
+fn now() -> String {
+    jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S").to_string()
+}

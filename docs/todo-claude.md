@@ -53,8 +53,8 @@ sub-line.
 
 | id | scope | status |
 |---|---|---|
-| CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), not agreed |
-| CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): built with step 4 of CL26, PENDING - the user's own look |
+| CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18: built as `agent::Agent` with step 4 of CL26 |
 | CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), as the second thing to build |
 | CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): `multiline=true`, `commit_on_enter=true`; diff colors in CL27 |
 | CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
@@ -87,10 +87,11 @@ sub-line.
 | CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
 | CL34 | A warning when a project has private memory or rules | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
+| CL35 | A very long chat: each word that arrives reads all of it again | <span style='color:orange'>LATER</span> found 2026-12-18; no chat is that long yet |
 
 ## How Storvald runs Claude Code
 
-- <span style='color:red'>TODO</span> **CL1: Storvald draws Claude's chat in gogo, fed by `claude -p`.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL1: Storvald draws Claude's chat in gogo, fed by `claude -p`.**
   The user, 2026-12-15: "what would be a good way to run claude code in
   storvald with nice display? options?", naming a terminal, "some agent
   client server with gogo output (or html?)", a web view, and hosting VS
@@ -125,8 +126,9 @@ sub-line.
     nothing has changed." If it returns, it applies to CL1 and to ACP
     (CL2). Claude's guess: it would leave the terminal (CL3) alone.
   - The six ways weighed are below, in "The six ways weighed".
+  - BUILT 2026-12-18 with step 4 of CL26, Allow, Deny and Stop in it.
 
-- <span style='color:red'>TODO</span> **CL2: Storvald talks to `claude` through one Rust trait, so ACP can take its place.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL2: Storvald talks to `claude` through one Rust trait, so ACP can take its place.**
   PROPOSED: the code that starts `claude` and reads its lines sits
   behind one trait. If the internal input format of CL1 changes, an ACP
   client takes its place and the chat page does not change.
@@ -136,6 +138,9 @@ sub-line.
   Node; it needs `claude` 2.1.328 or newer. Anthropic's docs do not
   mention ACP, and `claude` has no ACP flag. ACP would also bring other
   agents.
+  - BUILT 2026-12-18 with step 4 of CL26: `agent::Agent` in
+    `crates/storvald/src/agent.rs`. The chat hears `AgentEvent`s and knows
+    none of Claude Code's lines.
 
 - <span style='color:red'>TODO</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
   PROPOSED as the second thing to build. It gives every Claude Code
@@ -179,6 +184,11 @@ sub-line.
     one-line `Input` always commits on Enter, so the build refuses the
     word there. Set aside: `commit_key=enter`, `enter_key=commit`,
     `accepts_enter=false` (WPF's `AcceptsReturn`).
+  - BUILT 2026-12-18 with step 4 of CL26 (`docs/REFERENCE.md`, "An Input
+    of many lines"; the refused words are G2040). Not in it: a finger's
+    drag scrolls nothing inside the field, Ctrl+Left and Ctrl+Right do not
+    jump a word, no undo (no `Input` has one), and a phone's keyboard is
+    set as for one line.
 
 ### The six ways weighed (2026-12-15)
 
@@ -667,6 +677,42 @@ user's PC:
     files either: most likely it waited for "Do you trust this folder?",
     which Claude Code keeps by the path's letters (`d:/games/…` is trusted
     on that PC, `D:/games/…` is not).
+  - BUILT 2026-12-18: step 4, PENDING - the user's own look (the bar with
+    Allow and Deny, the chat's look). "+ New session" opens a chat in a
+    pane beside the files; "+ New session in a terminal" stays below it.
+    Claude's choices, for the user to look at:
+    - `claude` starts with a new session. A chat opened again only shows
+      what was said; its `claude` starts with the next message
+      (`--resume`).
+    - Enter sends, Shift+Enter starts a line, Esc or "Stop" stops Claude.
+    - What is said while Claude works waits in Storvald ("Goes when Claude
+      is done: …") and goes once the turn is over.
+    - A closed tab stops no work: Claude ends its turn, then its program
+      ends. An open chat at rest keeps its program.
+    - A chat that asks says `asks` in its row, in the color of a warning.
+    - A tool is a line with a link to its file; a command shows the first
+      12 lines it wrote, an edit the first 60 lines it changed.
+    - The talk follows its newest words until the person scrolls back.
+    - Claude's own form for questions with choices is turned off: nothing
+      here draws it yet. Claude asks in its reply.
+    - An empty name: Claude Code names a session in a terminal by itself,
+      and a chat only when asked, so Storvald asks for it with the first
+      message (`generate_session_title`, as Claude Code's own editor
+      extension does; in no document). Until then the chat is called by
+      its date. The name Claude Code's list makes up before that
+      (`moon-lander-53`) is passed over, for a terminal's session too.
+    - A chat that was going on in a terminal outside Storvald misses what
+      was said there (CL28).
+    - Claude Code deletes a conversation nobody used for a month. A message
+      in such a chat says so in the talk, and starts a new conversation
+      with that message.
+    Checked with the real `claude` (2.1.352), 5 small runs on Haiku: a
+    message, a file written, an edit, Allow, Deny, Stop, a message after
+    it, going on with an old chat, the name, and that its `claude`
+    ends when Storvald is killed. `claude agents --json` lists such a chat
+    too. Not seen: a question in auto mode, which let every tool of these
+    runs through. The tests replay one of the runs
+    (`crates/storvald/tests/streams/`).
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
   DECIDED 2026-12-18 (the user), as Claude proposed it: the whole
@@ -680,6 +726,7 @@ user's PC:
   box, not in the text.
   Set aside: a List with a row for each message and tool call, which
   needs rows of different heights in a List first.
+  - BUILT 2026-12-18 with step 4 of CL26.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL28: Storvald's copy of a chat: what it keeps, and how it opens fast.**
   The user, 2026-12-18: "talk about keeping chat.jsonl copy - pros/cons?
@@ -702,6 +749,10 @@ user's PC:
     which needs a `prepend_markdown` in gogo. One line a piece keeps
     that possible.
   - DECIDED 2026-12-18 (the user): "yes".
+  - BUILT 2026-12-18 with step 4 of CL26. Measured: a chat of 12,000
+    pieces (2.2 MB) is on the screen 28 ms after Storvald shows its
+    project, so all of it is read at once. Not built: the line "continued
+    outside Storvald".
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL29: Nothing of this slows Storvald's start.**
   The user, 2026-12-18: "also startup perf is important".
@@ -719,6 +770,9 @@ user's PC:
   - Start times (`scripts/start-times.ps1`) are measured before and
     after each step of CL26.
   - DECIDED 2026-12-18 (the user): "yes".
+  - Measured 2026-12-18, this repository open in Storvald, 12 starts each,
+    before step 2 and after step 4: the first frame 23 and 24 ms, the
+    window 61 and 57 ms, the first frame the GPU drew 397 and 397 ms.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL30: A session's folder: date and time, then Claude's name.**
   The user, 2026-12-18, asked whether "+ New session" should ask for a
@@ -810,8 +864,8 @@ user's PC:
       `Edit(/.claude/memory/ai/**)`) apply only in a trusted folder: `-p`
       said "Ignoring 2 permissions.allow entries from .claude/settings.json:
       this workspace has not been trusted". The folder is trusted, stored as
-      `d:/Repos/GitHub/storvald`; the run looked up
-      `D:/repos/GitHub/storvald`: the lookup minds capital letters.
+      `d:/games/moon`; the run looked up
+      `D:/games/moon`: the lookup minds capital letters.
     So Storvald starts `claude` in the folder's path as the disk spells
     it, and passes the allow rule for `rules/ai/` itself, so its sessions
     never depend on the trust lookup.
@@ -922,6 +976,15 @@ user's PC:
     wrong, so the sentence then says "Git does not ignore this project's
     private memory or rules: a commit would take them." Check: test
     `private_memory_and_rules_are_warned_of`.
+
+- <span style='color:orange'>LATER</span> **CL35: A very long chat: each word that arrives reads all of it again.**
+  Found 2026-12-18 while step 4 of CL26 was measured: `append_markdown`
+  reads the Document's whole text again in each frame that brings words.
+  In a chat of 2.2 MB (12,000 pieces) that is 33 ms, so Claude's reply
+  moves at 30 frames a second there; at 500 KB about 8 ms, and nothing
+  while nobody writes. USER SEES: in a chat of many weeks, a scroll while
+  Claude writes is not smooth. A way: read again only from the last
+  paragraph that was whole.
 
 ## Questions for the user
 

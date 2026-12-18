@@ -44,7 +44,7 @@ fn words(text: &str, format: &TextFormat) -> (String, TextFormat) {
 #[test]
 fn a_gogo_block_of_code_is_colored_as_gogo() {
     let formats: MarkdownFormats = formats();
-    let colored = |word: CodeWord| TextFormat { color: formats.gogo_code.of(word).color, ..formats.code.clone() };
+    let colored = |word: CodeWord| TextFormat { color: formats.code_colors.of(word).color, ..formats.code.clone() };
     let blocks = read("```gogo partial\nButton ok text=\"OK\" // a comment\nLabel l text=\"\"\"one\ntwo\"\"\"\n```\n\n```text\nButton ok\n```\n\n```\nButton ok\n```\n");
     assert_eq!(blocks.len(), 3);
     let gogo: &Vec<(String, TextFormat)> = &blocks[0].1;
@@ -59,6 +59,29 @@ fn a_gogo_block_of_code_is_colored_as_gogo() {
     assert_eq!(format_of("two"), colored(CodeWord::Quoted), "a string of three quotes goes on over its line's end");
     assert_eq!(blocks[1].1, vec![words("Button ok", &formats.code)], "`text`: code's look alone");
     assert_eq!(blocks[2].1, vec![words("Button ok", &formats.code)], "no tag: code's look alone");
+}
+
+/// A block of code tagged `diff` shows a change: the lines it adds in one
+/// color, the ones it takes away in another, the files' names and the
+/// places dimmed, and the lines around them in code's look alone.
+#[test]
+fn a_diff_block_shows_the_lines_added_and_taken() {
+    let formats: MarkdownFormats = formats();
+    let blocks = read("```diff\n--- a/boss.rs\n+++ b/boss.rs\n@@ -8,3 +8,3 @@\n fn fire() {\n-    one();\n+    ring(8);\n+\n }\n```\n");
+    let line = |text: &str, word: Option<CodeWord>| (text.to_string(), word.and_then(|word| formats.code_colors.of(word).color));
+    let found: Vec<(String, Option<Color_Straight_Srgb_4xU8_RGBA>)> = blocks[0].1.iter().filter(|(words, _)| words != "\n").map(|(words, format)| (words.trim_matches('\n').to_string(), format.color)).collect();
+    let expected = [
+        line("--- a/boss.rs", Some(CodeWord::Comment)),
+        line("+++ b/boss.rs", Some(CodeWord::Comment)),
+        line("@@ -8,3 +8,3 @@", Some(CodeWord::Comment)),
+        line(" fn fire() {", None),
+        line("-    one();", Some(CodeWord::Removed)),
+        line("+    ring(8);", Some(CodeWord::Added)),
+        line("+", Some(CodeWord::Added)),
+        line(" }", None),
+    ];
+    assert_eq!(found, expected);
+    assert_ne!(formats.code_colors.of(CodeWord::Added).color, formats.code_colors.of(CodeWord::Removed).color);
 }
 
 /// A heading, a paragraph with bold, code and a link, a list with a

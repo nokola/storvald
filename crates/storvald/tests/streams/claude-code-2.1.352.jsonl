@@ -1,0 +1,167 @@
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Reply with two short lines of Markdown: a heading \"Hello\" and the word ready in bold. Use no tools."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "##"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " Hello\n\n**ready**"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "## Hello\n\n**ready**"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "rate_limit_event"}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "## Hello\n\n**ready**"}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Create the file notes.txt with exactly these three lines: one, two, three. Then say done."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": 50}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_01UXtKatUHWJdRWsQrGjahGK", "name": "Write", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01UXtKatUHWJdRWsQrGjahGK", "name": "Write", "input": {"file_path": "{PROJECT}/notes.txt", "content": "one\ntwo\nthree\n"}}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "control_request", "request_id": "f57121f5-225e-4850-a780-5cc9969a68aa", "request": {"subtype": "can_use_tool", "tool_name": "Write", "display_name": "Write", "input": {"file_path": "{PROJECT}/notes.txt", "content": "one\ntwo\nthree\n"}, "description": "notes.txt", "tool_use_id": "toolu_01UXtKatUHWJdRWsQrGjahGK"}}}
+{"way": "in", "line": {"type": "control_response", "response": {"subtype": "success", "request_id": "f57121f5-225e-4850-a780-5cc9969a68aa", "response": {"behavior": "allow", "updatedInput": {"file_path": "{PROJECT}/notes.txt", "content": "one\ntwo\nthree\n"}}}}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01UXtKatUHWJdRWsQrGjahGK", "type": "tool_result", "content": "File created successfully at: {PROJECT}/notes.txt (file state is current in your context — no need to Read it back)"}]}, "parent_tool_use_id": null, "tool_use_result": {"type": "create", "filePath": "{PROJECT}/notes.txt", "content": "one\ntwo\nthree\n", "structuredPatch": [], "originalFile": null, "userModified": false}}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "done"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "done"}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "In notes.txt change the line \"two\" to \"2\". Use the Edit tool. Then say done."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_01Hy3rmotRkL5y8F9ftQ1NgE", "name": "Read", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01Hy3rmotRkL5y8F9ftQ1NgE", "name": "Read", "input": {"file_path": "{PROJECT}/notes.txt"}}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01Hy3rmotRkL5y8F9ftQ1NgE", "type": "tool_result", "content": "1\tone\n2\ttwo\n3\tthree\n4\t"}]}, "parent_tool_use_id": null, "tool_use_result": {"type": "text", "file": {"filePath": "{PROJECT}/notes.txt", "content": "one\ntwo\nthree\n", "numLines": 4, "startLine": 1, "totalLines": 4}}}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_0148ZgyqiURZGEb6HfkNeDuy", "name": "Edit", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0148ZgyqiURZGEb6HfkNeDuy", "name": "Edit", "input": {"replace_all": false, "file_path": "{PROJECT}/notes.txt", "old_string": "two", "new_string": "2"}}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "control_request", "request_id": "f9d5a194-3500-4200-89a7-e32d0f8af79c", "request": {"subtype": "can_use_tool", "tool_name": "Edit", "display_name": "Edit", "input": {"file_path": "{PROJECT}/notes.txt", "old_string": "two", "new_string": "2", "replace_all": false}, "description": "notes.txt", "tool_use_id": "toolu_0148ZgyqiURZGEb6HfkNeDuy"}}}
+{"way": "in", "line": {"type": "control_response", "response": {"subtype": "success", "request_id": "f9d5a194-3500-4200-89a7-e32d0f8af79c", "response": {"behavior": "allow", "updatedInput": {"file_path": "{PROJECT}/notes.txt", "old_string": "two", "new_string": "2", "replace_all": false}}}}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_0148ZgyqiURZGEb6HfkNeDuy", "type": "tool_result", "content": "The file {PROJECT}/notes.txt has been updated successfully. (file state is current in your context — no need to Read it back)"}]}, "parent_tool_use_id": null, "tool_use_result": {"filePath": "{PROJECT}/notes.txt", "oldString": "two", "newString": "2", "originalFile": "one\ntwo\nthree\n", "structuredPatch": [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" one", "-two", "+2", " three"]}], "userModified": false, "replaceAll": false}}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "done"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "done"}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Create the file secret.txt with the word x. If it is refused, do not try again: say \"refused\"."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu_019T8zdPtCe3tRCfyDuK7adp", "name": "Write", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_019T8zdPtCe3tRCfyDuK7adp", "name": "Write", "input": {"file_path": "{PROJECT}/secret.txt", "content": "x\n"}}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "control_request", "request_id": "98c34598-2d1b-4f6a-bfb8-d333a1d026cd", "request": {"subtype": "can_use_tool", "tool_name": "Write", "display_name": "Write", "input": {"file_path": "{PROJECT}/secret.txt", "content": "x\n"}, "description": "secret.txt", "tool_use_id": "toolu_019T8zdPtCe3tRCfyDuK7adp"}}}
+{"way": "in", "line": {"type": "control_response", "response": {"subtype": "success", "request_id": "98c34598-2d1b-4f6a-bfb8-d333a1d026cd", "response": {"behavior": "deny", "message": "The person pressed Deny."}}}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "The person pressed Deny.", "is_error": true, "tool_use_id": "toolu_019T8zdPtCe3tRCfyDuK7adp"}]}, "parent_tool_use_id": null, "tool_use_result": "Error: The person pressed Deny."}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ref"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "used"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "refused"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "refused"}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Run the shell command: echo hello"}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_01PUav3bUMD6XjGwT1m2GfCn", "name": "Bash", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01PUav3bUMD6XjGwT1m2GfCn", "name": "Bash", "input": {"command": "echo hello", "description": "Print hello to stdout"}}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01PUav3bUMD6XjGwT1m2GfCn", "type": "tool_result", "content": "hello", "is_error": false}]}, "parent_tool_use_id": null, "tool_use_result": {"stdout": "hello", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": false}}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " command printed `hello`."}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "The command printed `hello`."}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "The command printed `hello`."}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Count from 1 to 400 in words, one a line. Use no tools."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": 50}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "one"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "\ntwo\nthree\nfour\nfive"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "\nsix\nseven\neight"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "\nnine\nten\ne"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "leven\ntwelve\nth"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "irteen\nfourteen"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "\nfifteen\nsix"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "teen\nseventeen"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "\neighteen\nninete"}}, "parent_tool_use_id": null}}
+{"way": "in", "line": {"type": "control_request", "request_id": "stop-1", "request": {"subtype": "interrupt"}}}
+{"way": "out", "line": {"type": "control_response", "response": {"subtype": "success", "request_id": "stop-1", "response": {"still_queued": []}}}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\nfifteen\nsixteen\nseventeen\neighteen\nninete"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "context_management": null, "delta": {"container": null, "stop_details": null, "stop_reason": null, "stop_sequence": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "error_during_execution", "is_error": true}}
+{"way": "in", "line": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "What was the last number you wrote? One word."}]}}}
+{"way": "out", "line": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "claude_code_version": "2.1.352"}}
+{"way": "out", "line": {"type": "system", "subtype": "status", "status": "requesting"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_start"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": 50}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": null}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "system", "subtype": "thinking_tokens"}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "ninete"}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "ninete"}]}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null, "stop_details": null, "container": null}, "context_management": {"applied_edits": []}}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}}
+{"way": "out", "line": {"type": "result", "subtype": "success", "is_error": false, "result": "ninete"}}

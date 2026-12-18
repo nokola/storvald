@@ -66,12 +66,31 @@ impl Session {
         project.join(SESSIONS_FOLDER).join(&self.folder)
     }
 
+    /// Its chat's file, from the project's folder, when it is a chat inside
+    /// Storvald; `None` for a session in a terminal.
+    pub fn chat(&self, project: &Path) -> Option<String> {
+        let path: String = chat_path(&self.folder);
+        project.join(&path).is_file().then_some(path)
+    }
+
     /// Writes what is kept of it into its folder.
     ///
     /// Returns why it could not be written, in the OS's words.
     pub fn write(&self, project: &Path) -> Result<(), String> {
         write_whole(&self.path(project).join(FILE_NAME), self)
     }
+}
+
+/// The file of the chat of the session in the folder `session`, from the
+/// project's folder.
+pub fn chat_path(session: &str) -> String {
+    format!("{SESSIONS_FOLDER}/{session}/{}", crate::chat::FILE_NAME)
+}
+
+/// The folder's name of the session whose chat the file at `path`, from the
+/// project's folder, is; `None` for any other file.
+pub fn session_of_chat(path: &str) -> Option<&str> {
+    path.strip_prefix(SESSIONS_FOLDER)?.strip_prefix('/')?.strip_suffix(crate::chat::FILE_NAME)?.strip_suffix('/').filter(|session| !session.is_empty() && !session.contains('/'))
 }
 
 /// `name` as a part of a folder's name: small letters and numbers, a dash
@@ -214,6 +233,16 @@ mod tests {
         std::fs::write(project.join(".storvald/sessions/2026-12-18-2214-boss-fight/session.json"), "{").expect("the file can be written");
         assert_eq!(sessions_of(&project).len(), 2);
         let _ = std::fs::remove_dir_all(&project);
+    }
+
+    #[test]
+    fn a_chats_file_names_its_session() {
+        let path: String = chat_path("2026-12-18-2214-boss-fight");
+        assert_eq!(path, ".storvald/sessions/2026-12-18-2214-boss-fight/chat.jsonl");
+        assert_eq!(session_of_chat(&path), Some("2026-12-18-2214-boss-fight"));
+        for other in ["chat.jsonl", ".storvald/sessions/chat.jsonl", ".storvald/sessions/a/session.json", ".storvald/sessions/a/b/chat.jsonl", "docs/.storvald/sessions/a/chat.jsonl"] {
+            assert_eq!(session_of_chat(other), None, "{other}");
+        }
     }
 
     #[test]

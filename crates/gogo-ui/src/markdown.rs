@@ -26,7 +26,7 @@ use crate::css_color::css_color;
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
-use crate::syntax::{CodeColors, Syntax, gogo_words};
+use crate::syntax::{CodeColors, Syntax};
 use crate::units::Epx;
 
 /// How each part of Markdown is formatted (`read_markdown`): a format a
@@ -48,9 +48,9 @@ pub struct MarkdownFormats {
     pub quote: TextFormat,
     /// A task's box (`- [ ]`, `- [x]`).
     pub task: TaskLook,
-    /// The colors of the words of a block of code tagged `gogo`
+    /// The colors of the words of a block of code tagged `gogo` or `diff`
     /// (```` ```gogo ````), over `code`.
-    pub gogo_code: CodeColors,
+    pub code_colors: CodeColors,
 }
 
 impl MarkdownFormats {
@@ -73,7 +73,7 @@ impl MarkdownFormats {
             link: TextFormat { is_underlined: true, ..TextFormat::PLAIN },
             quote: TextFormat { color: Some(faded(QUOTE_SHARE)), ..TextFormat::PLAIN },
             task: TaskLook::new(font_size),
-            gogo_code: CodeColors::new(color),
+            code_colors: CodeColors::new(color),
         }
     }
 }
@@ -365,7 +365,7 @@ impl<'a> Reader<'a> {
                 self.is_in_code_block = true;
                 self.is_newline_owed = false;
                 self.code_syntax = match kind {
-                    CodeBlockKind::Fenced(info) if info.split_whitespace().next() == Some("gogo") => Syntax::Gogo,
+                    CodeBlockKind::Fenced(info) => Syntax::of_tag(info.split_whitespace().next().unwrap_or("")),
                     _ => Syntax::None,
                 };
                 self.code_quotes = 0;
@@ -572,32 +572,33 @@ impl<'a> Reader<'a> {
             self.is_newline_owed = text.ends_with('\n');
             let lines: &str = text.strip_suffix('\n').unwrap_or(text);
             match self.code_syntax {
-                Syntax::Gogo => self.push_gogo(lines, &format),
                 Syntax::None => self.push_words(lines, &format),
+                _ => self.push_code(lines, &format),
             }
         } else {
             self.push_words(text, &format);
         }
     }
 
-    /// Adds `text`, lines of a block of code tagged `gogo`, to the last
-    /// block: each word in its color over `format` (`gogo_words`), what is
-    /// between the words in `format`.
+    /// Adds `text`, lines of a block of code in a language with colors, to
+    /// the last block: each word in its color over `format`
+    /// (`Syntax::words`), what is between the words in `format`.
     ///
-    /// Needed so a gogo example reads as code wherever Markdown shows it:
-    /// gogo's docs in Storvald, the explanation of an error.
-    fn push_gogo(&mut self, text: &str, format: &TextFormat) {
+    /// Needed so a gogo example reads as code wherever Markdown shows it
+    /// (gogo's docs in Storvald, the explanation of an error), and a change
+    /// as a change (an edit in a chat).
+    fn push_code(&mut self, text: &str, format: &TextFormat) {
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 self.push_words("\n", format);
             }
             let mut quotes: u8 = self.code_quotes;
             let mut done: usize = 0;
-            gogo_words(line, &mut quotes, |start, end, word| {
+            self.code_syntax.words(line, &mut quotes, |start, end, word| {
                 if start > done {
                     self.push_words(&line[done..start], format);
                 }
-                let colored: TextFormat = TextFormat { color: self.formats.gogo_code.of(word).color, ..format.clone() };
+                let colored: TextFormat = TextFormat { color: self.formats.code_colors.of(word).color, ..format.clone() };
                 self.push_words(&line[start..end], &colored);
                 done = end;
             });

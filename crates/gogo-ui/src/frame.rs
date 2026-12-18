@@ -17,6 +17,7 @@ use crate::draw::Draw;
 use crate::layout::{RectEpx, TextMeasure, layout};
 use crate::page::{NodeId, Page};
 use crate::runtime::{ResolveChanges, Resolved, Runtime};
+use crate::{Epx, PointEpx};
 
 /// A look and the rects it was laid out to, borrowed together. Two
 /// borrows, `Copy`: pass it by value. Made only inside this crate, so a
@@ -104,6 +105,20 @@ impl KeptFrame {
     /// The borrowed pair — what `draw`, `hit` and the input machine take.
     pub fn frame(&self) -> Frame<'_> {
         Frame::new(&self.look, &self.rects)
+    }
+
+    /// How far the content of `scroll` (a Scroll, a List, a Document) can
+    /// move in this kept frame: `x` left, `y` up. Zero when all of it
+    /// shows.
+    ///
+    /// Needed beside `Runtime::scroll_of`, so code can tell a text at its
+    /// end from one the person scrolled back in.
+    pub fn scroll_range(&self, page: &Page, scroll: NodeId) -> PointEpx {
+        if scroll.index() >= self.rects.len() {
+            return PointEpx::ZERO;
+        }
+        let [x, y]: [Epx; 2] = crate::input::scroll_range(page, &self.look, &self.rects, scroll);
+        PointEpx { x, y }
     }
 
     /// The draw list of ONE node's subtree from this kept frame, into

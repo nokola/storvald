@@ -723,6 +723,18 @@ fn tinted(page: &Page, res: &Resolved, id: NodeId, key: PropKey, opacity: f32) -
     res.color(page, id, key).map(|c| mul_alpha(c, opacity))
 }
 
+/// The color behind an Input's words: `background=`, else Godot's default
+/// LineEdit plate, (0.1, 0.1, 0.1) at 0.6.
+fn input_plate(page: &Page, res: &Resolved, id: NodeId, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
+    tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]), opacity))
+}
+
+/// The color under an Input's selected words: `selection_color=`, else
+/// white at 25 %, over the dark plate.
+fn input_selection(page: &Page, res: &Resolved, id: NodeId, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
+    tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity))
+}
+
 /// How a Label lines its text up in its box, across and down, as the
 /// walk draws it: start, center or end, `Start` where it writes nothing.
 ///
@@ -1460,10 +1472,16 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let knob = SLIDER_KNOB_EPX;
             push_shown(out, Draw::Circle { rect: RectEpx { x: rect.x + (rect.w - knob) * t, y: rect.y + (rect.h - knob) / 2.0, w: knob, h: knob }, color: mul_alpha(DEFAULT_TEXT_COLOR, opacity), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
+        // Many lines: where its letters are was read by the last lay-out
+        // (`crate::field`).
+        Kind::Input if crate::field::is_multiline(page, res, id) => {
+            plate_quad(out, rect, input_plate(page, res, id, opacity), border, border_color);
+            if let Some(view) = crate::field::view_of(page, id) {
+                crate::field::push_draws(page, res, view, rect, text_color(), input_selection(page, res, id, opacity), out);
+            }
+        }
         Kind::Input => {
-            // Godot's default LineEdit plate: (0.1, 0.1, 0.1) at 0.6, no border.
-            let bg = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]), opacity));
-            plate_quad(out, rect, bg, border, border_color);
+            plate_quad(out, rect, input_plate(page, res, id, opacity), border, border_color);
             // The selection highlight, under the glyphs
             // (`selection_color=`; unset = white at 25% over the dark
             // chrome).
@@ -1472,7 +1490,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     Some(Value::VText { text, key }) => (text, key),
                     _ => (NO_STR, NO_KEY),
                 };
-                let sel_color = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity));
+                let sel_color = input_selection(page, res, id, opacity);
                 out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
                 // Touch-born selections get drag circles, in the
                 // highlight's color made opaque (a faint wash works

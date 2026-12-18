@@ -1,0 +1,269 @@
+//! An AI agent at work in one chat, behind one trait (`Agent`): Storvald says
+//! something to it, answers what it asks, and hears what it does as
+//! `AgentEvent`s. Claude Code (`ClaudeAgent`) is the one there is.
+//!
+//! Needed so the chat knows nothing of Claude Code's own lines: another
+//! agent, or another way to talk to this one, takes its place here
+//! (docs/todo-claude.md/CL2).
+//!
+//! Claude Code runs with `-p --input-format stream-json --output-format
+//! stream-json`: one program for a whole chat, a line of JSON each way for
+//! each thing said. What a line holds was read from real runs of version
+//! 2.1.352 (`tests/streams/`); the question and the answer of a permission
+//! are in no document of it.
+
+use std::sync::mpsc::Sender;
+
+use serde_json::{Value, json};
+
+use crate::claude_code::ProgramStart;
+use crate::programs::{FromProgram, Programs};
+
+/// What a chat asks of its agent. Each call returns at once: what comes of
+/// it is heard as events.
+pub trait Agent: Send {
+    /// Says `words` to it, the person's.
+    fn say(&mut self, words: &str);
+
+    /// Has it name the chat after `words`, the first the person said in it.
+    /// The name is heard as `AgentEvent::Named`, or never.
+    fn name_after(&mut self, words: &str);
+
+    /// Answers `question`: it may do what it asked, or not.
+    fn answer(&mut self, question: &Question, is_allowed: bool);
+
+    /// Has it stop what it does. It hears the next words as before.
+    fn stop(&mut self);
+}
+
+/// Something the agent may do only when the person says so.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    /// The agent's own number for it.
+    pub id: String,
+    pub call: ToolCall,
+    /// What the agent says of it in a few words (`notes.txt`). May be empty.
+    pub about: String,
+}
+
+/// A tool the agent uses: reads a file, changes one, runs a command.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolCall {
+    /// The tool's name (`Edit`, `Bash`).
+    pub name: String,
+    /// What it is used with, as the tool takes it.
+    pub input: Value,
+}
+
+/// How a tool's use ended.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolEnd {
+    /// What the agent reads of it.
+    pub text: String,
+    /// It did not work, or was refused.
+    pub is_error: bool,
+    /// What it did, in fields: the lines an edit changed.
+    pub result: Value,
+}
+
+/// What an agent does, as a chat hears it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AgentEvent {
+    /// It thinks: no words yet.
+    Thinks,
+    /// More words of its reply.
+    Words(String),
+    /// A part of its reply is whole: all its words, those heard before too.
+    Said(String),
+    /// It uses a tool, under a number of its own.
+    Uses(String, ToolCall),
+    /// The use with that number ended.
+    Used(String, ToolEnd),
+    Asks(Question),
+    /// The question with that number needs no answer any more.
+    AskGone(String),
+    /// It gave the chat a name.
+    Named(String),
+    /// Its turn is over: it waits for the person. `None`: it did what it
+    /// wanted, or was stopped; else why it could not go on.
+    TurnEnded(Option<String>),
+    /// Its program has ended. Not empty: why, in the program's own words.
+    Ended(String),
+    /// Its program has ended: it was to go on with a conversation it does
+    /// not have any more.
+    Forgot,
+}
+
+/// What hears an agent's events, on a thread of its own.
+pub type Hear = Box<dyn FnMut(AgentEvent) + Send>;
+
+/// The numbers of what Storvald itself asks of Claude Code: to stop, and a
+/// name for the chat.
+const STOP_ID: &str = "storvald-stop";
+const NAME_ID: &str = "storvald-name";
+
+/// Claude Code, as a program that takes and gives lines.
+pub struct ClaudeAgent {
+    to_claude: Sender<String>,
+}
+
+impl ClaudeAgent {
+    /// Starts `start` (`claude_code::session_in_chat`) and calls `hear` with
+    /// what it does. Returns at once: the program starts on a thread, and
+    /// what is said meanwhile waits for it.
+    ///
+    /// The program ends when this is dropped.
+    pub fn start(programs: &dyn Programs, start: ProgramStart, mut hear: Hear) -> ClaudeAgent {
+        let to_claude: Sender<String> = programs.start_piped(
+            start,
+            Box::new(move |said| match said {
+                FromProgram::Line(line) => read_line(&line, &mut hear),
+                FromProgram::Ended(why) if why.contains(NO_CONVERSATION) => hear(AgentEvent::Forgot),
+                FromProgram::Ended(why) => hear(AgentEvent::Ended(why)),
+            }),
+        );
+        ClaudeAgent { to_claude }
+    }
+
+    /// Hands `line` over. A program that has ended takes none: the chat
+    /// hears of the end by itself.
+    fn send(&self, line: &Value) {
+        let _ = self.to_claude.send(line.to_string());
+    }
+}
+
+impl Agent for ClaudeAgent {
+    fn say(&mut self, words: &str) {
+        self.send(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": words }] } }));
+    }
+
+    /// Claude Code names a session in a terminal by itself, and one that
+    /// talks in lines only when it is asked, as its editor extension does.
+    /// `persist` has it keep the name: its own list of sessions shows it.
+    fn name_after(&mut self, words: &str) {
+        self.send(&json!({ "type": "control_request", "request_id": NAME_ID, "request": { "subtype": "generate_session_title", "description": words, "persist": true } }));
+    }
+
+    fn answer(&mut self, question: &Question, is_allowed: bool) {
+        let answer: Value = if is_allowed { json!({ "behavior": "allow", "updatedInput": question.call.input }) } else { json!({ "behavior": "deny", "message": DENIED }) };
+        self.send(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": question.id, "response": answer } }));
+    }
+
+    fn stop(&mut self) {
+        self.send(&json!({ "type": "control_request", "request_id": STOP_ID, "request": { "subtype": "interrupt" } }));
+    }
+}
+
+/// What Claude Code says when it has no conversation to go on with: it
+/// deletes one nobody used for a month, unless the person set it otherwise.
+const NO_CONVERSATION: &str = "No conversation found";
+
+/// What the agent is told when the person pressed Deny.
+pub const DENIED: &str = "The person pressed Deny.";
+
+/// The text in `value`: itself, or the texts of its parts, a line each.
+fn text_in(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Calls `hear` with what `line`, one Claude Code wrote, says.
+///
+/// A line of a kind it does not know says nothing: a later version writes
+/// more of them.
+pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
+    let Ok(line) = serde_json::from_str::<Value>(line) else { return };
+    // A helper's own words (`Task` starts one): its end is heard as the end
+    // of the tool that started it.
+    if line["parent_tool_use_id"].is_string() {
+        return;
+    }
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let mut name = |title: &Value| {
+        if let Some(title) = title.as_str().map(str::trim).filter(|title| !title.is_empty()) {
+            hear(AgentEvent::Named(title.to_string()));
+        }
+    };
+    match (line["type"].as_str().unwrap_or_default(), line["subtype"].as_str().unwrap_or_default()) {
+        ("system", "init") => hear(AgentEvent::Thinks),
+        ("system", "session_title_changed") => name(&line["title"]),
+        ("control_response", _) if line["response"]["request_id"] == NAME_ID => name(&line["response"]["response"]["title"]),
+        ("stream_event", _) => {
+            let event: &Value = &line["event"];
+            if event["content_block"]["type"] == "thinking" {
+                hear(AgentEvent::Thinks);
+            } else if let Some(words) = event["delta"]["text"].as_str().filter(|words| !words.is_empty()) {
+                hear(AgentEvent::Words(words.to_string()));
+            }
+        }
+        ("assistant", _) => {
+            for part in line["message"]["content"].as_array().into_iter().flatten() {
+                match part["type"].as_str() {
+                    Some("text") => hear(AgentEvent::Said(text(&part["text"]))),
+                    Some("tool_use") => hear(AgentEvent::Uses(text(&part["id"]), ToolCall { name: text(&part["name"]), input: part["input"].clone() })),
+                    _ => {}
+                }
+            }
+        }
+        ("user", _) => {
+            for part in line["message"]["content"].as_array().into_iter().flatten().filter(|part| part["type"] == "tool_result") {
+                hear(AgentEvent::Used(text(&part["tool_use_id"]), ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["tool_use_result"].clone() }));
+            }
+        }
+        ("control_request", _) if line["request"]["subtype"] == "can_use_tool" => {
+            let asked: &Value = &line["request"];
+            hear(AgentEvent::Asks(Question { id: text(&line["request_id"]), call: ToolCall { name: text(&asked["tool_name"]), input: asked["input"].clone() }, about: text(&asked["description"]) }));
+        }
+        ("control_cancel_request", _) => hear(AgentEvent::AskGone(text(&line["request_id"]))),
+        ("result", "success") if line["is_error"] != true => hear(AgentEvent::TurnEnded(None)),
+        // What a stop ends in.
+        ("result", "error_during_execution") => hear(AgentEvent::TurnEnded(None)),
+        ("result", subtype) => {
+            let said: String = text_in(&line["result"]);
+            let why: String = if said.trim().is_empty() { subtype.replace('_', " ") } else { said };
+            hear(AgentEvent::TurnEnded(Some(why)));
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(line: Value) -> Vec<AgentEvent> {
+        let mut events: Vec<AgentEvent> = Vec::new();
+        read_line(&line.to_string(), &mut |event| events.push(event));
+        events
+    }
+
+    /// A line that says nothing to a chat is passed over: a helper's, one of
+    /// a later version's kinds, one that is no JSON.
+    #[test]
+    fn lines_that_say_nothing_are_passed() {
+        assert_eq!(heard(json!({ "type": "assistant", "parent_tool_use_id": "t1", "message": { "content": [{ "type": "text", "text": "a helper" }] } })), []);
+        assert_eq!(heard(json!({ "type": "of_a_later_version", "subtype": "x" })), []);
+        assert_eq!(heard(json!({ "type": "system", "subtype": "thinking_tokens" })), []);
+        let mut events: Vec<AgentEvent> = Vec::new();
+        read_line("Warning: no JSON", &mut |event| events.push(event));
+        assert_eq!(events, []);
+    }
+
+    /// A turn that failed says why, in Claude Code's words or by the kind of
+    /// its end.
+    #[test]
+    fn a_turn_that_failed_says_why() {
+        assert_eq!(heard(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "done" })), [AgentEvent::TurnEnded(None)]);
+        assert_eq!(heard(json!({ "type": "result", "subtype": "success", "is_error": true, "result": "API Error: overloaded" })), [AgentEvent::TurnEnded(Some("API Error: overloaded".to_string()))]);
+        assert_eq!(heard(json!({ "type": "result", "subtype": "error_max_turns" })), [AgentEvent::TurnEnded(Some("error max turns".to_string()))]);
+    }
+
+    #[test]
+    fn a_tools_parts_are_one_text() {
+        let line = json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t", "is_error": true, "content": [{ "type": "text", "text": "a" }, { "type": "image" }, { "type": "text", "text": "b" }] }] } });
+        assert_eq!(heard(line), [AgentEvent::Used("t".to_string(), ToolEnd { text: "a\nb".to_string(), is_error: true, result: Value::Null })]);
+    }
+}

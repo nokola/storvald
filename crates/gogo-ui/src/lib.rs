@@ -31,6 +31,7 @@ pub mod draw;
 pub mod font_style;
 pub mod frame;
 pub mod emit;
+pub mod field;
 pub mod input;
 pub mod layout;
 pub mod lexer;

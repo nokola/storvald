@@ -214,6 +214,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G2036", "a child of a sentence's Label that the sentence does not name"),
     ("G2038", "a text with more of Markdown than a sentence, in a program with no `markdown` feature"),
     ("G2039", "`unused_keys_to=` names no List or Tree of the page"),
+    ("G2040", "`commit_on_enter=` on an Input of one line, or `unused_keys_to=` on one of many lines"),
     ("G3002", "an automatic (value-driven) slot property assigned — the control drives it"),
     ("G3005", "one target posed from both screen vocabularies — a class and an orientation can hold at once; compose or pick one"),
     ("G3006", "style targeting / theme-entry shape — `for=`/`extends=` misuse, `theme` in a node, a named/wired/placed/duplicate entry"),

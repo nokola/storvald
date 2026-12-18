@@ -27,6 +27,11 @@
 //!   there.
 //! - [`side_rows`]: the rows of a project page's side pane.
 //! - [`claude_code`]: Claude Code's sessions, and how one is started.
+//! - [`agent`]: an AI agent at work in a chat, behind one trait; Claude Code
+//!   is the one there is.
+//! - [`chat`]: one chat inside Storvald, kept in its session's folder;
+//!   [`chat_text`]: what it says, as Markdown; [`chat_page`]: its page
+//!   (`ui/chat_page.gogo`).
 //! - [`programs`]: the programs beside Storvald's window, `claude` and
 //!   terminals, behind one trait.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
@@ -45,8 +50,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use turbodot::{AppHost, IntoPage, Program};
 
 pub mod about_page;
+pub mod agent;
 pub mod ai_files;
 pub mod call;
+pub mod chat;
+pub mod chat_page;
+pub mod chat_text;
 pub mod claude_code;
 pub mod file_page;
 pub mod home_page;
@@ -69,12 +78,16 @@ pub mod tracker;
 
 turbodot::built_pages!();
 
+use chat::Chat;
+use claude_code::{Conversation, ProgramStart, session_in_chat, session_in_terminal};
 use open_tabs::{OpenProject, OpenTabs};
 use programs::Programs;
 use session_watch::Wake;
+use sessions::{Session, chat_path, sessions_of, write_settings};
 use settings::{Settings, write_whole};
 use shell_page::ShellPage;
 use skills::Skill;
+use system_set::{write_plugin, write_rules};
 use turbodot::gogo::SizeEpx;
 
 /// The window's title, and the name of the folder TurboDot keeps this
@@ -100,6 +113,18 @@ pub struct OpenTerminal {
     pub session: Option<String>,
     /// Its program has ended.
     pub has_ended: Arc<AtomicBool>,
+}
+
+/// What an action that needs Claude Code says on a PC that has none.
+pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed. Get it at https://claude.com/claude-code, then try again.";
+
+/// Where a session of Claude Code shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownIn {
+    /// A chat inside Storvald.
+    Chat,
+    /// A terminal window of its own.
+    Terminal,
 }
 
 /// Program-wide state, reached by every page.
@@ -131,6 +156,11 @@ pub struct AppState {
     /// Needed here, not in a project's page: they stay open when its tab
     /// closes.
     pub terminals: Vec<OpenTerminal>,
+    /// The chats that were opened, of every project.
+    ///
+    /// Needed here, not in a chat's page: one goes on while its tab is
+    /// closed, until Claude's turn is over.
+    pub chats: Vec<Arc<Chat>>,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
 }
@@ -172,8 +202,12 @@ impl AppState {
     }
 
     /// Takes `folder` out of the open projects: its tab closes. It
-    /// stays among the recent ones.
+    /// stays among the recent ones. Its chats go on until Claude's turn in
+    /// them is over.
     pub fn close_project(&mut self, folder: &Path) {
+        for chat in self.chats_of(folder) {
+            chat.set_has_page(false);
+        }
         self.tabs.projects.retain(|open| open.folder != folder);
         self.write_tabs();
     }
@@ -181,6 +215,67 @@ impl AppState {
     /// The terminals of the project in `folder` that are open.
     pub fn terminals_of<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a OpenTerminal> {
         self.terminals.iter().filter(move |terminal| terminal.project == folder && !terminal.has_ended.load(Ordering::Relaxed))
+    }
+
+    /// The chats of the project in `folder` that were opened.
+    pub fn chats_of<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a Arc<Chat>> {
+        self.chats.iter().filter(move |chat| chat.project == folder)
+    }
+
+    /// The chat of the session in the folder `session` of the project in
+    /// `project`: the one that is kept, else a new one that reads its file.
+    pub fn chat(&mut self, project: &Path, session: &str) -> Arc<Chat> {
+        if let Some(chat) = self.chats.iter().find(|chat| chat.project == project && chat.session == session) {
+            return chat.clone();
+        }
+        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.wake.clone());
+        self.chats.push(chat.clone());
+        chat
+    }
+
+    /// The start of `claude` on `conversation` of `session`, of the project in
+    /// `project`.
+    ///
+    /// Storvald's own rules and skills are written first, where `claude`
+    /// reads them (`system_set`), and the session's settings into its folder.
+    ///
+    /// Returns why it cannot start, in words for the person.
+    pub fn claude_start(&self, project: &Path, session: &Session, conversation: Conversation<'_>, shown_in: ShownIn) -> Result<ProgramStart, String> {
+        let claude: PathBuf = self.programs.as_ref().and_then(|programs| programs.claude()).ok_or(NO_CLAUDE_NOTE)?;
+        if let Some(folder) = &self.claude_folder {
+            write_rules(folder)?;
+        }
+        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(write_plugin).transpose()?;
+        let folder: PathBuf = session.path(project);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
+        let settings: PathBuf = write_settings(&folder, &storvald)?;
+        let start_of = match shown_in {
+            ShownIn::Chat => session_in_chat,
+            ShownIn::Terminal => session_in_terminal,
+        };
+        Ok(start_of(&claude, project, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref()))
+    }
+
+    /// Has Claude Code answer in `chat`, when it does not yet: on its
+    /// conversation from where it was left, or on a new one when nothing was
+    /// said in it before.
+    ///
+    /// Returns why it cannot, in words for the person.
+    pub fn start_chat(&self, chat: &Arc<Chat>) -> Result<(), String> {
+        if chat.is_running() {
+            return Ok(());
+        }
+        let session: Session = sessions_of(&chat.project).into_iter().find(|session| session.folder == chat.session).ok_or_else(|| format!("{} has no session any more.", chat_path(&chat.session)))?;
+        let id: &str = session.conversation().ok_or_else(|| format!("{} names no conversation to go on with.", chat_path(&chat.session)))?;
+        // Its file says whether something was said in it before. Read already,
+        // but for a message in the page's first moment.
+        chat.load();
+        let conversation: Conversation<'_> = if chat.has_begun() { Conversation::GoOn(id) } else { Conversation::New(id) };
+        let start: ProgramStart = self.claude_start(&chat.project, &session, conversation, ShownIn::Chat)?;
+        let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
+        chat.start(&**programs, start, session.name.is_none());
+        Ok(())
     }
 
     /// Keeps that the project in `folder` is set up for Claude Code, and
@@ -312,7 +407,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new() };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), chats: Vec::new() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

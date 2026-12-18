@@ -78,7 +78,8 @@ View projectPage background=$back {
                             when selected background=$pick
                             when held background=$pick
                         }
-                        // "+ New session", "+ New terminal": a press starts one.
+                        // "+ New session" (in a chat here, or in a terminal), "+
+                        // New terminal": a press starts one.
                         template TreeItem for_type=action, $title="" {
                             Row width=fill, padding=4, padding_left=30, padding_right=14 {
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$accent
@@ -88,11 +89,16 @@ View projectPage background=$back {
                             when held background=$pick
                         }
                         // A session of Claude Code with what it does now, or a
-                        // terminal with when it was opened.
-                        template TreeItem for_type=session, $title="", $status="" {
+                        // terminal with when it was opened. A chat that asks
+                        // the person something stands out.
+                        template TreeItem for_type=session, $title="", $status="", $warning="" {
                             Row width=fill, spacing=6, padding=4, padding_left=30, padding_right=14 {
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                Label status text=$status, font_size=12, font_color=$dim
+                                // One of the two says something.
+                                Row {
+                                    Label status text=$status, font_size=12, font_color=$dim
+                                    Label warning text=$warning, font_size=12, font_color=$warn
+                                }
                             }
                             when hovered background=$hover
                             when selected background=$pick
@@ -189,7 +195,8 @@ View projectPage background=$back {
                 repeat openFiles by $item.path {
                     Pane file title=$item.name, icon=$item.icon, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
-                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4 {
+                            // Over a file, not over a chat.
+                            Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4, visibility=$item.path_line {
                                 // Where it lies: two files may have one name.
                                 // As wide as the path; in a narrow pane it
                                 // loses folders from its middle, so its file

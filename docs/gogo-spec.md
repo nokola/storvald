@@ -2188,7 +2188,8 @@ Sizes are epx. `accent` and `gray` are the palette's words.
   `duration=0` is the jump. Under a finger the knob follows at once.
 - **Slider** — a 4-tall `#5A5A5A` track, white 0.6 fill to the value, a
   white 16 knob. A bare Slider's strip is 32 tall.
-- **Input** — a bare Input is 36 tall; the text sits 8 inside the padding
+- **Input** — a bare Input is 36 tall (with `multiline=true`, 36 with one
+  line and a line taller with each); the text sits 8 inside the padding
   on the left and right,
   the caret is a thin bar at the typing point, and `placeholder_text=`
   draws at half the ink's alpha while the field is empty. Its plate is
@@ -2261,7 +2262,7 @@ parameters, block comments, general arrays (the list
 kind ships but only Grid's `cols=`/`areas=`, Gradient's `stops=`,
 `border_dash=`, an Arc's `dash=` and an Image's `window=` accept
 one), raw/multiline strings, `Slider orientation=` (no consumer yet),
-multiline `Input` (TextEdit), `Gradient resolution=`, true ellipses.
+`Gradient resolution=`, true ellipses.
 (Style single inheritance shipped as `extends=`; multi-parent composition
 stays out. Named slots and `repeat` list templating shipped too: see
 Resolver-defined vocabulary.)

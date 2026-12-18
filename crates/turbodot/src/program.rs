@@ -838,6 +838,16 @@ impl<A: App> Program<A> {
         self.child_at(self.top(), node).map(|id| self.stack.get(id))
     }
 
+    /// Child page at the end of `path`, which starts at page on screen: each
+    /// node is a box of the page before it. `None`: one of the boxes holds
+    /// no child page.
+    ///
+    /// Needed so a test reads a page inside a child page: a file's page in a
+    /// pane of a project's page under the tabs.
+    pub fn child_page_ui_in(&self, path: &[NodeId]) -> Option<&PageUi> {
+        path.iter().try_fold(self.top(), |page, node| self.child_at(page, *node)).map(|id| self.stack.get(id))
+    }
+
     /// Struct of child page in box `node` of page on screen. `None`:
     /// the box holds no child page, or one that is not a `P`.
     pub fn child_page<P: 'static>(&self, node: impl NodeName) -> Option<&P> {

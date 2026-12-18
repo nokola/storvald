@@ -29,6 +29,7 @@ use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::{SelectAsk, SelectUnit};
+use crate::field::LineMove;
 use crate::prop::{Bars, PropValue};
 use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
 use crate::splitter::{KeyStep, LastKeyStep, Panes, SplitDrag, SplitStep};
@@ -1208,22 +1209,71 @@ fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], me
     rects[node].x + Epx(8.0) + w
 }
 
+/// The letter a press at `at` puts the caret of the Input `node` before:
+/// on its line in a field of many lines (`crate::field`), `index_from_x`
+/// in one of one line.
+#[allow(clippy::too_many_arguments)]
+fn index_under(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, at: PointEpx) -> usize {
+    match crate::field::view_of(page, node) {
+        Some(view) => view.index_at(at - rects[node].origin()),
+        None => index_from_x(page, rt, res, rects, measure, node, at.x),
+    }
+}
+
+/// The point a selection handle at letter `index` of the Input `node`
+/// hangs from: the bottom of the letter's line in a field of many lines,
+/// the field's bottom in one of one line.
+#[allow(clippy::too_many_arguments)]
+fn handle_point(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, index: usize) -> PointEpx {
+    let rect: RectEpx = rects[node];
+    match crate::field::view_of(page, node) {
+        Some(view) => {
+            let caret: RectEpx = view.caret_rect(index);
+            PointEpx { x: rect.x + caret.x, y: rect.y + caret.bottom() }
+        }
+        None => PointEpx { x: x_from_index(page, rt, res, rects, measure, node, index), y: rect.bottom() },
+    }
+}
+
+/// How `k` moves the caret of a field of many lines between its lines;
+/// `None` for a key that does not.
+fn line_move(k: Key, mods: Mods) -> Option<LineMove> {
+    Some(match k {
+        Key::Up => LineMove::Up,
+        Key::Down => LineMove::Down,
+        Key::PageUp => LineMove::PageUp,
+        Key::PageDown => LineMove::PageDown,
+        Key::Home if mods.ctrl => LineMove::TextStart,
+        Key::End if mods.ctrl => LineMove::TextEnd,
+        Key::Home => LineMove::LineStart,
+        Key::End => LineMove::LineEnd,
+        _ => return None,
+    })
+}
+
 /// The word span at `i`: an alphanumeric/underscore run, else the run of
 /// whatever else sits under the press (a double click on a gap selects
-/// the gap — the everywhere behavior).
+/// the gap — the everywhere behavior). A line break is in no word and no
+/// gap: a double click at a line's end takes what is before it.
 fn word_at(text: &[char], i: usize) -> (usize, usize) {
     if text.is_empty() {
         return (0, 0);
     }
     let i = i.min(text.len() - 1);
+    let i = if text[i] == '\n' && i > 0 { i - 1 } else { i };
+    if text[i] == '\n' {
+        return (i, i);
+    }
+    let first: usize = text[..i].iter().rposition(|c| *c == '\n').map_or(0, |at| at + 1);
+    let end: usize = text[i..].iter().position(|c| *c == '\n').map_or(text.len(), |at| i + at);
     let wordy = |c: char| c.is_alphanumeric() || c == '_';
     let class = wordy(text[i]);
     let mut lo = i;
-    while lo > 0 && wordy(text[lo - 1]) == class {
+    while lo > first && wordy(text[lo - 1]) == class {
         lo -= 1;
     }
     let mut hi = i + 1;
-    while hi < text.len() && wordy(text[hi]) == class {
+    while hi < end && wordy(text[hi]) == class {
         hi += 1;
     }
     (lo, hi)
@@ -1326,6 +1376,9 @@ pub struct Input {
     /// Where the current field press landed (chars) — the long-press
     /// selects the word THERE, not wherever the finger drifted.
     press_index: usize,
+    /// How far right Up and Down aim in a field of many lines
+    /// (`field::moved_caret`), from the first of them to the next other key.
+    goal_x: Option<Epx>,
     /// The grabbed selection handle mid-drag (`true` = the HI end);
     /// `None` between grabs.
     drag_handle: Option<bool>,
@@ -2685,6 +2738,18 @@ impl Input {
                 return events;
             }
         }
+        // A field of many lines uses the keys that go from line to line.
+        if in_field
+            && let Some(f) = self.focus
+            && let Some(how) = line_move(k, mods)
+            && crate::field::view_of(page, f).is_some()
+        {
+            if hears_keys(page, rt, f) {
+                self.move_between_lines(page, rt, f, how, k, mods, &mut events);
+            }
+            return events;
+        }
+        self.goal_x = None;
         // A field's keys it does not use, sent to a List or a Tree
         // (`unused_keys_to=`): its rows are picked by them, and the field
         // keeps the keyboard.
@@ -2871,6 +2936,11 @@ impl Input {
         self.caret = self.caret.min(text.len());
         self.anchor = self.anchor.map(|a| a.min(text.len())).filter(|a| *a != self.caret);
         let sel = self.selection();
+        // In a field of many lines one Enter starts a line and another
+        // commits: `commit_on_enter=` says which.
+        let is_multiline: bool = crate::field::view_of(page, f).is_some();
+        let starts_a_line: bool = is_multiline && k == Key::Enter && !mods.ctrl && (mods.shift || !res.bool(page, f, PropKey::CommitOnEnter).unwrap_or(false));
+        let k: Key = if starts_a_line { Key::Char('\n') } else { k };
         match k {
             Key::Char('a' | 'A') if mods.ctrl => {
                 // Ctrl+A: everything selected, the caret at the end.
@@ -2880,7 +2950,7 @@ impl Input {
             // Other Ctrl+letters are the shell's shortcuts (copy/paste);
             // they must never insert.
             Key::Char(_) if mods.ctrl => return events,
-            Key::Char(c) if !c.is_control() => {
+            Key::Char(c) if !c.is_control() || starts_a_line => {
                 if let Some((lo, hi)) = sel {
                     // Typing REPLACES the selection — one edit; the
                     // result is shorter, so `max_length=` cannot grow.
@@ -2977,6 +3047,35 @@ impl Input {
             self.push_event(page, rt, &mut events, f, EventKind::Edit(text_value(page, rt, f)), event_action(page, f, "edit"));
         }
         events
+    }
+
+    /// Moves the caret of the field of many lines `f` as `how` says, `k`
+    /// the key that asks; with Shift held the selection follows it.
+    ///
+    /// Up on the first line and Down on the last one have no line to go
+    /// to. A field with `on:key=` hears them, so a prompt can bring back
+    /// what was written before; without the line, and with Shift held, the
+    /// caret goes to the text's start or its end.
+    #[allow(clippy::too_many_arguments)]
+    fn move_between_lines(&mut self, page: &Page, rt: &mut Runtime, f: NodeId, how: LineMove, k: Key, mods: Mods, events: &mut EventList) {
+        let text: Vec<char> = input_text(page, rt, f).chars().collect();
+        let caret: usize = self.caret.min(text.len());
+        let Some(view) = crate::field::view_of(page, f) else { return };
+        let mut goal: Option<Epx> = self.goal_x.take();
+        let to: usize = match crate::field::moved_caret(view, &text, caret, how, &mut goal) {
+            Some(to) => to,
+            None if !mods.shift && let Some(action) = event_action(page, f, "key") => {
+                self.push_event(page, rt, events, f, EventKind::Key { key: k, mods }, Some(action));
+                return;
+            }
+            None if matches!(how, LineMove::Up | LineMove::PageUp) => 0,
+            None => text.len(),
+        };
+        self.goal_x = goal;
+        self.anchor = if mods.shift { self.anchor.map(|anchor| anchor.min(text.len())).or(Some(caret)).filter(|anchor| *anchor != to) } else { None };
+        self.caret = to;
+        self.publish(rt, f);
+        rt.dirty = true;
     }
 
     /// Focus leaves: the ring and caret go away; an Input commits once
@@ -3542,8 +3641,9 @@ impl Input {
     /// Pastes `text` into the focused field — a standing selection is
     /// replaced, else it inserts at the caret. One `edit` when the text
     /// genuinely changes; `max_length=` caps the RESULT like typing (the
-    /// paste is trimmed to fit); control characters are dropped (a
-    /// single-line field). The clipboard itself is the shell's — gogo
+    /// paste is trimmed to fit). Control characters are dropped, but for
+    /// the line breaks and the tabs of a field of many lines; every line
+    /// break is one `\n` there. The clipboard itself is the shell's — gogo
     /// only takes text in.
     pub fn paste(&mut self, page: &mut Page, rt: &mut Runtime, paste: &str) -> EventList {
         let mut events: EventList = EventList::new();
@@ -3554,7 +3654,11 @@ impl Input {
         let (lo, hi) = self.selection().unwrap_or((self.caret, self.caret));
         let cap: usize = max_length(page, rt, f);
         let room = cap.saturating_sub(text.len() - (hi - lo));
-        let ins: Vec<char> = paste.chars().filter(|c| !c.is_control()).take(room).collect();
+        let ins: Vec<char> = if crate::field::view_of(page, f).is_some() {
+            paste.replace("\r\n", "\n").chars().map(|c| if c == '\r' { '\n' } else { c }).filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(room).collect()
+        } else {
+            paste.chars().filter(|c| !c.is_control()).take(room).collect()
+        };
         let n = ins.len();
         text.splice(lo..hi, ins);
         self.caret = lo + n;
@@ -4334,16 +4438,15 @@ impl Input {
                 // stays up; adjusting is not dismissing).
                 let mut grabbed: Option<(NodeId, bool)> = None;
                 if let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) && rt.sel_handles && let Some((lo, hi)) = self.selection() {
-                    let bottom = rects[f].y + rects[f].h;
-                    let xlo = x_from_index(page, rt, res, rects, measure, f, lo);
-                    let xhi = x_from_index(page, rt, res, rects, measure, f, hi);
-                    let grab = |x: Epx| {
-                        let r = sel_handle_rect(bottom, x, SEL_HANDLE_EPX);
+                    let at_lo: PointEpx = handle_point(page, rt, res, rects, measure, f, lo);
+                    let at_hi: PointEpx = handle_point(page, rt, res, rects, measure, f, hi);
+                    let grab = |at: PointEpx| {
+                        let r = sel_handle_rect(at.y, at.x, SEL_HANDLE_EPX);
                         RectEpx { x: r.x - SEL_HANDLE_GRAB_EPX, y: r.y - SEL_HANDLE_GRAB_EPX, w: r.w + 2.0 * SEL_HANDLE_GRAB_EPX, h: r.h + 2.0 * SEL_HANDLE_GRAB_EPX }.contains(t.at)
                     };
-                    grabbed = match (grab(xlo), grab(xhi)) {
+                    grabbed = match (grab(at_lo), grab(at_hi)) {
                         // Both in reach (a short selection): the nearer end.
-                        (true, true) => Some((f, (t.at.x - xhi).abs() <= (t.at.x - xlo).abs())),
+                        (true, true) => Some((f, (t.at - at_hi).length() <= (t.at - at_lo).length())),
                         (false, true) => Some((f, true)),
                         (true, false) => Some((f, false)),
                         (false, false) => None,
@@ -4497,7 +4600,7 @@ impl Input {
                     // The press puts the caret where it LANDED (it used
                     // to jump to the end of the text); a second press
                     // within DOUBLE_CLICK_S selects the word there.
-                    let idx = index_from_x(page, rt, res, rects, measure, node, t.at.x);
+                    let idx = index_under(page, rt, res, rects, measure, node, t.at);
                     let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && t.t - pt < DOUBLE_CLICK_S);
                     self.last_field_press = Some((t.t, node));
                     if dbl {
@@ -4511,6 +4614,7 @@ impl Input {
                         self.anchor = None;
                     }
                     self.press_index = idx;
+                    self.goal_x = None;
                     self.hold = 0.0;
                     self.publish(rt, node);
                 }
@@ -4705,7 +4809,7 @@ impl Input {
                     // collapses — at least one char stays (lift and tap
                     // to place a caret instead).
                     if let Some((lo, hi)) = self.selection() {
-                        let idx = index_from_x(page, rt, res, rects, measure, p.node, t.at.x);
+                        let idx = index_under(page, rt, res, rects, measure, p.node, t.at);
                         let hi_end = self.drag_handle == Some(true);
                         let (fixed, moved) = if hi_end { (lo, idx.max(lo + 1)) } else { (hi, idx.min(hi - 1)) };
                         self.anchor = Some(fixed);
@@ -4720,7 +4824,7 @@ impl Input {
                     // door is the long-press (step 3). A drag-born
                     // selection shows no handles.
                     self.touch_sel = false;
-                    let idx = index_from_x(page, rt, res, rects, measure, p.node, t.at.x);
+                    let idx = index_under(page, rt, res, rects, measure, p.node, t.at);
                     if self.anchor.is_none() {
                         self.anchor = Some(self.caret);
                     }

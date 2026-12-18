@@ -695,6 +695,15 @@ impl PageUi {
         self.runtime.scroll_of(scroll)
     }
 
+    /// How far content of a Scroll, a List or a Document can move, in the
+    /// page's last layout: `x` left, `y` up. Zero when all of it shows.
+    ///
+    /// Needed to tell a chat at its end, which follows what is written, from
+    /// one the person scrolled back in (`scroll_of` is less than this).
+    pub fn scroll_range(&self, scroll: NodeId) -> PointEpx {
+        self.kept.scroll_range(&self.page, scroll)
+    }
+
     /// First row of `list` (a List or a Tree) in view, in the page's last
     /// layout: where the list is scrolled to, as a place among its items.
     ///
@@ -833,7 +842,8 @@ impl PageUi {
     /// pans: up or down, and sideways for a strip (a `List` or a `Tabs`
     /// laid as a row, a `Scroll allow=horizontal`). A box that pans both
     /// ways moves sideways with Shift held. gogo holds the far end on
-    /// next frame.
+    /// next frame. An `Input` of many lines with more words than it shows
+    /// moves them.
     ///
     /// Returns events of a control that took the wheel: none when a
     /// `Scroll`, a `List` or a `Document` moved, or when mouse is over a
@@ -852,6 +862,10 @@ impl PageUi {
         let look: &Resolved = self.kept.look();
         let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), on_page, true)?;
         while node != NO_NODE {
+            // An `Input` of many lines with more words than it shows.
+            if self.page.nodes[node.index()].kind == gogo_ui::Kind::Input && self.runtime.scroll_input(&mut self.page, node, -notches * WHEEL_NOTCH_EPX) {
+                return Some(events);
+            }
             if self.page.nodes[node.index()].kind.is_scroller() {
                 let offset: PointEpx = self.runtime.scroll_of(node);
                 let (pans_sideways, pans_down): (bool, bool) = gogo_ui::layout::scroll_axes_of(&self.page, look, node);

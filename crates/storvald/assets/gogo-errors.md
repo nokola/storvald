@@ -1761,6 +1761,34 @@ View page {
 }
 ```
 
+## G2040 — a word that does not fit an Input's count of lines
+
+`commit_on_enter=` says what Enter does in an Input of many lines: start
+a line, or commit. An Input of one line always commits on Enter, so the
+word says nothing there. `unused_keys_to=` is the other way round: it
+sends Up, Down, Page Up and Page Down to a List, and in an Input of many
+lines those keys go from line to line.
+
+Wrong:
+
+```gogo error=G2040
+View page {
+    Column {
+        Input prompt commit_on_enter=true
+    }
+}
+```
+
+Fix (say that the field has many lines, or drop the word):
+
+```gogo
+View page {
+    Column {
+        Input prompt multiline=true, commit_on_enter=true
+    }
+}
+```
+
 ## G3002 — an automatic slot property assigned
 
 `automatic=` couples the slot to the widget's value — the value
