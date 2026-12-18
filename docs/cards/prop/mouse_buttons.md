@@ -1,7 +1,7 @@
 Lets a press of any button of the mouse into a box's `on:pointer=` (or
 `on:pointer_multi=`) code. A painting pans with the middle button that way.
 
-```
+```gogo
 Layers painting width=fill, height=fill, interactive=true,
     on:pointer_multi=paint, on:wheel=zoom, mouse_buttons=any
 ```

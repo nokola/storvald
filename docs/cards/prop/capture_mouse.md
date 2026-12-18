@@ -2,7 +2,7 @@ Gives a `Surface` the mouse with no place: the cursor is hidden and
 held, and the mouse's moves do not stop at the edge of the screen. A game
 turns its camera that way, a 3D editor turns a model.
 
-```
+```gogo
 Surface world draw=gpu, depth=true, width=fill, height=fill,
     interactive=true, on:pointer=turn, on:hover=turn, on:wheel=zoom,
     capture_mouse=true

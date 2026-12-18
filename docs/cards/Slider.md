@@ -6,7 +6,7 @@ genuinely differs. Arrow-key steps are complete gestures and commit
 directly (`change` per step). `on:press=` / `on:release=` bracket the drag
 when you need the gesture itself.
 
-```
+```gogo
 style Scrubby { when held scale=1.02 }
 Slider sizeSlider .Scrubby min=1, max=300, value=80, width=fill,
     on:change=sizeChanged

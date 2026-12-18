@@ -75,7 +75,7 @@ painting) is in REFERENCE.md, "Host API".
   backdrop. A file with a bare root means `page { root }`. A `page`
   block or a `backdrop` line out of that shape is a build error (G7021):
 
-  ```kdl
+  ```gogo
   page {
       backdrop
       View tools {
@@ -95,7 +95,7 @@ painting) is in REFERENCE.md, "Host API".
   does not move the backdrop. A `when` that moves the box (a `seat`)
   moves the backdrop with it.
 
-  ```kdl
+  ```gogo
   page {
       backdrop in=picture
       View editor {
@@ -119,7 +119,7 @@ painting) is in REFERENCE.md, "Host API".
   word with no `page=`, or a signal the file does not declare, is a
   build error (G7024); `page=` with no `on:` word too (G7021).
 
-  ```kdl
+  ```gogo
   page {
       backdrop page="board_page.gogo", on:marked=BoardMarked
       View home {
@@ -143,7 +143,7 @@ painting) is in REFERENCE.md, "Host API".
   page's own file names a page: not a widget, not a row of a `repeat`
   (G7023, G7024).
 
-  ```kdl
+  ```gogo
   View home {
       ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
       Button paint text="Paint", valign=bottom
@@ -457,9 +457,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     scope, beside the body root — they respond on the HOSTING node (exactly as if
     written inline as the host's own children), while their `name.prop=` targets
     resolve in the widget body's per-instance names:
-    ```
+    ```gogo
     widget RadioLook for=Radio, $label="" {
-        Row { Circle dot opacity=0 ...; Label text=$label }
+        Row { Circle dot opacity=0; Label text=$label }
         when selected dot.opacity=1     // the HOST Radio's selected
     }
     choice c { Radio a { RadioLook label="A" }; Radio b { RadioLook label="B" } }
@@ -1014,7 +1014,7 @@ respelled in the D181 input-vocabulary round, see Input vocabulary).
 `when` is the ONLY response form; `transition` rules are the only timing
 form.
 
-```kdl
+```gogo
 style GalleryItem background=$chrome {
     transition any -> selected duration=0.1, easing=cubic_out
     when held background=#FFFFFF22          // momentary, while the press is held
@@ -1495,7 +1495,7 @@ compile error, not a silent meaning change). Widgets may declare scoped
 widget's per-instance node names and are invisible outside; `self` targets
 the node a style is applied to.
 
-```kdl partial
+```gogo partial
 anim appear duration_each=0.5, easing=cubic_out {  // one and-cluster;
     listBrush.translate.x from=-60, to=0           // duration_each= is each
     and panelMiddle.opacity from=0, to=1           // step's DEFAULT (a
@@ -1712,7 +1712,7 @@ like anim's flat ↔ structured):
 
 **Row form** — placement IS structure:
 
-```kdl
+```gogo
 Grid cols=[80, hug, fill(2)] {         // tracks: the sizing triad, as a LIST
     row height=80 { Label a; Label b; Button c }
     row { Image preview col_span=3 }   // heights travel WITH their row block
@@ -1722,7 +1722,7 @@ Grid cols=[80, hug, fill(2)] {         // tracks: the sizing triad, as a LIST
 **Areas form** — placement by NAME (CSS grid-template-areas; one quoted
 string per row, CSS's own spelling):
 
-```kdl
+```gogo
 Grid cols=[hug, fill],
      areas=["header header : 60",
             "nav    body   : fill",    // `: height` goes with its row
@@ -1816,7 +1816,7 @@ form, on purpose: Grid's promise is *placement is structure*; Tiles promises
 the opposite — cells flow in declaration order and placement EMERGES. One
 type, one contract each.
 
-```kdl
+```gogo
 Tiles gallery cols=2 {
     Label title text="top picks", full_row=true
     Panel a { Image source="res://a.jpg", aspect=natural }
@@ -1883,7 +1883,7 @@ is how parity bugs hide).
 An `atlas` line names one picture and how to cut it into **slices**;
 `source=` shows a slice. One keyword, four forms:
 
-```kdl partial
+```gogo partial
 atlas animals source="res://s/animals.jpg", cell=80x80   // grid:  animals[12]
 atlas toolbar source="res://s/toolbar.png" {              // named: toolbar.play
     slice play x=0, y=0, size=48x48, edge=8
@@ -2258,7 +2258,7 @@ Resolver-defined vocabulary.)
 
 ## Example
 
-```kdl
+```gogo
 // styles/theme.gogo
 $accent        = #E51400FF
 $swatchDefault = #EB6428FF
@@ -2278,7 +2278,7 @@ widget LabeledSlider $label="", $min=0, $max=100, $value=0 {
 }
 ```
 
-```kdl partial
+```gogo partial
 // brush_options.gogo
 uses "styles/theme.gogo"
 

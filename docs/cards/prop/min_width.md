@@ -1,6 +1,6 @@
 Minimum width only (epx) — the control still stretches with its container: the "at least N, stretchy" spelling. An exact `width=N` means N and no stretching; `min_width` sets the floor and keeps the flex. On a button it merges with the derived content minimum via max.
 
-```
+```gogo
 Column spacing=8 {
     Button okButton     text="OK",     min_width=120
     Button cancelButton text="Cancel", min_width=120

@@ -3,7 +3,7 @@ insert and remove keep per-item state attached to the right items. A
 repeat with no `by` is the counted form: code shows the first N rows with
 `Runtime::set_count` and fills them itself.
 
-```
+```gogo
 Column {
     Label text="three key shapes"
     repeat tasks by $item.id { empty { } Label text=$item.title }

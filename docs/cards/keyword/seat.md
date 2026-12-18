@@ -4,7 +4,7 @@ because a margin can't reparent: the seat is the declared landing spot, so
 the file tells the whole layout story (no code-behind RemoveChild/AddChild
 half).
 
-```
+```gogo
 Row {
     Column mainColumn {
         Rectangle recents color=#444444FF, 36x180
@@ -52,7 +52,7 @@ Under a screen `when` or an untimed arrangement the move is instant; it
 re-asserts on hot reload, and a view built after the class or
 orientation was named starts seated.
 
-```
+```gogo
 arrangement previewAbove             // no transition rule -> instant
 
 when previewAbove {
@@ -71,7 +71,7 @@ Row strip {
 and position — while THIS condition holds. Needed because a more specific
 condition may want the node back where a less specific one moved it from:
 
-```
+```gogo
 arrangement open
 
 when screen.landscapeSmall {

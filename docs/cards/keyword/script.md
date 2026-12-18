@@ -1,7 +1,7 @@
 RETIRED — the Godot addon's word: a widget's behavior was a GDScript file
 there. A widget names its input behavior with `behavior` now:
 
-```kdl partial
+```gogo partial
 widget Knob $value=0, $min=0, $max=1 {
     behavior slider by $value in $min..$max   // or a behavior of your own
     ...

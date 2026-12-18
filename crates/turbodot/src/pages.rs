@@ -789,6 +789,11 @@ pub struct PageUi {
     /// own (`set_child_page_size`): smaller, in the box's middle. `None`
     /// for any other page.
     pub(crate) fit: Option<PageFit>,
+    /// Where the window shows the screen of a page laid out at a size of
+    /// its own (`set_child_page_size`), moved with its box; `None` for any
+    /// other page. As on a device, nothing of the page shows past it, and
+    /// a press or a pointing tool past it finds none of its boxes.
+    pub(crate) screen: Option<RectEpx>,
     /// The boxes of this page that give their child page a size of its
     /// own, with that size (`set_child_page_size`).
     child_sizes: Vec<(NodeId, SizeEpx)>,
@@ -924,6 +929,7 @@ impl PageUi {
             is_modal: false,
             pose: None,
             fit: None,
+            screen: None,
             child_sizes: Vec::new(),
             marks: Vec::new(),
             explained: None,
@@ -1292,6 +1298,9 @@ impl PageUi {
 
     /// The node under `at` that takes input, if any.
     pub fn hit(&self, at: PointEpx) -> Option<NodeId> {
+        if self.screen.is_some_and(|screen| !screen.contains(at)) {
+            return None;
+        }
         hit(&self.page, self.kept.frame(), self.to_page(at), false)
     }
 
@@ -1301,6 +1310,9 @@ impl PageUi {
     /// Needed by a tool that points at the boxes of a page: a Label takes
     /// no press, and `hit` passes it.
     pub fn box_at(&self, at: PointEpx) -> Option<NodeId> {
+        if self.screen.is_some_and(|screen| !screen.contains(at)) {
+            return None;
+        }
         hit(&self.page, self.kept.frame(), self.to_page(at), true)
     }
 

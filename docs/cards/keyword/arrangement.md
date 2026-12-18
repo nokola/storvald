@@ -15,7 +15,7 @@ timed arrangement the box glides to its new anchor or its seat over the
 rule's duration (the Godot addon refused both; the Rust crate accepts
 them on purpose).
 
-```
+```gogo
 arrangement expanded
 transition any -> expanded duration=0.2, easing=cubic_out
 when expanded {
@@ -35,7 +35,7 @@ answers it, `go(name)` in the body sets it for the instance the tapped
 node is in, and code sets it with `Runtime::go_in`. A tap on the left
 drawer below opens the left one only.
 
-```
+```gogo
 widget Drawer {
     arrangement open
     transition any -> open duration=0.2, easing=cubic_out

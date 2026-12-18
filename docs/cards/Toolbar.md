@@ -1,7 +1,7 @@
 A row of tools, as over a text editor or a painting: buttons, a switch,
 a few choices, a line between groups.
 
-```
+```gogo
 View page {
     Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38, overflow=more {
         template More text="…", padding=4

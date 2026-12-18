@@ -4,7 +4,7 @@ inward from the rim (`width=` stays the sizing key). Angles are degrees on
 the compass: 0° = up, clockwise positive; defaults `from=0, sweep=360`
 draw a full ring.
 
-```
+```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```
 

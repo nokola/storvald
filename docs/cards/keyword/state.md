@@ -1,7 +1,7 @@
 In a widget: declares the widget's OWN states — what they mean is up to
 the code, which raises and lowers them (`Runtime::set_custom`).
 
-```kdl partial
+```gogo partial
 widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
     state clipping              // code: rt.set_custom(&page, fader, "clipping", true)

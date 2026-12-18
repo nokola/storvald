@@ -5,7 +5,7 @@ file says otherwise (per axis). `background=`/`corner_radius=` draw the root
 plate; `padding` insets every declared child's placement and counts into the
 derived minimum.
 
-```
+```gogo
 View settingsSheet {
     Panel card interactive=true, margin_left=40, margin_right=40,
             valign=center, background=#1F1F1FFF, padding=12 {

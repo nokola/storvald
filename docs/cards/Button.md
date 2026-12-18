@@ -10,7 +10,7 @@ claim, never below zero).
 `wrap=true` folds the Button's own text where its width binds it, as on
 a Label, and the Button grows as tall as its lines.
 
-```
+```gogo
 style ToolButton min_height=36 {
     when held background=white/0.13
     when selected background=accent    // toggle=true holds it while ON

@@ -2,7 +2,7 @@ The size cap, height edition. On `height=hug` (D132): natural content size, at m
 
 On a `List` (and since D138 a `Scroll` — the same doctrine) it is the upper bound when the box sizes to its content: it follows the content up to the cap (epx), then stops and the scroll takes over — the centered menu grows while there's room, scrolls when there isn't (WPF's `MaxHeight` answer). The minimum stops at the cap, so the parent gives it exactly that.
 
-```
+```gogo
 Column menu {
     Button newGame text="New Game"
     List picker height=hug, max_height=400 {

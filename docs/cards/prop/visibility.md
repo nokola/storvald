@@ -9,7 +9,7 @@ mode plays the show.
 `space_only` holds its space under any parent. Code flips between
 `visible` and `gone` with `Runtime::set_visible`.
 
-```
+```gogo
 Layers strip width=hug, height=hug, halign=left, valign=top {
     Rectangle a color=#4488CCFF, width=120, height=24
     // hidden, but the strip still hugs this 200x48 seat

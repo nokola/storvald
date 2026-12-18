@@ -4,7 +4,7 @@ choice's enum (`Size::Large`), the pick its handler carries;
 the picked Radio holds `selected`. `on:change` lives on the GROUP — a
 Radio refuses it (the value is "which one", not on/off).
 
-```
+```gogo
 Column sizePick spacing=4 {
     choice size value=medium {
         Radio small  text="Small"

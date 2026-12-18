@@ -119,7 +119,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   **Way A, the user's idea (2026-12-09): the sentence in brackets, each
   part written where it stands.**
 
-  ```kdl
+  ```gogo
   Label saved wrap=true, font_size=16, font_color=$ink [
       Saved to **{file_name}** [Draft](Badge bg=$surface) in your
       [{Icon("folder", size=14)} {folder_name}](Link on_click=open_docs, color=$accent)
@@ -151,7 +151,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 
   **Way B (Claude, 2026-12-08): `Run` children.**
 
-  ```kdl
+  ```gogo
   Label saved wrap=true, font_size=16, font_color=$ink {
       Run text="Saved to "
       Run text=$file_name, bold=true
@@ -170,7 +170,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   **Way C (Claude, 2026-12-09, PROPOSED): one sentence with named
   places, the parts as children.** Way A's sentence, way B's parts.
 
-  ```kdl
+  ```gogo
   Label saved wrap=true, font_size=16, font_color=$ink,
         text=rich"Saved to **{$file_name}** {draft} in your [{folder_icon} {$folder_name}](docs) folder. Progress: {progress}"/saved_to {
       Badge draft text="Draft"/draft, fill=$surface
@@ -286,7 +286,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     those words in the sentence. Hyperlinks: RT10.
   - What RT1 holds now, in one place:
 
-    ```kdl
+    ```gogo
     Label terms wrap=true,
           text=rich"""
               By continuing you accept the [terms of use](terms).
@@ -2636,7 +2636,7 @@ For goal 5, PROPOSED by Claude, not agreed:
         `for=Label` style above: a keyword of its own, `markdown`, for
         the looks of Markdown's parts, given to every Label and Document
         by a page default and to one node by a word:
-        ```
+        ```gogo
         markdown Reader {
             h2 font_size=22, font_color=$accent
             link font_color=$accent, underline=false

@@ -2,7 +2,7 @@ A `List`'s selection mode — `one` (default), `many`, or `off`. Closed set;
 `off` is gogo's shipped opt-out word (activation and focus still work —
 menus).
 
-```
+```gogo
 List picker select=many {
     empty { Label text="no tags" }
     repeat tags by $item {

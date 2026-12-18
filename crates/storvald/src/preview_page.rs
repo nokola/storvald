@@ -332,8 +332,9 @@ fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_wid
 const ERROR_CATALOG: &str = include_str!("../assets/gogo-errors.md");
 
 /// The entry of gogo's error catalog for the code `code` (`G2028`), as
-/// Markdown: its title, bold, then what it says, up to the next entry.
-/// `None` for a code the catalog has no entry for.
+/// Markdown: `Explanation of Error G2028` in bold, the entry's name, then
+/// what it says, up to the next entry. `None` for a code the catalog has
+/// no entry for.
 ///
 /// Needed so the preview explains a mistake where it shows it, with no
 /// search in the docs.
@@ -341,7 +342,11 @@ fn error_card(code: &str) -> Option<String> {
     let start: usize = ERROR_CATALOG.find(&format!("\n## {code} — "))? + 1;
     let (title, rest): (&str, &str) = ERROR_CATALOG[start..].split_once('\n')?;
     let body: &str = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
-    Some(format!("**{}**\n{}", title.trim_start_matches("## "), body.trim_end()))
+    // The entry's own name, after its code: `unknown property`.
+    let name: &str = title.split_once(" — ").map_or("", |(_, name)| name);
+    let mut letters = name.chars();
+    let name: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+    Some(format!("**Explanation of Error {code}**\n\n{name}\n{}", body.trim_end()))
 }
 
 /// What the preview says of a file that makes no page and has no widget:
@@ -984,6 +989,8 @@ impl PreviewPage {
         host.ui.set_text(NAMES.problem.node(), &problem);
         let card: Option<String> = preview.code.as_deref().and_then(error_card);
         host.ui.set_visible(NAMES.error_card, card.is_some());
+        // With no page to show under it, the explanation takes the room.
+        host.ui.set_visible(NAMES.pane, self.shown_stamp.is_some() || card.is_none());
         host.ui.set_markdown(NAMES.error_card, card.as_deref().unwrap_or(""));
         self.mark_boxes(host);
     }
@@ -1301,8 +1308,9 @@ mod tests {
     #[test]
     fn an_errors_card_is_its_codes_entry() {
         let card: String = error_card("G2001").expect("G2001 has an entry");
-        assert!(card.starts_with("**G2001 — unknown property**\n"), "{card}");
+        assert!(card.starts_with("**Explanation of Error G2001**\n\nUnknown property\n"), "{card}");
         assert!(!card.contains("\n## ") && !card.contains("G2002 —"), "its entry alone: {card}");
+        assert!(card.contains("```gogo"), "its examples tagged `gogo`, shown in gogo's colors: {card}");
         assert_eq!(error_card("G9999"), None);
         assert_eq!(error_card("G200"), None, "a code is whole");
     }

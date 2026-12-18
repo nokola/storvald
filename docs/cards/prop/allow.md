@@ -1,6 +1,6 @@
 Which axes a `Scroll` pans — `vertical`, `horizontal`, or `both`. Without it a Scroll pans down only, and only when its height is no bare `hug` (a `hug` height is content-sized: nothing to scroll). With it, `allow=` owns BOTH axes — the listed ones scroll, the rest are off. That is the word for a strip that pans sideways (`allow=horizontal`) or a picture that pans both ways (`allow=both`).
 
-```
+```gogo
 Scroll page height=120, allow=vertical, bars=never {
     Column spacing=8 {
         Label text="row one"

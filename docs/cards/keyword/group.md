@@ -13,7 +13,7 @@ What a property line can drive:
 
 An anim line on a size, a margin or a padding (`card.width to=200`) moves the box itself, and the box and what is around it are laid out again on every frame of the play. Where only the picture has to move, use `scale` or `translate`. A pose that changes and STAYS is arrangement + `when` + `transition` territory.
 
-```
+```gogo
 anim open {
     group dim { veil.opacity to=0.5, duration=0.15 }
     then card.translate.y from=-30, to=0, duration=0.25, easing=back_out

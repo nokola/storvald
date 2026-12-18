@@ -4,6 +4,7 @@
 
 use gogo_ui::markdown::{MarkdownFormats, read_markdown};
 use gogo_ui::rich::{FormatId, LinkId, RichText, Tap, TextFormat};
+use gogo_ui::syntax::CodeWord;
 use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx, TextAlign};
 
 fn ink() -> Color_Straight_Srgb_4xU8_RGBA {
@@ -31,6 +32,33 @@ fn read(source: &str) -> Vec<(BlockKind, Vec<(String, TextFormat)>)> {
 
 fn words(text: &str, format: &TextFormat) -> (String, TextFormat) {
     (text.to_string(), format.clone())
+}
+
+/// A block of code tagged `gogo` shows each word in gogo's colors over
+/// code's look, as a `.gogo` file shown as text does, a string of three
+/// quotes too across its lines; a block tagged otherwise or with no tag
+/// shows in code's look alone.
+///
+/// Red when a `gogo` block is one color, a word takes another kind's
+/// color, a line ends a string still open, or another block is colored.
+#[test]
+fn a_gogo_block_of_code_is_colored_as_gogo() {
+    let formats: MarkdownFormats = formats();
+    let colored = |word: CodeWord| TextFormat { color: formats.gogo_code.of(word).color, ..formats.code.clone() };
+    let blocks = read("```gogo partial\nButton ok text=\"OK\" // a comment\nLabel l text=\"\"\"one\ntwo\"\"\"\n```\n\n```text\nButton ok\n```\n\n```\nButton ok\n```\n");
+    assert_eq!(blocks.len(), 3);
+    let gogo: &Vec<(String, TextFormat)> = &blocks[0].1;
+    let text: String = gogo.iter().map(|(words, _)| words.as_str()).collect();
+    assert_eq!(text, "Button ok text=\"OK\" // a comment\nLabel l text=\"\"\"one\ntwo\"\"\"", "the words as written");
+    let format_of = |start: &str| gogo.iter().find(|(words, _)| words.starts_with(start)).map(|(_, format)| format.clone()).unwrap_or_else(|| panic!("no run starts with `{start}`: {gogo:?}"));
+    assert_eq!(format_of("Button"), colored(CodeWord::Kind));
+    assert_eq!(format_of("ok"), colored(CodeWord::Name));
+    assert_eq!(format_of("text"), colored(CodeWord::Property));
+    assert_eq!(format_of("\"OK\""), colored(CodeWord::Quoted));
+    assert_eq!(format_of("// a comment"), colored(CodeWord::Comment));
+    assert_eq!(format_of("two"), colored(CodeWord::Quoted), "a string of three quotes goes on over its line's end");
+    assert_eq!(blocks[1].1, vec![words("Button ok", &formats.code)], "`text`: code's look alone");
+    assert_eq!(blocks[2].1, vec![words("Button ok", &formats.code)], "no tag: code's look alone");
 }
 
 /// A heading, a paragraph with bold, code and a link, a list with a

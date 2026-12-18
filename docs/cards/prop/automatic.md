@@ -8,7 +8,7 @@ A slider is made of pieces:
 
 In gogo, each piece is written with the `slot` keyword, and slots are the parts styles can reach — as `slot.` paths on the style line. A slot region takes placement (`width`/`height`/`halign`/`valign`/margins) and the box family (`background`/`corner_radius`/`border_*`/`padding`):
 
-```kdl partial
+```gogo partial
 style Chunky for=Fader, slot.thumb.width=32, slot.thumb.height=32
 ```
 
@@ -30,7 +30,7 @@ So a widget needs a way to say, for each part: styles can change anything about 
 
 Here is a slider built from scratch — call it Fader. In the widget's declaration, the coupling goes on the slot line, fully spelled:
 
-```
+```gogo
 widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
     state_builtin held
@@ -66,7 +66,7 @@ The theme author from before finds out the moment they build, with a message poi
 
 A progress bar is the simplest widget with an automatic slot — a track, and a progress part that grows with the value:
 
-```
+```gogo
 widget Progress $value=0, $min=0, $max=100 {
     transition duration=0.12, easing=cubic_out
     Layers {
@@ -84,7 +84,7 @@ A progress bar takes no input, so it has no `behavior` line. Its `$value` is sti
 
 Now style it. Everything except what the value drives is open:
 
-```kdl partial
+```gogo partial
 style Thicc for=Progress, slot.track.height=16
 style Dark for=Progress, slot.track.background=#222222FF
 ```
@@ -93,7 +93,7 @@ Taller, or darker — and it still works, because neither style touched the driv
 
 Recolor the Rectangle inside the progress slot — content isn't the region. Restyling content IS filling, so bring your own node at the use site instead:
 
-```kdl partial
+```gogo partial
 Progress dl 200x8, value=30 {
     slot progress { Rectangle color=#44CC88FF }
 }
@@ -113,7 +113,7 @@ A kind names what the value *does* to the part, not a property. On a horizontal 
 
 ## The five kinds, and the forms at a glance
 
-```
+```gogo
 slot fill  automatic=length by $value in $min..$max
 slot thumb automatic=position by $value in $min..$max
 slot mark  automatic=presence by selected
@@ -142,7 +142,7 @@ There is no kind for a spinner going round or a caret blinking, on purpose. The 
 
 The round ones are more fun. A volume knob is a circle with a progress arc and a dot that moves around the rim:
 
-```
+```gogo
 widget Knob $value=0, $min=0, $max=1, min_size=48x48 {
     transition duration=0.15, easing=cubic_out
     Layers {

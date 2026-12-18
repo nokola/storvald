@@ -2,7 +2,7 @@ RETIRED — `control` is gone (G5006). gogo has one word, `widget`, and a
 widget takes input by its own lines: `behavior`, `state_builtin`,
 `state`, `keys`.
 
-```
+```gogo
 widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step
     state_builtin hovered, focused, disabled, held   // held: the drag IS a press

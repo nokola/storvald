@@ -3,7 +3,7 @@ relative to the previous key. A keyframed line's duration IS its last
 key's `t=` (a `duration=` alongside keys is an error — keys own the
 timeline). The same `t` twice makes a hard step.
 
-```
+```gogo
 anim nod {
     dot.translate.y {
         key t=0,   v=0

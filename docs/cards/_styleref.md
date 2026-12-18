@@ -3,7 +3,7 @@ style's property bag. Local properties win over the style's; several
 (`.A .B`) apply left to right. A style carries `when` responses and
 `transition` rules along with plain props — the wearer gets those too.
 
-```
+```gogo
 style Chip background=#2E4053, corner_radius=12, min_height=36 {
     when held background=#3A5268
 }

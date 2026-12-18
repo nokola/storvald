@@ -9,7 +9,7 @@ or let it `hug`. On a `Scroll`, `hug` fits the content and turns that
 axis' scrolling off — unless capped: `height=hug, max_height=300` follows
 the content to 300, then the axis scrolls (see `max_height`, `allow`).
 
-```
+```gogo
 Column spacing=8, width=120, height=200 {
     Rectangle top    color=teal,   height=40
     Rectangle spring color=purple, height=fill

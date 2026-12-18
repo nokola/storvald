@@ -6,7 +6,7 @@ rectangle. Children bind by NODE NAME; an unbound area is a warning.
 Heights are literals here ($refs need the row form). One Grid uses
 cols= + row blocks OR areas=, never both.
 
-```
+```gogo
 Grid cols=[90, fill], height=200,
     areas=["header header : 40",
            "nav    body   : fill"] {

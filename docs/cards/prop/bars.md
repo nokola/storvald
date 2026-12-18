@@ -1,6 +1,6 @@
 When the scroll bar of a `Scroll` (or a `List`) shows. `auto` (default): it lies over the content and takes no room, fades in while the mouse is over the box or the box scrolls, and fades out after. `never`: hidden; the axis still pans — the handheld look. `reserve`: comes and goes as `auto` does, beside the content, in room that is held for it at all times. `always`: in that room, and always there.
 
-```
+```gogo
 Scroll page height=120, bars=never {
     Column spacing=8 {
         Label text="glides with no bar"

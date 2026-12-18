@@ -1,7 +1,7 @@
 What a control opens beside itself: a menu, a strip of choices, a hint.
 Written inside the node it belongs to, drawn above the whole page.
 
-```
+```gogo
 View page {
     Check more width=60, height=50 {
         Label text="More"

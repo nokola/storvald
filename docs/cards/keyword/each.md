@@ -8,7 +8,7 @@ nothing may sequence AFTER it — keep it the tail of its chain. The Main
 Menu example (the `_example-mainmenu` card) adds a `then` pop for a
 settle-then-pop entrance.
 
-```
+```gogo
 style Chip min_height=28
 anim wave {
     each .Chip stagger_by=0.08 {

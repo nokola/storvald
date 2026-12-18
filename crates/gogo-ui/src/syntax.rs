@@ -1,9 +1,11 @@
-//! Colors for the words of a code file a Document shows as text: what
-//! each word of a line is (`CodeWord`), read by a small scanner of the
-//! file's language (`Syntax`), and the look of each (`CodeColors`).
+//! Colors for the words of a code file a Document shows as text, and of
+//! a Markdown block of code tagged `gogo`: what each word of a line is
+//! (`CodeWord`), read by a small scanner of the file's language
+//! (`Syntax`), and the look of each (`CodeColors`).
 //!
-//! Needed so a `.gogo` file shown as text reads as code: its kinds, its
-//! properties, its values and its comments apart at a glance.
+//! Needed so gogo code reads as code, in a `.gogo` file shown as text and
+//! in the docs' examples: its kinds, its properties, its values and its
+//! comments apart at a glance.
 //!
 //! Colors only paint: a colored line takes the room the plain one takes,
 //! so a file colors with no other layout.
@@ -104,8 +106,8 @@ fn is_word_byte(byte: u8) -> bool {
 /// that close a string of three or more quotes (`"""`) still open at the
 /// line's start, 0 for none, and is left as the line's end leaves it.
 ///
-/// Needed by `read_code`, a line at a time: a file's first screen colors
-/// with no look at the rest.
+/// Needed by `read_code` and by a Markdown block of gogo code, a line at
+/// a time: a file's first screen colors with no look at the rest.
 ///
 /// Gotcha: it reads a line by the part each word plays, not as the
 /// language's own reader does: a word is a `Property` when an `=` follows

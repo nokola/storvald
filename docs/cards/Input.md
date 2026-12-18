@@ -8,7 +8,7 @@ a full field changes nothing and fires nothing); Enter or focus loss commits and
 plate takes the box words of a Panel: `background=`, a border,
 `border_dash=`, `corner_radius=` and the four corner radii.
 
-```
+```gogo
 Input nameInput placeholder_text="Painting name", width=fill
 // a Change event carries the committed text (handler: `nameInput`);
 // Edit events carry the text per keystroke that changes it, only when you need it

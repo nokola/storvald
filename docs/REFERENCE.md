@@ -121,7 +121,7 @@ WidgetType name .StyleName property=value, property=value { children }
 A string of three or more quotes over several lines reads as one text,
 its indent no part of it:
 
-```kdl
+```gogo
 Label terms wrap=true, text="""
     By continuing you accept
     the terms of use.
@@ -148,7 +148,7 @@ Label terms wrap=true, text="""
 
 ### Themes
 
-```kdl
+```gogo
 $accent = #E51400            // top level: a default token
 theme {                      // the DEFAULT theme block
     $chrome = #1F1F1F        //   $token entries — same as the top-level spelling
@@ -199,7 +199,7 @@ the entry to override.
 that node (and so its subtree); the nearest ancestor theme wins, and
 node-local overrides like `font_size` beat any theme:
 
-```kdl
+```gogo
 Scroll gallery {
     theme font="res://fonts/Roboto Light.ttf"   // this subtree only
     ...
@@ -215,7 +215,7 @@ Color names are contextual **keywords**, legal in any color-typed position —
 the way `fill`/`hug` are legal on `width=`. They are never global
 identifiers: a node or anim named `red` stays fine.
 
-```kdl
+```gogo
 Rectangle stripe color=teal
 Button del background=silver, font_color=text {
     when held background=danger
@@ -282,7 +282,7 @@ unoverridden by convention.
 
 ### Styles
 
-```kdl
+```gogo
 style ToolButton min_height=36, tap_pulse=true {
     when held background=#FFFFFF22      // states: see States section
 }
@@ -307,7 +307,7 @@ built-in kind, or a widget that takes input or declares `$value` — and
 its CONTRACT, its slots and states, and turns on write-time checking
 (customization spec §2, D109):
 
-```kdl partial
+```gogo partial
 style ThinFader for=Fader, slot.track.height=4, slot.thumb.size=8 {
     when held    slot.thumb.scale=1.2       // contract state — checked as you type
     when focused slot.track.background=$accent
@@ -363,7 +363,7 @@ An app with forty help texts wants every `h2` 22 epx in its accent
 color. A **text theme** writes those looks once, at the top of a file,
 and the page picks it once:
 
-```kdl
+```gogo
 $accent = #2060FF
 
 text_theme Reader spacing=12 {
@@ -436,7 +436,7 @@ and a file's `rich"…"` text in Reader's looks.
 text_theme = … }` picks a text theme for the dark variant; a text theme
 called `dark` would make the line read either way:
 
-```kdl error=G6007
+```gogo error=G6007
 text_theme dark {
     h1 font_color=#E0E0E0
 }
@@ -463,7 +463,7 @@ one block, and give the dark theme its own.
 
 ### Widgets
 
-```kdl partial
+```gogo partial
 widget LabeledSlider $label="", $min=0, $max=100 {
     signal changed(f64)
     anim nudge { handle.translate.x from=-2, to=0, duration=0.2 }  // widget-scoped
@@ -514,7 +514,7 @@ A widget tells the page that places it what the user did through its
 `emit`, and the line that places the widget wires each one to a handler
 of the page:
 
-```kdl
+```gogo
 widget EditBar {
     signal saved, undone
     Row spacing=8 {
@@ -569,7 +569,7 @@ View page {
 A widget that IS a stateful control's look declares its host, and may then
 answer the HOST's states at widget scope:
 
-```kdl
+```gogo
 widget RadioLook for=Radio, $label="" {
     Row width=fill {
         Circle dot 10x10, color=$accent, opacity=0
@@ -609,7 +609,7 @@ choice save {
 `slot` is where a widget takes content — **one noun, two verbs** (declare in
 the body, fill at the instance):
 
-```kdl
+```gogo
 widget Card {
     Panel corner_radius=6, padding=12 {
         Column spacing=8 {
@@ -670,7 +670,7 @@ Card stats {
 A widget can have a Rust struct of its own, which the `code` line names
 by its full path. Here is a whole number with a minus and a plus button:
 
-```kdl
+```gogo
 widget CustomStepperWithInt32 {
     code crate::custom_stepper_with_int32::CustomStepperWithInt32
     signal changed(i32)
@@ -798,7 +798,7 @@ and `state` lines declare its states, a `keys` line claims key groups,
 and slots whose geometry the value drives show the value
 (control-customization spec §5, D108):
 
-```kdl
+```gogo
 widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step   // the behavior
     // `held` IS the drag state (D181) — the runtime's gesture tracking
@@ -914,7 +914,7 @@ Slider claims its arrows unconditionally) extended to widgets.
   (config in its parens for the radial kinds), the driver after `by`, the
   range after `in`. Nothing defaults invisibly:
 
-  ```kdl
+  ```gogo
   slot fill  automatic=length by $value in $min..$max
   slot thumb automatic=position by $value in $min..$max
   slot mark  automatic=presence by selected
@@ -971,7 +971,7 @@ The built-in `Slider` draws its own parts — a `track`, the `fill` that
 grows with the value, a `thumb` — and takes three slot words, from a
 `for=Slider` style or on the instance line:
 
-```kdl
+```gogo
 style ThinSlider for=Slider, slot.track.corner_radius=0
 Slider volume .ThinSlider value=50, min=0, max=100, step=5,
     slot.track.background=#333333, slot.fill.background=#E51400
@@ -1005,7 +1005,7 @@ Per-instance styles are right for one-offs and wrong as app policy. A
 **type-keyed theme entry** defaults every instance of a kind
 (spec §5.8):
 
-```kdl
+```gogo
 style ThinSlider for=Slider, slot.track.corner_radius=0
 style ThinSliderDark for=Slider, slot.track.background=#333333
 style AppButton min_height=36
@@ -1041,7 +1041,7 @@ widget body.
 
 ### Includes
 
-```kdl
+```gogo
 uses "styles/theme.gogo"     // relative to the current file
 ```
 
@@ -1062,7 +1062,7 @@ once and every slice shares it (built 2026-09-27).
 
 Four forms, one keyword:
 
-```kdl partial
+```gogo partial
 // A grid: every square the same size, numbered from 0 left to right,
 // then top to bottom. The counts come from the picture: a 480x720
 // picture in 80x80 squares is 6 by 9 = cells 0 to 53.
@@ -1236,7 +1236,7 @@ Two questions, two props, one vocabulary everywhere: **where** (`halign` /
 triad). The same words mean the same thing under every parent, so a node
 moved from a `Column` to a `Layers` keeps meaning what it says.
 
-```kdl
+```gogo
 Column spacing=8 {
     Label title text="settings", font_size=15
     gap 12                                              // one-off break (see gap)
@@ -1422,7 +1422,7 @@ passes, and its children place **freely**
 (`halign`/`valign` + margins), so the natural first draft of a dialog
 compiles with no wrapper:
 
-```kdl
+```gogo
 View settingsSheet {
     Panel card interactive=true, margin_left=40, margin_right=40,
             valign=center, background=#1F1F1FFF, padding=12 { ... }
@@ -1491,7 +1491,7 @@ file's children place freely inside it (`halign`/`valign` + margins), as
 under a `View` root; `padding` and the border inset them the same way in
 both:
 
-```kdl
+```gogo
 Panel tipPanel background=#000000FF, padding=12, valign=top, width=fill,
         visibility=gone, margin_left=12, margin_right=12, margin_top=180 {
     Label tipText text="", font_size=$fontMediumLarge
@@ -1517,7 +1517,7 @@ exactly as a child's are read against its parent.
 `gap` is the one-off break between stack children — a structure word
 (lowercase, like `row` and `skip`: never named):
 
-```kdl
+```gogo
 Column spacing=8 {
     Label title text="Brushes"
     gap 12        // fixed: 12 epx along the stack's axis
@@ -1546,7 +1546,7 @@ Row {
 top) and place themselves with the normal placement vocabulary — nothing
 arranges them for you:
 
-```kdl
+```gogo
 Layers screen {
     Rectangle bg color=$chrome, width=fill, height=fill   // backdrop = a layer
     Image photo width=fill, height=fill
@@ -1589,7 +1589,7 @@ spacer tracks or `skip`s needed for air.
 **Row form** — placement IS structure. `cols=` is the signature every row is
 checked against; cells walk left to right:
 
-```kdl
+```gogo
 Grid cols=[hug, fill, 60] {                 // tracks: epx / hug / fill(n)
     row { Label lbl text="Size"; Slider s; Label val }
     row height=fill {
@@ -1615,7 +1615,7 @@ Grid cols=[hug, fill, 60] {                 // tracks: epx / hug / fill(n)
 **Areas form** — placement by NAME, for page shells (CSS grid-template-areas
 with heights riding each row):
 
-```kdl
+```gogo
 Grid cols=[hug, fill],
      areas=["header header : 60",
             "nav    body   : fill",
@@ -1653,7 +1653,7 @@ declaration order over `cols=` equal-width units and placement EMERGES —
 first-fit wrap, no backfill, so a span that can't fit heads the next row and
 the vacated tail stays empty.
 
-```kdl
+```gogo
 Tiles gallery cols=2 {
     Label title text="top picks", full_row=true    // the whole row
     Panel a { Image source="res://a.jpg", aspect=natural }
@@ -1678,7 +1678,7 @@ Tiles gallery cols=2 {
   like `cols=`, and a pose may
   flip it (`when names { panel.cells = natural }`) — one list, two packings:
 
-  ```kdl partial
+  ```gogo partial
   Tiles catalog cols=2, cells=lattice {
       Label title text="top effects", full_row=true
       Panel colorize { Image .PictureOnly source="colorize.jpg", aspect=natural; NameChip text="Colorize" }
@@ -1717,7 +1717,7 @@ then is as wide as its widest wrapped row. So
 `Flow halign=center` is a centred block of full rows, and a short last row
 starts at the block's left:
 
-```kdl
+```gogo
 Column width=fill {                 // 350 wide
     Flow cells halign=center {
         Rectangle a 100x10
@@ -1744,7 +1744,7 @@ written by the host program whenever it changes:
     host.rt.dirty = true; // a plain field: say that the page must lay out again
 ```
 
-```kdl
+```gogo
 Layers screen {
     Image photo width=fill, height=fill      // full-bleed — under the cutout
     Layers content margin=safe {             // carved clear of every inset
@@ -1830,7 +1830,7 @@ with **no input tuning**:
   with it. The Scroll asks its parent for no more than it is offered on
   that axis, so one long line never grows the page past the window:
 
-  ```kdl
+  ```gogo
   Scroll allow=vertical {
       Column width=fill {
           Label text="one line far wider than the phone"   // cut at the edge
@@ -1888,7 +1888,7 @@ One sentence covers the model: **interactive controls (`Button`, `Slider`,
 transparent, and `interactive=true/false` overrides that — per control, like
 any property.**
 
-```kdl
+```gogo
 Panel card interactive=true, background=#1F1F1FFF { ... }  // a plate that blocks
 Button demo text="OK", interactive=false                   // hit-invisible, undimmed
 Rectangle shield interactive=true, color=#00000000         // the catcher idiom
@@ -2037,7 +2037,7 @@ The rules, per axis:
 
 What a control opens beside itself: a menu, a strip of choices, a hint.
 
-```kdl
+```gogo
 View page {
     Check more width=60, height=50 {
         Label text="More"
@@ -2099,7 +2099,7 @@ View page {
 A row of tools, as over a text editor or a painting: buttons, a switch,
 a few `Radio`s in a `choice`, a line between groups.
 
-```kdl
+```gogo
 View page {
     Toolbar tools width=fill, spacing=4, padding=4, background=#2C2F38, overflow=more {
         template More text="…", padding=4
@@ -2155,7 +2155,7 @@ View page {
 The bar between two panes of a Row or a Column. The person drags it to
 give one pane more room and the other less.
 
-```kdl
+```gogo
 View page {
     Row width=fill, height=fill {
         Panel files width=260, min_width=160, max_width=480 { Label one text="Files" }
@@ -2217,7 +2217,7 @@ View page {
 platform draws over the window, so gogo draws none of it: the box keeps
 the banner's room, and the host puts the banner on it.
 
-```kdl
+```gogo
 View home {
     Column width=fill, valign=top {
         AdBanner adRow width=fill {
@@ -2266,7 +2266,7 @@ a **child page**. gogo draws nothing for it. The box says where the
 child page goes, which page it is, and what the parent page hears from
 it.
 
-```kdl
+```gogo
 View home {
     ChildPage welcome page="welcome.gogo", width=fill, height=fill,
         on:start_pressed=StartPressed
@@ -2366,7 +2366,7 @@ for another.
 | `commands` | gogo draw commands: rectangles, circles, arcs, text | none: gogo keeps them | turn, slide, fade, clip |
 | `gpu` | its own GPU draw calls, inside the pass that draws the pages | the calls themselves | slide and clip |
 
-```kdl
+```gogo
 View main {
     Layers width=fill, height=fill {
         Surface painting draw=picture, fit=distort, width=fill, height=fill,
@@ -2498,7 +2498,7 @@ COOKBOOK has both recipes: "How do I draw custom visuals from code" and
 `Circle` is the disc/ring type — an antialiased disc drawn in a plain box. The
 radius self-derives: `min(width, height) / 2`. Size the box, get the circle.
 
-```kdl
+```gogo
 Circle dot 24x24, color=$accent                       // a filled disc
 Circle ring width=50, height=50,                      // a ring: clear fill +
     border_color=$accent, border_thickness=1.5        // a stroked rim
@@ -2520,7 +2520,7 @@ Circle ring width=50, height=50,                      // a ring: clear fill +
 box. Three fill patterns × three
 repeat modes × arbitrary stops × from/to geometry.
 
-```kdl
+```gogo
 Gradient veil  fill=radial, stops=[accent, accent/0]        // fade to clear
 Gradient sky   angle=90, stops=[blue, indigo], repeat=mirror // linear, aimed
 Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
@@ -2566,7 +2566,7 @@ Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1]
 (lowercase): the scope is erased at build — children parent flat, in order —
 and every `Radio` inside joins ONE group, however deep the layout nests:
 
-```kdl
+```gogo
 choice size value=medium {
     Radio small text="Small"
     Radio medium text="Medium"
@@ -2576,7 +2576,7 @@ choice size value=medium {
 
 The same set, laid out in columns:
 
-```kdl
+```gogo
 choice size value=medium {
     Row {
         Column { Radio small text="Small";  Radio medium text="Medium" }
@@ -2595,7 +2595,7 @@ choice size value=medium {
   carry the selection visual. `text=` on a bodied Radio errors — letters
   live in the body's own Labels:
 
-  ```kdl
+  ```gogo
   choice paintMode value=color {
       Radio color 52x50 {
           Circle colorRing 35x35, border_color=#FFFFFFFF, border_thickness=1.5
@@ -2657,7 +2657,7 @@ choice size value=medium {
 key (design: `docs/design/2026-07-15-spec-repeat-and-list.md`; codes G90xx
 build / G91xx runtime refusals).
 
-```kdl partial
+```gogo partial
 Column spacing=8 {
     Label text="Today"
     repeat tasks as $task by $task.id {     // as optional: default $item
@@ -2800,7 +2800,7 @@ inside the List's own scroll viewport. Zero new state names: the chosen
 row's `ListItem` holds the universal **`selected`**, the keyboard cursor
 is focus (the **`focused`** state), a press in flight is **`held`**.
 
-```kdl partial
+```gogo partial
 List picker select=many, spacing=4 {
     Label .SectionHeader text="Today"
     empty { Label .Muted text="Nothing due today" }
@@ -2875,7 +2875,7 @@ List picker select=many, spacing=4 {
   prop::Layout::Column)`; `clear_prop` takes the write back. The words
   are the block's: `Row`, `Column`, `Flow`, `Tiles`.
 
-  ```kdl
+  ```gogo
   arrangement side
 
   View v {
@@ -2916,7 +2916,7 @@ List picker select=many, spacing=4 {
   in the List's body holds the body every row with none takes. Its
   `$params` are the words such a row writes:
 
-  ```kdl
+  ```gogo
   List picker {
       template ListItem $title="", $note="" {
           Column {
@@ -2959,7 +2959,7 @@ List picker select=many, spacing=4 {
     row shows the body of the template that is for the layout its List
     has now, and changes body in the frame the layout changes.
 
-    ```kdl
+    ```gogo
     arrangement side
 
     View v {
@@ -3004,7 +3004,7 @@ List picker select=many, spacing=4 {
     shows. A template with no `for_type=` serves every type the others
     leave.
 
-    ```kdl
+    ```gogo
     List mail width=fill, height=fill {
         template ListItem for_type=day, $title="" {
             Label text=$title, font_size=12
@@ -3035,7 +3035,7 @@ List picker select=many, spacing=4 {
   few more; as the List scrolls, a row that leaves the view shows the
   item that comes into it.
 
-  ```kdl
+  ```gogo
   List log width=fill, height=fill, row_height=24 {
       empty { Label text="Nothing yet" }
       repeat lines by $item.id {
@@ -3048,7 +3048,7 @@ List picker select=many, spacing=4 {
   heights** have a type each, and the type's template says how tall its
   rows are; a template that does not say takes the List's:
 
-  ```kdl
+  ```gogo
   Tree files width=fill, height=fill, row_height=24 {
       template TreeItem for_type=markdown, row_height=40, $title="", $note="" {
           Column {
@@ -3203,7 +3203,7 @@ a List's, a `template Tab` line gives the tabs their body, and a
 tab is ALWAYS picked, tabs written out and tabs made from data sit in
 one strip, and the page's code gets each tab as a variant of an enum.
 
-```kdl
+```gogo
 Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=TabMoved {
     template Tab $title="" {
         Row spacing=8, padding=8 {
@@ -3354,7 +3354,7 @@ bars between panes and picks their tabs.
 The file says where the panes are at the start; what the person made of
 it is one value the program keeps.
 
-```kdl
+```gogo
 View page {
     Dock work width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed {
         template Tab $title="" {
@@ -3486,7 +3486,7 @@ View page {
   layout. A saved layout finds it by the copy's name, so the copy needs
   one (G7028).
 
-  ```kdl
+  ```gogo
   widget Frame {
       signal closed
       Panel around width=fill, height=fill, padding=10 {
@@ -3525,7 +3525,7 @@ A `Tree` is a List whose rows sit at levels: a row that is open shows
 the rows that belong to it, and a row that is not folds them away. A
 `TreeItem` is its row, as a `ListItem` is a List's.
 
-```kdl
+```gogo
 Tree files width=fill, height=fill, indent=18, on:activate=FilePressed, on:open=FolderOpened {
     template TreeItem $title="" {
         Row spacing=6, padding=6 {
@@ -3575,7 +3575,7 @@ with every folder open, and hears each tap with the row's key:
   Tree's own body, flat, each with its `level=`, as a `repeat`'s rows
   are. Such a Tree needs no `repeat`, no `empty { }` and no code:
 
-  ```kdl
+  ```gogo
   Tree settings width=fill, height=fill, on:activate=RowPressed {
       template TreeItem $title="" {
           Row spacing=6 {
@@ -3667,7 +3667,7 @@ with every folder open, and hears each tap with the row's key:
   the widget's signals, and the page's handler gets the row's key
   first, as from a Tree of its own:
 
-  ```kdl
+  ```gogo
   widget FileTree {
       signal file_pressed, folder_opened(bool)
       Tree files width=fill, height=fill, on:activate=emit(file_pressed), on:open=emit(folder_opened) {
@@ -3718,7 +3718,7 @@ scope, and dotted names descend from that scope*:
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.
 
-```kdl
+```gogo
 style GalleryItem background=$chrome {
     transition any -> selected duration=0.1, easing=cubic_out
     when held background=#FFFFFF22          // momentary, while the press is held
@@ -3824,7 +3824,7 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level ov
 
 ### Arrangements
 
-```kdl partial
+```gogo partial
 arrangement expanded            // declares one configuration of the view
 arrangement fullscreen          // (base is predeclared: the declarations)
 
@@ -3896,7 +3896,7 @@ tap on one switch flips both. So a `widget` declares
 arrangements of its own, beside its body, and each instance is in one of
 them:
 
-```kdl
+```gogo
 widget OptionSwitch {
     arrangement first
     arrangement second
@@ -3972,7 +3972,7 @@ the arrangement by its name and `rt.go_in_id(root, …)` sets it.
 hidden once a bar has closed) writes `on:arrangement_settled=` on the
 root line of the widget's body:
 
-```kdl
+```gogo
 widget Drawer {
     code crate::drawer::Drawer
     signal closed
@@ -4014,7 +4014,7 @@ View page {
 
 ### Screen classes and orientation (`when screen.*`)
 
-```kdl partial
+```gogo partial
 when screen.landscapeSmall {
     middlePanel.width = 280
     middlePanel.margin_left = 0
@@ -4137,7 +4137,7 @@ catches big PORTRAIT tablets, because `lotsOfSpace` covers both shapes.
 
 How changes between standing truths feel — a directive line, never a block:
 
-```kdl partial
+```gogo partial
 transition duration=0.3, easing=cubic_out            // the default: any -> any
 transition base -> expanded duration=0.25, easing=cubic_out
 transition expanded -> base duration=0.2,  easing=cubic_in
@@ -4165,7 +4165,7 @@ transition any -> settings duration=0.25             // one-sided wildcard
   its new seat while the rest glides. Timing only — `anim=` and one-sided
   arrangement rules stay at the view's top level.
 
-  ```kdl partial
+  ```gogo partial
   Rectangle plate 60x120 {
       transition option2 -> option1 duration=0.6, easing=cubic_out
       transition option1 -> option2 duration=0.4, easing=cubic_out
@@ -4174,7 +4174,7 @@ transition any -> settings duration=0.25             // one-sided wildcard
 - **A rule alone subscribes its endpoint state** (D182): a press pulse needs
   no standing `when held` response —
 
-  ```kdl
+  ```gogo
   anim nudge { self.scale to=0.95, duration=0.1, autoreverse=true }
   Button saveButton text="Save" {
       transition any -> held anim=nudge
@@ -4187,7 +4187,7 @@ transition any -> settings duration=0.25             // one-sided wildcard
 - **A property's own timing** (2026-09-27): name `node.prop` targets
   instead of an arrow, at the top level —
 
-  ```kdl partial
+  ```gogo partial
   transition commandBar.{margin_left, margin_top, opacity} duration=0.4, easing=expo_in_out
   transition underline.margin_left duration=0.4, easing=expo_in_out
   ```
@@ -4212,7 +4212,7 @@ connective — `and` (runs WITH the previous step) or `then` (runs after it
 and everything `and`-joined to it) — or an `after=<group>` reference
 instead. Sequencing is always written, never defaulted.
 
-```kdl partial
+```gogo partial
 anim disappear duration_each=0.25, easing=cubic_in { // header defaults:
     brushPanel.translate.x to=-60                    // duration_each= is EACH
     and brushPanel.opacity to=0, duration=0.4        // step's default; a
@@ -4363,7 +4363,7 @@ ease-out. Parameters are written as sibling props next to `easing=`:
 | `bounce` | `bounces` (3), `bounciness` (2) |
 | `elastic` | `oscillations` (3), `springiness` (3) |
 
-```kdl partial
+```gogo partial
 line.scale.y to=1.5, duration=0.5, easing=bounce_out, bounces=1, bounciness=3
 ```
 
@@ -4395,7 +4395,7 @@ compile.
 `widget` is copied for every instance, and `play(x)` in the
 body plays the copy of the instance the node is in:
 
-```kdl
+```gogo
 widget Lamp {
     anim dim { bulb.opacity from=1, to=0, duration=0.3 }
     Button box width=40, height=40, background=#00000000,
@@ -4432,7 +4432,7 @@ holding at the time; or a FINISHED anim's end pose the play started from
 (a standing value the author chose — it stays). A stopped anim is not in
 the list `take_finished` hands out. Example:
 
-```kdl
+```gogo
 anim pulse repeat=forever {
     dot.scale from=1, to=1.2, duration=0.4, autoreverse=true
 }
@@ -4461,7 +4461,7 @@ while the anim ran counts too.
 
 Any string a control DISPLAYS can carry a translation term:
 
-```kdl
+```gogo
 Label tip text="new stroke"/newStroke, font_size=15
 ```
 
@@ -4515,7 +4515,7 @@ Label tip text="new stroke"/newStroke, font_size=15
   (`"100%"`, `"1/1"`). `allow` takes
   exactly `untranslated`, at the top of a file (`G8003`).
 
-```kdl
+```gogo
 allow untranslated              // this whole file stays English
 
 View devPage {
@@ -4523,7 +4523,7 @@ View devPage {
 }
 ```
 
-```kdl
+```gogo
 View settings {
     Label text="Privacy"/settingsPrivacy    // translated
     Label text="Leon Shaw"/_                // a name: English on purpose
@@ -4870,7 +4870,7 @@ what they mean in Markdown code writes (`set_markdown`, under Markdown);
 a text of several lines may hold Markdown's headings and lists too
 (below).
 
-```kdl
+```gogo
 $file_name = "notes.md"
 
 View saved {
@@ -4949,7 +4949,7 @@ View saved {
   place its own child. A translation writes a box as often as the
   English does.
 
-  ```kdl
+  ```gogo
   View note {
       Label tip wrap=true, width=fill, text=rich"Press {save} to keep your work." {
           Image save source="res://icons/save.png", size=16, valign=center
@@ -4988,7 +4988,7 @@ View saved {
 **Markdown's blocks, in a text of several lines.** A help text with a
 heading and a list is written as Markdown writes it:
 
-```kdl
+```gogo
 $file_name = "notes.md"
 
 text_theme Help {
@@ -5212,6 +5212,12 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   text's size), code on a tint of the text's color, a link underlined in
   the text's color, a quote dimmer. Change a field, or name a style of the
   file: `formats.link = TextFormat::of_style(TextStyle::Link)`.
+- **A block of code tagged `gogo`** (its fence's first word, as in
+  `gogo partial`) shows each word in gogo's colors, as a `.gogo` file
+  shown as text: its kinds, properties, values, strings and comments
+  apart, over code's look. `formats.gogo_code` holds the colors,
+  made from the text's color for a light page or a dark one. A block
+  tagged otherwise, or with no tag, is in code's look alone.
 - **A part's format goes on top of its block's**: a bold word in a
   heading is the heading's size, and bold.
 - **`Blocks::write_rich`** writes one rich text: an empty line between

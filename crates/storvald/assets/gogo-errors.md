@@ -32,7 +32,7 @@ first line that dedents past the opener.
 
 Wrong:
 
-```kdl error=G0002
+```gogo error=G0002
 Column menu {
     Button a text="One"
     Button b text="Two"
@@ -40,7 +40,7 @@ Column menu {
 
 Fix:
 
-```kdl
+```gogo
 Column menu {
     Button a text="One"
     Button b text="Two"
@@ -451,7 +451,7 @@ each time the anim runs.
 
 Wrong:
 
-```kdl error=G0066
+```gogo error=G0066
 anim flash {
     badge.opacity from=1, to=0, duration=0.3, repeat=forever
 }
@@ -460,7 +460,7 @@ View page { Panel badge width=20, height=20 }
 
 Fix:
 
-```kdl
+```gogo
 anim flash repeat=forever {
     badge.opacity from=1, to=0, duration=0.3
 }
@@ -608,7 +608,7 @@ in a `when`.
 
 Wrong:
 
-```kdl error=G0083
+```gogo error=G0083
 widget Dimmer $value=0.5, $min=0, $max=1 {
     behavior slider by $value in $min..$max
     state_builtin focused, held
@@ -625,7 +625,7 @@ View v { Dimmer d }
 
 Right:
 
-```kdl
+```gogo
 widget Dimmer $value=0.5, $min=0, $max=1 {
     behavior slider by $value in $min..$max
     state_builtin focused, held
@@ -655,7 +655,7 @@ the node.
 
 Wrong:
 
-```kdl error=G0084
+```gogo error=G0084
 View page {
     Panel sheet width=200, height=100, on:show=Opened
 }
@@ -663,7 +663,7 @@ View page {
 
 Right:
 
-```kdl
+```gogo
 anim appear { sheet.opacity from=0, to=1, duration=0.2 }
 View page {
     Panel sheet width=200, height=100, on:show=play(appear)
@@ -687,7 +687,7 @@ build and draw nothing. A size call where no size goes
 
 Wrong:
 
-```kdl error=G0085
+```gogo error=G0085
 View page {
     Label title text=upper("hello")
 }
@@ -695,7 +695,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label title text="HELLO"
 }
@@ -711,7 +711,7 @@ by the other, so a node writes one of them.
 
 Wrong:
 
-```kdl error=G0086
+```gogo error=G0086
 View page {
     Panel ground width=200, height=200, interactive=true,
         on:pointer=drag, on:pointer_multi=pinch
@@ -720,7 +720,7 @@ View page {
 
 Fix (one handler hears every finger; the sample's finger id says which):
 
-```kdl
+```gogo
 View page {
     Panel ground width=200, height=200, interactive=true,
         on:pointer_multi=ground_fingers
@@ -738,7 +738,7 @@ arrangement: nothing there ever flips.
 
 Wrong (the box is no root):
 
-```kdl error=G0087
+```gogo error=G0087
 arrangement wide
 when wide { box.width = 200 }
 View page {
@@ -749,7 +749,7 @@ View page {
 
 Fix (the page's root hears the page's arrangement):
 
-```kdl
+```gogo
 arrangement wide
 when wide { box.width = 200 }
 View page on:arrangement_settled=PageSettled {
@@ -771,7 +771,7 @@ wire the word would do nothing.
 
 Wrong:
 
-```kdl error=G0088
+```gogo error=G0088
 View page {
     Panel ground width=200, height=200, interactive=true,
         mouse_buttons=any
@@ -780,7 +780,7 @@ View page {
 
 Fix (the box's code hears every button, and reads which are down):
 
-```kdl
+```gogo
 View page {
     Panel ground width=200, height=200, interactive=true,
         on:pointer=ground_pressed, mouse_buttons=any
@@ -795,7 +795,7 @@ after a quote of text, or four of text. gogo guesses neither.
 
 Wrong (the quote after "hi" touches the three that end the string):
 
-```kdl error=G0089
+```gogo error=G0089
 View page {
     Label quote text="""She said "hi""""
 }
@@ -803,7 +803,7 @@ View page {
 
 Fix (that quote written as an escape):
 
-```kdl
+```gogo
 View page {
     Label quote text="""She said "hi\""""
 }
@@ -822,7 +822,7 @@ in a smaller place is a smaller box, with what it shows drawn past it.
 
 Wrong:
 
-```kdl error=G0090
+```gogo error=G0090
 View page {
     Button save text="Save", touch_margin=-4
 }
@@ -832,7 +832,7 @@ A margin on a box that takes no input has no place to grow.
 
 Wrong:
 
-```kdl error=G0090
+```gogo error=G0090
 View page {
     Label title text="Save", touch_margin=7
 }
@@ -840,7 +840,7 @@ View page {
 
 Fix (the word on the control, or on a box that says it takes input):
 
-```kdl
+```gogo
 View page {
     Button save text="Save", touch_margin=7
     Panel ground width=200, height=200, interactive=true, touch_margin=7
@@ -856,7 +856,7 @@ tracks not cells, and structure words never come from a style.
 
 Wrong:
 
-```kdl error=G1002
+```gogo error=G1002
 Grid form cols=[hug, fill] {
     row { Label a text="Size"; Slider b; Label c text="px" }   // three cells, two tracks
 }
@@ -864,7 +864,7 @@ Grid form cols=[hug, fill] {
 
 Fix:
 
-```kdl
+```gogo
 Grid form cols=[hug, fill, hug] {
     row { Label a text="Size"; Slider b; Label c text="px" }
 }
@@ -879,7 +879,7 @@ child by name. The areas and row forms never mix in one Grid.
 
 Wrong:
 
-```kdl error=G1003
+```gogo error=G1003
 Grid shell cols=[80, fill],
      areas=["header header : 60",
             "nav    header : fill"] {      // `header` is an L, not a rectangle
@@ -898,7 +898,7 @@ width too. A sized box around a `width=hug` label does not help.
 
 Warns:
 
-```kdl warning=G1004
+```gogo warning=G1004
 Layers {
     Label note text="a long line of text that should wrap", wrap=true, width=hug
 }
@@ -906,7 +906,7 @@ Layers {
 
 Fix:
 
-```kdl
+```gogo
 Layers {
     Label note text="a long line of text that should wrap", wrap=true, width=hug, max_width=200
 }
@@ -990,7 +990,7 @@ text would be laid out at once, as a Label's is.
 
 Wrong:
 
-```kdl error=G1018
+```gogo error=G1018
 View page {
     Document note width=fill, height=hug
 }
@@ -998,7 +998,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Document note width=fill, height=hug, max_height=200
 }
@@ -1014,7 +1014,7 @@ height, for `size=` and a bare `100x40`, and for `min_size=`.
 
 Wrong:
 
-```kdl error=G1019
+```gogo error=G1019
 Rectangle bar width=100, min_width=200
 ```
 
@@ -1024,7 +1024,7 @@ writes that size on the node: the floor and the cap bound what the
 body that carries `min_size=48x48`, used on a line that writes
 `20x20` — the floor holds, in every parent.
 
-```kdl
+```gogo
 arrangement small
 when small { bar.width = 20 }
 Rectangle bar width=100, min_width=40
@@ -1044,7 +1044,7 @@ its parent, and never scrolls — write `height=fill`, or cap at a number.
 
 Wrong:
 
-```kdl error=G1020
+```gogo error=G1020
 Scroll page allow=vertical, height=hug {
     Column { Label text="row" }
 }
@@ -1066,7 +1066,7 @@ names the gogo word for a XAML or Godot spelling (`foreground=`,
 
 Wrong:
 
-```kdl error=G2001
+```gogo error=G2001
 Label title text="Hello", no_such_word=1
 ```
 
@@ -1096,13 +1096,13 @@ Some words belong to a kind's neighbours and not to the kind:
 
 Wrong:
 
-```kdl error=G2002
+```gogo error=G2002
 Label title text="Hello", color=red        // a Label's text color is font_color=
 ```
 
 Fix:
 
-```kdl
+```gogo
 Label title text="Hello", font_color=red
 ```
 
@@ -1112,13 +1112,13 @@ One color is a `Rectangle color=…` — the message spells the rewrite.
 
 Wrong:
 
-```kdl error=G2003
+```gogo error=G2003
 Gradient veil stops=[blue]
 ```
 
 Fix:
 
-```kdl
+```gogo
 Rectangle veil color=blue
 ```
 
@@ -1131,13 +1131,13 @@ invisible with no other symptom. The compiler checks `background=` and
 
 Wrong:
 
-```kdl error=G2004
+```gogo error=G2004
 Panel scrim background=#FFFFFF00 { Label a text="x" }   // white, alpha 00: nothing shows
 ```
 
 Fix:
 
-```kdl
+```gogo
 Panel scrim background=#FFFF00FF { Label a text="x" }   // the XAML paste #FFFFFF00, alpha moved LAST
 ```
 
@@ -1268,7 +1268,7 @@ rename one.
 it, and decode it again when one does. It takes only the word `unused`,
 and it goes where the picture is declared:
 
-```kdl partial
+```gogo partial
 atlas stars source="res://assets/Images/Stickers/Stars.jpg", cell=80x80, release=unused
 Image hero source="res://assets/big.jpg", release=unused
 ```
@@ -1307,7 +1307,7 @@ nothing on the line said so. A box that code fills is a `Surface`:
 
 Wrong:
 
-```kdl error=G2023
+```gogo error=G2023
 View page {
     Image preview 240x80, source="preview://brush", fit=distort
 }
@@ -1315,7 +1315,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Surface preview 240x80, draw=picture, fit=distort
 }
@@ -1336,7 +1336,7 @@ read when the finger lands, so a `when` response cannot change them.
 
 Wrong:
 
-```kdl error=G2024
+```gogo error=G2024
 View page {
     Button undo text="Undo", on:press=Step, on:autorepeat=Step,
         autorepeat_after_sec=0.225, autorepeat_per_sec=[5, 30]
@@ -1345,7 +1345,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Button undo text="Undo", on:press=Step, on:autorepeat=Step,
         autorepeat_after_sec=0.225, autorepeat_per_sec=[5, 30],
@@ -1366,7 +1366,7 @@ would swap its names and looks under it.
 
 Wrong:
 
-```kdl error=G2025
+```gogo error=G2025
 View page {
     Button save text=rich"Save **now**"
 }
@@ -1374,7 +1374,7 @@ View page {
 
 Fix (the Button's text plain, or the sentence on a Label):
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved **now**"
 }
@@ -1393,7 +1393,7 @@ punctuation, as in Markdown.
 
 Wrong:
 
-```kdl error=G2026
+```gogo error=G2026
 View page {
     Label sum text=rich"2 * 3 is **six"
 }
@@ -1401,7 +1401,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label sum text=rich"2 \* 3 is **six**"
 }
@@ -1413,7 +1413,7 @@ known when the program is built; code shows it, with `set_markdown_in`.
 
 Wrong:
 
-```kdl error=G2026
+```gogo error=G2026
 View page {
     Label trip text=rich"""# Our trip
 
@@ -1423,7 +1423,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label trip text=rich"""# Our trip
 
@@ -1439,7 +1439,7 @@ look to take.
 
 Wrong:
 
-```kdl error=G2027
+```gogo error=G2027
 View page {
     Label saved text=rich"Saved in [your docs](docs)"
 }
@@ -1447,7 +1447,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved in [your docs](docs)" {
         Run docs font_color=#2060FF, underline=true
@@ -1465,7 +1465,7 @@ the sentence does not name would give no words its format.
 
 Wrong:
 
-```kdl error=G2028
+```gogo error=G2028
 View page {
     Label saved text=rich"Saved in your docs" {
         Run docs font_color=#2060FF
@@ -1475,7 +1475,7 @@ View page {
 
 Fix (the sentence names the words):
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved in [your docs](docs)" {
         Run docs font_color=#2060FF
@@ -1491,7 +1491,7 @@ one.
 
 Wrong:
 
-```kdl error=G2028
+```gogo error=G2028
 View page {
     Label help text=rich"""
             ## Saving
@@ -1504,7 +1504,7 @@ View page {
 
 Fix (a text theme gives every `h2` its look):
 
-```kdl
+```gogo
 text_theme Help {
     h2 font_size=22
 }
@@ -1526,7 +1526,7 @@ with a dollar sign.
 
 Wrong:
 
-```kdl error=G2029
+```gogo error=G2029
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle check 12x12, color=#40C057
@@ -1536,7 +1536,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, color=#40C057
@@ -1552,7 +1552,7 @@ widget the Label is in. A number or a color has no words to show.
 
 Wrong:
 
-```kdl error=G2030
+```gogo error=G2030
 $count = 3
 View page {
     Label files text=rich"{$count} files"
@@ -1562,7 +1562,7 @@ View page {
 Fix (a page value that holds text; code writes it with
 `Runtime::set_theme_text`):
 
-```kdl
+```gogo
 $count = "3"
 View page {
     Label files text=rich"{$count} files"
@@ -1578,7 +1578,7 @@ build does not do it yet. Code writes a row's rich text instead
 
 Wrong:
 
-```kdl error=G2031
+```gogo error=G2031
 View page {
     Column todo {
         repeat tasks by $item.id {
@@ -1590,7 +1590,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Column todo {
         repeat tasks by $item.id {
@@ -1610,7 +1610,7 @@ so does code's `RichText::push_box`.
 
 Wrong:
 
-```kdl error=G2033
+```gogo error=G2033
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done width=fill, height=12, color=#40C057
@@ -1620,7 +1620,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, color=#40C057
@@ -1636,7 +1636,7 @@ or bottom for it until its words are laid out.
 
 Wrong:
 
-```kdl error=G2034
+```gogo error=G2034
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, valign=top, color=#40C057
@@ -1646,7 +1646,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, valign=center, color=#40C057
@@ -1664,7 +1664,7 @@ could not tell which was pressed. Give each place its own child.
 
 Wrong:
 
-```kdl error=G2035
+```gogo error=G2035
 View page {
     Label saved text=rich"{undo} to go back, {undo} again for more" {
         Button undo text="Undo", on:activate=undoOnce
@@ -1674,7 +1674,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"{undo} to go back, {undoMore} again for more" {
         Button undo text="Undo", on:activate=undoOnce
@@ -1692,7 +1692,7 @@ move it beside the Label.
 
 Wrong:
 
-```kdl error=G2036
+```gogo error=G2036
 View page {
     Label saved text=rich"Saved" {
         Rectangle done 12x12, color=#40C057
@@ -1702,7 +1702,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Label saved text=rich"Saved {done}" {
         Rectangle done 12x12, color=#40C057
@@ -1736,7 +1736,7 @@ go one place or another as a state comes and goes) do not build.
 
 Wrong:
 
-```kdl error=G2039
+```gogo error=G2039
 View page {
     Column {
         Input search unused_keys_to=results
@@ -1747,7 +1747,7 @@ View page {
 
 Fix (name the List the field sorts out):
 
-```kdl
+```gogo
 View page {
     Column {
         Input search unused_keys_to=results
@@ -1768,7 +1768,7 @@ drives that geometry; writing it by hand would fight the driver.
 
 Wrong:
 
-```kdl error=G3002
+```gogo error=G3002
 widget Progress $value=0, $min=0, $max=100 {
     Layers {
         slot track width=fill, height=8 {
@@ -1788,7 +1788,7 @@ condition or pick one vocabulary.
 
 Wrong:
 
-```kdl error=G3005
+```gogo error=G3005
 when screen.landscape { info.opacity = 0.5 }
 when screen.lotsOfSpace { info.opacity = 1 }       // both can hold at once
 Label info text="rotate me"
@@ -1796,7 +1796,7 @@ Label info text="rotate me"
 
 Fix:
 
-```kdl
+```gogo
 when screen.landscape screen.lotsOfSpace { info.opacity = 0.5 }
 Label info text="rotate me"
 ```
@@ -1855,7 +1855,7 @@ alike.
 
 Wrong:
 
-```kdl error=G4003
+```gogo error=G4003
 anim press { newGame.scale to=0.9, duration=0.1 }
 style MenuButton {
     transition any -> held anim=press
@@ -1866,7 +1866,7 @@ Button newGame .MenuButton text="New Game"
 
 Fix:
 
-```kdl
+```gogo
 style MenuButton {
     transition any -> held duration=0.1
     when held scale=0.95
@@ -1900,7 +1900,7 @@ contract breaks — the message names which way. On the `widget` line
 
 Wrong:
 
-```kdl error=G5002
+```gogo error=G5002
 Button ok .NoSuchStyle text="OK"
 ```
 
@@ -1928,7 +1928,7 @@ and shows nothing, or shows twice:
 
 Wrong:
 
-```kdl error=G5004
+```gogo error=G5004
 widget Card {
     Panel {
         Column {
@@ -1946,7 +1946,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 widget Card {
     Panel {
         Column {
@@ -1985,7 +1985,7 @@ uncovered.
 
 Wrong:
 
-```kdl error=G5005
+```gogo error=G5005
 widget Stepper {
     signal changed
     Row spacing=8 {
@@ -2007,7 +2007,7 @@ node inside it; the widget's file raises a signal from it
 
 Fix:
 
-```kdl
+```gogo
 widget Stepper {
     signal changed
     Row spacing=8 {
@@ -2030,7 +2030,7 @@ says `control`; the lines in its body stay as they are.
 
 Wrong:
 
-```kdl error=G5006
+```gogo error=G5006
 control Switch $value=0, $min=0, $max=1 {
     behavior toggle by $value in $min..$max
     Layers {
@@ -2043,7 +2043,7 @@ View page { Switch wifi }
 
 Fix:
 
-```kdl
+```gogo
 widget Switch $value=0, $min=0, $max=1 {
     behavior toggle by $value in $min..$max
     Layers {
@@ -2079,7 +2079,7 @@ value's type, so `stepped` carries what `changed` carries.
 
 Wrong:
 
-```kdl error=G5007
+```gogo error=G5007
 widget Volume {
     signal changed(i32)
     Slider level min=0, max=10, on:change=emit(changed)
@@ -2089,7 +2089,7 @@ View page { Volume vol on:changed=VolumeChanged }
 
 Fix:
 
-```kdl
+```gogo
 widget Volume {
     signal changed(f64)
     Slider level min=0, max=10, on:change=emit(changed)
@@ -2112,7 +2112,7 @@ the widget's own code (`EditBarHandler::Save`), and builds.
 
 Wrong:
 
-```kdl error=G5008
+```gogo error=G5008
 widget EditBar {
     signal saved
     Row { Button save text="Save", on:activate=Save }
@@ -2122,7 +2122,7 @@ View page { EditBar tools on:saved=Save }
 
 Fix:
 
-```kdl
+```gogo
 widget EditBar {
     signal saved
     Row { Button save text="Save", on:activate=emit(saved) }
@@ -2143,7 +2143,7 @@ Give it an `on:` line. `on:activate=emit(<signal>)` raises a signal of
 the widget; in a widget with code, `on:activate=<Name>` names a handler
 of its code.
 
-```kdl warning=G5009
+```gogo warning=G5009
 widget EditBar {
     signal saved
     Row {
@@ -2163,7 +2163,7 @@ the line that places the widget wires it.
 
 Wrong:
 
-```kdl error=G5010
+```gogo error=G5010
 widget LabeledSlider $label="" {
     Column spacing=4 {
         Label text=$label
@@ -2175,7 +2175,7 @@ View page { LabeledSlider size label="Size" }
 
 Fix:
 
-```kdl
+```gogo
 widget LabeledSlider $label="" {
     signal changed(f64)
     Column spacing=4 {
@@ -2205,7 +2205,7 @@ when the program was built, so that change needs a rebuild.
 
 Wrong:
 
-```kdl error=G5011
+```gogo error=G5011
 widget CustomStepperWithInt32 {
     code CustomStepperWithInt32
     signal changed(i32)
@@ -2219,7 +2219,7 @@ View page { CustomStepperWithInt32 count on:changed=CountChanged }
 
 Fix:
 
-```kdl
+```gogo
 widget CustomStepperWithInt32 {
     code crate::custom_stepper_with_int32::CustomStepperWithInt32
     signal changed(i32)
@@ -2244,7 +2244,7 @@ file.
 
 Wrong:
 
-```kdl error=G5012
+```gogo error=G5012
 widget SizePicker {
     code crate::size_picker::SizePicker
     signal size_changed(Size)
@@ -2255,7 +2255,7 @@ View page { SizePicker size on:size_changed=SizeChanged }
 
 Fix:
 
-```kdl
+```gogo
 widget SizePicker {
     code crate::size_picker::SizePicker
     signal size_changed(crate::size_picker::Size)
@@ -2275,7 +2275,7 @@ on the line that places a widget on a page:
 
 Wrong:
 
-```kdl error=G5014
+```gogo error=G5014
 View page {
     Button ok text="OK", on:activate=emit(Confirmed)
 }
@@ -2283,7 +2283,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Button ok text="OK", on:activate=Confirmed
 }
@@ -2299,7 +2299,7 @@ nothing to start in.
 
 Wrong:
 
-```kdl error=G5015
+```gogo error=G5015
 widget Bar {
     arrangement upright
     when upright { strip.width = 40 }
@@ -2312,7 +2312,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 widget Bar {
     arrangement upright
     when upright { strip.width = 40 }
@@ -2331,7 +2331,7 @@ in a free parent (Layers).
 
 Wrong:
 
-```kdl error=G5105
+```gogo error=G5105
 widget Meter $value=0, $min=0, $max=100 {
     Column { slot progress automatic=length by $value in $min..$max { Rectangle color=blue } }
 }
@@ -2340,7 +2340,7 @@ Meter m 200x8
 
 Fix:
 
-```kdl
+```gogo
 widget Meter $value=0, $min=0, $max=100 {
     Layers { slot progress automatic=length by $value in $min..$max { Rectangle color=blue } }
 }
@@ -2355,7 +2355,7 @@ width=20`) or the content.
 
 Wrong:
 
-```kdl error=G5106
+```gogo error=G5106
 widget Dot $value=0, $min=0, $max=100 {
     Layers {
         slot track width=fill, height=8 {
@@ -2386,7 +2386,7 @@ message lists or suggests what is.
 
 Wrong:
 
-```kdl error=G6001
+```gogo error=G6001
 Label title text="Hello", font_color=$acent
 ```
 
@@ -2423,7 +2423,7 @@ the text theme. Name a text theme for its look.
 
 Wrong:
 
-```kdl error=G6007
+```gogo error=G6007
 text_theme dark {
     h1 font_color=#E0E0E0
 }
@@ -2435,7 +2435,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 text_theme Night {
     h1 font_color=#E0E0E0
 }
@@ -2460,7 +2460,7 @@ build it again.
 
 Wrong:
 
-```kdl error=G6008
+```gogo error=G6008
 text_theme Reader {
     h1 font_size=28
 }
@@ -2472,7 +2472,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 text_theme Reader {
     h1 font_size=28
 }
@@ -2503,7 +2503,7 @@ as written in every language.
 
 Wrong (a heading's letters are `font_color=`; `color=` is a shape's fill):
 
-```kdl error=G6009
+```gogo error=G6009
 text_theme Reader {
     h2 color=#2060FF
 }
@@ -2515,7 +2515,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 text_theme Reader {
     h2 font_color=#2060FF
 }
@@ -2534,7 +2534,7 @@ words to start from. A chain is reported once.
 
 Wrong:
 
-```kdl error=G6010
+```gogo error=G6010
 text_theme Reader {
     h1 font_size=28
 }
@@ -2550,7 +2550,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 text_theme Reader {
     h1 font_size=28
 }
@@ -2572,7 +2572,7 @@ block of its own: `text_theme Night extends=Reader { … }`.
 
 Wrong:
 
-```kdl error=G6011
+```gogo error=G6011
 text_theme Reader {
     h1 font_size=28
 }
@@ -2588,7 +2588,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 text_theme Reader {
     h1 font_size=28
     h2 font_size=22
@@ -2606,7 +2606,7 @@ else lives inside it.
 
 Wrong:
 
-```kdl error=G7003
+```gogo error=G7003
 Column menu {
     Button a text="One"
 }
@@ -2614,7 +2614,7 @@ Column menu {
 
 Fix:
 
-```kdl
+```gogo
 View menuPage {
     Column menu {
         Button a text="One"
@@ -2646,7 +2646,7 @@ What goes over a Surface is a node after it in the same `Layers`.
 
 Wrong:
 
-```kdl error=G7014
+```gogo error=G7014
 View page {
     Rectangle badge 80x24, color=red {
         Label text="New"
@@ -2656,7 +2656,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Panel badge 80x24, background=red {
         Label text="New"
@@ -2674,7 +2674,7 @@ drawing by forgetting to ask for another.
 
 Wrong:
 
-```kdl error=G7015
+```gogo error=G7015
 View page {
     Surface board width=fill, height=fill
 }
@@ -2682,7 +2682,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Surface board draw=commands, width=fill, height=fill
 }
@@ -2705,7 +2705,7 @@ nothing.
 
 Wrong:
 
-```kdl error=G7016
+```gogo error=G7016
 View page {
     Surface board draw=commands, fit=cover, width=fill, height=fill
 }
@@ -2713,7 +2713,7 @@ View page {
 
 Fix:
 
-```kdl
+```gogo
 View page {
     Surface board draw=commands, width=fill, height=fill
 }
@@ -2728,7 +2728,7 @@ drawing would turn and the drawing would not.
 
 Wrong:
 
-```kdl error=G7017
+```gogo error=G7017
 View page {
     Layers card rotate=8, width=fill, height=fill {
         Surface model draw=gpu, width=fill, height=fill
@@ -2739,7 +2739,7 @@ View page {
 Fix: turn what you draw in your own code, or draw into a texture of your
 own and show it in a `draw=picture` Surface, which gogo turns.
 
-```kdl
+```gogo
 View page {
     Layers card rotate=8, width=fill, height=fill {
         Surface model draw=picture, width=fill, height=fill
@@ -2759,7 +2759,7 @@ code too.
 
 Wrong:
 
-```kdl error=G7018
+```gogo error=G7018
 View page {
     Surface world draw=gpu, width=fill, height=fill {
         when screen.landscape depth=true
@@ -2770,7 +2770,7 @@ View page {
 Fix: write it on the Surface's own line. Code that wants no depth test
 in some state draws with a pipeline that does not test.
 
-```kdl
+```gogo
 View page {
     Surface world draw=gpu, depth=true, width=fill, height=fill
 }
@@ -2788,7 +2788,7 @@ node.
 
 Wrong:
 
-```kdl error=G7019
+```gogo error=G7019
 Popup menu side=top {
     Button about text="About"
 }
@@ -2796,7 +2796,7 @@ Popup menu side=top {
 
 Fix: write it inside the node that opens it.
 
-```kdl
+```gogo
 View page {
     Check more {
         Label text="More"
@@ -2818,7 +2818,7 @@ is centered then.
 
 Wrong:
 
-```kdl error=G7020
+```gogo error=G7020
 View page {
     Check more {
         Label text="More"
@@ -2831,7 +2831,7 @@ View page {
 
 Fix: name the side.
 
-```kdl
+```gogo
 View page {
     Check more {
         Label text="More"
@@ -2865,7 +2865,7 @@ that page with `signal` lines, above its root:
 
 Wrong:
 
-```kdl error=G7021
+```gogo error=G7021
 View tools {
     backdrop
     Button pen text="Pen"
@@ -2874,7 +2874,7 @@ View tools {
 
 Fix: put the root in a `page` block, with `backdrop` above it.
 
-```kdl
+```gogo
 page {
     backdrop
     View tools {
@@ -2892,7 +2892,7 @@ pair have nothing to say on it, on its line or through a style.
 
 Wrong:
 
-```kdl error=G7022
+```gogo error=G7022
 View home {
     AdBanner adRow width=fill, height=50
 }
@@ -2901,7 +2901,7 @@ View home {
 Fix: write the width alone. `width=fill` or a number asks for a banner
 that wide; with no width the box is the standard banner.
 
-```kdl
+```gogo
 View home {
     AdBanner adRow width=fill
 }
@@ -2922,7 +2922,7 @@ takes any page.
 
 Wrong:
 
-```kdl error=G7023
+```gogo error=G7023
 View home {
     ChildPage welcome page=welcome
 }
@@ -2930,7 +2930,7 @@ View home {
 
 Fix: the file's name, in quotes.
 
-```kdl
+```gogo
 View home {
     ChildPage welcome page="welcome.gogo"
 }
@@ -2950,7 +2950,7 @@ An action (`play(…)`, `go(…)`) and `emit(…)` do not stand there.
 
 Wrong:
 
-```kdl error=G7024
+```gogo error=G7024
 View home {
     ChildPage welcome page="welcome.gogo", on:closed=WelcomeClosed
 }
@@ -2958,7 +2958,7 @@ View home {
 
 Fix: a signal `welcome.gogo` declares.
 
-```kdl
+```gogo
 View home {
     ChildPage welcome page="welcome.gogo", on:start_pressed=StartPressed
 }
@@ -2970,7 +2970,7 @@ program's code picks the backdrop page, so the line names its file with
 
 Wrong:
 
-```kdl error=G7024
+```gogo error=G7024
 page {
     backdrop on:marked=BoardMarked
     View home {
@@ -2981,7 +2981,7 @@ page {
 
 Fix: name the backdrop page's file.
 
-```kdl
+```gogo
 page {
     backdrop page="board_page.gogo", on:marked=BoardMarked
     View home {
@@ -3002,7 +3002,7 @@ here. A node of a `repeat`'s row is not one box: every row has it.
 
 Wrong:
 
-```kdl error=G7025
+```gogo error=G7025
 page {
     backdrop in=picture
     View editor {
@@ -3013,7 +3013,7 @@ page {
 
 Fix: the name of the box, as the file writes it.
 
-```kdl
+```gogo
 page {
     backdrop in=canvas
     View editor {
@@ -3031,7 +3031,7 @@ pane says its size.
 
 Wrong:
 
-```kdl error=G7026
+```gogo error=G7026
 Row width=fill, height=fill {
     Panel files width=260 { }
     Splitter
@@ -3042,7 +3042,7 @@ Row width=fill, height=fill {
 Fix: `fill` on the pane that takes the rest. Between two `fill` panes the
 bar trades their shares.
 
-```kdl
+```gogo
 Row width=fill, height=fill {
     Panel files width=260 { }
     Splitter
@@ -3058,7 +3058,7 @@ and loses it at the next start.
 
 Warned of:
 
-```kdl warning=G7027
+```gogo warning=G7027
 Row width=fill, height=fill {
     Panel width=260 { }
     Splitter
@@ -3068,7 +3068,7 @@ Row width=fill, height=fill {
 
 Fix: a name on the pane whose size the bar moves.
 
-```kdl
+```gogo
 Row width=fill, height=fill {
     Panel files width=260 { }
     Splitter
@@ -3087,7 +3087,7 @@ breaks this, and what to write there.
 
 Wrong:
 
-```kdl error=G7028
+```gogo error=G7028
 Dock work width=fill, height=fill {
     template Tab $title="" { Label text=$title }
     Pane files title="Files", width=260 { }
@@ -3097,7 +3097,7 @@ Dock work width=fill, height=fill {
 
 Fix: the panes go in a `layout` block.
 
-```kdl
+```gogo
 Dock work width=fill, height=fill {
     template Tab $title="" { Label text=$title }
     layout Row {
@@ -3130,7 +3130,7 @@ wraps (it has no button).
 
 Wrong:
 
-```kdl error=G7029
+```gogo error=G7029
 View page {
     Toolbar tools width=fill {
         Button cut text="Cut"
@@ -3141,7 +3141,7 @@ View page {
 
 Fix: say where the tools go.
 
-```kdl
+```gogo
 View page {
     Toolbar tools width=fill, overflow=more {
         template More text="…"
@@ -3161,7 +3161,7 @@ the translation actually shows. `/_` is not a key and never counts
 
 Wrong:
 
-```kdl error=G8001
+```gogo error=G8001
 Label a text="Save"/save
 Label b text="Save it"/save
 ```
@@ -3172,7 +3172,7 @@ Only when the host asks for it (`CompileOptions::require_keys`, off by
 default). Every string a page shows needs a key, so no English-only
 text ships in a translated app:
 
-```kdl partial
+```gogo partial
 Label text="Privacy"                    // error[G8002]
 Label text="Privacy"/settingsPrivacy    // a term
 Label text="Leon Shaw"/_                // stays English on purpose
@@ -3207,7 +3207,7 @@ its rows, so one without a name could never show any.
 
 Wrong:
 
-```kdl error=G9002
+```gogo error=G9002
 Column { repeat tasks as task by $task.id { Label text="x" } }   // `as $task`
 ```
 
@@ -3218,7 +3218,7 @@ the binding, nothing else.
 
 Wrong:
 
-```kdl error=G9003
+```gogo error=G9003
 Column { repeat tasks as $task by $other.id { Label text="x" } }
 ```
 
@@ -3229,14 +3229,14 @@ rename the binding.
 
 Wrong:
 
-```kdl error=G9004
+```gogo error=G9004
 $item = 3
 Column { repeat tasks by $item.id { Label text="x" } }
 ```
 
 Fix:
 
-```kdl
+```gogo
 $item = 3
 Column { repeat tasks as $task by $task.id { Label text="x" } }
 ```
@@ -3250,7 +3250,7 @@ refused: nothing would ever hide it.
 
 Wrong:
 
-```kdl error=G9007
+```gogo error=G9007
 Column {
     repeat tasks by $item.id {
         empty { Label text="none"; Label text="yet" }
@@ -3261,7 +3261,7 @@ Column {
 
 Fix:
 
-```kdl
+```gogo
 Column {
     repeat tasks by $item.id {
         empty { Column { Label text="none"; Label text="yet" } }
@@ -3279,7 +3279,7 @@ repeat is G6001.)
 
 Wrong:
 
-```kdl error=G9008
+```gogo error=G9008
 $brush.size = 3
 Label t text="x"
 ```
@@ -3291,7 +3291,7 @@ rows are one roster.
 
 Wrong:
 
-```kdl error=G9010
+```gogo error=G9010
 List picker {
     empty { }
     repeat today by $item.id { ListItem { Label text="x" } }
@@ -3306,7 +3306,7 @@ The one tap-and-select surface per row; wrap other content in one
 
 Wrong:
 
-```kdl error=G9011
+```gogo error=G9011
 List picker {
     empty { }
     repeat tasks by $item.id { Label text=$item.title }
@@ -3315,7 +3315,7 @@ List picker {
 
 Fix:
 
-```kdl
+```gogo
 List picker {
     empty { }
     repeat tasks by $item.id { ListItem { Label text=$item.title } }
@@ -3330,7 +3330,7 @@ has no slots.
 
 Wrong:
 
-```kdl error=G9013
+```gogo error=G9013
 Column { ListItem { Label text="not in a list" } }
 ```
 
@@ -3342,7 +3342,7 @@ its own business and stays quiet.
 
 Warns:
 
-```kdl warning=G9014
+```gogo warning=G9014
 List picker {
     empty { }
     repeat tasks by $item.id {
@@ -3353,7 +3353,7 @@ List picker {
 
 Fix:
 
-```kdl
+```gogo
 List picker {
     empty { }
     repeat tasks by $item.id {
@@ -3371,7 +3371,7 @@ scrolls as one).
 
 Warns:
 
-```kdl warning=G9015
+```gogo warning=G9015
 Column menu valign=center {
     List picker { empty { }; repeat tasks by $item.id { ListItem { Label text=$item.title } } }
 }
@@ -3379,7 +3379,7 @@ Column menu valign=center {
 
 Fix:
 
-```kdl
+```gogo
 Column menu valign=center {
     List picker height=hug { empty { }; repeat tasks by $item.id { ListItem { Label text=$item.title } } }
 }
@@ -3393,7 +3393,7 @@ itself.
 
 Warns:
 
-```kdl warning=G9015
+```gogo warning=G9015
 Column reader valign=center {
     Document readme
 }
@@ -3401,7 +3401,7 @@ Column reader valign=center {
 
 Fix:
 
-```kdl
+```gogo
 Column reader valign=center {
     Document readme height=400
 }
@@ -3414,7 +3414,7 @@ not inside it. Bare is fine: `empty { }`.
 
 Wrong:
 
-```kdl error=G9016
+```gogo error=G9016
 List picker { repeat tasks by $item.id { ListItem { Label text=$item.title } } }
 ```
 
@@ -3427,7 +3427,7 @@ caps with `max_width=`, not `max_height=`.
 
 Wrong:
 
-```kdl error=G9017
+```gogo error=G9017
 Column { layout Flow { Label a text="x" } }
 ```
 
@@ -3440,7 +3440,7 @@ for the axis the List then scrolls on.
 Wrong: the List scrolls down after the write, and no `height` is
 written for it.
 
-```kdl error=G9017
+```gogo error=G9017
 arrangement side
 
 View v {
@@ -3482,7 +3482,7 @@ there is lost as the row is scrolled out of view.
 
 Wrong: the notes say how tall they are, the other rows do not.
 
-```kdl error=G9022
+```gogo error=G9022
 List files width=fill, height=fill {
     template ListItem for_type=note, row_height=40, $title="" { Label text=$title }
     template ListItem $title="" { Label text=$title }
@@ -3493,7 +3493,7 @@ List files width=fill, height=fill {
 
 Right: the List says it for every type with no height of its own.
 
-```kdl
+```gogo
 List files width=fill, height=fill, row_height=24 {
     template ListItem for_type=note, row_height=40, $title="" { Label text=$title }
     template ListItem $title="" { Label text=$title }
@@ -3522,7 +3522,7 @@ arrangement; a row that is open is `when opened`.
 Wrong: the `repeat` names no key, so the Tree cannot tell which row is
 open after the rows are handed again.
 
-```kdl error=G9021
+```gogo error=G9021
 Tree files width=fill, height=fill {
     empty { }
     repeat rows { TreeItem { Label text="a file" } }
@@ -3531,7 +3531,7 @@ Tree files width=fill, height=fill {
 
 Right:
 
-```kdl
+```gogo
 Tree files width=fill, height=fill {
     empty { }
     repeat rows by $item.path {
@@ -3558,7 +3558,7 @@ for code finds it by that name.
 Wrong: the tabs are written in the Tabs' body, so nothing says how they
 lie.
 
-```kdl error=G9020
+```gogo error=G9020
 Tabs tabs {
     Tab home { Label text="Home" }
     Tab files { Label text="Files" }
@@ -3567,7 +3567,7 @@ Tabs tabs {
 
 Right:
 
-```kdl
+```gogo
 Tabs tabs width=fill, height=hug {
     layout Row spacing=2 {
         Tab home { Label text="Home" }
@@ -3603,7 +3603,7 @@ is refused.
 
 Wrong: the List starts as a column, and its one template is for a strip.
 
-```kdl error=G9019
+```gogo error=G9019
 List picker {
     template ListItem for_layout=Row, $title="" { Label text=$title }
     empty { }
@@ -3623,7 +3623,7 @@ its fields say.
 
 Wrong:
 
-```kdl error=G9018
+```gogo error=G9018
 Column {
     repeat groups by $item.id {
         Column {

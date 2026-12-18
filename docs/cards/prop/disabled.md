@@ -5,7 +5,7 @@ control; on any other box it dims the box and switches off every control
 inside it. The dim is the theme's `disabled_opacity` (0.3 unless the file
 sets it); a `when disabled opacity=` on the node replaces it.
 
-```
+```gogo
 style ToolButton {
     when disabled opacity=0.3
 }

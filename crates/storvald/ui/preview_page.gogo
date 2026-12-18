@@ -103,16 +103,19 @@ page {
                     }
                 }
             }
-            // The mistake and its line, as a build prints it, and under it
-            // what its code means, from gogo's error catalog: words the
+            // The mistake and its line, as a build prints it: words the
             // reader selects and copies (a press and a drag, Ctrl+A,
-            // Ctrl+C). Each as tall as its words, to a cap, then it
-            // scrolls. The page under them is the last one the file made
-            // with none.
+            // Ctrl+C), as tall as they are, to a cap, then it scrolls.
             Document problem width=fill, height=hug, max_height=96, padding=6, padding_left=16, padding_right=16,
                 font_size=12, font_color=$warn, visibility=gone
-            Document errorCard width=fill, height=hug, max_height=240, padding=6, padding_left=16, padding_right=16,
+            // What the mistake's code means, from gogo's error catalog,
+            // selected and copied as the mistake is. It shares the room
+            // under the mistake with the last page the file made with
+            // none, half each, and its bar gives either more; with no such
+            // page it takes all of it.
+            Document errorCard width=fill, height=fill, min_height=48, padding=6, padding_left=16, padding_right=16,
                 font_size=12, font_color=$ink, background=$side, text_theme=CardText, visibility=gone
+            Splitter errorSplit color=$rule
             Layers pane width=fill, height=fill {
                 // The file's page, drawn by gogo: the mouse, a press and an
                 // animation work in it, and none of it reaches code.

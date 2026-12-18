@@ -958,11 +958,14 @@ fn error_card_shown(program: &mut Program<AppState>, path: &str) -> Option<Strin
 
 /// The preview's error is words the reader selects and copies, exactly as
 /// shown, and under it the entry of gogo's error catalog for its code
-/// says what it means. A problem of no code shows no entry.
+/// says what it means. The explanation takes the room under the error;
+/// with the last good page, half of it, and its bar gives it more. A
+/// problem of no code shows no entry.
 ///
 /// Red when the error is a text that cannot be selected, a copy differs
-/// from the error, the entry does not show or is another code's, or an
-/// entry shows for a problem of no code.
+/// from the error, the entry does not show or is another code's, the
+/// explanation leaves room unused or takes the last good page's half,
+/// its bar moves nothing, or an entry shows for a problem of no code.
 #[test]
 fn the_previews_error_is_copied_and_explained() {
     let folder: PathBuf = project("error_copy");
@@ -973,7 +976,14 @@ fn the_previews_error_is_copied_and_explained() {
     let problem: String = previewed(&mut program, "ui/menu.gogo", "hello").0.expect("the mistake shows");
     assert!(problem.starts_with("ui/menu.gogo:2: error G2001: `font_colr=`"), "{problem}");
     let card: String = error_card_shown(&mut program, "ui/menu.gogo").expect("its entry shows under it");
-    assert!(card.starts_with("**G2001 — unknown property**\n") && !card.contains("\n## "), "one entry, its own: {card}");
+    assert!(card.starts_with("**Explanation of Error G2001**\n\nUnknown property\n") && !card.contains("\n## "), "one entry, its own: {card}");
+    // The explanation, the last good page, the bar between them, and the
+    // preview's own box.
+    let rooms = |program: &mut Program<AppState>| -> (RectEpx, RectEpx, RectEpx, RectEpx) {
+        in_preview(program, "ui/menu.gogo", |_, host| (rect(host.ui, PREVIEW.error_card), rect(host.ui, PREVIEW.pane), rect(host.ui, PREVIEW.error_split), rect(host.ui, NodeId::new(0)))).expect("the file has a preview")
+    };
+    let (explained, pane, _, whole) = rooms(&mut program);
+    assert!(pane.h == Epx::ZERO && (whole.bottom() - explained.bottom()).0.abs() < 0.5, "no good page yet: the explanation to the bottom: {explained:?} in {whole:?}");
     let at: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.problem).center()).expect("the file has a preview");
     tap_at(&mut program, at, 2.0);
     assert!(program.has_focus(), "a press on the error gives it the keyboard");
@@ -982,6 +992,24 @@ fn the_previews_error_is_copied_and_explained() {
     frame(&mut program, 1.0 / 60.0);
     // What Ctrl+C puts on the clipboard (the window's loop asks for it).
     assert_eq!(program.selected_text(), Some(problem), "the error, as shown");
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Right\"\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Right".to_string())));
+    std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Right\", font_colr=#FF0000\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
+    assert!(previewed(&mut program, "ui/menu.gogo", "hello").0.is_some_and(|problem| problem.ends_with(" Showing last good page.")));
+    let (explained, pane, bar, _) = rooms(&mut program);
+    assert!(pane.h > Epx(100.0) && (explained.h - pane.h).0.abs() < 1.0 && bar.y >= explained.bottom() - Epx(0.5), "half each, the bar between: {explained:?} {pane:?}");
+    let grab: PointEpx = PointEpx { x: bar.x + bar.w / 2.0, y: bar.y + bar.h / 2.0 };
+    program.mouse_moved(grab, 3.0, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, true, grab, 3.1, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.mouse_moved(PointEpx { x: grab.x, y: grab.y + Epx(60.0) }, 3.2, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.mouse_button(Buttons::PRIMARY, false, PointEpx { x: grab.x, y: grab.y + Epx(60.0) }, 3.3, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    let (taller, _, _, _) = rooms(&mut program);
+    assert!((taller.h - explained.h - Epx(60.0)).0.abs() < 1.0, "dragged 60 down: {} to {}", explained.h.0, taller.h.0);
     std::fs::write(folder.join("ui/odd.gogo"), "$ink = #FF0000\n").expect("written");
     open(&mut program, "ui/odd.gogo");
     assert_eq!(previewed(&mut program, "ui/odd.gogo", "name0").0.as_deref(), Some("No View or widget to show."));
@@ -1218,17 +1246,70 @@ fn a_preview_tries_its_page_on_a_phone() {
     assert_eq!(turn(&mut program, PREVIEW.landscape, 4.5), (pane.w, pane.h), "a press turns nothing");
 }
 
+/// A page with a red screen and a green box wider than a phone's, one a
+/// press finds.
+const PAST_THE_SCREEN: &str = "View menu background=#FA1414 {\n    Label hello text=\"Red\"\n    Panel past width=900, height=60, background=#14FA14, interactive=true\n}\n";
+
+/// Where the window shows two points of the box `past` of the page tried
+/// in the preview of `path`: one on the phone's screen, one past its right
+/// edge.
+fn on_and_past_the_screen(program: &mut Program<AppState>, path: &str) -> (PointEpx, PointEpx) {
+    in_preview(program, path, |_, host| {
+        let mut points: Option<(PointEpx, PointEpx)> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let past: RectEpx = rect(host.ui, host.ui.page.find("past").expect("the page has its box"));
+            let y: Epx = past.y + past.h / 2.0;
+            points = Some((host.ui.to_window(PointEpx { x: past.x + Epx(200.0), y }), host.ui.to_window(PointEpx { x: past.x + Epx(440.0), y })));
+        });
+        points.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// A page tried on a phone shows only what is on the phone's screen: a
+/// box wider than the screen is found where the screen shows it, and not
+/// past the screen's edge, by a press or by Pick.
+///
+/// Red when a box past the screen's edge can be pointed at.
+#[test]
+fn a_page_tried_on_a_phone_shows_only_its_screen() {
+    let folder: PathBuf = project("preview_phone_screen");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), PAST_THE_SCREEN).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Red".to_string())));
+    let phone: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.phone).center()).expect("the file has a preview");
+    tap_at(&mut program, phone, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let (on, past): (PointEpx, PointEpx) = on_and_past_the_screen(&mut program, "ui/menu.gogo");
+    let found = |program: &mut Program<AppState>, at: PointEpx| -> (Option<String>, Option<String>) {
+        in_preview(program, "ui/menu.gogo", |_, host| {
+            let mut found: (Option<String>, Option<String>) = (None, None);
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let name = |node: Option<NodeId>| node.map(|node| host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string());
+                found = (name(host.ui.box_at(at)), name(host.ui.hit(at)));
+            });
+            found
+        })
+        .expect("the file has a preview")
+    };
+    assert_eq!(found(&mut program, on), (Some("past".to_string()), Some("past".to_string())), "on the screen, Pick and a press find the box");
+    assert_eq!(found(&mut program, past), (None, None), "past the screen's edge, nothing is found");
+}
+
 /// A page tried on a phone is drawn smaller in its pane: its color fills
 /// the phone's screen where the pane shows it, and the pane's sides past it
-/// stay the pane's.
+/// stay the pane's, also where a box of the page is wider than the screen.
 ///
-/// Red when the page is drawn at its size, or not in the pane's middle.
+/// Red when the page is drawn at its size, not in the pane's middle, or
+/// past the screen's edge.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_page_tried_on_a_phone_is_drawn_smaller() {
     let folder: PathBuf = project("preview_phone_drawn");
     std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
-    std::fs::write(folder.join("ui/menu.gogo"), "View menu background=#FA1414 {\n    Label hello text=\"Red\"\n}\n").expect("written");
+    std::fs::write(folder.join("ui/menu.gogo"), PAST_THE_SCREEN).expect("written");
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Red".to_string())));
@@ -1253,6 +1334,14 @@ fn a_page_tried_on_a_phone_is_drawn_smaller() {
     let middle: Epx = shown.y + shown.h / 2.0;
     assert!(is_red(shown.x + Epx(4.0), middle) && is_red(shown.x + shown.w - Epx(4.0), shown.y + shown.h - Epx(4.0)), "the page's color, edge to edge of where it shows: {shown:?}");
     assert!(!is_red(shown.x - Epx(10.0), middle) && !is_red(shown.x + shown.w + Epx(10.0), middle), "the pane's own color at its sides: {shown:?}");
+    let is_green = |at: PointEpx| {
+        let [red, green, blue, _] = picture.at((at.x.0 * px) as u32, (at.y.0 * px) as u32);
+        red < 60 && green > 200 && blue < 60
+    };
+    let (on, _): (PointEpx, PointEpx) = on_and_past_the_screen(&mut program, "ui/menu.gogo");
+    assert!(is_green(on), "the wide box on the screen: {on:?}");
+    let beside: PointEpx = PointEpx { x: shown.x + shown.w + Epx(10.0), y: on.y };
+    assert!(!is_green(beside), "the wide box not past the screen's edge: {beside:?} beside {shown:?}");
 }
 
 /// The boxes of the page beside the open `.gogo` file at `path` that have an

@@ -3,7 +3,7 @@ degrees clockwise. Round fills have no direction (`angle=` on one is an
 error); on a linear fill, spelling both `angle=` and `from=`/`to=` is an
 error.
 
-```
+```gogo
 Row spacing=8 {
     Gradient up    angle=0,  stops=[charcoal, accent], width=70, height=40
     Gradient right angle=90, stops=[charcoal, accent], width=70, height=40

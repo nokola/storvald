@@ -18,7 +18,7 @@ the host knows it (a `loading=lazy` picture it has not measured yet) the
 Image has no ratio to follow and gets no height from it. Nothing
 spelled: width drives.
 
-```
+```gogo
 Layers {
     Rectangle wide color=#4488CCFF, width=fill, aspect=1.78,
         margin_left=12, margin_right=12
@@ -26,7 +26,7 @@ Layers {
 }
 ```
 
-```
+```gogo
 Tiles cols=2 {
     Panel a background=#222222FF { Image source="res://icon.svg", aspect=natural }
     Panel b background=#444444FF { Image source="res://icon.svg", aspect=natural }

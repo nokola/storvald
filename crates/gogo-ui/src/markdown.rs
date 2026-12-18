@@ -19,13 +19,14 @@
 //! time has none: a reply or a file the user opens does not know the
 //! page, and must not run its handlers or show its values.
 
-use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::blocks::{BlockKind, Blocks, SourceMap, TaskLook};
 use crate::css_color::css_color;
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
+use crate::syntax::{CodeColors, Syntax, gogo_words};
 use crate::units::Epx;
 
 /// How each part of Markdown is formatted (`read_markdown`): a format a
@@ -47,6 +48,9 @@ pub struct MarkdownFormats {
     pub quote: TextFormat,
     /// A task's box (`- [ ]`, `- [x]`).
     pub task: TaskLook,
+    /// The colors of the words of a block of code tagged `gogo`
+    /// (```` ```gogo ````), over `code`.
+    pub gogo_code: CodeColors,
 }
 
 impl MarkdownFormats {
@@ -54,7 +58,8 @@ impl MarkdownFormats {
     /// `color`: headings bold and bigger by a browser's ratios (2, 1.5,
     /// 1.17, 1, 0.83 and 0.67 of the text's size), code on a tint of the
     /// text's color, a link underlined in the text's color, a quote in
-    /// the text's color, dimmer, a task's box 0.8 of the text's size.
+    /// the text's color, dimmer, a task's box 0.8 of the text's size, the
+    /// words of a block of gogo code in gogo's colors for that color.
     ///
     /// Needed from the text's own size and color, so the parts look right
     /// in a light theme and a dark one, in any size.
@@ -68,6 +73,7 @@ impl MarkdownFormats {
             link: TextFormat { is_underlined: true, ..TextFormat::PLAIN },
             quote: TextFormat { color: Some(faded(QUOTE_SHARE)), ..TextFormat::PLAIN },
             task: TaskLook::new(font_size),
+            gogo_code: CodeColors::new(color),
         }
     }
 }
@@ -191,7 +197,7 @@ pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_syntax: Syntax::None, code_quotes: 0, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
@@ -267,6 +273,12 @@ struct Reader<'a> {
     written: [&'a str; BOXES_COUNTED],
     box_count: usize,
     is_in_code_block: bool,
+    /// The language the block of code being read is tagged with: its words
+    /// show in that language's colors (`gogo`).
+    code_syntax: Syntax,
+    /// The quotes that close a string of three or more quotes still open
+    /// at the start of a `gogo` block's next line (`gogo_words`).
+    code_quotes: u8,
     /// A block of code's last line end, held back: written before its
     /// next line, dropped at its end.
     is_newline_owed: bool,
@@ -346,12 +358,17 @@ impl<'a> Reader<'a> {
                 self.base = Base::Heading(level - 1);
             }
             Tag::BlockQuote(_) => self.quote_depth = self.quote_depth.saturating_add(1),
-            Tag::CodeBlock(_) => {
+            Tag::CodeBlock(kind) => {
                 self.is_item_open = false;
                 self.out.push_block(BlockKind::Code);
                 self.base = Base::Code;
                 self.is_in_code_block = true;
                 self.is_newline_owed = false;
+                self.code_syntax = match kind {
+                    CodeBlockKind::Fenced(info) if info.split_whitespace().next() == Some("gogo") => Syntax::Gogo,
+                    _ => Syntax::None,
+                };
+                self.code_quotes = 0;
             }
             Tag::HtmlBlock => {
                 self.is_item_open = false;
@@ -553,9 +570,41 @@ impl<'a> Reader<'a> {
                 self.out.push_with("\n", &format);
             }
             self.is_newline_owed = text.ends_with('\n');
-            self.push_words(text.strip_suffix('\n').unwrap_or(text), &format);
+            let lines: &str = text.strip_suffix('\n').unwrap_or(text);
+            match self.code_syntax {
+                Syntax::Gogo => self.push_gogo(lines, &format),
+                Syntax::None => self.push_words(lines, &format),
+            }
         } else {
             self.push_words(text, &format);
+        }
+    }
+
+    /// Adds `text`, lines of a block of code tagged `gogo`, to the last
+    /// block: each word in its color over `format` (`gogo_words`), what is
+    /// between the words in `format`.
+    ///
+    /// Needed so a gogo example reads as code wherever Markdown shows it:
+    /// gogo's docs in Storvald, the explanation of an error.
+    fn push_gogo(&mut self, text: &str, format: &TextFormat) {
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                self.push_words("\n", format);
+            }
+            let mut quotes: u8 = self.code_quotes;
+            let mut done: usize = 0;
+            gogo_words(line, &mut quotes, |start, end, word| {
+                if start > done {
+                    self.push_words(&line[done..start], format);
+                }
+                let colored: TextFormat = TextFormat { color: self.formats.gogo_code.of(word).color, ..format.clone() };
+                self.push_words(&line[start..end], &colored);
+                done = end;
+            });
+            if done < line.len() {
+                self.push_words(&line[done..], format);
+            }
+            self.code_quotes = quotes;
         }
     }
 

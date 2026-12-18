@@ -4,7 +4,7 @@ One writer per property: an `anim=` here may not drive a property a
 `when` in the same scope also holds — pick the held value or the
 choreography.
 
-```
+```gogo
 arrangement expanded
 transition base -> expanded duration=0.25, anim=pop
 anim pop { card.scale to=1.05, duration=0.2 }

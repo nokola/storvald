@@ -3,11 +3,11 @@ Two homes. On a `Slider`: the current value, between `min=` and `max=`
 the pre-selected Radio's NAME (omit for
 none selected) — the same name its `change` wiring reports.
 
-```
+```gogo
 Slider sizeSlider min=1, max=100, value=40, width=200
 ```
 
-```
+```gogo
 Column sizePick spacing=4 {
     choice size value=medium {
         Radio small  text="Small"

@@ -5,7 +5,7 @@ or `from=`/`to=`. Not to be confused with the
 sizing word `fill` on `width=`/`height=` — that one is a value, not this
 key.
 
-```
+```gogo
 Row spacing=8 {
     Gradient lin fill=linear, stops=[teal, purple], width=70, height=40
     Gradient rad fill=radial, stops=[accent, accent/0], width=70, height=40

@@ -3,7 +3,7 @@ widget that an instance's `on:` line went to. A widget declares what it
 tells the page with a `signal` line now; a node inside raises it with
 `emit`, and the line that places the widget wires it:
 
-```
+```gogo
 widget LabeledSlider $label="" {
     signal changed(f64)
     Column spacing=4 {

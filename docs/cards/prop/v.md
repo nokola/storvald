@@ -3,7 +3,7 @@ properties). A color line takes no keys: it spells its legs as chained
 steps (`then box.background to=red, duration=0.2`).
 The journey eases INTO each key with that key's `easing=`.
 
-```
+```gogo
 anim blink {
     dot.opacity {
         key t=0,   v=1

@@ -6,7 +6,7 @@ Press surfaces only: the Button family, a `List` row's `ListItem` root,
 `Slider` and `Toggle` (their drag IS the press — no separate word), and
 composites that declare `state_builtin held`.
 
-```
+```gogo
 style Pressy min_width=88, min_height=36 {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=cubic_out

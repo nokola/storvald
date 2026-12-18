@@ -7,7 +7,7 @@ file, scheme first: `res://path` is an asset embedded at build time. A
 picture the program's code makes goes in a `Surface draw=picture`, not
 in an Image — see the `Surface` card.
 
-```
+```gogo
 Image logo source="res://icon.svg", width=44, height=44
 ```
 

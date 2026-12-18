@@ -3,7 +3,7 @@
 A full-bleed content layer with a floating bottom toolbar — `Layers` is
 the depth container, so the bar's margins pin it freely over the canvas.
 
-```
+```gogo
 style ToolButton min_size=64x44, font_size=15 {
     when held background=white/0.13
 }

@@ -9,7 +9,7 @@ class or orientation (`when screen.landscapeSmall { ... }`,
 `when screen.landscape screen.lotsOfSpace { ... }` orientation first —
 each applies only while BOTH do).
 
-```
+```gogo
 style ToolButton {
     when held background=white/0.13, scale=0.97
 }

@@ -31,7 +31,7 @@ There is no data-property list (`items=[...]` with a template reference) and no 
 
 ### 2.1 Syntax
 
-```
+```gogo
 each $collection as item by $item.id {
     Label text=$item.title
 }
@@ -39,7 +39,7 @@ each $collection as item by $item.id {
 
 Grammar:
 
-```
+```text
 each <binding> as <name> by <key-expr> { <children> }
 ```
 
@@ -56,7 +56,7 @@ each <binding> as <name> by <key-expr> { <children> }
 
 Inside any container's child block. `each` is not specific to `List`.
 
-```
+```gogo
 Column spacing=8 {
     Header
     each $tasks as task by $task.id {
@@ -72,7 +72,7 @@ Static and repeated children may be freely mixed. Child order in source is prese
 
 An `each` may contain one `empty` block. Its children are shown if and only if the collection has zero items.
 
-```
+```gogo
 each $tasks as task by $task.id {
     empty {
         Label text="No tasks yet"
@@ -126,7 +126,7 @@ There is no fix-it: the fix is always in the user's data model, and the diagnost
 
 ### 4.2 Selection mode
 
-```
+```gogo
 List tasks select=one, selected=$currentId {
     each $tasks as task by $task.id {
         TaskRow title=$task.title
@@ -193,7 +193,7 @@ A `List` body contains **exactly one direct child `each`** — zero or more than
 
 Items render their own selection through the existing `when` state system — the same mechanism as `pressed` and `disabled`, no new machinery:
 
-```
+```gogo
 widget TaskRow $title="" {
     when selected background=$accentColor
     when focused outline=$focusColor
@@ -276,7 +276,7 @@ Focus (§4.6) follows the same rule: preserved by key when keys survive the edit
 
 Minimal string list (item-as-key — legal only because the collection is known-distinct; user-entered or external data must use ID-bearing records, §3.2.4):
 
-```
+```gogo
 List themes select=one, selected=$picked {
     each $themeNames as name by $name {
         Label text=$name
@@ -286,7 +286,7 @@ List themes select=one, selected=$picked {
 
 Task list with empty state, multi-select, and static children inside the `List` (header/footer rows are non-selectable and skipped by keyboard navigation, §4.4):
 
-```
+```gogo
 List tasks select=many, selected=$checkedIds {
     Label .SectionHeader text="Today"
     each $tasks as task by $task.id {
@@ -303,7 +303,7 @@ Clearing selection programmatically (`select=one`): assign `none` to the bound v
 
 Non-selectable repetition — no `List` needed:
 
-```
+```gogo
 Row spacing=12 {
     each $badges as badge by $badge.id {
         Image texture=$badge.icon, 24x24

@@ -13,7 +13,7 @@ The host program names both whenever the screen changes size
 (`Runtime::set_screen`); nobody flips these from a button. No declaration
 line; an unknown name is a build error listing both vocabularies.
 
-```
+```gogo
 when screen.landscape {
     optionsPane.halign = left    // a posed alignment replaces the declared
     optionsPane.width = 280      // word only: declared margins and size stay

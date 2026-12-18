@@ -49,7 +49,7 @@ capitalized (an addressable node).
 
 ### 2.1 Syntax
 
-```
+```gogo
 repeat tasks as $task by $task.id {
     empty { Label .Muted text="Nothing due today" }
     TaskRow title=$task.title, done=$task.done
@@ -213,7 +213,7 @@ children plus **exactly one** direct child `repeat` (zero or several is a
 build error). It is a gogo composite control (the `Toggle` shape: no native
 backend).
 
-```
+```gogo
 List picker select=many {
     Label .SectionHeader text="Today"
     repeat tasks by $item.id {
@@ -323,7 +323,7 @@ assignment (runtime refusal).
 
 ## 9. Examples
 
-```
+```gogo
 // Plain repetition — any container; statics mix freely
 Column spacing=8 {
     Label .SectionHeader text="Today"

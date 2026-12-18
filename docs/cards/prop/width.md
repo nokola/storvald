@@ -11,7 +11,7 @@ content to 300, then the axis scrolls (see `max_width`, `allow`).
 `fill` takes a cap too (D245): `width=fill, max_width=380, halign=center`
 fills up to 380, then the stated side places the box — see `max_width`.
 
-```
+```gogo
 Row spacing=8, height=40 {
     Rectangle fixed color=teal,   width=90
     Rectangle rest  color=purple, width=fill

@@ -1,7 +1,7 @@
 The bar between two panes of a Row or a Column. Drag it to give one pane
 more room and the other less.
 
-```
+```gogo
 View page {
     Row width=fill, height=fill {
         Panel files width=260, min_width=160, max_width=480, background=#2C2F38 {

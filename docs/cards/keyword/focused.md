@@ -10,7 +10,7 @@ Buttons ship a default: a ring that shows only while `focused` holds.
 Authoring `when focused` replaces that default — your response IS the
 focus look.
 
-```
+```gogo
 // keyboard menu: the focused entry pops, WP-style — replaces the ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out

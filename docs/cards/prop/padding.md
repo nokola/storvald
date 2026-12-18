@@ -15,7 +15,7 @@ their children; space between children is
 `spacing=`/`gap`. Drawing leaves (`Rectangle`,
 `Circle`, `Image`) have nothing inside — outer air is `margin`.
 
-```
+```gogo
 Panel plate background=panel, corner_radius=6, padding=12 {
     Label plateText text="padded content", font_size=15
 }

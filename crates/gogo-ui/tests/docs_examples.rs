@@ -5,11 +5,13 @@
 //! `docs/` and the README: an example that no longer compiles teaches a
 //! dead spelling, and nothing else notices when the language moves on.
 //!
-//! What counts as a gogo example: a fenced block tagged `kdl` or `gogo` in
-//! the README, `docs/gogo-spec.md`, `docs/REFERENCE.md`,
-//! `docs/COOKBOOK.md` and `docs/gogo-errors.md`, and in `docs/cards/` also
-//! a fenced block with no tag (the cards' habit). A block tagged `text`
-//! (or another language) is not an example.
+//! What counts as a gogo example: a fenced block tagged `gogo` in the
+//! README, `docs/gogo-spec.md`, `docs/REFERENCE.md`, `docs/COOKBOOK.md`,
+//! `docs/gogo-errors.md` and `docs/cards/`. A block tagged `text` (or
+//! another language) is not an example. Every block in those files says
+//! its language: one tagged `kdl` or with no tag fails, so each gogo
+//! example shows gogo's colors where Markdown is read (Storvald, the
+//! preview's explanation of an error).
 //!
 //! A second word after the tag says how a gogo example is held to account:
 //!
@@ -71,7 +73,7 @@ fn repo_root() -> PathBuf {
 struct Fence {
     /// Line of the opening fence in the file, counted from 1.
     line: usize,
-    /// The words after the three backticks: `kdl`, `kdl partial`, or none.
+    /// The words after the three backticks: `gogo`, `gogo partial`, or none.
     words: Vec<String>,
     body: String,
 }
@@ -279,18 +281,18 @@ fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The Markdown files whose examples are checked, each with its name for
 /// messages and whether a fence with no tag counts as gogo there.
-fn checked_files() -> Vec<(PathBuf, String, bool)> {
+fn checked_files() -> Vec<(PathBuf, String)> {
     let root: PathBuf = repo_root();
-    let mut out: Vec<(PathBuf, String, bool)> = Vec::new();
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
     for name in ["README.md", "docs/gogo-spec.md", "docs/REFERENCE.md", "docs/COOKBOOK.md", "docs/gogo-errors.md"] {
-        out.push((root.join(name), name.to_string(), false));
+        out.push((root.join(name), name.to_string()));
     }
     let cards_dir: PathBuf = root.join("docs/cards");
     let mut cards: Vec<PathBuf> = Vec::new();
     markdown_files(&cards_dir, &mut cards);
     for path in cards {
         let rel: String = path.strip_prefix(&cards_dir).expect("under cards").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
-        out.push((path, format!("docs/cards/{rel}"), true));
+        out.push((path, format!("docs/cards/{rel}")));
     }
     out
 }
@@ -315,7 +317,7 @@ fn every_docs_example_holds() {
     let (mut whole, mut partial, mut shown_errors, mut shown_warnings) = (0u32, 0u32, 0u32, 0u32);
     let (mut rust_cut, mut rust_unchecked) = (0u32, 0u32);
     let tours: [String; 2] = RUST_TOURS.map(|tour| fs::read_to_string(repo_root().join(tour)).unwrap_or_else(|e| panic!("{tour}: {e}")));
-    for (path, rel, bare_is_gogo) in checked_files() {
+    for (path, rel) in checked_files() {
         let text: String = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         for fence in fences(&text) {
             let tag: &str = fence.words.first().map(String::as_str).unwrap_or("");
@@ -329,9 +331,17 @@ fn every_docs_example_holds() {
                 }
                 continue;
             }
-            let is_gogo: bool = tag == "kdl" || tag == "gogo" || (tag.is_empty() && bare_is_gogo);
-            if !is_gogo {
-                continue;
+            match tag {
+                "gogo" => {}
+                "kdl" => {
+                    failures.push(format!("{rel}:{}: a gogo example is tagged `gogo`, not `kdl`, so it shows gogo's colors", fence.line));
+                    continue;
+                }
+                "" => {
+                    failures.push(format!("{rel}:{}: a block with no language: tag it `gogo` for an example, `text` for other words", fence.line));
+                    continue;
+                }
+                _ => continue,
             }
             if mode == "partial" {
                 partial += 1;
@@ -423,11 +433,11 @@ fn the_example_project_compiles() {
 /// quietly read nothing or wrapped nothing.
 #[test]
 fn the_example_helpers_do_what_they_say() {
-    let md: &str = "text\n```kdl\nButton ok text=\"OK\"\n```\n- item\n  ```kdl partial\n  Label a\n  ```\n```rust\nlet x = 1;\n```\n";
+    let md: &str = "text\n```gogo\nButton ok text=\"OK\"\n```\n- item\n  ```gogo partial\n  Label a\n  ```\n```rust\nlet x = 1;\n```\n";
     let found: Vec<Fence> = fences(md);
     assert_eq!(found.len(), 3);
-    assert_eq!((found[0].line, found[0].words.join(" "), found[0].body.as_str()), (2, "kdl".to_string(), "Button ok text=\"OK\"\n"));
-    assert_eq!((found[1].words.join(" "), found[1].body.as_str()), ("kdl partial".to_string(), "Label a\n"));
+    assert_eq!((found[0].line, found[0].words.join(" "), found[0].body.as_str()), (2, "gogo".to_string(), "Button ok text=\"OK\"\n"));
+    assert_eq!((found[1].words.join(" "), found[1].body.as_str()), ("gogo partial".to_string(), "Label a\n"));
     assert_eq!(found[2].words, ["rust"]);
 
     assert_eq!(strip_elisions("Row {\n    ...\n    ...recents...\n}\nColumn { ... }\n"), "Row {\n}\nColumn { }\n");

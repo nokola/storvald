@@ -3,7 +3,7 @@ Declares what a widget tells the line that places it:
 `emit`, and the placement wires it to a handler of the page with
 `on:<signal>=`.
 
-```
+```gogo
 widget EditBar {
     signal saved, undone
     Row spacing=8 {

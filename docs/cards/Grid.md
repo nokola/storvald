@@ -2,7 +2,7 @@ Shared tracks and spans — `cols=` is the signature every row is checked
 against. Rows either spell structure (`row { }` blocks) or bind by name
 (`areas=`); one Grid uses one form.
 
-```
+```gogo
 Grid cols=[20, fill, 30] {
     row height=30 {
         Panel background=green
@@ -18,7 +18,7 @@ Grid cols=[20, fill, 30] {
 }
 ```
 
-```
+```gogo
 Grid cols=[200, fill], height=fill,
     areas = ["header header : 50",
             "sidebar body : fill",

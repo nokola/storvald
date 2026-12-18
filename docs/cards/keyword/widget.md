@@ -3,7 +3,7 @@ instance's children go, and a `signal` line for what it tells the page
 that places it. A node inside raises a signal with `emit`; the line that
 places the widget wires it to a handler with `on:<signal>=`.
 
-```
+```gogo
 widget LabeledSlider $label="", $min=0, $max=100 {
     signal changed(f64)
     Column spacing=4 {

@@ -3,7 +3,7 @@ inside joins one exclusive group — nesting layout works. `value=` picks
 the initial Radio by name; the group reports the chosen Radio, as the
 choice's enum in code (`Size::Large`).
 
-```
+```gogo
 Column pickHost spacing=4 {
     choice size value=medium {
         Row {

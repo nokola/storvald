@@ -10,7 +10,7 @@ concept), hit order stays draw order, focus and event routing don't change.
 For boxes that sit on a parent without sizing it: a touch-slop surface wider
 than the strip it serves, a finger puck, a drag marker, a corner badge.
 
-```
+```gogo
 Panel chip width=120, height=48, background=#1F1F1FFF {
     Layers {
         Label text="inbox", halign=center, valign=center

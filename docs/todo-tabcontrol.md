@@ -85,7 +85,7 @@ and every word of `Tabs` is new. The talk that led here is under TB1.
 
 **The shape.**
 
-```kdl
+```gogo
 arrangement sideTabs                    // the user's setting; without it, tabs sit on top
 
 View shell {
@@ -475,7 +475,7 @@ page's `frame`) stands as written.
 The strip is a `List`, a tab is a row, the content is a child page. Every
 word below exists today.
 
-```kdl
+```gogo
 View shell {
     Column width=fill, height=fill {
         List tabStrip select=one, width=fill, height=36, bars=never,
@@ -525,7 +525,7 @@ Handler::TabClosed(row) => self.close_tab(host, row),
 gogo draws the strip and owns it all: overflow, keys, the close button,
 the middle click, reorder. NEW words are marked.
 
-```kdl
+```gogo
 Tabs projects on:change=TabPicked, on:close=TabClosed {      // NEW kind, NEW event `close`
     tab home text="Home", closes=false {                     // NEW word `tab`, NEW `closes=`
         ChildPage homeBox page="home_page.gogo"
@@ -562,7 +562,7 @@ Handler::TabClosed(tab) => …,
 The strip of Design A, written once as a widget with code and shipped
 with TurboDot. The content stays the page's (a child page).
 
-```kdl
+```gogo
 uses "turbodot:tab_strip.gogo"          // NEW: a file a crate ships
 View shell {
     Column width=fill, height=fill {

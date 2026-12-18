@@ -3,7 +3,7 @@ apply first, the child's override per key (the same last-writer rule as
 listing two styles on a node). Chains work across `uses` imports; cycles
 and unknown parents are build errors.
 
-```
+```gogo
 style Base min_height=36, corner_radius=6
 style Warn extends=Base, background=danger {
     when held background=danger/0.7

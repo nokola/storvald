@@ -5,7 +5,7 @@ it FIRST in the body: the base case reads before the per-item case, and
 everything after it is per-item. Genuinely nothing to show? A literal
 `empty { }` says so explicitly.
 
-```
+```gogo
 Column {
     repeat tasks by $item.id {
         empty {

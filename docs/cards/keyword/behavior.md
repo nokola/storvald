@@ -2,7 +2,7 @@ In a widget: names the INPUT BEHAVIOR that answers every instance — the
 runtime routes the finger, the keys and the wheel to it and takes back
 one value write per event.
 
-```kdl partial
+```gogo partial
 widget Switch $value=0, $min=0, $max=1 {
     behavior toggle by $value in $min..$max
     ...

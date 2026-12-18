@@ -4,7 +4,7 @@ panel itself (`spacing=` here is ROW spacing, separate from the List's
 statics spacing). An inventory bag — items wrap into a grid, arrows walk
 it in 2D, taps select:
 
-```
+```gogo
 List bag select=one {
     Label text="Inventory"
     empty { Label text="your bag is empty" }

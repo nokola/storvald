@@ -2,7 +2,7 @@ Wrap-to-next-line: children flow like words in a paragraph. `spacing=`
 covers both directions (default 0 — no gap you didn't write);
 `orientation=vertical` flows in columns.
 
-```
+```gogo
 Flow spacing=6 {
     Button tag1 text="red"
     Button tag2 text="green"

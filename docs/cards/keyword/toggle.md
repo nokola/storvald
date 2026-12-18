@@ -5,7 +5,7 @@ style it through the pose; button `toggle=true` next to `toggle(pose)` is
 two separate on/off states that drift apart.
 `toggle(base)` is a build error (G0050) — `go(base)` returns home.
 
-```
+```gogo
 arrangement expanded
 transition duration=0.2, easing=cubic_out
 when expanded {

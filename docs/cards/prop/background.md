@@ -8,7 +8,7 @@ Inside `when held` the tween starts from the button's resting color and
 hands back when the press ends. Text color is `font_color=`; a
 `Rectangle`/`Circle` fill is `color=`.
 
-```
+```gogo
 Panel plate background=charcoal, corner_radius=6, padding=10 {
     Button okButton text="OK" {
         when held background=white/0.13

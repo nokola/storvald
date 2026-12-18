@@ -3,7 +3,7 @@
 Labeled sliders and checks in a scrolling column. The `theme` line gives
 every Label a density-correct default size in one place.
 
-```
+```gogo
 theme { font_size = 15 }
 
 Scroll page width=fill, height=fill {

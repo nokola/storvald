@@ -9,7 +9,7 @@ Default binding — the item is `$item`, `by` keys it, and the `empty`
 block is the zero-items screen (a plain repeat may leave it out; a
 literal `empty { }` is legal: "considered, show nothing"):
 
-```
+```gogo
 Column spacing=8 {
     Label text="Today"
     repeat tasks by $item.id {
@@ -22,7 +22,7 @@ Column spacing=8 {
 `as` renames the binding — for readability, or when `$item` would shadow a
 theme value or widget param in scope:
 
-```
+```gogo
 Column spacing=4 {
     Label text="Brushes"
     repeat brushes as $brush by $brush.id {

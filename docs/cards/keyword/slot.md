@@ -3,7 +3,7 @@ Where a widget instance's children land. A body may also NAME slots
 content): an instance fills one with its own `slot header { ... }` child,
 and its other children land in the bare `slot`.
 
-```
+```gogo
 widget Card {
     Panel background=panel, corner_radius=6, padding=12 {
         slot

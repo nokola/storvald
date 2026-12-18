@@ -6,7 +6,7 @@ Adding `min_width` forms the band (D135): `width=hug, min_width=100, max_width=3
 
 `max_width=fill` caps at what a `fill` axis would get — parent frame minus region padding minus margins, live across resizes. On a `Scroll`, `width=hug, max_width=fill` is a build error (G1020): that side would grow with its content and never scroll — for a Scroll that fills its frame and scrolls, spell `width=fill`; for one that follows its content up to a size and then scrolls, cap at a number. On a fill-capped axis margins bind the measuring frame like they inset fill, whatever the alignment (a centered box sits in the middle of the room they leave):
 
-```
+```gogo
 Layers {
     Panel toast width=hug, max_width=fill, halign=center,
             margin_left=12, margin_right=12, padding=12 {
@@ -17,7 +17,7 @@ Layers {
 
 **Capped fill (D245)** — `width=fill, max_width=N`: take the available space, never more than N. On screens narrower than the cap the box fills edge to edge exactly like plain `fill`; when the screen is wider, the box stops at N and the stated side places it in the leftover (`halign=center`/`left`/`right`). With no side stated the box is centered, as in WPF: the compiler does not ask for one. This is the classic centered-column-with-a-maximum shape (CSS `width:100%; max-width:N; margin:auto`, WPF `MaxWidth` + Stretch):
 
-```
+```gogo
 Layers {
     Tiles catalog width=fill, max_width=380, halign=center, cols=2 {
         // fills a phone edge to edge; stops at 380 and centers on a tablet

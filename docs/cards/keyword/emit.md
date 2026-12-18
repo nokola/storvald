@@ -3,7 +3,7 @@ signals (its `signal` line declares them). The line that places the
 widget wires the signal: to the page's handler (`on:saved=Save`), or on
 to a signal of the widget around it (`on:saved=emit(saved)`).
 
-```
+```gogo
 widget EditBar {
     signal saved
     Row spacing=8 {

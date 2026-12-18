@@ -115,7 +115,7 @@ pub struct Node {
 `when` responses, arrangements, screen classes and transitions are the
 runtime part. Per node the active values are:
 
-```
+```text
 base props → single poses (arrangement / screen class / orientation,
              later line wins) → composed pairs → focus_within → focused
            → hovered → selected → held → disabled   (spec priority order)

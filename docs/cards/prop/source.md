@@ -15,6 +15,6 @@ An empty string means no picture (no load attempt — safe widget
 `$icon=""` defaults). The box sizes with the normal vocabulary; the
 picture fits `contain`, centered, unless `fit=` says otherwise.
 
-```
+```gogo
 Image logo source="res://icon.svg", width=48, height=48
 ```

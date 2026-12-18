@@ -1902,6 +1902,7 @@ impl<A: App> Program<A> {
             None => {
                 page.viewport = Some(rect);
                 page.fit = None;
+                page.screen = None;
                 let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
                 page.pose = PagePose::both(node_pose, page.root_pose());
                 moves
@@ -1910,6 +1911,11 @@ impl<A: App> Program<A> {
                 let fit: PageFit = PageFit::of(size, rect);
                 page.viewport = Some(RectEpx { x: rect.x, y: rect.y, w: size.w, h: size.h });
                 page.fit = Some(fit);
+                // The screen moves with the box, not with the page's own
+                // slide: a device's screen stays where it is.
+                let corner: PointEpx = fit.to_window(PointEpx { x: rect.x, y: rect.y });
+                let (dx, dy): (Epx, Epx) = node_pose.map_or((Epx::ZERO, Epx::ZERO), |pose| (pose.offset_x, pose.offset_y));
+                page.screen = Some(RectEpx { x: corner.x + dx, y: corner.y + dy, w: size.w * fit.scale, h: size.h * fit.scale });
                 let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size), &self.assets);
                 // The root's own slide is in the page's size: smaller with it.
                 let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
@@ -4472,7 +4478,15 @@ impl<A> Program<A> {
         }
         let mut posed = self.posed.borrow_mut();
         posed.clear();
+        // A page laid out at a size of its own shows only what is on its
+        // screen, as on a device. Each part of its list is clipped by
+        // itself: the CPU's first frame ends a clip with the list it
+        // starts in.
+        posed.extend(page.screen.map(Draw::ClipPush));
         posed.extend(draws.iter().map(|draw| page.shown_draw(draw)));
+        if page.screen.is_some() {
+            posed.push(Draw::ClipPop);
+        }
         f(posed.as_slice(), &page.page);
     }
 }

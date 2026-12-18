@@ -6,7 +6,7 @@ the cap leaves space over, and with no side it is centered (D245, see
 `max_width`). Don't confuse with
 `horizontal_alignment`, which places TEXT inside a Label's own box.
 
-```
+```gogo
 Column spacing=8, width=220 {
     Button leftButton   text="left",   halign=left
     Button centerButton text="center", halign=center

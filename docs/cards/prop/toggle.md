@@ -4,7 +4,7 @@ persists, where `held` is only while the press is held); each genuine flip
 fires `change(bool)`. One-of-N latching is `choice` + `Radio`, not
 toggles.
 
-```
+```gogo
 Button paintButton text="Paint", toggle=true, min_height=36 {
     when selected background=accent
 }

@@ -41,7 +41,7 @@ two things an author adds.
 **1. A name where there is no text.** An icon-only control is a mystery
 to a reader — name it now, so the name is there when a bridge is:
 
-```
+```gogo
 Row spacing=8 {
     Button undoButton 44x44, text="↶", accessibility_name="Undo"
     Button redoButton 44x44, text="↷", accessibility_name="Redo"
@@ -58,7 +58,7 @@ ring is fine — replacing it with nothing strands keyboard users. Make
 the `when focused` look clearly distinct from resting (a shade plus motion
 reads better than a faint tint):
 
-```
+```gogo
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
     when focused background=accent/0.3, scale=1.05
@@ -72,7 +72,7 @@ Button startButton .MenuEntry text="Start"
 Rows highlight while a control inside them has key focus (`focus_within`),
 and the sliders and the toggle carry names for a reader:
 
-```
+```gogo
 style SettingsRow padding=8, corner_radius=4 {
     transition duration=0.08
     when focus_within background=#FFFFFF1E

@@ -15,7 +15,7 @@ mismatched rectangle (an exact `WxH`, or an `aspect=` that differs
 from the asset). Pair with `aspect=natural` when you want the
 rectangle ITSELF to take the bitmap's shape instead.
 
-```
+```gogo
 Row spacing=8 {
     Image a source="res://icon.svg", width=96, height=48
     Image b source="res://icon.svg", width=96, height=48, fit=cover

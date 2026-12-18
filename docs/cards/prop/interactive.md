@@ -6,7 +6,7 @@ input (a drag surface, a blocking plate, a catcher); `false` makes an
 interactive control hit-invisible — unlike `disabled`, nothing restyles.
 Legal in `when` blocks (applies instantly, restores on release).
 
-```
+```gogo
 Panel card interactive=true, background=#1F1F1FFF {
     Label text="taps stop here"
 }

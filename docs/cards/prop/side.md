@@ -1,7 +1,7 @@
 The side of its parent's rectangle a `Popup` opens on: `top`, `bottom`,
 `left` or `right`. Required: there is no default (G7020).
 
-```
+```gogo
 View page {
     Button more {
         Label text="More"

@@ -1,6 +1,6 @@
 Lets a box that takes input take the mouse and a finger past its rectangle. Two buttons with room between them then leave no place where a mouse that crosses them is over neither.
 
-```
+```gogo
 Button newGame text="New Game", height=52, touch_margin=7
 ```
 

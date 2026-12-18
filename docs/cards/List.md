@@ -4,7 +4,7 @@ chosen". Its body: statics, the required `empty` view, and exactly ONE
 `layout` panel (no block = a vertical column, `spacing=` like a Column's)
 inside the List's own scroll viewport.
 
-```
+```gogo
 style TaskLook padding=8 {
     when selected background=accent
     when held opacity=0.7
@@ -21,7 +21,7 @@ List picker select=many, spacing=4 {
 The same surface arranges any way the `layout` panel says — an inventory
 bag wrapping into a grid:
 
-```
+```gogo
 List bag select=one {
     Label text="Inventory"
     empty { Label text="your bag is empty" }

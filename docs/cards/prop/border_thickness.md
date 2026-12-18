@@ -4,7 +4,7 @@ over content. Fractional values keep their declared thickness, in layout
 math and in the painted stroke alike. On a `Circle` it
 strokes the ring (inward).
 
-```
+```gogo
 Panel outlined background=panel, border_color=border, border_thickness=1.5,
     padding=10 {
     Label outlinedText text="outlined", font_size=14

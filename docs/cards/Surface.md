@@ -21,7 +21,7 @@ it. `draw=` is required, and there is no default:
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 
-```
+```gogo
 Layers width=fill, height=fill {
     Surface painting draw=picture, fit=distort, width=fill, height=fill
     Surface chart draw=commands, width=200, height=120, halign=right, valign=top

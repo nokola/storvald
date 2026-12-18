@@ -9,7 +9,7 @@ Written in the body of a `widget` that declares `arrangement` lines of
 its own, `go(name)` sets that widget's arrangement for the instance the
 node is in, and `go(base)` puts that instance back with none on.
 
-```
+```gogo
 arrangement expanded
 transition any -> expanded duration=0.2, easing=cubic_out
 when expanded {

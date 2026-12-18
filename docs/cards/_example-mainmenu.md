@@ -6,7 +6,7 @@ entry screen. Copy it and rename the buttons: each tap reaches code as an
 time the screen shows: each `.MenuButton` slides up with a springy settle
 (`back_out` overshoots home), then gives a little pop.
 
-```
+```gogo
 $bg     = #1F2430
 $accent = #E51400
 

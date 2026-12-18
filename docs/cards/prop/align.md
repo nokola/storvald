@@ -1,7 +1,7 @@
 Where a `Popup` sits along the side it opens on: `start`, `center` or
 `end`. Unwritten: `center`.
 
-```
+```gogo
 View page {
     Button more {
         Label text="More"

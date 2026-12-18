@@ -11,7 +11,7 @@ the bottom. Pair with `opacity` for the
 fade. `visibility=gone` stays the
 instant switch.
 
-```
+```gogo
 arrangement open
 transition duration=0.2, easing=cubic_out
 when open {

@@ -5,7 +5,7 @@ endpoint it names one direction of a flip: `base -> expanded` times
 leaving rest, and the way home takes the same timing unless a rule of its
 own (`expanded -> base`) times it.
 
-```
+```gogo
 arrangement expanded
 transition base -> expanded duration=0.25, easing=cubic_out
 transition expanded -> base duration=0.15, easing=cubic_out

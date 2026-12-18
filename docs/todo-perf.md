@@ -1746,6 +1746,14 @@ ideas, and what the code says:
     test job: Linux, Windows and the packages green; macOS never ran
     (GitHub had no macOS runner to give). PENDING - `inner_inset`'s
     rise, with the `memcpy` above.
+  - RED 2026-12-17, GitHub's run of `24ffe10` (a Document as tall as
+    its words, the preview's error selectable and explained, the
+    preview's picks kept), against `60e0a0e`: a slide frame +14
+    instructions (+0.51 %, 2,757 to 2,771), all of it `memcmp` (85 to
+    99); none of the push's code runs in that frame. A dock drop fell
+    1.5 % (2,238,797 to 2,205,085) and leaving and coming back 0.4 %;
+    no other scenario moved past 0.1 %. No allocation count moved.
+    PENDING - the `memcmp` callers, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

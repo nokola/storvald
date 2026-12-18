@@ -1,6 +1,6 @@
 Part of a Label's sentence (`text=rich"…"`): `[words](name)` gives the words the look of the `Run` named `name`. A Run takes no room and draws nothing of its own. It holds a look (`font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=`), the states `hovered` and `held`, a press (`on:activate=`) and an address (`url=`), which TurboDot opens in the system's browser after the handler, unless the handler calls `event.prevent_default()`.
 
-```
+```gogo
 Label tip wrap=true, width=fill, text=rich"Read the [guide](guide) first." {
     Run guide font_color=#2060FF, underline=true,
         url="https://example.com/guide" {

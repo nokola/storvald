@@ -4,7 +4,7 @@ Header, sidebar, main and footer on one Grid — `areas=` names the
 regions, children bind to them by NAME (spans spelled in the map, no
 coordinates anywhere).
 
-```
+```gogo
 Grid app cols=[220, fill], width=fill, height=fill, spacing=2,
         areas=["header header: 56",
                "sidebar main: fill",

@@ -1,6 +1,6 @@
 Transient choreography on the motion channel (`translate`/`scale`/`rotate`/`opacity` + animatable props). An anim is a CHAIN of steps: property lines, `group { }`, `play <anim>`, `each ... { }` and `delay=` pauses. Every step after the first says when it runs — `and` (with the previous step) or `then` (after it) — or, on a `group`, carries `after=<group>` instead (on any other step `after=` is G0062). Play with `Runtime::play` from code, `on:show=play(x)` or a transition's `anim=`.
 
-```
+```gogo
 // sidebar floats in and content fades in, then the title pops
 anim appear {
     sidebar.translate.x from=-60, to=0, duration=0.5, easing=cubic_out
@@ -15,7 +15,7 @@ Row strip spacing=8, on:show=play(appear) {
 }
 ```
 
-```
+```gogo
 // staggered menu entrance: slide in, springy settle, then a little pop
 style MenuButton min_width=160, min_height=48
 anim enter duration_each=0.4 {
@@ -32,7 +32,7 @@ Column menu spacing=12, on:show=play(enter) {
 }
 ```
 
-```
+```gogo
 // attention pulse — autoreverse comes back to rest
 anim nudge {
     saveButton.scale to=1.1, duration=0.12, autoreverse=true

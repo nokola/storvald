@@ -2,7 +2,7 @@ Holds while the node is disabled (`disabled=true`): it stops
 receiving input, and the `when disabled` response
 styles the grayed-out look. Flip it from code to gate actions.
 
-```
+```gogo
 style Dimmy min_width=88, min_height=36 {
     when disabled opacity=0.4
 }

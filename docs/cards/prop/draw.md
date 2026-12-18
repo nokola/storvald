@@ -9,7 +9,7 @@ ask for another (G7015).
 - `draw=gpu` — the code makes GPU draw calls of its own, inside the pass
   that draws the pages, in a viewport on the Surface.
 
-```
+```gogo
 Surface preview 240x80, draw=picture, fit=distort
 Surface chart draw=commands, width=200, height=120
 ```

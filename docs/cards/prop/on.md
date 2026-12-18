@@ -29,7 +29,7 @@ On the line that places a widget, `on:<signal>=` wires one of the
 widget's signals instead of an event:
 `Fader volume on:value_changed=VolumeChanged` (G5005).
 
-```
+```gogo
 anim appear {
     panel.opacity from=0, to=1, duration=0.3, easing=cubic_out
 }

@@ -2,7 +2,7 @@ A `List` row's root — the selectable, focusable, tappable unit, spelled by
 you (WPF generates its ListBoxItem behind your back; gogo never inserts
 wrappers). Required as the row template's root, legal nowhere else.
 
-```
+```gogo
 style RowLook padding=8 {
     when selected background=accent
     when held opacity=0.7

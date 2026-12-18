@@ -3,7 +3,7 @@ rendering only, layout never moves. `scale=0.97` is uniform (the classic
 press dip); `scale.x` / `scale.y` take one axis. In a `when` response it
 holds; in an anim it tweens.
 
-```
+```gogo
 style Pressy {
     transition any -> held duration=0.05
     transition held -> any duration=0.2

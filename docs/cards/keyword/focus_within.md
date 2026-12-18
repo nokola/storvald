@@ -5,7 +5,7 @@ should LIGHT UP is the container around it — the settings row, the active
 pane, the shop card. Same visible-focus flavor as `focused`: key-driven
 focus lights it, a tap into a descendant parks silently.
 
-```
+```gogo
 // controller settings menu: D-pad up/down moves between rows, left/right
 // drives the slider INSIDE the row — the whole row highlights. The
 // accessibility_name gives a screen reader what the visual label gives
@@ -34,7 +34,7 @@ Also the two-pane pattern: inventory + chest side by side, the pane whose
 descendant holds focus brightens so the player knows where the D-pad
 acts (`when` recolors — a border change is a second Panel state away):
 
-```
+```gogo
 style ActivePane border_thickness=1, border_color=#FFFFFF30, background=#00000000 {
     when focus_within background=#FFFFFF14
 }

@@ -4,7 +4,7 @@ the sizing triad: epx numbers, `hug` (max cell minimum), `fill(n)`
 come from each `row` block. Weights belong to TRACKS — `width=fill(2)` on a
 cell errors and routes here.
 
-```
+```gogo
 Grid cols=[hug, fill, 60] {
     row height=30 {
         Label nameLabel text="Size", font_size=14

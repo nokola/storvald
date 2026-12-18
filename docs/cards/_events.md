@@ -62,7 +62,7 @@ is heard. Any word after `on:` that is not one of the events above is
 build error G0049; on the line that places a widget, `on:` names one of
 the widget's signals instead (G5005).
 
-```
+```gogo
 Column spacing=8 {
     Slider brushSize min=1, max=300, value=80, width=fill,
         on:edit=PreviewBrush,      // live stream while held

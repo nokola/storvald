@@ -2,7 +2,7 @@
 into it — the discrete step inside an otherwise smooth journey (WPF's
 DiscreteKeyFrame).
 
-```
+```gogo
 anim tick {
     dot.translate.x {
         key t=0,   v=0

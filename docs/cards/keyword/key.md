@@ -3,7 +3,7 @@ with optional `easing=` (into this key) and `jump=true` (snap). Times are
 absolute from the line's start; the last key's `t=` is the line's
 duration; the same `t` twice makes a hard step.
 
-```
+```gogo
 anim bounce {
     dot.translate.y {
         key t=0,   v=0

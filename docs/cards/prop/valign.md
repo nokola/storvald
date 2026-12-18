@@ -6,7 +6,7 @@ the fill is capped (`max_height=`), where the side places the box and no
 side means centered (D245, see `max_width`). Don't confuse with `vertical_alignment`,
 which places TEXT inside a Label's own box.
 
-```
+```gogo
 Row spacing=8, height=44 {
     Label sizeLabel text="Size", font_size=15, valign=center
     Slider sizeSlider min=1, max=100, value=40, width=fill, valign=center

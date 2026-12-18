@@ -1,7 +1,7 @@
 The on/off switch. Its states (`selected`, `held`, plus the universal
 hovered/focused/disabled) respond in styles.
 
-```
+```gogo
 Toggle mute value=1, on:change=OnMuteChange
 ```
 
@@ -17,7 +17,7 @@ the new side; code writes the value with `Runtime::set_value`.
 
 A named Toggle on a page needs no `on:` line: `Toggle mute` gives `Handler::Mute(bool)`, called once a change with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
 
-```
+```gogo
 style DimWhenOff for=Toggle {
     when selected opacity=1
     when disabled opacity=0.3
@@ -29,7 +29,7 @@ A `transition` line in the Toggle's block sets the knob's time
 (`duration=0` makes it jump); a key and a write from code move the knob
 the same way a tap does:
 
-```
+```gogo
 Toggle slowSwitch text="Slow" {
     transition duration=0.3, easing=cubic_out
 }

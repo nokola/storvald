@@ -2,7 +2,7 @@ Gives the GPU draw calls of a `Surface draw=gpu` a depth buffer: what
 the code draws nearer hides what it draws farther, whatever the order of
 its calls. For a 3D world.
 
-```
+```gogo
 Layers width=fill, height=fill {
     Surface world draw=gpu, depth=true, width=fill, height=fill
     Label score text="0", halign=right, valign=top

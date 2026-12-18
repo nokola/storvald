@@ -3,7 +3,7 @@ draws alone on a blank panel until both say so; the border can never
 paint over content because padding stacks inside it). On a `Circle` the
 pair strokes the RING instead (inward — it never overflows the box).
 
-```
+```gogo
 Row spacing=10 {
     Panel framed background=panel, border_color=accent, border_thickness=2,
         padding=10 {

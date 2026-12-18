@@ -46,7 +46,7 @@ A declarative UI language for apps and games, written for people and for AI
 assistants. `.gogo` files describe a view: its controls, how they are laid
 out, how they look in each theme, and how they move.
 
-```kdl
+```gogo
 View hello {
     Column menu halign=center, valign=center, spacing=12 {
         Label title text="Hello from gogo", font_size=24

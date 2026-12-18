@@ -165,7 +165,7 @@ Kinds are **logical**, not property names: `length` maps to `width` on a horizon
 
 **The coupling is fully spelled (D134)** — the kind (config in its parens for the radial kinds, §4.6), the driver after `by`, the range after `in`; every piece required, nothing defaulting invisibly:
 
-```kdl
+```gogo
 slot fill  automatic=length by $value in $min..$max
 slot thumb automatic=position by $value in $min..$max
 slot mark  automatic=presence by checked
@@ -183,7 +183,7 @@ The set is **closed and compiler-known**. This is what makes styles checkable: t
 
 Assigning an owned property is a load-time error with a delete fix-it, worded from the user's chair (D3):
 
-```
+```text
 error: slot.thumb.x moves by itself — the slider drives it from the value
   --> styles/audio.gogo:3
    = you style the thumb's look (size, background, radius…); the slider handles where it sits
@@ -358,7 +358,7 @@ The shipped node-type-stability law says a property edit must never change what 
 
 Using a contract feature on a native instance is a load-time error with fix-its, following the ladder's routing pattern:
 
-```
+```text
 error: `.ThinSlider` restyles this slider's slots — Gogo has to draw it
   --> screens/main.gogo:41
    = note: native sliders can't be restyled; `render=gogo` swaps in Gogo's
@@ -446,7 +446,7 @@ theme dark {
 
 ## 6. Grammar summary (delta only)
 
-```
+```text
 styleDecl      := "style" Name [ "for" "=" controlRef "," ] props* block?
                   // "for" contextual keyword, style headers only; must be first prop if present
 controlRef     := TYPE-IDENT                                // the type name as spelled in trees:
@@ -540,7 +540,7 @@ Diagnostic-wording rule (write into the diagnostics guidelines): every string dr
 
 Rendered in the shipped explain surface (the editor panel's explain pane — there is no `gogo` CLI) from declaration data — identical pipeline for built-ins and user controls. Format:
 
-```
+```text
 slots
   track     restyle: height, background, radius…  ·  fill: tick marks, labels
   progress  restyle: background, radius… · length is automatic  ·  fill: yes (clipped)

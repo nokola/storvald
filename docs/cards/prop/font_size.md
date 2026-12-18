@@ -5,7 +5,7 @@ spelling is a theme entry (`theme { font_size = 15 }` in a
 shared include), with a node's own value still winning where set. Without
 either, text is 15 epx.
 
-```
+```gogo
 theme { font_size = 14 }
 Column spacing=6 {
     Label title text="Brush size", font_size=18

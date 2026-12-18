@@ -2,7 +2,7 @@ The `repeat` rename clause — declares the item binding, sigil and all
 (like every `$` introduction). Omitted, the binding is `$item` (defined
 sugar). Keyword-anchored and comma-free; `as` comes before `by`.
 
-```
+```gogo
 Column {
     Label text="Brushes"
     repeat brushes as $brush by $brush.id {

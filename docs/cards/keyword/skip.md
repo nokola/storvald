@@ -1,7 +1,7 @@
 An empty Grid track — spells interior holes and the tracks a `row_span`
 covers from above, so the bookkeeping stays visible.
 
-```
+```gogo
 Grid cols=[60, 60] {
     row {
         Rectangle a color=red, height=24

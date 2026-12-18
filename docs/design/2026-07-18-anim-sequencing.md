@@ -22,7 +22,7 @@ A second step with no connective is a compile error (exception: a
 referenced step — see `after=`). Sequencing is always written, never
 defaulted.
 
-```
+```gogo
 anim appear {
     card.translate.y from=40, to=0, duration=0.2
     and  card.opacity from=0, to=1, duration=0.3
@@ -40,7 +40,7 @@ The lightest step: one property, animated in place. Targets are dotted
 (`node.prop`, `self.prop`) exactly as today; inside an `each`, paths are
 bare (the wearer is the target) — unchanged.
 
-```
+```gogo
 card.opacity from=0, to=1, duration=0.2
 ```
 
@@ -76,7 +76,7 @@ A group does two jobs, neither of which is sequencing:
    only referenced groups need one (today every `track` name is
    mandatory).
 
-```
+```gogo
 group duration=1 {
     dial.translate.y to=100
     then dial.rotate to=90
@@ -117,7 +117,7 @@ the only one in the language, and step words compose awkwardly on it.
 Durations are static, so a played anim inlines at bake time like
 `after=` chains do today; the runtime player is untouched.
 
-```
+```gogo
 anim badgeIntro {
     badge.translate.y from=-10, to=0, duration=0.15
     then badge.scale to=1.2, duration=0.3, autoreverse=true
@@ -134,7 +134,7 @@ anim panelOpen {
 
 A standalone step: a timed pause in the chain.
 
-```
+```gogo
 then delay=3
 ```
 
@@ -165,7 +165,7 @@ property and signed. One concept per spelling, in both directions.
 series-parallel graph. Dependencies that **cross** — a step waiting on
 some but not all of the parallel work before it — use a reference:
 
-```
+```gogo
 anim dashboardIn {
     group a { tiles.opacity to=1, duration=0.6 }
     and group b { header.translate.y to=0, duration=0.2 }
@@ -207,7 +207,7 @@ the grammar already does:
 - A named wrapper group completes at its latest member, so
   `after=wrapper` joins everything inside it:
 
-```
+```gogo
 group ab {
     group a { tiles.opacity to=1, duration=0.6 }
     and group b { header.translate.y to=0, duration=0.2 }
@@ -253,7 +253,7 @@ its contents are a chain of steps instead of a list of tracks. It
 staggers its contents as units: everything inside one iteration
 (including `and`-joined steps) shares that iteration's stagger offset.
 
-```
+```gogo
 anim menuAppear {
     each .MenuButton stagger-by=0.1 {
         group duration=0.2, easing=back_out {
@@ -269,7 +269,7 @@ anim menuAppear {
 
 Final wording will follow gogo's message + help convention; the content:
 
-```
+```text
 step needs a connective — add `and` (runs with previous) or `then` (runs after)
 'card.opacity 1' has no target — write `to=1`
 '{' needs a keyword — write `group { }`
@@ -287,7 +287,7 @@ warning: 'after=slide' is the previous step — write `then`
 
 Godot's three-tween sequence:
 
-```
+```gogo
 anim intro {
     group duration=1 {
         logo.translate.y to=100
@@ -299,7 +299,7 @@ anim intro {
 
 A toast — in, hold, out:
 
-```
+```gogo
 anim toast {
     group easing=back_out {
         plate.translate.y from=60, to=0, duration=0.25
@@ -314,7 +314,7 @@ anim toast {
 A dialog — backdrop fades while the panel drops and settles, then
 buttons pop:
 
-```
+```gogo
 anim dialogOpen {
     veil.opacity from=0, to=0.6, duration=0.2
     and group duration=0.3, easing=back_out {

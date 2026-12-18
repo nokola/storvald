@@ -3,7 +3,7 @@ by N seconds (in file order) — the cascading-entrance one-liner. Pair with
 a pinned `from=` so waiting wearers hold their start pose instead of
 flashing the base look.
 
-```
+```gogo
 style MenuItem min_height=32
 anim cascade {
     each .MenuItem stagger_by=0.1 {

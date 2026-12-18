@@ -1,7 +1,7 @@
 Space in a `Row`/`Column` stack — a lowercase structure word, never named.
 Space you must style or animate is a layout element (use a real node).
 
-```
+```gogo
 Column {
     Label a text="above", font_size=14
     gap 12        // fixed epx along the stack's axis

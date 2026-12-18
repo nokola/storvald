@@ -9,6 +9,6 @@ How many degrees of turn something covers. Two homes:
 
 Degrees, clockwise, counted from the top (the compass) in both homes.
 
-```
+```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```

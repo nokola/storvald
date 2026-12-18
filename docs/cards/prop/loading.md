@@ -5,7 +5,7 @@ the top of the file fills first. Use it on
 image-heavy pages (galleries, pickers) so the UI appears instantly and
 the pictures stream in.
 
-```
+```gogo
 Tiles cols=2 {
     Image a source="res://icon.svg", loading=lazy
     Image b source="res://icon.svg", loading=lazy

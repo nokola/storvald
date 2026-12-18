@@ -3,7 +3,7 @@ Three shapes, one keyword. Top level: `theme { }` holds document defaults,
 `theme font_size=15` is the PROPAGATING subtree default: every Label
 below with no `font_size=` of its own takes it.
 
-```
+```gogo
 $accent = #E51400
 theme dark {
     $accent = #FF6B4A     // wins while the variant "dark" is active

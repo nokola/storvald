@@ -4,7 +4,7 @@ layout never sees it, so nothing reflows. One axis per line:
 anim it tweens (`from=`/`to=`); in a `when` response it holds while the
 condition does.
 
-```
+```gogo
 anim slidein {
     card.translate.x from=-60, to=0, duration=0.3, easing=cubic_out
 }

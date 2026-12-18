@@ -2,7 +2,7 @@ An empty box the program's code sets another page into: a child page.
 The box says where that page goes, which page it is, and what this page
 hears from it.
 
-```
+```gogo
 View home {
     ChildPage welcome page="welcome.gogo", width=fill, height=fill,
         on:start_pressed=StartPressed

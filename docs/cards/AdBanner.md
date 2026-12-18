@@ -2,7 +2,7 @@ The box an ad banner sits on. The program's ad service says how big the
 banner is, and draws it over the box; what the file writes inside shows
 while no ad is loaded.
 
-```
+```gogo
 View home {
     Column width=fill, valign=top {
         AdBanner adRow width=fill {

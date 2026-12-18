@@ -23,7 +23,7 @@ density scale, so `min_height=36` is the same finger-size touch target and
 the room. Every number on a length property is epx; device pixels never
 appear in a `.gogo` file.
 
-```
+```gogo
 $accent = #E51400
 Column spacing=8 {
     Label title text="Size", font_size=15

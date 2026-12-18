@@ -18,7 +18,7 @@ accelerates (exits), `_in_out` both ends. A bare name (`cubic`) means
 `_out` — the friendly default. Tuning params are written as sibling properties:
 `easing=bounce, bounces=2, bounciness=3`.
 
-```
+```gogo
 anim drop {
     badge.translate.y from=-30, to=0, duration=0.3, easing=back_out
 }

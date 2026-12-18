@@ -12,7 +12,7 @@ its neighbors (nothing warns). Clip it: `clip_text=end` on a
 Label caption, a `clip_contents=true` wrapper otherwise, or widen the cell
 (`span=`).
 
-```
+```gogo
 Tiles cols=2 {
     Label text="top picks", full_row=true, font_size=24
     Panel a background=teal { Image source="res://icon.svg", aspect=natural }

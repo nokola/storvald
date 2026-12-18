@@ -84,7 +84,7 @@ instructions, more than half a second (calculated, not measured).
 Code keeps the tree, makes the list of rows that show (a folder's rows
 only while it is open), and gives each row its indent.
 
-```kdl
+```gogo
 List files select=one, on:activate=RowPressed {
     empty { Label text="Empty folder", font_color=$dim }
     repeat rows as $row by $row.path {
@@ -138,7 +138,7 @@ open. The Tree keeps which rows are open, hides the rows under a closed
 one, draws the arrow, moves the row in by its depth, and owns the keys.
 It tells code when a row opens, so code can read that folder.
 
-```kdl
+```gogo
 Tree files select=one, indent=16, on:open=FolderOpened, on:activate=FilePressed {  // NEW: Tree, indent=, on:open=
     empty { Label text="Empty folder", font_color=$dim }
     repeat rows as $row by $row.path {
@@ -194,7 +194,7 @@ Handler::FilePressed => self.preview(host, &key_text(host.ui.item_key(event.node
 The file writes a row once and says where its children go; code hands
 nested data.
 
-```kdl
+```gogo
 Tree files select=one {                                   // NEW: Tree
     empty { Label text="Empty folder", font_color=$dim }
     repeat rows as $row by $row.name {
@@ -607,7 +607,7 @@ built):
 
 Design B of the file, as one family with List/ListItem and Tabs/Tab.
 
-```kdl
+```gogo
 Tree files width=fill, height=fill, indent=16, on:activate=FilePressed, on:expand=FolderExpanded {
     template TreeItem $name="" {
         Row spacing=6 {
@@ -878,7 +878,7 @@ are Z. then better flexibility". And on point 6: "explain with example".
 - PROPOSED by Claude for it, not agreed, nothing built. It is TR6's
   "second template a row kind" and the heights in one:
 
-  ```
+  ```gogo
   Tree files row_height=24 {
       template TreeItem for_type=folder, $title="" { … }
       template TreeItem for_type=markdown, row_height=44, $title="", $done="" { … }

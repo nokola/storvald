@@ -3,7 +3,7 @@ node's center; rendering only. Takes no component (`rotate to=90`, never
 `rotate.x`). A motion word, so an anim and the layout never share a
 writer.
 
-```
+```gogo
 anim spin repeat=forever {
     dial.rotate from=0, to=360, duration=1, easing=linear
 }

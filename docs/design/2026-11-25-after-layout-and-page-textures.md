@@ -157,7 +157,7 @@ picture from a file that only a kept page shows is uploaded.
 
 ## What a frame calls, in order
 
-```
+```text
 frame          each drawn page, before layout
                (layout)
 after_layout   each page laid out in this frame, then layout of what it wrote

@@ -4,7 +4,7 @@ focus indicator ever shows. Right for WP-style app bars (phone surfaces
 with no keyboard). The `touch_target=off` sibling marks the other
 deliberate exception (a small target).
 
-```
+```gogo
 Button dotsButton 50x90, keyboard_target=off, text="…"
 ```
 

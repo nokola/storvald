@@ -15,7 +15,7 @@ refused in `stops=` (G2006): write `white/0` or `black/0`. (Porting note:
 WPF's DEFAULT stop color is transparent black, and in WPF such a stop
 fades dark; in gogo it fades clean.)
 
-```
+```gogo
 Gradient fade fill=linear, angle=90,
     stops=[white@0, blue/0.5@0.24, accent@1], height=40, width=100
 ```

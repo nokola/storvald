@@ -2,7 +2,7 @@ A styled box + padding — blank canvas until told (no theme gray leaks).
 `background=`, `corner_radius=`, `border_color=`/`border_thickness=`,
 `padding=` are its vocabulary.
 
-```
+```gogo
 Panel card background=#27282C, corner_radius=6, padding=12 {
     Label text="content with breathing room", font_size=14
 }

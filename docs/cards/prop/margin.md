@@ -11,7 +11,7 @@ Choice, Flow, Grid, Tiles, a List's rows) refuses margins on them (G1014)
 — space them with `spacing`, `gap` or `padding`. The one body of a
 `Scroll` takes margins: they inset it and scroll with it.
 
-```
+```gogo
 Layers screen width=240, height=160 {
     Rectangle bg color=charcoal, width=fill, height=fill
     Panel toast background=panel, padding=8, halign=center, valign=top,

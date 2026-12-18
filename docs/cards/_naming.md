@@ -6,7 +6,7 @@ and `NAMES.paint_button`, so code naming a node the file no longer has does
 not compile). One name per node, lowerCamel by
 convention. Unnamed nodes are fine — they just can't be targeted.
 
-```
+```gogo
 Column spacing=8 {
     Label title text="Named nodes", font_size=15
     Rectangle bar color=teal, width=200, height=24

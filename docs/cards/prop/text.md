@@ -4,7 +4,7 @@ the literal is the English source text, the key indexes the locale tables
 inside a Label's own box aligns with `horizontal_alignment=` /
 `vertical_alignment=` (not `halign=`, which places the control).
 
-```
+```gogo
 Column spacing=6 {
     Label greeting text="Hello, Gogo", font_size=16
     Button okButton text="OK", min_width=100
