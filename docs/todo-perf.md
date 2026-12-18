@@ -1775,6 +1775,24 @@ ideas, and what the code says:
     up the keyboard, +44. Leaving and coming back +0.19 %, `memcmp` too;
     no other scenario past 0.1 %. No allocation count moved. PENDING - the
     `memcmp` callers, with the rises above.
+  - RED 2026-12-18, GitHub's run of `3dfbff1` (`valign=baseline`: a
+    Row's texts stand on one line of letters), against `8864ccf`: the
+    list page's second first frame +0.29 % (8,128,358 to 8,151,546), a
+    splitter's step +0.30 % (7,617,026 to 7,640,121), a Dock bar's step
+    +0.27 % (8,480,112 to 8,503,316); a dock drop fell by 0.23 %. No
+    exact count moved.
+    - Cause: two steps of a lay-out were code inside their one caller
+      and now have two callers, so the compiler keeps them apart.
+      `Lay::shown_text` (what a Label shows) costs 16,884, of which
+      `content_min` gave back 11,054. `Lay::across_row` (a child's place
+      across its Row) costs 16,443, of which `place_stack` gave back
+      8,538. `stack_min`, which now asks each child for `baseline`, is
+      up by 9,112 in its two forms.
+    - `across_row` has `#[inline]` already and is still kept apart. To
+      try at the pass: `#[inline]` on `shown_text`; `#[inline(always)]`
+      on `across_row`, or its body in `place_stack` again with
+      `baseline_line` calling a copy that is not inlined.
+    - PENDING - that try, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
