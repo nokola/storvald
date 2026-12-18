@@ -1,0 +1,19 @@
+- [Gogo UI language](gogo-ui-language.private.md) - own repo; ITS docs/ are the docs to update
+- [Gogo placement rule flattened](gogo-placement-rule-flattened.private.md) - more conditions win, equal → later line
+- [Gogo kind-words table](gogo-kind-words-table.private.md) - one Kind × PropKey table; unknown prop = G2001
+- [gogo arena is children-first](gogo-arena-children-first.md) - no index range is a subtree
+- [gogo written overflow clips input](gogo-written-overflow-clips-input.md) - child past a sized parent eats hits
+- [FanRust driver probe](fanrust-driver-probe.private.md) - D45 known-bad list in turbodot::gpu_start; probe removed (D229)
+- [gogo compiler overflow bisect](gogo-compiler-overflow-bisect.md) - stack overflow = a construct recursing
+- [gogo VS Code extension](gogo-vscode-extension.private.md) - PUBLISHED; source vscode/ in storvald
+- [gogo repo extraction](gogo-repo-extraction.private.md) - move pins after EVERY push
+- [Storvald: TurboDot AI dev environment](turbodot-ai-dev-environment.private.md) - the steering app is the USER's design
+- [gogo startup costs on Windows](gogo-windows-startup-costs.private.md) - DX12 ~400 ms with a window; not agreed
+- [Perf regression suite](perf-regression-suite.private.md) - perf-data; after EVERY push read the failed step
+- [gogo widget redesign](gogo-widget-redesign-every-link-written.private.md) - `widget`, `code`, `on:<sig>=` (D169)
+- [TurboDot backdrop page](turbodot-backdrop-page.private.md) - SV62 DONE (D231); no `Main` (D236); CHILD pages; `overlay=true`
+- [TurboDot ads control](turbodot-ads-control.private.md) - `AdBanner` + feature `ads` (D181 to D183)
+- [turbodot-wgpu release](turbogpu-release.private.md) - `turbodot-wgpu` fork; the USER pushes + publishes
+- [Storvald docs tour](storvald-docs-tour.private.md) - Rust examples cut from examples/tour/src/lib.rs
+- [Frame allocations are wgpu's](frame-allocations-are-wgpus.private.md) - ~100 a GL frame, inside wgpu; pages 0
+- [Storvald unit tests: no repo files](storvald-unit-tests-no-repo-files.md) - src/ tests read no repo files
