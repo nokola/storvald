@@ -12,15 +12,29 @@ View projectPage background=$back {
     Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
         // In italic: a file that was looked at. The next one takes its
         // place, until a double click here or in the tree keeps it.
-        // Its file's icon, as the tree shows it.
-        template Tab $title="", $icon="", $close_button=visible, $is_temporary=false {
-            Row spacing=8, height=fill, padding_left=10, padding_right=10 {
+        // Its file's icon, as the tree shows it, and small beside its name
+        // the folder it lies in: two files may have one name.
+        template Tab $title="", $folder="", $folder_shows=gone, $icon="", $close_button=visible, $is_temporary=false {
+            Row spacing=8, height=fill, padding_left=10, padding_right=8 {
                 Image icon source=$icon, width=16, height=16, valign=center
-                Label title text=$title, italic=$is_temporary, font_size=13, font_color=$ink, valign=center
-                Button close .TabClose text="x", visibility=$close_button, valign=center, on:activate=PaneClosed
+                Row spacing=6, valign=center {
+                    Label title text=$title, italic=$is_temporary, font_size=13, font_color=$ink, valign=baseline
+                    Label folder text=$folder, visibility=$folder_shows, font_size=11, font_color=$dim, valign=baseline
+                }
+                Layers closeRoom visibility=$close_button, valign=center {
+                    Button close .TabClose visibility=space_only, on:activate=PaneClosed {
+                        Image cross source="res://assets/icons/close.svg", width=16, height=16
+                    }
+                }
             }
-            when hovered background=$hover
-            when selected background=$back
+            when hovered {
+                background = $hover
+                close.visibility = visible
+            }
+            when selected {
+                background = $back
+                close.visibility = visible
+            }
         }
         // One height for every strip: a tab with a close button needs more
         // than one without.
@@ -193,7 +207,7 @@ View projectPage background=$back {
             }
             Tabs editors {
                 repeat openFiles by $item.path {
-                    Pane file title=$item.name, icon=$item.icon, is_temporary=$item.is_temporary, min_width=200 {
+                    Pane file title=$item.name, folder=$item.folder, folder_shows=$item.folder_shows, icon=$item.icon, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
                             // Over a file, not over a chat.
                             Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4, visibility=$item.path_line {

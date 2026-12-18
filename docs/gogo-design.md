@@ -1724,22 +1724,51 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   the Row: in one Row the texts stand on a line while the icon beside them
   is in the middle. It is one more place a box can have, so it needs no key
   of its own, and `halign=` has no twin for it.
-- **The line is on a whole pixel, and each text is placed from it.** A font
-  size is cut to whole pixels and a line's ascent rounded, so two texts'
+- **The line is on a whole pixel, and each text is placed from it.** A
+  line's ascent is rounded to a pixel, so two texts'
   baselines are a whole number of pixels under their tops, a different one
   at each scaling. No margin in epx gives both at 100, 125 and 150 %.
   `TextMeasure::first_baseline` answers what the renderer draws, out of the
   same formula (`LinePlace::plain_baseline`).
 - **A box with no letters stands with its bottom on the line**, as a picture
   in a Label's line does.
-- **Refused where it would do nothing** (G1022): out of a Row, and on a box
-  that holds boxes. A Row in a Row could hand on the line of its first text;
+- **Refused where it would do nothing** (G1022): out of a Row and a Toolbar,
+  and on a box that holds boxes. A Row in a Row could hand on the line of its first text;
   left out until a page needs it.
 - **The group is at the Row's top.** In a taller Row, let the Row hug and
   center the Row itself (Storvald's side pane, the rows of its lists).
+- **In a Toolbar the group is in the middle** (the user, 2026-12-18, of the
+  error there: "why error in toolbar?"): a Toolbar's tools are each in its
+  middle, so those on one line are there together. It is as tall as the group
+  when that needs more than its tallest tool; one that wraps has a line of
+  letters in each of its lines. A plain Flow stays refused until a page needs
+  it.
 - Why: the status of a session in Storvald's side pane, 12 epx beside a
   title of 13, ended a pixel over it at 150 % (GT56 of
   [todo-gogo-tools.md](todo-gogo-tools.md)).
+
+### Changed 2026-12-18 (user): letters are drawn at the size that is asked for
+
+- **A font size keeps its fraction, cut down to a quarter of a pixel**
+  (`TextPx::from_epx`, `font_px` in `crates/gogo-text/src/lib.rs`). Before,
+  it was cut down to a whole pixel: 13 epx was 19 pixels at 150 % and not
+  19.5, 11 epx was 13 at 125 % and not 13.75.
+- **A quarter and no finer**: a letter is drawn once for each size, so a
+  size that moves would draw every letter anew each frame. A quarter is also
+  as fine as a letter's place along its line.
+- **Cut down, not to the nearest**: a text drawn smaller with its box for a
+  moment (a button under a finger) is then no wider than the box and keeps
+  its lines. Counted over 5 texts, 7 sizes and 80 to 120 % of them: taken to
+  the nearest quarter, 12 to 24 % of them broke into one more line; cut down
+  to a whole pixel, as before, 18 to 36 % at most scalings; cut down to a
+  quarter none, but 11 % at 262.5 %, where a size at rest is no quarter
+  (GT59).
+- **The line and the gap stay whole pixels**, so lines stay sharp and evenly
+  apart.
+- Why: the user asked for "opportunity to improve fidelity", tried both
+  builds of Storvald at 150 %, and picked "exact sizes" (GT55 of
+  [todo-gogo-tools.md](todo-gogo-tools.md)). A pixel game wants the
+  opposite, hard edges at whole multiples: GT58, on the font.
 
 ## Checks for G1's successors
 

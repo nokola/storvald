@@ -344,6 +344,15 @@ pub use cpu_frame::{debug_cpu_picture, debug_cpu_picture_of_lists};
 /// gogo, the UI language pages are written in, under TurboDot's own name:
 /// client has one dependency line and names no gogo crate.
 pub use gogo_ui as gogo;
+/// The pixels a text's size in epx is drawn at, on a screen of so many
+/// pixels per epx (`TextPx::from_epx`).
+///
+/// Needed by a page that draws letters in a `Surface` and counts their
+/// places itself, such as a terminal: the engine cuts a size down to a
+/// quarter pixel, and letters counted at another size lie beside the drawn
+/// ones.
+#[cfg(feature = "ui")]
+pub use gogo_text::TextPx;
 /// Texture a page hands `PageUi::set_picture_texture`: its own, wrapped
 /// to say what its texels hold.
 #[cfg(feature = "gpu")]

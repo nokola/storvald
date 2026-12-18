@@ -681,6 +681,30 @@ fn the_lines_of_a_wrapped_label_are_one_epx_apart_on_every_screen() {
     }
 }
 
+/// A label drawn smaller or larger with its box for a moment (a button under
+/// a finger, a page that slides in) keeps its one line: its letters are never
+/// wider than the box.
+///
+/// Red when a size is taken to its nearest quarter pixel and not cut down, or
+/// cut down to a whole one.
+#[test]
+fn a_label_scaled_with_its_box_keeps_its_line() {
+    let mut e = engine();
+    for scaling in [1.0, 1.25, 1.5, 1.75, 2.0, 2.75, 3.5] {
+        for text in ["Save to gallery", "Two words", "A sentence long enough that a small part of each letter adds up"] {
+            let at_rest: TextPx = TextPx::from_epx(Epx(13.0), PxPerEpx(scaling));
+            let SizePx { w, h: _ } = e.measure(text, at_rest, None, None);
+            for percent in 50..=150 {
+                let factor: f32 = percent as f32 / 100.0;
+                let size: TextPx = TextPx::from_epx(Epx(13.0) * factor, PxPerEpx(scaling));
+                let one_line: Px = e.metrics(None).font_height(size.font_size);
+                let drawn: SizePx = e.measure(text, size, Some(w * factor), None);
+                assert_eq!(drawn.h, one_line, "{text:?} at {percent} % of its size, {scaling} pixels per epx");
+            }
+        }
+    }
+}
+
 /// A one-line label sits at the same height whatever the line gap is: the
 /// gap is space BETWEEN lines, none above the first.
 #[test]

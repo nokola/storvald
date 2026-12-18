@@ -96,7 +96,7 @@ pub const LINE_GAP_EPX: Epx = Epx(1.0);
 /// gave it. `from_epx` is the one place that does the turning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextPx {
-    /// The font size: a whole number of device pixels, 1 or more.
+    /// The font size: device pixels to a quarter (`font_px`), 1 or more.
     pub font_size: Px,
     /// The gap between two lines: a whole number of device pixels.
     pub line_gap: Px,
@@ -106,15 +106,15 @@ impl TextPx {
     /// The size of text of `font_size` on a screen that has `px_per_epx`
     /// device pixels per epx.
     ///
-    /// The font size is cut down to a whole pixel. The gap is
-    /// `LINE_GAP_EPX` rounded to the nearest whole pixel. Neither goes
-    /// under 1.
+    /// The font size keeps its fraction, to a quarter pixel (`font_px`).
+    /// The gap is `LINE_GAP_EPX` rounded to the nearest whole pixel.
+    /// Neither goes under 1.
     ///
-    /// Needed whole because glyphs are rasterized on whole pixels: with a
-    /// gap of 2.6 pixels the lines of one label would sit 2 and 3 pixels
-    /// apart in turns.
+    /// The gap is whole because a line stands on a whole pixel: with a gap
+    /// of 2.6 pixels the lines of one label would sit 2 and 3 pixels apart
+    /// in turns.
     pub fn from_epx(font_size: Epx, px_per_epx: PxPerEpx) -> TextPx {
-        TextPx { font_size: (font_size * px_per_epx).floor().max(Px(1.0)), line_gap: (LINE_GAP_EPX * px_per_epx).round().max(Px(1.0)) }
+        TextPx { font_size: font_px(font_size * px_per_epx), line_gap: (LINE_GAP_EPX * px_per_epx).round().max(Px(1.0)) }
     }
 
     /// A size for text that is one line, where no gap shows: one glyph
@@ -123,6 +123,37 @@ impl TextPx {
     fn one_line(font_size: Px) -> TextPx {
         TextPx { font_size, line_gap: Px::ZERO }
     }
+}
+
+/// The size letters are drawn at when `asked` is asked for: cut down to a
+/// quarter of a pixel, 1 or more.
+///
+/// Needed because a letter cut down to a WHOLE pixel is smaller than its
+/// page says, by a size of its own on each screen: 13 epx at 150 % would be
+/// 19 pixels and not 19.5. A quarter and no finer, so that a size that moves
+/// (a box that grows) draws each letter at a few sizes and not at a new one
+/// every frame.
+///
+/// Gotcha: cut DOWN, never to the nearest. A text drawn smaller or larger
+/// with its box (a button under a finger) is then no wider than the box, so
+/// it does not break into one more line on the way. That holds while its size
+/// at rest is a quarter pixel itself. 13 epx at 262.5 % is not, and a line
+/// can break early there (docs/todo-gogo-tools.md/GT59).
+fn font_px(asked: Px) -> Px {
+    (asked * 4.0).floor().max(Px(4.0)) / 4.0
+}
+
+/// The whole pixel a text's top, asked for at `y`, is drawn at.
+///
+/// Needed because the texts of one line (`valign=baseline`) each come with a
+/// top of their own, worked out on its own way: in a row that has moved by a
+/// part of a pixel they can all be at exactly half of one, but for the last
+/// digit of a sum. Rounded as they come, 368.5 goes down the page and
+/// 370.49994 up, and one of two words stands a pixel over the other. So the
+/// half is taken a hair early, for all of them.
+fn top_px(y: Px) -> Px {
+    const HAIR: Px = Px(1.0 / 128.0);
+    (y + HAIR).round()
 }
 
 /// Entries a measure cache or a shape cache holds before it is emptied.
@@ -305,8 +336,8 @@ impl FaceMetrics {
     /// are each rounded UP to a whole pixel, the way FreeType sizes a
     /// face (`FT_Size_Metrics`).
     ///
-    /// Needed because glyphs are rasterized on whole pixels, so a line
-    /// needs both rounded up: 24 px Roboto is 23 + 6 = 29 px. Rounding
+    /// Needed because a line stands on a whole pixel, so it needs both
+    /// rounded up: 24 px Roboto is 23 + 6 = 29 px. Rounding
     /// the sum instead gives round(28.13) = 28, one pixel short on every
     /// row of a list.
     pub fn font_height(&self, font_size: Px) -> Px {
@@ -468,11 +499,10 @@ pub struct RichInLabel<'a> {
 
 impl RichInLabel<'_> {
     /// The size `format`'s letters are drawn at: its own, in device pixels
-    /// cut down to a whole pixel as `TextPx::from_epx` cuts, else the
-    /// label's. The gap between lines is always the label's.
+    /// as `TextPx::from_epx` turns them (`font_px`), else the label's. The gap between lines is always the label's.
     pub(crate) fn size_of(&self, format: &TextFormat) -> TextPx {
         match format.font_size {
-            Some(font_size) => TextPx { font_size: (font_size * self.scale * self.px_per_epx).floor().max(Px(1.0)), line_gap: self.size.line_gap },
+            Some(font_size) => TextPx { font_size: font_px(font_size * self.scale * self.px_per_epx), line_gap: self.size.line_gap },
             None => self.size,
         }
     }
@@ -1509,7 +1539,7 @@ impl TextEngine {
     /// lines that reach into those rows (`shape_visible_into`).
     #[allow(clippy::too_many_arguments)]
     fn shape_lines_into(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>, x: Px, y: Px, box_w: Px, halign: u8, rows: Option<(Px, Px)>, out: &mut Vec<GlyphQuad>) {
-        let (dx, dy) = (x.round(), y.round());
+        let (dx, dy) = (x.round(), top_px(y));
         // The lines asked for, by number. The end may be past the
         // text's last line: how many lines it has is not known yet.
         let band: Range<u32> = match rows {
@@ -1602,7 +1632,7 @@ impl TextEngine {
     /// run shapes nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn shape_rich_into(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, x: Px, y: Px, box_w: Px, halign: u8, glyphs: &mut Vec<GlyphQuad>, rects: &mut Vec<RunRect>) {
-        let (dx, dy) = (x.round(), y.round());
+        let (dx, dy) = (x.round(), top_px(y));
         let (text_key, paint_key): (u64, u64) = rich_keys(&rich, &self.faces, &self.default_face);
         let face_key: Option<&str> = face_of(rich.font);
         let text: &str = rich.rich.text();
@@ -1961,11 +1991,12 @@ impl TextMeasure for EpxMeasure<'_> {
 mod tests {
     use super::*;
 
-    /// `TextPx::from_epx` cuts the font size down to a whole pixel and
-    /// rounds the 1 epx line gap to a whole pixel; neither goes under 1.
+    /// `TextPx::from_epx` keeps the font size's fraction, cut down to a
+    /// quarter pixel, and rounds the 1 epx line gap to a whole pixel;
+    /// neither goes under 1.
     #[test]
-    fn a_text_size_is_whole_pixels() {
-        let rows: [(f32, f32, f32, f32); 8] = [
+    fn a_text_keeps_its_size_to_a_quarter_pixel() {
+        let rows: [(f32, f32, f32, f32); 14] = [
             // font size in epx, device pixels per epx -> font px, gap px
             (16.0, 1.0, 16.0, 1.0),
             (16.0, 1.25, 20.0, 1.0),
@@ -1973,7 +2004,14 @@ mod tests {
             (16.0, 2.0, 32.0, 2.0),
             (16.0, 2.625, 42.0, 3.0),
             (16.0, 3.0, 48.0, 3.0),
-            (15.5, 1.0, 15.0, 1.0),
+            (13.0, 1.25, 16.25, 1.0),
+            (11.0, 1.25, 13.75, 1.0),
+            (13.0, 1.5, 19.5, 2.0),
+            (13.0, 1.75, 22.75, 2.0),
+            (14.0, 2.625, 36.75, 3.0),
+            // Cut down: 34.125 and 15.49.
+            (13.0, 2.625, 34.0, 3.0),
+            (15.49, 1.0, 15.25, 1.0),
             (0.2, 0.25, 1.0, 1.0),
         ];
         for (font_size_epx, epx, font_px, gap_px) in rows {

@@ -10,23 +10,33 @@ uses "look.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
-        Tabs tabs width=fill, height=hug, background=$side, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
+        // Dark, with the picked tab in the color of what is right under it:
+        // the strips of a project's panes.
+        Tabs tabs width=fill, height=hug, background=$back, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
             // A project's tab: its folder's name, and a button that
-            // closes it. Picked, it has the color of a project's page.
+            // closes it.
             template Tab $title="" {
-                Row spacing=10, padding=10 {
+                Row spacing=8, padding=10, padding_left=14 {
                     Label title text=$title, font_size=13, font_color=$ink, valign=center
-                    Button close .TabClose text="x", on:activate=TabClosed
+                    Button close .TabClose visibility=space_only, valign=center, on:activate=TabClosed {
+                        Image cross source="res://assets/icons/close.svg", width=16, height=16
+                    }
                 }
-                when hovered background=$hover
-                when selected background=$back
+                when hovered {
+                    background = $tabHover
+                    close.visibility = visible
+                }
+                when selected {
+                    background = $side
+                    close.visibility = visible
+                }
             }
             layout Row {
                 // Home has no close button. Picked, it has the color of
                 // Home's sky.
                 Tab home padding=14 {
                     Label text="Home", font_size=13, font_color=$ink
-                    when hovered background=$hover
+                    when hovered background=$tabHover
                     when selected background=$space
                 }
                 repeat projects by $item.path {

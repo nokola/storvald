@@ -1021,7 +1021,11 @@ impl ProjectPage {
                 let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
                 let title: Option<String> = session.map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title)).or_else(|| Some(terminal?.title.clone()));
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                // Beside the name on the tab: the folder the file lies in. A
+                // file at the project's top has none to say.
+                let folder: &str = path.rsplit('/').nth(1).filter(|_| title.is_none()).unwrap_or_default();
+                let folder_shows: &str = if folder.is_empty() { "gone" } else { "visible" };
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");

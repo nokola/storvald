@@ -102,6 +102,8 @@ sub-line.
 | CL47 | The small words at the right of a row stand higher than its title | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL48 | The box for a new session's name shows far from the press, and says too much | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL49 | The words of an empty chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL50 | Two open files of one name have tabs that look the same, and a tab's close button is a small "x" | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL51 | The window's strip shows a project as picked that is not | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 
 ## How Storvald runs Claude Code
 
@@ -1245,6 +1247,9 @@ user's PC:
     `the_window_asks_before_it_closes_over_claude`, TurboDot's
     `a_page_keeps_the_window_open_to_ask`. Seen in the real window: it stays,
     asks, and ends at "Close anyway" with its tabs written.
+  - ACCEPTED 2026-12-18 (the user: "choices 1-4 - yes"): the keys, Claude
+    counted while it asks, the 3 seconds, a `claude` typed by hand; the
+    names too.
 
 - <span style='color:orange'>LATER</span> **CL43: A terminal shows no Japanese or Chinese, and none can be typed.**
   Storvald loads two fonts, and neither has those letters: they are blank,
@@ -1323,6 +1328,31 @@ user's PC:
   - SHIPPED 2026-12-18 (the user: yes): these two, and in Ctrl+P "Type part
     of a file name" for "Go to a file: letters of its name" and "No matching
     files" for "No file has these letters."
+
+- <span style='color:lightgreen'>DONE</span> **CL50: Two open files of one name have tabs that look the same, and a tab's close button is a small "x".**
+  The user, 2026-12-18, with a picture of VS Code's tabs: "add the folder
+  name in small text next to file name, make the X larger (if you need svg
+  icon lmk or make it up and put it next to the other svgs and X is visible
+  only on hover or if tab is active."
+  - SHIPPED 2026-12-18: a file's tab says the folder the file lies in, 11 epx
+    and gray, on the name's baseline; a file at the project's top, a chat and
+    a terminal say none. `assets/icons/close.svg` is a cross of 8 epx in 16,
+    in a button of 22, on the window's strip too. It shows on the picked tab
+    and on the one under the mouse; on the others its room is kept, so no tab
+    moves, and a press there picks the tab. Check:
+    `a_files_tab_says_its_folder_and_shows_its_cross_under_the_mouse`.
+
+- <span style='color:lightgreen'>DONE</span> **CL51: The window's strip shows a project as picked that is not.**
+  The user, 2026-12-18: "the "storvald" looks active because same color as
+  the pane below but it's actually PaintTest1. Switch the top project tab
+  only colors to have the darker color mean "inactive tab" the other tabs
+  stay as-is since darker active tab there matches the pane below usually".
+  - SHIPPED 2026-12-18: the strip and its tabs are `$back`, the picked
+    project's tab is `$side`, the color of the strips right under it. Claude's
+    choices, for review: a tab under the mouse is between the two
+    (`$tabHover`), so it never looks more picked than the picked one; Home
+    stays in the color of its sky, which is what is under it. Check:
+    `the_window_is_drawn_with_its_tabs` (needs a GPU).
 
 ## Questions for the user
 

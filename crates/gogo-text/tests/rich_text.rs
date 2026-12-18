@@ -393,6 +393,27 @@ fn a_scaled_label_scales_its_formats_sizes() {
     assert_eq!(scaled_glyphs.iter().map(place).collect::<Vec<_>>(), twice_glyphs.iter().map(place).collect::<Vec<_>>());
 }
 
+/// A run with a size of its own is drawn as large as a label of that size on
+/// a screen at 150 %: 13 epx are 19.5 pixels for both.
+///
+/// Red when a format's size is turned into pixels by another rule than a
+/// label's: a word in the middle of a line is then a little smaller than the
+/// same word in the label beside it.
+#[test]
+fn a_run_in_its_own_size_is_as_large_as_a_label_of_that_size() {
+    let (mut e, _) = engine();
+    let at_150: PxPerEpx = PxPerEpx(1.5);
+    let mut sized: RichText = RichText::new();
+    sized.push_with("Hello", &TextFormat { font_size: Some(Epx(13.0)), ..TextFormat::PLAIN });
+    let mut plain: RichText = RichText::new();
+    plain.push("Hello");
+    let label: TextPx = TextPx::from_epx(Epx(13.0), at_150);
+    assert_eq!(label.font_size, Px(19.5));
+    let of_the_run: SizePx = e.measure_rich(RichInLabel { size: label, px_per_epx: at_150, ..in_label(sized.as_rich_str()) }, None);
+    let of_the_label: SizePx = e.measure_rich(RichInLabel { size: label, px_per_epx: at_150, ..in_label(plain.as_rich_str()) }, None);
+    assert_eq!(of_the_run, of_the_label);
+}
+
 /// A rich text is laid out whole however long: it is not cut into groups
 /// of paragraphs, and a long one past `GROUPS_FROM_BYTES` is one lay-out.
 ///

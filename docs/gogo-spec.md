@@ -618,9 +618,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     parent). `width=hug, height=hug` is the opt-out: the box takes its
     content's size.
   - `halign=left/center/right`, `valign=top/center/bottom` — position ONLY.
-    A Row's child also takes `valign=baseline`: the letters of those that
-    say it stand on one line, a box with no text of its own with its bottom;
-    out of a Row, or on a box that holds boxes, G1022.
+    A child of a Row or a Toolbar also takes `valign=baseline`: the letters
+    of those that say it stand on one line, a box with no text of its own
+    with its bottom; out of both, or on a box that holds boxes, G1022.
   - `width`/`height` — the sizing triad: `<epx number>` = exactly that size,
     `hug` = natural size, `fill` = take the leftover,
     `fill(n)`/`hug(n)` = weighted. **A box that fills a written box takes

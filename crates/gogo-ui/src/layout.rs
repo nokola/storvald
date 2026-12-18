@@ -1298,7 +1298,8 @@ impl<'a> Lay<'a> {
     }
 
     /// What a `Toolbar overflow=more` asks of its parent: as wide as its
-    /// "…" button, as tall as its tallest tool.
+    /// "…" button, as tall as its tallest tool, or as the tools that share a
+    /// line of letters (`valign=baseline`) when those need more.
     ///
     /// Needed because it takes the width it is given and keeps in its
     /// row the tools that fit: asking for all of them would make a Toolbar
@@ -1306,9 +1307,15 @@ impl<'a> Lay<'a> {
     /// leave the row. Each tool counts wherever it sits now, in the row or
     /// in the list, so the answer does not change with the cut.
     fn toolbar_more_min(&self, more: &ToolbarMore) -> (Epx, Epx) {
-        let (more_w, more_h): (Epx, Epx) = self.size_at(more.more, None);
-        let tallest: Epx = more.tools(self.page).filter(|tool| !self.gone(*tool)).map(|tool| self.size_at(tool, None).1).fold(more_h, Epx::max);
-        (more_w, tallest)
+        let sizes = || {
+            more.tools(self.page).filter(|tool| !self.gone(*tool)).chain([more.more]).map(|tool| {
+                let (w, h): (Epx, Epx) = self.size_at(tool, None);
+                (tool, w, h)
+            })
+        };
+        let tallest: Epx = sizes().map(|(_, _, h)| h).fold(Epx::ZERO, Epx::max);
+        let on_the_line: Epx = self.over_and_under(sizes()).map_or(Epx::ZERO, |(over, under)| over + under);
+        (self.size_at(more.more, None).0, tallest.max(on_the_line))
     }
 
     /// Where a `Toolbar overflow=more` cuts its row `width` wide: the tools
@@ -2355,25 +2362,57 @@ impl<'a> Lay<'a> {
         top + baseline
     }
 
-    /// Where the line is that Row `id`'s children with `valign=baseline`
-    /// stand on, down the page: as high as the one with the most over its
-    /// baseline lets it be, on a whole pixel. `None` when no child says it.
+    /// How far the boxes of `boxes` that say `valign=baseline` reach over
+    /// the line they share, and how far under it. `boxes`: each with its
+    /// width and height. `None` when none says it.
+    #[inline]
+    fn over_and_under(&self, boxes: impl Iterator<Item = (NodeId, Epx, Epx)>) -> Option<(Epx, Epx)> {
+        let mut reach: Option<(Epx, Epx)> = None;
+        for (c, w, h) in boxes {
+            if self.placement(c).valign != Align::Baseline || self.node(c).kind == Kind::Gap {
+                continue;
+            }
+            let baseline: Epx = self.baseline_of(c, w, h);
+            let (over, under): (Epx, Epx) = reach.unwrap_or((baseline, h - baseline));
+            reach = Some((over.max(baseline), under.max(h - baseline)));
+        }
+        reach
+    }
+
+    /// Where the line is that the children of `id`, a Row or a Toolbar, with
+    /// `valign=baseline` stand on, down the page, on a whole pixel. In a Row
+    /// it is as high as the one with the most over its baseline lets it be;
+    /// in a Toolbar those on the line are in its middle together, as each of
+    /// its other tools is by itself. `None` when no child says it.
     ///
     /// Needed on a whole pixel: each text's own baseline is a whole number
     /// of pixels under its top, so every text's top is on one then, and no
     /// renderer rounds one of them up and the next one down.
     fn baseline_line(&self, id: NodeId, inner: RectEpx, lists: &StackLists) -> Option<Epx> {
-        let mut over: Option<Epx> = None;
-        for (i, &c) in lists.children.iter().enumerate() {
-            if self.placement(c).valign != Align::Baseline || self.node(c).kind == Kind::Gap {
-                continue;
-            }
+        let on_it = lists.children.iter().enumerate().filter(|(_, c)| self.placement(**c).valign == Align::Baseline);
+        let (over, under): (Epx, Epx) = self.over_and_under(on_it.map(|(i, &c)| {
             let w: Epx = if matches!(self.placement(c).width, Len::Hug(n) if n > 0.0) { lists.slots[i].0.min(lists.sizes[i]) } else { lists.sizes[i] };
-            let (_, h) = self.across_row(id, inner, c, self.placement(c), w);
-            let baseline: Epx = self.baseline_of(c, w, h);
-            over = Some(over.map_or(baseline, |over| over.max(baseline)));
+            (c, w, self.across_row(id, inner, c, self.placement(c), w).1)
+        }))?;
+        let top: Epx = if self.node(id).kind == Kind::Toolbar { (inner.h - (over + under)) / 2.0 } else { Epx::ZERO };
+        Some(self.text.on_pixel(inner.y + top + over))
+    }
+
+    /// The lines of Flow `id`, whose children are `children` and as large as
+    /// `sizes`, in `avail` of width. A Toolbar that wraps its tools is one,
+    /// and its tools with `valign=baseline` stand on one line of letters in
+    /// each of its lines.
+    fn lines_of_flow(&self, id: NodeId, children: &[NodeId], sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
+        let mut rows: Vec<FlowRow> = flow_rows(sizes, avail, spacing);
+        if self.node(id).kind == Kind::Toolbar {
+            for row in &mut rows {
+                if let Some((over, under)) = self.over_and_under((row.first..row.end).map(|i| (children[i], sizes[i].0, sizes[i].1))) {
+                    row.height = row.height.max(over + under);
+                    row.letters = Some((row.height - (over + under)) / 2.0 + over);
+                }
+            }
         }
-        over.map(|over| self.text.on_pixel(inner.y + over))
+        rows
     }
 
     /// The place and the height of `c`, `w` wide, across Row `id`, whose
@@ -2392,6 +2431,9 @@ impl<'a> Lay<'a> {
         match inner_w {
             None => {
                 let tallest = sizes.iter().map(|s| s.1).fold(Epx::ZERO, Epx::max);
+                if self.node(id).kind == Kind::Toolbar && let Some((over, under)) = self.over_and_under(children.iter().zip(&sizes).map(|(c, size)| (*c, size.0, size.1))) {
+                    return (widest, tallest.max(over + under));
+                }
                 (widest, tallest)
             }
             Some(avail) => {
@@ -2403,7 +2445,7 @@ impl<'a> Lay<'a> {
                 // on the S24, 2026-09-28). Placing it at that width breaks
                 // the rows at the same items: each row fits, and the item
                 // that broke a row still does not.
-                let rows = flow_rows(&sizes, avail.max(widest), spacing);
+                let rows = self.lines_of_flow(id, &children, &sizes, avail.max(widest), spacing);
                 let total_h: Epx = rows.iter().map(|r| r.height).sum::<Epx>() + spacing * (rows.len().saturating_sub(1)) as f32;
                 let packed_w: Epx = rows.iter().map(|r| sizes[r.first..r.end].iter().map(|s| s.0).sum::<Epx>() + spacing * (r.end - r.first).saturating_sub(1) as f32).fold(widest, Epx::max);
                 (packed_w, total_h)
@@ -2785,7 +2827,7 @@ impl<'a> Lay<'a> {
             }
             return;
         }
-        let rows = flow_rows(&sizes, inner.w, spacing);
+        let rows = self.lines_of_flow(id, &children, &sizes, inner.w, spacing);
         let mut y = inner.y;
         for row in rows {
             // `width=fill` in a Flow stretches across its LINE (GP34, the
@@ -2812,6 +2854,10 @@ impl<'a> Lay<'a> {
                     w
                 };
                 let (cy, ch) = free_axis(y, row.height, p.height, p.valign, None, None, h, p.min_height, p.max_height, false, false);
+                let cy: Epx = match row.letters {
+                    Some(letters) if p.valign == Align::Baseline => self.text.on_pixel(y + letters) - self.baseline_of(c, w, ch),
+                    _ => cy,
+                };
                 let rect = RectEpx { x, y: cy, w, h: ch };
                 let rect: RectEpx = self.put_fitted(c, rect);
                 self.place_children(c, rect);
@@ -3252,6 +3298,9 @@ struct FlowRow {
     first: usize,
     end: usize,
     height: Epx,
+    /// How far under its top the letters of those with `valign=baseline`
+    /// stand (`Lay::lines_of_flow`); `None` when none says it.
+    letters: Option<Epx>,
 }
 
 fn flow_rows(sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
@@ -3262,7 +3311,7 @@ fn flow_rows(sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
     for (i, (w, h)) in sizes.iter().enumerate() {
         let next: Epx = if i > first { x + spacing + *w } else { *w };
         if i > first && next > avail {
-            rows.push(FlowRow { first, end: i, height });
+            rows.push(FlowRow { first, end: i, height, letters: None });
             first = i;
             x = *w;
             height = *h;
@@ -3272,7 +3321,7 @@ fn flow_rows(sizes: &[(Epx, Epx)], avail: Epx, spacing: Epx) -> Vec<FlowRow> {
         }
     }
     if first < sizes.len() {
-        rows.push(FlowRow { first, end: sizes.len(), height });
+        rows.push(FlowRow { first, end: sizes.len(), height, letters: None });
     }
     rows
 }

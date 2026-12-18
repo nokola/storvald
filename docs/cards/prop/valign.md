@@ -13,11 +13,11 @@ Row spacing=8, height=44 {
 }
 ```
 
-`baseline` stands the letters of a Row's boxes on one line, whatever their
-font sizes. Write it on each box that shares the line: a text, a button or a
-field stands with its first line of letters, a picture with its bottom. No
-other word lines up two sizes: each size is rounded to its own pixels. Out
-of a Row, and on a box that holds boxes, it does not build (G1022).
+`baseline` stands the letters of a Row's or a Toolbar's boxes on one line,
+whatever their font sizes. Write it on each box that shares the line: a text,
+a button or a field stands with its first line of letters, a picture with its
+bottom. No other word lines up two sizes: each text stands on a pixel of its
+own. Out of both, and on a box that holds boxes, it does not build (G1022).
 
 ```gogo
 Row spacing=8 {

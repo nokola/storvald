@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 
-use gogo_text::{EpxMeasure, GlyphQuad, TextEngine, TextPx};
+use gogo_text::{EpxMeasure, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx};
 use gogo_ui::draw::{Draw, TextAlign};
 use gogo_ui::layout::TextMeasure;
 use gogo_ui::runtime::Runtime;
@@ -88,6 +88,39 @@ fn texts_of_a_row_stand_on_one_row_of_pixels() {
         }
     }
     assert_eq!(texts_seen, 8 * 28 * 8);
+}
+
+/// Two words of one line stand on one row of pixels wherever their row has
+/// moved to, also where each comes at half a pixel but for the last digit of
+/// a sum: plain words and a rich one.
+///
+/// Red when a text's top is rounded as it comes: one of the two goes up and
+/// the other down. Seen at 125 % in Storvald's side pane.
+#[test]
+fn the_texts_of_a_moved_row_stand_on_one_row_of_pixels() {
+    let mut engine: TextEngine = engine();
+    let mut words: RichText = RichText::new();
+    words.push("HMH");
+    let mut looked_at: usize = 0;
+    for scaling in [1.0, 1.25, 1.5, 1.75, 2.625] {
+        let px_per_epx: PxPerEpx = PxPerEpx(scaling);
+        let (large, small): (TextPx, TextPx) = (TextPx::from_epx(Epx(13.0), px_per_epx), TextPx::from_epx(Epx(12.0), px_per_epx));
+        let font: Option<&str> = Some(REGULAR);
+        let apart: Px = engine.first_baseline("HMH", large, None, font) - engine.first_baseline("HMH", small, None, font);
+        for eighth in -8..=8 {
+            for last_digits in [Px(-1e-4), Px::ZERO, Px(1e-4)] {
+                let top: Px = Px(368.0 + eighth as f32 / 8.0);
+                let of_large: Px = ink_bottom(&engine.shape("HMH", large, None, font, Px::ZERO, top, Px::ZERO, 0));
+                let of_small: Px = ink_bottom(&engine.shape("HMH", small, None, font, Px::ZERO, top + apart + last_digits, Px::ZERO, 0));
+                let rich: RichInLabel<'_> = RichInLabel { rich: words.as_rich_str(), size: small, font, px_per_epx, scale: 1.0 };
+                let (mut glyphs, mut rects): (Vec<GlyphQuad>, Vec<RunRect>) = (Vec::new(), Vec::new());
+                engine.shape_rich_into(rich, None, Px::ZERO, top + apart + last_digits, Px::ZERO, 0, &mut glyphs, &mut rects);
+                assert_eq!((of_small, ink_bottom(&glyphs)), (of_large, of_large), "at {scaling}, a row at {top:?}, {last_digits:?} beside");
+                looked_at += 1;
+            }
+        }
+    }
+    assert_eq!(looked_at, 5 * 17 * 3);
 }
 
 /// The baseline the engine answers is where its letters are: for a text of

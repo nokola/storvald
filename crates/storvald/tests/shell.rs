@@ -230,10 +230,19 @@ fn an_opened_project_has_a_tab_and_each_tab_shows_its_page() {
     assert_eq!(tab_folders(&program), [lander.clone(), notes.clone()], "a project has one tab");
     assert_eq!(picked(&program), Some(tab_of(&notes)));
 
-    // The close button of a tab that is not picked: that tab goes, the
-    // pick stays.
+    // The close button shows on the picked tab, and on another while the
+    // mouse is on it, with the tab as wide as before. Pressed there, that tab
+    // goes and the pick stays.
     let first: NodeId = project_tab(&program, 0);
-    let close: NodeId = program.ui().page.descendants(first).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("a project's tab has a close button");
+    let close_of = |program: &Program<AppState>, tab: NodeId| program.ui().page.descendants(tab).find(|node| program.ui().page.nodes[node.index()].kind == Kind::Button).expect("a project's tab has a close button");
+    let (close, close_of_picked): (NodeId, NodeId) = (close_of(&program, first), close_of(&program, project_tab(&program, 1)));
+    let shows = |program: &Program<AppState>, node: NodeId| !program.ui().runtime.resolved().hidden(&program.ui().page, node);
+    assert_eq!((shows(&program, close), shows(&program, close_of_picked)), (false, true));
+    let before: RectEpx = program.ui().layout().expect("laid out").rect(first);
+    program.hover(PointEpx { x: before.x + Epx(4.0), y: before.y + Epx(4.0) });
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!((shows(&program, close), shows(&program, close_of_picked)), (true, true));
+    assert_eq!(program.ui().layout().expect("laid out").rect(first), before, "no tab moves");
     program.tap(close, 8.0);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(tab_folders(&program), std::slice::from_ref(&notes));
@@ -314,11 +323,13 @@ fn the_window_is_drawn_with_its_tabs() {
     let pictures: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_project.png")).expect("the picture is saved");
-    // The picked tab has the color of the project's page under it.
+    // The picked tab has the color of the strips right under it, and the
+    // others are darker.
     let picked_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 1));
-    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "the picked tab");
+    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.y.0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "the picked tab");
+    assert_eq!(picture.at(picked_tab.x.0 as u32 + 3, picked_tab.bottom().0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "what is under it");
     let other_tab: RectEpx = program.ui().layout().expect("laid out").rect(project_tab(&program, 0));
-    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x1F, 0x21, 0x27, 0xFF], "a tab that is not picked has the strip's color");
+    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "a tab that is not picked has the strip's color");
     tap_tab(&mut program, SHELL.home, 5.0);
     for _ in 0..90 {
         frame(&mut program, 1.0 / 60.0);

@@ -13,6 +13,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use turbodot::gogo::{ClipText, Color_Straight_Srgb_4xU8_RGBA, Draw, NO_KEY, RectEpx, Side, SizeEpx, StrId, SurfaceCommands, TextAlign};
+use turbodot::TextPx;
 use turbodot::prelude::{Epx, Px, PxPerEpx};
 
 use crate::programs::ConsoleSize;
@@ -32,12 +33,12 @@ const LINE: Epx = Epx(17.0);
 /// wide as the font's letters are drawn there (each 1229 of its 2048 units),
 /// so a text of many letters and the letters one by one lie the same.
 ///
-/// Gotcha: the text engine cuts a font's size down to whole pixels
-/// (`TextPx::from_epx` of gogo-text), so at 150 % the letters of 13 epx are
-/// 19 pixels large and not 19.5. Counted as 19.5, the text of a line ends a
-/// letter early after 40 letters, and a press finds the letter beside it.
+/// Gotcha: the size is the one the text engine draws at (`TextPx::from_epx`),
+/// which is cut down to a quarter pixel. Counted as 13 epx, the text of a
+/// line can end a letter early at its far end, and a press finds the letter
+/// beside it.
 pub fn letter_size(px_per_epx: PxPerEpx) -> SizeEpx {
-    let font_size: Px = (FONT_SIZE * px_per_epx).floor().max(Px(1.0));
+    let font_size: Px = TextPx::from_epx(FONT_SIZE, px_per_epx).font_size;
     SizeEpx { w: font_size * (1229.0 / 2048.0) / px_per_epx, h: (LINE * px_per_epx).round().max(Px(1.0)) / px_per_epx }
 }
 

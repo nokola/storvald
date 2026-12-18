@@ -1110,6 +1110,50 @@ fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {
         .unwrap_or_else(|| panic!("a tab named {name}"))
 }
 
+/// A file's tab says small beside its name the folder the file lies in, a
+/// file at the project's top says none. Its cross shows on the picked tab and
+/// on the one under the mouse; the side pane's tab never has one.
+///
+/// Red when two files of one name have tabs that look the same, or when every
+/// tab shows its cross.
+#[test]
+fn a_files_tab_says_its_folder_and_shows_its_cross_under_the_mouse() {
+    let folder: PathBuf = project("tab_words");
+    write(&folder, "docs/old/plan.md", "# Old");
+    let mut program: Program<AppState> = opened(&folder);
+    for (at, path) in ["docs", "docs/old", "docs/plan.md", "docs/old/plan.md", "readme.md"].iter().enumerate() {
+        double_tap_file(&mut program, path, 2.0 + 2.0 * at as f64);
+        if !path.ends_with(".md") {
+            // The second press closed the folder.
+            tap_file(&mut program, path, 3.0 + 2.0 * at as f64);
+        }
+    }
+    // A tab: its name, its folder when it says one, and whether its cross
+    // shows.
+    type TabShows = (String, Option<String>, bool);
+    // Left to right.
+    let tabs = |program: &Program<AppState>| -> Vec<TabShows> {
+        let ui: &PageUi = content(program);
+        let part = |tab: NodeId, name: &str| ui.page.descendants(tab).find(|node| ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next() == Some(name)).filter(|node| rect(ui, *node).w > Epx::ZERO && !ui.runtime.resolved().hidden(&ui.page, *node));
+        let mut tabs: Vec<(Epx, TabShows)> = (0..ui.page.nodes.len())
+            .map(NodeId::from_index)
+            .filter(|node| ui.page.nodes[node.index()].kind == Kind::Tab && rect(ui, *node).w > Epx::ZERO)
+            .filter_map(|tab| {
+                let title: String = ui.text_of(part(tab, "title")?)?.to_string();
+                Some((rect(ui, tab).x, (title, part(tab, "folder").and_then(|folder| ui.text_of(folder)).map(str::to_string), part(tab, "close").is_some())))
+            })
+            .collect();
+        tabs.sort_by(|one, other| one.0.0.total_cmp(&other.0.0));
+        tabs.into_iter().map(|(_, tab)| tab).collect()
+    };
+    let tab = |name: &str, folder: Option<&str>, has_cross: bool| (name.to_string(), folder.map(str::to_string), has_cross);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", Some("docs"), false), tab("plan.md", Some("old"), false), tab("readme.md", None, true)]);
+    let at: PointEpx = tab_of(&program, "plan.md");
+    program.hover(at);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", Some("docs"), true), tab("plan.md", Some("old"), false), tab("readme.md", None, true)]);
+}
+
 /// A tab picked by a click selects its file in the tree, the folders it
 /// lies in opened and its row in view; a closed tab's place goes to the
 /// next tab, and the tree shows that one's file.

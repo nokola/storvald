@@ -1,5 +1,5 @@
-//! `valign=baseline`: the letters of a Row's boxes stand on one line,
-//! whatever their sizes; the Row is as tall as they need; a change of one
+//! `valign=baseline`: the letters of a Row's or a Toolbar's boxes stand on
+//! one line, whatever their sizes; the Row is as tall as they need; a change of one
 //! text moves the others; and the lines the build refuses.
 //!
 //! That the letters stand on one row of pixels on a screen, in a real font,
@@ -107,6 +107,44 @@ fn a_row_is_as_tall_as_its_boxes_on_their_line() {
     assert_eq!((fx.rect("mark"), fx.rect("words").y, fx.rect("row").h), (RectEpx::new(0.0, 0.0, 24.0, 24.0), Epx(4.0), Epx(29.0)), "24 over the line, 5 under it");
 }
 
+/// In a Toolbar the tools that share a line are in its middle together, the
+/// others each by itself, and it is as tall as the line needs. One that keeps
+/// its tools in a "…" list is as tall with a tool in the list as in the row.
+///
+/// Red when they hang at its top as in a Row, or when it is as tall as its
+/// tallest tool alone.
+#[test]
+fn a_toolbars_tools_on_one_line_are_in_its_middle() {
+    let tools = |words: &str| format!("View v {{\n Toolbar bar {words}, halign=left, valign=top, overflow=more {{\n  template More text=\"m\", font_size=8, padding=0\n  Rectangle mark 24x24, valign=baseline\n  Label title text=\"words\", font_size=20, valign=baseline\n  Button ok text=\"OK\", font_size=12, padding=0, valign=baseline\n  Rectangle dot 10x10\n }}\n}}\n");
+    // 24 over the line (the mark) and 5 under it (the title), in 60.
+    let fx: Fx = Fx::new(&tools("width=300, height=60"));
+    let line: Epx = Epx((60.0 - 29.0) / 2.0 + 24.0);
+    assert_eq!((fx.rect("mark").bottom(), fx.rect("title").y + Epx(20.0), fx.rect("ok").y + Epx(12.0)), (line, line, line));
+    assert_eq!(fx.rect("dot").y, Epx(25.0), "in the middle by itself");
+    for width in [300, 130, 60] {
+        let fx: Fx = Fx::new(&tools(&format!("width={width}")));
+        assert_eq!(fx.rect("bar").h, Epx(29.0), "{width} wide");
+    }
+}
+
+/// A Toolbar that wraps has a line of letters in each of its lines, each as
+/// tall as its own needs, and a tool with another place keeps it.
+///
+/// Red when a line is as tall as its tallest tool alone, or its tools hang at
+/// its top.
+#[test]
+fn a_toolbar_that_wraps_has_a_line_of_letters_in_each_line() {
+    let src: &str = "View v {\n Column c halign=left, valign=top {\n  Toolbar bar width=100, spacing=4, overflow=wrap {\n   Rectangle mark 24x24, valign=baseline\n   Label title text=\"words\", font_size=20, width=60, valign=baseline\n   Rectangle tall 10x40\n   Label large text=\"a\", font_size=20, width=30, valign=baseline\n   Label small text=\"a\", font_size=12, width=30, valign=baseline\n  }\n  Rectangle under 10x10\n }\n}\n";
+    let fx: Fx = Fx::new(src);
+    // The first line holds the mark and the title: 24 over, 5 under.
+    assert_eq!((fx.rect("mark").y, fx.rect("title").y), (Epx(0.0), Epx(4.0)));
+    // The second starts at 29 + 4, 40 tall: 20 over and 5 under in its middle.
+    let line: Epx = Epx(33.0 + (40.0 - 25.0) / 2.0 + 20.0);
+    assert_eq!(fx.rect("tall").y, Epx(33.0));
+    assert_eq!((fx.rect("large").y + Epx(20.0), fx.rect("small").y + Epx(12.0)), (line, line));
+    assert_eq!(fx.rect("under").y, Epx(73.0), "the Toolbar holds both lines");
+}
+
 /// A text of several lines stands with its first on the line, and one that
 /// folds at the width the Row gives it counts all its lines in the Row's
 /// height.
@@ -142,15 +180,15 @@ fn a_change_of_one_text_moves_the_others() {
     assert_eq!(fx.rect("small").y, Epx(0.0), "alone, it is at the top");
 }
 
-/// The word where no line is to stand on does not build: out of a Row, and
-/// on a box that holds boxes. `height=fill` beside it leaves nothing to
+/// The word where no line is to stand on does not build: out of a Row and a
+/// Toolbar, and on a box that holds boxes. `height=fill` beside it leaves nothing to
 /// place.
 #[test]
 fn a_baseline_that_cannot_work_is_refused() {
     for refused in [
         "View v { Column c { Label a text=\"a\", valign=baseline } }",
         "View v { Label a text=\"a\", valign=baseline }",
-        "View v { Toolbar t overflow=wrap { Button a text=\"a\", valign=baseline } }",
+        "View v { Flow f { Button a text=\"a\", valign=baseline } }",
         "View v { Row r { Row inner valign=baseline { Label a text=\"a\" } } }",
         "View v { Row r { Button b valign=baseline { Label a text=\"a\" } } }",
         "arrangement wide\nwhen wide { a.valign = baseline }\nView v { Column c { Label a text=\"a\" } }\n",
@@ -160,7 +198,7 @@ fn a_baseline_that_cannot_work_is_refused() {
     assert_eq!(codes("View v { Row r { Label a text=\"a\", height=fill, valign=baseline } }"), ["G1011"]);
     assert_eq!(codes("View v { Row r { Label a text=\"a\", vertical_alignment=baseline } }"), ["G0057"], "a text in its own box has no line to stand on");
     assert_eq!(codes("View v { Row r { Label a text=\"a\", halign=baseline } }"), ["G0057"]);
-    for built in ["View v { Row r { Label a text=\"a\", valign=baseline; Button b text=\"b\", valign=baseline } }", "View v { Row r { repeat rows by $item.name { Label text=$item.name, valign=baseline } } }"] {
+    for built in ["View v { Toolbar t overflow=wrap { Button a text=\"a\", valign=baseline } }", "View v { Row r { Label a text=\"a\", valign=baseline; Button b text=\"b\", valign=baseline } }", "View v { Row r { repeat rows by $item.name { Label text=$item.name, valign=baseline } } }"] {
         assert_eq!(codes(built), Vec::<String>::new(), "{built}");
     }
 }

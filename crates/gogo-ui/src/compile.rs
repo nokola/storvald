@@ -8872,8 +8872,9 @@ impl<'a> Compiler<'a> {
     }
 
     /// Refuses `valign=baseline` that cannot work (G1022), on a node's line
-    /// and in a `when`: out of a Row, whose children alone stand on one
-    /// line, and on a box that holds boxes, which has no letters of its own.
+    /// and in a `when`: out of a Row or a Toolbar, whose children alone stand
+    /// on one line, and on a box that holds boxes, which has no letters of its
+    /// own.
     ///
     /// Needed because the word would be taken and do nothing: the box would
     /// sit at the top, or stand with its bottom on the line and its letters
@@ -8892,13 +8893,13 @@ impl<'a> Compiler<'a> {
             let Some(line) = said_at else { continue };
             let parent: Option<Kind> = self.placing_parent_kind(i);
             // A box in a Label's words stands on their line anyway.
-            if !matches!(parent, Some(Kind::Row | Kind::Label)) {
-                self.error_at(i, "G1022", line, format!("`valign=baseline` stands a box's letters on one line with those of its neighbours in a Row — here it is in {}; put the boxes in a Row, or write `valign=top`, `center` or `bottom`", parent.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
+            if !matches!(parent, Some(Kind::Row | Kind::Toolbar | Kind::Label)) {
+                self.error_at(i, "G1022", line, format!("`valign=baseline` stands a box's letters on one line with those of its neighbours in a Row or a Toolbar — here it is in {}; put the boxes in a Row, or write `valign=top`, `center` or `bottom`", parent.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
                 continue;
             }
             let is_bare_surface: bool = kind == Kind::Button && self.page.prop(id, PropKey::Text).is_none() && self.page.has_body(id);
             if !kind.stands_on_a_line() || is_bare_surface {
-                self.error_at(i, "G1022", line, format!("`valign=baseline` on a {} that holds boxes — it has no letters of its own to stand on a line; write it on the texts of one Row, or `valign=center` here", kind_name(kind)));
+                self.error_at(i, "G1022", line, format!("`valign=baseline` on a {} that holds boxes — it has no letters of its own to stand on a line; write it on the texts of one Row or Toolbar, or `valign=center` here", kind_name(kind)));
             }
         }
     }

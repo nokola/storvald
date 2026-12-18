@@ -14,7 +14,8 @@ View page {
 ```
 
 - It lays its tools out side by side, as a `Row` does, each in the
-  middle of its height, and takes a Row's words.
+  middle of its height, and takes a Row's words. A large title beside
+  small buttons: `valign=baseline` on each puts their letters on one line.
 - The keyboard takes it as one stop: Tab goes in at the tool used last
   there and the next Tab leaves it. Left and Right go from tool to tool,
   Home and End to the first and the last; a tool that is off is passed.
