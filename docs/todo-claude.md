@@ -740,6 +740,13 @@ user's PC:
     project?". A project Storvald makes: written at once. Storvald
     adds the file to the project's `.gitignore` if Git does not ignore
     it yet.
+  - CHANGED 2026-12-18 (the user asked: "also .gitignore the settings
+    local json - is it needed? afaik gitignore doesn't have it"): Storvald
+    adds `.claude/settings.local.json` to the project's own `.gitignore`
+    unless that file already names it. Ignored only by the person's own
+    Git settings (as on this PC, through `~/.config/git/ignore`), another
+    clone or contributor would commit one PC's path. The Storvald
+    repository's `.gitignore` names it since 2026-12-18.
 
 ## Questions for the user
 
