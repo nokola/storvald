@@ -56,7 +56,7 @@ sub-line.
 | CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), not agreed |
 | CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
 | CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), as the second thing to build |
-| CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:red'>TODO</span> multi-line under discussion 2026-12-18; diff colors DECIDED in CL27 |
+| CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): `multiline=true`, `commit_on_enter=true`; diff colors in CL27 |
 | CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
 | CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL7 | Storvald sets the environment of each `claude` it starts for the sign-in picked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
@@ -77,11 +77,12 @@ sub-line.
 | CL22 | The Agents list comes from `claude agents --json --cwd <project>` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
 | CL24 | Where each level's files lie on disk | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q7) |
-| CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user), with the asks in it; the chat's copy under discussion |
+| CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user), with the asks in it |
 | CL26 | The order of building | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
 | CL27 | The chat shows a conversation in one growing `Document` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
-| CL28 | Storvald's copy of a chat: what it keeps, and how it opens fast | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude); the user asked, under discussion |
-| CL29 | Nothing of this slows Storvald's start | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude); the user: "startup perf is important" |
+| CL28 | Storvald's copy of a chat: what it keeps, and how it opens fast | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL29 | Nothing of this slows Storvald's start | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL30 | A session's folder: date and time, then Claude's name | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 
 ## How Storvald runs Claude Code
 
@@ -150,7 +151,7 @@ sub-line.
   `claude` opens its diffs and reads the selection in Storvald. The docs
   call that connection internal and give other editors no guidance.
 
-- <span style='color:red'>TODO</span> **CL4: gogo controls the chat needs: a multi-line `Input`, a diff view.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL4: gogo controls the chat needs: a multi-line `Input`, a diff view.**
   The prompt box needs more than one line; gogo's `Input` is one line
   today (its card). gogo has no diff view. Whether a `Document` colors
   code was not checked. Not designed.
@@ -165,6 +166,15 @@ sub-line.
     (the default of a multi-line field; Ctrl+Enter commits) or `commit`
     (Enter commits; Shift+Enter writes a new line). `enter` is used
     today only inside a widget's `keys` line. Waits for the user.
+  - DECIDED 2026-12-18 (the user): "yes" to `multiline=true` and its
+    sizing. Of `enter=` the user said: ""enter" can mean a verb too,
+    and we're changing something about the control's behavior
+    instead". Picked from four: `commit_on_enter=true`. False by
+    default in a multi-line field (Enter writes a new line, Ctrl+Enter
+    commits); true, Enter commits and Shift+Enter writes a new line. A
+    one-line `Input` always commits on Enter, so the build refuses the
+    word there. Set aside: `commit_key=enter`, `enter_key=commit`,
+    `accepts_enter=false` (WPF's `AcceptsReturn`).
 
 ### The six ways weighed (2026-12-15)
 
@@ -543,7 +553,7 @@ user's PC:
   Set aside: a List with a row for each message and tool call, which
   needs rows of different heights in a List first.
 
-- <span style='color:red'>TODO</span> **CL28: Storvald's copy of a chat: what it keeps, and how it opens fast.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL28: Storvald's copy of a chat: what it keeps, and how it opens fast.**
   The user, 2026-12-18: "talk about keeping chat.jsonl copy - pros/cons?
   and do we read it from the end for instant load?"
   PROPOSED (Claude):
@@ -563,8 +573,9 @@ user's PC:
     frame, read the last 64 KB first and the rest above it after,
     which needs a `prepend_markdown` in gogo. One line a piece keeps
     that possible.
+  - DECIDED 2026-12-18 (the user): "yes".
 
-- <span style='color:red'>TODO</span> **CL29: Nothing of this slows Storvald's start.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL29: Nothing of this slows Storvald's start.**
   The user, 2026-12-18: "also startup perf is important".
   PROPOSED (Claude):
   - No `claude` starts with Storvald. A chat's `claude` starts on a
@@ -579,6 +590,20 @@ user's PC:
   - A chat tab open at start reads its copy on the Document's thread.
   - Start times (`scripts/start-times.ps1`) are measured before and
     after each step of CL26.
+  - DECIDED 2026-12-18 (the user): "yes".
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL30: A session's folder: date and time, then Claude's name.**
+  The user, 2026-12-18, asked whether "+ New session" should ask for a
+  name first: "can we do date+time+claude's name? and start at once".
+  So "+ New session" starts at once, in a folder named by date and
+  time (`2026-12-18-2214`; `-2` added if that is taken). Claude Code
+  names the session after its first message, as `claude agents` shows.
+  Once the session has ended, Storvald adds that name to the folder's
+  (`2026-12-18-2214-boss-fight`: small letters, a dash between words,
+  at most 40 letters).
+  Why only once it ended (Claude's detail, to be checked by the user):
+  while it runs, Claude writes its session notes, and the
+  `SessionStart` hook reads them, by the folder's path.
 
 ## Questions for the user
 
