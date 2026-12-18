@@ -176,6 +176,10 @@ pub struct AppHost<'a, A = ()> {
     pub sound: Sound<'a>,
     /// What the pages asked of the disk, for a call into one.
     pub(crate) files: &'a mut FilesAsks,
+    /// Loads a load group of pictures, and frees it. No page hears
+    /// `Page::group_loaded` of a group state asks for: state reads
+    /// `group_progress`.
+    pub assets: crate::load_groups::Assets<'a>,
     /// Facts of the device: today's date, its language, its memory.
     /// Program's screen and clock are read through it too (`screen`,
     /// `safe`, `now_secs`, `last_input_secs`, `rest_secs`).
@@ -208,7 +212,7 @@ impl<'a, A: 'static> AppHost<'a, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, self.device, &mut self.language, &mut self.others, id, None, call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, &mut self.assets, self.device, &mut self.language, &mut self.others, id, None, call)
     }
 }
 

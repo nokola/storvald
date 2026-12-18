@@ -3812,6 +3812,69 @@ pub(crate) mod tests {
         assert_eq!(changes(), 1, "nothing typed since: nothing to commit");
     }
 
+    /// Load group of `GROUPED`: the loop's test page's lazy picture.
+    const LEVEL: crate::LoadGroup = crate::LoadGroup::from_index(0);
+
+    /// The loop's test page's build, with its lazy picture in the load
+    /// group `level`, as an `assets.toml` with `load = "level"` makes it.
+    static GROUPED: crate::Built = crate::Built {
+        fonts: ui::FONTS,
+        tables: &ui::BUILD,
+        release_unused: ui::RELEASE_UNUSED,
+        loads: crate::PictureLoads { pictures: &[("res://tests/loop_page/lazy.png", crate::PictureLoad::Group(LEVEL))], groups: &["level"] },
+        folder: "",
+        has_depth_surface: ui::HAS_DEPTH_SURFACE,
+        edit_bar: crate::EditBarPage { page: &ui::gogo_edit_bar::PAGE, bar: ui::gogo_edit_bar::NAMES.bar, cut: ui::gogo_edit_bar::NAMES.cut, copy: ui::gogo_edit_bar::NAMES.copy, paste: ui::gogo_edit_bar::NAMES.paste, all: ui::gogo_edit_bar::NAMES.all },
+    };
+
+    /// The loop's test page as a page that asks for `LEVEL` when it is
+    /// made, and notes the groups it hears are loaded.
+    struct AsksForLevel {
+        heard: Arc<std::sync::Mutex<Vec<crate::LoadGroup>>>,
+    }
+
+    impl crate::Page<()> for AsksForLevel {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn loaded(&mut self, host: &mut crate::Host<'_, ()>) {
+            host.assets.load_group(LEVEL);
+            assert_eq!(host.assets.group_progress(LEVEL), crate::GroupProgress { loaded: 0, total: 1 });
+        }
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<ui::loop_test_page::Handler>) {}
+
+        fn group_loaded(&mut self, host: &mut crate::Host<'_, ()>, group: crate::LoadGroup) {
+            assert!(host.assets.group_progress(group).is_loaded());
+            self.heard.lock().unwrap().push(group);
+        }
+    }
+
+    /// A page that asks for a load group hears it loaded once GPU frames
+    /// uploaded its pictures, once, and frames keep coming until then.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_page_hears_its_load_group_loaded_after_frames_upload_its_pictures() {
+        let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+        let mut renderer: gogo_wgpu::UiRenderer = gogo_wgpu::UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+        let heard: Arc<std::sync::Mutex<Vec<crate::LoadGroup>>> = Arc::default();
+        let mut program: Program<()> = Program::new(&GROUPED, (), AsksForLevel { heard: heard.clone() }).expect("the test page can be shown");
+        assert!(program.is_loading_pictures(), "asked for: frames come");
+        let deadline: Instant = Instant::now() + Duration::from_secs(5);
+        while heard.lock().unwrap().is_empty() {
+            assert!(Instant::now() < deadline, "the page never heard its group loaded");
+            program.frame(SizeEpx::new(360.0, 800.0), 0.016);
+            program.gpu_draw(&mut renderer, &gpu);
+            std::thread::yield_now();
+        }
+        program.frame(SizeEpx::new(360.0, 800.0), 0.016);
+        program.gpu_draw(&mut renderer, &gpu);
+        assert_eq!(*heard.lock().unwrap(), [LEVEL], "heard once");
+        assert!(!program.is_loading_pictures(), "nothing left to load");
+    }
+
     /// The loop's test page as a page of the program that notes its
     /// first field's commits and its `left`, cached when it is left.
     struct CachedFieldPage {

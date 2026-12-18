@@ -120,13 +120,13 @@ const RAW_POINTER_EVENTS: &[&str] = &["pointer", "pointer_multi", "hover", "whee
 
 /// The extensions the build embeds (`build_pages` collects every literal
 /// carrying one) — a literal naming one must write the `res://` scheme
-/// (G0071), so the two lists and the check stay one rule.
-pub(crate) const IMAGE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg"];
+/// (G0071), so the two lists and the check stay one rule. An `.svg` is
+/// embedded as outlines (`BuildOptions::import`).
+pub(crate) const IMAGE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg", ".svg"];
 pub(crate) const FONT_EXTS: &[&str] = &[".ttf", ".otf"];
-/// Picture files the build neither reads nor embeds (a host that shows
-/// one loads it itself). A literal naming one is still an asset path, so
-/// it writes the `res://` scheme like the others (G0071).
-const HOST_PICTURE_EXTS: &[&str] = &[".svg"];
+/// The pictures an `atlas` cuts into slices: ones made of pixels. An SVG
+/// has none until it is drawn, at the size it is shown.
+const ATLAS_PICTURE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg"];
 
 /// Which of the three `atlas` forms a line is: a grid (`cell=`), named
 /// slices (a block or a `from=` import), or the whole picture.
@@ -1942,7 +1942,7 @@ fn untranslated_in_value(v: &AstValue, found: &mut Vec<(u32, String)>) {
         AstValue::Str { text, key: None, line } => {
             let lower = text.to_ascii_lowercase();
             // A path, or any other address with a scheme.
-            let is_asset = text.contains("://") || IMAGE_EXTS.iter().chain(FONT_EXTS).chain(HOST_PICTURE_EXTS).any(|e| lower.ends_with(e));
+            let is_asset = text.contains("://") || IMAGE_EXTS.iter().chain(FONT_EXTS).any(|e| lower.ends_with(e));
             if !is_asset && text.chars().any(char::is_alphabetic) {
                 found.push((*line, text.clone()));
             }
@@ -2287,7 +2287,7 @@ impl<'a> Compiler<'a> {
             }
             (Some(src), None) => {
                 let lower = src.to_ascii_lowercase();
-                if !IMAGE_EXTS.iter().any(|e| lower.ends_with(e)) {
+                if !ATLAS_PICTURE_EXTS.iter().any(|e| lower.ends_with(e)) {
                     self.error("G2011", line, format!("`source=\"{src}\"` — an atlas picture is a .png or .jpg"));
                     return;
                 }
@@ -2372,7 +2372,7 @@ impl<'a> Compiler<'a> {
                 };
                 let src = format!("{}{}", crate::atlas::folder_of(&json), import.image);
                 let lower = src.to_ascii_lowercase();
-                if !IMAGE_EXTS.iter().any(|e| lower.ends_with(e)) {
+                if !ATLAS_PICTURE_EXTS.iter().any(|e| lower.ends_with(e)) {
                     self.error("G2017", line, format!("`{json}` names `{}` — an atlas picture is a .png or .jpg", import.image));
                     return;
                 }
@@ -6009,7 +6009,7 @@ impl<'a> Compiler<'a> {
                 // build's resource root and embedded" — a bare spelling
                 // would be a second way to write the same thing.
                 let lower = text.to_ascii_lowercase();
-                let is_asset = IMAGE_EXTS.iter().chain(FONT_EXTS).chain(HOST_PICTURE_EXTS).any(|e| lower.ends_with(e));
+                let is_asset = IMAGE_EXTS.iter().chain(FONT_EXTS).any(|e| lower.ends_with(e));
                 if !text.starts_with("res://") && is_asset {
                     self.error("G0071", line, format!("`{text}` names an asset — write `res://{text}` (every asset path carries the scheme)"));
                 }

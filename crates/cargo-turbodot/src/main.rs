@@ -16,11 +16,15 @@
 //! cargo turbodot android project [options]
 //! cargo turbodot android install --variant dev [--apk <file>] [--serial <id>] [--no-start]
 //! cargo turbodot icons [-p <package>] [--manifest-path <path>]
+//! cargo turbodot assets why <file>
 //! ```
 //!
 //! `icons` draws the app's icon (`[package.metadata.turbodot.icon]`, see
 //! `icons.rs`) into the files an app checks in: the Windows program's
 //! `.ico` and, with a `web` folder, a homepage's pictures.
+//!
+//! `assets why` prints each import setting of a file of a program's
+//! `assets/` folder, with the `assets.toml` line it comes from.
 
 mod facts;
 mod icons;
@@ -42,6 +46,7 @@ Usage:
   cargo turbodot android project [options]
   cargo turbodot android install --variant <name> [install options]
   cargo turbodot icons [-p <name>] [--manifest-path <path>]
+  cargo turbodot assets why <file>
 
   apk       builds an APK per variant: target/turbodot/<package>/out/<variant>.apk
   bundle    builds an app bundle per variant (for the store): out/<variant>.aab
@@ -52,6 +57,9 @@ Usage:
             the Windows .ico beside its picture, and into a homepage's
             pictures when the icon names a `web` folder; Android's
             pictures are drawn at every Android build
+  assets why
+            prints each import setting of a file of a program's assets/
+            folder, with the assets.toml line it comes from
 
 Options:
   --variant <name>         a variant of the app's facts (repeat for more)
@@ -120,6 +128,8 @@ enum Parsed {
     /// `icons`: the app's package when named, and the workspace's
     /// Cargo.toml when not the one in this folder.
     Icons { package: Option<String>, manifest_path: Option<PathBuf> },
+    /// `assets why`: the file whose import settings it prints.
+    AssetsWhy(PathBuf),
     Help,
 }
 
@@ -149,6 +159,12 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
     match words.next().map(String::as_str) {
         Some("android") => {}
         Some("icons") => return parse_icons(words, cargo_args),
+        Some("assets") => {
+            return match (words.next().map(String::as_str), words.next(), words.next()) {
+                (Some("why"), Some(file), None) => Ok(Parsed::AssetsWhy(PathBuf::from(file))),
+                _ => Err("`cargo turbodot assets why <file>`: one file of a program's assets/ folder".to_string()),
+            };
+        }
         Some(other) => return Err(format!("unknown platform `{other}`: TurboDot builds `android`, and draws `icons`")),
         None => return Err("no platform: `cargo turbodot android ...`".to_string()),
     }
@@ -245,6 +261,7 @@ fn main() -> ExitCode {
     let options: Options = match parse_args(&args) {
         Ok(Parsed::Run(options)) => options,
         Ok(Parsed::Icons { package, manifest_path }) => return finish(draw_icons(package.as_deref(), manifest_path.as_deref())),
+        Ok(Parsed::AssetsWhy(file)) => return finish(assets_why(&file)),
         Ok(Parsed::Help) => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -255,6 +272,23 @@ fn main() -> ExitCode {
         }
     };
     finish(run(&options))
+}
+
+/// Prints each import setting of `file` with where it was decided: a line
+/// of an `assets.toml`, or TurboDot's default.
+///
+/// Returns that the file is in no program's `assets/` (no `assets.toml`
+/// at its top), or the settings' errors.
+fn assets_why(file: &std::path::Path) -> Result<(), String> {
+    let file: PathBuf = std::path::absolute(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    match turbodot::import::settings::SettingsOfFiles::default().settings_of(&file) {
+        None => Err(format!("{} is in no program's assets/ folder: an `assets.toml` at the top of a crate's `assets/` makes one", file.display())),
+        Some(Err(errors)) => Err(errors.iter().map(|e| e.to_text("")).collect::<Vec<_>>().join("\n")),
+        Some(Ok(settings)) => {
+            print!("{}", settings.why());
+            Ok(())
+        }
+    }
 }
 
 /// The tool's exit code for a run's result, after printing its error.

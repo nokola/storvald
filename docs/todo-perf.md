@@ -1754,6 +1754,20 @@ ideas, and what the code says:
     1.5 % (2,238,797 to 2,205,085) and leaving and coming back 0.4 %;
     no other scenario moved past 0.1 %. No allocation count moved.
     PENDING - the `memcmp` callers, with the rises above.
+  - RED 2026-12-17, GitHub's run of `38e0b67` (a page tried on a phone
+    clipped to its screen, an error's explanation with a bar, gogo code
+    colored in Markdown), against `24ffe10`: a dock bar's step +0.82 %
+    (8,412,214 to 8,481,016) and a splitter's drag step +0.72 %
+    (7,563,137 to 7,617,875). Of it, the search for a pane's bar
+    (`splitter::bar_of_pane`, a `find` over two chained lists of bars) is
+    now a function of its own, +58,831 and +39,520, and `pane_limits`,
+    which held it, rose +12,400 and +15,569; the splitter's code did not
+    change, and the perf program's pages are its own, so no bar was
+    added there. Likely an inlining choice the compiler made anew. A
+    list page's first frame again +0.15 %, the controls page's +0.10 %;
+    a slide frame -0.25 %, leaving and coming back -0.12 %. No
+    allocation count moved. PENDING - `bar_of_pane` held inline again
+    (`#[inline]`, or a search with no chain), with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

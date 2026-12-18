@@ -13,7 +13,11 @@
 //! Draws in the lists' order: letters wait, and are copied in before a
 //! box that covers them is drawn.
 //!
-//! Not drawn (`NotDrawn`): pictures, gradients, arcs, stretched text,
+//! Pictures made of outlines (an SVG) are letters too: the text engine
+//! makes their pixels into its color atlas, and they are copied as an
+//! emoji is.
+//!
+//! Not drawn (`NotDrawn`): other pictures, gradients, arcs, stretched text,
 //! carets and selections, everything turned, swung or wedge-clipped,
 //! surfaces, letters too big for a sheet. They show with the GPU's first
 //! frame.
@@ -88,6 +92,9 @@ struct Letter {
     quad: GlyphQuad,
     color: [u8; 4],
     clip: [i32; 4],
+    /// `color` tints the texels' colors too: a picture's `tint=`. An
+    /// emoji takes the text color's alpha alone.
+    is_tint: bool,
 }
 
 /// Draws a program's draw lists into a picture on the CPU, frame after
@@ -376,6 +383,26 @@ impl CpuRenderer {
                     self.quads = quads;
                     self.run_rects = run_rects;
                 }
+                Draw::Image { rect, image, tint, fit, .. } if text.has_outlines(*image) => {
+                    // As the GPU renderer draws it: the whole picture's
+                    // pixels at the size shown, the part its fit shows.
+                    let r: [f32; 4] = px_box(rect, scale);
+                    let Some(size) = text.outlines_size(*image) else { continue };
+                    let (whole, shown) = fit.place(r, size);
+                    let Some(glyph) = text.outline_quad(*image, whole) else { continue };
+                    if glyph.big_glyph.is_some() {
+                        self.facts.not_drawn.big_letters += 1;
+                        continue;
+                    }
+                    let ([x, y, w, h], uv) = glyph.shown_part(shown);
+                    let quad: GlyphQuad = GlyphQuad { x: Px(x.round()), y: Px(y.round()), w: Px(w.round()), h: Px(h.round()), uv, ..glyph };
+                    let clip: [i32; 4] = self.clip();
+                    self.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
+                    self.add_letter(quad, tint.0, clip);
+                    if let Some(letter) = self.waiting.last_mut() {
+                        letter.is_tint = true;
+                    }
+                }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
                 Draw::CheckMark { rect, color, thickness } => {
                     let r: [f32; 4] = px(rect, scale);
@@ -487,7 +514,7 @@ impl CpuRenderer {
         if let Some(b) = self.waiting_boxes.last_mut() {
             *b = [b[0].min(left), b[1].min(top), b[2].max(right), b[3].max(bottom)];
         }
-        self.waiting.push(Letter { quad, color, clip });
+        self.waiting.push(Letter { quad, color, clip, is_tint: false });
     }
 }
 
@@ -520,6 +547,9 @@ fn copy_letter(picture: &mut [u8], width: i32, atlas: &Atlas, letter: &Letter) {
             let at: usize = (row + x as usize) * 4;
             let (cover, source): (u32, [u32; 3]) = if bytes == 1 {
                 (texels[texel] as u32 * alpha / 255, [blue, green, red])
+            } else if letter.is_tint {
+                // A picture: its own colors times its tint.
+                (texels[texel + 3] as u32 * alpha / 255, [texels[texel + 2] as u32 * blue / 255, texels[texel + 1] as u32 * green / 255, texels[texel] as u32 * red / 255])
             } else {
                 // An emoji: its own colors, the text's alpha only.
                 (texels[texel + 3] as u32 * alpha / 255, [texels[texel + 2] as u32, texels[texel + 1] as u32, texels[texel] as u32])

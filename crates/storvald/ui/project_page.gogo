@@ -10,8 +10,10 @@ View projectPage background=$back {
     Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
         // In italic: a file that was looked at. The next one takes its
         // place, until a double click here or in the tree keeps it.
-        template Tab $title="", $close_button=visible, $is_temporary=false {
+        // Its file's icon, as the tree shows it.
+        template Tab $title="", $icon="", $close_button=visible, $is_temporary=false {
             Row spacing=8, height=fill, padding_left=10, padding_right=10 {
+                Image icon source=$icon, width=16, height=16, valign=center
                 Label title text=$title, italic=$is_temporary, font_size=13, font_color=$ink, valign=center
                 Button close .TabClose text="x", visibility=$close_button, valign=center, on:activate=PaneClosed
             }
@@ -38,39 +40,51 @@ View projectPage background=$back {
                     }
                     // The tree runs from edge to edge of its side, so a row takes
                     // the mouse on all of it: the room at its left is the row's.
-                    // A row's arrow is its own text: `when opened` turns it and
-                    // `when leaf` (a file) takes it away, its room kept so the
-                    // names of a folder and a file start in one line.
+                    // A row's arrow is a picture of its own: `when opened` turns
+                    // it down and `when leaf` (a file) takes it away, its room
+                    // kept so the icons of a folder and a file start in one
+                    // line. Then the icon of the file's kind; a folder's opens
+                    // with it.
                     // `row_height=`: rows are made for the files in view only, so a
                     // folder of thousands opens as fast as a small one.
                     Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:double_click=FileKept, on:open=FolderOpened {
                         // A todo file (`todo*.md`) with items that have a status (TODO,
                         // DONE, …): how much of them is completed, and what is left. The
                         // page counts again as the file is saved.
-                        template TreeItem for_type=tracker, row_height=48, $title="", $left="", $percent=0, $percent_text="" {
-                            // 26: where a file's name starts beside its arrow's
-                            // room.
-                            Column padding=4, padding_left=26, padding_right=14, spacing=2 {
-                                Row width=fill {
-                                    Label trackerTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                    Label percentText text=$percent_text, font_size=12, font_color=$ink
+                        template TreeItem for_type=tracker, row_height=48, $title="", $icon="", $left="", $percent=0, $percent_text="" {
+                            // 30: where a file's icon starts beside its arrow's
+                            // room. Its icon is the checked box once all of it
+                            // is done.
+                            Row padding=4, padding_left=30, padding_right=14, spacing=4 {
+                                Image trackerIcon source=$icon, width=16, height=16
+                                Column width=fill, spacing=2 {
+                                    Row width=fill {
+                                        Label trackerTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                        Label percentText text=$percent_text, font_size=12, font_color=$ink
+                                    }
+                                    Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
+                                    ProgressBar bar value=$percent, width=fill
                                 }
-                                Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
-                                ProgressBar bar value=$percent, width=fill
                             }
                             when hovered background=$hover
                             when selected background=$pick
                             when held background=$pick
                         }
-                        template TreeItem $title="", $percent_text="" {
+                        template TreeItem $title="", $icon="", $percent_text="" {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
-                                Label arrow text=">", width=12, font_size=12, font_color=$dim
+                                Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
+                                Image icon source=$icon, width=16, height=16, valign=center
+                                Image openIcon source="res://assets/icons/folder-open.svg", width=16, height=16, valign=center, visibility=gone
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
                                 // A folder's: how much of the todo files in it is
                                 // done, at any depth.
                                 Label percentText text=$percent_text, font_size=12, font_color=$ink
                             }
-                            when opened arrow.text="v"
+                            when opened {
+                                arrow.source = "res://assets/icons/arrow-open.svg"
+                                icon.visibility = gone
+                                openIcon.visibility = visible
+                            }
                             when leaf arrow.visibility=space_only
                             // The row's own looks, from edge to edge. A press
                             // looks picked at once.
@@ -82,14 +96,14 @@ View projectPage background=$back {
                             Column padding=10 { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
                         }
                         repeat rows by $item.path {
-                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.name, left=$item.left, percent=$item.percent, percent_text=$item.percent_text
+                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.name, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text
                         }
                     }
                 }
             }
             Tabs editors {
                 repeat openFiles by $item.path {
-                    Pane file title=$item.name, is_temporary=$item.is_temporary, min_width=200 {
+                    Pane file title=$item.name, icon=$item.icon, is_temporary=$item.is_temporary, min_width=200 {
                         Column width=fill, height=fill {
                             Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4 {
                                 // Where it lies: two files may have one name.
@@ -133,6 +147,7 @@ View projectPage background=$back {
             repeat goToRows by $item.path {
                 ListItem padding=4, padding_left=8, padding_right=8 {
                     Row width=fill, spacing=10 {
+                        Image source=$item.icon, width=16, height=16, valign=center
                         Label text=$item.name, font_size=13, font_color=$ink
                         // Its folder: two files may have one name.
                         Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=center

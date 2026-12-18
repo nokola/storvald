@@ -30,6 +30,35 @@ pub enum Fit {
     Distort,
 }
 
+impl Fit {
+    /// Where a picture of `size` (its own pixels) goes in `rect` (x, y,
+    /// width, height, in the rect's units): the whole picture's rect, and
+    /// the part of it that shows as fractions of it (left, top, right,
+    /// bottom). `Cover` shows a part; the others show all.
+    ///
+    /// Needed in one place for every renderer of pictures: the GPU's
+    /// textures and the outlines pictures it and the CPU's first frame
+    /// draw from the color atlas.
+    pub fn place(self, rect: [f32; 4], size: [f32; 2]) -> ([f32; 4], [f32; 4]) {
+        let [x, y, w, h] = rect;
+        let (pw, ph): (f32, f32) = (size[0].max(f32::MIN_POSITIVE), size[1].max(f32::MIN_POSITIVE));
+        match self {
+            Fit::Contain => {
+                let scale: f32 = (w / pw).min(h / ph);
+                let (sw, sh) = (pw * scale, ph * scale);
+                ([x + (w - sw) / 2.0, y + (h - sh) / 2.0, sw, sh], [0.0, 0.0, 1.0, 1.0])
+            }
+            Fit::Cover => {
+                let scale: f32 = (w / pw).max(h / ph);
+                let (sw, sh) = (pw * scale, ph * scale);
+                let (shown_w, shown_h) = (w / sw, h / sh);
+                ([x + (w - sw) / 2.0, y + (h - sh) / 2.0, sw, sh], [(1.0 - shown_w) / 2.0, (1.0 - shown_h) / 2.0, (1.0 + shown_w) / 2.0, (1.0 + shown_h) / 2.0])
+            }
+            Fit::Distort => (rect, [0.0, 0.0, 1.0, 1.0]),
+        }
+    }
+}
+
 /// `sampling=` on an Image: `Smooth` blends between texels, `Pixel`
 /// shows each texel as a hard block (the canvas zoomed far in).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

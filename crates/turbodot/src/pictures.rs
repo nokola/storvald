@@ -14,12 +14,23 @@
 //!   live page names it, and is decoded again at its next show.
 //!
 //! Decodes png and jpeg. Cargo features `webp` and `bmp` add those.
+//!
+//! A picture made of outlines (an SVG, imported at the build) is not
+//! decoded: the text engine draws it into its color atlas at the size a
+//! page shows it (`gogo_text::TextEngine::outline_quad`).
 
+use gogo_ui::outlines::Outlines;
 use gogo_ui::prop::{Loading, PropValue};
 use gogo_ui::reload::{BuildTables, BuiltPage};
 use gogo_ui::{ImageKey, Images, Kind, PropKey, Value, WholeSizePx};
 
 use crate::pages::{ImageTable, PictureFile};
+
+/// The pixels of a picture made of outlines at a size: what a tool that
+/// shows an SVG as a picture of its own draws (Storvald, an SVG opened as
+/// a file). Pages draw outlines through the text engine, sized to their
+/// boxes.
+pub use gogo_text::outline_pixels;
 
 /// Picture table of a program at its start: every picture the build
 /// holds, with its file bytes still to decode, its size read from the
@@ -38,6 +49,7 @@ pub fn image_table(tables: &'static BuildTables<'static>, release_unused: &[Imag
         sizes.push(bytes.and_then(picture_size));
         pending.push(bytes.map(PictureFile::Built));
     }
+    // `ImageTable::new` leaves outlines out of what waits to decode.
     let mut table: ImageTable = ImageTable::new(keys, pending, is_lazy, sizes);
     table.set_release_unused(release_unused);
     table
@@ -50,6 +62,12 @@ pub fn image_table(tables: &'static BuildTables<'static>, release_unused: &[Imag
 pub fn picture_size(bytes: &[u8]) -> Option<WholeSizePx> {
     if let Some(size) = gogo_ui::atlas::picture_size(bytes) {
         return Some(size);
+    }
+    if Outlines::is_outlines(bytes) {
+        // Its own size may have a fraction (an SVG's `width="16.5"`): the
+        // nearest whole pixels, one at least.
+        let [w, h] = Outlines::size_of(bytes).ok()?;
+        return Some(WholeSizePx { w: (w.round() as u32).max(1), h: (h.round() as u32).max(1) });
     }
     other_format_size(bytes)
 }
@@ -210,10 +228,11 @@ mod loader {
         /// A lazy picture sent to the thread stays "to decode" until its
         /// pixels are uploaded here, in a later frame. Decoded lazy
         /// pictures are uploaded for `LATE_PICTURES_TIME_PER_FRAME`, one
-        /// at least; the others come in next frames. A decoded picture
-        /// these commands do not name is left for a piece of warming
-        /// (`upload_decoded`): a page made ahead costs no frame its
-        /// pictures.
+        /// at least, then decoded pictures of a load group that loads
+        /// while that time lasts; the others come in next frames. Any
+        /// other decoded picture these commands do not name is left for
+        /// a piece of warming (`upload_decoded`): a page made ahead costs
+        /// no frame its pictures.
         ///
         /// Returns how many pictures it uploaded.
         pub fn upload_for_draws(&mut self, images: &mut ImageTable, renderer: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, lazy: LazyPictures, add_wanted: impl FnOnce(&mut Vec<ImageKey>)) -> usize {
@@ -253,7 +272,11 @@ mod loader {
                 let Some(file) = images.pending_file(key).cloned() else { continue };
                 if lazy == LazyPictures::OnThread && images.is_lazy(key) {
                     // Sent once; uploaded above, once it is decoded.
-                    self.lazy_decoder.request(key, file);
+                    let is_sent_now: bool = self.lazy_decoder.request(key, file);
+                    if is_sent_now && images.groups.is_of_group_not_asked(key) {
+                        let group: &str = images.groups.group_of(key).map_or("?", |group| images.groups.name(group));
+                        log::warn!("TURBODOT_PICTURE {} shows before a page asked for its load group `{group}`: it loads late, as a `loading=lazy` picture", images.name(key));
+                    }
                     continue;
                 }
                 // Wanted in this frame. Decoded ahead and left above
@@ -269,7 +292,34 @@ mod loader {
                 log::info!("TURBODOT_PICTURE {} {width}x{height} decoded in {} ms", images.name(key), start.elapsed().as_millis());
                 uploaded += 1;
             }
+            // Decoded pictures of a load group that loads, oldest first,
+            // while this frame's time for late pictures lasts: a level's
+            // art that lands holds no frame.
+            let mut at: usize = 0;
+            while at < self.decoded.len() {
+                if !images.groups.is_of_loading_group(self.decoded[at].key) {
+                    at += 1;
+                    continue;
+                }
+                if uploaded != 0 && until.is_some_and(|until| Instant::now() >= until) {
+                    break;
+                }
+                let Some(landed) = self.decoded.remove(at) else { break };
+                uploaded += upload_one(images, renderer, device, queue, landed);
+            }
             uploaded
+        }
+
+        /// Sends the decode thread each picture of a load group a page
+        /// asked for (`Assets::load_group`) since the last call. No decode
+        /// and no upload on caller's thread: frames upload them
+        /// (`upload_for_draws`), a few at a frame.
+        pub fn request_load_groups(&mut self, images: &mut ImageTable) {
+            if !images.groups.take_request_due() {
+                return;
+            }
+            let images: &ImageTable = images;
+            self.request_ahead(images, |wanted| images.groups.loading_pictures(wanted));
         }
 
         /// Moves what the decode thread finished since last call to the
@@ -436,10 +486,13 @@ mod loader {
 
     impl LazyDecoder {
         /// Sends `key` to the thread, unless it went already.
-        fn request(&mut self, key: ImageKey, file: PictureFile) {
+        ///
+        /// Returns true when it sent `key` now, false when it was sent
+        /// before.
+        fn request(&mut self, key: ImageKey, file: PictureFile) -> bool {
             let index: usize = key.index();
             if self.is_requested.get(index).copied().unwrap_or(false) {
-                return;
+                return false;
             }
             if self.is_requested.len() <= index {
                 self.is_requested.resize(index + 1, false);
@@ -449,6 +502,7 @@ mod loader {
             if sender.send(Request { key, file, sent_at: Instant::now() }).is_ok() {
                 self.in_flight += 1;
             }
+            true
         }
 
         /// Lets `key` be sent again: its picture was freed after it
@@ -644,6 +698,55 @@ mod loader {
             assert_eq!(loader.upload_decoded(&mut images, &mut renderer, &gpu.device, &gpu.queue, past), 1);
             assert!(images.pending_bytes(c).is_none() && !loader.has_decoded());
             assert!(!loader.request_ahead(&images, |wanted| wanted.extend([a, b, c])), "none to come");
+        }
+
+        /// A load group a page asks for: its pictures go to the decode
+        /// thread, and frames upload them, one at least when the time for
+        /// late pictures is over, though no frame draws them. The page
+        /// hears the group loaded after the last one. Unloaded, the
+        /// group's pictures no page shows leave the GPU.
+        ///
+        /// Ignored unless asked for: needs a GPU adapter.
+        #[test]
+        #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+        fn a_load_group_loads_a_few_pictures_a_frame_and_is_freed_together() {
+            let gpu: crate::gpu::Gpu = crate::gpu::Gpu::new().expect("this test needs a GPU adapter");
+            let mut renderer: UiRenderer = UiRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, None);
+            let names: [&str; 3] = ["res://assets/a.png", "res://assets/b.png", "res://assets/c.png"];
+            let keys = gogo_ui::Images::from_names(names);
+            let [a, b, c]: [ImageKey; 3] = names.map(|name| keys.get(name).expect("the key"));
+            let mut images: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(png_bytes())); 3], vec![false; 3], vec![Some(WholeSizePx::new(2, 2)); 3]);
+            let forest: crate::LoadGroup = crate::LoadGroup::from_index(0);
+            const LOADS: crate::PictureLoads = crate::PictureLoads { pictures: &[("res://assets/a.png", crate::PictureLoad::Group(crate::LoadGroup::from_index(0))), ("res://assets/b.png", crate::PictureLoad::Group(crate::LoadGroup::from_index(0)))], groups: &["forest"] };
+            images.set_loads(&LOADS);
+            let mut loader: PictureLoader = PictureLoader::default();
+            let past: Instant = Instant::now();
+            let page: crate::pages::PageId = crate::pages::PageId::from_index(2);
+
+            images.load_group(forest, Some(page));
+            loader.request_load_groups(&mut images);
+            assert!(loader.is_loading(), "on the decode thread");
+            let deadline: Instant = Instant::now() + Duration::from_secs(5);
+            while loader.decoded.len() < 2 {
+                assert!(Instant::now() < deadline, "the pictures never landed");
+                loader.take_decoded();
+                std::thread::yield_now();
+            }
+            // A frame that draws c alone, its time for late pictures over.
+            assert_eq!(loader.upload_for_draws_until(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, Some(past), |wanted| wanted.push(c)), 1, "c, decoded in the frame: the group waits");
+            assert_eq!(loader.upload_for_draws_until(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, Some(past), |_| {}), 1, "one at least, though no frame draws it");
+            images.tell_loaded_groups();
+            assert!(images.groups.take_to_tell().is_empty() && images.group_progress(forest).loaded == 1, "one of two");
+            assert_eq!(loader.upload_for_draws_until(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, Some(past), |_| {}), 1);
+            images.tell_loaded_groups();
+            assert_eq!(images.groups.take_to_tell(), [(page, forest)]);
+            assert!(images.pending_bytes(a).is_none() && images.pending_bytes(b).is_none());
+
+            images.unload_group(forest);
+            assert!(images.groups.take_release_due());
+            assert_eq!(loader.release_unshown(&mut images, &mut renderer, &gpu.device, |live| live[a.index()] = true), 1, "b: a live page shows a");
+            assert!(images.pending_bytes(b).is_some() && images.pending_bytes(c).is_none(), "c is in no group: it stays");
+            assert!(images.is_lazy(b), "shown again, it loads late");
         }
 
         /// A piece of warming whose time is over uploads one of two

@@ -284,7 +284,7 @@ fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn checked_files() -> Vec<(PathBuf, String)> {
     let root: PathBuf = repo_root();
     let mut out: Vec<(PathBuf, String)> = Vec::new();
-    for name in ["README.md", "docs/gogo-spec.md", "docs/REFERENCE.md", "docs/COOKBOOK.md", "docs/gogo-errors.md"] {
+    for name in ["README.md", "docs/gogo-spec.md", "docs/REFERENCE.md", "docs/COOKBOOK.md", "docs/gogo-errors.md", "docs/asset-errors.md"] {
         out.push((root.join(name), name.to_string()));
     }
     let cards_dir: PathBuf = root.join("docs/cards");

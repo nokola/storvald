@@ -190,7 +190,8 @@ fn sample_value(page: &Page, field: &str, node: NodeId, key: PropKey, row: usize
         _ if key.is_number() => ItemValue::Num(1.0),
         PropKey::Font => ItemValue::Font(None),
         // A picture or a link of a made-up name would show a mistake.
-        PropKey::Source | PropKey::Url => ItemValue::Str(String::new()),
+        PropKey::Source => ItemValue::Picture(crate::page::NO_IMAGE),
+        PropKey::Url => ItemValue::Str(String::new()),
         _ => ItemValue::Str(sample_text(field, row)),
     }
 }

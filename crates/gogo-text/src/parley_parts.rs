@@ -2336,6 +2336,7 @@ impl TextEngine {
             room_own: Vec::new(),
             room_old: Vec::new(),
             big_glyphs: HashMap::new(),
+            outlines: Default::default(),
             big_glyph_bytes: 0,
             big_glyph_clock: 0,
             big_glyphs_checked_at: 0,

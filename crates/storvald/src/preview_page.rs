@@ -331,7 +331,13 @@ fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_wid
 /// fix it.
 const ERROR_CATALOG: &str = include_str!("../assets/gogo-errors.md");
 
-/// The entry of gogo's error catalog for the code `code` (`G2028`), as
+/// TurboDot's catalog of the import's errors, `docs/asset-errors.md` (a
+/// copy the program carries, as `ERROR_CATALOG`): the entries of `A`
+/// codes, an SVG a page names that the import refused.
+const ASSET_ERROR_CATALOG: &str = include_str!("../assets/asset-errors.md");
+
+/// The entry of gogo's error catalog for the code `code` (`G2028`), or of
+/// the asset error catalog for an `A` code (`A0002`), as
 /// Markdown: `Explanation of Error G2028` in bold, the entry's name, then
 /// what it says, up to the next entry. `None` for a code the catalog has
 /// no entry for.
@@ -339,8 +345,9 @@ const ERROR_CATALOG: &str = include_str!("../assets/gogo-errors.md");
 /// Needed so the preview explains a mistake where it shows it, with no
 /// search in the docs.
 fn error_card(code: &str) -> Option<String> {
-    let start: usize = ERROR_CATALOG.find(&format!("\n## {code} — "))? + 1;
-    let (title, rest): (&str, &str) = ERROR_CATALOG[start..].split_once('\n')?;
+    let catalog: &str = if code.starts_with('A') { ASSET_ERROR_CATALOG } else { ERROR_CATALOG };
+    let start: usize = catalog.find(&format!("\n## {code} — "))? + 1;
+    let (title, rest): (&str, &str) = catalog[start..].split_once('\n')?;
     let body: &str = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
     // The entry's own name, after its code: `unknown property`.
     let name: &str = title.split_once(" — ").map_or("", |(_, name)| name);
@@ -614,7 +621,17 @@ fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
             problem = Some(format!("Not found: {}", file.name));
         }
     }
-    Preview { page: Some(page), problem, code: None, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
+    // An SVG the import refused shows nothing: the page shows, and over
+    // it why, with the SVG's line, as a mistake of the page's own.
+    let mut code: Option<String> = None;
+    if problem.is_none()
+        && let Some(refused) = page.import_errors().first()
+    {
+        let file: String = Path::new(&refused.file).strip_prefix(folder).map_or_else(|_| refused.file.clone(), |inside| inside.to_string_lossy().replace('\\', "/"));
+        problem = Some(Diagnostic { file, ..refused.clone() }.to_text(""));
+        code = Some(refused.code.clone());
+    }
+    Preview { page: Some(page), problem, code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
 }
 
 /// The page made by one `.gogo` file, beside its text.

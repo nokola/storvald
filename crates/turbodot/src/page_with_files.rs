@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gogo_ui::{Compiled, ImageKey, NO_IMAGE, Page};
+use gogo_ui::{Compiled, Diagnostic, ImageKey, NO_IMAGE, Page};
 
 use crate::pages::UiAssets;
 
@@ -28,6 +28,9 @@ pub struct PageWithFiles {
     /// Each font file the page names by `res://`, with what it holds and
     /// the key of its face in the program's text engine.
     fonts: Vec<FileRead<Vec<u8>>>,
+    /// Why a picture file shows nothing: the import's error for an SVG it
+    /// refused, named with the SVG's path and line.
+    import_errors: Vec<Diagnostic>,
 }
 
 /// A file a page names, and when it was read, what it holds (`B`) with
@@ -58,11 +61,38 @@ impl PageWithFiles {
     /// WARNING: reads every file, and hashes what each holds: call it on a
     /// thread.
     pub fn read<P: AsRef<Path>>(compiled: Compiled, res_folders: &[P]) -> PageWithFiles {
-        let pictures: Vec<FileRead<Arc<[u8]>>> = compiled.images.names.iter().map(|name| read_file(name, res_folders, Arc::from)).collect();
+        let mut import_errors: Vec<Diagnostic> = Vec::new();
+        #[cfg(feature = "import")]
+        let mut settings = crate::import::settings::SettingsOfFiles::default();
+        let pictures: Vec<FileRead<Arc<[u8]>>> = compiled
+            .images
+            .names
+            .iter()
+            .map(|name| {
+                let (file, read) = read_file(name, res_folders, |bytes| bytes);
+                #[cfg(feature = "import")]
+                let mut imported = |path: &Path, bytes: Vec<u8>| imported(path, bytes, &mut settings);
+                let read = read.and_then(|(key, bytes)| match imported(&file.path, bytes) {
+                    Ok(bytes) => Some((key, Arc::from(bytes))),
+                    Err(e) => {
+                        import_errors.push(e.in_file(&file.path.display().to_string()));
+                        None
+                    }
+                });
+                (file, read)
+            })
+            .collect();
         let fonts: Vec<FileRead<Vec<u8>>> = compiled.page.font_files().into_iter().filter(|name| name.starts_with("res://")).map(|name| read_file(name, res_folders, |bytes| bytes)).collect();
         let mut page: Page = compiled.page;
         page.drop_translation_keys();
-        PageWithFiles { page, pictures, fonts }
+        PageWithFiles { page, pictures, fonts, import_errors }
+    }
+
+    /// Why picture files the page names show nothing: the import's errors
+    /// for SVGs it refused, each with the SVG's path and line. A tool
+    /// shows them as it shows the page's own errors.
+    pub fn import_errors(&self) -> &[Diagnostic] {
+        &self.import_errors
     }
 
     /// The page, its pictures and fonts still the file's.
@@ -80,8 +110,8 @@ impl PageWithFiles {
     /// each of its fonts with a face of its text engine. A file that was
     /// not found shows nothing (a picture), or the default face (a font).
     pub(crate) fn into_page(self, assets: &mut UiAssets) -> Page {
-        let PageWithFiles { mut page, pictures, fonts } = self;
-        let keys: Vec<ImageKey> = pictures.into_iter().map(|(_, read)| read.map_or(NO_IMAGE, |(name, bytes)| assets.images.add_file(&name, bytes))).collect();
+        let PageWithFiles { mut page, pictures, fonts, .. } = self;
+        let keys: Vec<ImageKey> = pictures.into_iter().map(|(_, read)| read.map_or(NO_IMAGE, |(name, bytes)| assets.add_picture_file(&name, bytes))).collect();
         page.map_pictures(&keys);
         let mut faces: Vec<(String, String)> = Vec::with_capacity(fonts.len());
         for (file, read) in fonts {
@@ -95,6 +125,38 @@ impl PageWithFiles {
         page.map_fonts(|name| faces.iter().find(|(file, _)| file == name).map(|(_, key)| key.clone()));
         page
     }
+}
+
+/// What the program keeps of the picture file at `path`: an SVG's
+/// outlines, made by the import (`turbodot::import`); any other file as
+/// it is.
+///
+/// The settings of `assets.toml` (`settings`) apply, as at a build: an SVG
+/// they keep as a picture is drawn into pixels.
+///
+/// Returns the import's error for an SVG it refuses, or for its folder's
+/// settings, or for any SVG in a program built without the `import`
+/// feature, which can't show one.
+#[cfg(feature = "import")]
+fn imported(path: &Path, bytes: Vec<u8>, settings: &mut crate::import::settings::SettingsOfFiles) -> Result<Vec<u8>, Diagnostic> {
+    let is_svg: bool = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !is_svg {
+        return Ok(bytes);
+    }
+    match settings.settings_of(path) {
+        Some(Err(errors)) => Err(errors.into_iter().next().expect("an error at least")),
+        Some(Ok(s)) if s.svg.value == crate::import::settings::SvgAs::Picture => crate::import::svg_kept_as_picture(&bytes, &s.picture_scales.value).map(|picture| picture.to_bytes()),
+        _ => crate::import::svg_outlines_bytes(&bytes),
+    }
+}
+
+#[cfg(not(feature = "import"))]
+fn imported(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {
+    let is_svg: bool = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !is_svg {
+        return Ok(bytes);
+    }
+    Err(Diagnostic::error("A0009", 0, "an SVG read while the program runs is imported by TurboDot's `import` feature, which this program is built without"))
 }
 
 /// Reads the file `name` (`res://assets/a.png`) names under the first of

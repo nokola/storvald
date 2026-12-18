@@ -1,0 +1,7 @@
+# Storvald's assets: with this file at the top of `assets/`, every picture
+# and sound in it goes into the program, each with a name in Rust
+# (`ui::assets::icons::FOLDER` is `icons/folder.svg`). No setting is
+# written, so each file takes TurboDot's defaults: the icons are drawn as
+# outlines (`svg = "outlines"`), sharp at any size, in the first frame
+# that shows them (`load = "start"`). The settings and their order are in
+# TurboDot's crate docs, "Your app's assets" (`crates/turbodot/src/lib.rs`).

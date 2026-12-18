@@ -46,8 +46,9 @@ const GONE_NOTE: &str = "Missing file";
 pub enum FileContent {
     Markdown(ReadText),
     Text(ReadText),
-    /// Its size, then four bytes a pixel.
-    Picture(WholeSizePx, Vec<u8>),
+    /// Its size, then four bytes a pixel, then how it is imported when it
+    /// is in a program's `assets/` (`import_settings_text`).
+    Picture(WholeSizePx, Vec<u8>, Option<ReadText>),
     /// A file that does not show: what it is, in words.
     Note(String),
 }
@@ -105,6 +106,7 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
     let size: String = size_in_words(length);
     let is: String = if ending.is_empty() { size.clone() } else { format!("{} file, {size}", ending.to_uppercase()) };
     let is_picture: bool = matches!(ending.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
+    let is_svg: bool = ending == "svg";
     let most: u64 = if is_picture { MAX_PICTURE_BYTES } else { MAX_TEXT_BYTES };
     if length > most {
         return FileContent::Note(format!("{is}\nToo large to show: {} at most.", size_in_words(most)));
@@ -113,10 +115,17 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
         Ok(bytes) => bytes,
         Err(why) => return FileContent::Note(format!("{is}\nCan't read file: {why}")),
     };
+    let settings = || import_settings_text(path, is_svg).map(|text| markdown.read_markdown(text));
     if is_picture {
         return match turbodot::pictures::decode_picture(&bytes) {
-            Ok((size, rgba)) => FileContent::Picture(size, rgba),
+            Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
             Err(why) => FileContent::Note(format!("{is}\nCannot be shown: {why}")),
+        };
+    }
+    if is_svg {
+        return match svg_drawn(path, &bytes) {
+            Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
+            Err(why) => FileContent::Note(format!("{is}\nCannot be shown: {}", why.to_text(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))),
         };
     }
     match text_of(bytes) {
@@ -128,6 +137,68 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
         Some(text) => FileContent::Text(code.read_plain(text)),
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file.")),
     }
+}
+
+/// The longer side, in pixels, an SVG opened as a file is drawn at, at
+/// least: an icon of 16 shows 16 times larger.
+const SVG_SHOWN_PX: f32 = 256.0;
+
+/// The SVG `bytes` of the file at `path`, imported as a program's build
+/// imports it (its `assets.toml` settings too) and drawn at its own size,
+/// or larger, to `SVG_SHOWN_PX`.
+///
+/// Returns its size and pixels (straight RGBA), or the import's error.
+fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<(WholeSizePx, Vec<u8>), turbodot::gogo::Diagnostic> {
+    use turbodot::import::settings::{SettingsOfFiles, SvgAs};
+    let outlines = match SettingsOfFiles::default().settings_of(path) {
+        Some(Err(errors)) => return Err(errors.into_iter().next().expect("an error at least")),
+        Some(Ok(settings)) if settings.svg.value == SvgAs::Picture => turbodot::import::svg_kept_as_picture(bytes, &settings.picture_scales.value)?,
+        _ => turbodot::import::svg_outlines(bytes)?,
+    };
+    let [w, h] = outlines.size;
+    let scale: f32 = (SVG_SHOWN_PX / w.max(h).max(1.0)).clamp(1.0, 64.0);
+    let size: WholeSizePx = WholeSizePx::new(((w * scale).round() as u32).clamp(1, 4096), ((h * scale).round() as u32).clamp(1, 4096));
+    let mut rgba: Vec<u8> = turbodot::pictures::outline_pixels(&mut None, &mut None, &outlines, size.w, size.h);
+    // `set_picture` takes straight color; the drawing is premultiplied.
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let a: u32 = u32::from(pixel[3]);
+        if a != 0 && a != 255 {
+            for c in &mut pixel[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Ok((size, rgba))
+}
+
+/// How the picture at `path` is imported, as Markdown: each setting, its
+/// value and the line of `assets.toml` it comes from, a link that opens
+/// that file. `None` for a picture in no program's `assets/` (no
+/// `assets.toml` at its top). An SVG's settings all; another picture's,
+/// how it loads.
+fn import_settings_text(path: &Path, is_svg: bool) -> Option<String> {
+    use turbodot::import::settings::{From, SettingsOfFiles};
+    let settings = match SettingsOfFiles::default().settings_of(path)? {
+        Ok(settings) => settings,
+        Err(errors) => return Some(format!("**Import settings**\n\n{}", errors.iter().map(|e| format!("`{}`", e.to_text(""))).collect::<Vec<_>>().join("\n\n"))),
+    };
+    let folder: &Path = path.parent().unwrap_or(path);
+    let mut text: String = String::from("**Import settings**\n\n| Setting | Value | From |\n|---|---|---|\n");
+    for (name, value, from) in settings.lines() {
+        if !is_svg && name != "load" {
+            continue;
+        }
+        let from: String = match from {
+            From::Line { file, line } => {
+                let up: usize = folder.strip_prefix(file.parent().unwrap_or(file)).map_or(0, |inside| inside.components().count());
+                let link: String = format!("{}{}", "../".repeat(up), file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                format!("[{}:{line}]({link})", file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            }
+            From::Default => "TurboDot's default".to_string(),
+        };
+        text.push_str(&format!("| `{name}` | `{value}` | {from} |\n"));
+    }
+    Some(text)
 }
 
 /// The file a link in the file at `path` leads to, both from the project's
@@ -417,7 +488,7 @@ impl FilePage {
             self.close_find(host);
         }
         host.ui.set_visible(NAMES.text, self.shows_text);
-        host.ui.set_visible(NAMES.picture, matches!(content, FileContent::Picture(..)));
+        host.ui.set_visible(NAMES.picture_side, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
         match content {
             FileContent::Markdown(read) => {
@@ -431,10 +502,15 @@ impl FilePage {
                     self.show_line(host, line);
                 }
             }
-            FileContent::Picture(size, rgba) => {
+            FileContent::Picture(size, rgba, settings) => {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
                 host.ui.set_picture(NAMES.picture, size, rgba);
+                host.ui.set_visible(NAMES.import_settings, settings.is_some());
+                if let Some(settings) = settings {
+                    let folder: PathBuf = self.folder.join(folder_of(&self.path));
+                    host.ui.set_read_text_in(NAMES.import_settings, settings, &folder);
+                }
             }
             FileContent::Note(words) => host.ui.set_text(NAMES.note, &words),
         }

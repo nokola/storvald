@@ -72,15 +72,62 @@ fn write_pages(folder: &str) -> Result<(), String> {
 /// Returns gogo's errors, or that a file could not be read or written.
 fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPaths) -> Result<(), String> {
     let dir: PathBuf = crate_dir.join(folder);
-    gogo_ui::build_pages(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, ..BuildOptions::new(crate_dir) })?;
+    #[cfg(feature = "import")]
+    let assets: Option<crate::import::settings::AssetFolder> = read_assets(crate_dir)?;
+    #[cfg(feature = "import")]
+    let asset_names: Vec<(String, gogo_ui::AssetName)> = match &assets {
+        Some(assets) => crate::import::asset_names(assets).map_err(|errors| errors.iter().map(|e| e.to_text("")).collect::<Vec<_>>().join("\n"))?,
+        None => Vec::new(),
+    };
+    #[cfg(not(feature = "import"))]
+    let asset_names: Vec<(String, gogo_ui::AssetName)> = Vec::new();
+    #[cfg(feature = "import")]
+    let import_with_settings = |file: &Path| -> Option<Result<Vec<u8>, gogo_ui::Diagnostic>> {
+        let settings = assets.as_ref().and_then(|assets| file.strip_prefix(assets.root()).ok().map(|inside| assets.settings_of(&inside.to_string_lossy().replace('\\', "/"))));
+        crate::import::import_picture(file, settings.as_ref())
+    };
+    #[cfg(feature = "import")]
+    let import: Option<&gogo_ui::PictureImport<'_>> = Some(&import_with_settings);
+    #[cfg(not(feature = "import"))]
+    let import: Option<&gogo_ui::PictureImport<'_>> = None;
+    gogo_ui::build_pages(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, import, asset_names: &asset_names, ..BuildOptions::new(crate_dir) })?;
     let mut source: String = std::fs::read_to_string(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    #[cfg(feature = "import")]
+    let loads: Option<String> = assets.as_ref().map(crate::import::picture_loads_code);
+    #[cfg(not(feature = "import"))]
+    let loads: Option<String> = None;
+    source.push_str(&loads.unwrap_or_else(|| "/// When pictures load: each at its first show, as no `assets.toml` says otherwise.\npub static PICTURE_LOADS: turbodot::PictureLoads = turbodot::PictureLoads::NONE;\n\n".to_string()));
     let bar: &str = gogo_ui::EDIT_BAR_MODULE;
     let folder_as_code: String = match embed_paths {
         EmbedPaths::Absolute => format!("{:?}", dir.display().to_string().replace('\\', "/")),
         EmbedPaths::FromCrate => format!("concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})", format!("/{}", folder.replace('\\', "/"))),
     };
-    let _ = write!(source, "/// What `turbodot::Program` starts from: this build's fonts and tables, the folder its pages came from, and gogo's edit bar as this build compiled it.\npub static BUILT: turbodot::Built = turbodot::Built {{ fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, folder: {folder_as_code}, has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage {{ page: &{bar}::PAGE, bar: {bar}::NAMES.bar, cut: {bar}::NAMES.cut, copy: {bar}::NAMES.copy, paste: {bar}::NAMES.paste, all: {bar}::NAMES.all }} }};\n");
+    let _ = write!(source, "/// What `turbodot::Program` starts from: this build's fonts and tables, the folder its pages came from, and gogo's edit bar as this build compiled it.\npub static BUILT: turbodot::Built = turbodot::Built {{ fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, loads: PICTURE_LOADS, folder: {folder_as_code}, has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage {{ page: &{bar}::PAGE, bar: {bar}::NAMES.bar, cut: {bar}::NAMES.cut, copy: {bar}::NAMES.copy, paste: {bar}::NAMES.paste, all: {bar}::NAMES.all }} }};\n");
     std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// The program's `assets/` folder, when an `assets.toml` at its top
+/// makes it one (`turbodot::import::settings`): its pictures and sounds,
+/// each named in `assets::`, and its settings. Its warnings go to cargo.
+///
+/// Needed as a switch a program turns on: every picture and sound in
+/// the folder goes into the program, and a folder of art not shipped
+/// would make the program bigger with no word.
+///
+/// Returns `None` with no `assets/assets.toml`, or the settings' errors.
+#[cfg(feature = "import")]
+fn read_assets(crate_dir: &Path) -> Result<Option<crate::import::settings::AssetFolder>, String> {
+    let root: PathBuf = crate_dir.join("assets");
+    // A file added, renamed or set otherwise: its name and settings change.
+    println!("cargo:rerun-if-changed={}", root.display());
+    if !root.join(crate::import::settings::SETTINGS_FILE).is_file() {
+        return Ok(None);
+    }
+    let assets = crate::import::settings::AssetFolder::read(&root).map_err(|errors| errors.iter().map(|e| e.to_text("")).collect::<Vec<_>>().join("\n"))?;
+    for warning in assets.warnings() {
+        println!("cargo:warning={}", warning.to_text(""));
+    }
+    Ok(Some(assets))
 }
 
 /// File `windows_program` writes into build's output folder: the

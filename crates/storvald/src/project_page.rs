@@ -23,10 +23,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use turbodot::gogo::{Key, Mods};
+use turbodot::gogo::{ImageKey, Key, Mods};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::file_icons::icon_of;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
@@ -103,6 +104,7 @@ fn item_of(row: &FileRow, progress: Option<&Progress>) -> Item {
         ("name".to_string(), ItemValue::Str(row.name.clone())),
         ("level".to_string(), ItemValue::Int(i64::from(row.level))),
         ("is_file".to_string(), ItemValue::Bool(row.is_file)),
+        ("icon".to_string(), ItemValue::Picture(icon_of(&row.name, row.is_file, progress.filter(|_| row.is_file)))),
         ("percent_text".to_string(), ItemValue::Str(percent_text(progress))),
     ];
     if let (true, Some(progress)) = (is_tracker, progress) {
@@ -254,7 +256,7 @@ impl ProjectPage {
         host.ui.set_text(NAMES.go_to_none, note);
         let items: Vec<Item> = shown.iter().map(|path| {
             let (folder, name): (&str, &str) = path.rsplit_once('/').unwrap_or(("", path));
-            Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(name.to_string())), ("folder".to_string(), ItemValue::Str(folder.to_string()))])
+            Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(name.to_string())), ("icon".to_string(), ItemValue::Picture(icon_of(name, true, self.progress(path)))), ("folder".to_string(), ItemValue::Str(folder.to_string()))])
         }).collect();
         // An error: two rows of one path, which `shown` has not.
         let _ = host.ui.set_items(NAMES.go_to_rows, &items);
@@ -400,7 +402,9 @@ impl ProjectPage {
             .iter()
             .map(|path| {
                 let tracked: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(path.rsplit('/').next().unwrap_or(path).to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                let name: &str = path.rsplit('/').next().unwrap_or(path);
+                let icon: ImageKey = icon_of(name, true, self.progress(path));
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(name.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");

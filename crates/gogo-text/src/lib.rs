@@ -73,6 +73,7 @@ use gogo_ui::layout::{RectEpx, ShownRich, TextMeasure};
 use gogo_ui::TextAlign;
 use gogo_ui::{Epx, FontKey, FormatId, ImageKey, PointEpx, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
 
+mod outline_pictures;
 mod parley_parts;
 use parley_parts::{face_in, face_of, laid_key, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
 
@@ -275,6 +276,7 @@ pub const BIG_GLYPH_KEPT_BYTES: usize = 4 * 1024 * 1024;
 /// The font-key style suffix (`"Title#bold"`) is gogo vocabulary: the
 /// app spells it, this engine reads it.
 pub use gogo_ui::font_style::{split_style, styled_key};
+pub use outline_pictures::{OUTLINES_MAX_PX, OutlineWork, OutlinesBytes, outline_pixels};
 
 /// A face's vertical metrics in font units, read from the file at load.
 #[derive(Clone, Copy, Debug)]
@@ -1195,6 +1197,9 @@ pub struct TextEngine {
     big_glyphs_checked_at: u64,
     /// What `take_work` returns.
     work: TextWork,
+    /// Pictures made of outlines (an SVG at the build), drawn into the
+    /// color atlas at the size shown (`outline_quad`).
+    outlines: outline_pictures::OutlinePictures,
     /// The glyphs and rectangles a search for a text's places shapes
     /// into (`EpxMeasure::rich_places`), kept so it allocates nothing.
     place_glyphs: Vec<GlyphQuad>,
@@ -1422,6 +1427,7 @@ impl TextEngine {
             }
             is_any_dropped = true;
         }
+        self.start_outlines_frame();
         if !is_any_dropped {
             return;
         }
@@ -1733,6 +1739,7 @@ impl TextEngine {
                 let bit: u64 = page_bit(packed.page as u32);
                 if is_color {
                     self.color_slots.retain(|_, slot| !slot.is_some_and(|s| s.is_on_page(packed.page)));
+                    self.drop_outline_slots_on(packed.page);
                     self.host_slots.retain(|_, slot| !slot.is_some_and(|s| s.is_on_page(packed.page)));
                     self.shape_cache.retain(|_, kept| kept.emoji_pages & bit == 0);
                 } else {

@@ -37,6 +37,7 @@ pub mod call;
 pub mod file_page;
 pub mod home_page;
 pub mod open_tabs;
+pub mod file_icons;
 pub mod preview_page;
 pub mod project_files;
 pub mod project_page;

@@ -3,7 +3,9 @@ the box no minimum size unless the file asks: `width=hug` / `height=hug`
 is the picture's own size, `aspect=natural` follows its shape, and a bare
 Image (no size word) in a `Column` takes the Column's width and the
 height the picture's shape gives there. `source=` names the picture
-file, scheme first: `res://path` is an asset embedded at build time. A
+file, scheme first: `res://path` is an asset embedded at build time; an
+`.svg` is drawn at the size the box shows it, sharp at any size (see
+`source=`). A
 picture the program's code makes goes in a `Surface draw=picture`, not
 in an Image — see the `Surface` card.
 

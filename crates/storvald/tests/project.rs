@@ -410,7 +410,7 @@ fn row_says(program: &Program<AppState>, path: &str) -> (Vec<String>, Option<u32
     words.sort_by(|a, b| a.partial_cmp(b).expect("numbers"));
     bar.sort_by(f32::total_cmp);
     let percent: Option<u32> = bar.last().map(|room| (bar[0] * 100.0 / room).round() as u32);
-    (words.into_iter().map(|(_, _, word)| word).filter(|word| word != ">").collect(), percent)
+    (words.into_iter().map(|(_, _, word)| word).collect(), percent)
 }
 
 /// A `.md` file with items that have a status shows how much of them is
@@ -1158,6 +1158,96 @@ fn a_previews_own_picture_is_drawn() {
     let px: f32 = program.px_per_epx().0;
     let [red, green, blue, _] = picture.at((at.x.0 * px) as u32, (at.y.0 * px) as u32);
     assert!(red > 200 && green < 60 && blue < 60, "the picture's red: ({red}, {green}, {blue})");
+}
+
+/// A page whose Image names an SVG of the project: a red square in the
+/// middle of a clear 16 x 16, shown 64 wide.
+const SHOWS_AN_SVG: &str = "View menu background=#000000 {\n    Label hello text=\"Icon\"\n    Image dot source=\"res://art/dot.svg\", width=64, height=64\n}\n";
+const RED_SQUARE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="4" y="4" width="8" height="8" fill="#FA1414"/></svg>"##;
+
+/// Where the preview's page shows its Image `dot`, in the window.
+fn svg_shown_at(program: &mut Program<AppState>) -> RectEpx {
+    in_preview(program, "ui/menu.gogo", |_, host| {
+        let mut at: Option<RectEpx> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| at = Some(rect(host.ui, host.ui.page.find("dot").expect("the page has its Image"))));
+        at.expect("a page shows")
+    })
+    .expect("the file has a preview")
+}
+
+/// A `.gogo` file's SVG is imported for its preview, as a build imports
+/// a program's: the page shows it, sized by the SVG (64 epx wide here),
+/// drawn by the CPU's frame as by the GPU's. Saved with a filter, which
+/// the import refuses, the page shows over it the SVG's line and the
+/// code, and the error's entry under it.
+///
+/// Red when the preview reads the SVG as a picture to decode (it shows
+/// nothing), or shows no error for one the import refused.
+#[test]
+fn a_previews_svg_is_imported_and_a_refused_one_says_why() {
+    let folder: PathBuf = project("preview_svg");
+    std::fs::create_dir_all(folder.join("art")).expect("the folder can be made");
+    std::fs::write(folder.join("art/dot.svg"), RED_SQUARE_SVG).expect("written");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), SHOWS_AN_SVG).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    let shown: RectEpx = svg_shown_at(&mut program);
+    assert_eq!((shown.w, shown.h), (Epx(64.0), Epx(64.0)));
+    let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    let px: f32 = program.px_per_epx().0;
+    let at = |x: f32, y: f32| picture.at(((shown.x.0 + x) * px) as u32, ((shown.y.0 + y) * px) as u32);
+    let [red, green, blue, _] = at(32.0, 32.0);
+    assert!(red > 200 && green < 60 && blue < 60, "the square's red in its middle: ({red}, {green}, {blue})");
+    let [red, green, blue, _] = at(4.0, 4.0);
+    assert!(red < 40 && green < 40 && blue < 40, "the page's black around the square, where the SVG is clear: ({red}, {green}, {blue})");
+
+    std::fs::write(folder.join("art/dot.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">\n<defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"1\"/></filter></defs>\n<rect width=\"8\" height=\"8\" filter=\"url(#b)\"/>\n</svg>\n").expect("written");
+    assert!(program.files_changed(&[folder.join("art/dot.svg")]));
+    let (problem, words) = previewed(&mut program, "ui/menu.gogo", "hello");
+    assert_eq!(words, Some("Icon".to_string()), "the page shows, without the SVG");
+    let problem: String = problem.expect("why the SVG shows nothing");
+    assert!(problem.starts_with("art/dot.svg:3: error A0002:"), "the SVG's file and line, and the code: {problem}");
+    let card: String = error_card_shown(&mut program, "ui/menu.gogo").expect("the code's entry");
+    assert!(card.starts_with("**Explanation of Error A0002**"), "{card}");
+}
+
+/// A previewed page's SVG is the same pixels in the CPU's first frame as
+/// in the GPU's frames: both copy them from the text engine's color
+/// atlas, where they were drawn once.
+///
+/// Red when the CPU draws the SVG in other pixels than the GPU, or not at
+/// all.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_previews_svg_is_the_same_pixels_on_the_cpu_and_the_gpu() {
+    let folder: PathBuf = project("preview_svg_gpu");
+    std::fs::create_dir_all(folder.join("art")).expect("the folder can be made");
+    std::fs::write(folder.join("art/dot.svg"), std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/shader.svg")).expect("Storvald's shader icon")).expect("written");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), SHOWS_AN_SVG).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    let shown: RectEpx = svg_shown_at(&mut program);
+    let cpu: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    let gpu: Picture = Gpu::new().expect("this test needs a GPU adapter").draw_program(&mut program).expect("the window is drawn");
+    let px: f32 = program.px_per_epx().0;
+    let (left, top) = ((shown.x.0 * px).round() as u32, (shown.y.0 * px).round() as u32);
+    let side: u32 = (64.0 * px).round() as u32;
+    let mut largest: u8 = 0;
+    let mut colored: usize = 0;
+    for y in top..top + side {
+        for x in left..left + side {
+            let (a, b) = (cpu.at(x, y), gpu.at(x, y));
+            largest = largest.max((0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0));
+            colored += usize::from(a[0] > 100 && a[2] > 100);
+        }
+    }
+    assert!(colored > (side * side / 3) as usize, "the CPU draws the icon's purple: {colored} pixels");
+    // Rounding apart: the CPU mixes a texel over the page in whole bytes.
+    assert!(largest <= 2, "the CPU's pixels are the GPU's: {largest} apart at most");
 }
 
 /// A `.gogo` file's page is laid out on the screen its preview's toolbar
@@ -2471,4 +2561,136 @@ fn a_gogo_file_comes_back_with_its_page() {
     read_to_the_end(&mut program);
     assert!(is_preview_shown(&mut program, "ui/menu.gogo"));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Back again".to_string())));
+}
+
+/// The icons of the rows of `rows` (a repeat of the page under the tabs)
+/// that show, by each row's key: the rects of its Images that show, left
+/// to right.
+fn icons_in(program: &Program<AppState>, rows: impl turbodot::gogo::repeat::RepeatName) -> Vec<(String, Vec<RectEpx>)> {
+    let ui: &PageUi = content(program);
+    ui.rows(rows)
+        .into_iter()
+        .filter_map(|row| {
+            let Some(ItemKey::Str(path)) = ui.runtime.item_key(&ui.page, row) else { return None };
+            let mut icons: Vec<RectEpx> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image).map(|node| rect(ui, node)).filter(|r| r.w > Epx::ZERO && r.h > Epx::ZERO).collect();
+            icons.sort_by(|a, b| a.x.0.total_cmp(&b.x.0));
+            Some((path.clone(), icons))
+        })
+        .collect()
+}
+
+/// The color the CPU's frame shows at `at` of `icon` (a 16-epx icon's
+/// own units: 0 to 16).
+fn icon_color(picture: &Picture, px: f32, icon: RectEpx, at: (f32, f32)) -> [u8; 3] {
+    let [red, green, blue, _] = picture.at(((icon.x.0 + at.0) * px) as u32, ((icon.y.0 + at.1) * px) as u32);
+    [red, green, blue]
+}
+
+/// The brightest color the CPU's frame shows in `area` (left, top, right,
+/// bottom) of `icon`, in the icon's own units: for a thin line, whose
+/// pixels are partly covered.
+fn icon_brightest(picture: &Picture, px: f32, icon: RectEpx, area: [f32; 4]) -> [u8; 3] {
+    let mut best: [u8; 3] = [0; 3];
+    let (x0, y0, x1, y1) = (((icon.x.0 + area[0]) * px) as u32, ((icon.y.0 + area[1]) * px) as u32, ((icon.x.0 + area[2]) * px) as u32, ((icon.y.0 + area[3]) * px) as u32);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let [red, green, blue, _] = picture.at(x, y);
+            if u32::from(red) + u32::from(green) + u32::from(blue) > best.iter().map(|c| u32::from(*c)).sum::<u32>() {
+                best = [red, green, blue];
+            }
+        }
+    }
+    best
+}
+
+/// Whether `color` is `hex` (`0xRRGGBB`) but for smoothing.
+fn is_near(color: [u8; 3], hex: u32) -> bool {
+    let want: [u8; 3] = [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8];
+    color.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 24)
+}
+
+/// Each file of the tree shows the icon of its kind beside its name, a
+/// folder its arrow and its folder (the open folder and the arrow turned
+/// down once opened), and a todo file the checked box once all of its
+/// items are done. The open file's tab and its row in Ctrl+P show its
+/// icon too. Checked in the pixels the CPU's first frame draws.
+///
+/// Red when an icon shows nothing (an SVG not carried as outlines, a row
+/// that gives no picture), or another kind's.
+#[test]
+fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
+    let folder: PathBuf = project("file_icons");
+    std::fs::write(folder.join("menu.gogo"), "View menu {\n    Label hello text=\"Hi\"\n}\n").expect("written");
+    std::fs::write(folder.join("todo-done.md"), "- DONE the base\n- DONE the roof\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    let px: f32 = program.px_per_epx().0;
+    let rows = icons_in(&program, PROJECT.rows);
+    let of = |path: &str| rows.iter().find(|(p, _)| p == path).map(|(_, icons)| icons.clone()).unwrap_or_else(|| panic!("a row for {path}: {rows:?}"));
+    let (gogo, docs, done) = (of("menu.gogo"), of("docs"), of("todo-done.md"));
+    assert_eq!((gogo.len(), docs.len(), done.len()), (2, 2, 1), "a file its arrow's room and its icon, a folder its arrow and its icon, a todo file its icon");
+    let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    assert!(is_near(icon_color(&picture, px, gogo[1], (3.0, 8.0)), 0x8466E6), "the G of gogo's icon: {:?}", icon_color(&picture, px, gogo[1], (3.0, 8.0)));
+    assert!(!is_near(icon_brightest(&picture, px, gogo[0], [8.0, 6.5, 10.5, 9.5]), 0x8E98A8), "no arrow beside a file: {:?}", icon_brightest(&picture, px, gogo[0], [8.0, 6.5, 10.5, 9.5]));
+    assert!(is_near(icon_color(&picture, px, docs[1], (8.0, 10.0)), 0x7895BF), "the closed folder's front: {:?}", icon_color(&picture, px, docs[1], (8.0, 10.0)));
+    // The arrow's ends: a closed folder's at the bottom left, an open
+    // one's at the top left.
+    const CLOSED_END: [f32; 4] = [5.75, 10.75, 7.25, 12.25];
+    const OPEN_END: [f32; 4] = [3.75, 5.75, 5.25, 7.25];
+    assert!(is_near(icon_brightest(&picture, px, docs[0], CLOSED_END), 0x8E98A8) && !is_near(icon_brightest(&picture, px, docs[0], OPEN_END), 0x8E98A8), "the arrow, gray, to the right: {:?}", icon_brightest(&picture, px, docs[0], CLOSED_END));
+    assert!(is_near(icon_color(&picture, px, done[0], (2.5, 8.0)), 0x7A8494), "the checked box's frame, all items done: {:?}", icon_color(&picture, px, done[0], (2.5, 8.0)));
+
+    // Opened: the folder opens, its arrow turns down.
+    tap_file(&mut program, "docs", 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let docs: Vec<RectEpx> = icons_in(&program, PROJECT.rows).into_iter().find(|(p, _)| p == "docs").expect("a row").1;
+    let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    assert!(is_near(icon_color(&picture, px, docs[1], (8.0, 10.0)), 0xA4B9D6), "the open folder's front: {:?}", icon_color(&picture, px, docs[1], (8.0, 10.0)));
+    assert!(is_near(icon_brightest(&picture, px, docs[0], OPEN_END), 0x8E98A8) && !is_near(icon_brightest(&picture, px, docs[0], CLOSED_END), 0x8E98A8), "the arrow, down: {:?}", icon_brightest(&picture, px, docs[0], OPEN_END));
+
+    // The file's tab, and its row in Ctrl+P.
+    tap_file(&mut program, "menu.gogo", 3.0);
+    frame(&mut program, 1.0 / 60.0);
+    let title: PointEpx = tab_of(&program, "menu.gogo");
+    let ui: &PageUi = content(&program);
+    let tab_icon: RectEpx = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image).map(|node| rect(ui, node)).find(|r| r.w > Epx::ZERO && (r.y.0 + r.h.0 / 2.0 - title.y.0).abs() < 4.0 && r.x.0 < title.x.0 && title.x.0 - r.x.0 < 120.0).expect("an icon left of the tab's name");
+    let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    assert!(is_near(icon_color(&picture, px, tab_icon, (3.0, 8.0)), 0x8466E6), "gogo's icon on the tab: {:?}", icon_color(&picture, px, tab_icon, (3.0, 8.0)));
+    program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program, 1.0 / 60.0);
+    let found = icons_in(&program, PROJECT.go_to_rows);
+    let (_, icons) = found.iter().find(|(path, _)| path == "menu.gogo").unwrap_or_else(|| panic!("menu.gogo, opened last, in Ctrl+P: {found:?}"));
+    let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
+    assert!(is_near(icon_color(&picture, px, icons[0], (3.0, 8.0)), 0x8466E6), "gogo's icon in Ctrl+P: {:?}", icon_color(&picture, px, icons[0], (3.0, 8.0)));
+}
+
+/// An `.svg` opened from a project shows drawn, as a program draws it, its
+/// longer side 256 at least (an icon of 16 shows 16 times larger). One in
+/// a program's `assets/` shows under it how it is imported: each setting
+/// with the `assets.toml` line it comes from, a link to that file. One the
+/// import refuses shows why, with its line and code.
+///
+/// Red when an SVG shows as its text, or its settings show without where
+/// they come from.
+#[test]
+fn an_opened_svg_shows_drawn_with_its_import_settings() {
+    let folder: PathBuf = project("open_svg");
+    std::fs::create_dir_all(folder.join("assets/icons")).expect("the folder can be made");
+    std::fs::write(folder.join("assets/assets.toml"), "load = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nload = \"start\"\n").expect("written");
+    std::fs::write(folder.join("assets/icons/dot.svg"), RED_SQUARE_SVG).expect("written");
+    std::fs::write(folder.join("blurred.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">\n<defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"1\"/></filter></defs>\n<rect width=\"8\" height=\"8\" filter=\"url(#b)\"/>\n</svg>\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "assets", 2.0);
+    read_to_the_end(&mut program);
+    tap_file(&mut program, "assets/icons", 3.0);
+    read_to_the_end(&mut program);
+    tap_file(&mut program, "assets/icons/dot.svg", 4.0);
+    assert_eq!(file_shows(&mut program, "assets/icons/dot.svg").0, "picture");
+    let (picture, settings): (RectEpx, Option<String>) = in_file(&mut program, "assets/icons/dot.svg", |_, host| (rect(host.ui, FILE.picture), host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string)));
+    assert_eq!((picture.w, picture.h), (Epx(256.0), Epx(256.0)), "16 times its own 16");
+    let settings: String = settings.expect("its import settings show");
+    assert!(settings.contains("| `svg` | `\"outlines\"` | TurboDot's default |"), "{settings}");
+    assert!(settings.contains("| `load` | `\"start\"` | [assets.toml:5](../assets.toml) |"), "the rule's line, a link to the file: {settings}");
+    tap_file(&mut program, "blurred.svg", 5.0);
+    let (kind, words) = file_shows(&mut program, "blurred.svg");
+    assert!(kind == "note" && words.contains("Cannot be shown: blurred.svg:3: error A0002:"), "{words}");
 }

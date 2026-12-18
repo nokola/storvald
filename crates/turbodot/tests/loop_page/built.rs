@@ -375,5 +375,8 @@ pub static BUILD: gogo_ui::reload::BuildTables<'static> = gogo_ui::reload::Build
     ],
 };
 
+/// When pictures load: each at its first show, as no `assets.toml` says otherwise.
+pub static PICTURE_LOADS: turbodot::PictureLoads = turbodot::PictureLoads::NONE;
+
 /// What `turbodot::Program` starts from: this build's fonts and tables, the folder its pages came from, and gogo's edit bar as this build compiled it.
-pub static BUILT: turbodot::Built = turbodot::Built { fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, folder: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/loop_page"), has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage { page: &gogo_edit_bar::PAGE, bar: gogo_edit_bar::NAMES.bar, cut: gogo_edit_bar::NAMES.cut, copy: gogo_edit_bar::NAMES.copy, paste: gogo_edit_bar::NAMES.paste, all: gogo_edit_bar::NAMES.all } };
+pub static BUILT: turbodot::Built = turbodot::Built { fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, loads: PICTURE_LOADS, folder: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/loop_page"), has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage { page: &gogo_edit_bar::PAGE, bar: gogo_edit_bar::NAMES.bar, cut: gogo_edit_bar::NAMES.cut, copy: gogo_edit_bar::NAMES.copy, paste: gogo_edit_bar::NAMES.paste, all: gogo_edit_bar::NAMES.all } };

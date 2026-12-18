@@ -32,3 +32,7 @@ fontique = { version = "0.14.0", default-features = false, features = ["fontconf
 # Version and switches: the ones parley's engine uses, so no new
 # crate is built.
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# Draws the pictures made of outlines (an SVG at the build) into the color
+# atlas, at the size a box shows them (`outline_pictures`). The version
+# TurboDot draws its CPU first frame with, so one copy is built.
+vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"] }

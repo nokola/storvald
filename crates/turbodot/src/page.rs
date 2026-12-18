@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 use crate::files::{Files, FilesAsks};
 use crate::sound::{Sound, SoundAsks};
+use crate::load_groups::{Assets, LoadGroup};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
 use gogo_ui::{ItemKey, SizeEpx, WholeSizePx};
@@ -139,6 +140,9 @@ pub struct Host<'a, A = ()> {
     /// Asks to hear when something in a folder changes
     /// (`Page::files_changed`).
     pub files: Files<'a>,
+    /// Loads a load group of pictures, and frees it
+    /// (`Page::group_loaded`).
+    pub assets: Assets<'a>,
     /// Facts of the device: today's date, its language, its memory, its
     /// OS, whether its screen takes fingers. Read where used; each call
     /// asks the device. Program's screen and clock are read through it
@@ -384,7 +388,7 @@ impl<'a, A: 'static> Host<'a, A> {
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let own: PageId = self.others.own;
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, self.device, &mut self.language, &mut self.others, id, Some(own), call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call)
     }
 }
 
@@ -407,6 +411,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     asks: &mut PlatformAsks,
     sound_asks: &mut SoundAsks,
     files_asks: &mut FilesAsks,
+    assets: &mut Assets<'_>,
     device: DeviceRef<'_>,
     language: &mut Language<'_>,
     others: &mut OtherLivePages<'_, A>,
@@ -430,6 +435,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                 platform: Platform { asks: &mut *asks, caller: id },
                 sound: Sound { asks: &mut *sound_asks },
                 files: Files { asks: &mut *files_asks, caller: id },
+                assets: Assets { images: assets.images, asks: &mut *assets.asks, asker: Some(id) },
                 device,
                 language: Language { pick: &mut *language.pick },
                 others: OtherLivePages {
@@ -1069,6 +1075,17 @@ pub trait Page<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for a file (`host.platform`) and has no `Page::file_picked`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// Each picture of `group` is ready to show, after this page asked
+    /// for the group (`host.assets.load_group(..)`): at the start of the
+    /// frame after its last upload, before `frame`.
+    ///
+    /// Needed so a loading page opens what it loaded for once it is
+    /// there, with no frame that checks: `host.assets.group_progress`
+    /// is for a loading bar meanwhile.
+    fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
+        let _ = (host, group);
+    }
+
     /// Page's own GPU work, each frame before the pages are drawn: draws
     /// into its own textures (strokes of a painting, a game's world),
     /// hands a `Surface draw=picture` its texture
@@ -1334,6 +1351,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for a file (`host.platform`) and has no `CachedPage::file_picked`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// As `Page::group_loaded`.
+    fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
+        let _ = (host, group);
+    }
+
     /// As `Page::before_draw`.
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         let _ = (host, gpu);
@@ -1432,6 +1454,7 @@ pub(crate) trait PageObject<A> {
     fn files_changed(&mut self, host: &mut Host<'_, A>, changed: &[PathBuf]);
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>);
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>);
+    fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
     /// type.
     fn reopened(&mut self, fresh: Box<dyn Any>);
@@ -1747,6 +1770,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>) {
         self.0.file_picked(host, file);
     }
+    fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
+        self.0.group_loaded(host, group);
+    }
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {
         Box::new(self.0)
@@ -1897,6 +1923,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>) {
         self.0.file_picked(host, file);
+    }
+    fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
+        self.0.group_loaded(host, group);
     }
     fn reopened(&mut self, fresh: Box<dyn Any>) {
         if let Ok(fresh) = fresh.downcast::<P>() {
@@ -2221,6 +2250,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn files_changed(&mut self, _host: &mut Host<'_, A>, _changed: &[PathBuf]) {}
     fn folder_picked(&mut self, _host: &mut Host<'_, A>, _folder: Option<PathBuf>) {}
     fn file_picked(&mut self, _host: &mut Host<'_, A>, _file: Option<PathBuf>) {}
+    fn group_loaded(&mut self, _host: &mut Host<'_, A>, _group: LoadGroup) {}
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {
         self

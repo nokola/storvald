@@ -437,6 +437,14 @@ pub enum ItemValue {
     /// the engine's first font when no face is under it, with no
     /// error: `font=` takes this kind alone.
     Font(Option<FontKey>),
+    /// The picture of a row's Image (`source=$item.<field>`): a key of the
+    /// program's picture table, as its typed names give them
+    /// (`assets::icons::FOLDER`), or `NO_IMAGE` for none.
+    ///
+    /// Needed as its own kind because a picture named by text would be
+    /// looked up while the program runs, and a misspelled one would show
+    /// an empty place: a key is checked when the program builds.
+    Picture(ImageKey),
 }
 
 /// One row of a keyed repeat's data: a record (field → value), or a
@@ -812,6 +820,7 @@ fn item_fits(kind: Kind, key: PropKey, field: &str, v: &ItemValue) -> Result<(),
         ItemValue::Bool(_) => "true or false",
         ItemValue::Color(_) => "a color",
         ItemValue::Font(_) => "a font",
+        ItemValue::Picture(_) => "a picture",
     };
     let number: bool = matches!(v, ItemValue::Int(_) | ItemValue::Num(_));
     let (takes, fits): (&str, bool) = if key.is_color() {
@@ -832,7 +841,9 @@ fn item_fits(kind: Kind, key: PropKey, field: &str, v: &ItemValue) -> Result<(),
         ("a number", number)
     } else if key == PropKey::Font {
         ("a font (`ItemValue::Font`)", matches!(v, ItemValue::Font(_)))
-    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Source | PropKey::Url) {
+    } else if key == PropKey::Source {
+        ("a picture (`ItemValue::Picture`)", matches!(v, ItemValue::Picture(_)))
+    } else if matches!(key, PropKey::Text | PropKey::PlaceholderText | PropKey::AccessibilityName | PropKey::Url) {
         ("text", matches!(v, ItemValue::Str(_)))
     } else {
         return Ok(());
@@ -4666,6 +4677,7 @@ impl Runtime {
                 // A row is reused: the font an item before wrote is taken
                 // off, and the row shows the font its file says.
                 ItemValue::Font(None) => self.clear_prop_by_id(node, key),
+                ItemValue::Picture(picture) => self.set_prop_raw(node, key, Value::VImage(*picture)),
             }
         }
         let lv = key_leaf(page, info.by, item);

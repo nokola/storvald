@@ -48,7 +48,7 @@ pub const GONE_NOTE: &str = "cannot be found: the folder was moved or deleted, o
 
 /// Storvald's music, carried inside the program: it plays, again and
 /// again, while the music switch is on, on every page.
-pub static MUSIC: Music = Music::new("System Active", include_bytes!("../assets/music/Storvald - System Active GOOD.mp3")).with_volume(0.5);
+pub static MUSIC: Music = Music::new("System Active", crate::ui::assets::music::STORVALD_SYSTEM_ACTIVE_GOOD).with_volume(0.5);
 
 /// One star. `x` and `y`: its place across and down, -1 to 1 from the
 /// middle of a screen that is far away. `depth`: 1 far away, near 0 at

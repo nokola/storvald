@@ -208,6 +208,89 @@
 //!   beside a shared link) into that folder.
 //!
 //! macOS, Linux, and Windows with the GNU linker get no icon yet.
+//!
+//! # Your app's assets
+//!
+//! Pictures and sounds go into the crate's `assets/` folder. An
+//! `assets.toml` at its top makes it the program's asset folder: each
+//! picture and sound in it goes into the program and gets a Rust name.
+//! The build script's `turbodot` line needs `features = ["import"]`.
+//!
+//! ```text
+//! assets/assets.toml
+//! assets/icons/folder-open.svg    ui::assets::icons::FOLDER_OPEN, an ImageKey
+//! assets/music/Theme Song.mp3     ui::assets::music::THEME_SONG, its bytes
+//! ```
+//!
+//! A file renamed or deleted is then a build error where code names it.
+//! Without an `assets.toml`, only the files a page names go into the
+//! program, and none gets a Rust name.
+//!
+//! `assets.toml` also holds import settings, at the top of `assets/` and
+//! in any folder under it:
+//!
+//! ```toml
+//! load = "lazy"              # each file of this folder and the folders in it
+//!
+//! [[rule]]
+//! files = "icons/*.svg"      # `*` stays in one folder, `**` goes into folders
+//! load = "start"
+//!
+//! [file."sky.svg"]
+//! svg = "picture"            # this file alone
+//! picture_scales = [1, 2, 3]
+//! ```
+//!
+//! Each setting is decided on its own: by the file's own entry, else the
+//! last rule that matches it in the nearest `assets.toml`, else the
+//! settings at that file's top, else the folders up, else TurboDot's
+//! default.
+//! `cargo turbodot assets why assets/icons/save.svg` prints each setting
+//! with the `file:line` it came from, and Storvald shows the same beside
+//! an opened picture. A setting with a typo is an error, and a rule that
+//! matches no file is a warning (codes `A0101` to `A0106`,
+//! `docs/asset-errors.md`).
+//!
+//! - `svg`: `"outlines"`, the default, turns the SVG into outlines at the
+//!   build. They are drawn at the size a page shows them, sharp at any
+//!   size, into the texture that holds letters, and a CPU first frame
+//!   shows the same pixels. `"picture"` makes pixels at the build with
+//!   `resvg`, for an SVG with a filter that outlines don't draw yet.
+//! - `picture_scales`: the sizes `svg = "picture"` makes, times the SVG's
+//!   own size (default `[1, 2]`). A page shows the nearest.
+//! - `load`: when a picture loads. `"start"`, the default: in the first
+//!   frame that shows it, at the latest. `"lazy"`: on a thread at its
+//!   first show, a frame or more late, as `loading=lazy`. A group's name
+//!   (`"forest"`): with the group's other pictures, when a page asks for
+//!   the group. `load` is for pictures alone: a sound is read from the
+//!   program's file when it plays.
+//!
+//! A load group is art loaded and freed together, like a game's level.
+//! The build names each group in Rust (`load = "forest"` is
+//! `ui::load_groups::FOREST`), and a page asks for it:
+//!
+//! ```text
+//! fn loaded(&mut self, host: &mut Host<'_, Game>) {
+//!     host.assets.load_group(ui::load_groups::FOREST);
+//! }
+//!
+//! fn frame(&mut self, host: &mut Host<'_, Game>, _dt_sec: f32) {
+//!     let done: f32 = host.assets.group_progress(ui::load_groups::FOREST).fraction();
+//!     // ...move the loading bar to `done`
+//! }
+//!
+//! fn group_loaded(&mut self, host: &mut Host<'_, Game>, _group: LoadGroup) {
+//!     host.nav.go(ForestLevel::new());
+//! }
+//! ```
+//!
+//! The group's pictures are decoded on a thread, and each frame uploads
+//! them for a few ms, one at least, so art that lands never holds a frame.
+//! Frames keep coming while a group loads. `host.assets.unload_group`
+//! frees each picture of the group that no live page shows; the others go
+//! with the last page that shows them. A page that shows a picture of a
+//! group no page asked for gets it late, as `loading=lazy`, and the log
+//! says so.
 
 // This crate under its own name, as a client names it.
 //
@@ -225,6 +308,8 @@ mod app;
 pub mod android;
 mod billing;
 pub mod build;
+#[cfg(feature = "import")]
+pub mod import;
 #[cfg(feature = "gpu")]
 pub mod build_threads;
 #[cfg(feature = "window")]
@@ -258,6 +343,8 @@ pub mod pages;
 pub mod panic;
 #[cfg(feature = "ui")]
 pub mod pictures;
+#[cfg(feature = "ui")]
+mod load_groups;
 #[cfg(feature = "window")]
 mod plain_start;
 #[cfg(feature = "ui")]
@@ -345,6 +432,8 @@ pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
+pub use load_groups::{Assets, GroupProgress, LoadGroup, PictureLoad, PictureLoads};
+#[cfg(feature = "ui")]
 pub use restore::{Restorable, SaveHost, SavedPages};
 #[cfg(feature = "window")]
 pub use plain_start::{start, NoHooks};
@@ -362,7 +451,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, Host, Language, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};

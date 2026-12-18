@@ -24,12 +24,15 @@ serde_json = "1.0.154"
 # files in `ui/` while its window is open. Every other build carries the
 # pages as they were built and reads no file, so the feature does nothing
 # there.
-turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload"] }
+# `import`: the SVGs of a project's pages are imported for their preview,
+# as a build would.
+turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload", "import"] }
 
 # The build script compiles the pages in `ui/` (`turbodot::build::pages`).
-# With no feature on, TurboDot builds gogo's language alone.
+# With no feature on, TurboDot builds gogo's language alone; `import`
+# turns the SVG icons the pages name into outlines.
 [build-dependencies]
-turbodot = { path = "../turbodot", version = "0.6.0", default-features = false }
+turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, features = ["import"] }
 
 # `examples/start_lines.rs` prints TurboDot's start lines through it, for
 # `scripts/start-times.ps1`. Version: the one TurboDot uses.

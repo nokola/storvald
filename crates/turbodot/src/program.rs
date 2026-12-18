@@ -18,6 +18,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
 use crate::language::{Language, Languages};
+use crate::load_groups::{Assets, GroupAsks, PictureLoads};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, MakePage, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
@@ -45,6 +46,10 @@ pub struct Built {
     /// `RELEASE_UNUSED`): they leave the GPU once no live page names
     /// them.
     pub release_unused: &'static [ImageKey],
+    /// What `assets.toml` says of when pictures load: the ones that load
+    /// late, and the load groups (the build's `PICTURE_LOADS`).
+    /// `PictureLoads::NONE` for a build with no `assets.toml`.
+    pub loads: PictureLoads,
     /// Folder the pages' files were in at build.
     pub folder: &'static str,
     /// True when a page of the build has a `Surface draw=gpu,
@@ -362,6 +367,8 @@ pub struct Program<A = ()> {
     sound_asks: SoundAsks,
     /// What pages asked about the disk (`Host::files`).
     files_asks: FilesAsks,
+    /// What pages asked of load groups (`Host::assets`).
+    group_asks: GroupAsks,
     /// Device, screen and clock, as every call into a page and into
     /// state reads them (`host.device`: `DeviceRef::screen`,
     /// `DeviceRef::now_secs`).
@@ -432,7 +439,9 @@ impl<A: App> Program<A> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
-        let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), crate::pictures::image_table(built.tables, built.release_unused));
+        let mut images: crate::pages::ImageTable = crate::pictures::image_table(built.tables, built.release_unused);
+        images.set_loads(&built.loads);
+        let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
@@ -466,6 +475,7 @@ impl<A: App> Program<A> {
             platform_asks: PlatformAsks::default(),
             sound_asks: SoundAsks::default(),
             files_asks: FilesAsks::default(),
+            group_asks: GroupAsks::default(),
             facts: ProgramFacts::new(),
             is_clock_from_host: false,
             is_screen_measured: false,
@@ -1118,6 +1128,9 @@ impl<A: App> Program<A> {
         // Every page has looked at its file: a save from here on is new
         // (`has_saved_page_file`).
         self.reload.take_changed();
+        if !self.group_asks.is_empty() || self.assets.images.groups.has_to_tell() {
+            self.tell_load_groups();
+        }
         // Each drawn page's own frame call. What a page asks of `Nav`
         // there is carried out before pages are laid out.
         for i in 0..self.stack.order.len() {
@@ -3090,13 +3103,15 @@ impl<A: App> Program<A> {
     }
 
     /// True while pictures marked `loading=lazy` are being decoded, or
-    /// last frame left a decoded one it draws for the next frame.
+    /// last frame left a decoded one it draws for the next frame, or
+    /// showed a picture made of outlines stretched from another size
+    /// (its size was changing), whose exact size the next frame makes.
     ///
     /// Needed by a loop that draws no frame while nothing moves: it
     /// keeps drawing until they show, or they show only at next touch.
     #[cfg(feature = "gpu")]
     pub fn is_loading_pictures(&self) -> bool {
-        self.pictures.is_loading() || self.assets.text_pictures.is_loading_unwoken()
+        self.pictures.is_loading() || self.assets.text_pictures.is_loading_unwoken() || self.assets.text.borrow().has_stretched_outlines() || self.assets.images.groups.is_loading() || !self.group_asks.is_empty()
     }
 
     /// Marks every picture as not on the GPU: ones from files, ones
@@ -3122,7 +3137,11 @@ impl<A: App> Program<A> {
     /// picture, and with a host's own pages when it has some.
     #[cfg(feature = "gpu")]
     pub(crate) fn gpu_draw_as(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu, lazy: crate::pictures::LazyPictures, host_pages: Option<&dyn crate::pages::HostPages>) {
-        if self.has_freed_a_page {
+        if !self.group_asks.is_empty() {
+            self.assets.images.carry_out_group_asks(&mut self.group_asks);
+        }
+        let is_group_unloaded: bool = self.assets.images.groups.take_release_due();
+        if self.has_freed_a_page || is_group_unloaded {
             self.has_freed_a_page = false;
             let stack: &PageStack = &self.stack;
             self.pictures.release_unshown(&mut self.assets.images, renderer, &gpu.device, |live| {
@@ -3135,6 +3154,7 @@ impl<A: App> Program<A> {
         if !self.kept_off_screen.is_empty() {
             self.relayout_pages_off_screen();
         }
+        self.pictures.request_load_groups(&mut self.assets.images);
         let stack: &PageStack = &self.stack;
         let kept_off_screen: &[KeptOffScreen] = &self.kept_off_screen;
         let objects: &[Option<Box<dyn PageObject<A>>>] = &self.objects;
@@ -3155,6 +3175,7 @@ impl<A: App> Program<A> {
                 host_pages.wanted_images(wanted);
             }
         });
+        self.assets.images.tell_loaded_groups();
         // Pictures of texts: uploaded as they land, decoded again when
         // they show after their pixels went (`TextPictures::frame_gpu`).
         if self.assets.text_pictures.has_landed() {
@@ -3205,7 +3226,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -3286,6 +3307,7 @@ impl<A: App> Program<A> {
         let mut is_more_left: bool = false;
         let mut has_shaped: bool = false;
         let mut has_written: bool = pictures.upload_decoded(&mut assets.images, renderer, &gpu.device, &gpu.queue, until) != 0;
+        assets.images.tell_loaded_groups();
         for index in 0..objects.len() {
             if !objects[index].as_ref().is_some_and(|object| object.hints_preload()) {
                 continue;
@@ -3538,6 +3560,7 @@ impl<A: App> Program<A> {
             platform: AppPlatform { asks: &mut self.platform_asks },
             sound: Sound { asks: &mut self.sound_asks },
             files: &mut self.files_asks,
+            assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: None },
             device: DeviceRef { facts: &self.facts },
             language: Language { pick: &mut self.languages.pick },
             others,
@@ -3586,7 +3609,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -3662,6 +3685,25 @@ impl<A: App> Program<A> {
             if !self.tell_arrival() {
                 return;
             }
+        }
+    }
+
+    /// Carries out what pages asked of load groups (`Host::assets`), then
+    /// tells each page that waits for a group that it is loaded
+    /// (`Page::group_loaded`). A page that is gone is skipped.
+    ///
+    /// Needed at a frame's start, before pages' `frame`: a page that
+    /// waits behind a loading screen opens the next page in the frame
+    /// after the group's last upload.
+    #[cold]
+    #[inline(never)]
+    fn tell_load_groups(&mut self) {
+        self.assets.images.carry_out_group_asks(&mut self.group_asks);
+        for (id, group) in self.assets.images.groups.take_to_tell() {
+            if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+                continue;
+            }
+            self.call(id, |page, host| page.group_loaded(host, group));
         }
     }
 

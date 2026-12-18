@@ -38,6 +38,7 @@ pub mod locale;
 mod longer_texts;
 #[cfg(feature = "markdown")]
 pub mod markdown;
+pub mod outlines;
 pub mod page;
 pub mod parser;
 pub mod popup;
@@ -177,14 +178,124 @@ pub struct BuildOptions<'a> {
     /// How the built file names each file it embeds. Default
     /// `EmbedPaths::Absolute`.
     pub embed_paths: EmbedPaths,
+    /// Turns a picture's file into what the program carries, for a file
+    /// gogo does not carry as it is: an SVG becomes outlines
+    /// (`outlines`). Called with each picture file a page names; `None`
+    /// carries the file as it is. Default: none, and a page that names an
+    /// `.svg` fails the build.
+    ///
+    /// Needed because the import is the host's (TurboDot's, with its
+    /// `import` feature): gogo draws outlines, and reads no SVG.
+    pub import: Option<&'a PictureImport<'a>>,
+    /// Assets the program's code names by Rust names: each `(name,
+    /// asset)`, `name` a path of modules and a constant
+    /// (`icons::FOLDER_OPEN`). A picture joins the picture table as
+    /// `code_images` do; other files are embedded as bytes. The built file
+    /// gets `pub mod assets { pub mod icons { pub const FOLDER_OPEN:
+    /// ImageKey = …; } }`, a sound `pub static NAME: &[u8]`.
+    ///
+    /// Needed so code names an asset by a name the compiler checks: a
+    /// renamed or misspelled file is a build error where code names it,
+    /// not an empty place on the screen. The host picks the files and
+    /// their names (TurboDot: every picture and sound under `assets/`).
+    pub asset_names: &'a [(String, AssetName)],
+}
+
+/// What a build calls with each picture file a page names
+/// (`BuildOptions::import`): `None` carries the file as it is, else the
+/// bytes to carry, or why the file can't be carried.
+pub type PictureImport<'a> = dyn Fn(&Path) -> Option<Result<Vec<u8>, Diagnostic>> + 'a;
+
+/// An asset a Rust name stands for (`BuildOptions::asset_names`), by its
+/// `res://` path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssetName {
+    /// A picture: the name is its `ImageKey`.
+    Picture(String),
+    /// Any other file: the name is its bytes.
+    Bytes(String),
 }
 
 impl<'a> BuildOptions<'a> {
     /// The defaults with `res_root` set: `.ignore` fence, no default
     /// font, no host options, files named by their full paths.
     pub fn new(res_root: &'a Path) -> Self {
-        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute }
+        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute, import: None, asset_names: &[] }
     }
+}
+
+/// `pub mod assets`: a module for each folder of `named` (each `(name,
+/// res path, item)`, `name` as `icons::FOLDER_OPEN`, `item` its line with
+/// `{}` where the name goes), an item for each asset.
+fn emit_asset_names(named: &[(&str, &str, String)]) -> String {
+    let mut sorted: Vec<(Vec<&str>, &str, &str, &str)> = named.iter().map(|(name, path, item)| {
+        let mut parts: Vec<&str> = name.split("::").collect();
+        let last: &str = parts.pop().unwrap_or("");
+        (parts, last, *path, item.as_str())
+    }).collect();
+    sorted.sort();
+    let mut out: String = String::from("/// The program's assets by name, one module for each folder: `assets::icons::FOLDER_OPEN` is `res://assets/icons/folder-open.svg`. A renamed or deleted file is a build error where code names it.\n#[allow(dead_code)]\npub mod assets {\n    #[allow(unused_imports)]\n    use super::gogo_ui;\n");
+    let mut open: Vec<&str> = Vec::new();
+    for (modules, name, path, item) in &sorted {
+        let same: usize = open.iter().zip(modules.iter()).take_while(|(a, b)| a == b).count();
+        while open.len() > same {
+            open.pop();
+            out.push_str(&format!("{}}}\n", "    ".repeat(open.len() + 1)));
+        }
+        for module in &modules[same..] {
+            let indent: String = "    ".repeat(open.len() + 2);
+            out.push_str(&format!("{}pub mod {module} {{\n{indent}#[allow(unused_imports)]\n{indent}use super::gogo_ui;\n", "    ".repeat(open.len() + 1)));
+            open.push(module);
+        }
+        let indent: String = "    ".repeat(open.len() + 1);
+        out.push_str(&format!("{indent}/// `{path}`\n{indent}pub {}\n", item.replacen("{}", name, 1)));
+    }
+    while !open.is_empty() {
+        open.pop();
+        out.push_str(&format!("{}}}\n", "    ".repeat(open.len() + 1)));
+    }
+    out.push_str("}\n\n");
+    out
+}
+
+/// The file the build embeds for picture `key` when the import turns it
+/// into something else (`BuildOptions::import`): written beside `out`,
+/// named as `include_bytes!` takes it. `None`: the picture's own file
+/// is embedded.
+///
+/// Returns the import's error as a line of the build's errors, in the
+/// shape `assets/x.svg:12: error A0002: …`.
+fn imported_file(key: &str, out: &Path, options: &BuildOptions<'_>) -> Result<Option<String>, String> {
+    let rel: &str = key.strip_prefix("res://").unwrap_or(key);
+    let file: PathBuf = options.res_root.join(rel);
+    let is_svg: bool = rel.to_ascii_lowercase().ends_with(".svg");
+    let Some(import) = options.import else {
+        return match is_svg {
+            true => Err(format!("{rel}: an SVG is carried as outlines, which the build makes with an import — with TurboDot, add `features = [\"import\"]` to its line under `[build-dependencies]`\n")),
+            false => Ok(None),
+        };
+    };
+    let bytes: Vec<u8> = match import(&file) {
+        None if is_svg => return Err(format!("{rel}: the import carries no SVG\n")),
+        None => return Ok(None),
+        Some(Ok(bytes)) => bytes,
+        Some(Err(d)) => return Err(format!("{}\n", Diagnostic { file: rel.to_string(), ..d }.to_text(rel))),
+    };
+    if options.embed_paths == EmbedPaths::FromCrate {
+        return Err(format!("{rel}: a built file that is checked in carries files as they are, and this one needs an import — build its pages with a build script\n"));
+    }
+    // The import reads the file: a change to it builds the program again.
+    println!("cargo:rerun-if-changed={}", file.display());
+    let folder: PathBuf = out.with_file_name("gogo_imported");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}\n", folder.display()))?;
+    let name: String = rel.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+    let written: PathBuf = folder.join(format!("{name}.imported"));
+    // Written only when it changed: an equal file keeps its time, and
+    // cargo builds nothing again for it.
+    if std::fs::read(&written).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&written, &bytes).map_err(|e| format!("{}: {e}\n", written.display()))?;
+    }
+    Ok(Some(format!("{:?}", written.canonicalize().unwrap_or(written).display().to_string().trim_start_matches("\\\\?\\"))))
 }
 
 /// How a built file names the files it embeds (`BuildOptions::embed_paths`):
@@ -447,6 +558,15 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         let key = images.intern(path);
         images.release_lines.push((key, false)); // a code site never says `release=unused`
     }
+    // Pictures code names by Rust names: in the table as code images are.
+    for path in options.asset_names.iter().filter_map(|(_, asset)| match asset {
+        AssetName::Picture(path) => Some(path),
+        AssetName::Bytes(_) => None,
+    }) {
+        let mut images = options.compile.images.expect("set above").borrow_mut();
+        let key = images.intern(path);
+        images.release_lines.push((key, false)); // code never says `release=unused`
+    }
     // The build's pictures a Markdown file under the resource root names
     // (`![words](res://…)`) join the table too: code shows the file
     // (`set_markdown`), and its pictures show in the file's first frame.
@@ -472,7 +592,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
                 source.push_str(&format!("    ({key:?}, None),\n"));
                 continue;
             }
-            match asset_file(key) {
+            match asset_file(key).and_then(|path| imported_file(key, out, &options).map(|imported| imported.unwrap_or(path))) {
                 Ok(path) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({path}))),\n")),
                 Err(e) => errors.push_str(&e),
             }
@@ -488,6 +608,23 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             }
         }
         source.push_str("        other => panic!(\"gogo_image!({other:?}) is not in the build's image table — the build scans src/**/*.rs for the literal; a path built at runtime cannot be embedded\"),\n    }\n}\n\n");
+        if !options.asset_names.is_empty() {
+            let mut named: Vec<(&str, &str, String)> = Vec::with_capacity(options.asset_names.len());
+            for (name, asset) in options.asset_names {
+                match asset {
+                    AssetName::Picture(path) => {
+                        if let Some(key) = images.get(path) {
+                            named.push((name, path, format!("const {{}}: gogo_ui::ImageKey = gogo_ui::ImageKey::new({});", key.index())));
+                        }
+                    }
+                    AssetName::Bytes(path) => match asset_file(path) {
+                        Ok(file) => named.push((name, path, format!("static {{}}: &[u8] = include_bytes!({file});"))),
+                        Err(e) => errors.push_str(&e),
+                    },
+                }
+            }
+            source.push_str(&emit_asset_names(&named));
+        }
         // The pictures the host may free while no page names them.
         source.push_str("/// The pictures every declaring line marks `release=unused`: the host frees them while no live page names them.\npub static RELEASE_UNUSED: &[gogo_ui::ImageKey] = &[");
         for key in images.release_unused() {

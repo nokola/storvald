@@ -22,6 +22,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gogo_text::{EpxMeasure, TextEngine};
+use gogo_ui::outlines::Outlines;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, resolve};
@@ -87,6 +88,8 @@ pub struct ImageTable {
     /// Whether a page marked the picture `release=unused`. Only these may
     /// `release_unmarked` free.
     can_release: Vec<bool>,
+    /// The load groups `assets.toml` names, and each picture's group.
+    pub(crate) groups: crate::load_groups::Groups,
 }
 
 impl ImageTable {
@@ -96,10 +99,27 @@ impl ImageTable {
     /// WARNING: panics when a column is not as long as `keys`.
     pub fn new(keys: Images, pending: Vec<Option<PictureFile>>, is_lazy: Vec<bool>, sizes: Vec<Option<WholeSizePx>>) -> ImageTable {
         assert!(pending.len() == keys.len() && is_lazy.len() == keys.len() && sizes.len() == keys.len(), "one row per key: {} keys, {} pending, {} lazy, {} sizes", keys.len(), pending.len(), is_lazy.len(), sizes.len());
-        let pending_count: usize = pending.iter().filter(|bytes| bytes.is_some()).count();
         let files: Vec<Option<PictureFile>> = pending.clone();
+        // Outlines are never decoded: the text engine draws them.
+        let mut pending = pending;
+        for file in &mut pending {
+            if file.as_ref().is_some_and(|bytes| Outlines::is_outlines(bytes)) {
+                *file = None;
+            }
+        }
+        let pending_count: usize = pending.iter().filter(|bytes| bytes.is_some()).count();
         let can_release: Vec<bool> = vec![false; files.len()];
-        ImageTable { keys, sizes, is_lazy, pending, pending_count, files, can_release }
+        ImageTable { keys, sizes, is_lazy, pending, pending_count, files, can_release, groups: Default::default() }
+    }
+
+    /// Takes what a build's `assets.toml` files say of when pictures load
+    /// (`Built::loads`): a `lazy` one loads late at its first show, as
+    /// `loading=lazy`, and a group's picture loads with its group.
+    ///
+    /// Needed apart from `new`: a table made for a test, or by a host
+    /// with no `Built`, has no load settings.
+    pub fn set_loads(&mut self, loads: &crate::load_groups::PictureLoads) {
+        self.groups = crate::load_groups::Groups::new(&self.keys, loads, &mut self.is_lazy);
     }
 
     /// A table of the keys alone, for a test or a page on its own: no bytes
@@ -142,11 +162,21 @@ impl ImageTable {
         self.sizes[at] = crate::pictures::picture_size(&bytes);
         self.is_lazy[at] = true;
         self.can_release[at] = true;
+        let is_outlines: bool = Outlines::is_outlines(&bytes);
         let file: PictureFile = PictureFile::Read(bytes);
         self.files[at] = Some(file.clone());
-        self.pending[at] = Some(file);
-        self.pending_count += 1;
+        // Outlines are never decoded: the text engine draws them.
+        if !is_outlines {
+            self.pending[at] = Some(file);
+            self.pending_count += 1;
+        }
         key
+    }
+
+    /// Every picture made of outlines, with its bytes: what the text
+    /// engine draws (`TextEngine::set_outlines`).
+    pub fn outlines(&self) -> impl Iterator<Item = (ImageKey, &PictureFile)> {
+        self.files.iter().enumerate().filter_map(|(i, file)| file.as_ref().filter(|bytes| Outlines::is_outlines(bytes)).map(|file| (ImageKey::new(i as u32), file)))
     }
 
     /// Writes the size of a picture whose pixels come later, for layout.
@@ -194,8 +224,19 @@ impl ImageTable {
         &self.sizes
     }
 
+    /// Whether the picture loads late, on a thread, at its first show:
+    /// every Image line that names it says `loading=lazy`, its
+    /// `assets.toml` says `load = "lazy"`, or it is of a load group no page
+    /// asked for.
     pub fn is_lazy(&self, key: ImageKey) -> bool {
-        self.is_lazy.get(key.index()).copied().unwrap_or(false)
+        self.is_lazy.get(key.index()).copied().unwrap_or(false) || self.groups.is_of_group_not_asked(key)
+    }
+
+    /// Whether the picture can show now: its pixels are on the GPU, or it
+    /// is made of outlines, which the text engine draws. With no cargo
+    /// feature `gpu`, every picture: no frame waits for an upload.
+    pub(crate) fn is_ready(&self, key: ImageKey) -> bool {
+        !cfg!(feature = "gpu") || self.pending.get(key.index()).is_none_or(|file| file.is_none())
     }
 
     /// The file bytes the picture still has to decode; `None` once it is
@@ -234,11 +275,12 @@ impl ImageTable {
         }
     }
 
-    /// Whether the pages declared the picture `release=unused`: a picture
-    /// `release_unmarked` may free. `key` is a whole picture's, never a
-    /// slice's (`Page::picture_of`).
+    /// Whether `release_unmarked` may free the picture: the pages
+    /// declared it `release=unused`, or it is of a load group no page asks
+    /// for. `key` is a whole picture's, never a slice's
+    /// (`Page::picture_of`).
     pub(crate) fn can_release(&self, key: ImageKey) -> bool {
-        self.can_release.get(key.index()).copied().unwrap_or(false)
+        self.can_release.get(key.index()).copied().unwrap_or(false) || self.groups.is_of_group_not_asked(key)
     }
 }
 
@@ -252,8 +294,9 @@ impl ImageTable {
     ///
     /// A picture code uploaded has no file: code uploads it again.
     pub fn forget_uploads(&mut self) {
+        self.groups.forget_uploads();
         for i in 0..self.files.len() {
-            if self.pending[i].is_none() && self.files[i].is_some() {
+            if self.pending[i].is_none() && self.files[i].as_ref().is_some_and(|bytes| !Outlines::is_outlines(bytes)) {
                 self.pending[i] = self.files[i].clone();
                 self.pending_count += 1;
             }
@@ -261,8 +304,9 @@ impl ImageTable {
     }
 
     /// Frees the GPU copy of every `release=unused` picture that `live`
-    /// (by key index) does not mark. Each decodes again from its file when
-    /// a page shows it the next time.
+    /// (by key index) does not mark, and of every picture of a load group
+    /// no page asks for. Each decodes again from its file when a page
+    /// shows it the next time.
     ///
     /// Needed because a big picture that a page shows now and then would
     /// stay on the GPU for as long as the app runs.
@@ -275,10 +319,10 @@ impl ImageTable {
     pub fn release_unmarked(&mut self, renderer: &mut gogo_wgpu::UiRenderer, device: &wgpu::Device, live: &[bool], freed: &mut Vec<ImageKey>) {
         for i in 0..self.files.len() {
             let Some(file) = &self.files[i] else { continue };
-            if !self.can_release[i] || self.pending[i].is_some() || live.get(i).copied().unwrap_or(false) {
+            let key: ImageKey = ImageKey::new(i as u32);
+            if !self.can_release(key) || self.pending[i].is_some() || live.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            let key: ImageKey = ImageKey::new(i as u32);
             if !renderer.release_image(device, key) {
                 continue;
             }
@@ -374,6 +418,15 @@ pub struct UiAssets {
     pub(crate) ads: crate::ads::Ads,
 }
 
+/// A picture file's bytes as the text engine keeps outlines: neither is
+/// copied.
+fn outlines_bytes(file: &PictureFile) -> gogo_text::OutlinesBytes {
+    match file {
+        PictureFile::Built(bytes) => gogo_text::OutlinesBytes::Built(bytes),
+        PictureFile::Read(bytes) => gogo_text::OutlinesBytes::Read(bytes.clone()),
+    }
+}
+
 /// `UiAssets::layout_news`: a page has a `Surface draw=commands` to write.
 pub(crate) const SURFACE_ASKS: u8 = 1;
 /// `UiAssets::layout_news`: who asks for the mouse may have changed.
@@ -391,6 +444,13 @@ pub(crate) const PICTURE_LET_GO: u8 = 8;
 
 impl UiAssets {
     pub fn new(text: TextEngine, images: ImageTable) -> UiAssets {
+        let mut text: TextEngine = text;
+        // Pictures made of outlines are drawn by the text engine, into
+        // its color atlas: it reads each one's bytes when a page first
+        // draws it.
+        for (key, file) in images.outlines() {
+            text.set_outlines(key, outlines_bytes(file));
+        }
         UiAssets {
             text: RefCell::new(text),
             images,
@@ -400,6 +460,19 @@ impl UiAssets {
             #[cfg(feature = "ads")]
             ads: crate::ads::Ads::new(),
         }
+    }
+
+    /// The key of the picture file `name` read while the program runs
+    /// (`ImageTable::add_file`), with its pixels to decode or, for
+    /// outlines, given to the text engine to draw.
+    pub fn add_picture_file(&mut self, name: &str, bytes: Arc<[u8]>) -> ImageKey {
+        let is_new: bool = self.images.get(name).is_none();
+        let key: ImageKey = self.images.add_file(name, bytes);
+        if is_new && let Some((_, file)) = self.images.outlines().find(|(k, _)| *k == key) {
+            let bytes: gogo_text::OutlinesBytes = outlines_bytes(file);
+            self.text.get_mut().set_outlines(key, bytes);
+        }
+        key
     }
 
     /// Takes what layouts since the last call left a frame to do:

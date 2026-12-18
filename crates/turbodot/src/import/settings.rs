@@ -1,0 +1,557 @@
+//! Import settings: how each asset file of a program is imported and
+//! loaded, written in `assets.toml` files in the program's `assets/`
+//! folder and the folders in it.
+//!
+//! Needed so a setting is written once for many files (all of a level's
+//! art loads with the level) and once more for the one file that differs,
+//! with no list of every file to keep.
+//!
+//! An `assets.toml` holds settings for every file in its folder and the
+//! folders in it, `[[rule]]`s for the files a pattern matches, and
+//! `[file."name"]` entries for one file:
+//!
+//! ```toml
+//! load = "start"
+//!
+//! [[rule]]
+//! files = "levels/forest/**"
+//! load = "forest"
+//!
+//! [file."hero.svg"]
+//! svg = "picture"
+//! ```
+//!
+//! Each setting of a file is decided on its own, the first of: the
+//! file's own entry; the last rule that matches it and sets it; the
+//! folder's settings; the same in the `assets.toml` of each folder up to
+//! `assets/`; TurboDot's default. `why` gives each setting with the
+//! `file:line` it came from.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use gogo_ui::Diagnostic;
+use toml::de::{DeTable, DeValue};
+
+/// The settings file's name, in `assets/` and any folder in it.
+pub const SETTINGS_FILE: &str = "assets.toml";
+
+/// The files the settings are for, by their extensions: pictures, then
+/// sounds.
+pub const PICTURE_EXTS: &[&str] = &["png", "jpg", "jpeg", "svg"];
+pub const SOUND_EXTS: &[&str] = &["mp3", "ogg", "wav", "flac"];
+
+/// How an SVG is carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvgAs {
+    /// As outlines: drawn at the size shown, sharp at any size. The
+    /// default.
+    Outlines,
+    /// As pixels drawn at the build by resvg, at `picture_scales` times
+    /// its own size: for an SVG with what outlines can't hold (a filter).
+    Picture,
+}
+
+/// When a file's pixels (or sound) are loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Load {
+    /// Before the program's first frame shows what needs it. The default.
+    Start,
+    /// At the first frame that shows it, on a thread: it shows a frame or
+    /// more later.
+    Lazy,
+    /// With the other files of the group of this name, when the program
+    /// asks for the group (`load_group`): a level's art.
+    Group(String),
+}
+
+/// One setting's value and where it was decided.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting<T> {
+    pub value: T,
+    pub from: From,
+}
+
+/// Where a setting was decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum From {
+    /// A line of an `assets.toml`.
+    Line { file: PathBuf, line: u32 },
+    /// No `assets.toml` sets it: TurboDot's default.
+    Default,
+}
+
+impl std::fmt::Display for From {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            From::Line { file, line } => write!(f, "{}:{line}", file.display().to_string().replace('\\', "/")),
+            From::Default => write!(f, "TurboDot's default"),
+        }
+    }
+}
+
+/// Every setting of one file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssetSettings {
+    pub svg: Setting<SvgAs>,
+    pub picture_scales: Setting<Vec<f32>>,
+    pub load: Setting<Load>,
+}
+
+impl AssetSettings {
+    /// Each setting as a line: its name, its value as `assets.toml`
+    /// writes it, and where it was decided.
+    pub fn lines(&self) -> Vec<(&'static str, String, &From)> {
+        let svg: String = match self.svg.value {
+            SvgAs::Outlines => "\"outlines\"".to_string(),
+            SvgAs::Picture => "\"picture\"".to_string(),
+        };
+        let scales: String = format!("[{}]", self.picture_scales.value.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", "));
+        let load: String = match &self.load.value {
+            Load::Start => "\"start\"".to_string(),
+            Load::Lazy => "\"lazy\"".to_string(),
+            Load::Group(name) => format!("\"{name}\""),
+        };
+        vec![("svg", svg, &self.svg.from), ("picture_scales", scales, &self.picture_scales.from), ("load", load, &self.load.from)]
+    }
+
+    /// `lines`, as `cargo turbodot assets why` prints them.
+    pub fn why(&self) -> String {
+        self.lines().into_iter().map(|(name, value, from)| format!("{name} = {value}    ({from})\n")).collect()
+    }
+}
+
+/// The settings one place of an `assets.toml` writes: each with its line.
+#[derive(Clone, Debug, Default)]
+struct Written {
+    svg: Option<(SvgAs, u32)>,
+    picture_scales: Option<(Vec<f32>, u32)>,
+    load: Option<(Load, u32)>,
+}
+
+/// A `[[rule]]`: its pattern, its line and what it sets.
+#[derive(Debug)]
+struct Rule {
+    files: globset::GlobMatcher,
+    pattern: String,
+    line: u32,
+    written: Written,
+}
+
+/// One `assets.toml`, read.
+#[derive(Debug)]
+struct SettingsFile {
+    /// The folder it is in, from `assets/`: `""` for `assets/` itself,
+    /// `levels/forest`.
+    folder: String,
+    path: PathBuf,
+    all: Written,
+    rules: Vec<Rule>,
+    /// `[file."name"]`, by the file's path from `folder`, with its line.
+    files: BTreeMap<String, (Written, u32)>,
+}
+
+/// A program's `assets/` folder: its files and its `assets.toml` files.
+#[derive(Debug)]
+pub struct AssetFolder {
+    root: PathBuf,
+    settings: Vec<SettingsFile>,
+    /// Every picture and sound in it, by its path from `assets/`, `/`
+    /// between folders, in order.
+    files: Vec<String>,
+}
+
+impl AssetFolder {
+    /// Reads the folder `root` (a program's `assets/`): every picture and
+    /// sound in it, and every `assets.toml`. A folder that holds an
+    /// `.ignore` file is left out, with all in it: art not shipped yet.
+    ///
+    /// Returns the folder, or every error of its `assets.toml` files: a
+    /// `Diagnostic` with an `A01xx` code, named with the file.
+    pub fn read(root: &Path) -> Result<AssetFolder, Vec<Diagnostic>> {
+        let mut files: Vec<String> = Vec::new();
+        let mut settings: Vec<SettingsFile> = Vec::new();
+        let mut errors: Vec<Diagnostic> = Vec::new();
+        let mut folders: Vec<PathBuf> = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            if folder.join(".ignore").is_file() {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for path in entries {
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let inside: String = inside_of(root, &path);
+                let name: &str = inside.rsplit('/').next().unwrap_or(&inside);
+                if name == SETTINGS_FILE {
+                    match std::fs::read_to_string(&path) {
+                        Ok(text) => match read_settings(&text, &path, folder_of(&inside)) {
+                            Ok(file) => settings.push(file),
+                            Err(mut e) => errors.append(&mut e),
+                        },
+                        Err(e) => errors.push(Diagnostic::error("A0101", 0, format!("the file can't be read: {e}")).in_file(&path.display().to_string())),
+                    }
+                } else if kind_of(name).is_some() {
+                    files.push(inside);
+                }
+            }
+        }
+        files.sort();
+        settings.sort_by(|a, b| a.folder.cmp(&b.folder));
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        Ok(AssetFolder { root: root.to_path_buf(), settings, files })
+    }
+
+    /// The folder: a program's `assets/`.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Every picture and sound in the folder, by its path from it
+    /// (`icons/folder.svg`), in order.
+    pub fn files(&self) -> &[String] {
+        &self.files
+    }
+
+    /// The settings of the file at `inside` (its path from `assets/`,
+    /// `/` between folders): each decided on its own, as the module says.
+    pub fn settings_of(&self, inside: &str) -> AssetSettings {
+        AssetSettings {
+            svg: self.decide(inside, |w| w.svg, SvgAs::Outlines),
+            picture_scales: self.decide(inside, |w| w.picture_scales.clone(), vec![1.0, 2.0]),
+            load: self.decide(inside, |w| w.load.clone(), Load::Start),
+        }
+    }
+
+    /// The warnings of the settings: a rule, or a file's entry, that
+    /// matches no file (a file renamed, a pattern mistyped).
+    pub fn warnings(&self) -> Vec<Diagnostic> {
+        let mut out: Vec<Diagnostic> = Vec::new();
+        for file in &self.settings {
+            let under: Vec<&str> = self.files.iter().filter_map(|f| relative_to(&file.folder, f)).collect();
+            for rule in &file.rules {
+                if !under.iter().any(|f| rule.files.is_match(f)) {
+                    out.push(Diagnostic::warning("A0105", rule.line, format!("`files = \"{}\"` matches no file in {}", rule.pattern, if file.folder.is_empty() { "assets/".to_string() } else { format!("assets/{}/", file.folder) })).in_file(&file.path.display().to_string()));
+                }
+            }
+            for (name, (_, line)) in &file.files {
+                if !under.contains(&name.as_str()) {
+                    out.push(Diagnostic::warning("A0105", *line, format!("`[file.\"{name}\"]` names no file of this folder")).in_file(&file.path.display().to_string()));
+                }
+            }
+        }
+        out
+    }
+
+    /// One setting of `inside`: the first place that writes it, nearest
+    /// folder first, else `default`.
+    fn decide<T>(&self, inside: &str, get: impl Fn(&Written) -> Option<(T, u32)>, default: T) -> Setting<T> {
+        let mut folder: &str = folder_of(inside);
+        loop {
+            if let Some(file) = self.settings.iter().find(|s| s.folder == folder) {
+                let rel: &str = relative_to(folder, inside).unwrap_or(inside);
+                let at = |line: u32| From::Line { file: file.path.clone(), line };
+                if let Some((value, line)) = file.files.get(rel).and_then(|(w, _)| get(w)) {
+                    return Setting { value, from: at(line) };
+                }
+                for rule in file.rules.iter().rev() {
+                    if rule.files.is_match(rel)
+                        && let Some((value, line)) = get(&rule.written)
+                    {
+                        return Setting { value, from: at(line) };
+                    }
+                }
+                if let Some((value, line)) = get(&file.all) {
+                    return Setting { value, from: at(line) };
+                }
+            }
+            if folder.is_empty() {
+                return Setting { value: default, from: From::Default };
+            }
+            folder = folder_of(folder);
+        }
+    }
+}
+
+/// The settings of files anywhere on the disk, each read from the
+/// `assets/` folder it is in, each folder read once.
+///
+/// Needed by a tool that imports a project's files one by one (Storvald's
+/// previews): a file's settings come from every `assets.toml` above it.
+#[derive(Default)]
+pub struct SettingsOfFiles {
+    folders: Vec<(PathBuf, Result<AssetFolder, Vec<Diagnostic>>)>,
+}
+
+impl SettingsOfFiles {
+    /// The settings of the file at `path`, when it is in a program's
+    /// `assets/` folder that has an `assets.toml` at its top.
+    ///
+    /// Returns `None` for a file in no such folder (TurboDot's defaults
+    /// then), or the folder's settings errors.
+    pub fn settings_of(&mut self, path: &Path) -> Option<Result<AssetSettings, Vec<Diagnostic>>> {
+        let root: PathBuf = assets_folder_of(path)?;
+        let at: usize = match self.folders.iter().position(|(r, _)| *r == root) {
+            Some(at) => at,
+            None => {
+                self.folders.push((root.clone(), AssetFolder::read(&root)));
+                self.folders.len() - 1
+            }
+        };
+        Some(match &self.folders[at].1 {
+            Ok(folder) => Ok(folder.settings_of(&inside_of(&root, path))),
+            Err(errors) => Err(errors.clone()),
+        })
+    }
+}
+
+/// The program's `assets/` folder `path` is in: the nearest folder above
+/// it named `assets` with an `assets.toml` at its top.
+pub fn assets_folder_of(path: &Path) -> Option<PathBuf> {
+    path.ancestors().skip(1).find(|folder| folder.file_name().is_some_and(|n| n == "assets") && folder.join(SETTINGS_FILE).is_file()).map(Path::to_path_buf)
+}
+
+/// What the import does with a file of `name`: a picture or a sound, or
+/// `None` for a file that is no asset (a README).
+pub fn kind_of(name: &str) -> Option<AssetKind> {
+    let ext: String = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    if PICTURE_EXTS.contains(&ext.as_str()) {
+        Some(AssetKind::Picture)
+    } else if SOUND_EXTS.contains(&ext.as_str()) {
+        Some(AssetKind::Sound)
+    } else {
+        None
+    }
+}
+
+/// The kinds of asset a program's `assets/` holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetKind {
+    Picture,
+    Sound,
+}
+
+/// `path`'s path from `root`, `/` between folders.
+fn inside_of(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// The folder of `inside` (`a/b` of `a/b/c.svg`; `""` at the top).
+fn folder_of(inside: &str) -> &str {
+    inside.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// `inside`'s path from `folder`, when it is in it.
+fn relative_to<'a>(folder: &str, inside: &'a str) -> Option<&'a str> {
+    if folder.is_empty() {
+        return Some(inside);
+    }
+    inside.strip_prefix(folder)?.strip_prefix('/')
+}
+
+/// The line of byte `at` of `text`, from 1.
+fn line_at(text: &str, at: usize) -> u32 {
+    text[..at.min(text.len())].bytes().filter(|b| *b == b'\n').count() as u32 + 1
+}
+
+/// The settings `assets.toml` at `path` writes; `folder` is its folder
+/// from `assets/`.
+fn read_settings(text: &str, path: &Path, folder: &str) -> Result<SettingsFile, Vec<Diagnostic>> {
+    let named = |d: Diagnostic| d.in_file(&path.display().to_string());
+    let table = DeTable::parse(text).map_err(|e| vec![named(Diagnostic::error("A0101", e.span().map_or(0, |s| line_at(text, s.start)), format!("not TOML: {}", e.message())))])?;
+    let mut errors: Vec<Diagnostic> = Vec::new();
+    let mut file = SettingsFile { folder: folder.to_string(), path: path.to_path_buf(), all: Written::default(), rules: Vec::new(), files: BTreeMap::new() };
+    for (key, value) in table.get_ref() {
+        let line: u32 = line_at(text, key.span().start);
+        match key.get_ref().as_ref() {
+            "rule" => {
+                let Some(rules) = value.get_ref().as_array() else {
+                    errors.push(named(Diagnostic::error("A0104", line, "`rule` is a list of rules: write each as `[[rule]]`")));
+                    continue;
+                };
+                for rule in rules {
+                    let rule_line: u32 = line_at(text, rule.span().start);
+                    let Some(rule_table) = rule.get_ref().as_table() else {
+                        errors.push(named(Diagnostic::error("A0104", rule_line, "a rule is a table: `[[rule]]`, then `files = \"…\"` and its settings")));
+                        continue;
+                    };
+                    let mut pattern: Option<(String, u32)> = None;
+                    let mut written: Written = Written::default();
+                    for (k, v) in rule_table {
+                        let l: u32 = line_at(text, k.span().start);
+                        if k.get_ref().as_ref() == "files" {
+                            match v.get_ref().as_str() {
+                                Some(p) => pattern = Some((p.to_string(), l)),
+                                None => errors.push(named(Diagnostic::error("A0104", l, "`files` is a pattern in quotes: `files = \"icons/*.svg\"`"))),
+                            }
+                            continue;
+                        }
+                        if let Err(e) = write_setting(&mut written, k.get_ref(), v.get_ref(), l) {
+                            errors.push(named(e));
+                        }
+                    }
+                    let Some((p, l)) = pattern else {
+                        errors.push(named(Diagnostic::error("A0104", rule_line, "a rule without `files = \"…\"`: say which files it is for (`icons/*.svg`, `levels/forest/**`)")));
+                        continue;
+                    };
+                    match globset::GlobBuilder::new(&p).literal_separator(true).build() {
+                        Ok(glob) => file.rules.push(Rule { files: glob.compile_matcher(), pattern: p, line: l, written }),
+                        Err(e) => errors.push(named(Diagnostic::error("A0104", l, format!("`files = \"{p}\"` is not a pattern: {e}")))),
+                    }
+                }
+            }
+            "file" => {
+                let Some(entries) = value.get_ref().as_table() else {
+                    errors.push(named(Diagnostic::error("A0104", line, "`file` holds one table a file: `[file.\"hero.svg\"]`")));
+                    continue;
+                };
+                for (name, settings) in entries {
+                    let l: u32 = line_at(text, name.span().start);
+                    let Some(settings) = settings.get_ref().as_table() else {
+                        errors.push(named(Diagnostic::error("A0104", l, format!("`file.\"{}\"` is a table of settings: `[file.\"{}\"]`", name.get_ref(), name.get_ref()))));
+                        continue;
+                    };
+                    let mut written: Written = Written::default();
+                    for (k, v) in settings {
+                        if let Err(e) = write_setting(&mut written, k.get_ref(), v.get_ref(), line_at(text, k.span().start)) {
+                            errors.push(named(e));
+                        }
+                    }
+                    file.files.insert(name.get_ref().replace('\\', "/"), (written, l));
+                }
+            }
+            other => {
+                if let Err(e) = write_setting(&mut file.all, other, value.get_ref(), line) {
+                    errors.push(named(e));
+                }
+            }
+        }
+    }
+    if errors.is_empty() {
+        return Ok(file);
+    }
+    // The table's keys come in their own order: the file's is the line's.
+    errors.sort_by_key(|e| e.line);
+    Err(errors)
+}
+
+/// Writes the setting `key = value` (on `line`) into `written`.
+///
+/// Returns an error for a name that is no setting, or a value it does
+/// not take.
+fn write_setting(written: &mut Written, key: &str, value: &DeValue, line: u32) -> Result<(), Diagnostic> {
+    match key {
+        "svg" => {
+            written.svg = Some((
+                match value.as_str() {
+                    Some("outlines") => SvgAs::Outlines,
+                    Some("picture") => SvgAs::Picture,
+                    _ => return Err(Diagnostic::error("A0103", line, "`svg` is `\"outlines\"` (drawn at the size shown, the default) or `\"picture\"` (pixels drawn at the build)")),
+                },
+                line,
+            ))
+        }
+        "picture_scales" => {
+            let scales: Option<Vec<f32>> = value.as_array().and_then(|items| {
+                items
+                    .iter()
+                    .map(|item| match item.get_ref() {
+                        DeValue::Integer(i) => i.as_str().parse::<f32>().ok(),
+                        DeValue::Float(f) => f.as_str().parse::<f32>().ok(),
+                        _ => None,
+                    })
+                    .map(|s| s.filter(|s| *s > 0.0 && *s <= 16.0))
+                    .collect()
+            });
+            match scales {
+                Some(scales) if !scales.is_empty() => written.picture_scales = Some((scales, line)),
+                _ => return Err(Diagnostic::error("A0103", line, "`picture_scales` is a list of numbers above 0 and up to 16: `[1, 2]` draws the SVG at its own size and twice it")),
+            }
+        }
+        "load" => {
+            let load: Load = match value.as_str() {
+                Some("start") => Load::Start,
+                Some("lazy") => Load::Lazy,
+                Some(group) if is_group_name(group) => Load::Group(group.to_string()),
+                _ => return Err(Diagnostic::error("A0103", line, "`load` is `\"start\"` (before the first frame, the default), `\"lazy\"` (at its first show, on a thread) or a group's name in lowercase letters, digits and `_` (`\"forest\"`), loaded when the program asks for the group")),
+            };
+            written.load = Some((load, line));
+        }
+        other => return Err(Diagnostic::error("A0102", line, format!("`{other}` is no setting: the settings are `svg`, `picture_scales` and `load`, and `[[rule]]` and `[file.\"name\"]` hold them"))),
+    }
+    Ok(())
+}
+
+/// Whether `name` is a load group's name: lowercase letters, digits and
+/// `_`, a letter first, and none of the two words `load` has.
+fn is_group_name(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') && name != "start" && name != "lazy"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(files: &[(&str, &str)]) -> PathBuf {
+        let root: PathBuf = std::env::temp_dir().join(format!("turbodot_asset_settings_{}_{}", files.len(), std::process::id())).join("assets");
+        let _ = std::fs::remove_dir_all(&root);
+        for (name, text) in files {
+            let path: PathBuf = root.join(name);
+            std::fs::create_dir_all(path.parent().expect("in a folder")).expect("made");
+            std::fs::write(path, text).expect("written");
+        }
+        root
+    }
+
+    #[test]
+    fn a_setting_comes_from_the_nearest_place_that_writes_it() {
+        let root: PathBuf = folder(&[
+            ("assets.toml", "load = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nload = \"start\"\n"),
+            ("icons/save.svg", "<svg/>"),
+            ("icons/big/sky.svg", "<svg/>"),
+            ("levels/forest/assets.toml", "load = \"forest\"\n\n[file.\"tree.png\"]\nsvg = \"picture\"\nload = \"start\"\n"),
+            ("levels/forest/tree.png", ""),
+            ("levels/forest/bush.png", ""),
+            ("README.md", ""),
+        ]);
+        let assets: AssetFolder = AssetFolder::read(&root).expect("reads");
+        assert_eq!(assets.files(), ["icons/big/sky.svg", "icons/save.svg", "levels/forest/bush.png", "levels/forest/tree.png"]);
+        let top: PathBuf = root.join("assets.toml");
+        let forest: PathBuf = root.join("levels/forest/assets.toml");
+        assert_eq!(assets.settings_of("icons/save.svg").load, Setting { value: Load::Start, from: From::Line { file: top.clone(), line: 5 } }, "the rule");
+        assert_eq!(assets.settings_of("icons/big/sky.svg").load, Setting { value: Load::Lazy, from: From::Line { file: top.clone(), line: 1 } }, "`*` stays in its folder: the folder's own setting");
+        assert_eq!(assets.settings_of("levels/forest/bush.png").load.value, Load::Group("forest".to_string()), "the nearer file's");
+        let tree: AssetSettings = assets.settings_of("levels/forest/tree.png");
+        assert_eq!((tree.load.value, tree.svg.from.clone()), (Load::Start, From::Line { file: forest, line: 4 }), "the file's own entry");
+        assert_eq!(tree.picture_scales.from, From::Default);
+        assert!(assets.warnings().is_empty(), "{:?}", assets.warnings());
+    }
+
+    /// Two rules that match one file: the later one wins, and `why`
+    /// names its line.
+    #[test]
+    fn of_two_rules_that_match_a_file_the_later_one_wins() {
+        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nload = \"lazy\"\n\n[[rule]]\nfiles = \"sky*\"\nload = \"forest\"\n"), ("sky.png", ""), ("sea.png", "")]);
+        let assets: AssetFolder = AssetFolder::read(&root).expect("reads");
+        let top: PathBuf = root.join("assets.toml");
+        assert_eq!(assets.settings_of("sky.png").load, Setting { value: Load::Group("forest".to_string()), from: From::Line { file: top.clone(), line: 7 } }, "both match: the later");
+        assert_eq!(assets.settings_of("sea.png").load, Setting { value: Load::Lazy, from: From::Line { file: top, line: 3 } }, "the first alone matches");
+    }
+
+    #[test]
+    fn a_wrong_setting_is_an_error_with_its_line_and_a_rule_for_nothing_a_warning() {
+        let root: PathBuf = folder(&[("assets.toml", "load = \"start\"\nsvgg = \"picture\"\n\n[[rule]]\nfiles = \"*.png\"\nload = \"Forest\"\n")]);
+        let errors: Vec<Diagnostic> = AssetFolder::read(&root).expect_err("refused");
+        let found: Vec<(&str, u32)> = errors.iter().map(|e| (e.code.as_str(), e.line)).collect();
+        assert_eq!(found, [("A0102", 2), ("A0103", 6)], "{errors:?}");
+        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nload = \"lazy\"\n"), ("a.svg", "")]);
+        let warnings: Vec<Diagnostic> = AssetFolder::read(&root).expect("reads").warnings();
+        assert_eq!(warnings.iter().map(|w| (w.code.as_str(), w.line)).collect::<Vec<_>>(), [("A0105", 2)]);
+    }
+}

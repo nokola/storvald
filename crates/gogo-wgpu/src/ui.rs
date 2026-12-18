@@ -1758,6 +1758,27 @@ impl UiRenderer {
                         self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, turned_clip: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
                     }
                 }
+                Draw::Image { rect, image, tint, fit, .. } if text.has_outlines(*image) => {
+                    // A picture made of outlines: its pixels are made at
+                    // the size shown, into the color atlas, and drawn as
+                    // an emoji is (`TextEngine::outline_quad`).
+                    let r = px_box(rect);
+                    if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
+                        self.culled += 1;
+                        continue;
+                    }
+                    let Some(size) = text.outlines_size(*image) else { continue };
+                    let (whole, shown) = fit.place(r, size);
+                    let Some(glyph) = text.outline_quad(*image, whole) else { continue };
+                    let Some((tex, _, _)) = self.glyph_source(device, text, &glyph, [1.0; 4]) else { continue };
+                    if current_tex != tex || current_pixel {
+                        self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                        current_tex = tex;
+                        current_pixel = false;
+                    }
+                    let (rect, uv) = glyph.shown_part(shown);
+                    self.push_quad(current, Quad { rect, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
+                }
                 Draw::Image { rect, image, tint, fit, window, sampling } => {
                     let Some(tex) = self.slot(*image) else {
                         self.skipped += 1;
@@ -1786,21 +1807,11 @@ impl UiRenderer {
                     // texture when unset); its uv corners are the
                     // window's fraction of the texture.
                     let [wx, wy, ww, wh] = window.unwrap_or([0.0, 0.0, tw, th]);
-                    let (fitted, uv) = match fit {
-                        // contain: the bitmap letterboxed into the rect.
-                        Fit::Contain => {
-                            let scale = (r[2] / ww).min(r[3] / wh);
-                            let (w, h) = (ww * scale, wh * scale);
-                            ([r[0] + (r[2] - w) / 2.0, r[1] + (r[3] - h) / 2.0, w, h], [0.0, 0.0, 1.0, 1.0])
-                        }
-                        // cover: the rect filled, the bitmap's overflow cropped (centered).
-                        Fit::Cover => {
-                            let scale = (r[2] / ww).max(r[3] / wh);
-                            let (vis_w, vis_h) = (r[2] / scale / ww, r[3] / scale / wh);
-                            (r, [(1.0 - vis_w) / 2.0, (1.0 - vis_h) / 2.0, (1.0 + vis_w) / 2.0, (1.0 + vis_h) / 2.0])
-                        }
-                        Fit::Distort => (r, [0.0, 0.0, 1.0, 1.0]),
-                    };
+                    // Contain letterboxes the bitmap into the rect; cover
+                    // fills the rect and crops the bitmap's overflow
+                    // (centered); distort stretches it to the rect.
+                    let (whole, uv) = fit.place(r, [ww, wh]);
+                    let fitted: [f32; 4] = if *fit == Fit::Cover { r } else { whole };
                     let uv = [(wx + uv[0] * ww) / tw, (wy + uv[1] * wh) / th, (wx + uv[2] * ww) / tw, (wy + uv[3] * wh) / th];
                     self.push_quad(current, Quad { rect: fitted, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
                 }

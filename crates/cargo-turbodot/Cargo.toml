@@ -21,3 +21,6 @@ resvg = { version = "0.51.0", default-features = false }
 # Reads the icon's SVG to nest it in the SVG the icons are drawn from. The
 # version resvg reads SVG with, so nothing more is built.
 roxmltree = "0.21.3"
+# `assets why`: the import settings of a program's asset file
+# (`turbodot::import::settings`). gogo's language and the import alone.
+turbodot = { version = "0.6.0", path = "../turbodot", default-features = false, features = ["import"] }

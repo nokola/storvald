@@ -1,0 +1,161 @@
+# TurboDot asset error codes
+
+Every error and warning TurboDot's import gives, by code: the import turns
+a program's asset files (an SVG today) into what the program carries, at
+the build and in Storvald's previews. The same list lives in code as
+`turbodot::import::CODES`; a test keeps this file and that list matched,
+so a code you see on screen is always findable here.
+
+How to read an entry: the first line says what the message means, the
+rest says how to fix it. Each message names the file and its line:
+`assets/icons/save.svg:12: error A0002: …`.
+
+Codes are grouped in bands: A00xx what an SVG holds, A01xx the import
+settings (`assets.toml`).
+
+## A0001 — a file the import can't read as an SVG
+
+The file is not UTF-8 text, is not well-formed XML, or is XML that is not
+an SVG the import can read (a size of zero, an element nested past the
+limit). The message gives the reader's own words and the line it stopped
+at. Open the file in a browser or an editor: one that can't show it
+either has a damaged file; save it again from the program that made it.
+
+## A0002 — an SVG filter, which the import does not draw yet
+
+An element has a `filter` (`filter="url(#shadow)"`, or `filter:` in its
+`style`): a blur, a drop shadow, or any other effect of `<filter>`.
+TurboDot draws an SVG as outlines, and outlines have no filters yet; a
+blur and a drop shadow are coming. Until then, either:
+
+- remove the filter in your editor (Figma: the effect; Inkscape: Filters >
+  Remove Filters), or
+- keep the SVG as a picture: `svg = "picture"` for it in `assets.toml`
+  draws it into pixels at the build, filter and all, at the sizes you
+  list.
+
+## A0003 — text in an SVG
+
+The SVG has a `<text>` element. Text in an SVG is drawn with a font the
+SVG names and the program would have to carry, and is laid out by rules
+of its own, so the import refuses it. Turn the text into outlines in your
+editor: in Inkscape, Path > Object to Path; in Figma, select the text and
+Flatten (Ctrl+E); in Illustrator, Type > Create Outlines. The words then
+draw exactly as you designed them, with no font.
+
+## A0004 — a picture inside an SVG
+
+The SVG holds an `<image>` (a PNG or a JPEG inside it, or a link to one)
+or a `<foreignObject>`. Show the picture with an `Image` of its own,
+beside or over the SVG's `Image`:
+
+```gogo
+View page {
+    Layers badge width=64, height=64 {
+        Image photo source="res://assets/face.png", width=fill, height=fill
+        Image frame source="res://assets/frame.svg", width=fill, height=fill
+    }
+}
+```
+
+## A0005 — a mask in an SVG
+
+An element has a `mask`. A mask shows a shape through the brightness or
+the alpha of another drawing, which outlines do not hold. A mask that only
+cuts a shape out is a clip: use a `clipPath` instead. For any other mask,
+keep the SVG as a picture (`svg = "picture"` in `assets.toml`).
+
+## A0006 — a pattern in an SVG
+
+A shape is filled or stroked with a `<pattern>`: a small drawing repeated
+like tiles. Outlines hold solid colors and gradients. Keep the SVG as a
+picture (`svg = "picture"` in `assets.toml`), or draw the tiles as shapes.
+
+## A0007 — a blend mode in an SVG
+
+An element has a `mix-blend-mode` other than `normal` (`multiply`,
+`screen`, …). Outlines draw every shape over the ones before it, as
+`normal` does. Keep the SVG as a picture (`svg = "picture"` in
+`assets.toml`), or flatten the blend in your editor.
+
+## A0008 — a clip shape made of shapes that overlap
+
+A `clipPath` holds two or more shapes that overlap, shapes with different
+`clip-rule`s, or a shape that is clipped itself. Outlines hold one clip
+shape for each group, made of the `clipPath`'s shapes put together, and
+shapes that overlap can't be put together without changing what shows.
+In your editor, join the clip's shapes into one path (Inkscape: Path >
+Union; Figma: Union selection), and save again.
+
+## A0009 — an SVG read by a program built without the import
+
+A page shown while the program runs (a preview of a page the program was
+not built with) names an SVG, and the program was built without
+TurboDot's `import` feature, which turns an SVG into outlines. Add the
+feature to the program's TurboDot line:
+
+```toml
+turbodot = { version = "0.6.0", features = ["import"] }
+```
+
+A program you ship does not need it: its build imports its pages' SVGs.
+
+## A0101 — an `assets.toml` that is not TOML
+
+The file can't be read as TOML: a quote not closed, a table named twice,
+a value with no key. The message gives the reader's words and the line.
+An `assets.toml` holds settings (`load = "lazy"`), `[[rule]]` tables and
+`[file."name"]` tables, as in this one:
+
+```toml
+load = "start"
+
+[[rule]]
+files = "levels/forest/**"
+load = "forest"
+
+[file."hero.svg"]
+svg = "picture"
+```
+
+## A0102 — a name in `assets.toml` that is no setting
+
+A key is not one of the settings: `svg`, `picture_scales` and `load`
+(and `files` in a `[[rule]]`). Usually a typo (`laod`); the message names
+the key and lists the settings. A name the import does not know would do
+nothing, so it is refused instead.
+
+## A0103 — a setting's value it does not take
+
+- `svg` is `"outlines"` (drawn at the size shown, the default) or
+  `"picture"` (pixels drawn at the build, for an SVG with a filter).
+- `picture_scales` is a list of numbers above 0 and up to 16: the sizes
+  an SVG kept as a picture is drawn at, times its own (`[1, 2]`, the
+  default).
+- `load` is `"start"` (before the first frame that shows it, the
+  default), `"lazy"` (at its first show, on a thread: it shows a frame or
+  more later) or a group's name in lowercase letters, digits and `_`
+  (`"forest"`): loaded when the program asks for the group.
+
+## A0104 — a `[[rule]]` or a `[file."…"]` written wrong
+
+A rule needs `files = "…"`, a pattern of the files it is for, from the
+folder of its `assets.toml`: `*` is any part of a name (`icons/*.svg`),
+`**` any folders (`levels/**`). A `[file."hero.svg"]` names one file of
+the folder of its `assets.toml`, and holds settings. The message says
+which part is missing or is not a pattern.
+
+## A0105 — a rule or a file's entry that matches no file
+
+A warning: a `[[rule]]`'s `files` pattern, or a `[file."…"]` entry,
+matches no picture or sound of its folder. A file was renamed or moved,
+or the pattern is mistyped (`icon/*.svg` for `icons/`). The settings it
+holds apply to nothing.
+
+## A0106 — two files of `assets/` with one Rust name
+
+Each picture and sound of `assets/` has a Rust name: its folders, then
+its name without its ending, in capitals, each run of other characters
+one `_` (`assets::icons::FOLDER_OPEN` for `icons/folder-open.svg`). Two
+files of one folder came out with one name: `save.png` and `save.svg`,
+or `save-as.png` and `save_as.png`. Rename one of them.
