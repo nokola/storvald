@@ -83,8 +83,19 @@ impl ChatProgram {
 /// sent to it (`true`) or came from it. `folder` is the project's: the
 /// recording says `{PROJECT}`.
 pub fn recorded(folder: &Path) -> Vec<(bool, Value)> {
+    read_record(include_str!("../streams/claude-code-2.1.352.jsonl"), folder)
+}
+
+/// As `recorded`: a talk in which Claude asks questions with choices. One is
+/// answered, two are answered together (several picked, and the person's own
+/// words), one is passed over.
+pub fn recorded_choices(folder: &Path) -> Vec<(bool, Value)> {
+    read_record(include_str!("../streams/claude-code-2.1.352-choices.jsonl"), folder)
+}
+
+fn read_record(lines: &str, folder: &Path) -> Vec<(bool, Value)> {
     let folder: String = folder.display().to_string().replace('\\', "/");
-    include_str!("../streams/claude-code-2.1.352.jsonl")
+    lines
         .replace("{PROJECT}", &folder)
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).expect("a line of JSON"))

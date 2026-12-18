@@ -10,7 +10,8 @@
 //! stream-json`: one program for a whole chat, a line of JSON each way for
 //! each thing said. What a line holds was read from real runs of version
 //! 2.1.352 (`tests/streams/`); the question and the answer of a permission
-//! are in no document of it.
+//! are in no document of it. How a question with choices is answered is in
+//! the docs of its SDK ("Handle approvals and user input").
 
 use std::sync::mpsc::Sender;
 
@@ -29,12 +30,49 @@ pub trait Agent: Send {
     /// The name is heard as `AgentEvent::Named`, or never.
     fn name_after(&mut self, words: &str);
 
-    /// Answers `question`: it may do what it asked, or not.
-    fn answer(&mut self, question: &Question, is_allowed: bool);
+    /// Answers `question`.
+    fn answer(&mut self, question: &Question, answer: &Answer);
 
     /// Has it stop what it does. It hears the next words as before.
     fn stop(&mut self);
 }
+
+/// What the person answers to a `Question`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// It may do what it asked.
+    Allow,
+    /// It may not.
+    Deny,
+    /// For each question with choices it asks (`ToolCall::asked`), in their
+    /// order, the words that were picked or written. `None`: passed over.
+    Words(Vec<Option<String>>),
+}
+
+/// A question with choices.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    pub question: String,
+    pub choices: Vec<Choice>,
+    /// More than one of them can be picked.
+    pub takes_many: bool,
+}
+
+/// One choice of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// The words that answer the question when it is picked.
+    pub label: String,
+    /// What it means. May be empty.
+    pub about: String,
+}
+
+/// Claude Code's tool that asks the person questions with choices.
+const ASK_TOOL: &str = "AskUserQuestion";
+
+/// What Claude Code is told of a question that was passed over: the words its
+/// docs give.
+const PASSED_OVER: &str = "The user skipped this question";
 
 /// Something the agent may do only when the person says so.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +91,38 @@ pub struct ToolCall {
     pub name: String,
     /// What it is used with, as the tool takes it.
     pub input: Value,
+}
+
+impl ToolCall {
+    /// The questions with choices it asks. Empty for every tool but the one
+    /// that asks.
+    pub fn asked(&self) -> Vec<Asked> {
+        if self.name != ASK_TOOL {
+            return Vec::new();
+        }
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        let choice = |choice: &Value| Choice { label: text(&choice["label"]), about: text(&choice["description"]) };
+        let asked = |asked: &Value| Asked { question: text(&asked["question"]), choices: asked["options"].as_array().into_iter().flatten().map(choice).collect(), takes_many: asked["multiSelect"] == true };
+        self.input["questions"].as_array().into_iter().flatten().map(asked).collect()
+    }
+
+    /// What it is answered with: its own questions, with `words` for each.
+    fn answered(&self, words: &[Option<String>]) -> Value {
+        let mut input: Value = self.input.clone();
+        let mut answers: serde_json::Map<String, Value> = serde_json::Map::new();
+        let mut passed_over: serde_json::Map<String, Value> = serde_json::Map::new();
+        for (asked, words) in self.asked().into_iter().zip(words) {
+            if words.is_none() {
+                passed_over.insert(asked.question.clone(), json!({ "unanswered": "skipped" }));
+            }
+            answers.insert(asked.question, words.as_deref().unwrap_or(PASSED_OVER).into());
+        }
+        input["answers"] = answers.into();
+        if !passed_over.is_empty() {
+            input["annotations"] = passed_over.into();
+        }
+        input
+    }
 }
 
 /// How a tool's use ended.
@@ -144,8 +214,12 @@ impl Agent for ClaudeAgent {
         self.send(&json!({ "type": "control_request", "request_id": NAME_ID, "request": { "subtype": "generate_session_title", "description": words, "persist": true } }));
     }
 
-    fn answer(&mut self, question: &Question, is_allowed: bool) {
-        let answer: Value = if is_allowed { json!({ "behavior": "allow", "updatedInput": question.call.input }) } else { json!({ "behavior": "deny", "message": DENIED }) };
+    fn answer(&mut self, question: &Question, answer: &Answer) {
+        let answer: Value = match answer {
+            Answer::Allow => json!({ "behavior": "allow", "updatedInput": question.call.input }),
+            Answer::Deny => json!({ "behavior": "deny", "message": DENIED }),
+            Answer::Words(words) => json!({ "behavior": "allow", "updatedInput": question.call.answered(words) }),
+        };
         self.send(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": question.id, "response": answer } }));
     }
 

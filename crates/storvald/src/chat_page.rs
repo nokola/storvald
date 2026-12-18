@@ -7,6 +7,7 @@
 //! `claude` starts because a chat shows: a new session's starts with the
 //! session, an old one's with the first message (docs/todo-claude.md/CL29).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -16,7 +17,7 @@ use turbodot::gogo::{Key, PointEpx};
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::Question;
+use crate::agent::{Answer, Asked, Question};
 use crate::chat::{Chat, Look};
 use crate::chat_text::what_it_would_do;
 use crate::file_page::linked_file;
@@ -29,6 +30,77 @@ const WAIT_FOR_CHAT: Duration = Duration::from_millis(10);
 
 /// Further down than any chat goes: gogo brings it back to its end.
 const PAST_THE_END: PointEpx = PointEpx { x: Epx::ZERO, y: Epx(1.0e9) };
+
+/// What the page shows of questions with choices (`ToolCall::asked`).
+#[derive(Debug, Default)]
+struct Choices {
+    asked: Vec<Asked>,
+    /// The choices picked for each, by their places.
+    picked: Vec<BTreeSet<usize>>,
+}
+
+impl Choices {
+    fn new(asked: Vec<Asked>) -> Choices {
+        Choices { picked: vec![BTreeSet::new(); asked.len()], asked }
+    }
+
+    /// Whether a press on a choice answers all that was asked: there is one
+    /// question, and one choice to make.
+    fn is_one_press(&self) -> bool {
+        self.asked.len() == 1 && !self.asked[0].takes_many
+    }
+
+    /// Picks the choice `at` of the question `of`, or lets go of it. Where
+    /// one is picked, the others let go.
+    fn press(&mut self, of: usize, at: usize) {
+        let (Some(asked), Some(picked)) = (self.asked.get(of), self.picked.get_mut(of)) else { return };
+        let was_picked: bool = picked.contains(&at);
+        if !asked.takes_many {
+            picked.clear();
+        }
+        if was_picked {
+            picked.remove(&at);
+        } else if at < asked.choices.len() {
+            picked.insert(at);
+        }
+    }
+
+    /// The answer to each question: what was picked, and `own`, words the
+    /// person wrote, for those with nothing picked. With something picked for
+    /// each, `own` joins the last.
+    fn words(&self, own: Option<&str>) -> Vec<Option<String>> {
+        let picked_words = |(asked, picked): (&Asked, &BTreeSet<usize>)| {
+            let labels: Vec<&str> = picked.iter().map(|at| asked.choices[*at].label.as_str()).collect();
+            (!labels.is_empty()).then(|| labels.join(", "))
+        };
+        let mut words: Vec<Option<String>> = self.asked.iter().zip(&self.picked).map(picked_words).collect();
+        let Some(own) = own else { return words };
+        if words.iter().all(Option::is_some) {
+            if let Some(Some(last)) = words.last_mut() {
+                last.push_str(&format!(". {own}"));
+            }
+        } else {
+            words.iter_mut().filter(|words| words.is_none()).for_each(|words| *words = Some(own.to_string()));
+        }
+        words
+    }
+
+    /// The rows of the list: each question, and its choices under it. A
+    /// choice's key is `<question>/<choice>`, by their places.
+    fn rows(&self) -> Vec<Item> {
+        let text = |name: &str, text: &str| (name.to_string(), ItemValue::Str(text.to_string()));
+        let mut rows: Vec<Item> = Vec::new();
+        for (of, (asked, picked)) in self.asked.iter().zip(&self.picked).enumerate() {
+            rows.push(Item::Record(vec![text("key", &of.to_string()), text("type", "question"), text("title", asked.question.trim())]));
+            rows.extend(asked.choices.iter().enumerate().map(|(at, choice)| {
+                let row_type: &str = if picked.contains(&at) { "picked" } else { "choice" };
+                let about_shows: &str = if choice.about.trim().is_empty() { "gone" } else { "visible" };
+                Item::Record(vec![text("key", &format!("{of}/{at}")), text("type", row_type), text("title", choice.label.trim()), text("about", choice.about.trim()), text("about_shows", about_shows), ("corner".to_string(), ItemValue::Len(if asked.takes_many { Epx(3.0) } else { Epx(8.0) }))])
+            }));
+        }
+        rows
+    }
+}
 
 /// What a thread read of the chat: its words, and how many bytes of the
 /// chat's Markdown they are.
@@ -46,6 +118,8 @@ pub struct ChatPage {
     shown: usize,
     /// What the page shows beside it.
     look: Look,
+    /// What Claude asks with choices; nothing asked while it asks none.
+    choices: Choices,
     /// The talk's end shows, and stays in view as it grows: the person did
     /// not scroll back in it.
     is_at_end: bool,
@@ -61,7 +135,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, reading: None, shown: 0, look: Look::default(), is_at_end: true, scrolled: Epx::ZERO, range: Epx::ZERO, is_keyboard_due }
+        ChatPage { folder, session, chat: None, reading: None, shown: 0, look: Look::default(), choices: Choices::default(), is_at_end: true, scrolled: Epx::ZERO, range: Epx::ZERO, is_keyboard_due }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -158,20 +232,38 @@ impl ChatPage {
     }
 
     /// Shows what Claude asks, or takes it away.
-    fn show_question(&self, host: &mut Host<AppState>, question: Option<&Question>) {
+    fn show_question(&mut self, host: &mut Host<AppState>, question: Option<&Question>) {
         host.ui.set_visible(NAMES.question, question.is_some());
+        self.choices = Choices::new(question.map(|question| question.call.asked()).unwrap_or_default());
         let Some(question) = question else { return };
+        let has_choices: bool = !self.choices.asked.is_empty();
+        host.ui.set_visible(NAMES.question_detail, !has_choices);
+        host.ui.set_visible(NAMES.permission_buttons, !has_choices);
+        host.ui.set_visible(NAMES.choices, has_choices);
+        host.ui.set_visible(NAMES.choice_buttons, has_choices);
+        if has_choices {
+            host.ui.set_text(NAMES.question_title, "Claude asks");
+            host.ui.set_visible(NAMES.answer, !self.choices.is_one_press());
+            self.show_choices(host);
+            host.ui.set_scroll(NAMES.choices, PointEpx::ZERO);
+            return;
+        }
         let about: String = if question.about.trim().is_empty() { String::new() } else { format!(": {}", question.about.trim()) };
         host.ui.set_text(NAMES.question_title, &format!("Claude asks to use {}{about}", question.call.name));
         host.ui.set_markdown(NAMES.question_detail, &what_it_would_do(&question.call, &self.folder));
         host.ui.set_scroll(NAMES.question_detail, PointEpx::ZERO);
     }
 
+    /// Shows the questions with the choices as they are picked.
+    fn show_choices(&self, host: &mut Host<AppState>) {
+        host.ui.set_items(NAMES.choice_rows, &self.choices.rows()).expect("each question and choice has a place of its own");
+    }
+
     /// Answers what Claude asks. The box to write in has the keyboard after
     /// it: the person says more there, or nothing.
-    fn answer(&self, host: &mut Host<AppState>, is_allowed: bool) {
+    fn answer(&self, host: &mut Host<AppState>, answer: &Answer) {
         if let (Some(chat), Some(question)) = (&self.chat, &self.look.question) {
-            chat.answer(&question.id, is_allowed);
+            chat.answer(&question.id, answer);
         }
         host.focus(NAMES.prompt);
     }
@@ -184,11 +276,17 @@ impl ChatPage {
         started.is_ok()
     }
 
-    /// Says what is in the box, and empties it. A chat whose program does not
+    /// Says what is in the box, and empties it. While Claude asks a question
+    /// with choices, the words are the answer. A chat whose program does not
     /// run starts it first; when that cannot be, the words stay.
     fn send(&mut self, host: &mut Host<AppState>) {
         let words: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().trim().to_string();
         let Some(chat) = self.chat.clone().filter(|_| !words.is_empty()) else { return };
+        if !self.choices.asked.is_empty() {
+            self.answer(host, &Answer::Words(self.choices.words(Some(&words))));
+            host.ui.set_text(NAMES.prompt, "");
+            return;
+        }
         if self.start(host, &chat) {
             chat.say(&words);
             host.ui.set_text(NAMES.prompt, "");
@@ -270,8 +368,28 @@ impl Page<AppState> for ChatPage {
                 }
                 host.focus(NAMES.prompt);
             }
-            Handler::AllowPressed => self.answer(host, true),
-            Handler::DenyPressed => self.answer(host, false),
+            Handler::AllowPressed => self.answer(host, &Answer::Allow),
+            Handler::DenyPressed => self.answer(host, &Answer::Deny),
+            // A question's own row has no choice in its key.
+            Handler::ChoicePressed(key) => {
+                let ItemKey::Str(key) = key else { return };
+                let Some((of, at)) = key.split_once('/').and_then(|(of, at)| Some((of.parse().ok()?, at.parse().ok()?))) else { return };
+                self.choices.press(of, at);
+                if self.choices.is_one_press() {
+                    self.answer(host, &Answer::Words(self.choices.words(None)));
+                } else {
+                    self.show_choices(host);
+                }
+            }
+            Handler::AnswerPressed => {
+                let words: Vec<Option<String>> = self.choices.words(None);
+                // With nothing picked there is nothing to answer: "Skip" says
+                // that.
+                if words.iter().any(Option::is_some) {
+                    self.answer(host, &Answer::Words(words));
+                }
+            }
+            Handler::PassedOver => self.answer(host, &Answer::Words(vec![None; self.choices.asked.len()])),
             // A web page opens in the browser (TurboDot). A file opens in a
             // pane of its own, at the line the link names.
             Handler::LinkPressed(link) => {
@@ -288,5 +406,30 @@ impl Page<AppState> for ChatPage {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::Choice;
+
+    /// Words the person wrote answer what has nothing picked. With something
+    /// picked for each question they are told after the last, so none is lost.
+    #[test]
+    fn own_words_answer_what_is_not_picked() {
+        let asked = |question: &str| Asked { question: question.to_string(), choices: ["Red", "Blue"].map(|label| Choice { label: label.to_string(), about: String::new() }).to_vec(), takes_many: false };
+        let mut choices: Choices = Choices::new(vec![asked("Sky?"), asked("Sea?")]);
+        let some = |words: &str| Some(words.to_string());
+        assert_eq!(choices.words(Some("Green")), [some("Green"), some("Green")]);
+        choices.press(0, 0);
+        assert_eq!(choices.words(Some("Green")), [some("Red"), some("Green")]);
+        assert_eq!(choices.words(None), [some("Red"), None]);
+        choices.press(1, 1);
+        assert_eq!(choices.words(Some("but darker")), [some("Red"), some("Blue. but darker")]);
+        // A place no choice has picks nothing.
+        choices.press(1, 2);
+        choices.press(2, 0);
+        assert_eq!(choices.words(None), [some("Red"), None]);
     }
 }

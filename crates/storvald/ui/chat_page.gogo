@@ -20,14 +20,61 @@ View chatPage background=$back {
             Label nothingSaid text="Say what to make or change. Claude works in this project's folder.",
                 halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
         }
-        // What Claude may do only when the person says so: the command, or
-        // the lines it would change.
+        // What Claude asks: whether it may do something, with the command or
+        // the lines it would change; or questions with choices.
         Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
             Label questionTitle text="", width=fill, wrap=true, font_size=13, bold=true, font_color=$warn
             Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText
+            // Each question, its choices under it. A press on a choice picks
+            // it; where there is one question and one choice to make, it
+            // answers.
+            List choices width=fill, height=hug, max_height=360, select=off, spacing=4, visibility=gone, on:activate=ChoicePressed {
+                template ListItem for_type=question, $title="" {
+                    Label title text=$title, width=fill, wrap=true, font_size=14, font_color=$ink, margin_top=4, margin_bottom=2
+                    // Nothing to press.
+                    when held background=#00000000
+                    when focused background=#00000000
+                }
+                // `$corner`: a circle where one is picked, a box where more
+                // can be.
+                template ListItem for_type=choice, $title="", $about="", $about_shows=gone, $corner=8 {
+                    Row plate width=fill, padding=8, spacing=10, background=$rule, corner_radius=6 {
+                        Panel mark 16x16, corner_radius=$corner, border_color=$dim, border_thickness=1, valign=top
+                        Column width=fill, spacing=2 {
+                            Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
+                            Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
+                        }
+                    }
+                    when hovered plate.background=$hover
+                    when held plate.background=$pick
+                    when focused plate.background=$hover
+                }
+                template ListItem for_type=picked, $title="", $about="", $about_shows=gone, $corner=8 {
+                    Row plate width=fill, padding=8, spacing=10, background=$pick, corner_radius=6 {
+                        Panel mark 16x16, corner_radius=$corner, background=$accent, border_color=$ink, border_thickness=2, valign=top
+                        Column width=fill, spacing=2 {
+                            Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
+                            Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
+                        }
+                    }
+                    when held plate.background=$rule
+                    when focused plate.background=$hover
+                }
+                empty { }
+                repeat choiceRows by $item.key {
+                    ListItem type=$item.type, title=$item.title, about=$item.about, about_shows=$item.about_shows, corner=$item.corner
+                }
+            }
             Row width=fill, spacing=8 {
-                Button allow .QuietButton, text="Allow", background=$accent, padding_left=16, padding_right=16, on:activate=AllowPressed
-                Button deny .QuietButton, text="Deny", padding_left=16, padding_right=16, on:activate=DenyPressed
+                Row permissionButtons spacing=8 {
+                    Button allow .QuietButton, text="Allow", background=$accent, padding_left=16, padding_right=16, on:activate=AllowPressed
+                    Button deny .QuietButton, text="Deny", padding_left=16, padding_right=16, on:activate=DenyPressed
+                }
+                Row choiceButtons spacing=8, visibility=gone {
+                    Button answer .QuietButton, text="Answer", background=$accent, padding_left=16, padding_right=16, on:activate=AnswerPressed
+                    Button passOver .QuietButton, text="Skip", padding_left=16, padding_right=16, on:activate=PassedOver
+                    Label ownWords text="Or write your own answer below.", font_size=12, font_color=$dim, valign=center
+                }
                 Label moreQuestions text="", font_size=12, font_color=$dim, valign=center
             }
         }

@@ -16,7 +16,7 @@ use storvald::side_rows::RowKey;
 use storvald::ui::chat_page;
 use storvald::AppState;
 use turbodot::Program;
-use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, PointEpx, RectEpx};
+use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, PointEpx, PropKey, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of a chat's page.
@@ -128,6 +128,7 @@ fn a_new_session_is_a_chat() {
         assert_eq!(claude.arg_after(word).as_deref(), Some(after), "{word}");
     }
     assert!(claude.arg_after("--session-id").is_some() && claude.arg_after("--resume").is_none());
+    assert!(claude.arg_after("--disallowedTools").is_none(), "it may ask questions with choices");
     assert!(claude.arg_after("--settings").is_some_and(|file| file.contains(&session)), "its own settings");
     assert!(place.programs.started.lock().unwrap().is_empty(), "no terminal");
     assert_eq!(working_on(&program), ["  Boss fight [idle]"]);
@@ -236,6 +237,87 @@ fn a_recorded_talk_shows_and_is_kept() {
     assert_eq!(claude.arg_after("--resume"), place.programs.chat(0).arg_after("--session-id"), "the same conversation");
     assert_eq!(claude.arg_after("--session-id"), None);
     until(&mut again, |_| claude.messages() == ["And now?"]);
+}
+
+/// What a row of the questions with choices says, and whether it is picked:
+/// `Red: The boss has red.` A question has no plate and is never picked.
+fn choices(program: &Program<AppState>, session: &str) -> Vec<(String, bool)> {
+    let ui: &PageUi = chat_ui(program, session);
+    let is_drawn = |node: &NodeId| ui.layout().expect("laid out").rect(*node).h > Epx::ZERO;
+    let says = |row: NodeId| -> Vec<String> { ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).filter(is_drawn).filter_map(|node| ui.text_of(node).map(str::to_string)).collect() };
+    // The mark of a picked one is filled.
+    let is_picked = |row: NodeId| ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Panel).filter(is_drawn).any(|node| ui.page.prop(node, PropKey::Background).is_some());
+    ui.rows(CHAT.choice_rows).into_iter().map(|row| (says(row).join(": "), is_picked(row))).collect()
+}
+
+/// Presses the choice with the key `key` (`0/1`: the second of the first
+/// question).
+fn pick(program: &mut Program<AppState>, session: &str, key: &str) {
+    let ui: &PageUi = chat_ui(program, session);
+    let row: NodeId = ui.rows(CHAT.choice_rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).expect("the choice");
+    press(program, session, row);
+}
+
+/// Questions with choices, answered by a recorded Claude Code: a press
+/// answers one with one choice to make; several are picked and sent, with the
+/// person's own words for the one nothing is picked for; "Skip" passes over.
+/// What Storvald sends is what the real one understood, and the talk keeps
+/// each question with its answer.
+#[test]
+fn questions_with_choices_are_answered() {
+    let place: Place = Place::new("chat_choices", &["main.rs"]);
+    let record: Vec<(bool, Value)> = recorded_choices(&place.folder);
+    *place.programs.recorded.lock().unwrap() = record.clone();
+    let (mut program, session) = with_chat(&place, "Boss");
+    let messages: Vec<String> = record.iter().filter(|(is_sent, line)| *is_sent && line["type"] == "user").map(|(_, line)| line["message"]["content"][0]["text"].as_str().expect("words").to_string()).collect();
+    let [color, fruits, music] = messages.try_into().expect("three messages");
+    let asks = |program: &Program<AppState>| program.app().chats[0].status() == Some("asks");
+    let plain = |text: &str| (text.to_string(), false);
+
+    say(&mut program, &color);
+    until(&mut program, asks);
+    assert_eq!(label(&program, &session, CHAT.question_title), "Claude asks");
+    assert_eq!(choices(&program, &session), [plain("Which color does the boss have?"), plain("Red: The boss has red."), plain("Blue: The boss has blue.")]);
+    assert!(!is_there(&program, &session, CHAT.allow) && !is_there(&program, &session, CHAT.answer) && is_there(&program, &session, CHAT.pass_over));
+    pick(&mut program, &session, "0");
+    assert!(asks(&program), "a press on the question is none");
+    pick(&mut program, &session, "0/0");
+    until(&mut program, is_at_rest);
+    assert!(!is_there(&program, &session, CHAT.question), "answered");
+    assert!(talk(&program, &session).ends_with("\n\n- Which color does the boss have? **Red**\n\nRed."), "{}", talk(&program, &session));
+
+    say(&mut program, &fruits);
+    until(&mut program, asks);
+    press(&mut program, &session, CHAT.answer);
+    assert!(asks(&program), "nothing is picked");
+    pick(&mut program, &session, "0/0");
+    pick(&mut program, &session, "0/2");
+    pick(&mut program, &session, "0/1");
+    pick(&mut program, &session, "0/2");
+    pick(&mut program, &session, "1/0");
+    pick(&mut program, &session, "1/1");
+    let picked = |program: &Program<AppState>| -> Vec<String> { choices(program, &session).into_iter().filter(|(_, is_picked)| *is_picked).map(|(says, _)| says).collect() };
+    assert_eq!(picked(&program), ["Apple: Draw an apple.", "Pear: Draw a pear.", "Pear: The pear is the hero."], "several of the first, the last one pressed of the second");
+    pick(&mut program, &session, "1/1");
+    assert_eq!(picked(&program).len(), 2, "a second press lets go");
+    press(&mut program, &session, CHAT.prompt);
+    say(&mut program, "None of these: plum");
+    until(&mut program, is_at_rest);
+    assert!(talk(&program, &session).contains("\n\n- Which fruits should I draw? **Apple, Pear**\n- Which one is the hero? **None of these: plum**\n\n"), "{}", talk(&program, &session));
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some(""));
+
+    say(&mut program, &music);
+    until(&mut program, asks);
+    press(&mut program, &session, CHAT.pass_over);
+    until(&mut program, is_at_rest);
+    assert!(talk(&program, &session).contains("\n\n- Which music should I play? *no answer*\n\n"), "{}", talk(&program, &session));
+    assert_eq!(*place.programs.chat(0).sent.lock().unwrap(), record.into_iter().filter(|(is_sent, _)| *is_sent).map(|(_, line)| line).collect::<Vec<_>>());
+
+    // The next question of the old kind has its own buttons again.
+    say(&mut program, "Work");
+    place.programs.chat(0).say(json!({ "type": "control_request", "request_id": "r1", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo run" } } }));
+    until(&mut program, asks);
+    assert!(is_there(&program, &session, CHAT.allow) && is_there(&program, &session, CHAT.question_detail) && !is_there(&program, &session, CHAT.choices) && !is_there(&program, &session, CHAT.pass_over));
 }
 
 /// What the person says while Claude is at work goes once its turn is over,
@@ -672,4 +754,22 @@ fn a_chat_is_drawn() {
     program.key(Key::Enter, Mods::NONE);
     press(&mut program, &session, CHAT.allow);
     draw(&mut program, "chat_waits.png");
+    drop(program);
+
+    // Questions with choices: two at once, some picked.
+    let place: Place = Place::new("chat_drawn_choices", &["boss.rs"]);
+    let record: Vec<(bool, Value)> = recorded_choices(&place.folder);
+    *place.programs.recorded.lock().unwrap() = record.clone();
+    let (mut program, session) = with_chat(&place, "Fruits");
+    say(&mut program, "Which color?");
+    until(&mut program, is_waiting);
+    draw(&mut program, "chat_choice.png");
+    pick(&mut program, &session, "0/0");
+    until(&mut program, is_at_rest);
+    say(&mut program, "Which fruits?");
+    until(&mut program, is_waiting);
+    for key in ["0/0", "0/1", "1/1"] {
+        pick(&mut program, &session, key);
+    }
+    draw(&mut program, "chat_choices.png");
 }

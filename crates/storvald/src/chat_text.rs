@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::agent::{DENIED, ToolCall, ToolEnd};
+use crate::agent::{Asked, DENIED, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
 
 /// How many lines of a change a chat shows, and of what a command wrote.
@@ -182,6 +182,9 @@ pub fn what_it_would_do(call: &ToolCall, project: &Path) -> String {
 
 /// What `call` is doing, for the line under the chat: `Bash: cargo test`.
 pub fn doing(call: &ToolCall, project: &Path) -> String {
+    if !call.asked().is_empty() {
+        return "Claude asks…".to_string();
+    }
     match what_with(call, project) {
         Some(with) => format!("{}: {with}", call.name),
         None => call.name.clone(),
@@ -199,9 +202,31 @@ fn what_with(call: &ToolCall, project: &Path) -> Option<String> {
     Some(text.lines().next().unwrap_or_default().chars().take(120).collect())
 }
 
+/// What was asked and what the person answered, a line for each question:
+/// `Which color? **Red**`. `None` for a call that asks nothing, and for one
+/// that was refused or stopped.
+fn asked_and_answered(call: &ToolCall, end: &ToolEnd) -> Option<String> {
+    let asked: Vec<Asked> = call.asked();
+    let answers: &Value = &end.result["answers"];
+    if asked.is_empty() || !answers.is_object() {
+        return None;
+    }
+    let line = |asked: &Asked| {
+        let is_passed_over: bool = end.result["annotations"][&asked.question]["unanswered"].is_string();
+        let answer: &str = answers[&asked.question].as_str().filter(|answer| !is_passed_over && !answer.trim().is_empty()).unwrap_or_default();
+        // Words the person wrote can have more than one line.
+        let answer: String = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{} {}", plain(asked.question.trim()), if answer.is_empty() { "*no answer*".to_string() } else { format!("**{}**", plain(&answer)) })
+    };
+    Some(asked.iter().map(line).collect::<Vec<_>>().join("\n- "))
+}
+
 /// The line of a tool's use that ended, with what it changed or wrote under
 /// it: `Edit [src/boss.rs:88](…)` and the change.
 pub fn used(call: &ToolCall, end: &ToolEnd, project: &Path) -> String {
+    if let Some(answered) = asked_and_answered(call, end) {
+        return answered;
+    }
     let change: Option<(String, u64)> = change_of(&end.result["structuredPatch"]);
     let is_a_file: bool = call.input["file_path"].is_string() || call.input["notebook_path"].is_string();
     let with: Option<String> = if is_a_file {
@@ -291,6 +316,18 @@ mod tests {
         assert_eq!(doing(&bash, project()), "Bash: cargo test");
         assert_eq!(doing(&call("Edit", json!({ "file_path": path("src/a.rs") })), project()), "Edit: src/a.rs");
         assert_eq!(doing(&call("TodoWrite", json!({ "todos": [] })), project()), "TodoWrite");
+    }
+
+    /// What was asked stays in the talk with the answer, whether it was
+    /// picked, written or passed over.
+    #[test]
+    fn a_question_is_kept_with_its_answer() {
+        let questions = json!([{ "question": "Which *fruits*?", "options": [{ "label": "Fig", "description": "" }], "multiSelect": true }, { "question": "Which hero?", "options": [], "multiSelect": false }, { "question": "Music?", "options": [] }]);
+        let ask: ToolCall = call("AskUserQuestion", json!({ "questions": questions }));
+        let answers = json!({ "answers": { "Which *fruits*?": "Apple, Pear", "Which hero?": "None:\nplum", "Music?": "The user skipped this question" }, "annotations": { "Music?": { "unanswered": "skipped" } } });
+        assert_eq!(used(&ask, &ToolEnd { result: answers, ..ToolEnd::default() }, project()), "Which \\*fruits\\*? **Apple, Pear**\n- Which hero? **None: plum**\n- Music? *no answer*");
+        assert_eq!(used(&ask, &ToolEnd { text: DENIED.to_string(), is_error: true, ..ToolEnd::default() }, project()), "AskUserQuestion: you said no");
+        assert_eq!(doing(&ask, project()), "Claude asks…");
     }
 
     /// What a question shows: the command, or the lines that would change.

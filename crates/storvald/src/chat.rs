@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, ClaudeAgent, Question, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, ClaudeAgent, Question, ToolCall};
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{Talk, file_of, talk_in};
@@ -337,13 +337,13 @@ impl Chat {
     }
 
     /// Answers the question with the number `id`, when it still stands.
-    pub fn answer(&self, id: &str, is_allowed: bool) {
+    pub fn answer(&self, id: &str, answer: &Answer) {
         let mut state = self.state();
         let Some(at) = state.questions.iter().position(|question| question.id == id) else { return };
         if let Some(question) = state.questions.remove(at)
             && let Some(agent) = &mut state.agent
         {
-            agent.answer(&question, is_allowed);
+            agent.answer(&question, answer);
         }
     }
 
@@ -358,7 +358,7 @@ impl Chat {
         let questions: VecDeque<Question> = std::mem::take(&mut state.questions);
         if let Some(agent) = &mut state.agent {
             for question in &questions {
-                agent.answer(question, false);
+                agent.answer(question, &Answer::Deny);
             }
             agent.stop();
         }

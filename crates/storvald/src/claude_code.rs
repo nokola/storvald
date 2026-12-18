@@ -263,9 +263,8 @@ pub fn session_in_terminal(claude: &Path, folder: &Path, conversation: Conversat
 /// person: `--permission-prompt-tool stdio` has the question come as a line,
 /// and without that word Claude Code refuses by itself.
 ///
-/// Claude asks in its reply, not with its own form for questions: nothing
-/// here draws that form.
-const IN_LINES: [&str; 15] = [
+/// A question with choices comes the same way (`agent::ToolCall::asked`).
+const IN_LINES: [&str; 13] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -279,8 +278,6 @@ const IN_LINES: [&str; 15] = [
     "host",
     "--permission-prompt-tool",
     "stdio",
-    "--disallowedTools",
-    "AskUserQuestion",
 ];
 
 /// The start of `claude` for a chat inside Storvald. The rest is as

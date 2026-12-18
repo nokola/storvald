@@ -92,7 +92,7 @@ sub-line.
 | CL37 | A terminal session closed before anything was said stays in "Earlier" and cannot be opened | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user): as proposed |
 | CL38 | A chat keeps the name Claude Code makes up (`painttest1-d9`) | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user): fix |
 | CL39 | A folder that holds one closed folder opens with it, and so on down | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user) |
-| CL40 | Claude's questions with choices as buttons in the chat | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL40 | Claude's questions with choices as buttons in the chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 
 ## How Storvald runs Claude Code
 
@@ -1123,7 +1123,7 @@ user's PC:
     folder, "Memory", a whole list. It stops at a folder that is open
     already. Check: `folders_alone_in_each_other_open_together`.
 
-- <span style='color:deepskyblue'>DECIDED</span> **CL40: Claude's questions with choices as buttons in the chat.**
+- <span style='color:lightgreen'>DONE</span> **CL40: Claude's questions with choices as buttons in the chat.**
   The user, 2026-12-18: "build the UI for multiple-choice". Until then
   Claude Code's tool for it, `AskUserQuestion`, was turned off in a chat
   (`--disallowedTools`, step 4 of CL26), and Claude asked in its reply.
@@ -1144,6 +1144,13 @@ user's PC:
     - Words typed in the box while Claude asks are the answer, to each
       question with nothing picked.
     - The talk keeps a line for each: the question, and the answer in bold.
+  - SHIPPED 2026-12-18: `agent::ToolCall::asked` reads the questions,
+    `chat_page::Choices` holds what is picked, `Agent::answer` sends an
+    `Answer`. Checks: `questions_with_choices_are_answered` plays the
+    recorded talk and compares each line sent with the real one,
+    `a_question_is_kept_with_its_answer`,
+    `own_words_answer_what_is_not_picked`. With something picked for every
+    question, typed words are told after the last answer.
 
 ## Questions for the user
 
