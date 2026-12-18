@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 86b23f2bd6b73e854009b11923019f0d0dc5dbac: instructions by function, 4086201 in all.
+# `first_frame_of_controls_page` at commit 90f4833464d305b4d95c55b39f18f13938f645d2: instructions by function, 4086225 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -7,7 +7,7 @@
 152816 parley::shape::shape_text::<()>
 133633 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
-84739 gogo_ui::draw::walk'2
+84763 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 70593 <gogo_ui::runtime::Resolved>::written_from
 65571 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -330,7 +330,7 @@
 80 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 80 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005108680
+74 0x000000000510a680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part

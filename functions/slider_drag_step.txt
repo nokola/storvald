@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit 86b23f2bd6b73e854009b11923019f0d0dc5dbac: instructions by function, 62134 in all.
+# `slider_drag_step` at commit 90f4833464d305b4d95c55b39f18f13938f645d2: instructions by function, 62142 in all.
 # A function's own code only: what it calls is counted at the called function.
-13990 gogo_ui::draw::walk'2
+13991 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5411 <gogo_ui::runtime::Resolved>::prop_by_id
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -22,7 +22,7 @@
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 299 <gogo_ui::runtime::Resolved>::follow
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
-267 __memcmp_avx2_movbe
+274 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 204 gogo_ui::draw::own_opacity
 201 <gogo_ui::input::Input>::tick

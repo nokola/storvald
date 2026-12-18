@@ -1,10 +1,10 @@
-# `dock_bar_step` at commit 86b23f2bd6b73e854009b11923019f0d0dc5dbac: instructions by function, 8411164 in all.
+# `dock_bar_step` at commit 90f4833464d305b4d95c55b39f18f13938f645d2: instructions by function, 8411309 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
 1085768 <gogo_ui::page::Page>::prop_by_id
 877044 <gogo_ui::runtime::Resolved>::prop_by_id
-774295 gogo_ui::draw::walk'2
+774399 gogo_ui::draw::walk'2
 351996 <gogo_ui::runtime::Resolved>::written_from
 183125 <gogo_ui::runtime::Resolved>::gone_by_id
 179132 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -62,7 +62,7 @@
 8240 gogo_ui::draw::text_align
 8200 <gogo_ui::layout::Lay>::gives_way
 8018 <gogo_ui::layout::Lay>::aspect_ratio
-7282 gogo_ui::draw::push_shown
+7278 gogo_ui::draw::push_shown
 7174 <gogo_ui::layout::Lay>::aspect_drive
 6180 <gogo_ui::runtime::Resolved>::font_size
 6177 gogo_ui::runtime::push_tail
@@ -90,7 +90,7 @@
 702 gogo_ui::layout::written_rows_kind
 567 <gogo_ui::page::Placement>::write
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-448 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
@@ -184,6 +184,7 @@
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 <gogo_ui::splitter::Panes>::write
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
+38 gogo_ui::splitter::is_sideways
 36 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 36 <std::sys::pal::unix::time::Timespec>::sub_timespec
 34 <gogo_ui::runtime::Runtime>::compose_motion

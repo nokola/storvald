@@ -1,4 +1,4 @@
-# `dock_drop` at commit 86b23f2bd6b73e854009b11923019f0d0dc5dbac: instructions by function, 2205015 in all.
+# `dock_drop` at commit 90f4833464d305b4d95c55b39f18f13938f645d2: instructions by function, 2202296 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,8 +7,8 @@
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
 121417 <gogo_ui::page::Page>::prop_by_id
 119466 __memcpy_avx_unaligned_erms
-118679 __memcmp_avx2_movbe
-46137 gogo_ui::draw::walk'2
+115872 __memcmp_avx2_movbe
+46210 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
 27026 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -43,7 +43,7 @@
 2256 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 2224 <gogo_ui::layout::Lay>::text_extent
 2104 <gogo_ui::layout::Lay>::seat
-1980 <gogo_ui::layout::Lay>::content_min
+1978 <gogo_ui::layout::Lay>::content_min
 1759 gogo_ui::runtime::settle_seats
 1754 gogo_ui::draw::walk
 1681 <gogo_ui::layout::LayoutCache>::full
@@ -103,7 +103,7 @@
 258 gogo_ui::layout::list_is_row
 252 <gogo_ui::runtime::Runtime>::dock_tabs
 249 <gogo_ui::runtime::Runtime>::pool_of
-246 gogo_ui::draw::push_shown
+244 gogo_ui::draw::push_shown
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 gogo_ui::draw::text_align
 231 free
@@ -217,6 +217,7 @@
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 19 <gogo_ui::runtime::Runtime>::follow_layouts
 19 <gogo_ui::runtime::Runtime>::show_windows
+19 gogo_ui::splitter::is_sideways
 18 <alloc::vec::Vec<(u16, u32)>>::retain::<<gogo_ui::dock::Dock>::prune::{closure#0}>
 16 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 15 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
