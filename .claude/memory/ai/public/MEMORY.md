@@ -7,6 +7,7 @@
 - [gogo VS Code extension](gogo-vscode-extension.md) - PUBLISHED; source vscode/ in storvald
 - [gogo startup costs on Windows](gogo-windows-startup-costs.md) - DX12 ~400 ms with a window; not agreed
 - [Perf regression suite](perf-regression-suite.md) - perf-data; after EVERY push read the failed step
+- [GitHub jobs after a push](read-github-jobs-after-a-push.md) - open after every push: Linux and macOS are built nowhere else
 - [turbodot-wgpu release](turbogpu-release.md) - `turbodot-wgpu` fork; the USER pushes + publishes
 - [Storvald docs tour](storvald-docs-tour.md) - Rust examples cut from examples/tour/src/lib.rs
 - [Frame allocations are wgpu's](frame-allocations-are-wgpus.md) - ~100 a GL frame, inside wgpu; pages 0
