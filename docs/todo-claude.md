@@ -747,6 +747,11 @@ user's PC:
     Git settings (as on this PC, through `~/.config/git/ignore`), another
     clone or contributor would commit one PC's path. The Storvald
     repository's `.gitignore` names it since 2026-12-18.
+  - The user, 2026-12-18: "when opening existing project, storvald should
+    add teh settings local json to gitignore, and add it for new project".
+    So both: a project that exists gets the `.gitignore` line the first
+    time Storvald opens it, unless its `.gitignore` already names the
+    file; a project Storvald makes gets it at once.
 
 ## Questions for the user
 
