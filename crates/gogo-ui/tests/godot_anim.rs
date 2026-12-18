@@ -27,7 +27,7 @@ use gogo_ui::anim::{Easing, Finish, Mode, Motion};
 use gogo_ui::KeptFrame;
 use gogo_ui::draw::{Draw, draw};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{Action, AnimTrack, NO_STR, PropKey, Color_Straight_Srgb_4xU8_RGBA, StrId, Value};
+use gogo_ui::page::{Action, AnimTrack, NO_STR, Color_Straight_Srgb_4xU8_RGBA, StrId};
 use gogo_ui::runtime::{DISABLED, HELD, Runtime, resolve, resolve_animated};
 use gogo_ui::{Compiled, Page, compile};
 use gogo_ui::Epx;
@@ -523,8 +523,7 @@ fn hidden_target_is_reset_when_the_anim_ends() {
     let mut rt = Runtime::new(&page);
     rt.play_id(&page, off, Finish::Nothing);
     rt.tick(&mut page, 0.1);
-    let hidden = page.intern("hidden");
-    rt.set_prop_raw(b, PropKey::Visibility, Value::VIdent(hidden));
+    rt.set_visibility(&mut page, b, prop::Visibility::SpaceOnly);
     rt.tick(&mut page, 0.2);
     assert!(!rt.is_playing_id(off));
     assert_eq!(rt.motion[b.index()], Motion::IDENTITY, "{:?}", rt.motion[b.index()]);
@@ -816,14 +815,16 @@ fn a_target_hidden_mid_anim_ends_at_identity_with_no_held_pose() {
     let mut page = c.page;
     let bx = page.find("sbox").unwrap();
     let slide = anim_id(&page, "slide");
-    let mut rt = Runtime::new(&page);
-    rt.play_id(&page, slide, Finish::Nothing);
-    rt.tick(&mut page, 0.1);
-    rt.set_visible(&mut page, bx, false);
-    rt.tick(&mut page, 0.2);
-    assert!(!rt.is_playing_id(slide));
-    assert!(near_epx(rt.motion[bx.index()].translate.x, Epx(0.0), Epx(0.001)), "identity, not the end pose: {:?}", rt.motion[bx.index()]);
-    assert!(!rt.held.iter().any(|h| h.0 == bx), "nothing held for a hidden box: {:?}", rt.held);
+    for hidden in [prop::Visibility::Gone, prop::Visibility::SpaceOnly] {
+        let mut rt = Runtime::new(&page);
+        rt.play_id(&page, slide, Finish::Nothing);
+        rt.tick(&mut page, 0.1);
+        rt.set_visibility(&mut page, bx, hidden);
+        rt.tick(&mut page, 0.2);
+        assert!(!rt.is_playing_id(slide));
+        assert!(near_epx(rt.motion[bx.index()].translate.x, Epx(0.0), Epx(0.001)), "{hidden:?}: identity, not the end pose: {:?}", rt.motion[bx.index()]);
+        assert!(!rt.held.iter().any(|h| h.0 == bx), "{hidden:?}: nothing held for a hidden box: {:?}", rt.held);
+    }
 }
 
 /// GPAR85's rule for a DESCENDANT of the hidden node, in both orders: the
@@ -954,6 +955,45 @@ fn entrances_skip_nodes_the_page_does_not_draw() {
     assert!(!rt.is_playing_id(anim_id(&page, "popB")), "gone gets none");
     assert!(!rt.is_playing_id(anim_id(&page, "popC")), "space_only gets none");
     assert!(!rt.is_playing_id(anim_id(&page, "popD")), "posed space_only at boot gets none");
+}
+
+/// `show(x, true)` on a box written `visibility=space_only` draws it and
+/// plays `on:show`: its own, and that of a box in it.
+///
+/// Needed because such a box is hidden, and `show` took it for shown: it
+/// did nothing, with no word about it.
+#[test]
+fn show_brings_up_a_box_that_only_kept_its_room() {
+    for (src, shown) in [
+        ("anim pop { inner.opacity from=0, to=1, duration=1 }\nView v { Rectangle inner width=10, height=10, visibility=space_only, on:show=play(pop) }\n", "inner"),
+        ("anim pop { inner.opacity from=0, to=1, duration=1 }\nView v { Panel outer visibility=space_only { Rectangle inner width=10, height=10, on:show=play(pop) } }\n", "outer"),
+    ] {
+        let c = ok(src);
+        let mut page = c.page;
+        let node = page.find(shown).unwrap();
+        let pop = anim_id(&page, "pop");
+        let mut rt = Runtime::new(&page);
+        assert!(resolve_animated(&page, &mut rt).hidden(&page, node), "`{shown}` starts hidden");
+        rt.show(&mut page, node, true);
+        assert!(!resolve_animated(&page, &mut rt).hidden(&page, node), "`show` on `{shown}` draws it");
+        assert!(rt.is_playing_id(pop), "`show` on `{shown}` plays `on:show`");
+    }
+}
+
+/// `show(x, false)` on it ends as `set_visible(x, false)` does, gone with
+/// its room let go, and plays no `on:hide`: nobody saw the box.
+#[test]
+fn show_false_lets_go_of_the_room_of_a_hidden_box() {
+    let c = ok("anim away { r.opacity to=0, duration=1 }\nView v { Rectangle r width=10, height=10, visibility=space_only, on:hide=play(away) }\n");
+    let mut page = c.page;
+    let r = page.find("r").unwrap();
+    let away = anim_id(&page, "away");
+    let mut rt = Runtime::new(&page);
+    resolve_animated(&page, &mut rt);
+    rt.show(&mut page, r, false);
+    let look = resolve_animated(&page, &mut rt);
+    assert_eq!(look.get(&page, r, prop::VISIBILITY), Some(prop::Visibility::Gone), "its room is let go at once");
+    assert!(!rt.is_playing_id(away), "no `on:hide` for a box nobody saw");
 }
 
 /// GPAR109 (`_wiring/_anim` 4934, 5541 family): `transition any -> held

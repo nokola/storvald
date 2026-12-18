@@ -86,7 +86,7 @@ sub-line.
 | CL31 | Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); changes CL24 |
 | CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
-| CL34 | A warning when a project has private memory or rules | <span style='color:red'>TODO</span> 2026-12-18 (the user asked for it); where it shows is PROPOSED |
+| CL34 | A warning when a project has private memory or rules | <span style='color:red'>TODO</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
 
 ## How Storvald runs Claude Code
 
@@ -417,6 +417,9 @@ The user has not said (Q1).
     unless needed", "helps with reuse". The system rule says it now, and
     a doubtful part is left out of a public fact instead of keeping the
     whole fact private.
+  - CHANGED 2026-12-18 (the user: "drop"): what the person allows ("you
+    may push", "the test phone is free") is public too, written as a rule
+    of the project. Fantasia's private folder is empty since.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
   PROPOSED 2026-12-15: in the Storvald repository, the two project rules
@@ -614,6 +617,14 @@ user's PC:
     allowed for checks: `claude agents --json`, one real `claude`
     window opened from Storvald, at most 5 tiny `claude -p` runs
     ("reply OK") to record a real stream. Tests use a recorded stream.
+  - DECIDED 2026-12-18 (the user), before the second night:
+    - Stop, and going on with an old chat, move from step 5 into step 4
+      ("yes").
+    - Once the chat works, "+ New session" opens the chat, and "+ New
+      session in a terminal" stays below it until the user has used the
+      chat for a while ("do with your recommendation").
+    - 6 to 10 more small real `claude` runs, beside the 3 of step 1:
+      Allow, Deny, an edit, Stop, going on with a chat.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
   DECIDED 2026-12-18 (the user), as Claude proposed it: the whole
@@ -688,6 +699,9 @@ user's PC:
     time alone when none was typed (`2026-12-18-2214`), when Claude
     Code names the session itself. Set aside: renaming the folder once
     the session ends, at its first pause, or at once.
+  - DECIDED 2026-12-18 (the user: "go with your recommendation"): the name
+    is typed in a small box like the one of Ctrl+P: Enter starts the
+    session, an empty name is fine, Esc closes the box.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL31: Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author.**
   The user, 2026-12-18, after step 1 put every rule in one file of 438
@@ -825,6 +839,9 @@ user's PC:
     So both: a project that exists gets the `.gitignore` line the first
     time Storvald opens it, unless its `.gitignore` already names the
     file; a project Storvald makes gets it at once.
+  - DECIDED 2026-12-18 (the user): the question stands under the
+    project's name in the side pane until it is answered, with two
+    buttons: "Yes (recommended)" and "No".
 
 - <span style='color:red'>TODO</span> **CL34: A warning when a project has private memory or rules.**
   The user, 2026-12-18: "Display warning when repo has private memory or
@@ -844,6 +861,19 @@ user's PC:
   or rules, which will not be committed."
   Check: a project folder with one private file shows the line, one with
   an empty `MEMORY.md` alone does not.
+  - DECIDED 2026-12-18 (the user), in place of the line alone: "count on
+    the row plus the sentence inside". "Skills & rules" is closed most of
+    the time, so its own row says "2 private" at its right edge, where a
+    todo file shows its percentage. Opened, the sentence is the first row
+    of the project's part; a press on it opens the "Private" list. Both in
+    the window's warning color (`$warn`), both gone with the last private
+    file, and no button hides them. Private files of the System part do
+    not count, and a project without Git shows neither: nothing there is
+    committed.
+    Set aside: a line under the project's name (two lines there for
+    good, read by no one after a while), a message at opening, a mark on
+    Home's card.
+    Weak spot: the row scrolls out of view under long lists above it.
 
 ## Questions for the user
 

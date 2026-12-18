@@ -2406,8 +2406,15 @@ impl Runtime {
         let hiding = self.players.iter().any(|p| p.finish == Finish::Hide(node) && !p.stopped);
         // A pane behind another tab is gone by its Dock's word, and shown
         // by code's.
-        let is_shown: bool = if page.nodes[node].kind == Kind::Pane { !self.is_pane_hidden(node) } else { self.visible_now(page, node) };
+        let is_pane: bool = page.nodes[node].kind == Kind::Pane;
+        let word: Visibility = self.visibility_now(page, node);
+        let is_shown: bool = if is_pane { !self.is_pane_hidden(node) } else { word == Visibility::Visible };
         if !hiding && is_shown == visible {
+            // A box that only keeps its room is hidden already: its room
+            // is let go with no `on:hide`, as `set_visible` does.
+            if !is_pane && !visible && word == Visibility::SpaceOnly {
+                self.set_visible(page, node, false);
+            }
             return;
         }
         if visible {
@@ -2424,19 +2431,17 @@ impl Runtime {
         }
     }
 
-    /// What the node's visibility says right now: the last code write,
-    /// else the file's word. Needed so `show` can tell a real flip from a
-    /// repeat call; `when`-driven visibility is not consulted — `show` is
-    /// the code-side door and gates only its own writes.
-    /// `visible_now` for the node AND every PLACED ancestor (the tree it
-    /// draws under): a node under a hidden parent is off screen whatever
-    /// its own visibility says. Needed by an anim's finish, which holds its
-    /// end pose only for a target on screen (GPAR85) — a child of a hidden
-    /// pooled item held its pose otherwise.
+    /// True when the node AND every PLACED ancestor (the tree it draws
+    /// under) say `visible` (`visibility_now`): a node under a hidden
+    /// parent is off screen whatever its own visibility says.
+    ///
+    /// Needed by an anim's finish, which holds its end pose only for a
+    /// target on screen (GPAR85) — a child of a hidden pooled item held its
+    /// pose otherwise.
     fn shown_with_ancestors(&self, page: &Page, node: NodeId) -> bool {
         let mut n: NodeId = node;
         while n != NO_NODE && n.index() < page.nodes.len() {
-            if !self.visible_now(page, n) {
+            if self.visibility_now(page, n) != Visibility::Visible {
                 return false;
             }
             n = self.placed_parent(page, n);
@@ -2444,12 +2449,16 @@ impl Runtime {
         true
     }
 
-    fn visible_now(&self, page: &Page, node: NodeId) -> bool {
-        let word = self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Visibility).map(|(_, p)| p.value).or_else(|| page.prop(node, PropKey::Visibility));
-        match word.and_then(|v| v.word(page, PropKey::Visibility)) {
-            Some(s) => s != "gone" && s != "hidden",
-            _ => true,
-        }
+    /// What the node's `visibility=` says right now: the last code write,
+    /// else the file's word.
+    ///
+    /// Needed so `show` can tell a real flip from a repeat call.
+    ///
+    /// A `when`'s word is not read: `show` is the code-side door and gates
+    /// only its own writes.
+    fn visibility_now(&self, page: &Page, node: NodeId) -> Visibility {
+        let value: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Visibility).map(|(_, p)| p.value).or_else(|| page.prop(node, PropKey::Visibility));
+        value.and_then(|v| crate::prop::PropValue::from_value(v, page, PropKey::Visibility)).unwrap_or(Visibility::Visible)
     }
 
     /// Plays every visible node's `on:show` once (the entrance on first

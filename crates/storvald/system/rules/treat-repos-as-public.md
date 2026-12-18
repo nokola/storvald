@@ -15,8 +15,6 @@ Keep these out of committed files, commit messages and pull requests:
 - their accounts: account, store and order ids
 - other people: a customer's name, the text of their email, their log
 - plans the person has not made public: a product, a name, a price
-- what the person allowed you to do ("you may push"): it holds for this
-  person on this PC, not for everyone who reads the repository
 
 These may go in:
 
@@ -42,8 +40,8 @@ Ask about each fact, when you write it:
    without that part: "a customer's phone", `<serial>`, a path from the
    repository's root. Keep the part in `private/` only if you need it
    again. Passwords, keys and tokens go into no memory at all.
-3. Is the private part the whole point, such as which phone is free to
-   use today? Put it in `private/`.
+3. Is the private part the whole point, such as a folder on their PC?
+   Put it in `private/`.
 
 Not sure about a part? Leave that part out, put the rest in `public/`,
 and tell the person what you left out.
