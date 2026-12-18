@@ -1,4 +1,4 @@
-# `scroll_step` at commit 8864ccf1d09f5fbc4a543c33fa9907bce709a37c: instructions by function, 3325833 in all.
+# `scroll_step` at commit 3dfbff123971165a9e7ec68204a9d49924d5a0ab: instructions by function, 3326175 in all.
 # A function's own code only: what it calls is counted at the called function.
 690201 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63850 __memcpy_avx_unaligned_erms
+63826 __memcpy_avx_unaligned_erms
 42596 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -31,7 +31,7 @@
 9781 gogo_ui::runtime::shown_for_key
 9760 <gogo_ui::runtime::Resolved>::color_by_id
 9240 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-8080 gogo_ui::draw::text_align
+8484 gogo_ui::draw::text_align
 7924 gogo_ui::input::scroll_range_grown
 7070 gogo_ui::draw::push_shown
 6060 <gogo_ui::runtime::Resolved>::font_size
@@ -53,8 +53,8 @@
 259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 244 <gogo_ui::runtime::Runtime>::frame_retained
 224 <gogo_ui::input::Input>::tick
-216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
+178 <gogo_ui::draw::DrawCache>::emit
 172 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 167 <gogo_ui::draw::DrawCache>::remember
