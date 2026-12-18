@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit f49444685f199bfc2c7f3ce67519c1d84fc49fa6: instructions by function, 4086174 in all.
+# `first_frame_of_controls_page` at commit 991715a3ff11e495dc9563c5039f410696d66fcd: instructions by function, 4086201 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -229,7 +229,7 @@
 1364 clock_gettime@@GLIBC_2.17
 1364 core::ptr::drop_glue::<harfrust::shaper_font::ShaperFont>
 1357 <gogo_ui::tree::PlacedTree>::write_paint_order
-1304 <gogo_ui::layout::LayoutCache>::full
+1305 <gogo_ui::layout::LayoutCache>::full
 1302 <fontique::source_cache::SourceCache>::prune
 1302 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 1300 <gogo_ui::layout::Lay>::narrow_panes
@@ -319,10 +319,10 @@
 115 <gogo_ui::runtime::Runtime>::compose_motion
 112 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 109 <gogo_ui::layout::Lay>::placing_parent_kind
-108 <gogo_ui::input::Input>::tell_kept
-108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
-106 gogo_ui::draw::walk::{closure#1}
+107 <gogo_ui::input::Input>::tell_kept
+105 gogo_ui::draw::walk::{closure#1}
+104 <gogo_ui::layout::LookCopy>::follow
 97 <gogo_ui::input::Input>::tick
 96 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
@@ -330,7 +330,7 @@
 80 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 80 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005106680
+74 0x0000000005108680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
@@ -360,6 +360,7 @@
 36 <gogo_ui::input::Input>::follow_runtime
 36 <gogo_ui::runtime::Runtime>::is_moving
 34 gogo_ui::anim::ease_in
+32 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 30 <harfrust::buffer::Buffer>::unsafe_to_concat
 28 gogo_ui::runtime::copy_repeat_rows

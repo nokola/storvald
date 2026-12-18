@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit f49444685f199bfc2c7f3ce67519c1d84fc49fa6: instructions by function, 16940105 in all.
+# `first_frame_of_list_page` at commit 991715a3ff11e495dc9563c5039f410696d66fcd: instructions by function, 16940132 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483273 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -243,7 +243,7 @@
 3636 <alloc::vec::Vec<usize>>::retain::<parley::builder::build_into_layout<u16>::{closure#3}>
 3636 core::ptr::drop_glue::<harfrust::buffer::Buffer>
 3636 parley_engine::shape::shaper::features_to_harfrust
-3490 <gogo_ui::layout::LayoutCache>::full
+3491 <gogo_ui::layout::LayoutCache>::full
 3434 <harfrust::direction::Direction>::from_script
 3434 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 3434 harfrust::ot::gpos::position_finish_offsets
@@ -318,7 +318,7 @@
 146 <gogo_ui::layout::Lay>::place_children
 138 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-130 0x0000000005106680
+130 0x0000000005108680
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
@@ -326,10 +326,10 @@
 115 <gogo_ui::draw::DrawCache>::run
 115 <gogo_ui::runtime::Runtime>::compose_motion
 112 <read_fonts::model::font::SharedFont>::unicode_charmap
-108 <gogo_ui::input::Input>::tell_kept
-108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
-106 gogo_ui::draw::walk::{closure#1}
+107 <gogo_ui::input::Input>::tell_kept
+105 gogo_ui::draw::walk::{closure#1}
+104 <gogo_ui::layout::LookCopy>::follow
 104 gogo_ui::layout::rows_box
 97 <gogo_ui::input::Input>::tick
 96 <gogo_ui::runtime::Runtime>::root_pose
@@ -369,6 +369,7 @@
 36 <gogo_ui::input::Input>::follow_runtime
 36 <gogo_ui::runtime::Runtime>::is_moving
 34 gogo_ui::anim::ease_in
+32 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 28 gogo_ui::layout::list_is_row
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>

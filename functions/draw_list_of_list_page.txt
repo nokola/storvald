@@ -1,4 +1,4 @@
-# `draw_list_of_list_page` at commit f49444685f199bfc2c7f3ce67519c1d84fc49fa6: instructions by function, 2680104 in all.
+# `draw_list_of_list_page` at commit 991715a3ff11e495dc9563c5039f410696d66fcd: instructions by function, 2680103 in all.
 # A function's own code only: what it calls is counted at the called function.
 663609 gogo_ui::draw::walk'2
 556994 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -27,7 +27,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 162 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 122 _int_malloc
-106 gogo_ui::draw::walk::{closure#1}
+105 gogo_ui::draw::walk::{closure#1}
 54 _int_free_merge_chunk
 54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
 34 _int_free_maybe_trim

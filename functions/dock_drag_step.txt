@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit f49444685f199bfc2c7f3ce67519c1d84fc49fa6: instructions by function, 535162 in all.
+# `dock_drag_step` at commit 991715a3ff11e495dc9563c5039f410696d66fcd: instructions by function, 535249 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -14,7 +14,7 @@
 12354 <gogo_ui::runtime::Resolved>::push_override
 10681 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9744 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
-8798 <gogo_ui::layout::LookCopy>::follow
+8794 <gogo_ui::layout::LookCopy>::follow
 6681 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 6177 gogo_ui::runtime::push_tail
 4178 __memcpy_avx_unaligned_erms
@@ -28,7 +28,7 @@
 567 <gogo_ui::page::Placement>::write
 559 <gogo_ui::runtime::Resolved>::gone_by_id
 503 <gogo_ui::dock::Dock>::landing_at
-329 <gogo_ui::input::Input>::tell_kept
+326 <gogo_ui::input::Input>::tell_kept
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 288 gogo_ui::input::is_out_of_sight
 266 <gogo_ui::input::Input>::drag_tab
@@ -48,6 +48,7 @@
 116 <gogo_ui::input::Input>::follow_runtime
 107 <gogo_ui::runtime::Runtime>::resolve_retained
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+96 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 90 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
 89 <turbodot::pages::PageStack>::pointer_to
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
@@ -56,8 +57,8 @@
 74 <gogo_ui::draw::DrawCache>::run
 74 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 72 <gogo_ui::layout::LayoutCache>::remember_part
-70 <gogo_ui::input::Input>::touch
 69 <turbodot::pages::PageStack>::next_autorepeats
+68 <gogo_ui::input::Input>::touch
 68 gogo_ui::draw::own_opacity
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
