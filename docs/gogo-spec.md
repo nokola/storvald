@@ -292,7 +292,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   **contextual keywords** legal only in color-typed positions
   (`background=red`, `color=danger`), the way `fill`/`hug` are contextual on
   `width=`; they are never global identifiers (a node named `red` stays
-  legal). Overridable inside theme blocks **without** the `$` prefix:
+  legal). They take no `$` on purpose: `$` names are the author's own
+  tokens, and `$red` beside them would be a name no file declares.
+  Overridable inside theme blocks **without** the `$` prefix:
   `theme { red = #E51400 }`, `theme dark { surface = #141414 }`. Override
   values: a hex color or another color name (validated against the closed set,
   with suggestions); a theme `$ref` is refused (G6004). The name set is closed — new names belong

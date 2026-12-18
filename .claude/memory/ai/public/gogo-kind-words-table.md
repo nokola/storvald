@@ -26,4 +26,4 @@ violated "hidden semantics made visible"; a one-sentence plate rule beats except
 **How to apply:** adding a PropKey = a `WORDS` row + a `kind_row` home (tests
 `every_prop_key_is_read`, `kind_words_doc_is_current` regenerate gogo-design.md §8 —
 paste the printed block). New other-dialect spellings go in `compile.rs::unknown_property`.
-Related: [[gogo-design-goals]], [[gogo-placement-rule-flattened]], [[fanrust-experiment]].
+Related: [[gogo-placement-rule-flattened]], [[fanrust-experiment]].

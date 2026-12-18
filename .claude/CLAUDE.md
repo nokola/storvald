@@ -13,15 +13,16 @@ file, in a folder by author:
   change them.
 - `memory/ai/private/`: your memory (Claude Code's own memory folder).
   Git ignores it: it stays on this PC.
-- `memory/ai/public/`: facts anyone may read, committed.
+- `memory/ai/public/`: facts for everyone who works here, committed.
 
 When two disagree, the person's wins.
 
-Treat this repository as public, whatever it is today. Move a fact to
-`memory/ai/public/`, and its line from `private/MEMORY.md` to
-`public/MEMORY.md`, only when it holds nothing about the person (their
-name, email or words), their PC (paths, drives, devices) or their
-accounts (account and store ids).
+Treat this repository as public, whatever it is today. A fact belongs in
+`memory/ai/public/`, with a line in its `MEMORY.md`, unless it holds a
+key, the person's name or email, their PC (paths, drives, serial
+numbers), their accounts or a customer. Then leave that part out, or
+keep the fact in `private/`. The person's own words are fine to quote.
+Write it for someone who starts today and has only this repository.
 
 @memory/human/MEMORY.md
 @memory/ai/public/MEMORY.md

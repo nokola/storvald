@@ -30,4 +30,4 @@ spellings: `when X {` multi-line, `when X { a.b=1 }` one-line, and brace-less
 screen_view fixture contest on the first pass). Pins: Rust
 `equal_count_pairs_tie_to_the_later_line`,
 `arrangement_and_screen_singles_tie_to_the_later_line`; Godot `_ladder_tests`.
-Related: [[gogo-design-goals]], [[gogo-ui-language]], [[fanrust-experiment]].
+Related: [[fanrust-experiment]].

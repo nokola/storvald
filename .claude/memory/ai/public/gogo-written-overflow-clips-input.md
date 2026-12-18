@@ -11,4 +11,4 @@ In the FanRust gogo runtime `draw::clips()` treats a node with an exact/max widt
 
 **Why:** 2026-09-05 the brush page's rotated strip `Image pickerImage 244x40 rotate=90` inside the 40x244 `colorPickerVert` made the control a clipping box; the canvas-side slop press hit `middlePanel` instead of the picker (shipped M12.1 vpHit pin).
 
-**How to apply:** a child whose LAYOUT box is bigger than its visual (rotated images, hang-out decorations) goes `overlay=true` — it then neither sizes nor clips the parent. When a pin says a press landed on the wrong node, call `gogo::draw::hit(page,&res,&rects,x,y,false)` in the test and print the winner before guessing. Related: [[gogo-host-writes-and-children]], [[gogo-arena-children-first]].
+**How to apply:** a child whose LAYOUT box is bigger than its visual (rotated images, hang-out decorations) goes `overlay=true` — it then neither sizes nor clips the parent. When a pin says a press landed on the wrong node, call `gogo::draw::hit(page,&res,&rects,x,y,false)` in the test and print the winner before guessing. Related: [[gogo-arena-children-first]].

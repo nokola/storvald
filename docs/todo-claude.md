@@ -86,6 +86,7 @@ sub-line.
 | CL31 | Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); changes CL24 |
 | CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
+| CL34 | A warning when a project has private memory or rules | <span style='color:red'>TODO</span> 2026-12-18 (the user asked for it); where it shows is PROPOSED |
 
 ## How Storvald runs Claude Code
 
@@ -385,6 +386,37 @@ The user has not said (Q1).
     serial number; they stay private until the user says so. An index
     file that lists both kinds is split in two, so no private title shows
     in `public/`.
+  - CHANGED 2026-12-18 (the user): "user exact words are ok btw as long
+    as they don't mention private info email etc - re-review with that in
+    mind", and "update storvald system rule on how to determine
+    private/public going forward. I'd like to make sure /public memory is
+    very useful". Quoted words are public now; this replaces the "quoted
+    words" of the first decision above. The system rule
+    `treat-repos-as-public.md` holds the whole test: what stays out (new
+    in it: other people, plans not made public, permissions the person
+    gave), public as the normal place, with the private part left out,
+    and how to write a public fact (for someone who has only the
+    repository: what is true now, why, how to apply it). A graphics
+    card's model counts as public, as a phone's does. The re-review: 83
+    of 107 cuts undone, and 17 of the 28 files kept private pass too, 10
+    of them after a cut. 72 private files are ready to move; they wait
+    for the user's word.
+  - MOVED 2026-12-18 (the user: "yes"): the 72 files are public. Three
+    Storvald memories that are mostly about FanRust went to Fantasia's
+    public folder. Links from a public file to a private or deleted one
+    were removed. Public now: Fantasia 96, system 40, Storvald 12.
+    Private: Fantasia 6, system 3, Storvald 4. Four of the private ones
+    are long records; the facts that are still true could become short
+    public files, PROPOSED (Claude), waits for the user.
+  - DONE 2026-12-18 (the user: "yes"): Storvald has no private memory
+    left. Its four files were records of finished work. Their layout
+    traps were tried on today's code; what is still true went into
+    `docs/REFERENCE.md`, `docs/gogo-spec.md`, the comment of
+    `Page::frame`, and Fantasia's public memory.
+  - CHANGED 2026-12-18 (the user): "I'd like to avoid private stuff,
+    unless needed", "helps with reuse". The system rule says it now, and
+    a doubtful part is left out of a public fact instead of keeping the
+    whole fact private.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
   PROPOSED 2026-12-15: in the Storvald repository, the two project rules
@@ -793,6 +825,25 @@ user's PC:
     So both: a project that exists gets the `.gitignore` line the first
     time Storvald opens it, unless its `.gitignore` already names the
     file; a project Storvald makes gets it at once.
+
+- <span style='color:red'>TODO</span> **CL34: A warning when a project has private memory or rules.**
+  The user, 2026-12-18: "Display warning when repo has private memory or
+  rules "This project has private memory or rules, which will not be
+  comitted"", and "I'd like to avoid private stuff, unless needed",
+  "helps with reuse".
+  USER SEES without it: Claude follows facts on this PC that another
+  person, or the same person on another PC, does not get, and nothing
+  says so.
+  What counts: a file other than `MEMORY.md` in
+  `.claude/memory/ai/private/`, and `CLAUDE.local.md`, Claude Code's file
+  for a person's own rules. The folders of CL31 have no private rules.
+  PROPOSED (Claude), waits for the user: the line stands at the top of
+  the project's part of "Skills & rules" (CL21) while there is such a
+  file, with the number of files, and a click opens the folder. It comes
+  with step 2 of CL26. Words on screen: "This project has private memory
+  or rules, which will not be committed."
+  Check: a project folder with one private file shows the line, one with
+  an empty `MEMORY.md` alone does not.
 
 ## Questions for the user
 

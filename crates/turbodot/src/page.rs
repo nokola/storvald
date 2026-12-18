@@ -799,6 +799,11 @@ pub trait Page<A = ()>: Sized + 'static {
     /// there is none in page's first frame: `after_layout` gets this
     /// frame's.
     ///
+    /// Page animations move after this call: one that ends in this frame
+    /// is in `Runtime::take_finished` next frame. The end of an
+    /// arrangement's flip is heard in its own frame, with
+    /// `on:arrangement_settled=` in page's file.
+    ///
     /// Page that needs the next frame too says so in `needs_frames`.
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
         let _ = (host, dt_sec);
@@ -1226,6 +1231,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// A layout read here (`PageUi::layout`) is of the frame before, and
     /// there is none in page's first frame: `after_layout` gets this
     /// frame's.
+    ///
+    /// Page animations move after this call: one that ends in this frame
+    /// is in `Runtime::take_finished` next frame. The end of an
+    /// arrangement's flip is heard in its own frame, with
+    /// `on:arrangement_settled=` in page's file.
     ///
     /// Page that needs the next frame too says so in `needs_frames`.
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {

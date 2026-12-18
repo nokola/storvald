@@ -4,3 +4,9 @@
 - [Storvald unit tests: no repo files](storvald-unit-tests-no-repo-files.md) - src/ tests read no repo files
 - [Gogo kind-words table](gogo-kind-words-table.md) - one Kind × PropKey table; unknown prop = G2001
 - [Gogo placement rule flattened](gogo-placement-rule-flattened.md) - more conditions win, equal → later line
+- [gogo VS Code extension](gogo-vscode-extension.md) - PUBLISHED; source vscode/ in storvald
+- [gogo startup costs on Windows](gogo-windows-startup-costs.md) - DX12 ~400 ms with a window; not agreed
+- [Perf regression suite](perf-regression-suite.md) - perf-data; after EVERY push read the failed step
+- [turbodot-wgpu release](turbogpu-release.md) - `turbodot-wgpu` fork; the USER pushes + publishes
+- [Storvald docs tour](storvald-docs-tour.md) - Rust examples cut from examples/tour/src/lib.rs
+- [Frame allocations are wgpu's](frame-allocations-are-wgpus.md) - ~100 a GL frame, inside wgpu; pages 0

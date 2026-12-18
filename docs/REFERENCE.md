@@ -1440,7 +1440,10 @@ View settingsSheet {
 - **Free placement + content minimum**: root children take the Layers
   treatment (later = on top, margins pin), and the root reports its biggest
   child as its minimum — a hug-placed root (a corner chevron) sizes to its
-  content, live.
+  content, live. A root that fills the screen follows the same rule: a
+  child wider than the screen makes the root wider than the screen, and
+  every `width=fill` box in it too. Write `overlay=true` on that child,
+  or put it in a `Scroll`, and the root stays as wide as the screen.
 - **The root plate**: `View background=..., corner_radius=...,
   border_*=...` draws on the root itself, as on any box (a Column, a Row
   and a `Layers` take the same words). `padding` on the root
@@ -2440,6 +2443,10 @@ View main {
   `Image` takes its file's: `height=fill, aspect=natural` in a Row is as
   wide as the picture's shape makes it. Until the code hands one over it
   has no shape, and the side that follows is 0.
+- **Top left, not centered.** A Surface with a written size sits at the
+  top left of a Panel, as a `Rectangle` does. An `Image` there is
+  centered, so a Surface that takes an Image's place needs
+  `halign=center, valign=center`.
 - **No child, no plate.** What goes over a Surface is a node after it in
   the same `Layers` (the toolbar above); a child in its block is an error
   (G7014). gogo draws nothing of a Surface, so it takes no `background=`:
