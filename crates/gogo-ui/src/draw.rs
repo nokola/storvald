@@ -90,10 +90,11 @@ pub enum Draw {
     /// A plate whose corners differ (`corner_radius_top_left=` …): radii
     /// clockwise from top-left. The uniform case stays `Quad`.
     QuadCorners { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corners: [Epx; 4], border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
-    /// A thin straight line along one `side` of a box: a border's dash
-    /// (`border_dash=`), a Markdown table's line, a rule. `rect` is the
-    /// line, and its edge on `side` lies on the box's edge. A renderer
-    /// draws it where `line_px_box` says.
+    /// A thin straight line: a border's dash (`border_dash=`), a Markdown
+    /// table's line, a rule, a quote's bar, the line where a dragged tab
+    /// lands. `rect` is the line; its thickness is measured in from its
+    /// edge on `side`, which for a line of a box lies on the box's edge. A
+    /// renderer draws it where `line_px_box` says.
     ///
     /// Needed so a line is the same number of pixels thick wherever it
     /// sits: a line drawn as a plain `Quad` has both its edges snapped on

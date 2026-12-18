@@ -2739,7 +2739,8 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
 /// it yet. One the import refuses shows why, with its line and code.
 ///
 /// Red when an SVG shows as its text, its settings show without where
-/// they come from or under the picture, one drawn as outlines lists
+/// they come from, under the picture or taller than their words (the
+/// picture lower down, in the frame it opens), one drawn as outlines lists
 /// settings it doesn't use, or a sound shows none.
 #[test]
 fn an_opened_svg_shows_drawn_with_its_import_settings() {
@@ -2762,6 +2763,9 @@ fn an_opened_svg_shows_drawn_with_its_import_settings() {
     let (side, picture, shown, settings): (RectEpx, RectEpx, RectEpx, Option<String>) = in_file(&mut program, "assets/icons/dot.svg", |_, host| (rect(host.ui, FILE.asset_side), rect(host.ui, FILE.picture), rect(host.ui, FILE.import_settings), host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string)));
     assert_eq!((picture.w, picture.h), (Epx(256.0), Epx(256.0)), "16 times its own 16");
     assert!(shown.y + shown.h <= picture.y && shown.y - side.y <= Epx(16.5), "the settings over the picture, at the pane's top: pane {side:?}, settings {shown:?}, picture {picture:?}");
+    // The pane's `spacing=12` between them: the settings as tall as their
+    // two lines, not their `max_height=300`.
+    assert!((picture.y - (shown.y + shown.h + Epx(12.0))).0.abs() < 0.01 && shown.h < Epx(100.0), "the picture right under the settings: settings {shown:?}, picture {picture:?}");
     let settings: String = settings.expect("its import settings show");
     assert_eq!(settings, "**Import settings**\n\n`svg = \"outlines\"` # drawn from its shapes in the frame that shows it, sharp at any size; `loading` and `load_group` don't apply. Source: TurboDot's default\n\n", "drawn as outlines: no scales, nothing a picture loader uses");
     tap_file(&mut program, "assets/icons/kept.svg", 4.2);

@@ -100,20 +100,26 @@ pub(crate) enum TabDrop {
 pub(crate) struct Landing {
     pub drop: TabDrop,
     mark: RectEpx,
+    /// `Some`: the mark is a line between two tabs, its thickness measured
+    /// in from this side of `mark` (`Draw::Line`). `None`: a tint over the
+    /// room the drop fills.
+    line: Option<crate::draw::Side>,
 }
 
 /// What a page shows while a tab is dragged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct DropMark {
     rect: RectEpx,
-    is_line: bool,
+    /// As `Landing::line`.
+    line: Option<crate::draw::Side>,
     /// The `Tabs` or the `Dock`: the mark takes its page's `accent`.
     holder: NodeId,
 }
 
 /// The place among `tabs` a drop at `at` goes to, and the line that shows
-/// it. `is_down`: the tabs lie one under the other.
-fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bool, at: PointEpx) -> Option<(usize, RectEpx)> {
+/// it, with the side of it its thickness is measured from. `is_down`: the
+/// tabs lie one under the other.
+fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bool, at: PointEpx) -> Option<(usize, RectEpx, crate::draw::Side)> {
     let distance = |node: &NodeId| -> Epx {
         let rect: RectEpx = rects[*node];
         (rect.x - at.x).max(at.x - rect.right()).max(Epx::ZERO) + (rect.y - at.y).max(at.y - rect.bottom()).max(Epx::ZERO)
@@ -131,7 +137,7 @@ fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bo
     // out of it.
     line.x = line.x.min(strip.right() - line.w).max(strip.x);
     line.y = line.y.min(strip.bottom() - line.h).max(strip.y);
-    Some((place, line))
+    Some((place, line, if is_down { crate::draw::Side::Top } else { crate::draw::Side::Left }))
 }
 
 /// Whether the tabs of `strip` lie one under the other.
@@ -193,13 +199,13 @@ impl Runtime {
             return None;
         }
         let from: usize = rows.iter().position(|row| *row == drag.what.node())?;
-        let (place, mark) = place_between(rects, strip, &rows, lies_down(page, res, drag.holder), at)?;
-        (place != from && place != from + 1).then_some(Landing { drop: TabDrop::Strip { group: 0, at: place }, mark })
+        let (place, mark, side) = place_between(rects, strip, &rows, lies_down(page, res, drag.holder), at)?;
+        (place != from && place != from + 1).then_some(Landing { drop: TabDrop::Strip { group: 0, at: place }, mark, line: Some(side) })
     }
 
     /// Shows the mark of `landing`, or none.
     pub(crate) fn show_drop_mark(&mut self, holder: NodeId, landing: Option<Landing>) {
-        let mark: Option<DropMark> = landing.map(|landing| DropMark { rect: landing.mark, is_line: matches!(landing.drop, TabDrop::Strip { .. }), holder });
+        let mark: Option<DropMark> = landing.map(|landing| DropMark { rect: landing.mark, line: landing.line, holder });
         if self.drop_mark != mark {
             self.drop_mark = mark;
             self.dirty = true;
@@ -207,7 +213,9 @@ impl Runtime {
     }
 
     /// The mark of a tab that is dragged: where it goes when the pointer
-    /// lifts, in the page's `accent`. In the page's own epx.
+    /// lifts, in the page's `accent`: a line between two tabs, one
+    /// thickness in pixels wherever it sits (`Draw::Line`), or a tint over
+    /// the room a drop fills. In the page's own epx.
     ///
     /// A host draws it over the page AND over the pages it shows in boxes of
     /// this one, for a pane is often filled by such a page. So it is no part
@@ -217,8 +225,10 @@ impl Runtime {
     pub fn drop_mark(&self, page: &Page) -> Option<Draw> {
         let mark: DropMark = self.drop_mark?;
         let accent = self.resolved().color(page, mark.holder, PropKey::Color).or_else(|| palette_color("accent"))?;
-        let color = if mark.is_line { accent } else { mul_alpha(accent, TINT_OPACITY) };
-        Some(Draw::Quad { rect: mark.rect, color, corner: Epx::ZERO, border: if mark.is_line { Epx::ZERO } else { Epx(1.0) }, border_color: accent })
+        Some(match mark.line {
+            Some(side) => Draw::Line { rect: mark.rect, color: accent, side },
+            None => Draw::Quad { rect: mark.rect, color: mul_alpha(accent, TINT_OPACITY), corner: Epx::ZERO, border: Epx(1.0), border_color: accent },
+        })
     }
 
     /// The place the tab `tab` of a `Tabs` gets among the tabs of its
@@ -286,16 +296,16 @@ impl Dock {
         let has_strip: bool = group.shown().is_some();
         if has_strip && rects[strip].contains(at) {
             if matches!(what, Dragged::Group(_)) {
-                return (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: room });
+                return (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: room, line: None });
             }
             // A pane that is hidden, or whose item has not come, has no tab
             // to show a line at.
             let tabs: Vec<usize> = (0..group.tabs.len()).filter(|at| group.tabs[*at].is_here()).collect();
             let nodes: Vec<NodeId> = tabs.iter().map(|at| group.tabs[*at].tab).collect();
-            let (place, mark) = place_between(rects, rects[strip], &nodes, lies_down(page, res, strip), at)?;
+            let (place, mark, side) = place_between(rects, rects[strip], &nodes, lies_down(page, res, strip), at)?;
             let is_same: bool = part.id == source && tabs.iter().position(|at| *at == from).is_some_and(|from| place == from || place == from + 1);
             let place: usize = tabs.get(place).copied().unwrap_or(group.tabs.len());
-            return (!is_same).then_some(Landing { drop: TabDrop::Strip { group: part.id, at: place }, mark });
+            return (!is_same).then_some(Landing { drop: TabDrop::Strip { group: part.id, at: place }, mark, line: Some(side) });
         }
         // After the strips: the tabs of the topmost groups lie at the Dock's
         // edge, and a drag along them is for a place between them.
@@ -304,7 +314,7 @@ impl Dock {
             let nearest = near.into_iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0)).filter(|(_, distance)| *distance < DOCK_EDGE_EPX);
             if let Some((side, _)) = nearest {
                 let mark: RectEpx = side.part_of(whole, DOCK_EDGE_SHARE);
-                return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }), mark });
+                return Some(Landing { drop: TabDrop::Edge(side, if side.is_sideways() { mark.w } else { mark.h }), mark, line: None });
             }
         }
         let body: RectEpx = if has_strip { RectEpx { y: rects[strip].bottom(), h: room.bottom() - rects[strip].bottom(), ..room } } else { room };
@@ -315,9 +325,9 @@ impl Dock {
         let nearest = sides.into_iter().filter(|(side, _)| if side.is_sideways() { room.w } else { room.h } > SPLIT_ROOM_EPX).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, depth)| *depth < 1.0);
         if let Some((side, _)) = nearest {
             // All of a group beside itself is where it was.
-            return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, 0.5) });
+            return (part.id != source || !is_all).then_some(Landing { drop: TabDrop::Beside(part.id, side), mark: side.part_of(room, 0.5), line: None });
         }
-        (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: body })
+        (part.id != source).then_some(Landing { drop: TabDrop::Join(part.id), mark: body, line: None })
     }
 
     /// Moves `what` to where it was dropped, and picks it there.

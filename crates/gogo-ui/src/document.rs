@@ -208,6 +208,26 @@ impl Measure {
             table_pad: looks.table.padding.unwrap_or(font_size * TABLE_PAD_EM),
         }
     }
+
+    /// How far a block of `kind`'s words move in from the text's left.
+    fn indent(&self, kind: BlockKind) -> Epx {
+        match kind {
+            BlockKind::ListItem { depth, .. } => self.list_indent * f32::from(depth.max(1)),
+            BlockKind::Quote(depth) => self.font_size * QUOTE_INDENT_EM * f32::from(depth.max(1)),
+            BlockKind::Code => self.code_pad,
+            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture | BlockKind::TableRow { .. } => Epx::ZERO,
+        }
+    }
+
+    /// The width a block of `kind`'s words take.
+    ///
+    /// Needed on the measures, not on a view: a layout asks a Document
+    /// that hugs its words how tall they are at the width it offers
+    /// (`hug_height`), before its view laid them out at any width.
+    fn words_width(&self, kind: BlockKind) -> Epx {
+        let right: Epx = if kind == BlockKind::Code { self.code_pad } else { Epx::ZERO };
+        (self.width - self.indent(kind) - right).max(Epx(1.0))
+    }
 }
 
 /// The looks of a Document's blocks besides their words' formats: its
@@ -1061,21 +1081,21 @@ impl DocumentView {
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
             let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner, task: None };
-            return crate::rich::picture_box_size(&line_box, Some(self.words_width(kind))).h;
+            return crate::rich::picture_box_size(&line_box, Some(at.measure.words_width(kind))).h;
         }
         if let BlockKind::TableRow { .. } = kind {
-            return self.measure.font_size * GUESS_LINE_EM + self.row_frame(index);
+            return at.measure.font_size * GUESS_LINE_EM + self.row_frame(index, &at.measure);
         }
         let size: Epx = match kind {
-            BlockKind::Heading(level) => self.measure.font_size * HEADING_RATIOS[(level.clamp(1, 6) - 1) as usize],
-            _ => self.measure.font_size,
+            BlockKind::Heading(level) => at.measure.font_size * HEADING_RATIOS[(level.clamp(1, 6) - 1) as usize],
+            _ => at.measure.font_size,
         };
         let line: Epx = size * GUESS_LINE_EM;
-        let per_line: usize = (self.words_width(kind) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
+        let per_line: usize = (at.measure.words_width(kind) / (size * GUESS_LETTER_EM)).floor().max(1.0) as usize;
         let lines_of = |letters: usize| letters.div_ceil(per_line).max(1);
         match kind {
-            BlockKind::Rule => self.measure.rule_height,
-            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + self.measure.code_pad * 2.0,
+            BlockKind::Rule => at.measure.rule_height,
+            BlockKind::Code => line * rich.text().split('\n').map(|row| lines_of(row.len())).sum::<usize>() as f32 + at.measure.code_pad * 2.0,
             _ => line * lines_of(rich.text().len()) as f32,
         }
     }
@@ -1102,7 +1122,7 @@ impl DocumentView {
             // An empty line is one line tall.
             text.measure(" ", at.measure.font_size, None, at.font).h
         } else {
-            text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.words_width(kind)), at.font).h
+            text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(at.measure.words_width(kind)), at.font).h
         };
         if kind == BlockKind::Code { height + at.measure.code_pad * 2.0 } else { height }
     }
@@ -1177,14 +1197,14 @@ impl DocumentView {
             self.write_cell_words(index, from, to, at, text, scratch);
             tallest = tallest.max(text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.column_places[first + column].1), at.font).h);
         }
-        tallest + self.row_frame(index)
+        tallest + self.row_frame(index, &at.measure)
     }
 
-    /// The height table row `index` takes besides its words: the line
-    /// above it, the room above and below its words, and the line below
-    /// the table's last row.
-    fn row_frame(&self, index: usize) -> Epx {
-        TABLE_BORDER + self.measure.table_pad * 2.0 + if self.is_table_end(index) { TABLE_BORDER } else { Epx::ZERO }
+    /// The height table row `index` takes besides its words, at
+    /// `measure`: the line above it, the room above and below its words,
+    /// and the line below the table's last row.
+    fn row_frame(&self, index: usize, measure: &Measure) -> Epx {
+        TABLE_BORDER + measure.table_pad * 2.0 + if self.is_table_end(index) { TABLE_BORDER } else { Epx::ZERO }
     }
 
     /// Whether table row `index` is its table's last: a line below it
@@ -1208,7 +1228,7 @@ impl DocumentView {
                 (TABLE_BORDER + pad + step * column as f32, (step - TABLE_BORDER - pad * 2.0).max(Epx::ZERO))
             }
         };
-        RectEpx { x, y: row.y + TABLE_BORDER + pad, w, h: (row.h - self.row_frame(index)).max(Epx::ZERO) }
+        RectEpx { x, y: row.y + TABLE_BORDER + pad, w, h: (row.h - self.row_frame(index, &self.measure)).max(Epx::ZERO) }
     }
 
     /// Where table `table`'s columns sit (`column_places`), worked out
@@ -1288,17 +1308,6 @@ impl DocumentView {
         }
     }
 
-    /// How far a block of `kind`'s words move in from the text's left.
-    fn indent(&self, kind: BlockKind) -> Epx {
-        let em: Epx = self.measure.font_size;
-        match kind {
-            BlockKind::ListItem { depth, .. } => self.measure.list_indent * f32::from(depth.max(1)),
-            BlockKind::Quote(depth) => em * QUOTE_INDENT_EM * f32::from(depth.max(1)),
-            BlockKind::Code => self.measure.code_pad,
-            BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture | BlockKind::TableRow { .. } => Epx::ZERO,
-        }
-    }
-
     /// Where a block of `kind`'s words sit across their width: a picture
     /// alone in its paragraph where its text theme puts it, every other
     /// block at the left.
@@ -1370,12 +1379,6 @@ impl DocumentView {
         (start + shown.letters.0 as usize, start + shown.letters.1 as usize)
     }
 
-    /// The width a block of `kind`'s words take.
-    fn words_width(&self, kind: BlockKind) -> Epx {
-        let right: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
-        (self.measure.width - self.indent(kind) - right).max(Epx(1.0))
-    }
-
     /// Block `index`'s words and its whole block, from the text's top-left.
     fn block_rects(&self, index: usize) -> (RectEpx, RectEpx) {
         let kind: BlockKind = self.blocks.kind(index);
@@ -1386,7 +1389,7 @@ impl DocumentView {
         }
         let plate: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.measure.width, h: height };
         let pad: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
-        let words: RectEpx = RectEpx { x: self.indent(kind), y: top + pad, w: self.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
+        let words: RectEpx = RectEpx { x: self.measure.indent(kind), y: top + pad, w: self.measure.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
         (words, plate)
     }
 
@@ -1977,7 +1980,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
             BlockKind::Quote(depth) => {
                 for level in 0..depth.max(1) {
                     let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: looks.quote_bar_width, h: plate.h };
-                    crate::draw::push_shown(out, Draw::Quad { rect: bar, color: quote_bar, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                    crate::draw::push_shown(out, Draw::Line { rect: bar, color: quote_bar, side: Side::Left });
                 }
             }
             BlockKind::Rule => {
@@ -2461,6 +2464,30 @@ mod tests {
             if rect.bottom() == bottom {
                 assert_eq!(y + h, (bottom.0 * 1.5).round(), "on the table's bottom edge: {side:?} {rect:?}");
             }
+        }
+    }
+
+    /// At 1.5 pixels an epx, each bar of a quote in a quote is 5 pixels
+    /// thick (3 epx, `crate::draw::line_px_box`), though the inner bar
+    /// starts half a pixel off the outer one: 21 epx to its right, the
+    /// text's em, from an odd place, (11, 17).
+    ///
+    /// Red when a quote's bar is drawn as a plain quad: its two edges snap
+    /// on their own, the outer bar 4 pixels, the inner one 5.
+    #[test]
+    fn a_quotes_bars_keep_one_thickness_in_pixels() {
+        let mut laid: Laid = Laid::new("> one\n>\n> > two", 400.0, &crate::layout::FixedAdvance);
+        let bar: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
+        laid.view.set_looks(BlockLooks { quote_bar: Some(bar), ..BlockLooks::GOGO });
+        laid.lay_out(&crate::layout::FixedAdvance);
+        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let mut draws: Vec<Draw> = Vec::new();
+        push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
+        let bars: Vec<RectEpx> = draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, side: Side::Left } if *color == bar => Some(*rect), _ => None }).collect();
+        assert!(bars.len() == 3 && bars.iter().any(|rect| rect.x == Epx(32.0)), "the outer quote's bar, then both bars of the inner one, each a line: {draws:?}");
+        for rect in &bars {
+            let [x, y, w, h]: [f32; 4] = crate::draw::line_px_box(rect, Side::Left, 1.5);
+            assert_eq!(w, 5.0, "{rect:?}: [{x}, {y}, {w}, {h}]");
         }
     }
 }

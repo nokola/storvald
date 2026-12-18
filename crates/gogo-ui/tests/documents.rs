@@ -661,6 +661,26 @@ fn a_hugging_document_is_as_tall_as_its_words_to_its_cap() {
     assert_eq!(fx.kept.rects()[doc.index()].h, fx.rect_of("one").expect("line one").h, "back to one line");
 }
 
+/// A Document that hugs its words wraps a line of several words at the
+/// width its layout gives it, in the frame its first text comes: before
+/// its view laid them out at any width. It is one line tall, the box
+/// under it right below.
+///
+/// Red when it wraps them at the width of its view's last layout: before
+/// the first, a word a line, as tall as its cap until the next full
+/// layout (a resize).
+#[test]
+fn a_hugging_documents_first_words_wrap_at_its_width() {
+    let mut fx: Fx = Fx::new(HUGGING);
+    let (doc, after): (NodeId, NodeId) = (fx.id("doc"), fx.id("after"));
+    fx.rt.set_text(&mut fx.page, doc, "several words on one line");
+    fx.frame();
+    let line: RectEpx = fx.rect_of("several").expect("the line");
+    let shown: RectEpx = fx.kept.rects()[doc.index()];
+    assert_eq!(shown.h, line.h, "one line tall, its words fit its 300 wide: {shown:?} {line:?}");
+    assert_eq!(fx.kept.rects()[after.index()].y, shown.bottom(), "the Label under it right below");
+}
+
 /// A press of the mouse on a Document's words and a drag to a later line
 /// select the words between: code reads the places in its text and the
 /// text between them, a copy gets the words a line each, and a highlight

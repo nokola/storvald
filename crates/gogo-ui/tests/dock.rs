@@ -795,7 +795,7 @@ impl Fx {
     }
 
     fn mark(&self) -> Option<RectEpx> {
-        self.rt.drop_mark(&self.page).map(|draw| if let Draw::Quad { rect, .. } = draw { rect } else { panic!("{draw:?}") })
+        self.rt.drop_mark(&self.page).map(|draw| if let Draw::Quad { rect, .. } | Draw::Line { rect, .. } = draw { rect } else { panic!("{draw:?}") })
     }
 
     fn lefts(&self, paths: &[&str]) -> Vec<f32> {
@@ -804,7 +804,12 @@ impl Fx {
 }
 
 /// A tab dragged along its strip goes between the two nearest, with a line
-/// there while it is dragged, and no layout before the lift.
+/// there while it is dragged, and no layout before the lift. The line is
+/// one thickness in pixels wherever it sits: 3 at 1.25 pixels an epx
+/// (`gogo_ui::draw::line_px_box`).
+///
+/// Red when the line is drawn as a plain quad: its two edges snap on their
+/// own, 2 pixels or 3 by where it starts.
 #[test]
 fn a_tab_is_dragged_along_its_strip() {
     let mut fx = Fx::work(&["a.rs", "b.rs", "c.rs"]);
@@ -814,6 +819,9 @@ fn a_tab_is_dragged_along_its_strip() {
     fx.touch(Phase::Move, to.0 - 8.0, to.1);
     let line: RectEpx = fx.mark().expect("a line before c.rs");
     assert_eq!((line.w.0, line.h.0, line.center().x.0), (2.0, 30.0, fx.lefts(&["c.rs"])[0]));
+    let drawn: Option<Draw> = fx.rt.drop_mark(&fx.page);
+    assert!(matches!(drawn, Some(Draw::Line { side: gogo_ui::draw::Side::Left, .. })), "a line, its thickness from its left: {drawn:?}");
+    assert_eq!(gogo_ui::draw::line_px_box(&line, gogo_ui::draw::Side::Left, 1.25)[2], 3.0);
     assert!(fx.rt.has(fx.tab(a), gogo_ui::runtime::HELD), "the tab looks held");
     let stats = fx.rt.debug_layout_stats();
     assert!(!stats.full && stats.placed == 0, "{stats:?}");
