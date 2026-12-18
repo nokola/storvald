@@ -1,7 +1,8 @@
 // A project's page: what the window shows under its strip while the
 // project's tab is picked. Its panes are a Dock's: at the left the side
-// pane, with the project's todo files, its skills and rules, and its folders
-// and files, and beside it the open files, each a page of its own under a
+// pane, with the sessions of Claude Code at work in it, the terminals opened
+// there, its todo files, its skills and rules, and its folders and files,
+// and beside it the open files, each a page of its own under a
 // tab (`file_page.gogo`). The person sizes the panes; the page opens with
 // them as they were left (`src/project_page.rs`).
 uses "look.gogo"
@@ -38,6 +39,17 @@ View projectPage background=$back {
                             Label projectPercent text="", font_size=12, font_color=$ink, valign=center
                         }
                         Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
+                        // Asked once, until it is answered: where Claude Code
+                        // keeps what it learns of this project.
+                        Column memoryQuestion width=fill, spacing=8, visibility=gone {
+                            Label memoryAsked text="Keep Claude's memory for this project inside the project?", width=fill, wrap=true, font_size=12, font_color=$ink
+                            Row spacing=8 {
+                                Button memoryYes .QuietButton, text="Yes (recommended)", font_size=12, padding=6, on:activate=MemoryKeptInside
+                                Button memoryNo .QuietButton, text="No", font_size=12, padding=6, on:activate=MemoryLeftOutside
+                            }
+                        }
+                        // Why the last press did nothing. Gone with the next.
+                        Label notice text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                     }
                     // Every list of the side pane in one tree: one scroll bar, one
                     // picked row. A list is a row that opens like a folder.
@@ -62,6 +74,26 @@ View projectPage background=$back {
                                 Label percentText text=$percent_text, valign=center, font_size=12, font_color=$ink
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
+                            when hovered background=$hover
+                            when selected background=$pick
+                            when held background=$pick
+                        }
+                        // "+ New session", "+ New terminal": a press starts one.
+                        template TreeItem for_type=action, $title="" {
+                            Row width=fill, padding=4, padding_left=30, padding_right=14 {
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$accent
+                            }
+                            when hovered background=$hover
+                            when selected background=$pick
+                            when held background=$pick
+                        }
+                        // A session of Claude Code with what it does now, or a
+                        // terminal with when it was opened.
+                        template TreeItem for_type=session, $title="", $status="" {
+                            Row width=fill, spacing=6, padding=4, padding_left=30, padding_right=14 {
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                Label status text=$status, font_size=12, font_color=$dim
+                            }
                             when hovered background=$hover
                             when selected background=$pick
                             when held background=$pick
@@ -148,7 +180,7 @@ View projectPage background=$back {
                         }
                         empty { }
                         repeat rows by $item.key {
-                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count
+                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count, status=$item.status
                         }
                     }
                 }
@@ -179,6 +211,13 @@ View projectPage background=$back {
                 }
             }
         }
+    }
+    // "+ New session" asks for a name, which may stay empty. Enter starts
+    // the session; Esc closes the box.
+    Column newSession width=420, halign=center, valign=top, margin_top=48, padding=8, spacing=6, background=$side,
+        border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
+        Input sessionName width=fill, placeholder_text="Name of the session (may stay empty)", font_size=13, on:key=SessionNamed
+        Label sessionHint text="Enter starts it. Left empty, Claude names it.", font_size=11, font_color=$dim
     }
     // Ctrl+P: a file of the project by letters of its name. With none
     // typed, the files opened last; typed, the files whose path has the

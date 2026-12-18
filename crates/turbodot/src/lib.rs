@@ -395,7 +395,7 @@ pub use load_groups::{Assets, GroupProgress, LoadGroup, PictureLoad, PictureLoad
 #[cfg(feature = "ui")]
 pub use restore::{Restorable, SaveHost, SavedPages};
 #[cfg(feature = "window")]
-pub use plain_start::{start, NoHooks};
+pub use plain_start::{start, start_with_hooks, NoHooks};
 #[cfg(all(feature = "window", not(target_os = "android")))]
 pub use plain_start::app_data_dir;
 #[cfg(all(feature = "window", target_os = "android"))]

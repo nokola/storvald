@@ -639,6 +639,34 @@ user's PC:
       open. A list the person closed stays closed.
     - The pane's name in the page is `sidePane` (was `fileTree`), so its
       width goes back to 300 once.
+  - BUILT 2026-12-18: step 3. "Working on" and Terminals, the box for a
+    session's name, the project's set-up (CL33), Storvald's rules and
+    skills written where `claude` reads them (CL32, CL16), a session's
+    notes told to Claude at its start. Claude's choices, for the user to
+    look at:
+    - The list is asked for every 2 seconds while "Working on" is open and
+      the project's tab is picked, every 15 while the person is in another
+      window, and not at all when it is closed: each look starts a program
+      of 0.2 seconds.
+    - A press on a session brings its terminal to the front, also one
+      Storvald did not open. One in an editor has no window of its own:
+      the side pane says so.
+    - "Earlier" goes on with a session where it was left (`--resume`).
+    - A session's file is `session.json`, not `.toml`: Storvald's other
+      files are JSON. `.storvald/sessions/` holds a `.gitignore` of its
+      own, so no file of the project changes for it.
+    - "Yes" to the memory question also copies what Claude has learned of
+      the project until now, or it would have forgotten it. The old files
+      stay where they were.
+    - Nothing is written into a project on a PC with no `claude`.
+    - TurboDot got `start_with_hooks`: a program's own threads can wake its
+      window, with no frame drawn meanwhile.
+    Checked with the real `claude` (2.1.352): the list, one window opened
+    and brought to the front, also inside Windows Terminal. Not seen: that
+    window's session in the list. It had no line in Claude Code's own
+    files either: most likely it waited for "Do you trust this folder?",
+    which Claude Code keeps by the path's letters (`d:/games/…` is trusted
+    on that PC, `D:/games/…` is not).
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
   DECIDED 2026-12-18 (the user), as Claude proposed it: the whole

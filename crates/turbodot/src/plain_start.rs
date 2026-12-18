@@ -43,8 +43,20 @@ impl StartOptions {
 /// Returns why no event loop could be had; on Android, at once, that an
 /// app starts from `android_main` there.
 pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
+    start_with_hooks(options, program, NoHooks)
+}
+
+/// As `start`, with work of the program's own in the loop (`Hooks`).
+///
+/// Needed for a program whose own threads wake its window: `hooks` keeps
+/// the waker (`Cx::waker`) in `Hooks::started`. A thread that reads a file
+/// or waits for another program then has the window draw its news, and the
+/// window draws nothing meanwhile.
+///
+/// Returns as `start` does.
+pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hooks: impl Hooks<A>) -> Result<(), String> {
     if cfg!(target_os = "android") {
-        let _ = (options, program);
+        let _ = (options, program, hooks);
         return Err("on Android an app starts from its `android_main`, with `turbodot::start_on_android`".to_string());
     }
     #[cfg(not(target_os = "android"))]
@@ -52,7 +64,7 @@ pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), S
         let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
         let data_dir: PathBuf = app_data_dir(&options.title);
         let _ = std::fs::create_dir_all(&data_dir);
-        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, NoHooks).run(event_loop);
+        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, hooks).run(event_loop);
     }
     Ok(())
 }

@@ -3085,10 +3085,12 @@ name = "storvald"
 version = "0.6.0"
 dependencies = [
  "ignore",
+ "jiff",
  "log",
  "serde",
  "serde_json",
  "turbodot",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

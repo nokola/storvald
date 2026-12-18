@@ -18,6 +18,9 @@ repository.workspace = true
 
 [dependencies]
 ignore = "0.4.35"
+# The time a session was started, on the PC's own clock: its folder is named
+# by it. Version: the one TurboDot uses.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # `hot-reload`: a debug build run from this repository follows the pages'
@@ -38,6 +41,12 @@ turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, 
 # `scripts/start-times.ps1`. Version: the one TurboDot uses.
 [dev-dependencies]
 log = "0.4.34"
+
+# Opens a terminal, finds its window and brings it to the front (`programs`).
+# Version: the one TurboDot and winit build with, so no second copy is
+# compiled.
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 # Storvald's icon: its mark on a plate of the homepage's background. Draw
 # it after a change to the picture or the color, from the repository's

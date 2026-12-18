@@ -2,9 +2,11 @@
 //! while the project's tab is picked. Picture: `ui/project_page.gogo`.
 //!
 //! At its left, the side pane: one tree with a row for each of its lists
-//! (`side_rows`). Todos has every todo file of the project, "Skills &
-//! rules" what an AI agent reads there (`ai_files`), and Files the
-//! project's folders and files. A folder is read from the disk when it
+//! (`side_rows`). "Working on" has the sessions of Claude Code at work in
+//! the project (`session_watch`), and those Storvald started before
+//! (`sessions`); Terminals those Storvald opened; Todos every todo file of
+//! the project; "Skills & rules" what an AI agent reads there (`ai_files`);
+//! and Files the project's folders and files. A folder is read from the disk when it
 //! opens, so a project of many thousand files costs the folders that are
 //! open and no more.
 //!
@@ -24,21 +26,29 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{ImageKey, Key, Mods};
 use turbodot::prelude::*;
 
-use crate::AppState;
 use crate::ai_files::{AiFiles, AiFolders, path_text};
+use crate::claude_code::{Conversation, LiveSession, ProgramStart, new_session_id, session_in_terminal};
 use crate::file_icons::icon_of;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
-use crate::side_rows::{List, RowKey, SideRow, ai_rows, private_memory_group, project_file_rows, todo_rows};
+use crate::programs::{Programs, shell_in};
+use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
+use crate::session_watch::SessionWatch;
+use crate::sessions::{Session, make_session, sessions_of, stamp_now, write_settings};
+use crate::side_rows::{List, RowKey, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::system_set::{write_plugin, write_rules};
 use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
+use crate::{AppState, OpenTerminal};
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -62,6 +72,9 @@ const GONE_NOTE: &str = "Missing folder";
 /// when it has none.
 const LOOKING_NOTE: &str = "Looking through the project…";
 const NO_TODO_NOTE: &str = "No todo*.md file yet.";
+
+/// What a press that needs Claude Code says on a PC that has none.
+const NO_CLAUDE_NOTE: &str = "Claude Code is not installed. Get it at https://claude.com/claude-code, then try again.";
 
 /// How many files the Ctrl+P box lists at most: more than its height
 /// shows, and few enough that a letter typed lists them at once.
@@ -128,6 +141,11 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
             fields.push(("count".to_string(), ItemValue::Str(row.count.map(|count| count.to_string()).unwrap_or_default())));
             "group"
         }
+        RowKey::NewSession | RowKey::NewTerminal => "action",
+        RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Terminal(_) => {
+            fields.push(("status".to_string(), ItemValue::Str(row.status.clone())));
+            "session"
+        }
         RowKey::PrivateNote => "note",
         RowKey::Words(_) => "words",
         RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) => {
@@ -171,6 +189,10 @@ fn percent_text(progress: Option<&Progress>) -> String {
     progress.map(|progress| format!("{}%", progress.percent())).unwrap_or_default()
 }
 
+/// The field of a box that just showed takes the keyboard after the next
+/// layout.
+type IsFocusDue = bool;
+
 /// A project's page: the project's folder, the rows of its side pane as
 /// they were last read, and how much of its todo files is done.
 pub struct ProjectPage {
@@ -185,6 +207,21 @@ pub struct ProjectPage {
     /// What an AI agent reads in the project, and where that lies.
     ai_files: AiFiles,
     ai_folders: AiFolders,
+    /// The sessions Storvald started in the project, the last one first.
+    sessions: Vec<Session>,
+    /// The sessions of Claude Code that run in it, whoever started them.
+    live: Vec<LiveSession>,
+    /// Follows them, while the page shows and "Working on" is open.
+    watch: Option<SessionWatch>,
+    /// The project's terminals as the rows show them.
+    terminals: Vec<OpenTerminal>,
+    /// The page shows: no other tab is picked.
+    is_in_view: bool,
+    /// The first answer of `claude` had the project set up.
+    is_set_up: bool,
+    /// The box for a new session's name shows: its field takes the keyboard
+    /// after the layout that shows it. `None` while it does not show.
+    new_session: Option<IsFocusDue>,
     /// The rows the side pane has, in its order: every list's, whether it
     /// is open or not.
     side_rows: Vec<SideRow>,
@@ -254,6 +291,13 @@ impl ProjectPage {
             rows: Vec::new(),
             files_note: READING_NOTE,
             ai_files: AiFiles::default(),
+            sessions: Vec::new(),
+            live: Vec::new(),
+            watch: None,
+            terminals: Vec::new(),
+            is_in_view: false,
+            is_set_up: false,
+            new_session: None,
             side_rows: Vec::new(),
             reads_of_rows: 0,
             counted: HashMap::new(),
@@ -430,7 +474,13 @@ impl ProjectPage {
     /// Puts the rows of every list together and hands them to the tree, with
     /// what each tracks.
     fn show_rows(&mut self, host: &mut Host<AppState>) {
-        let mut rows: Vec<SideRow> = todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE });
+        let mut rows: Vec<SideRow> = Vec::new();
+        if host.app.programs.is_some() {
+            let running: Vec<&str> = self.terminals.iter().filter_map(|terminal| terminal.session.as_deref()).collect();
+            rows.append(&mut work_rows(&self.live, &self.sessions, &running));
+            rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.pid, terminal.title.as_str(), terminal.opened.as_str()))));
+        }
+        rows.append(&mut todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
         rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
         rows.append(&mut project_file_rows(&self.rows, self.files_note));
         self.side_rows = rows;
@@ -482,6 +532,218 @@ impl ProjectPage {
             }
         });
         self.show_totals(host);
+    }
+
+    /// Says `words` under the project's name; "" takes away what was said.
+    fn say(&self, host: &mut Host<AppState>, words: &str) {
+        host.ui.set_text(NAMES.notice, words);
+        host.ui.set_visible(NAMES.notice, !words.is_empty());
+    }
+
+    /// Follows the sessions that run in the project, for as long as the
+    /// person sees them: the page shows and "Working on" is open. Takes the
+    /// news, and the terminals that were opened or have ended.
+    fn follow_sessions(&mut self, host: &mut Host<AppState>) {
+        let Some(programs) = &host.app.programs else { return };
+        if !self.is_in_view || !ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
+            self.watch = None;
+        } else {
+            let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.wake.clone()));
+            if host.device.rest_secs() < 1.0 {
+                watch.set_away(false);
+            }
+            if let Some(live) = watch.take() {
+                self.take_live(host, live);
+            }
+        }
+        let is_same: bool = host.app.terminals_of(&self.folder).map(|terminal| terminal.pid).eq(self.terminals.iter().map(|terminal| terminal.pid));
+        if !is_same {
+            // What ended is listed no more before Claude Code says so.
+            let ended: Vec<u32> = host.app.terminals.iter().filter(|terminal| terminal.has_ended.load(Ordering::Relaxed)).map(|terminal| terminal.pid).collect();
+            self.live.retain(|session| !ended.contains(&session.pid));
+            self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
+            let own: &Path = &self.folder;
+            host.app.terminals.retain(|terminal| terminal.project != own || !ended.contains(&terminal.pid));
+            self.show_rows(host);
+        }
+    }
+
+    /// Takes the sessions that run now, and keeps with the ones Storvald
+    /// started what Claude Code says of them: the name it gave one, and the
+    /// new conversation of one whose person began it anew (`/clear`).
+    ///
+    /// The first answer says that `claude` is there: the project is set up
+    /// for it.
+    fn take_live(&mut self, host: &mut Host<AppState>, live: Vec<LiveSession>) {
+        let mut why_not: Option<String> = None;
+        for session in &mut self.sessions {
+            let pid: Option<u32> = self.terminals.iter().find(|terminal| terminal.session.as_ref() == Some(&session.folder)).map(|terminal| terminal.pid);
+            let Some(now) = live.iter().find(|live| Some(live.pid) == pid || session.conversations.contains(&live.id)) else { continue };
+            let is_new: bool = !session.conversations.contains(&now.id);
+            if is_new {
+                session.conversations.push(now.id.clone());
+            }
+            let is_named: bool = session.name.is_none() && now.name.is_some();
+            if is_named {
+                session.name.clone_from(&now.name);
+            }
+            if (is_new || is_named) && let Err(why) = session.write(&self.folder) {
+                why_not = Some(why);
+            }
+        }
+        self.live = live;
+        self.show_rows(host);
+        if !self.is_set_up {
+            self.is_set_up = true;
+            self.set_up_for_claude(host);
+        }
+        if let Some(why) = why_not {
+            self.say(host, &why);
+        }
+    }
+
+    /// Sets the project up for Claude Code, once ever: Git leaves out the
+    /// settings of this PC. Then asks, until it is answered, whether Claude's
+    /// memory of it is kept inside; in a project with nothing in it yet it
+    /// is, with no question.
+    fn set_up_for_claude(&mut self, host: &mut Host<AppState>) {
+        let is_first: bool = !host.app.settings.projects_set_up.contains(&self.folder);
+        if is_first {
+            let done: Result<(), String> = leave_out_local_settings(&self.folder).and_then(|()| host.app.note_set_up(&self.folder, false));
+            if let Err(why) = done {
+                self.say(host, &why);
+            }
+        }
+        if says_where_memory_is(&self.folder) || host.app.settings.memory_stays_outside.contains(&self.folder) {
+            return;
+        }
+        if is_first && self.rows.is_empty() {
+            self.keep_memory(host);
+        } else {
+            host.ui.set_visible(NAMES.memory_question, true);
+        }
+    }
+
+    /// Keeps Claude's memory inside the project, and says why when it cannot.
+    fn keep_memory(&mut self, host: &mut Host<AppState>) {
+        let Some(claude_folder) = host.app.claude_folder.clone() else { return };
+        match keep_memory_inside(&self.folder, &claude_folder) {
+            Ok(()) => host.ui.set_visible(NAMES.memory_question, false),
+            Err(why) => self.say(host, &format!("Claude's memory stays where it is: {why}")),
+        }
+    }
+
+    /// Shows the box for a new session's name, empty.
+    fn open_new_session(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_text(NAMES.session_name, "");
+        host.ui.set_visible(NAMES.new_session, true);
+        self.new_session = Some(true);
+    }
+
+    /// Hides it.
+    fn close_new_session(&mut self, host: &mut Host<AppState>) {
+        self.new_session = None;
+        host.ui.set_visible(NAMES.new_session, false);
+    }
+
+    /// Starts a session called `name` ("": Claude names it) in a terminal.
+    fn start_session(&mut self, host: &mut Host<AppState>, name: &str) {
+        let id: String = new_session_id();
+        match make_session(&self.folder, &stamp_now(), name, &id) {
+            Ok(session) => {
+                self.sessions.insert(0, session.clone());
+                if let Err(why) = self.open_session(host, &session, Conversation::New(&id)) {
+                    // Nothing ran in it.
+                    self.sessions.retain(|kept| kept.folder != session.folder);
+                    let _ = std::fs::remove_dir_all(session.path(&self.folder));
+                    self.say(host, &why);
+                }
+            }
+            Err(why) => self.say(host, &why),
+        }
+        self.show_rows(host);
+    }
+
+    /// Opens a terminal with `claude` on `conversation` of `session`.
+    ///
+    /// Storvald's own rules and skills are written first, where `claude`
+    /// reads them (`system_set`).
+    ///
+    /// Returns why it did not start, in words for the person.
+    fn open_session(&self, host: &mut Host<AppState>, session: &Session, conversation: Conversation<'_>) -> Result<(), String> {
+        let programs: Arc<dyn Programs> = host.app.programs.clone().ok_or(NO_CLAUDE_NOTE)?;
+        let claude: PathBuf = programs.claude().ok_or(NO_CLAUDE_NOTE)?;
+        if let Some(folder) = &host.app.claude_folder {
+            write_rules(folder)?;
+        }
+        let plugin: Option<PathBuf> = host.app.data_folder.as_deref().map(write_plugin).transpose()?;
+        let folder: PathBuf = session.path(&self.folder);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
+        let settings: PathBuf = write_settings(&folder, &storvald)?;
+        let start: ProgramStart = session_in_terminal(&claude, &self.folder, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref());
+        self.open_terminal(host, &start, "claude", Some(session.folder.clone()))
+    }
+
+    /// Starts `start` in a terminal of its own, and keeps it among the
+    /// project's. `session`: the one it is for.
+    fn open_terminal(&self, host: &mut Host<AppState>, start: &ProgramStart, title: &str, session: Option<String>) -> Result<(), String> {
+        let programs: Arc<dyn Programs> = host.app.programs.clone().ok_or("no terminal can be opened")?;
+        let has_ended: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+        let (ended, wake) = (has_ended.clone(), host.app.wake.clone());
+        let when_ended = Box::new(move || {
+            ended.store(true, Ordering::Relaxed);
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        let pid: u32 = programs.open_terminal(start, when_ended)?;
+        let stamp: String = stamp_now();
+        let opened: String = format!("{}:{}", &stamp[11..13], &stamp[13..15]);
+        host.app.terminals.push(OpenTerminal { project: self.folder.clone(), pid, title: title.to_string(), opened, session, has_ended });
+        Ok(())
+    }
+
+    /// Opens a terminal with the PC's own shell in the project's folder.
+    fn open_shell(&mut self, host: &mut Host<AppState>) {
+        let start: ProgramStart = shell_in(&self.folder);
+        let title: String = start.program.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        if let Err(why) = self.open_terminal(host, &start, &title, None) {
+            self.say(host, &why);
+        }
+    }
+
+    /// Brings the window of the program with the id `pid` to the front, or
+    /// says that it has none. `title`: what its row says.
+    fn show_program(&self, host: &mut Host<AppState>, pid: u32, title: &str) {
+        if !host.app.programs.as_ref().is_some_and(|programs| programs.show_window(pid)) {
+            self.say(host, &format!("\u{201C}{title}\u{201D} runs in another program: Storvald cannot show its window."));
+        }
+    }
+
+    /// A press on a session's row: the one that runs comes to the front, the
+    /// one that has ended goes on in a terminal from where it was left.
+    fn show_session(&mut self, host: &mut Host<AppState>, key: &RowKey) {
+        let title: String = self.side_rows.iter().find(|row| row.key == *key).map(|row| row.title.clone()).unwrap_or_default();
+        match key {
+            RowKey::Session(id) => {
+                let of_terminal = self.terminals.iter().find(|terminal| self.sessions.iter().any(|session| terminal.session.as_ref() == Some(&session.folder) && session.conversations.contains(id))).map(|terminal| terminal.pid);
+                if let Some(pid) = self.live.iter().find(|live| live.id == *id).map(|live| live.pid).or(of_terminal) {
+                    self.show_program(host, pid, &title);
+                }
+            }
+            RowKey::EarlierSession(folder) => {
+                let Some(session) = self.sessions.iter().find(|session| session.folder == *folder).cloned() else { return };
+                let started: Result<(), String> = match session.conversation() {
+                    Some(id) => self.open_session(host, &session, Conversation::GoOn(id)),
+                    None => Err(format!("{} names no conversation to go on with.", session.path(&self.folder).display())),
+                };
+                if let Err(why) = started {
+                    self.say(host, &why);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Says beside the project's name how much of all of it is done, and in
@@ -721,6 +983,10 @@ impl ProjectPage {
     fn take(&mut self, host: &mut Host<AppState>, read: Read, reading: &Reading, reads_of_rows: u32) {
         self.files_note = if read.is_there { EMPTY_NOTE } else { GONE_NOTE };
         self.ai_files = read.ai_files;
+        // Later ones are made here, or told of in `files_changed`.
+        if self.left.is_some() {
+            self.sessions = read.sessions;
+        }
         if reads_of_rows == self.reads_of_rows && ProjectPage::open_folders(host) == reading.open {
             self.rows = read.rows;
         }
@@ -795,7 +1061,7 @@ impl Page<AppState> for ProjectPage {
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
         self.ai_folders.system = host.app.claude_folder.clone();
         if let Some(left) = &self.left {
-            let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
+            let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
             let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
             host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
@@ -813,6 +1079,11 @@ impl Page<AppState> for ProjectPage {
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);
         }
+    }
+
+    /// The tab is picked: the sessions are followed again.
+    fn show(&mut self, _host: &mut Host<AppState>) {
+        self.is_in_view = true;
     }
 
     /// Gives the panes that came to show their files' pages, takes what was
@@ -846,6 +1117,11 @@ impl Page<AppState> for ProjectPage {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
             self.show_counts(host, &counted);
         }
+        // The first rows come first: what Storvald kept shows while the first
+        // look at the sessions runs.
+        if self.left.is_none() {
+            self.follow_sessions(host);
+        }
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
@@ -861,17 +1137,25 @@ impl Page<AppState> for ProjectPage {
         true
     }
 
-    /// Back (Esc) closes the Ctrl+P box.
+    /// Back (Esc) closes the Ctrl+P box, or the one for a session's name.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        if self.go_to.is_none() {
+        if self.go_to.is_some() {
+            self.close_go_to(host);
+        } else if self.new_session.is_some() {
+            self.close_new_session(host);
+        } else {
             return Back::Leave;
         }
-        self.close_go_to(host);
         Back::Stay
     }
 
-    /// Gives the Ctrl+P box's field the keyboard once it is laid out.
+    /// Gives the field of a box that just showed the keyboard, once it is
+    /// laid out.
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if self.new_session == Some(true) {
+            self.new_session = Some(false);
+            host.focus(NAMES.session_name);
+        }
         let Some(go_to) = self.go_to.as_mut().filter(|go_to| go_to.is_focus_due) else { return };
         go_to.is_focus_due = false;
         host.focus(NAMES.go_to_text);
@@ -888,6 +1172,7 @@ impl Page<AppState> for ProjectPage {
         let mut is_tree_changed: bool = false;
         let mut is_file_gone: bool = false;
         let mut are_ai_files_changed: bool = false;
+        let mut are_sessions_changed: bool = false;
         for path in changed {
             let Some(key) = key_of(&self.folder, path) else {
                 // One of the person's own rules, memory or skills.
@@ -899,6 +1184,7 @@ impl Page<AppState> for ProjectPage {
             };
             self.tell_open_files(host, &key);
             are_ai_files_changed |= AiFiles::is_one(&key);
+            are_sessions_changed |= is_in(&key, ".storvald/sessions") && (key.ends_with("/session.json") || !path.exists());
             // The project's own folder: the watch has begun, or the OS lost
             // count of what changed.
             if key.is_empty() {
@@ -977,6 +1263,11 @@ impl Page<AppState> for ProjectPage {
             return;
         }
         let mut are_rows_changed: bool = is_file_gone;
+        if are_sessions_changed {
+            let sessions: Vec<Session> = sessions_of(&self.folder);
+            are_rows_changed |= sessions != self.sessions;
+            self.sessions = sessions;
+        }
         if are_ai_files_changed {
             let ai_files: AiFiles = AiFiles::read(&self.ai_folders);
             are_rows_changed |= ai_files != self.ai_files;
@@ -999,10 +1290,15 @@ impl Page<AppState> for ProjectPage {
     /// loses the keyboard, or closes: how the page is now is kept.
     fn covered(&mut self, host: &mut Host<AppState>) {
         self.keep(host);
+        self.is_in_view = false;
+        self.watch = None;
     }
 
     fn focus_lost(&mut self, host: &mut Host<AppState>) {
         self.keep(host);
+        if let Some(watch) = &self.watch {
+            watch.set_away(true);
+        }
     }
 
     fn quitting(&mut self, host: &mut Host<AppState>) {
@@ -1045,15 +1341,39 @@ impl Page<AppState> for ProjectPage {
             }
             // A tap or Enter on a row: a file opens. A row that holds others
             // has opened or closed already.
-            Handler::RowPressed(key) => match RowKey::of(&key) {
-                Some(RowKey::PrivateNote) => self.show_private_files(host),
-                Some(key) => {
-                    if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
-                        self.open_file(host, path.to_string());
+            Handler::RowPressed(key) => {
+                self.say(host, "");
+                match RowKey::of(&key) {
+                    Some(RowKey::PrivateNote) => self.show_private_files(host),
+                    Some(RowKey::NewSession) => self.open_new_session(host),
+                    Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_))) => self.show_session(host, &key),
+                    Some(RowKey::NewTerminal) => self.open_shell(host),
+                    Some(RowKey::Terminal(pid)) => self.show_program(host, pid, "The terminal"),
+                    Some(key) => {
+                        if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
+                            self.open_file(host, path.to_string());
+                        }
                     }
+                    None => {}
                 }
-                None => {}
-            },
+            }
+            // A key the field for a session's name does not use itself.
+            Handler::SessionNamed => {
+                if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
+                    let name: String = host.ui.text_of(NAMES.session_name).unwrap_or_default().to_string();
+                    self.close_new_session(host);
+                    self.start_session(host, &name);
+                }
+            }
+            // The field's `change`: Enter starts the session.
+            Handler::SessionName => {}
+            Handler::MemoryKeptInside => self.keep_memory(host),
+            Handler::MemoryLeftOutside => {
+                host.ui.set_visible(NAMES.memory_question, false);
+                if let Err(why) = host.app.note_set_up(&self.folder, true) {
+                    self.say(host, &why);
+                }
+            }
             // The second press of two on a row: the first opened the file.
             Handler::RowKept(key) => {
                 if let Some(path) = RowKey::of(&key).as_ref().and_then(RowKey::path) {

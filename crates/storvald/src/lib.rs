@@ -26,35 +26,52 @@
 //! - [`ai_files`]: the rules, the memory and the skills an AI agent reads
 //!   there.
 //! - [`side_rows`]: the rows of a project page's side pane.
+//! - [`claude_code`]: Claude Code's sessions, and how one is started.
+//! - [`programs`]: the programs beside Storvald's window, `claude` and
+//!   terminals, behind one trait.
+//! - [`session_watch`]: follows the sessions that run, on a thread.
+//! - [`sessions`]: the sessions Storvald started, kept in the project.
+//! - [`project_setup`], [`system_set`]: what Storvald writes for Claude
+//!   Code, once in a project and for every project.
 //! - [`call`]: what a call of the command asks for.
 //!
 //! Pages run on TurboDot: [`program`] makes them with no window, the
 //! command shows that program in one.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use turbodot::{AppHost, IntoPage, Program};
 
 pub mod about_page;
 pub mod ai_files;
 pub mod call;
+pub mod claude_code;
 pub mod file_page;
 pub mod home_page;
 pub mod open_tabs;
 pub mod file_icons;
 pub mod preview_page;
+pub mod programs;
 pub mod project_files;
 pub mod project_page;
+pub mod project_setup;
+pub mod session_watch;
+pub mod sessions;
 pub mod settings;
 pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
 pub mod skills_page;
+pub mod system_set;
 pub mod tracker;
 
 turbodot::built_pages!();
 
 use open_tabs::{OpenProject, OpenTabs};
+use programs::Programs;
+use session_watch::Wake;
 use settings::{Settings, write_whole};
 use shell_page::ShellPage;
 use skills::Skill;
@@ -66,6 +83,24 @@ pub const TITLE: &str = "Storvald";
 
 /// Size window opens at, in epx.
 pub const WINDOW_SIZE_EPX: SizeEpx = SizeEpx::new(1100.0, 720.0);
+
+/// A terminal Storvald opened, until its program ends.
+#[derive(Clone, Debug)]
+pub struct OpenTerminal {
+    /// The folder of the project it was opened in.
+    pub project: PathBuf,
+    /// Its program's id.
+    pub pid: u32,
+    /// What its row says: its program's name.
+    pub title: String,
+    /// When it was opened (`22:14`).
+    pub opened: String,
+    /// The folder's name of the session it was opened for (`Session`).
+    /// `None`: a terminal of the person's own.
+    pub session: Option<String>,
+    /// Its program has ended.
+    pub has_ended: Arc<AtomicBool>,
+}
 
 /// Program-wide state, reached by every page.
 pub struct AppState {
@@ -86,6 +121,16 @@ pub struct AppState {
     /// The person's own rules, memory and skills, for every project
     /// (`~/.claude`). `None`: not looked at, as in a test.
     pub claude_folder: Option<PathBuf>,
+    /// The programs beside Storvald's window. `None`: there are none, as in
+    /// a test; a project's page then has no "Working on" and no Terminals.
+    pub programs: Option<Arc<dyn Programs>>,
+    /// Has the window draw a frame, from any thread. `None` with no window.
+    pub wake: Option<Wake>,
+    /// The terminals that are open, of every project.
+    ///
+    /// Needed here, not in a project's page: they stay open when its tab
+    /// closes.
+    pub terminals: Vec<OpenTerminal>,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
 }
@@ -131,6 +176,25 @@ impl AppState {
     pub fn close_project(&mut self, folder: &Path) {
         self.tabs.projects.retain(|open| open.folder != folder);
         self.write_tabs();
+    }
+
+    /// The terminals of the project in `folder` that are open.
+    pub fn terminals_of<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a OpenTerminal> {
+        self.terminals.iter().filter(move |terminal| terminal.project == folder && !terminal.has_ended.load(Ordering::Relaxed))
+    }
+
+    /// Keeps that the project in `folder` is set up for Claude Code, and
+    /// whether Claude's memory of it stays outside, when that was asked.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn note_set_up(&mut self, folder: &Path, stays_outside: bool) -> Result<(), String> {
+        let lists = [(&mut self.settings.projects_set_up, true), (&mut self.settings.memory_stays_outside, stays_outside)];
+        for (list, is_noted) in lists {
+            if is_noted && !list.iter().any(|known| known == folder) {
+                list.push(folder.to_path_buf());
+            }
+        }
+        self.write_settings()
     }
 
     /// Puts the tab of `folder` at `place` among the open projects.
@@ -208,7 +272,7 @@ impl AppState {
 }
 
 /// How a program of Storvald's pages starts (`program`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Start {
     /// True: a debug build with its source folder follows the `.gogo`
     /// files, a save shows in the running window. A test leaves it
@@ -224,6 +288,9 @@ pub struct Start {
     ///
     /// Needed so a test lists no file of the PC it runs on.
     pub claude_folder: Option<PathBuf>,
+    /// The programs beside the window (`programs::OsPrograms`). `None`:
+    /// none, so a test starts no program.
+    pub programs: Option<Arc<dyn Programs>>,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -245,7 +312,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

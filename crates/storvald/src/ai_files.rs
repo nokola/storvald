@@ -154,7 +154,7 @@ pub(crate) fn path_text(path: &Path) -> String {
 
 /// Whether `folder` lies in a Git repository: it has a `.git`, or a folder
 /// over it has.
-fn is_in_git(folder: &Path) -> bool {
+pub(crate) fn is_in_git(folder: &Path) -> bool {
     folder.ancestors().any(|above| above.join(".git").exists())
 }
 

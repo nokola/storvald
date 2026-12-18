@@ -2,25 +2,55 @@
 //!
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
 //! bare `storvald` opens its window as it was left: a first start on Home,
-//! the first of its tabs. It has no other command yet.
+//! the first of its tabs. `storvald session-notes <folder>` is for Claude
+//! Code, which runs it at the start of a session.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use storvald::Start;
 use storvald::call::Call;
+use storvald::programs::OsPrograms;
+use storvald::{AppState, Start};
 use turbodot::StartOptions;
+use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window with its Home menu and the system skills it carries.\nhttps://github.com/nokola/storvald");
+
+/// Keeps the window's waker in the program's state.
+///
+/// Needed by the threads that follow Claude Code's sessions: the window
+/// waits with no frame until one of them has news.
+struct KeepWaker;
+
+impl Hooks<AppState> for KeepWaker {
+    type GpuStart = KeepWaker;
+
+    fn gpu_start(&mut self) -> KeepWaker {
+        KeepWaker
+    }
+
+    fn started(&mut self, cx: &mut Cx<'_, AppState>) {
+        if let Some(waker) = cx.waker() {
+            cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
+        }
+    }
+}
+
+impl GpuStartHooks for KeepWaker {
+    type Parts = ();
+
+    fn build_parts(&mut self, _gpu: &GpuStartCx<'_>) {}
+}
 
 /// Opens the window as it was left, on Home at a first start, and stays
 /// until it is closed.
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()), claude_folder: storvald::settings::claude_folder() };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())) };
     let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
-    turbodot::start(options, storvald::program(start)?)
+    turbodot::start_with_hooks(options, storvald::program(start)?, KeepWaker)
 }
 
 fn main() -> ExitCode {
@@ -28,6 +58,10 @@ fn main() -> ExitCode {
     match Call::parse(&args) {
         Call::Note => {
             println!("{NOTE}");
+            ExitCode::SUCCESS
+        }
+        Call::SessionNotes(folder) => {
+            println!("{}", storvald::sessions::notes_for_claude(&folder));
             ExitCode::SUCCESS
         }
         Call::Unknown(asked) => {

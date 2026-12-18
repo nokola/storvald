@@ -15,6 +15,11 @@ const BUNDLED: &[(&str, &str)] = &[
     ("noise-free-copy", include_str!("../skills/noise-free-copy/SKILL.md")),
 ];
 
+/// The `SKILL.md` file of every system skill, whole, by its folder's name.
+pub(crate) fn files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BUNDLED.iter().copied()
+}
+
 /// One skill: instructions an AI agent follows for one kind of work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skill {

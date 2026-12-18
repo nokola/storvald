@@ -1,5 +1,10 @@
 //! What a call of the `storvald` command asks for.
 
+use std::path::PathBuf;
+
+/// The command Claude Code runs at a session's start (`sessions`).
+pub const SESSION_NOTES: &str = "session-notes";
+
 /// What one call of the command asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
@@ -7,6 +12,9 @@ pub enum Call {
     Window,
     /// `--help`, `-h`, `--version` or `-V`: say what this version is.
     Note,
+    /// `session-notes <folder>`: print what Claude is told of the session
+    /// in that folder.
+    SessionNotes(PathBuf),
     /// Anything else: a command this version does not have, as written.
     Unknown(String),
 }
@@ -23,6 +31,11 @@ impl Call {
         }
         if args.iter().all(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V")) {
             return Call::Note;
+        }
+        if let [name, folder] = args
+            && name == SESSION_NOTES
+        {
+            return Call::SessionNotes(PathBuf::from(folder));
         }
         Call::Unknown(args.join(" "))
     }
@@ -49,6 +62,12 @@ mod tests {
         for arg in ["--help", "-h", "--version", "-V"] {
             assert_eq!(call(&[arg]), Call::Note, "{arg}");
         }
+    }
+
+    #[test]
+    fn a_session_asks_for_its_notes_by_its_folder() {
+        assert_eq!(call(&["session-notes", "C:/g/s"]), Call::SessionNotes(PathBuf::from("C:/g/s")));
+        assert_eq!(call(&["session-notes"]), Call::Unknown("session-notes".to_string()), "of which session?");
     }
 
     #[test]

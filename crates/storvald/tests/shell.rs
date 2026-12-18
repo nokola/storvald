@@ -407,7 +407,7 @@ fn the_window_opens_as_it_was_left() {
 
     let mut again: Program<AppState> = start();
     let is_open = |program: &Program<AppState>, list: List| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::List(list)));
-    assert_eq!(List::ALL.map(|list| is_open(&again, list)), [false, true, true], "the lists that were open");
+    assert_eq!([List::Todos, List::SkillsAndRules, List::Files].map(|list| is_open(&again, list)), [false, true, true], "the lists that were open");
     assert_eq!(tab_folders(&again), [notes.clone(), lander.clone()]);
     assert_eq!((picked(&again), shown_project(&again)), (Some(tab_of(&lander)), Some(lander.clone())));
     assert_eq!(looks(&again), left, "in the first frame");
