@@ -48,7 +48,9 @@
 //!   happens to the program too: `Page::paused`, `quitting` and
 //!   `focus_lost` before its state, so the state saves what the pages
 //!   just ended; `resumed`, `screen_changed` and `memory_low` right
-//!   after it.
+//!   after it. A page with work that would be lost keeps the window open
+//!   to ask first (`Page::may_close`), and closes it with
+//!   `host.platform.close_window()`.
 //! - A page reads the screen it is laid out against and the program's
 //!   clock through its host's device: `host.device.screen()` (size in
 //!   device pixels, device pixels per epx, which way a phone is held),

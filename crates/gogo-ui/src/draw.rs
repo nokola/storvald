@@ -25,7 +25,7 @@ use crate::anim::Motion;
 use crate::frame::Frame;
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
-use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, Valign};
+use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
 pub use crate::prop::ClipText;
 use crate::rich::Tap;
 use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
@@ -744,7 +744,7 @@ pub(crate) fn label_text_align(page: &Page, res: &Resolved, id: NodeId) -> (Text
     (text_align(page, res, id, PropKey::TextHalign, TextAlign::Start), text_align(page, res, id, PropKey::TextValign, TextAlign::Start))
 }
 
-fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: TextAlign) -> TextAlign {
+pub(crate) fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: TextAlign) -> TextAlign {
     // Per-axis words (the compile G0057 fence refuses the rest at load).
     if key == PropKey::TextHalign {
         match Halign::read(res, page, id, key) {
@@ -754,10 +754,10 @@ fn text_align(page: &Page, res: &Resolved, id: NodeId, key: PropKey, default: Te
             None => default,
         }
     } else {
-        match Valign::read(res, page, id, key) {
-            Some(Valign::Top) => TextAlign::Start,
-            Some(Valign::Center) => TextAlign::Center,
-            Some(Valign::Bottom) => TextAlign::End,
+        match TextValign::read(res, page, id, key) {
+            Some(TextValign::Top) => TextAlign::Start,
+            Some(TextValign::Center) => TextAlign::Center,
+            Some(TextValign::Bottom) => TextAlign::End,
             None => default,
         }
     }

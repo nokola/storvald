@@ -8871,6 +8871,38 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Refuses `valign=baseline` that cannot work (G1022), on a node's line
+    /// and in a `when`: out of a Row, whose children alone stand on one
+    /// line, and on a box that holds boxes, which has no letters of its own.
+    ///
+    /// Needed because the word would be taken and do nothing: the box would
+    /// sit at the top, or stand with its bottom on the line and its letters
+    /// over it.
+    fn check_baselines(&mut self) {
+        for i in 0..self.page.nodes.len() {
+            let node = &self.page.nodes[i];
+            let (kind, id): (Kind, NodeId) = (node.kind, NodeId::from_index(i));
+            let said_at: Option<u32> = if node.placement.valign == Align::Baseline {
+                Some(node.line)
+            } else {
+                let (first, count) = node.whens;
+                let says_it = |when: &&When| self.page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize].iter().any(|prop| prop.key == PropKey::Valign && prop.value.word(&self.page, PropKey::Valign) == Some("baseline"));
+                self.page.whens[first as usize..(first + count) as usize].iter().find(says_it).map(|when| when.line)
+            };
+            let Some(line) = said_at else { continue };
+            let parent: Option<Kind> = self.placing_parent_kind(i);
+            // A box in a Label's words stands on their line anyway.
+            if !matches!(parent, Some(Kind::Row | Kind::Label)) {
+                self.error_at(i, "G1022", line, format!("`valign=baseline` stands a box's letters on one line with those of its neighbours in a Row — here it is in {}; put the boxes in a Row, or write `valign=top`, `center` or `bottom`", parent.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
+                continue;
+            }
+            let is_bare_surface: bool = kind == Kind::Button && self.page.prop(id, PropKey::Text).is_none() && self.page.has_body(id);
+            if !kind.stands_on_a_line() || is_bare_surface {
+                self.error_at(i, "G1022", line, format!("`valign=baseline` on a {} that holds boxes — it has no letters of its own to stand on a line; write it on the texts of one Row, or `valign=center` here", kind_name(kind)));
+            }
+        }
+    }
+
     /// Refuses a `Divider` that cannot work (G7030): out of a Row, a Column
     /// or a Toolbar, where it has no way to run, or with its thickness
     /// written as a size (`width=` in a Row, `height=` in a Column).
@@ -10764,10 +10796,11 @@ impl<'a> Compiler<'a> {
                     p.margin[0] = None;
                     p.margin[2] = None;
                 }
-                Align::AlignUnset => {}
+                // A word of `valign=` alone.
+                Align::AlignUnset | Align::Baseline => {}
             }
             match p.valign {
-                Align::Start => p.margin[3] = None,
+                Align::Start | Align::Baseline => p.margin[3] = None,
                 Align::End => p.margin[1] = None,
                 Align::Center => {
                     p.margin[1] = None;
@@ -10783,8 +10816,9 @@ impl<'a> Compiler<'a> {
             ("width", "halign", "horizontal", p.width, p.halign, p.min_width, p.max_width, p.margin[0], p.margin[2]),
             ("height", "valign", "vertical", p.height, p.valign, p.min_height, p.max_height, p.margin[1], p.margin[3]),
         ] {
-            if align == Align::Center && matches!(len, Len::Fill(_)) && cap.is_none() {
-                self.error("G1011", line, format!("`{align_word}=center` with `{word}=fill`: fill leaves nothing to position (use `hug`, or a `max_{word}` cap)"));
+            if matches!(align, Align::Center | Align::Baseline) && matches!(len, Len::Fill(_)) && cap.is_none() {
+                let side: &str = if align == Align::Center { "center" } else { "baseline" };
+                self.error("G1011", line, format!("`{align_word}={side}` with `{word}=fill`: fill leaves nothing to position (use `hug`, or a `max_{word}` cap)"));
             }
             if let Some(max) = cap && floor > max {
                 self.error("G1013", line, format!("`min_{word}` above `max_{word}`"));
@@ -11553,6 +11587,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        self.check_baselines();
         // Unresolved `$refs` (not a theme value anywhere).
         let refs: Vec<(StrId, u32)> = self
             .page

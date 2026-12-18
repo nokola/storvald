@@ -94,14 +94,14 @@ sub-line.
 | CL39 | A folder that holds one closed folder opens with it, and so on down | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user) |
 | CL40 | Claude's questions with choices as buttons in the chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL41 | Storvald answers as Claude Code's "IDE" | <span style='color:orange'>LATER</span> not designed |
-| CL42 | Storvald's window closes over a program at work without a word | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL42 | Storvald's window closes over a program at work without a word | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL43 | A terminal shows no Japanese or Chinese, and none can be typed | <span style='color:orange'>LATER</span> found 2026-12-18 |
 | CL44 | A web address in a terminal does not show that Ctrl and a click open it | <span style='color:orange'>LATER</span> PROPOSED 2026-12-18 (Claude) |
 | CL45 | What a terminal or a chat says shows only when the mouse moves | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL46 | A double click in a terminal takes the letters beside the word | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL47 | The small words at the right of a row stand higher than its title | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL48 | The box for a new session's name shows far from the press, and says too much | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
-| CL49 | The words of an empty chat | <span style='color:orange'>PENDING</span> - the user's pick |
+| CL49 | The words of an empty chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 
 ## How Storvald runs Claude Code
 
@@ -1222,7 +1222,7 @@ user's PC:
   `claude` in a terminal shows a change as text in the terminal, and does
   not know which lines are selected in Storvald.
 
-- <span style='color:red'>TODO</span> **CL42: Storvald's window closes over a program at work without a word.**
+- <span style='color:lightgreen'>DONE</span> **CL42: Storvald's window closes over a program at work without a word.**
   Found 2026-12-18 while building CL3: terminals and chats end with
   Storvald. USER SEES: a build, or Claude in the middle of its turn, is
   gone at a press on the window's X. The conversation is kept, and goes on
@@ -1230,6 +1230,21 @@ user's PC:
   PROPOSED (Claude): the window asks once, "Claude is at work in 2
   sessions. Close anyway?", when a chat or a terminal is at work, and not
   at all when none is. Check: both, and that nothing is asked at rest.
+  - DECIDED 2026-12-18 (the user): yes.
+  - SHIPPED 2026-12-18 (Claude's choices, for review): a question over the
+    whole window, "Claude is still working in 2 sessions, and a command is
+    still running in a terminal." / "Close Storvald anyway? You can continue
+    the conversation later.", with "Close anyway" and "Keep open". Enter, Esc
+    and "Keep open" keep it and give the keyboard back; a second press on the
+    X closes. Claude counts while its turn is not over, also while it asks
+    the person something; a `claude` in a terminal counts when it wrote in
+    the last 3 seconds and something was said to it; a shell when a command
+    runs in it. A `claude` typed into a shell by hand counts as a command,
+    also at rest. TurboDot: `Page::may_close`, `Platform::close_window`.
+    Checks: `the_window_asks_before_it_closes_over_a_command`,
+    `the_window_asks_before_it_closes_over_claude`, TurboDot's
+    `a_page_keeps_the_window_open_to_ask`. Seen in the real window: it stays,
+    asks, and ends at "Close anyway" with its tabs written.
 
 - <span style='color:orange'>LATER</span> **CL43: A terminal shows no Japanese or Chinese, and none can be typed.**
   Storvald loads two fonts, and neither has those letters: they are blank,
@@ -1277,6 +1292,9 @@ user's PC:
     another. Check: `the_words_of_a_row_stand_on_one_line`. With
     `valign=baseline` (GT56 of [todo-gogo-tools.md](todo-gogo-tools.md)) they
     could be smaller again.
+  - CHANGED 2026-12-18 (the user: yes to `valign=baseline`): the small words
+    are 12 again, on one line with the title at every scaling. The project's
+    name with its percentage, and a file's folder in Ctrl+P, stand so too.
 
 - <span style='color:lightgreen'>DONE</span> **CL48: The box for a new session's name shows far from the press, and says too much.**
   The user, 2026-12-18: ""Enter starts it. Left empty, ..." -> remove / …
@@ -1293,7 +1311,7 @@ user's PC:
     `crates/storvald/system/rules/ui-text.md`. Check:
     `the_box_for_a_name_shows_beside_its_row`.
 
-- <span style='color:orange'>PENDING</span> **CL49: The words of an empty chat.**
+- <span style='color:lightgreen'>DONE</span> **CL49: The words of an empty chat.**
   The user, 2026-12-18: "Give me suggestions for UI text for the
   screenshotted UI". Today the page says "Say what to make or change. Claude
   works in this project's folder." in its middle and "Message Claude. Enter
@@ -1301,6 +1319,9 @@ user's PC:
   PROPOSED 2026-12-18 (Claude): "What do you want to make or change?" in the
   middle, "Message Claude (Shift+Enter for a new line)" in the box. Then a
   pass over the other pages by the same rule.
+  - SHIPPED 2026-12-18 (the user: yes): these two, and in Ctrl+P "Type part
+    of a file name" for "Go to a file: letters of its name" and "No matching
+    files" for "No file has these letters."
 
 ## Questions for the user
 

@@ -23,6 +23,7 @@ mod atlas;
 mod autorepeat;
 mod backdrop_signals;
 mod bare_image_in_column;
+mod baseline;
 mod behavior_host;
 mod behavior_slider;
 mod behavior_toggle;

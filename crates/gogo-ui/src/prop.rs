@@ -405,9 +405,20 @@ word_enum! {
 }
 
 word_enum! {
-    /// Where a box sits down its slot (`valign=`), and where a text sits
-    /// down its box (`vertical_alignment=`).
-    Valign: Top = "top", Center = "center", Bottom = "bottom"
+    /// Where a box sits down its slot (`valign=`).
+    Valign:
+        Top = "top",
+        Center = "center",
+        Bottom = "bottom",
+        /// In a Row: its letters stand on one line with those of the Row's
+        /// other boxes that say so. In any other parent, where a file that
+        /// says it does not build, as `Top`.
+        Baseline = "baseline"
+}
+
+word_enum! {
+    /// Where a text sits down its box (`vertical_alignment=`).
+    TextValign: Top = "top", Center = "center", Bottom = "bottom"
 }
 
 word_enum! {
@@ -635,7 +646,7 @@ keys! {
     HALIGN: Halign = Halign;
     VALIGN: Valign = Valign;
     HORIZONTAL_ALIGNMENT: Halign = TextHalign;
-    VERTICAL_ALIGNMENT: Valign = TextValign;
+    VERTICAL_ALIGNMENT: TextValign = TextValign;
     VISIBILITY: Visibility = Visibility;
     FIT: Fit = Fit;
     TEXT_FIT: TextFit = TextFit;
@@ -695,7 +706,7 @@ mod tests {
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),
-            (PropKey::TextValign, Valign::WORDS),
+            (PropKey::TextValign, TextValign::WORDS),
             (PropKey::Visibility, Visibility::WORDS),
             (PropKey::Fit, Fit::WORDS),
             (PropKey::TextFit, TextFit::WORDS),
@@ -718,7 +729,7 @@ mod tests {
             assert_eq!(key.closed_words(), Some(words), "{key:?}");
         }
         // A word is stored as its variant's own number.
-        assert_eq!((Halign::Right as u8, Valign::Bottom as u8, Visibility::Gone as u8, Fit::Distort as u8), (2, 2, 2, 2));
+        assert_eq!((Halign::Right as u8, Valign::Baseline as u8, Visibility::Gone as u8, Fit::Distort as u8), (2, 3, 2, 2));
         assert_eq!((TextFit::Stretch as u8, TextFlip::Both as u8, Allow::Both as u8, Bars::Reserve as u8, Cells::Natural as u8), (1, 3, 2, 3, 1));
         assert_eq!((Axis::Vertical as u8, Select::Off as u8, GradientKind::Conic as u8, GradientRepeat::Mirror as u8), (1, 2, 2, 2));
         assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8, ClipText::Path as u8), (1, 1, 1, 2));

@@ -618,6 +618,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     parent). `width=hug, height=hug` is the opt-out: the box takes its
     content's size.
   - `halign=left/center/right`, `valign=top/center/bottom` — position ONLY.
+    A Row's child also takes `valign=baseline`: the letters of those that
+    say it stand on one line, a box with no text of its own with its bottom;
+    out of a Row, or on a box that holds boxes, G1022.
   - `width`/`height` — the sizing triad: `<epx number>` = exactly that size,
     `hug` = natural size, `fill` = take the leftover,
     `fill(n)`/`hug(n)` = weighted. **A box that fills a written box takes
@@ -841,7 +844,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     (removed-key errors carry the migration hints).
   - Coherence is validated on the merged style+node+instance state:
     `halign=center` with `width=fill` errors (G1011: fill leaves nothing to
-    position; `valign=center` with `height=fill` the same; the other sides
+    position; `valign=center` or `baseline` with `height=fill` the same; the other sides
     there build and move nothing); `size_flags_horizontal` and
     `size_flags_vertical` are gone (G0041) and `inset=N` is not a word
     (G2001) — the fill default plus `margin=N` say the same thing, and the

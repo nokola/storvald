@@ -6,12 +6,17 @@
 //! a tab picked again is as it was left, and the page of a tab that
 //! does not show costs no frame. Home's stars stand still while a
 //! project's tab shows.
+//!
+//! The window's X asks first while Claude or a command is at work
+//! (`at_work`): a question over everything, which a second press on the X
+//! answers with yes.
 
 use std::path::{Path, PathBuf};
 
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::at_work::AtWork;
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
 use crate::project_page::ProjectPage;
@@ -23,9 +28,19 @@ use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 const HOME_KEY: i64 = 0;
 
 /// The window's page. What it shows is all in the program's state (the
-/// open projects) and in its strip (the picked tab).
+/// open projects) and in its strip (the picked tab), but for its question.
 #[derive(Default)]
-pub struct ShellPage;
+pub struct ShellPage {
+    /// The question before the window closes, while it shows.
+    question: Option<Question>,
+}
+
+/// The question whether to close over what is at work.
+struct Question {
+    /// It showed in this frame: "Keep open" takes the keyboard after the
+    /// layout that shows it.
+    is_focus_due: bool,
+}
 
 impl ShellPage {
     /// Hands the strip a tab for each open project, in the order they
@@ -67,6 +82,15 @@ impl ShellPage {
     }
 }
 
+impl ShellPage {
+    /// Hides the question, and the window stays as it was.
+    fn keep_open(&mut self, host: &mut Host<AppState>) {
+        self.question = None;
+        host.ui.set_visible(NAMES.closing, false);
+        host.with_child_page(NAMES.content, |page: &mut ProjectPage, host| page.take_keyboard(host));
+    }
+}
+
 impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
@@ -86,8 +110,40 @@ impl Page<AppState> for ShellPage {
         }
     }
 
+    /// Asks before the window closes over Claude or a command at work. A
+    /// second close, with the question in view, is a yes.
+    fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
+        let at_work: AtWork = AtWork::of(host.app);
+        if self.question.is_some() || at_work.is_nothing() {
+            return true;
+        }
+        self.question = Some(Question { is_focus_due: true });
+        host.ui.set_text(NAMES.closing_work, &at_work.in_words());
+        host.ui.set_text(NAMES.closing_ask, if at_work.claudes > 0 { "Close Storvald anyway? You can continue the conversation later." } else { "Close Storvald anyway?" });
+        host.ui.set_visible(NAMES.closing, true);
+        false
+    }
+
+    /// Esc keeps the window open.
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.question.is_none() {
+            return Back::Leave;
+        }
+        self.keep_open(host);
+        Back::Stay
+    }
+
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if let Some(question) = self.question.as_mut().filter(|question| question.is_focus_due) {
+            question.is_focus_due = false;
+            host.focus(NAMES.keep_open);
+        }
+    }
+
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
+            Handler::ClosedAnyway => host.platform.close_window(),
+            Handler::KeptOpen => self.keep_open(host),
             // A tap on a tab, Ctrl+Tab: the tab is picked already.
             Handler::TabPicked(_) => self.show_picked_tabs_page(host),
             // A tab's own button, Ctrl+W, the mouse's middle button: the

@@ -3551,6 +3551,18 @@ impl<A: App> Program<A> {
         self.tell_pages_and_app(|page, host| page.quitting(host), A::quitting);
     }
 
+    /// Asks the live pages, also one that is not drawn, whether the window
+    /// may close (`Page::may_close`), until one says no. Asked before
+    /// `quitting`.
+    ///
+    /// Returns false when one said no: it shows its question now.
+    pub fn may_close(&mut self) -> bool {
+        let pages: Vec<PageId> = (0..self.objects.len()).map(PageId::from_index).filter(|id| self.objects[id.index()].is_some() && self.stack.contains(*id)).collect();
+        let may_close: bool = pages.into_iter().all(|id| self.call(id, |page, host| page.may_close(host)));
+        self.carry_out_requests();
+        may_close
+    }
+
     /// Tells every live page, then program's state, that window lost
     /// keyboard's focus (`Page::focus_lost`, `App::focus_lost`): pages
     /// first, as at `paused`, a PC's nearest call to it, so a save

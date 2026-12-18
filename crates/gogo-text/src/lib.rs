@@ -1213,6 +1213,11 @@ pub struct TextEngine {
 /// same text: no width is this number (`width_bits`).
 const NARROWEST_WRAP_KEY: u64 = 1 << 33;
 
+/// Goes into the key of a `TextEngine::first_baseline` answer after the
+/// width's (`key_with`), so it shares no entry with a `measure` of the same
+/// text at the same width.
+const FIRST_BASELINE_KEY: u64 = 1 << 34;
+
 /// A hasher for a key that is a hash already (`layout_key`,
 /// `key_with`): the key is its own hash.
 ///
@@ -1839,6 +1844,17 @@ impl TextMeasure for EpxMeasure<'_> {
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
         e.narrowest_wrap(text, TextPx::from_epx(font_size, self.px_per_epx), font.or(self.font.as_deref())) / self.px_per_epx
+    }
+
+    fn first_baseline(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        let mut e = self.engine.borrow_mut();
+        e.first_baseline(text, TextPx::from_epx(font_size, self.px_per_epx), max_width.map(|w| w * self.px_per_epx), font.or(self.font.as_deref())) / self.px_per_epx
+    }
+
+    fn first_baseline_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        let mut e = self.engine.borrow_mut();
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        e.first_baseline_rich(in_label, max_width.map(|w| w * self.px_per_epx)) / self.px_per_epx
     }
 
     fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {

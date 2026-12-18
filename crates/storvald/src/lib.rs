@@ -39,6 +39,7 @@
 //! - [`terminal`]: a terminal, with a program on a console of its own;
 //!   [`terminal_keys`]: what the program hears of the keys and the mouse;
 //!   [`terminal_page`]: its page (`ui/terminal_page.gogo`).
+//! - [`at_work`]: what ends when the window closes now.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
 //! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
@@ -58,6 +59,7 @@ use turbodot::{AppHost, IntoPage, Program};
 pub mod about_page;
 pub mod agent;
 pub mod ai_files;
+pub mod at_work;
 pub mod call;
 pub mod chat;
 pub mod chat_page;
@@ -419,7 +421,7 @@ pub struct Start {
 ///
 /// Returns why pages cannot show.
 pub fn program(start: Start) -> Result<Program<AppState>, String> {
-    program_on(ShellPage, start)
+    program_on(ShellPage::default(), start)
 }
 
 /// As `program`, open on `first` in place of the window's page.

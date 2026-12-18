@@ -1171,7 +1171,7 @@ another kind G2002. The words:
 
 | Key | Meaning |
 |-----|---------|
-| `halign` / `valign` | WHERE the control sits in the available space: `halign=left/center/right`, `valign=top/center/bottom`. One vocabulary under every parent. Position only; sizing is `width`/`height`. See Placement below. |
+| `halign` / `valign` | WHERE the control sits in the available space: `halign=left/center/right`, `valign=top/center/bottom`, and in a Row `valign=baseline`. One vocabulary under every parent. Position only; sizing is `width`/`height`. See Placement below. |
 | `width` / `height` | HOW BIG: a number = that exact size (epx, and don't stretch); `hug` = natural content size; `fill` = take the leftover space; `fill(2)` = a double-weighted share of it; `hug(2)` = a weighted slot around a natural-size control. See Placement below. |
 | `size=WxH` / bare `WxH` | Exact-size shorthand for both axes (`50x90`); omit a component to leave that axis alone (`x72`). |
 | `min_width` `min_height` `min_size` | Minimum only — the control still stretches with its container. The "at least N, stretchy" spelling. Next to an exact `width=`/`height=` for the same side on one line it is a build error (G1019: an exact size is its own floor and ceiling) — except where a `when` block poses that side's size: there the floor bounds the posed values (D249), in every parent — and on a pane beside a `Splitter`, where the two limits say how far the bar goes. A floor that a style or a control's template carries stands beside a size written on the line that uses it, and wins. `min_size=44` is both sides; `min_size=x36` leaves the width's floor alone. With a hug cap it forms the min/max band — see Placement. |
@@ -1366,6 +1366,19 @@ Layers screen {
   error (fill leaves nothing to position — use `hug`). In a `Row`/`Column` the
   cross axis is where alignment shows; on the main axis a child takes its
   own size unless it fills.
+- **`valign=baseline`, in a Row**: the letters of the boxes that say it
+  stand on one line, whatever their font sizes
+  (`Row { Label title font_size=20, valign=baseline; Label status
+  font_size=12, valign=baseline }`). A Label, a Button, a Check, a Radio, a
+  Toggle and an Input stand with their first line of letters, wherever it is
+  in the box; a box with no text of its own (an Image, a Rectangle) stands
+  with its bottom on the line, as a picture among words does. The one with
+  the most over its baseline sits at the Row's top, and the Row is as tall
+  as what is over the line and what is under it. On a screen the letters
+  stand on one row of pixels at every scaling, which no margin gives: each
+  font size is rounded to its own pixels. Out of a Row, and on a box that
+  holds boxes, it does not build (G1022); written there by code, it is
+  `top`.
 - **Margins carve — they never pick the sizing mode.** A margin places the
   node's edge at a signed distance from the parent's matching edge —
   positive inside, **negative past it** — and what it does follows from
@@ -6009,7 +6022,8 @@ narrowest it folds to, which is the width of its longest word
 is no written number). The second
 has a default that measures every word alone, so a measure of your own
 needs only `measure`; `gogo-text`'s measure answers both from its line
-breaker. A measure also finds the pictures a text names
+breaker. `first_baseline` says where a text's first line of letters stands
+(`valign=baseline`); its default is four fifths of a line. A measure also finds the pictures a text names
 (`find_picture`, `pictures_serial`; see Pictures in Markdown): by
 default it finds none, and each shows its words.
 

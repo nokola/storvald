@@ -38,7 +38,7 @@ use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
 
 use gogo_ui::font_style::BOLD_SUFFIX;
 
-use super::{page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
+use super::{page_bit, split_style, straight_from_premultiplied, Atlas, FaceMetrics, GlyphQuad, HashKeyed, KeptMeasure, KeptShape, Slot, TextEngine, TextPx, TextWork, ATLAS_GLYPH_MAX_PX, ATLAS_PAGE_SIDE, BOLD_GROW_PER_PX, CACHE_CAP, COLOR_ATLAS_PAGE_SIDE, CUT_TEXTS_KEPT, GROUPS_FROM_BYTES, LAYOUTS_KEPT, FIRST_BASELINE_KEY, LAYOUT_KEPT_FROM_BYTES, LAYOUT_TEXT_BYTES_KEPT, NARROWEST_WRAP_KEY, SHORT_TEXT_GLYPHS_AT_START, SHORT_TEXT_GLYPHS_KEPT};
 use super::{key_with, width_bits, RichInLabel, RunRect, RunRectKind};
 
 /// What a laid-out run's style carries as `parley`'s brush: the place of
@@ -632,6 +632,31 @@ pub(crate) struct LinePlace {
     /// Its glyphs: `glyph_count` of them from `first_glyph`.
     first_glyph: u32,
     glyph_count: u32,
+}
+
+impl LinePlace {
+    /// Where the letters of this line, number `index` of a plain text whose
+    /// lines are `pitch` apart, stand: whole pixels down from the text's top.
+    ///
+    /// Needed as the one rule for the draw (`TextEngine::make_line`) and for
+    /// who asks where the letters are (`TextEngine::first_baseline`). The
+    /// line's tallest font is centered in the line height (`cosmic-text`
+    /// 0.19's place for it, see the top of this file). Half of the gap
+    /// between lines sits above each line; `FaceMetrics::block_height`
+    /// counts none above the first, so every line moves up by half a gap.
+    #[inline]
+    fn plain_baseline(&self, index: u32, pitch: f32, gap: Px) -> f32 {
+        let top: f32 = index as f32 * pitch;
+        let y: f32 = top + (pitch - (self.ascent + self.descent)) / 2.0 + self.ascent;
+        (y - gap.0 / 2.0).round()
+    }
+
+    /// `plain_baseline` for a line of a rich text: where `parley` put it,
+    /// each line as tall as its runs need, every run on one baseline.
+    #[inline]
+    fn rich_baseline(&self, gap: Px) -> f32 {
+        (self.baseline - gap.0 / 2.0).round()
+    }
 }
 
 /// A short text's lay-out as the engine keeps it
@@ -2956,6 +2981,56 @@ impl TextEngine {
         w
     }
 
+    /// How far under the top of `text`, measured at `max_width`, the letters
+    /// of its first line stand, in whole device pixels: where `shape_into`
+    /// puts them. With no letter in the line, where one would stand.
+    ///
+    /// Needed to put texts of different sizes on one line
+    /// (`gogo_ui::layout::TextMeasure::first_baseline`).
+    pub fn first_baseline(&mut self, text: &str, size: TextPx, max_width: Option<Px>, font: Option<&str>) -> Px {
+        let face_key: Option<&str> = laid_key(&self.faces, &self.default_face, font);
+        self.first_baseline_keyed(layout_key(text, size, face_key), text, size, max_width, face_key, None)
+    }
+
+    /// `first_baseline` for a rich text.
+    pub fn first_baseline_rich(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>) -> Px {
+        let (text_key, _): (u64, u64) = rich_keys(&rich, &self.faces, &self.default_face);
+        self.first_baseline_keyed(text_key, rich.rich.text(), rich.size, max_width, face_of(rich.font), Some(&rich))
+    }
+
+    /// `first_baseline`, with the text's key and face known; `rich`: as
+    /// `take_text` takes it.
+    fn first_baseline_keyed(&mut self, text_key: u64, text: &str, size: TextPx, max_width: Option<Px>, face_key: Option<&str>, rich: Option<&RichInLabel<'_>>) -> Px {
+        let key: u64 = key_with(key_with(text_key, width_bits(max_width)), FIRST_BASELINE_KEY);
+        if let Some(kept) = self.measure_cache.get(&key) {
+            return kept.size.h;
+        }
+        let (line, is_settled): (Option<LinePlace>, bool) = if text.len() < LAYOUT_KEPT_FROM_BYTES {
+            let places: TextPlaces = self.short_text(text_key, text, size, face_key, Lines::At(max_width), false, rich);
+            (places.line(0, &self.parley.short_lines), places.is_settled)
+        } else {
+            let long: LongText = self.take_long(text_key, text, size, face_key, Lines::At(max_width), rich);
+            let mut glyphs: Vec<GlyphPlace> = std::mem::take(&mut self.parley.line_glyphs);
+            glyphs.clear();
+            let first: Option<&TextGroup> = long.groups.as_slice().first();
+            let line: Option<LinePlace> = first.and_then(|group| self.layouts.get(&group.key)).and_then(|kept| kept.layout.place_line(0, &mut self.parley.run_fonts, &mut glyphs));
+            self.parley.line_glyphs = glyphs;
+            let answer: (Option<LinePlace>, bool) = (line, long.is_settled);
+            self.give_back_long(long);
+            answer
+        };
+        let metrics: FaceMetrics = face_in(&self.faces, &self.default_face, face_key).map_or(FaceMetrics::FALLBACK, |face| face.metrics);
+        // A line with no letter has no font: the label's own then.
+        let em: f32 = size.font_size.0 / metrics.units_per_em;
+        let line: LinePlace = line.filter(|line| line.ascent > 0.0).unwrap_or(LinePlace { ascent: metrics.ascent * em, descent: metrics.descent * em, baseline: metrics.ascent * em, ..LinePlace::default() });
+        let y: Px = Px(if rich.is_some() { line.rich_baseline(size.line_gap) } else { line.plain_baseline(0, metrics.line_height(size).0, size.line_gap) });
+        if self.measure_cache.len() >= CACHE_CAP {
+            self.measure_cache.clear();
+        }
+        self.measure_cache.insert(key, KeptMeasure { size: SizePx { w: Px::ZERO, h: y }, lines: 0, is_settled });
+        y
+    }
+
     /// `measure` for a rich text: width and height in device pixels, each
     /// run in its format's font and size (`RichInLabel`). A line is as tall
     /// as its runs need.
@@ -3213,11 +3288,7 @@ impl TextEngine {
             2 => (box_w - line.width).max(0.0),
             _ => 0.0,
         };
-        // The baseline: the line's tallest font centered in the line
-        // height (`cosmic-text` 0.19's place for it, see the top of this
-        // file).
-        let line_top: f32 = line_index as f32 * line_height;
-        let line_y: f32 = line_top + (line_height - (line.ascent + line.descent)) / 2.0 + line.ascent;
+        let baseline: f32 = line.plain_baseline(line_index, line_height, size.line_gap);
         for glyph in glyphs {
             let (glyph_x, x_quarter): (i32, u8) = quarter_pixel(glyph.x);
             let glyph_y: i32 = glyph.y as i32;
@@ -3236,10 +3307,7 @@ impl TextEngine {
             }
             kept.quads.push(GlyphQuad {
                 x: Px(shift.round() + glyph_x as f32 + slot.left as f32),
-                // Half of the line gap sits above each line;
-                // `block_height` counts none above the first, so every
-                // row moves up by half a gap.
-                y: Px((line_y - size.line_gap.0 / 2.0).round() + glyph_y as f32 - slot.top as f32),
+                y: Px(baseline + glyph_y as f32 - slot.top as f32),
                 w: Px(slot.width as f32),
                 h: Px(slot.height as f32),
                 uv: [slot.u0, slot.v0, slot.u1, slot.v1],

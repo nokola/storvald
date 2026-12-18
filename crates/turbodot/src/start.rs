@@ -1775,6 +1775,40 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
+        if self.device_asks.take_close_ask() && !self.exit_requested {
+            self.say_goodbye();
+            // The loop ends after the next frame.
+            self.exit_requested = true;
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
+    /// The window closes: the pages and the state hear it, and how the pages
+    /// and the window are is kept for the next start.
+    fn say_goodbye(&mut self) {
+        self.ui.program.quitting();
+        self.save_pages();
+        self.keep_window_place();
+    }
+
+    /// The person closed the window. Returns whether it closes: a page that
+    /// said no (`Page::may_close`) shows its question instead, in a window
+    /// that is in view and in front.
+    fn close_asked(&mut self) -> bool {
+        if self.ui.program.may_close() {
+            self.say_goodbye();
+            return true;
+        }
+        self.carry_out_asks();
+        if let Some(window) = &self.window {
+            // Closed from the taskbar, it may be minimized.
+            window.set_minimized(false);
+            window.focus_window();
+            window.request_redraw();
+        }
+        false
     }
 
     /// Hands a photo another app shared into this one to the program's
@@ -3267,10 +3301,9 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.ui.program.quitting();
-                self.save_pages();
-                self.keep_window_place();
-                event_loop.exit();
+                if self.close_asked() {
+                    event_loop.exit();
+                }
             }
             WindowEvent::Focused(is_focused) => {
                 // A window without the keyboard frees a captured mouse,
@@ -4309,6 +4342,54 @@ pub(crate) mod tests {
         assert_eq!(gogo_key(NamedKey::Space, Mods::NONE), Some(gogo_ui::Key::Char(' ')));
         assert_eq!(gogo_key(NamedKey::F5, Mods::NONE), None);
         assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
+    }
+
+    /// Keeps the window open once, and notes what it hears.
+    struct KeepsTheWindow(Arc<std::sync::Mutex<Vec<&'static str>>>);
+
+    impl crate::Page<()> for KeepsTheWindow {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<Self::Handler>) {}
+
+        fn may_close(&mut self, _host: &mut crate::Host<'_, ()>) -> bool {
+            let mut heard = self.0.lock().unwrap();
+            heard.push("may it close");
+            heard.len() > 1
+        }
+
+        fn quitting(&mut self, _host: &mut crate::Host<'_, ()>) {
+            self.0.lock().unwrap().push("quitting");
+        }
+    }
+
+    /// A page that says no keeps the window: nobody hears that the program
+    /// ends. At the next close it is asked again. A page that closes the
+    /// window itself ends the loop after the next frame, with no page asked,
+    /// and everyone hears the end once.
+    ///
+    /// Red when the window closes over a page's question, or when a page's
+    /// own close loses how the program was left.
+    #[test]
+    fn a_page_keeps_the_window_open_to_ask() {
+        let heard: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+        let program = || Program::new(&ui::BUILT, (), KeepsTheWindow(heard.clone())).expect("the test page can be shown");
+        let options = || StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options(), program(), NoHooks);
+        assert!(!app.close_asked());
+        assert_eq!(*heard.lock().unwrap(), ["may it close"]);
+        assert!(app.close_asked(), "asked again");
+        assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), ["may it close", "may it close", "quitting"]);
+
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options(), program(), NoHooks);
+        for _ in 0..2 {
+            // Asked again before the loop has ended.
+            app.ui.program.with_page::<KeepsTheWindow>(|_, host| host.platform.close_window());
+            app.carry_out_asks();
+            assert!(app.exit_requested);
+        }
+        assert_eq!(*heard.lock().unwrap(), ["quitting"]);
     }
 
     /// A waker an app takes in `Hooks::started`, when no loop runs yet,

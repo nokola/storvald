@@ -554,6 +554,14 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.narrowest_wrap(text, font_size, font)
     }
 
+    fn first_baseline(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        self.text.first_baseline(text, font_size, max_width, font)
+    }
+
+    fn first_baseline_rich(&self, rich: gogo_ui::RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        self.text.first_baseline_rich(rich, font_size, max_width, font)
+    }
+
     #[inline]
     fn measure_rich(&self, rich: gogo_ui::RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         self.text.measure_rich(rich, font_size, max_width, font)

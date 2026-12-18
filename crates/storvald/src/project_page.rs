@@ -404,7 +404,7 @@ impl ProjectPage {
             ranked.dedup_by(|a, b| a.1 == b.1);
             shown.extend(ranked.into_iter().take(GO_TO_ROWS).map(|(_, path)| path.clone()));
         }
-        let note: &str = if self.todo_files.is_none() && !letters.trim().is_empty() { "Looking through the project…" } else { "No file has these letters." };
+        let note: &str = if self.todo_files.is_none() && !letters.trim().is_empty() { "Looking through the project…" } else { "No matching files" };
         host.ui.set_text(NAMES.go_to_none, note);
         let items: Vec<Item> = shown.iter().map(|path| {
             let (folder, name): (&str, &str) = path.rsplit_once('/').unwrap_or(("", path));
@@ -860,6 +860,15 @@ impl ProjectPage {
         self.open_file(host, path.clone());
         self.keep_file(host, &path);
         self.give_keyboard(host, &path);
+    }
+
+    /// Gives the keyboard back to the file, chat or terminal in use.
+    ///
+    /// Needed by the window's page, whose question took it.
+    pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
+        if let Some(path) = self.file_in_use.clone() {
+            self.give_keyboard(host, &path);
+        }
     }
 
     /// The pane of the terminal with the number `id` goes. One at rest ends

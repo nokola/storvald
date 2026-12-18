@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::Term;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -110,6 +110,8 @@ struct State {
     copied: Option<String>,
     /// The wheel's turn that was not yet a whole line.
     turned: f32,
+    /// When the program wrote last.
+    wrote_at: Option<Instant>,
 }
 
 /// A terminal Storvald opened. Shared by the pane that shows it and the
@@ -140,7 +142,7 @@ impl Terminal {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
         let config: Config = Config { scrolling_history: LINES_KEPT, ..Config::default() };
-        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0 };
+        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0, wrote_at: None };
         Arc::new(Terminal { project, id, title: title.to_string(), opened, session, start, state: Mutex::new(state), has_news: AtomicBool::new(false), wake })
     }
 
@@ -155,6 +157,11 @@ impl Terminal {
 
     pub fn has_ended(&self) -> bool {
         matches!(self.state().run, Run::Ended(_))
+    }
+
+    /// Whether the program wrote something in the last `time`.
+    pub fn wrote_within(&self, time: Duration) -> bool {
+        self.state().wrote_at.is_some_and(|at| at.elapsed() <= time)
     }
 
     /// The program's id, once it has started. It stays after the end, when
@@ -217,7 +224,10 @@ impl Terminal {
             let mut guard = self.state();
             let state: &mut State = &mut guard;
             match said {
-                Ok(FromConsole::Wrote(bytes)) => state.reader.advance(&mut state.term, &bytes),
+                Ok(FromConsole::Wrote(bytes)) => {
+                    state.wrote_at = Some(Instant::now());
+                    state.reader.advance(&mut state.term, &bytes);
+                }
                 Ok(FromConsole::Ended(why)) => {
                     state.console = None;
                     // One that was closed (`close`) ended as it was asked to.

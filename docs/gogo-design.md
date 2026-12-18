@@ -1718,6 +1718,29 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   same day): 1 epx is 1, 2, 2 and 3 pixels at 125, 150, 175 and 262.5 %,
   not rounded down to a hairline (1 pixel up to 199 %).
 
+### Added 2026-12-18 (user): `valign=baseline`, texts of different sizes on one line of a Row
+
+- **A word of `valign=`, on each box that shares the line**, not a key of
+  the Row: in one Row the texts stand on a line while the icon beside them
+  is in the middle. It is one more place a box can have, so it needs no key
+  of its own, and `halign=` has no twin for it.
+- **The line is on a whole pixel, and each text is placed from it.** A font
+  size is cut to whole pixels and a line's ascent rounded, so two texts'
+  baselines are a whole number of pixels under their tops, a different one
+  at each scaling. No margin in epx gives both at 100, 125 and 150 %.
+  `TextMeasure::first_baseline` answers what the renderer draws, out of the
+  same formula (`LinePlace::plain_baseline`).
+- **A box with no letters stands with its bottom on the line**, as a picture
+  in a Label's line does.
+- **Refused where it would do nothing** (G1022): out of a Row, and on a box
+  that holds boxes. A Row in a Row could hand on the line of its first text;
+  left out until a page needs it.
+- **The group is at the Row's top.** In a taller Row, let the Row hug and
+  center the Row itself (Storvald's side pane, the rows of its lists).
+- Why: the status of a session in Storvald's side pane, 12 epx beside a
+  title of 13, ended a pixel over it at 150 % (GT56 of
+  [todo-gogo-tools.md](todo-gogo-tools.md)).
+
 ## Checks for G1's successors
 
 - G2: every example in `gogo-spec.md` and the Godot `test/` fixtures parses

@@ -36,4 +36,19 @@ View shellPage background=$space {
         }
         ChildPage content width=fill, height=fill
     }
+    // Over everything, when the person closes the window while Claude or a
+    // command in a terminal is at work. Enter and Esc keep it open.
+    Layers closing width=fill, height=fill, background=#000000A0, interactive=true, visibility=gone {
+        Column closingBox width=440, halign=center, valign=center, padding=20, spacing=8, background=$side,
+            border_color=$rule, border_thickness=1, corner_radius=8 {
+            Label closingWork text="", width=fill, wrap=true, font_size=15, font_color=$ink
+            Label closingAsk text="", width=fill, wrap=true, font_size=13, font_color=$dim
+            gap 8
+            Row width=fill, spacing=8 {
+                gap fill
+                Button closeAnyway .QuietButton, text="Close anyway", padding_left=16, padding_right=16, on:activate=ClosedAnyway
+                Button keepOpen .QuietButton, text="Keep open", background=$accent, padding_left=16, padding_right=16, on:activate=KeptOpen
+            }
+        }
+    }
 }

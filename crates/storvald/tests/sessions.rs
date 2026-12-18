@@ -13,7 +13,7 @@ use storvald::session_watch::SessionWatch;
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use turbodot::Program;
-use turbodot::gogo::{Kind, PointEpx, RectEpx, SizeEpx};
+use turbodot::gogo::{Kind, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 
 /// A session is started under the name typed, in a folder of its own, with
@@ -308,11 +308,11 @@ fn the_box_for_a_name_shows_beside_its_row() {
     }
 }
 
-/// The words in one line of a row stand on one baseline, however the screen
-/// is scaled: they have one font size and one top.
+/// The words in one line of a row stand on one row of pixels, however the
+/// screen is scaled, small ones beside large ones.
 ///
-/// Red when the status of a session is smaller than its title: at 150 % it
-/// ends a pixel above the title's letters.
+/// Red when the status of a session lies at the top of its title or in its
+/// middle: at 150 % it ends a pixel above the title's letters.
 #[test]
 fn the_words_of_a_row_stand_on_one_line() {
     let place: Place = Place::new("baseline", &["main.rs"]);
@@ -331,12 +331,25 @@ fn the_words_of_a_row_stand_on_one_line() {
         frame(&mut program);
         frame(&mut program);
         let ui: &PageUi = content(&program);
+        let measure = program.assets().measure(PxPerEpx(scaling));
         let mut beside: Vec<String> = Vec::new();
         for row in ui.rows(PROJECT.rows) {
-            let words: Vec<(String, RectEpx, Option<Epx>)> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).map(|node| (ui.text_of(node).unwrap_or("").to_string(), ui.layout().expect("laid out").rect(node), ui.runtime.resolved().font_size(&ui.page, node))).filter(|(text, rect, _)| !text.is_empty() && rect.h > Epx::ZERO).collect();
-            for (at, (text, rect, font_size)) in words.iter().enumerate() {
-                for (other, of_other, size_of_other) in words[at + 1..].iter().filter(|(_, other, _)| other.y < rect.bottom() && rect.y < other.bottom()) {
-                    assert_eq!((rect.y, rect.h, font_size), (of_other.y, of_other.h, size_of_other), "at {scaling}: `{text}` and `{other}`");
+            // Each text, where it is and the row of pixels its letters stand on.
+            let words: Vec<(String, RectEpx, f32)> = ui
+                .page
+                .descendants(row)
+                .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label)
+                .map(|node| {
+                    let look = ui.runtime.resolved();
+                    let (text, rect): (&str, RectEpx) = (ui.text_of(node).unwrap_or(""), ui.layout().expect("laid out").rect(node));
+                    let baseline: Epx = measure.first_baseline(text, look.font_size(&ui.page, node).expect("a size"), None, look.font(&ui.page, node).map(|font| ui.page.str(font)));
+                    (text.to_string(), rect, (rect.y.0 * scaling).round() + (baseline.0 * scaling).round())
+                })
+                .filter(|(text, rect, _)| !text.is_empty() && rect.h > Epx::ZERO)
+                .collect();
+            for (at, (text, rect, stands_on)) in words.iter().enumerate() {
+                for (other, _, other_stands_on) in words[at + 1..].iter().filter(|(_, other, _)| other.y < rect.bottom() && rect.y < other.bottom()) {
+                    assert_eq!(stands_on, other_stands_on, "at {scaling}: `{text}` and `{other}`");
                     beside.push(format!("{text} | {other}"));
                 }
             }

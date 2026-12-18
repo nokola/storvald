@@ -913,6 +913,15 @@ impl Kind {
         matches!(self, Kind::Row | Kind::Toolbar)
     }
 
+    /// Whether a box of this kind can say `valign=baseline`: it shows letters
+    /// of its own, or is drawn whole and holds no boxes.
+    pub(crate) fn stands_on_a_line(self) -> bool {
+        matches!(
+            self,
+            Kind::Label | Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::Input | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Slider | Kind::Surface | Kind::Divider | Kind::AdBanner
+        )
+    }
+
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
         matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner | Kind::Pane)
@@ -984,6 +993,10 @@ pub enum Align {
     Start,
     Center,
     End,
+    /// `valign=baseline`, a Row's child: on one line with the letters of the
+    /// others that say it (`Lay::baseline_line`). As `Start` for any other
+    /// box.
+    Baseline,
 }
 
 /// Where and how big, per the spec's Placement section. Margins/caps are
@@ -1589,7 +1602,8 @@ impl PropKey {
     pub fn closed_words(self) -> Option<&'static [&'static str]> {
         match self {
             PropKey::Halign | PropKey::TextHalign => Some(&["left", "center", "right"]),
-            PropKey::Valign | PropKey::TextValign => Some(&["top", "center", "bottom"]),
+            PropKey::Valign => Some(&["top", "center", "bottom", "baseline"]),
+            PropKey::TextValign => Some(&["top", "center", "bottom"]),
             PropKey::Visibility => Some(&["visible", "space_only", "gone"]),
             PropKey::Fit => Some(&["contain", "cover", "distort"]),
             PropKey::TextFit => Some(&["none", "stretch"]),

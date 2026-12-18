@@ -196,7 +196,7 @@ fn resolver_basics_stack_build() {
     assert!(matches!(l.kept.look().prop(&l.page, title, PropKey::Text), Some(Value::VText { text, .. }) if l.page.str(text) == "Hi"));
     let vol = l.id("vol");
     assert_eq!((l.kept.look().get(&l.page, vol, prop::MIN), l.kept.look().get(&l.page, vol, prop::MAX), l.kept.look().slider_value(&l.page, vol)), (Some(1.0), Some(300.0), 80.0));
-    assert_eq!(l.kept.look().get(&l.page, title, prop::VERTICAL_ALIGNMENT), Some(prop::Valign::Center));
+    assert_eq!(l.kept.look().get(&l.page, title, prop::VERTICAL_ALIGNMENT), Some(prop::TextValign::Center));
 }
 
 /// `_resolver_basics` 277-285 (pins.ok, grow, anchor, margin): a centered,
@@ -460,7 +460,7 @@ fn cookbook_center_inside_a_column() {
 fn cookbook_text_alignment_and_wrap() {
     let l = lay("View v {\n Column c {\n  Label caption text=\"fullscreen\", font_size=12, horizontal_alignment=center\n  Label rowLabel text=\"save + share\", font_size=15, min_height=48, vertical_alignment=center\n  Label blurb text=\"A longer description that wraps onto several lines\",\n   font_size=13, min_width=180, wrap=true\n }\n}\n");
     assert_eq!(l.kept.look().get(&l.page, l.id("caption"), prop::HORIZONTAL_ALIGNMENT), Some(prop::Halign::Center));
-    assert_eq!(l.kept.look().get(&l.page, l.id("rowLabel"), prop::VERTICAL_ALIGNMENT), Some(prop::Valign::Center));
+    assert_eq!(l.kept.look().get(&l.page, l.id("rowLabel"), prop::VERTICAL_ALIGNMENT), Some(prop::TextValign::Center));
     assert_eq!(l.kept.look().get(&l.page, l.id("blurb"), prop::WRAP), Some(true));
     assert!(has("View v { Label b text=\"x\", autowrap_mode=word_smart }", "G0041"), "the Godot key is refused with the fix");
 }

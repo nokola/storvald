@@ -928,6 +928,21 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// Asked when the person closes the window (a PC: its X, Alt+F4), on
+    /// every live page, until one says no.
+    ///
+    /// Needed by a page whose work would be lost with the window: it shows
+    /// its question and returns false, and the window stays. The page
+    /// closes it with `Platform::close_window`, which asks nobody again.
+    ///
+    /// Not asked when the system itself ends: its end waits for no question.
+    ///
+    /// Returns true unless page writes it.
+    fn may_close(&mut self, host: &mut Host<'_, A>) -> bool {
+        let _ = host;
+        true
+    }
+
     /// Called when window is closing (a PC), on every live page, before
     /// program's state (`App::quitting`): last call page gets.
     fn quitting(&mut self, host: &mut Host<'_, A>) {
@@ -1311,6 +1326,12 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         let _ = host;
     }
 
+    /// As `Page::may_close`.
+    fn may_close(&mut self, host: &mut Host<'_, A>) -> bool {
+        let _ = host;
+        true
+    }
+
     /// As `Page::quitting`.
     fn quitting(&mut self, host: &mut Host<'_, A>) {
         let _ = host;
@@ -1471,6 +1492,7 @@ pub(crate) trait PageObject<A> {
     fn screen_changed(&mut self, host: &mut Host<'_, A>);
     fn paused(&mut self, host: &mut Host<'_, A>);
     fn resumed(&mut self, host: &mut Host<'_, A>);
+    fn may_close(&mut self, host: &mut Host<'_, A>) -> bool;
     fn quitting(&mut self, host: &mut Host<'_, A>);
     fn focus_lost(&mut self, host: &mut Host<'_, A>);
     fn memory_low(&mut self, host: &mut Host<'_, A>);
@@ -1766,6 +1788,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn resumed(&mut self, host: &mut Host<'_, A>) {
         self.0.resumed(host);
     }
+    fn may_close(&mut self, host: &mut Host<'_, A>) -> bool {
+        self.0.may_close(host)
+    }
     fn quitting(&mut self, host: &mut Host<'_, A>) {
         self.0.quitting(host);
     }
@@ -1922,6 +1947,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn resumed(&mut self, host: &mut Host<'_, A>) {
         self.0.resumed(host);
+    }
+    fn may_close(&mut self, host: &mut Host<'_, A>) -> bool {
+        self.0.may_close(host)
     }
     fn quitting(&mut self, host: &mut Host<'_, A>) {
         self.0.quitting(host);
@@ -2270,6 +2298,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn screen_changed(&mut self, _host: &mut Host<'_, A>) {}
     fn paused(&mut self, _host: &mut Host<'_, A>) {}
     fn resumed(&mut self, _host: &mut Host<'_, A>) {}
+    fn may_close(&mut self, _host: &mut Host<'_, A>) -> bool {
+        true
+    }
     fn quitting(&mut self, _host: &mut Host<'_, A>) {}
     fn focus_lost(&mut self, _host: &mut Host<'_, A>) {}
     fn memory_low(&mut self, _host: &mut Host<'_, A>) {}

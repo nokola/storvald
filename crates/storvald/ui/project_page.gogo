@@ -34,9 +34,9 @@ View projectPage background=$back {
                     // lies over the last 10.
                     Column width=fill, padding=10, padding_right=14, spacing=8 {
                         Row width=fill, spacing=8 {
-                            Label projectName text="", width=fill, clip_text=end, font_size=16, font_color=$ink
+                            Label projectName text="", width=fill, clip_text=end, font_size=16, font_color=$ink, valign=baseline
                             // How much of every todo file in the project is done.
-                            Label projectPercent text="", font_size=12, font_color=$ink, valign=center
+                            Label projectPercent text="", font_size=12, font_color=$ink, valign=baseline
                         }
                         Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
                         // Asked once, until it is answered: where Claude Code
@@ -63,19 +63,15 @@ View projectPage background=$back {
                     // with it.
                     // `row_height=`: rows are made for the files in view only, so a
                     // folder of thousands opens as fast as a small one.
-                    //
-                    // The texts of one line of a row have one font size: a
-                    // smaller one beside it ends above its baseline, by more
-                    // or less of a pixel as the screen is scaled.
                     Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened {
                         // A list's own row. At its right, how much of all the todo
                         // files is done, or how many files stay on this PC.
                         template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="" {
-                            Row width=fill, height=fill, padding_left=10, padding_right=14 {
+                            Row width=fill, valign=center, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
-                                Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=center, font_size=13, bold=true, font_color=$ink
-                                Label warning text=$warning, valign=center, font_size=13, font_color=$warn
-                                Label percentText text=$percent_text, valign=center, font_size=13, font_color=$ink
+                                Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=baseline, font_size=13, bold=true, font_color=$ink
+                                Label warning text=$warning, valign=baseline, font_size=12, font_color=$warn
+                                Label percentText text=$percent_text, valign=baseline, font_size=12, font_color=$ink
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
                             when hovered background=$hover
@@ -96,13 +92,12 @@ View projectPage background=$back {
                         // terminal with when it was opened. A chat that asks
                         // the person something stands out.
                         template TreeItem for_type=session, $title="", $status="", $warning="" {
-                            Row width=fill, spacing=6, padding=4, padding_left=30, padding_right=14 {
-                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                // One of the two says something.
-                                Row {
-                                    Label status text=$status, font_size=13, font_color=$dim
-                                    Label warning text=$warning, font_size=13, font_color=$warn
-                                }
+                            Row width=fill, padding=4, padding_left=30, padding_right=14 {
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=baseline
+                                // One of the two says something, 6 after the
+                                // title.
+                                Label status text=$status, padding_left=6, font_size=12, font_color=$dim, valign=baseline
+                                Label warning text=$warning, font_size=12, font_color=$warn, valign=baseline
                             }
                             when hovered background=$hover
                             when selected background=$pick
@@ -113,8 +108,8 @@ View projectPage background=$back {
                         template TreeItem for_type=group, $title="", $count="" {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
-                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                Label count text=$count, font_size=13, font_color=$dim
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=baseline
+                                Label count text=$count, font_size=12, font_color=$dim, valign=baseline
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
                             when hovered background=$hover
@@ -154,8 +149,8 @@ View projectPage background=$back {
                                     Row width=fill, spacing=6 {
                                         // Two of one name in Todos say their whole
                                         // path: cut, it keeps the name.
-                                        Label trackerTitle text=$title, width=fill, clip_text=path, font_size=13, font_color=$ink
-                                        Label percentText text=$percent_text, font_size=13, font_color=$ink
+                                        Label trackerTitle text=$title, width=fill, clip_text=path, font_size=13, font_color=$ink, valign=baseline
+                                        Label percentText text=$percent_text, font_size=12, font_color=$ink, valign=baseline
                                     }
                                     Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
                                     ProgressBar bar value=$percent, width=fill
@@ -171,11 +166,11 @@ View projectPage background=$back {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                 Image icon source=$icon, width=16, height=16, valign=center
                                 Image openIcon source="res://assets/icons/folder-open.svg", width=16, height=16, valign=center, visibility=gone
-                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=baseline
                                 // A folder's: how much of the todo files in it is
                                 // done, at any depth. "twice" on a rule or a skill
                                 // of the person's own that Storvald carries too.
-                                Label percentText text=$percent_text, font_size=13, font_color=$ink
+                                Label percentText text=$percent_text, font_size=12, font_color=$ink, valign=baseline
                             }
                             when opened {
                                 arrow.source = "res://assets/icons/arrow-open.svg"
@@ -241,19 +236,19 @@ View projectPage background=$back {
         // Up, Down and the page keys, which the field does not use, pick
         // a row of the list; Enter opens the row picked, letters typed or
         // not.
-        Input goToText width=fill, placeholder_text="Go to a file: letters of its name", font_size=13,
+        Input goToText width=fill, placeholder_text="Type part of a file name", font_size=13,
             unused_keys_to=goToFiles, on:edit=GoToTyped, on:key=GoToPicked
         List goToFiles width=fill, height=340, select=one, on:activate=GoToFile {
             empty {
-                Label goToNone text="No file has these letters.", padding=8, font_size=12, font_color=$dim
+                Label goToNone text="No matching files", padding=8, font_size=12, font_color=$dim
             }
             repeat goToRows by $item.path {
                 ListItem padding=4, padding_left=8, padding_right=8 {
                     Row width=fill, spacing=10 {
                         Image source=$item.icon, width=16, height=16, valign=center
-                        Label text=$item.name, font_size=13, font_color=$ink
+                        Label text=$item.name, font_size=13, font_color=$ink, valign=baseline
                         // Its folder: two files may have one name.
-                        Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=center
+                        Label text=$item.folder, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=baseline
                     }
                     when hovered background=$hover
                     when selected background=$pick

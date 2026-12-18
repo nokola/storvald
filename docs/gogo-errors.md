@@ -1058,6 +1058,37 @@ is a plain box. Give it a height (`height=fill`, a number, or
 `height=hug, max_height=300`), or name the side it pans: a strip that
 pans sideways is `allow=horizontal`.
 
+## G1022 — `valign=baseline` out of a Row, or on a box that holds boxes
+
+`valign=baseline` stands the letters of a Row's boxes on one line, whatever
+their font sizes. A box out of a Row has no neighbours to share a line with,
+and a box that holds boxes (a Row, a Column, a Panel, a Button with a body
+and no `text=`) has no letters of its own: put the word on the texts
+themselves, in one Row. A picture or a plain shape may say it: it stands
+with its bottom on the line.
+
+Wrong:
+
+```gogo error=G1022
+View page {
+    Column names {
+        Label title text="Boss fight", font_size=20, valign=baseline
+        Label status text="busy", font_size=12, valign=baseline
+    }
+}
+```
+
+Fix: the two in a Row.
+
+```gogo
+View page {
+    Row names spacing=8 {
+        Label title text="Boss fight", font_size=20, valign=baseline
+        Label status text="busy", font_size=12, valign=baseline
+    }
+}
+```
+
 ## G2001 — unknown property
 
 No kind takes this word. The message suggests the nearest real one, or

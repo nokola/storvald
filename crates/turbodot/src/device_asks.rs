@@ -82,6 +82,9 @@ pub(crate) struct DeviceAsks {
     /// Forgotten at a page's next ask for an answer, which the copy cannot
     /// come after.
     kept_twin: Option<KeptAnswer>,
+    /// A page closed the window (`PlatformAsk::CloseWindow`), until the loop
+    /// takes it.
+    is_close_asked: bool,
 }
 
 impl DeviceAsks {
@@ -155,10 +158,19 @@ impl DeviceAsks {
                 }
                 PlatformAsk::OpenStorePage { app_id } => device.open_store_page(&app_id),
                 PlatformAsk::MoveToBackground => device.move_to_background(),
+                PlatformAsk::CloseWindow if cfg!(target_os = "android") => device.move_to_background(),
+                PlatformAsk::CloseWindow => self.is_close_asked = true,
                 PlatformAsk::LockOrientation { is_locked } => device.lock_orientation(is_locked),
                 PlatformAsk::SetRotationCrossfade { is_on } => device.set_rotation_crossfade(is_on),
             }
         }
+    }
+
+    /// Whether a page closed the window since the last call.
+    ///
+    /// Needed because the loop closes it, not the device.
+    pub(crate) fn take_close_ask(&mut self) -> bool {
+        std::mem::take(&mut self.is_close_asked)
     }
 
     /// Hands the device's answers among `events` to the pages that wait

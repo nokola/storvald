@@ -2432,6 +2432,12 @@ The calls, each with a default that does nothing:
   moves and the user does nothing. *For:* work that would make a stroke
   stutter, such as compressing an undo history.
 
+A page can keep a PC's window open to ask first: `Page::may_close(host)`
+is asked when the person closes the window, before `quitting`. A page with
+work that would be lost shows its question and returns false; its "yes"
+calls `host.platform.close_window()`, which closes the window and asks
+nobody again.
+
 Every live page hears the six in the middle too (`screen_changed`,
 `paused`, `resumed`, `quitting`, `focus_lost`, `memory_low`), also a
 cached page that is not drawn. Three of them say something came back
@@ -3119,6 +3125,24 @@ they only say *where*; *how big* is the `width`/`height` triad in the
 previous recipe (`halign=center, width=fill` is an error — fill leaves
 nothing to position). And these place the *control*; `horizontal_alignment`
 in the next recipe places *text* inside its box.
+
+---
+
+## How do I line up a small text with a large one?
+
+`valign=baseline` on each text of the Row: their letters stand on one line,
+whatever the font sizes. A button, a field and a picture can say it too (a
+picture stands with its bottom on the line).
+
+```gogo
+Row spacing=8 {
+    Label title text="Boss fight", font_size=20, valign=baseline
+    Label status text="busy", font_size=12, valign=baseline
+}
+```
+
+`valign=center` puts the middles of the two boxes on one height, so the small
+letters end over the large ones' line.
 
 ---
 

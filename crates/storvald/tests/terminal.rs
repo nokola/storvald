@@ -19,7 +19,7 @@ use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Terminal, terminal_path};
 use storvald::ui::terminal_page;
-use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, PointEpx, RectEpx, SizeEpx, TextMeasure};
+use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
 use turbodot::{PlatformAsk, Program};
 
@@ -392,6 +392,102 @@ fn a_closed_tab_leaves_a_session_at_work() {
     assert!(!place.programs.console(1).is_running() && place.sessions().len() == 1, "{:?}", place.sessions());
 }
 
+/// What the question before the window closes says. `None`: it does not show.
+fn question(program: &Program<AppState>) -> Option<String> {
+    let window: &PageUi = program.ui();
+    let is_shown: bool = window.layout().expect("laid out").rect(SHELL.closing).h > Epx::ZERO;
+    is_shown.then(|| format!("{} {}", window.text_of(SHELL.closing_work).unwrap_or_default(), window.text_of(SHELL.closing_ask).unwrap_or_default()))
+}
+
+/// The person closes the window. Returns whether it closes.
+fn close_window(program: &mut Program<AppState>) -> bool {
+    let does_close: bool = program.may_close();
+    frame(program);
+    frame(program);
+    does_close
+}
+
+fn press_button(program: &mut Program<AppState>, button: NodeId) {
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(button).center();
+    tap_at(program, at);
+}
+
+/// The window closes at once with nothing at work. Over a command in a
+/// terminal it asks: Enter, Esc and "Keep open" keep it, with the keyboard
+/// back where it was; "Close anyway" and a second close are a yes.
+///
+/// Red when a build is gone at a press on the X, or when the question cannot
+/// be got past.
+#[test]
+fn the_window_asks_before_it_closes_over_a_command() {
+    let place: Place = Place::new("closing", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "ready> ", "ready>");
+    assert!(close_window(&mut program) && question(&program).is_none(), "a shell at rest");
+
+    place.programs.at_work.lock().unwrap().push(100);
+    assert!(!close_window(&mut program));
+    assert_eq!(question(&program).as_deref(), Some("A command is still running in a terminal. Close Storvald anyway?"));
+    program.key(Key::Char('x'), Mods::NONE);
+    assert_eq!(shell.take_heard(), "", "the terminal does not hear the question's keys");
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(question(&program), None);
+    program.key(Key::Char('x'), Mods::NONE);
+    assert_eq!(shell.take_heard(), "x", "it has the keyboard again");
+
+    assert!(!close_window(&mut program));
+    assert!(program.back(), "Esc");
+    frame(&mut program);
+    assert_eq!(question(&program), None);
+    assert!(!close_window(&mut program));
+    press_button(&mut program, SHELL.keep_open.node());
+    assert!(question(&program).is_none() && asks(&mut program).is_empty());
+
+    assert!(!close_window(&mut program));
+    press_button(&mut program, SHELL.close_anyway.node());
+    assert_eq!(asks(&mut program), [PlatformAsk::CloseWindow]);
+    assert!(close_window(&mut program), "the X pressed twice");
+}
+
+/// Claude in the middle of its turn counts, in a terminal as in a chat, also
+/// while it asks the person something; one that waits for the next message
+/// does not.
+#[test]
+fn the_window_asks_before_it_closes_over_claude() {
+    let place: Place = Place::new("closing_claude", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    start_session(&mut program, "Boss fight");
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    let claude: ConsoleProgram = place.programs.console(0);
+    write(&mut program, &claude, "thinking", "thinking");
+    assert!(close_window(&mut program), "nothing was said to it");
+    let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    write(&mut program, &claude, " harder", "harder");
+    assert!(!close_window(&mut program));
+    assert_eq!(question(&program).as_deref(), Some("Claude is still working. Close Storvald anyway? You can continue the conversation later."));
+    assert!(program.back());
+    claude.end("");
+    until(&mut program, |program| program.app().terminals.is_empty());
+
+    start_session(&mut program, "Says nothing now");
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    assert!(close_window(&mut program), "it waits for the next message, and writes nothing");
+    place.programs.console(1).end("");
+    until(&mut program, |program| program.app().terminals.is_empty());
+
+    start_session_by(&mut program, &RowKey::NewSession, "Notes");
+    until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()));
+    assert!(close_window(&mut program), "it waits for a message");
+    program.app().chats[0].say("Write them");
+    assert!(!close_window(&mut program));
+    assert!(question(&program).is_some_and(|words| words.starts_with("Claude is still working. ")));
+}
+
 /// A closed project takes its terminals at rest with it. One at work has its
 /// row again when the project is opened.
 #[test]
@@ -545,8 +641,9 @@ fn letters_are_drawn_in_few_pieces() {
     assert_eq!(cursor(&program), [(2.0, 4.0, true)], "an empty box");
 }
 
-/// A terminal with what Claude Code and cargo write, for a look by eye:
-/// `target/pictures/terminal.png`.
+/// A terminal with what Claude Code and cargo write, and the question before
+/// the window closes over it, for a look by eye:
+/// `target/pictures/terminal.png` and `closing.png`.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_terminal_is_drawn() {
@@ -560,8 +657,14 @@ fn a_terminal_is_drawn() {
     let (from, to): (PointEpx, PointEpx) = (letter(&program, 4, 13), letter(&program, 12, 13));
     drag(&mut program, Buttons::PRIMARY, from, to, Mods::NONE);
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
-    for _ in 0..30 {
-        frame(&mut program);
-    }
-    gpu.draw_program(&mut program).expect("the window is drawn").save_png(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/terminal.png"))).expect("the picture is saved");
+    let draw = |program: &mut Program<AppState>, name: &str| {
+        for _ in 0..30 {
+            frame(program);
+        }
+        gpu.draw_program(program).expect("the window is drawn").save_png(&std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
+    };
+    draw(&mut program, "terminal.png");
+    place.programs.at_work.lock().unwrap().push(100);
+    assert!(!close_window(&mut program));
+    draw(&mut program, "closing.png");
 }

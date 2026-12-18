@@ -85,6 +85,22 @@ pub trait TextMeasure {
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         text.split_whitespace().map(|word| self.measure(word, font_size, None, font).w).fold(Epx::ZERO, Epx::max)
     }
+    /// How far under the top of `text`, measured as `measure` measures it,
+    /// the letters of its first line stand: their baseline.
+    ///
+    /// Needed to put two texts of two sizes on one line
+    /// (`valign=baseline`). A measure for a screen answers a whole number
+    /// of its pixels, as its renderer draws the letters.
+    ///
+    /// This default answers four fifths of a line. A measure that shapes
+    /// text answers where it draws the letters.
+    fn first_baseline(&self, _text: &str, font_size: Epx, _max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        self.measure("", font_size, None, font).h * 0.8
+    }
+    /// `first_baseline` for a rich text, as `measure_rich` is `measure`.
+    fn first_baseline_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
+        self.first_baseline(rich.text(), font_size, max_width, font)
+    }
     /// `measure` for a rich text (`Value::VRich`): `font_size` and `font`
     /// are the label's, for a run whose format has none of its own.
     ///
@@ -824,6 +840,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
         || matches!(
             key,
             PropKey::Text
+                | PropKey::TextValign
                 | PropKey::Wrap
                 | PropKey::ClipText
                 | PropKey::Overflow
@@ -2276,6 +2293,9 @@ impl<'a> Lay<'a> {
         self.give_way(Axis::X, room, &lists.children, &mut lists.slots);
         star_split(room, &lists.slots, &mut lists.sizes, &mut lists.is_fixed);
         let mut cross: Epx = Epx::ZERO;
+        // The most that stands over the line of those that say
+        // `valign=baseline`, and the most under it.
+        let (mut over, mut under): (Epx, Epx) = (Epx::ZERO, Epx::ZERO);
         for (i, &c) in lists.children.iter().enumerate() {
             if self.node(c).kind == Kind::Gap {
                 continue;
@@ -2284,10 +2304,84 @@ impl<'a> Lay<'a> {
             // the width `place_stack` asks it at, so the answer is kept
             // for that (no box is shorter at a wider width).
             let w: Epx = if matches!(self.placement(c).width, Len::Hug(n) if n > 0.0) { lists.slots[i].0.min(lists.sizes[i]) } else { lists.sizes[i] };
-            cross = cross.max(self.size_final(c, w).1);
+            let h: Epx = self.size_final(c, w).1;
+            cross = cross.max(h);
+            if self.placement(c).valign == Align::Baseline {
+                let baseline: Epx = self.baseline_of(c, w, h);
+                (over, under) = (over.max(baseline), under.max(h - baseline));
+            }
         }
         self.spare_stack_lists.borrow_mut().push(lists);
-        cross
+        cross.max(over + under)
+    }
+
+    /// How far under the top of box `id`, `w` wide and `h` high, its
+    /// baseline is: where the letters of its first line of text stand, as
+    /// they are drawn. A box with no text of its own stands with its bottom
+    /// on the line, as a picture in a line of words does.
+    #[inline(never)]
+    fn baseline_of(&self, id: NodeId, w: Epx, h: Epx) -> Epx {
+        let kind: Kind = self.laying_kind(id);
+        let (default_align, mark_w): (TextAlign, Epx) = match kind {
+            Kind::Label => (TextAlign::Start, Epx::ZERO),
+            Kind::Button | Kind::Input => (TextAlign::Center, Epx::ZERO),
+            Kind::Check | Kind::Radio => (TextAlign::Center, CHECK_BOX_EPX + MARK_TEXT_GAP),
+            Kind::Toggle => (TextAlign::Center, TOGGLE_PILL.w + MARK_TEXT_GAP),
+            _ => return h,
+        };
+        let inner: RectEpx = self.inner_of(id, RectEpx { x: Epx::ZERO, y: Epx::ZERO, w, h });
+        let (font_size, font): (Epx, Option<&str>) = (self.font_size(id), self.font_key(id));
+        let is_wrapped: bool = kind != Kind::Input && self.res.bool(self.page, id, PropKey::Wrap).unwrap_or(false);
+        let bound: Option<Epx> = is_wrapped.then(|| (inner.w - mark_w).max(Epx::ZERO));
+        let mut shown: ShownText<'_> = self.shown_text(id);
+        if kind == Kind::Input
+            && matches!(shown, ShownText::Plain(""))
+            && let Some(Value::VText { text, key }) = self.res.prop(self.page, id, PropKey::PlaceholderText)
+        {
+            shown = ShownText::Plain(crate::locale::display(self.page, self.res.locale.as_deref(), text, key));
+        }
+        let (height, baseline): (Epx, Epx) = match shown {
+            ShownText::Plain(text) => (self.text.measure(text, font_size, bound, font).h, self.text.first_baseline(text, font_size, bound, font)),
+            ShownText::Rich(rich) => self.with_line_boxes(rich, |rich| (self.text.measure_rich(rich, font_size, bound, font).h, self.text.first_baseline_rich(rich, font_size, bound, font))),
+        };
+        if crate::field::is_multiline(self.page, self.res, id) {
+            return inner.y + crate::field::field_pad(self.text.measure("", font_size, None, font).h) + baseline;
+        }
+        let top: Epx = match crate::draw::text_align(self.page, self.res, id, PropKey::TextValign, default_align) {
+            TextAlign::Start => inner.y,
+            TextAlign::Center => inner.y + (inner.h - height) / 2.0,
+            TextAlign::End => inner.y + inner.h - height,
+        };
+        top + baseline
+    }
+
+    /// Where the line is that Row `id`'s children with `valign=baseline`
+    /// stand on, down the page: as high as the one with the most over its
+    /// baseline lets it be, on a whole pixel. `None` when no child says it.
+    ///
+    /// Needed on a whole pixel: each text's own baseline is a whole number
+    /// of pixels under its top, so every text's top is on one then, and no
+    /// renderer rounds one of them up and the next one down.
+    fn baseline_line(&self, id: NodeId, inner: RectEpx, lists: &StackLists) -> Option<Epx> {
+        let mut over: Option<Epx> = None;
+        for (i, &c) in lists.children.iter().enumerate() {
+            if self.placement(c).valign != Align::Baseline || self.node(c).kind == Kind::Gap {
+                continue;
+            }
+            let w: Epx = if matches!(self.placement(c).width, Len::Hug(n) if n > 0.0) { lists.slots[i].0.min(lists.sizes[i]) } else { lists.sizes[i] };
+            let (_, h) = self.across_row(id, inner, c, self.placement(c), w);
+            let baseline: Epx = self.baseline_of(c, w, h);
+            over = Some(over.map_or(baseline, |over| over.max(baseline)));
+        }
+        over.map(|over| self.text.on_pixel(inner.y + over))
+    }
+
+    /// The place and the height of `c`, `w` wide, across Row `id`, whose
+    /// children lie in `inner`. `p`: the placement it is laid out by.
+    #[inline]
+    fn across_row(&self, id: NodeId, inner: RectEpx, c: NodeId, p: &Placement, w: Epx) -> (Epx, Epx) {
+        let (_, min_h) = self.size_final(c, w);
+        free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1])
     }
 
     fn flow_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
@@ -2564,6 +2658,7 @@ impl<'a> Lay<'a> {
         // goes before it.
         let more_at: Option<usize> = if axis == Axis::X && self.node(id).kind == Kind::Toolbar { self.toolbar_more(id).and_then(|more| lists.children.iter().position(|c| *c == more.more)) } else { None };
         let end_room: Epx = if more_at.is_some() { (room - lists.sizes.iter().fold(Epx::ZERO, |sum, size| sum + *size)).max(Epx::ZERO) } else { Epx::ZERO };
+        let line: Option<Epx> = if axis == Axis::X { self.baseline_line(id, inner, &lists) } else { None };
         let mut cursor = if axis == Axis::Y { inner.y } else { inner.x };
         for i in 0..lists.children.len() {
             if Some(i) == more_at {
@@ -2613,8 +2708,11 @@ impl<'a> Lay<'a> {
                 let (x, w) = free_axis(inner.x, inner.w, p.width, p.halign, None, None, min_w, p.min_width, p.max_width, p.max_width_fill, self.written[id][0]);
                 RectEpx { x, y: main_pos, w, h: main_size }
             } else {
-                let (_, min_h) = self.size_final(*c, main_size);
-                let (y, h) = free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1]);
+                let (y, h) = self.across_row(id, inner, *c, &p, main_size);
+                let y: Epx = match line {
+                    Some(line) if p.valign == Align::Baseline => line - self.baseline_of(*c, main_size, h),
+                    _ => y,
+                };
                 RectEpx { x: main_pos, y, w: main_size, h }
             };
             let rect: RectEpx = self.put_fitted(*c, rect);
@@ -3231,7 +3329,7 @@ fn free_axis(start: Epx, extent: Epx, len: Len, align: Align, m_near: Option<Epx
         return (start + near, size);
     }
     let pos = match align {
-        Align::Start => start + near,
+        Align::Start | Align::Baseline => start + near,
         Align::End => start + extent - far - size,
         // Centered in the room the written margins leave: one margin
         // shifts the box by half of it.
@@ -3259,7 +3357,7 @@ fn shown_from(align: Align, hidden: Epx) -> Epx {
     match align {
         Align::End => hidden,
         Align::Center => hidden / 2.0,
-        Align::Start | Align::AlignUnset => Epx(0.0),
+        Align::Start | Align::Baseline | Align::AlignUnset => Epx(0.0),
     }
 }
 
@@ -4096,6 +4194,12 @@ impl LayoutCache {
         let mut answers: Vec<(NodeId, Memo)> = std::mem::take(&mut self.answers);
         answers.clear();
         for c in &retexted {
+            // Its Row reads where its letters stand too, which an answer
+            // about its size does not say.
+            if res.placement[c.index()].valign == Align::Baseline {
+                changed.push(*c);
+                continue;
+            }
             let from: usize = answers.len();
             answers.extend(lay.memo.get_mut()[c.index()].drain(..).map(|was| (*c, was)));
             if answers.len() == from {

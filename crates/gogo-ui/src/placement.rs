@@ -88,7 +88,8 @@ fn length_of(page: &Page, v: Value, variant: StrId) -> Result<Epx, PlacementSlip
     }
 }
 
-/// An alignment word of one axis: left/center/right, or top/center/bottom.
+/// An alignment word of one axis: left/center/right, or
+/// top/center/bottom/baseline.
 ///
 /// The words are per axis and physical: a word of the other axis would
 /// quietly mean something else (`halign=top` pinned left), and the logical
@@ -100,6 +101,7 @@ fn align_of(page: &Page, v: Value, horizontal: bool) -> Result<Align, PlacementS
         (Some("left"), true) | (Some("top"), false) => Ok(Align::Start),
         (Some("center"), _) => Ok(Align::Center),
         (Some("right"), true) | (Some("bottom"), false) => Ok(Align::End),
+        (Some("baseline"), false) => Ok(Align::Baseline),
         _ => Err(PlacementSlip::Alignment),
     }
 }

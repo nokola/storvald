@@ -107,6 +107,9 @@ pub enum PlatformAsk {
     },
     /// Send the app to the background, as the device's home key does.
     MoveToBackground,
+    /// Close the window, and end the program with it. A phone, which has no
+    /// window to close, sends the app to the background.
+    CloseWindow,
     /// Hold the screen in the rotation it shows now (`is_locked`), or let
     /// it turn with the device again.
     LockOrientation {
@@ -332,6 +335,16 @@ impl Platform<'_> {
     /// Sends the app to the background, as the device's home key does.
     pub fn move_to_background(&mut self) {
         self.asks.ask(PlatformAsk::MoveToBackground);
+    }
+
+    /// Closes the window, and the program ends with it: what its X does,
+    /// with no page asked (`Page::may_close`). Every page and the program's
+    /// state hear `quitting`. On a phone the app goes to the background.
+    ///
+    /// Needed by a page that kept the window open to ask first, once the
+    /// answer is yes, and by a button that says "Quit".
+    pub fn close_window(&mut self) {
+        self.asks.ask(PlatformAsk::CloseWindow);
     }
 
     /// Holds the screen in the rotation it shows now (`is_locked`), or

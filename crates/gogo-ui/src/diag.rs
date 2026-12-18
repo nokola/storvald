@@ -177,6 +177,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G1019", "a floor or a cap beside an exact size for the same side"),
     ("G1020", "a Scroll that is 0 long on a side it pans, or that can never reach what it cuts"),
     ("G1021", "a Scroll that pans no way never scrolls (warning)"),
+    ("G1022", "`valign=baseline` out of a Row, or on a box that holds boxes"),
     ("G2001", "unknown property"),
     ("G2002", "a gogo word on a kind that does not take it"),
     ("G2003", "a one-stop gradient renders as a solid"),
