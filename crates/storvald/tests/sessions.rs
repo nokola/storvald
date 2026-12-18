@@ -13,7 +13,8 @@ use storvald::session_watch::SessionWatch;
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use turbodot::Program;
-use turbodot::gogo::PointEpx;
+use turbodot::gogo::{Kind, PointEpx, RectEpx, SizeEpx};
+use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 
 /// A session is started under the name typed, in a folder of its own, with
 /// Storvald's rules, skills and notes; its row says that it starts, then what
@@ -274,6 +275,76 @@ fn a_change_wakes_the_window() {
     programs.set_live(&[(1, "a", None, "idle", &folder)]);
     assert!(wait(20).is_ok());
     assert_eq!(watch.take().expect("a new list").live[0].status, "idle");
+}
+
+/// The box for a new session's name shows right under the row that was
+/// pressed, over it where the window ends too soon, and always with all of
+/// it in view: also when the window gets smaller while the box shows.
+///
+/// Red when the box lies on the words of its row, far from them, or over the
+/// window's edge.
+#[test]
+fn the_box_for_a_name_shows_beside_its_row() {
+    let place: Place = Place::new("beside", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    for key in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
+        tap(&mut program, &key);
+        let places = |program: &mut Program<AppState>, window: SizeEpx| {
+            program.frame(window, 1.0 / 60.0);
+            program.frame(window, 1.0 / 60.0);
+            let page: RectEpx = rect(program, PROJECT.project_page);
+            let (row, name): (RectEpx, RectEpx) = (row_rect(program, &key), rect(program, PROJECT.new_session));
+            assert!(name.x >= page.x + Epx(8.0) && name.right() + Epx(8.0) <= page.right() && name.y >= page.y + Epx(8.0) && name.bottom() + Epx(8.0) <= page.bottom(), "{name:?} in {page:?}");
+            (row, name)
+        };
+        let (row, name) = places(&mut program, storvald::WINDOW_SIZE_EPX);
+        assert_eq!(name.y, row.bottom() + Epx(4.0), "{key:?}");
+        assert!(name.x > row.x && name.x < row.x + Epx(30.0), "{name:?} starts where the row's words do");
+        // Too narrow for the box to start where the row's words do, too.
+        let (row, name) = places(&mut program, SizeEpx::new(345.0, row.bottom().0 + 20.0));
+        assert_eq!(name.bottom() + Epx(4.0), row.y, "{key:?}, no room under it");
+        program.back();
+        assert!({ frame(&mut program); !is_shown(&program, PROJECT.new_session) });
+    }
+}
+
+/// The words in one line of a row stand on one baseline, however the screen
+/// is scaled: they have one font size and one top.
+///
+/// Red when the status of a session is smaller than its title: at 150 % it
+/// ends a pixel above the title's letters.
+#[test]
+fn the_words_of_a_row_stand_on_one_line() {
+    let place: Place = Place::new("baseline", &["main.rs"]);
+    for (file, text) in [("docs/todo-levels.md", "- DONE a\n- TODO b\n"), (".claude/rules/human/code.md", "# Code")] {
+        let path: PathBuf = place.folder.join(file);
+        std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
+        std::fs::write(path, text).expect("the file can be written");
+    }
+    place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
+    let mut program: Program<AppState> = place.start_and_look();
+    start_session(&mut program, "Level loader");
+    tap(&mut program, &RowKey::List(List::Todos));
+    tap(&mut program, &RowKey::List(List::SkillsAndRules));
+    for scaling in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
+        program.set_px_per_epx(PxPerEpx(scaling));
+        frame(&mut program);
+        frame(&mut program);
+        let ui: &PageUi = content(&program);
+        let mut beside: Vec<String> = Vec::new();
+        for row in ui.rows(PROJECT.rows) {
+            let words: Vec<(String, RectEpx, Option<Epx>)> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).map(|node| (ui.text_of(node).unwrap_or("").to_string(), ui.layout().expect("laid out").rect(node), ui.runtime.resolved().font_size(&ui.page, node))).filter(|(text, rect, _)| !text.is_empty() && rect.h > Epx::ZERO).collect();
+            for (at, (text, rect, font_size)) in words.iter().enumerate() {
+                for (other, of_other, size_of_other) in words[at + 1..].iter().filter(|(_, other, _)| other.y < rect.bottom() && rect.y < other.bottom()) {
+                    assert_eq!((rect.y, rect.h, font_size), (of_other.y, of_other.h, size_of_other), "at {scaling}: `{text}` and `{other}`");
+                    beside.push(format!("{text} | {other}"));
+                }
+            }
+        }
+        for expected in ["Boss fight | busy", "Todos | 50%", "todo-levels.md | 50%", "docs | 50%", "Rules | 1"] {
+            assert!(beside.iter().any(|line| line == expected), "`{expected}` in {beside:?}");
+        }
+    }
 }
 
 /// The side pane with its sessions, the question and the box for a name, for

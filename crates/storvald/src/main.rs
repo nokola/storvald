@@ -13,15 +13,15 @@ use storvald::call::Call;
 use storvald::programs::OsPrograms;
 use storvald::{AppState, Start};
 use turbodot::StartOptions;
-use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks};
+use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks, Waker};
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window with its Home menu and the system skills it carries.\nhttps://github.com/nokola/storvald");
 
 /// Keeps the window's waker in the program's state.
 ///
-/// Needed by the threads that follow Claude Code's sessions: the window
-/// waits with no frame until one of them has news.
+/// Needed by the threads that follow Claude Code's sessions, hear a chat or
+/// read a terminal: the window waits with no frame until one of them has news.
 struct KeepWaker;
 
 impl Hooks<AppState> for KeepWaker {
@@ -32,9 +32,8 @@ impl Hooks<AppState> for KeepWaker {
     }
 
     fn started(&mut self, cx: &mut Cx<'_, AppState>) {
-        if let Some(waker) = cx.waker() {
-            cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
-        }
+        let waker: Waker = cx.waker();
+        cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
     }
 }
 

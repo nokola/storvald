@@ -51,7 +51,7 @@ pub struct DialogHost<'a> {
     /// Wakes the loop: the device calls it once the answer is among
     /// its events (`Device::drain_events`). `None`: a loop that keeps
     /// turning while a page waits (`Program::is_waiting_for_path`).
-    pub wake: Option<&'a winit::event_loop::EventLoopProxy<()>>,
+    pub wake: Option<&'a crate::hooks::Waker>,
 }
 
 impl DialogHost<'_> {
@@ -430,7 +430,7 @@ impl DesktopDevice {
                 PathDialog::File => PlatformEvent::FilePicked { path },
             });
             if let Some(wake) = wake {
-                let _ = wake.send_event(());
+                wake.wake();
             }
         });
         if let Err(e) = &spawned {

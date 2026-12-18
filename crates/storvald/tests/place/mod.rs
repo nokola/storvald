@@ -398,10 +398,15 @@ pub fn program_clock() -> f64 {
     f64::from(TAPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) * 10.0
 }
 
-pub fn tap(program: &mut Program<AppState>, key: &RowKey) {
+/// Where the row `key` of the side pane is.
+pub fn row_rect(program: &Program<AppState>, key: &RowKey) -> RectEpx {
     let ui: &PageUi = content(program);
     let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`: {:#?}", side_pane(program)));
-    let rect: RectEpx = rect(program, row);
+    rect(program, row)
+}
+
+pub fn tap(program: &mut Program<AppState>, key: &RowKey) {
+    let rect: RectEpx = row_rect(program, key);
     assert!(rect.h > Epx::ZERO, "{key:?} shows");
     tap_at(program, PointEpx { x: rect.x + Epx(60.0), y: rect.y + rect.h / 2.0 });
 }

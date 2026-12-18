@@ -37,7 +37,7 @@ use crate::device::{Device, DialogHost};
 use crate::device_asks::DeviceAsks;
 use crate::four_finger;
 use crate::gpu_start::{self, GpuDriver};
-use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks};
+use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks, Waker};
 use crate::orientation::SetOrientation;
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
@@ -836,10 +836,10 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// (`App::idle_work`). `None`: no piece is left, or the loop does
     /// not wait.
     idle_piece_at: Option<Instant>,
-    /// The event loop's proxy, set by `Loop::run`: an app's wake from
+    /// Wakes the event loop from `Loop::run` on: an app's wake from
     /// another thread (`Cx::waker`) ends an idle wait, and so does the
     /// GPU's thread when it is done (`spawn_gpu_thread`).
-    wake: Option<winit::event_loop::EventLoopProxy<()>>,
+    wake: Waker,
     /// The four-finger tap, one door of the developer's switch
     /// (`Hooks::debug_switch`).
     four_finger: four_finger::FourFingerTap,
@@ -939,7 +939,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             exit_requested: false,
             idle_wait: false,
             idle_piece_at: None,
-            wake: None,
+            wake: Waker::default(),
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
             #[cfg(all(feature = "sound", not(target_os = "android")))]
@@ -983,24 +983,18 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// `Cx::waker`.
     pub fn run(mut self, event_loop: EventLoop<()>) {
         // Before the GPU's start: its thread wakes the loop with it.
-        self.wake = Some(event_loop.create_proxy());
+        self.wake.wake_this(&event_loop);
         // First of the work: the driver's slow start runs while the
         // window is made.
         self.start_gpu_before_window();
-        let proxy = event_loop.create_proxy();
-        self.ui.program.on_page_file_saved(move || {
-            let _ = proxy.send_event(());
-        });
-        let proxy = event_loop.create_proxy();
-        self.ui.program.on_text_picture_landed(move || {
-            let _ = proxy.send_event(());
-        });
+        let waker: Waker = self.wake.clone();
+        self.ui.program.on_page_file_saved(move || waker.wake());
+        let waker: Waker = self.wake.clone();
+        self.ui.program.on_text_picture_landed(move || waker.wake());
         #[cfg(all(feature = "file_watch", not(target_os = "android")))]
         {
-            let proxy = event_loop.create_proxy();
-            self.file_watcher.wake_with(move || {
-                let _ = proxy.send_event(());
-            });
+            let waker: Waker = self.wake.clone();
+            self.file_watcher.wake_with(move || waker.wake());
         }
         event_loop.run_app(&mut self).expect("event loop");
     }
@@ -1206,7 +1200,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn with_hooks<R>(&mut self, f: impl FnOnce(&mut H, &mut Cx<'_, A>) -> R) -> R {
         let Loop { hooks, gfx, ui, screen_service, last_readings, insets, window, wake, boot, exit_requested, .. } = self;
         let gpu: Option<CxGpu<'_>> = gfx.as_mut().map(|g| CxGpu { gpu: &g.core.program_gpu, renderer: &mut g.core.ui_renderer, backend: g.core.backend, size_px: WholeSizePx::new(g.core.config.width, g.core.config.height) });
-        let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake: wake.as_ref(), started: *boot, exit_requested });
+        let mut cx = Cx::new(ui, gpu, CxParts { screen: screen_service, readings: last_readings.as_ref(), insets: *insets, window: window.as_ref(), wake, started: *boot, exit_requested });
         f(hooks, &mut cx)
     }
 
@@ -1584,7 +1578,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             depth_format: self.ui.program.depth_format(),
         };
         let boot = self.boot;
-        let wake: Option<winit::event_loop::EventLoopProxy<()>> = if self.is_woken_by_gpu_thread() { self.wake.clone() } else { None };
+        let wake: Option<Waker> = self.is_woken_by_gpu_thread().then(|| self.wake.clone());
         std::thread::Builder::new()
             .name("turbodot-gpu".into())
             .spawn(move || {
@@ -1615,7 +1609,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 let _ = tx.send(end);
                 // After the send: the loop's next frame finds the GPU.
                 if let Some(wake) = wake {
-                    let _ = wake.send_event(());
+                    wake.wake();
                 }
             })
             .expect("gpu thread");
@@ -1624,7 +1618,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Whether the GPU's thread wakes this loop when it is done
     /// (`gpu_thread_wakes_loop`).
     fn is_woken_by_gpu_thread(&self) -> bool {
-        gpu_thread_wakes_loop(self.wake.is_some(), self.options.shot.is_some())
+        gpu_thread_wakes_loop(self.wake.has_a_loop(), self.options.shot.is_some())
     }
 
     /// Adopts the GPU when its thread is done.
@@ -1779,7 +1773,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             #[cfg(not(all(feature = "file_watch", not(target_os = "android"))))]
             log::info!("TURBODOT_FILES {ask:?}: this build watches no folder");
         }
-        let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.as_ref() };
+        let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
     }
 
@@ -2723,7 +2717,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // (`IdleWait.noteSignalQueued`).
         // A dialog's answer wakes the loop itself (`DialogHost::wake`),
         // where the loop has a waker.
-        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (self.wake.is_none() && self.ui.program.is_waiting_for_path()));
+        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (!self.wake.has_a_loop() && self.ui.program.is_waiting_for_path()));
         // A GPU that is still starting keeps the loop awake where
         // nothing wakes a waiting loop when its thread is done: a
         // scripted run, a loop with no waker (`gpu_thread_wakes_loop`).
@@ -2782,7 +2776,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// the loop's next turn brings.
     fn cpu_frame_due_at(&self) -> Option<Instant> {
         let is_gpu_end_unheard: bool = self.gfx_rx.is_some() && !self.is_woken_by_gpu_thread();
-        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (self.wake.is_none() && self.ui.program.is_waiting_for_path()));
+        let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (!self.wake.has_a_loop() && self.ui.program.is_waiting_for_path()));
         if self.gfx.is_some() || !self.draws_on_cpu() || self.idle_wait || is_gpu_end_unheard || is_answer_due {
             return None;
         }
@@ -4315,6 +4309,58 @@ pub(crate) mod tests {
         assert_eq!(gogo_key(NamedKey::Space, Mods::NONE), Some(gogo_ui::Key::Char(' ')));
         assert_eq!(gogo_key(NamedKey::F5, Mods::NONE), None);
         assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
+    }
+
+    /// A waker an app takes in `Hooks::started`, when no loop runs yet,
+    /// wakes the loop from another thread once it runs. On Windows, where a
+    /// test may have an event loop on its own thread.
+    ///
+    /// Red when `started` gets a waker that wakes nothing: what a program's
+    /// thread had to say then showed at the next move of the mouse.
+    #[cfg(windows)]
+    #[test]
+    fn a_waker_taken_before_the_loop_runs_wakes_it() {
+        use winit::platform::pump_events::EventLoopExtPumpEvents;
+        use winit::platform::windows::EventLoopBuilderExtWindows;
+
+        struct KeepsWaker(Arc<std::sync::Mutex<Option<Waker>>>);
+        impl Hooks<()> for KeepsWaker {
+            type GpuStart = NoParts;
+
+            fn gpu_start(&mut self) -> NoParts {
+                NoParts
+            }
+
+            fn started(&mut self, cx: &mut Cx<'_, ()>) {
+                *self.0.lock().unwrap() = Some(cx.waker());
+            }
+        }
+
+        /// Counts the wakes, in place of the loop's own frames: those need a
+        /// window.
+        #[derive(Default)]
+        struct Counts(u32);
+        impl ApplicationHandler<()> for Counts {
+            fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
+            fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, _event: WindowEvent) {}
+            fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+                self.0 += 1;
+            }
+        }
+
+        let kept: Arc<std::sync::Mutex<Option<Waker>>> = Arc::default();
+        let app: Loop<(), KeepsWaker> = Loop::new(Arc::new(KeepsClipboard::default()), StartOptions { hears_earlier_runs: false, ..StartOptions::default() }, test_program(), KeepsWaker(kept.clone()));
+        let waker: Waker = kept.lock().unwrap().take().expect("`started` ran");
+        waker.wake();
+        let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
+        app.wake.wake_this(&event_loop);
+        std::thread::spawn(move || waker.wake()).join().expect("the thread ends");
+        let mut counts: Counts = Counts::default();
+        let started: Instant = Instant::now();
+        while counts.0 == 0 && started.elapsed() < Duration::from_secs(10) {
+            let _ = event_loop.pump_app_events(Some(Duration::from_millis(50)), &mut counts);
+        }
+        assert_eq!(counts.0, 1, "the wake before the loop did nothing, the one after it came");
     }
 
     /// The GPU's thread wakes a loop that has a waker. A scripted run

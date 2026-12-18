@@ -207,6 +207,26 @@ fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
     inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
 }
 
+/// The place of the left top corner of the box for a new session's name, as
+/// large as `size`, in a page as large as `page`: right under `row`, the row
+/// that was pressed, or right over it where the page ends too soon.
+///
+/// Needed so the person finds the box where they look, with the row's words
+/// still in view. A page too small for either has all of the box in view, and
+/// the row may be under it.
+fn beside_row(row: RectEpx, size: SizeEpx, page: SizeEpx) -> PointEpx {
+    /// A name typed in the box starts right under the words of the row.
+    const INDENT: Epx = Epx(27.0);
+    /// Between the row and the box.
+    const GAP: Epx = Epx(4.0);
+    /// Between the box and the page's edges.
+    const EDGE: Epx = Epx(8.0);
+    let under: Epx = row.bottom() + GAP;
+    let y: Epx = if under + size.h + EDGE <= page.h { under } else { row.y - GAP - size.h };
+    let inside = |at: Epx, size: Epx, page: Epx| at.min(page - size - EDGE).max(EDGE);
+    PointEpx { x: inside(row.x + INDENT, size.w, page.w), y: inside(y, size.h, page.h) }
+}
+
 /// The box for a new session's name while it shows.
 #[derive(Debug)]
 struct NewSession {
@@ -739,6 +759,26 @@ impl ProjectPage {
         host.ui.set_text(NAMES.session_name, "");
         host.ui.set_visible(NAMES.new_session, true);
         self.new_session = Some(NewSession { shown_in, is_focus_due: true });
+    }
+
+    /// Puts the box beside the row that was pressed, after each layout: the
+    /// window may have got smaller, or the tree scrolled. A row scrolled out
+    /// of view leaves the box where it is.
+    fn place_new_session(&self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+        let Some(new_session) = &self.new_session else { return };
+        let key: RowKey = match new_session.shown_in {
+            ShownIn::Chat => RowKey::NewSession,
+            ShownIn::Terminal => RowKey::NewSessionInTerminal,
+        };
+        let Some(row) = host.ui.row_for_key(NAMES.lists, &ItemKey::from(&key)) else { return };
+        let (page, size, row): (RectEpx, RectEpx, RectEpx) = (layout.rect(NAMES.project_page), layout.rect(NAMES.new_session), layout.rect(row));
+        // To the window's edges, not the page's own size: where the box
+        // reaches over them, the page is laid out as large as the box needs.
+        let window: SizeEpx = host.device.screen().view_epx;
+        let page_size: SizeEpx = SizeEpx { w: window.w - page.x, h: window.h - page.y };
+        let at: PointEpx = beside_row(RectEpx { x: row.x - page.x, y: row.y - page.y, ..row }, SizeEpx { w: size.w, h: size.h }, page_size);
+        host.ui.runtime.set_prop(NAMES.new_session, prop::MARGIN_LEFT, at.x);
+        host.ui.runtime.set_prop(NAMES.new_session, prop::MARGIN_TOP, at.y);
     }
 
     /// Hides it.
@@ -1448,9 +1488,10 @@ impl Page<AppState> for ProjectPage {
         Back::Stay
     }
 
-    /// Gives the field of a box that just showed the keyboard, once it is
-    /// laid out.
-    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+    /// Puts the box for a new session's name beside its row, and gives the
+    /// field of a box that just showed the keyboard, once it is laid out.
+    fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
+        self.place_new_session(host, layout);
         if let Some(new_session) = self.new_session.as_mut().filter(|new_session| new_session.is_focus_due) {
             new_session.is_focus_due = false;
             host.focus(NAMES.session_name);

@@ -63,6 +63,10 @@ View projectPage background=$back {
                     // with it.
                     // `row_height=`: rows are made for the files in view only, so a
                     // folder of thousands opens as fast as a small one.
+                    //
+                    // The texts of one line of a row have one font size: a
+                    // smaller one beside it ends above its baseline, by more
+                    // or less of a pixel as the screen is scaled.
                     Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened {
                         // A list's own row. At its right, how much of all the todo
                         // files is done, or how many files stay on this PC.
@@ -70,8 +74,8 @@ View projectPage background=$back {
                             Row width=fill, height=fill, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                 Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=center, font_size=13, bold=true, font_color=$ink
-                                Label warning text=$warning, valign=center, font_size=12, font_color=$warn
-                                Label percentText text=$percent_text, valign=center, font_size=12, font_color=$ink
+                                Label warning text=$warning, valign=center, font_size=13, font_color=$warn
+                                Label percentText text=$percent_text, valign=center, font_size=13, font_color=$ink
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
                             when hovered background=$hover
@@ -96,8 +100,8 @@ View projectPage background=$back {
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
                                 // One of the two says something.
                                 Row {
-                                    Label status text=$status, font_size=12, font_color=$dim
-                                    Label warning text=$warning, font_size=12, font_color=$warn
+                                    Label status text=$status, font_size=13, font_color=$dim
+                                    Label warning text=$warning, font_size=13, font_color=$warn
                                 }
                             }
                             when hovered background=$hover
@@ -110,7 +114,7 @@ View projectPage background=$back {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                Label count text=$count, font_size=12, font_color=$dim
+                                Label count text=$count, font_size=13, font_color=$dim
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
                             when hovered background=$hover
@@ -151,7 +155,7 @@ View projectPage background=$back {
                                         // Two of one name in Todos say their whole
                                         // path: cut, it keeps the name.
                                         Label trackerTitle text=$title, width=fill, clip_text=path, font_size=13, font_color=$ink
-                                        Label percentText text=$percent_text, font_size=12, font_color=$ink
+                                        Label percentText text=$percent_text, font_size=13, font_color=$ink
                                     }
                                     Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
                                     ProgressBar bar value=$percent, width=fill
@@ -171,7 +175,7 @@ View projectPage background=$back {
                                 // A folder's: how much of the todo files in it is
                                 // done, at any depth. "twice" on a rule or a skill
                                 // of the person's own that Storvald carries too.
-                                Label percentText text=$percent_text, font_size=12, font_color=$ink
+                                Label percentText text=$percent_text, font_size=13, font_color=$ink
                             }
                             when opened {
                                 arrow.source = "res://assets/icons/arrow-open.svg"
@@ -221,11 +225,11 @@ View projectPage background=$back {
         }
     }
     // "+ New session" asks for a name, which may stay empty. Enter starts
-    // the session; Esc closes the box.
-    Column newSession width=420, halign=center, valign=top, margin_top=48, padding=8, spacing=6, background=$side,
+    // the session; Esc closes the box. It shows beside the row that was
+    // pressed: its left and top margins come from `src/project_page.rs`.
+    Column newSession width=320, halign=left, valign=top, padding=8, background=$side,
         border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
-        Input sessionName width=fill, placeholder_text="Name of the session (may stay empty)", font_size=13, on:key=SessionNamed
-        Label sessionHint text="Enter starts it. Left empty, Claude names it.", font_size=11, font_color=$dim
+        Input sessionName width=fill, placeholder_text="Session name (leave empty to auto-name)", font_size=13, on:key=SessionNamed
     }
     // Ctrl+P: a file of the project by letters of its name. With none
     // typed, the files opened last; typed, the files whose path has the

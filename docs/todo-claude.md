@@ -97,6 +97,11 @@ sub-line.
 | CL42 | Storvald's window closes over a program at work without a word | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
 | CL43 | A terminal shows no Japanese or Chinese, and none can be typed | <span style='color:orange'>LATER</span> found 2026-12-18 |
 | CL44 | A web address in a terminal does not show that Ctrl and a click open it | <span style='color:orange'>LATER</span> PROPOSED 2026-12-18 (Claude) |
+| CL45 | What a terminal or a chat says shows only when the mouse moves | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL46 | A double click in a terminal takes the letters beside the word | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL47 | The small words at the right of a row stand higher than its title | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL48 | The box for a new session's name shows far from the press, and says too much | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL49 | The words of an empty chat | <span style='color:orange'>PENDING</span> - the user's pick |
 
 ## How Storvald runs Claude Code
 
@@ -1236,6 +1241,66 @@ user's PC:
   A link a program wrote as one is underlined; an address among the letters
   is not. PROPOSED (Claude): underlined while the mouse is over it, as
   Windows Terminal and VS Code do.
+
+- <span style='color:lightgreen'>DONE</span> **CL45: What a terminal or a chat says shows only when the mouse moves.**
+  The user, 2026-12-18: "if I type anything in terminal and press Enter, it
+  does not show up until I move the mouse. Maybe idle loop?" It was: the
+  window at rest waits with no frame until a thread wakes it, and no thread
+  could. `Hooks::started` runs before the loop does, where `Cx::waker` gave
+  nothing, and Storvald took that for "no window". Chats and the list of
+  sessions had the same fault.
+  - SHIPPED 2026-12-18: `Cx::waker` always gives a waker, which wakes the
+    loop from the moment it runs. Check:
+    `a_waker_taken_before_the_loop_runs_wakes_it` (a real event loop, on
+    Windows). Seen in the real window too: at rest for a second it drew no
+    frame, and each of three commands brought its own, with no mouse.
+
+- <span style='color:lightgreen'>DONE</span> **CL46: A double click in a terminal takes the letters beside the word.**
+  The user, 2026-12-18: "double-click in terminal selects word incorrectly,
+  one character to right, fix". The text engine cuts a font's size down to a
+  whole pixel, so at 150 % letters of 13 epx are 19 pixels and not 19.5: the
+  terminal counted each letter 2.6 % too wide, a letter off after 40. What a
+  drag selects, the cursor and colors behind letters were off too.
+  - SHIPPED 2026-12-18: the terminal counts a letter as wide as it is drawn
+    on its screen (`letter_size`). Check:
+    `letters_stand_in_their_places_at_every_scaling`, at seven scalings
+    against the engine's own measure. The size that is cut down is GT55 of
+    [todo-gogo-tools.md](todo-gogo-tools.md).
+
+- <span style='color:lightgreen'>DONE</span> **CL47: The small words at the right of a row stand higher than its title.**
+  The user, 2026-12-18: "text is not baseline aligned in tree view". A title
+  of 13 epx and a status of 12 had one top, so the status ended a pixel
+  higher, and gogo has no word that puts two texts on one baseline.
+  - SHIPPED 2026-12-18 (Claude's choice, for review): the words of one line
+    of a row have one font size, 13, and differ by color. No margin does it
+    at every scaling: a pixel too much at one is a pixel too little at
+    another. Check: `the_words_of_a_row_stand_on_one_line`. With
+    `valign=baseline` (GT56 of [todo-gogo-tools.md](todo-gogo-tools.md)) they
+    could be smaller again.
+
+- <span style='color:lightgreen'>DONE</span> **CL48: The box for a new session's name shows far from the press, and says too much.**
+  The user, 2026-12-18: ""Enter starts it. Left empty, ..." -> remove / …
+  "Session name (leave empty to auto-name)" / Move the window close to the
+  "new session" text, make sure they don't overlap and window is in view /
+  UI voice rule - system one - add it. Use active voice when appropriate,
+  use first person voice, helps with agency, clarity and conciseness. e.g.
+  "Enter starts" becomes "Press enter to start" / Remove redundant text e.g.
+  "Claude works in this project's folder" is obvious since we opened the
+  project."
+  - SHIPPED 2026-12-18: the box shows right under the row that was pressed,
+    over it where the window ends too soon, all of it in view; a name typed
+    starts under the row's words. The second rule of the system set,
+    `crates/storvald/system/rules/ui-text.md`. Check:
+    `the_box_for_a_name_shows_beside_its_row`.
+
+- <span style='color:orange'>PENDING</span> **CL49: The words of an empty chat.**
+  The user, 2026-12-18: "Give me suggestions for UI text for the
+  screenshotted UI". Today the page says "Say what to make or change. Claude
+  works in this project's folder." in its middle and "Message Claude. Enter
+  sends, Shift+Enter starts a line." in its box.
+  PROPOSED 2026-12-18 (Claude): "What do you want to make or change?" in the
+  middle, "Message Claude (Shift+Enter for a new line)" in the box. Then a
+  pass over the other pages by the same rule.
 
 ## Questions for the user
 

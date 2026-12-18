@@ -13,7 +13,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use turbodot::gogo::{ClipText, Color_Straight_Srgb_4xU8_RGBA, Draw, NO_KEY, RectEpx, Side, SizeEpx, StrId, SurfaceCommands, TextAlign};
-use turbodot::prelude::Epx;
+use turbodot::prelude::{Epx, Px, PxPerEpx};
 
 use crate::programs::ConsoleSize;
 use crate::terminal_signs;
@@ -25,10 +25,21 @@ const STYLES: [&str; 4] = ["", "#bold", "#italic", "#bold-italic"];
 
 const FONT_SIZE: Epx = Epx(13.0);
 
-/// The place of one letter: as wide as the font's letters at `FONT_SIZE`
-/// (each 1229 of its 2048 units), so a text of many letters and the letters
-/// one by one lie the same.
-pub const LETTER: SizeEpx = SizeEpx { w: Epx(13.0 * 1229.0 / 2048.0), h: Epx(17.0) };
+/// How high a line is, before it is rounded to whole pixels.
+const LINE: Epx = Epx(17.0);
+
+/// The place of one letter on a screen with `px_per_epx` pixels per epx: as
+/// wide as the font's letters are drawn there (each 1229 of its 2048 units),
+/// so a text of many letters and the letters one by one lie the same.
+///
+/// Gotcha: the text engine cuts a font's size down to whole pixels
+/// (`TextPx::from_epx` of gogo-text), so at 150 % the letters of 13 epx are
+/// 19 pixels large and not 19.5. Counted as 19.5, the text of a line ends a
+/// letter early after 40 letters, and a press finds the letter beside it.
+pub fn letter_size(px_per_epx: PxPerEpx) -> SizeEpx {
+    let font_size: Px = (FONT_SIZE * px_per_epx).floor().max(Px(1.0));
+    SizeEpx { w: font_size * (1229.0 / 2048.0) / px_per_epx, h: (LINE * px_per_epx).round().max(Px(1.0)) / px_per_epx }
+}
 
 /// Around the letters. At the right the scroll thumb is in it.
 pub const PAD: Epx = Epx(8.0);
@@ -70,10 +81,10 @@ const NAMED: [Rgb; 16] = [
     rgb(0xFF_FF_FF),
 ];
 
-/// How many letters a Surface of the size `size` shows.
-pub fn console_size(size: SizeEpx) -> ConsoleSize {
+/// How many letters as large as `letter` a Surface of the size `size` shows.
+pub fn console_size(size: SizeEpx, letter: SizeEpx) -> ConsoleSize {
     let count = |room: Epx, each: Epx, least: f32| (room / each).floor().clamp(least, 1000.0) as u16;
-    ConsoleSize { columns: count(size.w - PAD - PAD_RIGHT, LETTER.w, 2.0), lines: count(size.h - PAD * 2.0, LETTER.h, 1.0) }
+    ConsoleSize { columns: count(size.w - PAD - PAD_RIGHT, letter.w, 2.0), lines: count(size.h - PAD * 2.0, letter.h, 1.0) }
 }
 
 /// The color with the number `at`: the sixteen named ones, a cube of 6 x 6 x
@@ -128,10 +139,10 @@ fn is_in_the_font(letter: char) -> bool {
     matches!(letter, ' '..='~' | '\u{A0}'..='\u{17F}' | '\u{391}'..='\u{3A1}' | '\u{3A3}'..='\u{3C9}' | '\u{400}'..='\u{482}' | '\u{48A}'..='\u{513}' | '\u{1EA0}'..='\u{1EF9}' | '\u{2013}'..='\u{2015}' | '\u{2017}'..='\u{201E}' | '\u{2020}'..='\u{2022}' | '\u{2026}')
 }
 
-/// The place of `columns` letters from `column` on, in the line `line` of
-/// those in view.
-fn place(column: usize, line: usize, columns: usize) -> RectEpx {
-    RectEpx { x: PAD + LETTER.w * column as f32, y: PAD + LETTER.h * line as f32, w: LETTER.w * columns as f32, h: LETTER.h }
+/// The place of `columns` letters as large as `letter` from `column` on, in
+/// the line `line` of those in view.
+fn place(letter: SizeEpx, column: usize, line: usize, columns: usize) -> RectEpx {
+    RectEpx { x: PAD + letter.w * column as f32, y: PAD + letter.h * line as f32, w: letter.w * columns as f32, h: letter.h }
 }
 
 /// The scroll thumb of `term` in a Surface of the size `size`. `None` while
@@ -211,6 +222,8 @@ impl<K: PartialEq> Run<K> {
 /// Puts the letters into `out`, as few texts as can be.
 struct Letters<'o, 'p> {
     out: &'o mut SurfaceCommands<'p>,
+    /// How large each letter is.
+    letter: SizeEpx,
     fonts: [StrId; 4],
     run: Option<Run<Look>>,
     /// The letters of `run`.
@@ -263,7 +276,7 @@ impl Letters<'_, '_> {
     fn add_sign(&mut self, sign: char, line: usize, column: usize, ink: Rgb) {
         if !terminal_signs::is_level_line(sign) {
             self.end_level();
-            terminal_signs::draw(sign, place(column, line, 1), opaque(ink), self.out);
+            terminal_signs::draw(sign, place(self.letter, column, line, 1), opaque(ink), self.out);
             return;
         }
         if !self.level.as_ref().is_some_and(|level| level.takes(line, column, &(sign, ink))) {
@@ -277,11 +290,11 @@ impl Letters<'_, '_> {
         let Some(Run { line, from, end, kind: look }) = self.run.take() else { return };
         let blanks: usize = std::mem::take(&mut self.blanks);
         let color: Color_Straight_Srgb_4xU8_RGBA = opaque(look.ink);
-        let rect: RectEpx = place(from, line, end - from - blanks);
+        let rect: RectEpx = place(self.letter, from, line, end - from - blanks);
         let text: StrId = self.out.text(&self.text[..self.text.len() - blanks]);
         self.text.clear();
         // A little wider: the text's own width is the same sum, rounded.
-        self.out.draw(Draw::Text { rect: RectEpx { w: rect.w + LETTER.w, ..rect }, text, key: NO_KEY, font_size: FONT_SIZE, color, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.fonts[look.style], clip: ClipText::NoClip });
+        self.out.draw(Draw::Text { rect: RectEpx { w: rect.w + self.letter.w, ..rect }, text, key: NO_KEY, font_size: FONT_SIZE, color, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: self.fonts[look.style], clip: ClipText::NoClip });
         for (is_there, down) in [(look.is_underlined, UNDER), (look.is_struck, THROUGH)] {
             if is_there {
                 self.out.draw(Draw::Line { rect: RectEpx { y: rect.y + down, h: Epx(1.0), ..rect }, color, side: Side::Top });
@@ -292,14 +305,14 @@ impl Letters<'_, '_> {
     /// Draws the level lines added last.
     fn end_level(&mut self) {
         if let Some(Run { line, from, end, kind: (sign, ink) }) = self.level.take() {
-            terminal_signs::draw(sign, place(from, line, end - from), opaque(ink), self.out);
+            terminal_signs::draw(sign, place(self.letter, from, line, end - from), opaque(ink), self.out);
         }
     }
 }
 
-/// Draws the letters of `term` in view. `is_focused`: it has the keyboard,
-/// and its cursor is filled.
-pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+/// Draws the letters of `term` in view, each as large as `letter`.
+/// `is_focused`: it has the keyboard, and its cursor is filled.
+pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, letter: SizeEpx, is_focused: bool, out: &mut SurfaceCommands<'_>) {
     let content = term.renderable_content();
     let shape: CursorShape = match content.cursor.shape {
         CursorShape::Hidden => CursorShape::Hidden,
@@ -313,7 +326,7 @@ pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, is_focu
     let mut fill: Option<Run<Rgb>> = None;
     let mut draw_fill = |fill: Option<Run<Rgb>>| {
         if let Some(Run { line, from, end, kind: color }) = fill {
-            out.draw(quad(place(from, line, end - from), opaque(color)));
+            out.draw(quad(place(letter, from, line, end - from), opaque(color)));
         }
     };
     for cell in term.grid().display_iter() {
@@ -326,7 +339,7 @@ pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, is_focu
     draw_fill(fill);
 
     let fonts: [StrId; 4] = STYLES.map(|style| out.text(&format!("{FONT}{style}")));
-    let mut letters: Letters<'_, '_> = Letters { out, fonts, run: None, text: String::new(), blanks: 0, level: None };
+    let mut letters: Letters<'_, '_> = Letters { out, letter, fonts, run: None, text: String::new(), blanks: 0, level: None };
     for cell in term.grid().display_iter().filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)) {
         if let Some(line) = line_in_view(cell.point) {
             letters.add(&cell, line, cell.point.column.0, paint.of(&cell, cell.point).0);
@@ -336,7 +349,7 @@ pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, is_focu
     letters.end_level();
 
     if let Some(line) = line_in_view(content.cursor.point) {
-        let at: RectEpx = place(content.cursor.point.column.0, line, 1);
+        let at: RectEpx = place(letter, content.cursor.point.column.0, line, 1);
         let ink: Color_Straight_Srgb_4xU8_RGBA = opaque(INK);
         match shape {
             CursorShape::HollowBlock => out.draw(Draw::Quad { rect: at, color: NONE, corner: Epx::ZERO, border: Epx(1.0), border_color: ink }),
@@ -364,9 +377,10 @@ mod tests {
 
     #[test]
     fn a_surface_shows_as_many_letters_as_fit() {
-        let size = |w: f32, h: f32| console_size(SizeEpx::new(w, h));
-        assert_eq!(size(22.0 + 80.0 * LETTER.w.0 + 0.1, 16.0 + 24.0 * 17.0), ConsoleSize { columns: 80, lines: 24 });
-        assert_eq!(size(22.0 + 80.0 * LETTER.w.0 - 1.0, 16.0 + 24.0 * 17.0 - 1.0), ConsoleSize { columns: 79, lines: 23 });
+        let letter: SizeEpx = letter_size(PxPerEpx(1.0));
+        let size = |w: f32, h: f32| console_size(SizeEpx::new(w, h), letter);
+        assert_eq!(size(22.0 + 80.0 * letter.w.0 + 0.1, 16.0 + 24.0 * 17.0), ConsoleSize { columns: 80, lines: 24 });
+        assert_eq!(size(22.0 + 80.0 * letter.w.0 - 1.0, 16.0 + 24.0 * 17.0 - 1.0), ConsoleSize { columns: 79, lines: 23 });
         assert_eq!(size(0.0, 0.0), ConsoleSize { columns: 2, lines: 1 }, "a pane dragged shut");
     }
 }

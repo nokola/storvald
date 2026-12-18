@@ -10,13 +10,13 @@
 //! hands the loop one object that implements [`Hooks`]; every hook has a
 //! default that does nothing.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use gogo_ui::{Key, Locale, Mods};
 use gogo_wgpu::UiRenderer;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event_loop::EventLoopProxy;
+use winit::event_loop::{EventLoop, EventLoopProxy};
 use winit::window::Window;
 
 use crate::app::App;
@@ -369,7 +369,7 @@ pub struct Cx<'a, A: App> {
     readings: Option<&'a ScreenReadings>,
     insets: Option<InsetsReading>,
     window: Option<&'a Arc<Window>>,
-    wake: Option<&'a EventLoopProxy<()>>,
+    wake: &'a Waker,
     started: Instant,
     exit_requested: &'a mut bool,
 }
@@ -392,7 +392,7 @@ pub(crate) struct CxParts<'a> {
     pub readings: Option<&'a ScreenReadings>,
     pub insets: Option<InsetsReading>,
     pub window: Option<&'a Arc<Window>>,
-    pub wake: Option<&'a EventLoopProxy<()>>,
+    pub wake: &'a Waker,
     pub started: Instant,
     pub exit_requested: &'a mut bool,
 }
@@ -432,10 +432,10 @@ impl<A: App> Cx<'_, A> {
         self.window.map(|w| PxPerDp(w.scale_factor() as f32))
     }
 
-    /// A handle that wakes the loop from any thread, or None when the loop
-    /// is not running (`Loop::run`): a test's loop.
-    pub fn waker(&self) -> Option<Waker> {
-        self.wake.cloned().map(Waker)
+    /// A handle that wakes the loop from any thread. One taken before the
+    /// loop runs (`Hooks::started`) works from the moment it does.
+    pub fn waker(&self) -> Waker {
+        self.wake.clone()
     }
 
     /// Ends the loop after this frame.
@@ -513,11 +513,29 @@ impl<A: App> Cx<'_, A> {
 }
 
 /// Wakes the loop from any thread: the loop draws a frame.
-#[derive(Clone)]
-pub struct Waker(EventLoopProxy<()>);
+///
+/// A wake before the loop runs (`Loop::run`) does nothing: its first frame
+/// comes by itself.
+#[derive(Clone, Debug, Default)]
+pub struct Waker(Arc<OnceLock<EventLoopProxy<()>>>);
 
 impl Waker {
     pub fn wake(&self) {
-        let _ = self.0.send_event(());
+        if let Some(event_loop) = self.0.get() {
+            // An error: the loop has ended.
+            let _ = event_loop.send_event(());
+        }
+    }
+
+    /// From here on every clone of this waker wakes `event_loop`.
+    pub(crate) fn wake_this(&self, event_loop: &EventLoop<()>) {
+        // An error: it has one already. A loop runs once.
+        let _ = self.0.set(event_loop.create_proxy());
+    }
+
+    /// Whether there is a loop to wake. None is there in a test's loop,
+    /// which never runs.
+    pub(crate) fn has_a_loop(&self) -> bool {
+        self.0.get().is_some()
     }
 }

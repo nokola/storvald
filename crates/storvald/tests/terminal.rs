@@ -19,8 +19,8 @@ use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Terminal, terminal_path};
 use storvald::ui::terminal_page;
-use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, PointEpx, RectEpx};
-use turbodot::prelude::{Epx, ItemKey, PageUi};
+use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, PointEpx, RectEpx, SizeEpx, TextMeasure};
+use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
 use turbodot::{PlatformAsk, Program};
 
 /// Nodes of a terminal's page.
@@ -138,7 +138,7 @@ fn a_terminal_is_a_pane_that_hears_every_key() {
 
     let before: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
     for _ in 0..3 {
-        program.frame(turbodot::gogo::SizeEpx::new(700.0, 400.0), 1.0 / 60.0);
+        program.frame(SizeEpx::new(700.0, 400.0), 1.0 / 60.0);
     }
     let after: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
     assert!(after.0 < before.0 && after.1 < before.1 && shell.sizes.lock().unwrap().len() == 2, "one size for a new window: {before:?} {after:?}");
@@ -209,6 +209,49 @@ fn copy_paste_and_links() {
     write(&mut program, &shell, "\x1b]52;c;?\x07\x1b]52;c;aGVsbG8=\x07copied", "copied");
     assert_eq!(asks(&mut program), copied("hello"));
     assert_eq!(shell.take_heard(), "");
+}
+
+/// On a screen of any scaling the letters stand where the terminal counts
+/// them: the text of a whole line is as wide as its places, and two presses
+/// on a word take that word.
+///
+/// Red when a letter is counted as wide as 13 epx ask for: at 150 % the engine
+/// draws it at 19 pixels, not 19.5, and "path" in column 40 selects "ath ".
+#[test]
+fn letters_stand_in_their_places_at_every_scaling() {
+    let place: Place = Place::new("terminal_scaled", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    let line: &str = "Check the spelling of the name, or if a path was included";
+    write(&mut program, &shell, &format!("{line}\r\n\x1b[1m{line}\x1b[0m"), "included");
+    for scaling in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+        program.set_px_per_epx(PxPerEpx(scaling));
+        frame(&mut program);
+        frame(&mut program);
+        let ui: &PageUi = terminal_ui(&program, 0);
+        let measure = program.assets().measure(PxPerEpx(scaling));
+        let mut place_of_bold: Option<RectEpx> = None;
+        for draw in ui.page.surface_commands(TERMINAL.grid) {
+            let Draw::Text { text, rect, font, font_size, .. } = draw else { continue };
+            let (text, font): (&str, &str) = (ui.page.str(*text), ui.page.str(*font));
+            let letters: f32 = text.chars().count() as f32;
+            // The rectangle has room for one letter more.
+            let places: f32 = rect.w.0 * letters / (letters + 1.0);
+            let drawn: f32 = measure.measure(text, *font_size, None, Some(font)).w.0;
+            assert!((drawn - places).abs() * scaling <= 1.0, "at {scaling}, {font}: {letters} letters are {drawn} epx wide, their places {places}");
+            if font.ends_with("#bold") {
+                place_of_bold = Some(*rect);
+            }
+        }
+        let (grid, bold): (RectEpx, RectEpx) = (ui.layout().expect("laid out").rect(TERMINAL.grid), place_of_bold.expect("a bold line"));
+        let each: Epx = bold.w / (line.len() as f32 + 1.0);
+        let on_the_word: PointEpx = PointEpx { x: grid.x + bold.x + each * (line.find("path").expect("a word") as f32 + 0.2), y: grid.y + bold.y + bold.h / 2.0 };
+        let t: f64 = program_clock();
+        for press in 0..2 {
+            press_at(&mut program, t + 0.1 * f64::from(press), Buttons::PRIMARY, on_the_word, on_the_word, Mods::NONE);
+        }
+        program.key(Key::Char('c'), Mods::CTRL);
+        assert_eq!(asks(&mut program), copied("path"), "at {scaling}");
+    }
 }
 
 /// Lines that scrolled away come back with the wheel, Shift+Page up and the
@@ -448,7 +491,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     };
     let terminal: Arc<Terminal> = open();
     assert_eq!(terminal.pid(), None, "not before it is shown");
-    terminal.fit(&programs, turbodot::gogo::SizeEpx::new(1600.0, 400.0));
+    terminal.fit(&programs, SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0));
     let pid: u32 = terminal.pid().expect("it runs");
     wait("it says who it is", &|| !terminal.text().is_empty());
     let typed = |words: &str| words.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
@@ -463,7 +506,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
 
     let closed: Arc<Terminal> = open();
-    closed.fit(&programs, turbodot::gogo::SizeEpx::new(800.0, 400.0));
+    closed.fit(&programs, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0));
     let pid: u32 = closed.pid().expect("it runs");
     closed.close();
     wait("it is gone", &|| programs.programs_over(pid).is_empty());

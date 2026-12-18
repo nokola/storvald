@@ -23,12 +23,12 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
-use turbodot::prelude::Epx;
+use turbodot::prelude::{Epx, PxPerEpx};
 
 use crate::claude_code::ProgramStart;
 use crate::programs::{Console, ConsoleSize, FromConsole, Programs};
 use crate::session_watch::Wake;
-use crate::terminal_draw::{LETTER, PAD, console_size, draw, numbered, thumb};
+use crate::terminal_draw::{PAD, console_size, draw, letter_size, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
 
 /// How many lines that scrolled away are kept.
@@ -103,6 +103,8 @@ struct State {
     /// The program's id, once it has started.
     pid: Option<u32>,
     size: ConsoleSize,
+    /// How large a letter is on the screen that shows it.
+    letter: SizeEpx,
     run: Run,
     /// A text the program put on the clipboard.
     copied: Option<String>,
@@ -138,7 +140,7 @@ impl Terminal {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
         let config: Config = Config { scrolling_history: LINES_KEPT, ..Config::default() };
-        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, run: Run::Waits, copied: None, turned: 0.0 };
+        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0 };
         Arc::new(Terminal { project, id, title: title.to_string(), opened, session, start, state: Mutex::new(state), has_news: AtomicBool::new(false), wake })
     }
 
@@ -161,15 +163,18 @@ impl Terminal {
         self.state().pid
     }
 
-    /// Fits the letters into a Surface of the size `size`, and starts the
-    /// program when it has not started yet.
+    /// Fits the letters into a Surface of the size `size` on a screen with
+    /// `px_per_epx` pixels per epx, and starts the program when it has not
+    /// started yet.
     ///
     /// Returns whether anything changed.
-    pub fn fit(self: &Arc<Terminal>, programs: &dyn Programs, size: SizeEpx) -> bool {
-        let size: ConsoleSize = console_size(size);
+    pub fn fit(self: &Arc<Terminal>, programs: &dyn Programs, size: SizeEpx, px_per_epx: PxPerEpx) -> bool {
+        let letter: SizeEpx = letter_size(px_per_epx);
+        let size: ConsoleSize = console_size(size, letter);
         let mut state = self.state();
+        let is_letter_new: bool = std::mem::replace(&mut state.letter, letter) != letter;
         if state.size == size && state.run != Run::Waits {
-            return false;
+            return is_letter_new;
         }
         state.size = size;
         state.term.resize(size);
@@ -287,9 +292,9 @@ impl Terminal {
     /// The letter at `at`, a place in the Surface: its column and its line in
     /// view, the nearest one for a place beside the letters.
     pub fn letter_at(&self, at: PointEpx) -> (usize, usize) {
-        let size: ConsoleSize = self.state().size;
+        let State { size, letter, .. } = *self.state();
         let place = |at: Epx, each: Epx, count: u16| ((at - PAD) / each).floor().clamp(0.0, f32::from(count) - 1.0) as usize;
-        (place(at.x, LETTER.w, size.columns), place(at.y, LETTER.h, size.lines))
+        (place(at.x, letter.w, size.columns), place(at.y, letter.h, size.lines))
     }
 
     /// Whether the program asked to hear what the mouse does.
@@ -383,7 +388,8 @@ impl Terminal {
     /// Takes the selection on to `at`. Above the letters or under them, the
     /// lines scroll.
     pub fn select_to(&self, at: PointEpx) {
-        let bottom: Epx = PAD + LETTER.h * f32::from(self.state().size.lines);
+        let State { size, letter, .. } = *self.state();
+        let bottom: Epx = PAD + letter.h * f32::from(size.lines);
         let scrolled: i32 = i32::from(at.y < PAD) - i32::from(at.y > bottom);
         if scrolled != 0 {
             self.state().term.scroll_display(Scroll::Delta(scrolled));
@@ -407,7 +413,8 @@ impl Terminal {
     /// nearer.
     fn place_at(&self, at: PointEpx) -> (Point, LetterSide) {
         let (column, line): (usize, usize) = self.letter_at(at);
-        let is_right: bool = at.x - PAD - LETTER.w * column as f32 > LETTER.w / 2.0;
+        let letter: SizeEpx = self.state().letter;
+        let is_right: bool = at.x - PAD - letter.w * column as f32 > letter.w / 2.0;
         let offset: usize = self.state().term.grid().display_offset();
         (Point::new(Line(line as i32 - offset as i32), Column(column)), if is_right { LetterSide::Right } else { LetterSide::Left })
     }
@@ -441,7 +448,8 @@ impl Terminal {
     /// Draws its letters into `out`. `is_focused`: it has the keyboard, and
     /// its cursor is filled.
     pub fn draw(&self, is_focused: bool, out: &mut SurfaceCommands<'_>) {
-        draw(&self.state().term, is_focused, out);
+        let state = self.state();
+        draw(&state.term, state.letter, is_focused, out);
     }
 
     /// The lines in view as text, with nothing after their last letters.
@@ -485,7 +493,7 @@ impl State {
             let words: String = match ask {
                 Event::PtyWrite(words) => words,
                 Event::ColorRequest(at, words) => words(self.term.colors()[at].unwrap_or_else(|| numbered(at))),
-                Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: LETTER.w.0 as u16, cell_height: LETTER.h.0 as u16 }),
+                Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: self.letter.w.0 as u16, cell_height: self.letter.h.0 as u16 }),
                 // The other way round, a program that wants to read the
                 // clipboard, gets no answer: what the person copied elsewhere
                 // is not for it.

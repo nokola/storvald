@@ -184,7 +184,8 @@ impl Page<AppState> for TerminalPage {
             self.take_keyboard(host);
         }
         let Some(programs) = host.app.programs.clone() else { return };
-        if self.terminal.fit(&*programs, TerminalPage::size(host)) {
+        let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
+        if self.terminal.fit(&*programs, TerminalPage::size(host), px_per_epx) {
             host.ui.surface_changed(NAMES.grid);
         }
     }
