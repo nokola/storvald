@@ -348,6 +348,43 @@ The user has not said (Q1).
     words, the paths, drives and devices of their PC, account and store
     ids. Public: facts about the code. Rules files carry the person's
     quoted words (CL11) and stay public.
+  - CHANGED 2026-12-18 (the user): "I like the rule "Assume every repo is
+    public" - it can switch anytime." Every repository is treated as
+    public, private ones (Fantasia's) included; there is no check of a
+    repository's visibility.
+  - PROPOSED 2026-12-18 (Claude), after the user: "it's not obvious that
+    the private stuff will be private" (of a split where the top of the
+    memory folder is private): two named folders. `memory/ai/private/` is
+    Claude Code's own memory (`autoMemoryDirectory`), with its own
+    `MEMORY.md`, and Git ignores it: a fact Claude writes without
+    thinking stays private, and private titles stay out of the public
+    index. `memory/ai/public/` is committed, with a `MEMORY.md` loaded by
+    an `@` line in `.claude/CLAUDE.md`; Claude moves a fact there on
+    purpose. Storvald's saves (CL32) copy each project's `private/`, since
+    Git keeps no copy. Set aside: `*.private.md` and a `private/` folder
+    beside public files at the top, where a forgotten mark publishes.
+    Waits for the user.
+  - DECIDED 2026-12-18 (the user): "yes", in all three places: the
+    Storvald repository, Fantasia's `PaintTest1/.claude/`, and the system
+    level `~/.claude/memory/ai/` (both indexes loaded by `@` lines in
+    `~/.claude/CLAUDE.md`). Sorted the same day: a file went public only
+    when it held no path, no name or email, no account, store or device
+    word, no word "user", and no quote after "said", "asked" or "wrote".
+    Public: Storvald 4 of 19, Fantasia 9 of 98, system 1 of 43.
+  - ADDED 2026-12-18 (the user): "Add a system rule for storvald to treat
+    any repo as public". It is the first rule of the system set (CL32),
+    `crates/storvald/system/rules/treat-repos-as-public.md`, and covers
+    committed files, commit messages and pull requests, not memory alone.
+  - REVIEWED 2026-12-18 (the user: "review each of the private
+    memories/rules one by one", "also review all public stuff first"):
+    Claude read all 146 private files and the public ones; the word scan
+    above had kept too much private. 60 moved to `public/`: Fantasia 45,
+    system 13, Storvald 2. A phone's model (OnePlus, S24) counts as
+    public, since committed docs name the models; a serial number does
+    not. 56 of the private rest would pass without a quote, a path or a
+    serial number; they stay private until the user says so. An index
+    file that lists both kinds is split in two, so no private title shows
+    in `public/`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
   PROPOSED 2026-12-15: in the Storvald repository, the two project rules
@@ -724,6 +761,10 @@ user's PC:
   Concern: `~/.claude/rules/storvald/` loads in every Claude Code
   session on the PC, work outside Storvald included.
   - DECIDED 2026-12-18 (the user): "yes".
+  - ADDED 2026-12-18: the pool's first rule, `treat-repos-as-public.md`
+    (CL18). No build carries `system/rules/` yet, so it was copied by
+    hand to `~/.claude/rules/storvald/` on the user's PC. Step 3 (CL26)
+    makes Storvald write that folder.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL33: Storvald writes `.claude/settings.local.json` once per project.**
   PROPOSED (Claude): it holds `autoMemoryDirectory`, which must be an

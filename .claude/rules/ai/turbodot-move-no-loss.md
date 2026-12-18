@@ -13,10 +13,10 @@ User, 2026-11-22, while FanRust's host code was moving into TurboDot:
 performance, allocs or ergonomics - just stay the same or gain, due to move
 to TurboDot. careful with moving stuff - double check from the above points
 of view". On Android: "there's very special driver casing etc code in
-FanRust that I spent months fixing and tweaking, for fast perf and compat
+FanRust ... for fast perf and compat
 ... preserve the logic".
 
-**Why:** FanRust's speed and its phone/driver rules cost the user months;
+**Why:** FanRust's speed and its phone/driver rules took months of work;
 a move that reshapes them can lose them without any test going red.
 
 **How to apply:**

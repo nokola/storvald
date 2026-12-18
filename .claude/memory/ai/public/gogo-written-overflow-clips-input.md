@@ -4,7 +4,6 @@ description: "gogo hit-testing: a node with a written size whose NON-overlay chi
 metadata: 
   node_type: memory
   type: project
-  originSessionId: c3d99a55-e829-4c90-8e99-9f050033e4ce
   modified: 2026-09-05T18:04:46.103Z
 ---
 

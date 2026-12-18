@@ -9,7 +9,7 @@
 
 # Claude Code's settings for this PC only: its memory folder's path.
 .claude/settings.local.json
-# Facts about the person, their PC or their accounts (.claude/CLAUDE.md).
-*.private.md
+# Claude's private memory: every repository is treated as public (.claude/CLAUDE.md).
+/.claude/memory/ai/private/
 # A session's notes and Storvald's copy of its chat stay on this PC.
 /.storvald/sessions/

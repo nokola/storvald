@@ -1,0 +1,6 @@
+- [gogo arena is children-first](gogo-arena-children-first.md) - no index range is a subtree
+- [gogo written overflow clips input](gogo-written-overflow-clips-input.md) - child past a sized parent eats hits
+- [gogo compiler overflow bisect](gogo-compiler-overflow-bisect.md) - stack overflow = a construct recursing
+- [Storvald unit tests: no repo files](storvald-unit-tests-no-repo-files.md) - src/ tests read no repo files
+- [Gogo kind-words table](gogo-kind-words-table.md) - one Kind × PropKey table; unknown prop = G2001
+- [Gogo placement rule flattened](gogo-placement-rule-flattened.md) - more conditions win, equal → later line

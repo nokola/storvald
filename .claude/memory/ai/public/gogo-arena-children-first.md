@@ -4,7 +4,6 @@ description: "FanRust gogo Page arena: NO index range is a subtree (children-fir
 metadata: 
   node_type: memory
   type: project
-  originSessionId: 06a5e03b-f6d6-457f-ad3e-b4b02c9b5a2a
   modified: 2026-09-14T10:17:18.813Z
 ---
 

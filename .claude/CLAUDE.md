@@ -11,13 +11,17 @@ file, in a folder by author:
   at once.
 - `memory/human/`: facts the person wants every agent to know. Never
   change them.
-- `memory/ai/`: your memory.
+- `memory/ai/private/`: your memory (Claude Code's own memory folder).
+  Git ignores it: it stays on this PC.
+- `memory/ai/public/`: facts anyone may read, committed.
 
 When two disagree, the person's wins.
 
-This repository is public. A fact about the person (their name, email
-or words), their PC (paths, drives, devices) or their accounts (account
-and store ids) goes into a file whose name ends in `.private.md`, which
-Git ignores. Facts about the code are public.
+Treat this repository as public, whatever it is today. Move a fact to
+`memory/ai/public/`, and its line from `private/MEMORY.md` to
+`public/MEMORY.md`, only when it holds nothing about the person (their
+name, email or words), their PC (paths, drives, devices) or their
+accounts (account and store ids).
 
 @memory/human/MEMORY.md
+@memory/ai/public/MEMORY.md

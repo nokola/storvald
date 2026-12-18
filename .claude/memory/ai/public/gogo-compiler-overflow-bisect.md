@@ -4,7 +4,6 @@ description: "A FanRust `app` build that dies with STATUS_STACK_OVERFLOW in buil
 metadata:
   node_type: memory
   type: project
-  originSessionId: bb3b94f6-2cc7-4d50-a137-7598aac47bff
   modified: 2026-10-03T07:50:27.793Z
 ---
 
