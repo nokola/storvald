@@ -9,11 +9,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-18T09:22:15Z, commit [90f4833](https://github.com/nokola/storvald/commit/90f4833464d305b4d95c55b39f18f13938f645d2), rustc 1.100.1, machine `github-ubuntu26`. 307 runs so far.
+2026-12-18T09:47:22Z, commit [0b70e69](https://github.com/nokola/storvald/commit/0b70e69eef948c98609d0ece0b8a8167e737b07c), rustc 1.100.1, machine `github-ubuntu26`. 308 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,144,062 | -0.0 % | 3,293 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,143,636 | -0.0 % | 3,293 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 784,002 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 177,767 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,086,225 | +0.0 % | 386 | 115 | 192 |
@@ -29,10 +29,10 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,112 | +0.0 % | 2 | 413 | 708 |
 | `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,309 | +0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,246 | +0.0 % | 0 | 0 | 0 |
-| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,202,296 | -0.1 % | 7 | 454 | 40 |
+| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,202,296 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,493 | +0.0 % | 3 | 0 | 2 |
 | `slide_frame` | frame while the controls page slides in | 2,843 | +0.0 % | 0 | 0 | 0 |
-| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 108,978 | -0.1 % | 0 | 0 | 0 |
+| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 108,978 | +0.0 % | 0 | 0 | 0 |
 
 ## Numbers that moved
 
