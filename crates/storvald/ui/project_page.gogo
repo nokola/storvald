@@ -201,13 +201,13 @@ View projectPage background=$back {
                                 // As wide as the path; in a narrow pane it
                                 // loses folders from its middle, so its file
                                 // name and "Copy" stay in view.
-                                Label filePath text=$item.path, clip_text=path, font_size=11, font_color=$dim, valign=center
+                                Label filePath text=$item.path, clip_text=path, font_size=11, font_color=$dim, valign=baseline
                                 // Puts the path on the clipboard.
-                                Button copyPath .QuietButton, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=center, on:activate=PathCopied
+                                Button copyPath .QuietButton, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=baseline, on:activate=PathCopied
                                 gap fill
                                 // What a tracker's items say, every status
                                 // of them.
-                                Label fileItems text=$item.items, font_size=11, font_color=$dim
+                                Label fileItems text=$item.items, font_size=11, font_color=$dim, valign=baseline
                             }
                             ChildPage content width=fill, height=fill
                         }

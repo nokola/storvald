@@ -466,6 +466,10 @@ fn a_tracker_shows_how_much_is_done_as_it_is_saved() {
 
     tap_file(&mut program, "todo.md", 2.0);
     assert_eq!(shown_file(&program), Some(("todo.md".to_string(), "50%: 2 of 4 · 1 todo · 1 later · 1 done · 1 cut".to_string())));
+    let ui: &PageUi = content(&program);
+    let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from("todo.md")).expect("its pane");
+    let names = PROJECT.open_files.at(pane);
+    assert_eq!(rect(ui, names.file_items).y, rect(ui, names.file_path).y, "the path and the items, one size, stand on one line");
     save(&mut program, &folder, "todo.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
     assert_eq!(row_says(&program, "todo.md"), (vec!["todo.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
     assert_eq!(shown_file(&program), Some(("todo.md".to_string(), "75%: 3 of 4 · 1 later · 2 done · 1 cut".to_string())));

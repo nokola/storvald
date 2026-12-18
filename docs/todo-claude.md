@@ -1294,7 +1294,8 @@ user's PC:
     could be smaller again.
   - CHANGED 2026-12-18 (the user: yes to `valign=baseline`): the small words
     are 12 again, on one line with the title at every scaling. The project's
-    name with its percentage, and a file's folder in Ctrl+P, stand so too.
+    name with its percentage, a file's folder in Ctrl+P, and the line over an
+    open file (its path, "Copy", its items) stand so too.
 
 - <span style='color:lightgreen'>DONE</span> **CL48: The box for a new session's name shows far from the press, and says too much.**
   The user, 2026-12-18: ""Enter starts it. Left empty, ..." -> remove / …
