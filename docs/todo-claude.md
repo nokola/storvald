@@ -56,29 +56,32 @@ sub-line.
 | CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), not agreed |
 | CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
 | CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), as the second thing to build |
-| CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:red'>TODO</span> not designed |
+| CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:red'>TODO</span> multi-line under discussion 2026-12-18; diff colors DECIDED in CL27 |
 | CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
-| CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
-| CL7 | Storvald sets the environment of each `claude` it starts for the sign-in picked | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL7 | Storvald sets the environment of each `claude` it starts for the sign-in picked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL8 | Ask Anthropic before Storvald is sold | <span style='color:orange'>LATER</span> waits for AD4 |
 | CL9 | Rules and memory at three levels, checked into the project's Git | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
 | CL10 | Two files at each level, the person's and a shared one, shown as one page | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
 | CL11 | A rule the AI writes applies at once | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
-| CL12 | Rules and memory kept apart | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); file name open (Q3) |
+| CL12 | Rules and memory kept apart | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q7): Q3 answered by CL24 |
 | CL13 | Which text wins when two disagree | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
 | CL14 | System level: what Storvald ships is read-only; the person's own layer sits on top | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
 | CL15 | Session notes stay out of Git; "promote" moves a line up a level | <span style='color:red'>TODO</span> promote is the user's idea; the rest PROPOSED 2026-12-15 (Claude) |
-| CL16 | How each level's files reach Claude | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL16 | How each level's files reach Claude | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q7): Q4 answered by CL24 |
 | CL17 | Claude cannot change the person's file | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
-| CL18 | Memory checked into a public repository | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); open (Q5) |
-| CL19 | A first trial in the Storvald repository, before any screen exists | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); the user has not answered (Q2) |
+| CL18 | Memory checked into a public repository | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q5) |
+| CL19 | A first trial in the Storvald repository, before any screen exists | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8 and the rules question) |
 | CL20 | Other AIs read the same files | <span style='color:orange'>LATER</span> not designed |
-| CL21 | The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files | <span style='color:red'>TODO</span> the user's idea 2026-12-18; names and order PROPOSED (Claude) |
-| CL22 | The Agents list comes from `claude agents --json --cwd <project>` | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
-| CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
-| CL24 | Where each level's files lie on disk | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude), an example for review |
-| CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
-| CL26 | The order of building | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL21 | The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): the first list is named "Working on" |
+| CL22 | The Agents list comes from `claude agents --json --cwd <project>` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
+| CL24 | Where each level's files lie on disk | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q7) |
+| CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user), with the asks in it; the chat's copy under discussion |
+| CL26 | The order of building | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
+| CL27 | The chat shows a conversation in one growing `Document` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL28 | Storvald's copy of a chat: what it keeps, and how it opens fast | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude); the user asked, under discussion |
+| CL29 | Nothing of this slows Storvald's start | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude); the user: "startup perf is important" |
 
 ## How Storvald runs Claude Code
 
@@ -151,6 +154,17 @@ sub-line.
   The prompt box needs more than one line; gogo's `Input` is one line
   today (its card). gogo has no diff view. Whether a `Document` colors
   code was not checked. Not designed.
+  - 2026-12-18: Claude proposed `max_lines=` on `Input`. The user asked
+    instead: "what about multiline=true and then the # of lines is based
+    on the control's height? or is max_lines=auto better to support both
+    a line # and height-based? discuss in text and wait for me". Under
+    discussion. The diff half is CL27.
+  - PROPOSED 2026-12-18 (Claude): `multiline=true`, sized by the words
+    gogo has (`height=hug` by default, `max_height=`, `height=fill`, a
+    number); no line count. Enter is its own word, `enter=`: `new_line`
+    (the default of a multi-line field; Ctrl+Enter commits) or `commit`
+    (Enter commits; Shift+Enter writes a new line). `enter` is used
+    today only inside a widget's `keys` line. Waits for the user.
 
 ### The six ways weighed (2026-12-15)
 
@@ -182,7 +196,7 @@ The user has not said (Q1).
   - Of the six ways, only Storvald's own agent (way 6) cannot use the
     subscription.
 
-- <span style='color:red'>TODO</span> **CL6: Storvald shows no sign-in of its own; it starts the user's own `claude`.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL6: Storvald shows no sign-in of its own; it starts the user's own `claude`.**
   Anthropic's legal page permits "an end user ... signing in to the
   unmodified Claude Code binary with their own Claude subscription". It
   forbids: "Anthropic does not permit third-party developers to offer
@@ -194,8 +208,9 @@ The user has not said (Q1).
   for the person, and never reads or keeps a token. Storvald's name
   never carries "Claude Code". That an app may run `claude auth login`
   is Claude's reading of the page, not a sentence in it.
+  - DECIDED 2026-12-18 (the user): as proposed.
 
-- <span style='color:red'>TODO</span> **CL7: Storvald sets the environment of each `claude` it starts for the sign-in picked.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL7: Storvald sets the environment of each `claude` it starts for the sign-in picked.**
   Facts read 2026-12-15: `ANTHROPIC_API_KEY` wins over the subscription
   login, and with `-p` "the key is always used when present". `--bare`
   never reads the subscription login, though the docs recommend it for
@@ -206,6 +221,7 @@ The user has not said (Q1).
   `ANTHROPIC_API_KEY`. Storvald never passes `--bare`.
   USER SEES without it: a key left set on the PC bills the API in
   silence while the person believes the plan pays.
+  - DECIDED 2026-12-18 (the user): as proposed.
 
 - <span style='color:orange'>LATER</span> **CL8: Ask Anthropic before Storvald is sold.**
   Whether Storvald is sold is open (AD4). The docs do not settle an app
@@ -245,7 +261,7 @@ The user has not said (Q1).
   from, so a passing remark that became a rule is easy to find and
   delete.
 
-- <span style='color:red'>TODO</span> **CL12: Rules and memory kept apart.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL12: Rules and memory kept apart.**
   PROPOSED: rules are short and read whole at every start. Memory is a
   short index read at the start, with one small file per fact, read when
   needed.
@@ -255,6 +271,10 @@ The user has not said (Q1).
   Open (Q3): Claude Code's own memory reads an index named `MEMORY.md`
   in its memory folder (the first 200 lines or 25 KB, at the start); the
   user named the file `memory-project.md`.
+  - DECIDED 2026-12-18 (the user, Q7: "layout works"): Q3 is answered
+    by the layout of CL24. The AI's project memory is Claude Code's own
+    (`MEMORY.md` and a file a fact) in `.storvald/memory-project-ai/`,
+    through `autoMemoryDirectory`; the person's is `memory-project.md`.
 
 - <span style='color:red'>TODO</span> **CL13: Which text wins when two disagree.**
   PROPOSED: the person's file wins over the shared one; then session
@@ -274,7 +294,7 @@ The user has not said (Q1).
   "Promote" moves a line up a level, so no second copy exists. The AI
   may suggest a promotion; the person presses it.
 
-- <span style='color:red'>TODO</span> **CL16: How each level's files reach Claude.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL16: How each level's files reach Claude.**
   PROPOSED, from the docs read 2026-12-15:
 
   | Part | How | Limit |
@@ -288,6 +308,10 @@ The user has not said (Q1).
 
   Why system rules go by the appended system prompt: Claude Code hands
   `CLAUDE.md` to Claude as a user message after the system prompt.
+  - DECIDED 2026-12-18 (the user, Q7: "layout works"): as the table of
+    the example of CL24 has it. Q4: the shipped skills are a plugin
+    (`/storvald:doc`); the person's own system skills keep plain names
+    through `--add-dir`.
 
 - <span style='color:red'>TODO</span> **CL17: Claude cannot change the person's file.**
   PROPOSED: a deny rule `Edit(<path of the person's file>)` in the
@@ -300,14 +324,19 @@ The user has not said (Q1).
   USER SEES without it: a rule of theirs changed by the AI, found only
   when Claude acts against it.
 
-- <span style='color:red'>TODO</span> **CL18: Memory checked into a public repository.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL18: Memory checked into a public repository.**
   The Storvald repository is public by Claude's notes (not checked on
   2026-12-15). A memory checked in is published, with quotes from the
   user and facts about their PC. PROPOSED: AI memory gets a look before
   each commit, and a folder Git ignores keeps private facts. Open (Q5):
   which facts are private.
+  - DECIDED 2026-12-18 (the user, Q5): private, in a file ending
+    `.private.md` that Git ignores: the person's name, email and quoted
+    words, the paths, drives and devices of their PC, account and store
+    ids. Public: facts about the code. Rules files carry the person's
+    quoted words (CL11) and stay public.
 
-- <span style='color:red'>TODO</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
   PROPOSED 2026-12-15: in the Storvald repository, the two project rules
   files (CL10), the `@` lines in `.claude/CLAUDE.md` that load them, the
   `Edit` deny rule on the person's file (CL17), and project memory in a
@@ -321,6 +350,11 @@ The user has not said (Q1).
   Asked 2026-12-15: "Want me to set up that trial in the Storvald repo";
   the user answered the two questions of the same message (CL10, CL11),
   not this one.
+  - DECIDED 2026-12-18 (the user): the trial is step 1 of CL26 (Q8).
+    `.claude/CLAUDE.md` and `.claude/rules/*.md` move word for word into
+    `.storvald/rules-project.md`, the person's file, which Claude cannot
+    edit; `.claude/CLAUDE.md` keeps only the `@` lines. A rule the person
+    asks Claude to add goes into `rules-project-ai.md`.
 
 - <span style='color:orange'>LATER</span> **CL20: Other AIs read the same files.**
   The user: rules "somehow passed to underlying AIs". The files are
@@ -346,7 +380,7 @@ user's PC:
 - `-n, --name <name>` names a session, as `/resume` and `claude agents`
   show it.
 
-- <span style='color:red'>TODO</span> **CL21: The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL21: The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files.**
   The user, 2026-12-18: "for the File pane I propose to have multiple
   roots - Intelligence - will track open sessions with claude code (and
   maybe other AIs in the future. Will also have option for "new
@@ -373,8 +407,17 @@ user's PC:
   Files list. If that bites, the Tree keeps an open list's own row at
   its top while its rows scroll (a gogo design, to the user first).
   Mock-up: `side-pane.txt` in the example of CL24.
+  - DECIDED 2026-12-18 (the user, Q6): "keep Intelligence". The list
+    of sessions is named Intelligence, not Agents, in CL22 too. The
+    other points above stay PROPOSED.
+  - DECIDED 2026-12-18 (the user): the other points as proposed. The
+    first list is named "Working on" (the user's name, in place of
+    "Intelligence"): its rows are pieces of work, each with an AI on
+    it, and the name still fits when other AIs join. The pane's tab
+    becomes "Project" with the folder icon (GT52 in
+    todo-gogo-tools.md).
 
-- <span style='color:red'>TODO</span> **CL22: The Agents list comes from `claude agents --json --cwd <project>`.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL22: The Agents list comes from `claude agents --json --cwd <project>`.**
   PROPOSED: a thread runs it every 2 seconds while the project's page
   shows, and wakes the window only when the list changed. It lists
   sessions started anywhere: Storvald, a terminal, VS Code. A session
@@ -383,8 +426,10 @@ user's PC:
   "Earlier" row: those Storvald started, from its session folders
   (CL24). Claude Code keeps past sessions only in its own transcript
   files, whose format is not documented.
+  - DECIDED 2026-12-18 (the user): as proposed, in the list named
+    "Working on" (CL21).
 
-- <span style='color:red'>TODO</span> **CL23: "New session" and "New terminal" first open a terminal window outside Storvald.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL23: "New session" and "New terminal" first open a terminal window outside Storvald.**
   PROPOSED: "New session" starts the interactive `claude` with `--name`,
   `--session-id` and the level files of CL16, in a new terminal window
   in the project's folder; it shows in Agents at once (CL22). "New
@@ -396,8 +441,9 @@ user's PC:
   to bring it to the front; a press on its row then shows nothing.
   Later: the chat in Storvald (CL1) takes over "New session"; a terminal
   inside Storvald (CL3) takes over "New terminal".
+  - DECIDED 2026-12-18 (the user, Q8): "yes".
 
-- <span style='color:red'>TODO</span> **CL24: Where each level's files lie on disk.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL24: Where each level's files lie on disk.**
   PROPOSED, an example for review (made 2026-12-18 in Claude's
   scratchpad, not kept in this repository):
 
@@ -436,8 +482,9 @@ user's PC:
     terminal.
   - A session folder lists several conversations: one piece of work
     spans several (TODO-main.md: "Task as the unit, not session").
+  - DECIDED 2026-12-18 (the user, Q7): "layout works".
 
-- <span style='color:red'>TODO</span> **CL25: The chat's first cut: auto mode decides, nothing is asked.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL25: The chat's first cut: auto mode decides, nothing is asked.**
   PROPOSED: the chat of CL1 starts `claude -p` with `--permission-mode
   auto --permission-prompts none`. Auto mode lets most work through;
   what it refuses is denied, and Claude says so in its reply. No
@@ -455,8 +502,17 @@ user's PC:
     no use of the plan.
   - A code fence marked `diff` colors its lines in a `Document`: an
     edit shows before a diff view exists (CL4).
+  - DECIDED 2026-12-18 (the user), with one change: "do the prompts
+    too, if auto mode denied, show some UI to approve/reject. I can
+    test that manually when back." So the first cut keeps
+    `--permission-prompts host` (the default): Storvald answers each
+    permission question of `claude` through the control format,
+    behind CL2's trait, with Allow and Deny in a bar above the prompt
+    box (CL27). Whether auto mode hands a refusal to the host as a
+    question, or denies it outright, is seen in a real run; the user
+    tries it by hand. The copy of the chat is CL28.
 
-- <span style='color:red'>TODO</span> **CL26: The order of building.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL26: The order of building.**
   PROPOSED, each step usable on its own:
   1. The trial of CL19 in this repository: the project half of CL24.
   2. The side pane's lists that need no AI: Todos, Skills & rules, Files
@@ -467,21 +523,85 @@ user's PC:
      `Input` (CL4): a gogo design, to the user first.
   5. Asks with Buttons, interrupt and resume (CL25).
   6. A terminal inside Storvald (CL3).
+  - DECIDED 2026-12-18 (the user, Q8): "yes".
+  - DECIDED 2026-12-18 (the user): steps 1 to 4 in the night of
+    2026-12-18; the asks of step 5 move into step 4 (CL25). Real runs
+    allowed for checks: `claude agents --json`, one real `claude`
+    window opened from Storvald, at most 5 tiny `claude -p` runs
+    ("reply OK") to record a real stream. Tests use a recorded stream.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
+  DECIDED 2026-12-18 (the user), as Claude proposed it: the whole
+  conversation is Markdown in one `Document`, which grows as words
+  arrive (`append_markdown`). The reader selects and copies across all
+  of it; only what is in view is laid out. Each tool call is a line with
+  a link to its file (`Edit src/boss.rs:88`). An edit shows as a code
+  fence marked `diff`, its added lines green and its removed lines red:
+  gogo's code colors gain a diff (`Syntax::Diff` beside `Syntax::Gogo`).
+  Permission questions (step 5 of CL26) sit in a bar above the prompt
+  box, not in the text.
+  Set aside: a List with a row for each message and tool call, which
+  needs rows of different heights in a List first.
+
+- <span style='color:red'>TODO</span> **CL28: Storvald's copy of a chat: what it keeps, and how it opens fast.**
+  The user, 2026-12-18: "talk about keeping chat.jsonl copy - pros/cons?
+  and do we read it from the end for instant load?"
+  PROPOSED (Claude):
+  - One line of `chat.jsonl` per finished piece the chat shows (a
+    message, a tool call's line, a diff), as Markdown with its time
+    and its author. Not the raw stream: words still arriving are not
+    kept, and a tool's long output keeps its first lines only.
+  - Pros: a chat opens with no Claude Code transcript, whose format is
+    not documented; the copy lies in the project's session folder, so
+    `claude purge` leaves it; a reopened chat looks as it did.
+  - Cons: a second copy on disk (kept small, as above); turns taken
+    outside Storvald are missing (a line says "continued outside
+    Storvald"); a crash can tear the last line (skipped on read).
+  - Opening: a chat opens at its end. Measure first: read the whole
+    copy on the Document's reader thread, with the largest real
+    session written in this shape. If its last lines miss the next
+    frame, read the last 64 KB first and the rest above it after,
+    which needs a `prepend_markdown` in gogo. One line a piece keeps
+    that possible.
+
+- <span style='color:red'>TODO</span> **CL29: Nothing of this slows Storvald's start.**
+  The user, 2026-12-18: "also startup perf is important".
+  PROPOSED (Claude):
+  - No `claude` starts with Storvald. A chat's `claude` starts on a
+    thread when its tab opens, so the first message does not wait for
+    it; a chat of an ended session starts none until a message is
+    sent (`--resume`).
+  - `claude agents --json` first runs on a thread after the first
+    frame; until it answers, "Working on" shows the sessions known
+    from the session folders.
+  - The shipped skills are written to their folder once per version,
+    on a thread, when the first session starts.
+  - A chat tab open at start reads its copy on the Document's thread.
+  - Start times (`scripts/start-times.ps1`) are measured before and
+    after each step of CL26.
 
 ## Questions for the user
 
 - Q1 (CL1, CL3): the chat in gogo over `claude -p` first, a terminal
   second?
 - Q2 (CL19): set up the trial in the Storvald repository?
+  - Answered 2026-12-18 by Q8: yes, as step 1 of CL26.
 - Q3 (CL12): the project memory's index: Claude Code's own name
   `MEMORY.md` in a memory folder, so Claude Code's memory writes there
   by itself? Or the user's `memory-project.md`, loaded by an `@` line,
   with Claude Code's own memory turned off (`autoMemoryEnabled: false`)
   and a rule that tells Claude where to write?
+  - Answered 2026-12-18 by Q7: Claude Code's own `MEMORY.md`, in the
+    project's `.storvald/memory-project-ai/` (CL12).
 - Q4 (CL16): system skills named `/storvald:doc` (a plugin folder) or
   plain `/doc` (an added folder)?
+  - Answered 2026-12-18 by Q7: a plugin, `/storvald:doc` (CL16).
 - Q5 (CL18): which facts stay out of a public repository?
+  - The user, 2026-12-18: the person, their PC, accounts (CL18).
 - Q6 (CL21): the names Agents, Terminals, Todos, Skills & rules, Files,
   with "Agents" in place of "Intelligence"?
+  - The user, 2026-12-18: "keep Intelligence".
 - Q7 (CL24): the layout of the example?
+  - The user, 2026-12-18: "layout works".
 - Q8 (CL26): this order, with outside terminal windows first?
+  - The user, 2026-12-18: "yes".
