@@ -1,4 +1,4 @@
-# `mouse_move` at commit bd9cfabc27e9d483639bd5b30ef56deaf6121427: instructions by function, 116551 in all.
+# `mouse_move` at commit 08933f0c40001c20f66b6bb9c553a2a7b6a00055: instructions by function, 116555 in all.
 # A function's own code only: what it calls is counted at the called function.
 16297 gogo_ui::runtime::resolve_into
 15488 gogo_ui::draw::walk'2
@@ -33,7 +33,7 @@
 282 <gogo_ui::runtime::Resolved>::follow
 277 gogo_ui::runtime::kind_visual_default
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-259 <gogo_ui::runtime::Runtime>::tick
+263 <gogo_ui::runtime::Runtime>::tick
 259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf

@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit bd9cfabc27e9d483639bd5b30ef56deaf6121427: instructions by function, 7562112 in all.
+# `splitter_drag_step` at commit 08933f0c40001c20f66b6bb9c553a2a7b6a00055: instructions by function, 7562123 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -88,12 +88,12 @@
 402 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-333 __memcmp_avx2_movbe
+340 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 280 parley::layout::alignment::align::<u16>
 278 <gogo_ui::input::Input>::drag_splitter
-256 <gogo_ui::runtime::Runtime>::tick
+260 <gogo_ui::runtime::Runtime>::tick
 243 <gogo_text::TextEngine>::take_long
 243 <gogo_ui::splitter::Panes>::read
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from

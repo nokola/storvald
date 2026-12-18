@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit bd9cfabc27e9d483639bd5b30ef56deaf6121427: instructions by function, 4086225 in all.
+# `first_frame_of_controls_page` at commit 08933f0c40001c20f66b6bb9c553a2a7b6a00055: instructions by function, 4086965 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
 260451 <gogo_ui::runtime::Resolved>::override_of_by_id
 212472 <gogo_ui::runtime::Resolved>::prop_by_id
 152816 parley::shape::shape_text::<()>
-133633 __memcpy_avx_unaligned_erms
+134377 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 84763 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -269,8 +269,8 @@
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 372 harfrust::plan::features_equivalent
 356 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
-348 <gogo_ui::runtime::Runtime>::tick
 345 alloc_perturb
+344 <gogo_ui::runtime::Runtime>::tick
 341 <read_fonts::model::font::SharedFont>::kind
 322 __rustc::__rust_no_alloc_shim_is_unstable_v2
 320 __rustc::__rust_realloc
