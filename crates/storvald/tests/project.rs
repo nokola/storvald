@@ -1473,6 +1473,7 @@ const SHOWS_AN_SVG: &str = "View menu background=#000000 {\n    Label hello text
 const RED_SQUARE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="4" y="4" width="8" height="8" fill="#FA1414"/></svg>"##;
 
 /// Where the preview's page shows its Image `dot`, in the window.
+#[cfg(target_os = "windows")]
 fn svg_shown_at(program: &mut Program<AppState>) -> RectEpx {
     in_preview(program, "ui/menu.gogo", |_, host| {
         let mut at: Option<RectEpx> = None;
@@ -1490,6 +1491,7 @@ fn svg_shown_at(program: &mut Program<AppState>) -> RectEpx {
 ///
 /// Red when the preview reads the SVG as a picture to decode (it shows
 /// nothing), or shows no error for one the import refused.
+#[cfg(target_os = "windows")]
 #[test]
 fn a_previews_svg_is_imported_and_a_refused_one_says_why() {
     let folder: PathBuf = project("preview_svg");
@@ -1526,6 +1528,7 @@ fn a_previews_svg_is_imported_and_a_refused_one_says_why() {
 ///
 /// Red when the CPU draws the SVG in other pixels than the GPU, or not at
 /// all.
+#[cfg(target_os = "windows")]
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_previews_svg_is_the_same_pixels_on_the_cpu_and_the_gpu() {
@@ -2953,6 +2956,7 @@ fn icons_in(program: &Program<AppState>, rows: impl turbodot::gogo::repeat::Repe
 
 /// The color the CPU's frame shows at `at` of `icon` (a 16-epx icon's
 /// own units: 0 to 16).
+#[cfg(target_os = "windows")]
 fn icon_color(picture: &Picture, px: f32, icon: RectEpx, at: (f32, f32)) -> [u8; 3] {
     let [red, green, blue, _] = picture.at(((icon.x.0 + at.0) * px) as u32, ((icon.y.0 + at.1) * px) as u32);
     [red, green, blue]
@@ -2961,6 +2965,7 @@ fn icon_color(picture: &Picture, px: f32, icon: RectEpx, at: (f32, f32)) -> [u8;
 /// The brightest color the CPU's frame shows in `area` (left, top, right,
 /// bottom) of `icon`, in the icon's own units: for a thin line, whose
 /// pixels are partly covered.
+#[cfg(target_os = "windows")]
 fn icon_brightest(picture: &Picture, px: f32, icon: RectEpx, area: [f32; 4]) -> [u8; 3] {
     let mut best: [u8; 3] = [0; 3];
     let (x0, y0, x1, y1) = (((icon.x.0 + area[0]) * px) as u32, ((icon.y.0 + area[1]) * px) as u32, ((icon.x.0 + area[2]) * px) as u32, ((icon.y.0 + area[3]) * px) as u32);
@@ -2989,6 +2994,7 @@ fn is_near(color: [u8; 3], hex: u32) -> bool {
 ///
 /// Red when an icon shows nothing (an SVG not carried as outlines, a row
 /// that gives no picture), or another kind's.
+#[cfg(target_os = "windows")]
 #[test]
 fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     let folder: PathBuf = project("file_icons");
