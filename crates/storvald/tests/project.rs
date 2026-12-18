@@ -599,7 +599,8 @@ fn a_list_left_open_is_there_in_the_first_frame() {
     let start = || Start { data_folder: Some(data.clone()), claude_folder: Some(home.clone()), ..Start::default() };
     let mut program: Program<AppState> = opened_with(&folder, start());
     let group = |name: &str| RowKey::Group(name.to_string());
-    for (at, key) in [RowKey::List(List::Todos), group("todos/done"), RowKey::List(List::SkillsAndRules), group("project"), group("project/rules"), group("project/rules/ai"), RowKey::AiFile(".claude/rules/ai/levels.md".to_string())].into_iter().enumerate() {
+    // The project has rules alone, and Claude's alone: they open with it.
+    for (at, key) in [RowKey::List(List::Todos), group("todos/done"), RowKey::List(List::SkillsAndRules), group("project"), RowKey::AiFile(".claude/rules/ai/levels.md".to_string())].into_iter().enumerate() {
         tap_row(&mut program, &key, 2.0 + at as f64);
     }
     rest(&mut program);
@@ -638,7 +639,8 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     let mut program: Program<AppState> = opened_with(&folder, Start { claude_folder: Some(home.clone()), ..Start::default() });
     let group = |name: &str| RowKey::Group(name.to_string());
     let list: RowKey = RowKey::List(List::SkillsAndRules);
-    for (at, key) in [list.clone(), group("project"), group("system"), group("system/rules"), group("system/rules/ai"), group("project/skills"), group("project/memory"), group("project/memory/ai/public"), group("project/rules")].iter().enumerate() {
+    // What lies alone in "System" and in "Memory" opens with them.
+    for (at, key) in [list.clone(), group("project"), group("system"), group("project/skills"), group("project/memory"), group("project/rules")].iter().enumerate() {
         tap_row(&mut program, key, 2.0 + at as f64);
     }
     rest(&mut program);
@@ -718,8 +720,8 @@ fn private_memory_and_rules_are_warned_of() {
     assert_eq!(says(&program), ["Skills & rules", "3 private"]);
     assert_eq!(words(&program).as_deref(), Some("This project has private memory or rules, which will not be committed."));
 
+    // "Project" is alone in the list: it opens with it.
     tap_row(&mut program, &list, 2.0);
-    tap_row(&mut program, &RowKey::Group("project".to_string()), 3.0);
     let (_, note): (NodeId, RectEpx) = side_row(&program, &RowKey::PrivateNote);
     assert_eq!(note.h, Epx(40.0));
     let label: RectEpx = { let ui: &PageUi = content(&program); let row: NodeId = side_row(&program, &RowKey::PrivateNote).0; ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).map(|node| rect(ui, node)).find(|label| label.h > Epx::ZERO).expect("its words") };

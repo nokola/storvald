@@ -3,8 +3,9 @@
 //!
 //! At its left, the side pane: one tree with a row for each of its lists
 //! (`side_rows`). "Working on" has the sessions of Claude Code at work in
-//! the project (`session_watch`), and those Storvald started before
-//! (`sessions`); Terminals those Storvald opened; Todos every todo file of
+//! the project (`session_watch`), and those that have ended: what Storvald
+//! started (`sessions`), and what was held elsewhere (`conversations`);
+//! Terminals those Storvald opened; Todos every todo file of
 //! the project; "Skills & rules" what an AI agent reads there (`ai_files`);
 //! and Files the project's folders and files. A folder is read from the disk when it
 //! opens, so a project of many thousand files costs the folders that are
@@ -35,7 +36,8 @@ use turbodot::prelude::*;
 
 use crate::ai_files::{AiFiles, AiFolders, path_text};
 use crate::chat_page::ChatPage;
-use crate::claude_code::{Conversation, LiveSession, ProgramStart, new_session_id};
+use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_session_id};
+use crate::conversations::{Kept, file_of};
 use crate::file_icons::icon_of;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
@@ -43,9 +45,9 @@ use crate::open_tabs::{OpenProject, TopRow};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::programs::{Programs, shell_in};
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
-use crate::session_watch::SessionWatch;
+use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
-use crate::side_rows::{List, RowKey, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
 use crate::{AppState, OpenTerminal, ShownIn};
@@ -139,7 +141,7 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
             "group"
         }
         RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal => "action",
-        RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Terminal(_) => {
+        RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) => {
             // What waits for the person stands out.
             let (status, warning): (&str, &str) = if row.status == "asks" { ("", &row.status) } else { (&row.status, "") };
             fields.push(("status".to_string(), ItemValue::Str(status.to_string())));
@@ -189,6 +191,16 @@ fn percent_text(progress: Option<&Progress>) -> String {
     progress.map(|progress| format!("{}%", progress.percent())).unwrap_or_default()
 }
 
+/// The key of the row that is alone in the one with the key `key` and holds
+/// others itself. `None`: there are more rows in it or none, or the one is a
+/// leaf.
+fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
+    let at: usize = rows.iter().position(|row| row.key == *key)?;
+    let level: u16 = rows[at].level;
+    let mut inside = rows[at + 1..].iter().take_while(|row| row.level > level).filter(|row| row.level == level + 1);
+    inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
+}
+
 /// The box for a new session's name while it shows.
 #[derive(Debug)]
 struct NewSession {
@@ -216,6 +228,8 @@ pub struct ProjectPage {
     sessions: Vec<Session>,
     /// The sessions of Claude Code that run in it, whoever started them.
     live: Vec<LiveSession>,
+    /// The conversations Claude Code keeps of it, but those of `live`.
+    kept: Vec<Kept>,
     /// Follows them, while the page shows and "Working on" is open.
     watch: Option<SessionWatch>,
     /// The project's terminals as the rows show them.
@@ -300,6 +314,7 @@ impl ProjectPage {
             ai_files: AiFiles::default(),
             sessions: Vec::new(),
             live: Vec::new(),
+            kept: Vec::new(),
             watch: None,
             terminals: Vec::new(),
             chats: Vec::new(),
@@ -485,7 +500,7 @@ impl ProjectPage {
         let mut rows: Vec<SideRow> = Vec::new();
         if host.app.programs.is_some() {
             let running: Vec<&str> = self.terminals.iter().filter_map(|terminal| terminal.session.as_deref()).collect();
-            rows.append(&mut work_rows(&self.live, &self.sessions, &running, &self.chats));
+            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats }));
             rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.pid, terminal.title.as_str(), terminal.opened.as_str()))));
         }
         rows.append(&mut todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
@@ -589,12 +604,12 @@ impl ProjectPage {
         if !self.is_in_view || !ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
             self.watch = None;
         } else {
-            let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.wake.clone()));
+            let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.claude_folder.clone(), host.app.wake.clone()));
             if host.device.rest_secs() < 1.0 {
                 watch.set_away(false);
             }
-            if let Some(live) = watch.take() {
-                self.take_live(host, live);
+            if let Some(look) = watch.take() {
+                self.take_look(host, look);
             }
         }
         let is_same: bool = host.app.terminals_of(&self.folder).map(|terminal| terminal.pid).eq(self.terminals.iter().map(|terminal| terminal.pid));
@@ -602,20 +617,40 @@ impl ProjectPage {
             // What ended is listed no more before Claude Code says so.
             let ended: Vec<u32> = host.app.terminals.iter().filter(|terminal| terminal.has_ended.load(Ordering::Relaxed)).map(|terminal| terminal.pid).collect();
             self.live.retain(|session| !ended.contains(&session.pid));
+            let of_ended: Vec<String> = self.terminals.iter().filter(|terminal| ended.contains(&terminal.pid)).filter_map(|terminal| terminal.session.clone()).collect();
             self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
             let own: &Path = &self.folder;
             host.app.terminals.retain(|terminal| terminal.project != own || !ended.contains(&terminal.pid));
+            for session in of_ended {
+                self.drop_unused(host, &session);
+            }
             self.show_rows(host);
         }
     }
 
-    /// Takes the sessions that run now, and keeps with the ones Storvald
-    /// started what Claude Code says of them: the name it gave one, and the
-    /// new conversation of one whose person began it anew (`/clear`).
+    /// Drops the session in the folder `session`, which has ended, when there
+    /// is nothing in it to go on with (`Session::was_used`): its row and its
+    /// folder go.
+    fn drop_unused(&mut self, host: &mut Host<AppState>, session: &str) {
+        let Some(claude_folder) = &host.app.claude_folder else { return };
+        let Some(at) = self.sessions.iter().position(|kept| kept.folder == session).filter(|at| !self.sessions[*at].was_used(&self.folder, claude_folder)) else { return };
+        let dropped: Session = self.sessions.remove(at);
+        // An error: the OS keeps the folder, and the next start lists it.
+        let _ = std::fs::remove_dir_all(dropped.path(&self.folder));
+        let own: &Path = &self.folder;
+        host.app.chats.retain(|chat| chat.project != own || chat.session != session);
+        self.chats.retain(|(folder, _)| folder != session);
+    }
+
+    /// Takes the sessions that run now and the conversations there are, and
+    /// keeps with the sessions Storvald started what Claude Code says of them:
+    /// the name it gave one, and the new conversation of one whose person
+    /// began it anew (`/clear`).
     ///
     /// The first answer says that `claude` is there: the project is set up
     /// for it.
-    fn take_live(&mut self, host: &mut Host<AppState>, live: Vec<LiveSession>) {
+    fn take_look(&mut self, host: &mut Host<AppState>, look: Look) {
+        let Look { live, kept } = look;
         let mut why_not: Option<String> = None;
         for session in &mut self.sessions {
             let pid: Option<u32> = self.terminals.iter().find(|terminal| terminal.session.as_ref() == Some(&session.folder)).map(|terminal| terminal.pid);
@@ -632,7 +667,7 @@ impl ProjectPage {
                 why_not = Some(why);
             }
         }
-        self.live = live;
+        (self.live, self.kept) = (live, kept);
         self.show_rows(host);
         if !self.is_set_up {
             self.is_set_up = true;
@@ -772,23 +807,54 @@ impl ProjectPage {
     }
 
     /// Brings the window of the program with the id `pid` to the front, or
-    /// says that it has none. `title`: what its row says.
-    fn show_program(&self, host: &mut Host<AppState>, pid: u32, title: &str) {
-        if !host.app.programs.as_ref().is_some_and(|programs| programs.show_window(pid)) {
-            self.say(host, &format!("\u{201C}{title}\u{201D} runs in another program: Storvald cannot show its window."));
+    /// the editor's it runs in, or says that it found none. `title`: what its
+    /// row says; `runs_in`: what it runs in.
+    fn show_program(&self, host: &mut Host<AppState>, pid: u32, title: &str, runs_in: &str) {
+        if !host.app.programs.as_ref().is_some_and(|programs| programs.show_window(pid, &self.folder)) {
+            self.say(host, &format!("\u{201C}{title}\u{201D} is open in {runs_in}, and Storvald does not find its window."));
+        }
+    }
+
+    /// Opens the conversation `id`, which was held elsewhere, as a chat here:
+    /// what was said at its end shows, and the next message goes on with it.
+    fn open_conversation(&mut self, host: &mut Host<AppState>, id: &str) {
+        let Some(kept) = self.kept.iter().find(|kept| kept.id == id).cloned() else { return };
+        // Its file, empty, says that it is a chat; the chat fills it
+        // (`Chat::load`).
+        let made: Result<Session, String> = make_session(&self.folder, &kept.stamp(), kept.name.as_deref().unwrap_or_default(), id).and_then(|session| {
+            let file: PathBuf = self.folder.join(chat_path(&session.folder));
+            std::fs::write(&file, "").map_err(|e| format!("{}: {e}", file.display()))?;
+            Ok(session)
+        });
+        match made {
+            Ok(session) => {
+                let folder: String = session.folder.clone();
+                self.sessions.push(session);
+                self.sessions.sort_by(|a, b| b.folder.cmp(&a.folder));
+                self.open_chat(host, &folder);
+                self.show_rows(host);
+                self.show_chat_in_tree(host, &folder);
+            }
+            Err(why) => self.say(host, &why),
         }
     }
 
     /// A press on a session's row: a chat's pane shows, running or not; the
-    /// terminal of a session that runs in one comes to the front, and one that
-    /// has ended goes on in a terminal from where it was left.
+    /// terminal or the editor of a session that runs in one comes to the
+    /// front, and one that has ended goes on from where it was left.
     fn show_session(&mut self, host: &mut Host<AppState>, key: &RowKey) {
+        if let RowKey::Conversation(id) = key {
+            self.open_conversation(host, id);
+            return;
+        }
+        let elsewhere: Option<LiveSession> = if let RowKey::Session(id) = key { self.live.iter().find(|live| live.id == *id && live.runs_in != RunsIn::Storvald).cloned() } else { None };
         let session = self.sessions.iter().find(|session| match key {
             RowKey::Session(id) => session.conversations.contains(id),
             RowKey::EarlierSession(folder) => session.folder == *folder,
             _ => false,
         });
-        if let Some(session) = session.filter(|session| session.chat(&self.folder).is_some()) {
+        let is_held_here: bool = session.is_some_and(|session| self.chats.iter().any(|(folder, _)| *folder == session.folder));
+        if let Some(session) = session.filter(|session| session.chat(&self.folder).is_some() && (elsewhere.is_none() || is_held_here)) {
             let session: String = session.folder.clone();
             self.open_chat(host, &session);
             return;
@@ -798,13 +864,17 @@ impl ProjectPage {
             RowKey::Session(id) => {
                 let of_terminal = self.terminals.iter().find(|terminal| self.sessions.iter().any(|session| terminal.session.as_ref() == Some(&session.folder) && session.conversations.contains(id))).map(|terminal| terminal.pid);
                 if let Some(pid) = self.live.iter().find(|live| live.id == *id).map(|live| live.pid).or(of_terminal) {
-                    self.show_program(host, pid, &title);
+                    self.show_program(host, pid, &title, elsewhere.as_ref().map_or(RunsIn::Terminal.name(), |live| live.runs_in.name()));
                 }
             }
             RowKey::EarlierSession(folder) => {
                 let Some(session) = self.sessions.iter().find(|session| session.folder == *folder).cloned() else { return };
+                // Claude Code has none when nothing was said in it, and deletes
+                // one that nobody used for a month: a new one starts, with the
+                // session's name and its notes.
+                let is_kept = |id: &str| host.app.claude_folder.as_deref().is_none_or(|claude_folder| file_of(claude_folder, &self.folder, id).is_some());
                 let started: Result<(), String> = match session.conversation() {
-                    Some(id) => self.open_session(host, &session, Conversation::GoOn(id)),
+                    Some(id) => self.open_session(host, &session, if is_kept(id) { Conversation::GoOn(id) } else { Conversation::New(id) }),
                     None => Err(format!("{} names no conversation to go on with.", session.path(&self.folder).display())),
                 };
                 if let Err(why) = started {
@@ -906,10 +976,30 @@ impl ProjectPage {
         }
         // Claude ends its turn in a chat nobody sees, and its program then
         // ends.
-        if let Some(session) = session_of_chat(path)
-            && let Some(chat) = host.app.chats_of(&self.folder).find(|chat| chat.session == session)
-        {
-            chat.set_has_page(false);
+        let Some(session) = session_of_chat(path) else { return };
+        let Some(chat) = host.app.chats_of(&self.folder).find(|chat| chat.session == session).cloned() else { return };
+        chat.set_has_page(false);
+        if !chat.has_begun() {
+            self.drop_unused(host, session);
+            self.show_rows(host);
+        }
+    }
+
+    /// Opens the row that is alone in the one with the key `key`, which was
+    /// opened, when it holds others and is closed; then the one alone in that,
+    /// and so on.
+    ///
+    /// Needed because such a row is one more press on the way to the first
+    /// file (docs/todo-claude.md/CL39).
+    fn open_rows_alone(&mut self, host: &mut Host<AppState>, key: &RowKey) {
+        let mut key: RowKey = key.clone();
+        while let Some(alone) = row_alone_in(&self.side_rows, &key).filter(|alone| !ProjectPage::is_open(host, alone)).cloned() {
+            host.ui.set_opened(NAMES.lists, &ItemKey::from(&alone), true);
+            // What a folder holds comes from the disk.
+            if let RowKey::File(_) = alone {
+                self.read_rows(host);
+            }
+            key = alone;
         }
     }
 
@@ -1432,6 +1522,9 @@ impl Page<AppState> for ProjectPage {
                 if let Some(RowKey::File(_)) = RowKey::of(&key) {
                     self.read_rows(host);
                 }
+                if let Some(key) = RowKey::of(&key) {
+                    self.open_rows_alone(host, &key);
+                }
             }
             // A list or a group opened: the tree has its rows already. A row
             // closed: the tree has folded the rows in it away.
@@ -1466,9 +1559,9 @@ impl Page<AppState> for ProjectPage {
                     Some(RowKey::PrivateNote) => self.show_private_files(host),
                     Some(RowKey::NewSession) => self.open_new_session(host, ShownIn::Chat),
                     Some(RowKey::NewSessionInTerminal) => self.open_new_session(host, ShownIn::Terminal),
-                    Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_))) => self.show_session(host, &key),
+                    Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
-                    Some(RowKey::Terminal(pid)) => self.show_program(host, pid, "The terminal"),
+                    Some(RowKey::Terminal(pid)) => self.show_program(host, pid, "The terminal", "a window of its own"),
                     Some(key) => {
                         if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
                             self.open_file(host, path.to_string());

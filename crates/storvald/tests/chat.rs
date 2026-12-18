@@ -103,6 +103,11 @@ fn is_at_rest(program: &Program<AppState>) -> bool {
     program.app().chats.iter().all(|chat| chat.status() != Some("busy"))
 }
 
+/// The time `seconds` from now as Claude Code writes it, in UTC.
+fn jiff_text(seconds: i64) -> String {
+    jiff::Timestamp::from_second(jiff::Timestamp::now().as_second() + seconds).expect("a time").to_string()
+}
+
 /// What Claude Code writes for a turn that says `words`.
 fn reply(words: &str) -> [Value; 2] {
     [json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "content": [{ "type": "text", "text": words }] } }), json!({ "type": "result", "subtype": "success", "is_error": false })]
@@ -357,6 +362,82 @@ fn a_conversation_that_is_gone_starts_anew() {
     let next: ChatProgram = place.programs.chat(3);
     assert!(next.arg_after("--resume").is_some());
     until(&mut program, |_| next.messages() == ["And then"]);
+}
+
+/// A conversation held in VS Code goes on as a chat: what was said at its end
+/// shows once, a message goes on with it, and what is said in VS Code
+/// meanwhile is there at the next look. While VS Code has it open no message
+/// goes from here, and the words stay in the box.
+#[test]
+fn a_conversation_held_elsewhere_goes_on_here() {
+    let place: Place = Place::new("chat_elsewhere", &["main.rs"]);
+    place.programs.in_vs_code.lock().unwrap().push(7);
+    let mut lines: Vec<Value> = vec![said_elsewhere("user", "Make the boss fire", "2026-12-15T09:12:08.254Z"), said_elsewhere("assistant", "It fires.", "2026-12-15T09:13:08.254Z")];
+    place.keep_conversation("a-1", &lines);
+    place.keep_conversation("b-2", &[json!({ "type": "user", "of": "a later version" })]);
+    let mut program: Program<AppState> = place.start_and_look();
+    until(&mut program, |program| working_on(program).len() == 3);
+    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    tap(&mut program, &RowKey::Conversation("a-1".to_string()));
+    let [session] = place.sessions().try_into().expect("one session's folder");
+    until(&mut program, |program| talk(program, &session) == "> Make the boss fire\n\nIt fires.");
+    assert!(chat_ui(&program, &session).scroll_of(CHAT.talk).y == Epx::ZERO && !is_there(&program, &session, CHAT.nothing_said));
+
+    place.programs.set_live(&[(7, "a-1", None, "idle", &place.folder)]);
+    say(&mut program, "Faster");
+    assert!(label(&program, &session, CHAT.problem).contains("is open in VS Code"), "{}", label(&program, &session, CHAT.problem));
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("Faster"));
+    assert!(place.programs.chats.lock().unwrap().is_empty());
+    place.programs.set_live(&[]);
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program);
+    let claude: ChatProgram = place.programs.chat(0);
+    assert_eq!(claude.arg_after("--resume").as_deref(), Some("a-1"));
+    until(&mut program, |_| claude.messages() == ["Faster"]);
+    for line in reply("Faster now.") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+    claude.end("");
+    until(&mut program, |program| program.app().chats.iter().all(|chat| !chat.is_running()));
+
+    // Somebody goes on with it in VS Code: its file has all of it, what was
+    // said here too.
+    let soon = |seconds: i64| jiff_text(seconds);
+    lines.extend([said_elsewhere("user", "Faster", &soon(-1)), said_elsewhere("assistant", "Faster now.", &soon(0)), said_elsewhere("user", "And louder", &soon(60)), said_elsewhere("assistant", "Louder.", &soon(90))]);
+    place.keep_conversation("a-1", &lines);
+    let file: PathBuf = storvald::conversations::file_of(&place.claude, &place.folder, "a-1").expect("its file");
+    std::fs::File::options().append(true).open(file).and_then(|file| file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(90))).expect("its time can be set");
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| talk(program, &session).ends_with("Louder."));
+    assert_eq!(talk(&again, &session), "> Make the boss fire\n\nIt fires.\n\n> Faster\n\nFaster now.\n\n> And louder\n\nLouder.");
+    let kept: usize = pieces(&place, &session).len();
+    drop(again);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| talk(program, &session).ends_with("Louder."));
+    assert_eq!((pieces(&place, &session).len(), kept), (6, 6), "once each");
+
+    // One nothing can be read of says where its words are, and goes on.
+    until(&mut again, |program| working_on(program).len() == 3);
+    tap(&mut again, &RowKey::Conversation("b-2".to_string()));
+    let other: String = place.sessions().into_iter().find(|folder| *folder != session).expect("a second session");
+    until(&mut again, |program| talk(program, &other).contains("is in Claude Code"));
+    say(&mut again, "Go on");
+    assert_eq!(place.programs.chat(1).arg_after("--resume").as_deref(), Some("b-2"));
+}
+
+/// A chat closed before anything was said leaves no row and no folder.
+#[test]
+fn a_chat_nothing_was_said_in_goes_with_its_tab() {
+    let place: Place = Place::new("chat_unused", &["main.rs"]);
+    let (mut program, _) = with_chat(&place, "Boss");
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program);
+    until(&mut program, |program| working_on(program).is_empty());
+    assert!(place.sessions().is_empty() && page(&program).open_files().is_empty());
+    until(&mut program, |_| place.programs.chat(0).is_let_go.load(std::sync::atomic::Ordering::Relaxed));
 }
 
 /// A link in the talk opens its file in a pane, at the line it names; the

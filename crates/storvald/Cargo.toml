@@ -46,7 +46,7 @@ log = "0.4.34"
 # Version: the one TurboDot and winit build with, so no second copy is
 # compiled.
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
 
 # Storvald's icon: its mark on a plate of the homepage's background. Draw
 # it after a change to the picture or the color, from the repository's

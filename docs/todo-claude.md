@@ -55,7 +55,7 @@ sub-line.
 |---|---|---|
 | CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): built with step 4 of CL26, PENDING - the user's own look |
 | CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18: built as `agent::Agent` with step 4 of CL26 |
-| CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), as the second thing to build |
+| CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): `multiline=true`, `commit_on_enter=true`; diff colors in CL27 |
 | CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
 | CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
@@ -88,6 +88,11 @@ sub-line.
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
 | CL34 | A warning when a project has private memory or rules | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
 | CL35 | A very long chat: each word that arrives reads all of it again | <span style='color:orange'>LATER</span> found 2026-12-18; no chat is that long yet |
+| CL36 | A session of VS Code leaves the list when it ends, and a press on it while it runs only says no | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): as proposed |
+| CL37 | A terminal session closed before anything was said stays in "Earlier" and cannot be opened | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user): as proposed |
+| CL38 | A chat keeps the name Claude Code makes up (`painttest1-d9`) | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user): fix |
+| CL39 | A folder that holds one closed folder opens with it, and so on down | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user) |
+| CL40 | Claude's questions with choices as buttons in the chat | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 
 ## How Storvald runs Claude Code
 
@@ -142,7 +147,7 @@ sub-line.
     `crates/storvald/src/agent.rs`. The chat hears `AgentEvent`s and knows
     none of Claude Code's lines.
 
-- <span style='color:red'>TODO</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
+- <span style='color:deepskyblue'>DECIDED</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
   PROPOSED as the second thing to build. It gives every Claude Code
   screen on day one, and is the fallback if `-p` gets a meter of its own
   (CL1). An IDE needs a terminal anyway, for cargo and shells. The
@@ -159,6 +164,32 @@ sub-line.
   MCP server named `ide`, found through `~/.claude/ide/<port>.lock`), so
   `claude` opens its diffs and reads the selection in Storvald. The docs
   call that connection internal and give other editors no guidance.
+  - DECIDED 2026-12-18 (the user): "build the integrated terminal", and
+    "any decisions you make list at end for review".
+  - DESIGN 2026-12-18 (Claude), for the user to look at once built:
+    - A terminal is a pane beside the files and chats. "+ New terminal" and
+      "+ New session in a terminal" open one; the windows outside Storvald
+      go, with the code for them (one way to do a thing).
+    - Parts: `portable-pty` starts the program on a console of its own,
+      `alacritty_terminal` reads what it writes into a grid of letters, and
+      Storvald draws that grid with gogo's draw commands (`Surface
+      draw=commands`). Set aside: `alacritty_terminal`'s own start of a
+      program, which cannot leave a variable out (an `ANTHROPIC_API_KEY`,
+      CL7).
+    - gogo: a `Surface` with `on:key=` takes the keyboard at a press on it
+      and hears EVERY key, Tab, Esc and F keys too, before any shortcut of
+      a page; Ctrl+Tab alone still changes tabs. No new word: `on:key=`
+      already gives an `Input`'s unused keys, and a Surface uses none.
+      Set aside: `capture_keys=true`, as `capture_mouse=` is.
+    - Copy and paste as in Windows Terminal: Ctrl+C copies when something is
+      selected, else it stops the program; Ctrl+V pastes; the right button
+      copies a selection or pastes.
+    - Shift+Enter sends Esc and Enter, which Claude Code reads as a new
+      line (its own `/terminal-setup` sets VS Code up that way).
+    - A closed tab ends a terminal at rest. One at work goes on, with its
+      row in the side pane, and a press on the row brings it back.
+    - Lines, boxes and blocks are drawn, not written: the font has none of
+      them, and another font's leave gaps between the lines.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL4: gogo controls the chat needs: a multi-line `Input`, a diff view.**
   The prompt box needs more than one line; gogo's `Input` is one line
@@ -907,6 +938,8 @@ user's PC:
     (CL18). No build carries `system/rules/` yet, so it was copied by
     hand to `~/.claude/rules/storvald/` on the user's PC. Step 3 (CL26)
     makes Storvald write that folder.
+  - DECIDED 2026-12-18 (the user): "build the "offer to storvald", no
+    need for save/restore yet."
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL33: Storvald writes `.claude/settings.local.json` once per project.**
   PROPOSED (Claude): it holds `autoMemoryDirectory`, which must be an
@@ -985,6 +1018,132 @@ user's PC:
   while nobody writes. USER SEES: in a chat of many weeks, a scroll while
   Claude writes is not smooth. A way: read again only from the last
   paragraph that was whole.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL36: A session of VS Code leaves the list when it ends, and a press on it while it runs only says no.**
+  The user, 2026-12-18: "I'm geting "making gogo ui session" error but
+  when I close VS code, the session disappears from storvald.exe".
+  USER SEES: "... runs in another program: Storvald cannot show its
+  window." on a press; with VS Code closed, no row at all, so work of days
+  cannot be found in Storvald.
+  Why: "Earlier" holds only the sessions Storvald started (CL22,
+  `side_rows::work_rows`), and `Programs::show_window` looks for a window
+  of `claude` itself. In VS Code that is a program two levels up.
+  PROPOSED (Claude):
+  - "Earlier" also lists the conversations Claude Code keeps of this
+    project, the last used first: the files
+    `~/.claude/projects/<project>/<session id>.jsonl`. The docs give that
+    place ("Where transcripts are stored"), and say that what is in the
+    files "is internal to Claude Code and changes between versions". So
+    Storvald reads only a name there (the last `ai-title` line, in the last
+    64 KB: there in 12 of 12 that have one, 2 ms for the largest), and
+    says the date when it finds none. Left out: those begun by a program
+    (`claude -p`) that is not Storvald, as Claude Code's own list does.
+  - A press on one opens it as a chat in Storvald, at its end. What was
+    said before comes from the end of that file, once, into the session's
+    `chat.jsonl` (CL28); if it cannot be read, a line says that the talk
+    until now is in Claude Code only. The next message goes on with it
+    (`--resume`).
+  - While it runs in VS Code its row says so ("VS Code, idle", as CL22
+    has it), and a press brings VS Code's window to the front. Never a
+    second program on one conversation: the docs say "messages from one of
+    them can be missing".
+  - To try: `vscode://anthropic.claude-code/open?session=<id>` opens the
+    session's tab. The docs do not say what it does with one that is open
+    already; with the wrong folder in front it starts a new conversation.
+  Check: a project whose Claude Code folder holds two files and no session
+  of Storvald's lists both, by name and by date; a press on one shows its
+  last words; one that runs is not started a second time.
+  - DECIDED 2026-12-18 (the user): "1 - yes".
+  - BUILT 2026-12-18, PENDING - the user's own look (`conversations`,
+    `Programs::show_window`, `AppState::claude_start`). Tried on the two
+    real folders of that PC: 14 conversations, names for all but one that
+    has none, 2 ms for a first look, 20 ms for the end of one of 2 GB.
+    Claude's choices, for the user to look at:
+    - "Earlier" stands by last use, Storvald's own sessions among the
+      others.
+    - The last 4 MB of a long conversation show, with a line that says the
+      rest is in Claude Code.
+    - A chat that went on in VS Code or a terminal shows what was said
+      there at its next look: the con of CL28 is gone.
+    - A message to a conversation that is open in another program is not
+      sent: a line over the box names the program, and the words stay.
+      Storvald asks `claude agents --json` at each start of an old chat for
+      that, a fifth of a second.
+    - A session in VS Code's own terminal says "VS Code" too. Known besides:
+      VS Code Insiders, VSCodium, Cursor, Windsurf, Zed, RustRover,
+      IntelliJ IDEA, Visual Studio.
+    - Not listed once it has ended: one held in a folder under the project's.
+    - Not tried: `vscode://anthropic.claude-code/open?session=<id>`. A press
+      shows VS Code's window, the one with the project's folder in its title.
+
+- <span style='color:lightgreen'>DONE</span> **CL37: A terminal session closed before anything was said stays in "Earlier" and cannot be opened.**
+  The user, 2026-12-18: "I also started a terminal sesion, immediately
+  closed it - I see it still in Earlier and when I click it I get "no
+  session found" in claude".
+  Why: Claude Code writes a conversation's file with its first message.
+  Storvald keeps the session from its start, and asks for a conversation
+  that was never written (`--resume`). The same happens once Claude Code
+  has deleted one, after about a month: a chat handles that (step 4 of
+  CL26), a terminal does not.
+  PROPOSED (Claude):
+  - One that ends with nothing said, and no notes of the person's or of
+    the AI's in its folder, is not kept: no row, and its folder goes.
+  - One whose conversation is gone starts a new one under its own name and
+    notes, in place of the error.
+  Check: both, with Claude Code's folder made by the test.
+  - DECIDED 2026-12-18 (the user): "2 - fix".
+  - BUILT 2026-12-18 (`Session::was_used`, `ProjectPage::drop_unused`). A
+    chat closed with nothing said goes the same way. One left over from
+    before stays until it is opened and closed again. Checks:
+    `a_session_with_nothing_to_go_on_with_starts_anew_or_goes`,
+    `a_chat_nothing_was_said_in_goes_with_its_tab`.
+
+- <span style='color:lightgreen'>DONE</span> **CL38: A chat keeps the name Claude Code makes up (`painttest1-d9`).**
+  Found 2026-12-18 in the user's picture of the side pane. Until a session
+  has a name, Claude Code lists it as its folder's name and two letters or
+  numbers. `claude_code::is_made_up` passes over numbers only
+  (`moon-lander-53`); they are hexadecimal, so `d9` gets through, is kept,
+  and the name Claude gives after the first message is thrown away.
+  USER SEES: `painttest1-d9` in place of what the chat is about.
+  Check: the test of `moon-lander-53` with `moon-lander-d9`.
+  - DECIDED 2026-12-18 (the user): "3 - fix".
+  - BUILT 2026-12-18. A name of that kind that was kept already counts as
+    none, so such a chat gets Claude's name with its next message.
+
+- <span style='color:lightgreen'>DONE</span> **CL39: A folder that holds one closed folder opens with it, and so on down.**
+  The user, 2026-12-18: "if I click to expand a folder with just single
+  collapsed folder in it, expand the collapsed folder and repeat for single
+  descendants, if any."
+  USER SEES without it: "Memory 99" opens to "Public 99" alone, and takes a
+  second press to show a fact; a Java project takes four presses to its
+  first file.
+  Check: `a/b/c/x.rs` opens whole at one press on `a`; a folder with two
+  folders in it opens alone.
+  - BUILT 2026-12-18 for every row of the side pane that holds others: a
+    folder, "Memory", a whole list. It stops at a folder that is open
+    already. Check: `folders_alone_in_each_other_open_together`.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL40: Claude's questions with choices as buttons in the chat.**
+  The user, 2026-12-18: "build the UI for multiple-choice". Until then
+  Claude Code's tool for it, `AskUserQuestion`, was turned off in a chat
+  (`--disallowedTools`, step 4 of CL26), and Claude asked in its reply.
+  USER SEES without it: a question with four answers is a paragraph, and
+  the answer is typed.
+  Check: a recorded question shows its choices, a press answers with the
+  choice's own words, and the talk keeps what was asked and answered.
+  - DESIGN 2026-12-18 (Claude), for the user to look at once built. The docs
+    of the SDK give the answer's form ("Handle approvals and user input"),
+    and a real run took all three kinds (one run of Haiku,
+    `tests/streams/claude-code-2.1.352-choices.jsonl`):
+    - The questions show over the box, each with its choices as plates, and
+      what a choice means in small letters under it.
+    - One question with one choice to make: a press answers. Otherwise
+      presses pick, and "Answer" sends; a question with nothing picked is
+      told as passed over.
+    - "Skip" passes all of them over: Claude goes on without an answer.
+    - Words typed in the box while Claude asks are the answer, to each
+      question with nothing picked.
+    - The talk keeps a line for each: the question, and the answer in bold.
 
 ## Questions for the user
 

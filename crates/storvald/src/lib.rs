@@ -32,6 +32,8 @@
 //! - [`chat`]: one chat inside Storvald, kept in its session's folder;
 //!   [`chat_text`]: what it says, as Markdown; [`chat_page`]: its page
 //!   (`ui/chat_page.gogo`).
+//! - [`conversations`]: the conversations Claude Code keeps of a project,
+//!   held in Storvald or elsewhere.
 //! - [`programs`]: the programs beside Storvald's window, `claude` and
 //!   terminals, behind one trait.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
@@ -57,6 +59,7 @@ pub mod chat;
 pub mod chat_page;
 pub mod chat_text;
 pub mod claude_code;
+pub mod conversations;
 pub mod file_page;
 pub mod home_page;
 pub mod open_tabs;
@@ -79,7 +82,7 @@ pub mod tracker;
 turbodot::built_pages!();
 
 use chat::Chat;
-use claude_code::{Conversation, ProgramStart, session_in_chat, session_in_terminal};
+use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
 use open_tabs::{OpenProject, OpenTabs};
 use programs::Programs;
 use session_watch::Wake;
@@ -228,7 +231,7 @@ impl AppState {
         if let Some(chat) = self.chats.iter().find(|chat| chat.project == project && chat.session == session) {
             return chat.clone();
         }
-        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.wake.clone());
+        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.wake.clone());
         self.chats.push(chat.clone());
         chat
     }
@@ -239,9 +242,19 @@ impl AppState {
     /// Storvald's own rules and skills are written first, where `claude`
     /// reads them (`system_set`), and the session's settings into its folder.
     ///
+    /// Refuses a conversation that is open in another program: two that
+    /// write one conversation lose messages of it. Asking takes a fifth of a
+    /// second, once at each start.
+    ///
     /// Returns why it cannot start, in words for the person.
     pub fn claude_start(&self, project: &Path, session: &Session, conversation: Conversation<'_>, shown_in: ShownIn) -> Result<ProgramStart, String> {
-        let claude: PathBuf = self.programs.as_ref().and_then(|programs| programs.claude()).ok_or(NO_CLAUDE_NOTE)?;
+        let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
+        let claude: PathBuf = programs.claude().ok_or(NO_CLAUDE_NOTE)?;
+        if let Conversation::GoOn(id) = conversation
+            && let Some(elsewhere) = programs.sessions().unwrap_or_default().into_iter().find(|live| live.id == id && live.runs_in != RunsIn::Storvald)
+        {
+            return Err(format!("\u{201C}{}\u{201D} is open in {}. Go on with it there, or close it there first: two programs on one conversation lose messages.", session.title(), elsewhere.runs_in.name()));
+        }
         if let Some(folder) = &self.claude_folder {
             write_rules(folder)?;
         }

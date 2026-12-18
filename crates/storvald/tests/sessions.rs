@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use place::*;
+use serde_json::json;
 use storvald::AppState;
 use storvald::session_watch::SessionWatch;
+use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use turbodot::Program;
 use turbodot::gogo::PointEpx;
@@ -51,6 +53,7 @@ fn a_session_is_started_followed_and_gone_on_with() {
     assert_eq!(*place.programs.shown.lock().unwrap(), [100], "its window comes to the front");
 
     // Its program ends: Claude Code may list it for a moment more.
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     place.programs.end(0);
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     place.programs.set_live(&[]);
@@ -76,6 +79,7 @@ fn what_claude_code_says_of_a_session_is_kept() {
     until(&mut program, |program| working_on(program).first().is_some_and(|row| row.ends_with("[idle]")));
     place.programs.set_live(&[(100, "after-clear", Some("Fix the menu"), "idle", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Fix the menu [idle]"]);
+    place.keep_conversation("after-clear", &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     place.programs.end(0);
     place.programs.set_live(&[]);
     program.quitting();
@@ -87,8 +91,33 @@ fn what_claude_code_says_of_a_session_is_kept() {
     assert_eq!(place.programs.arg_after(1, "--resume").as_deref(), Some("after-clear"));
 }
 
+/// A terminal closed before anything was said leaves no row and no folder.
+/// One whose conversation Claude Code deleted starts a new one under its name.
+///
+/// Red when a press on a row in "Earlier" shows "No conversation found".
+#[test]
+fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
+    let place: Place = Place::new("unused", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    start_session(&mut program, "Opened and closed");
+    place.programs.end(0);
+    until(&mut program, |program| working_on(program).is_empty());
+    assert!(place.sessions().is_empty());
+
+    start_session(&mut program, "Boss fight");
+    let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
+    let [folder] = place.sessions().try_into().expect("one session's folder");
+    std::fs::write(place.folder.join(".storvald/sessions").join(&folder).join("notes-ai.md"), "The boss has three arms.").expect("Claude wrote a note");
+    place.programs.end(1);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    tap(&mut program, &RowKey::EarlierSession(folder));
+    assert_eq!((place.programs.arg_after(2, "--session-id"), place.programs.arg_after(2, "--resume")), (Some(id), None));
+    assert_eq!(place.programs.arg_after(2, "--name").as_deref(), Some("Boss fight"));
+}
+
 /// Sessions started elsewhere are listed when they work in the project or in
-/// a folder under it. One with no window of its own says so.
+/// a folder under it. One whose window is not found says so.
 #[test]
 fn sessions_started_elsewhere_are_listed() {
     let place: Place = Place::new("elsewhere", &["main.rs"]);
@@ -102,6 +131,72 @@ fn sessions_started_elsewhere_are_listed() {
     assert!(says(&program).contains("In an editor") && is_shown(&program, PROJECT.notice), "{}", says(&program));
     tap(&mut program, &RowKey::List(List::Todos));
     assert!(!is_shown(&program, PROJECT.notice), "gone with the next press");
+}
+
+/// A session of VS Code says where it runs, and a press shows VS Code. When it
+/// has ended it is in "Earlier", and a press there opens it as a chat.
+#[test]
+fn a_session_of_another_editor_stays_when_it_ends() {
+    let place: Place = Place::new("vs_code", &["main.rs"]);
+    place.programs.in_vs_code.lock().unwrap().push(7);
+    place.programs.with_window.lock().unwrap().push(7);
+    let lines = [said_elsewhere("user", "Make the boss fire", "2026-12-15T09:12:08.254Z"), said_elsewhere("assistant", "It fires.", "2026-12-15T09:13:08.254Z"), json!({ "type": "ai-title", "aiTitle": "Boss fight" })];
+    place.keep_conversation("a", &lines);
+    place.keep_conversation("by-a-script", &[json!({ "type": "user", "entrypoint": "sdk-cli", "message": { "content": "hi" } })]);
+    place.programs.set_live(&[(7, "a", Some("Boss fight"), "idle", &place.folder)]);
+    let mut program: Program<AppState> = place.start_and_look();
+    assert_eq!(working_on(&program), ["  Boss fight [VS Code, idle]"]);
+    tap(&mut program, &RowKey::Session("a".to_string()));
+    assert_eq!(*place.programs.shown.lock().unwrap(), [7]);
+    assert!(page(&program).open_files().is_empty() && !is_shown(&program, PROJECT.notice), "nothing opens here");
+
+    place.programs.set_live(&[]);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    tap(&mut program, &RowKey::Conversation("a".to_string()));
+    let [folder] = place.sessions().try_into().expect("it is a session here now");
+    assert!(folder.ends_with("-boss-fight"), "{folder}");
+    assert_eq!(page(&program).open_files(), [chat_path(&folder)]);
+    assert_eq!(working_on(&program), ["  Earlier", "    Boss fight"], "once");
+    let picked: Vec<RowKey> = content(&program).selected_keys(PROJECT.lists).iter().filter_map(RowKey::of).collect();
+    assert_eq!(picked, [RowKey::EarlierSession(folder)], "its row is picked");
+    assert!(place.programs.chats.lock().unwrap().is_empty(), "no `claude` starts for a look");
+
+    // VS Code has it open again: its window shows, not the chat here.
+    place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Boss fight [VS Code, busy]"]);
+    tap(&mut program, &RowKey::Session("a".to_string()));
+    assert_eq!(*place.programs.shown.lock().unwrap(), [7, 7]);
+}
+
+/// One press on a folder opens the ones that lie alone in each other, down to
+/// the first with a file or with two folders in it; so does one on a group of
+/// "Skills & rules".
+#[test]
+fn folders_alone_in_each_other_open_together() {
+    let place: Place = Place::new("alone", &["main.rs"]);
+    for folder in ["java/com/moon/lander", "java/com/moon/rocket", "web/css", "web/js"] {
+        std::fs::create_dir_all(place.folder.join(folder)).expect("the folder can be made");
+    }
+    let facts: PathBuf = place.folder.join(".claude/memory/ai/public");
+    std::fs::create_dir_all(&facts).expect("the folder can be made");
+    std::fs::write(facts.join("fact.md"), "One").expect("the file can be written");
+    let mut program: Program<AppState> = place.start_and_look();
+    let opened = |program: &Program<AppState>| -> Vec<String> {
+        let mut keys: Vec<String> = content(program).opened_keys(PROJECT.lists).iter().filter_map(RowKey::of).map(|key| key.text()).filter(|key| key.contains('/')).collect();
+        keys.sort();
+        keys
+    };
+    tap(&mut program, &RowKey::File("web".to_string()));
+    assert_eq!(opened(&program), ["files/web"], "two folders in it");
+    tap(&mut program, &RowKey::File("java".to_string()));
+    assert_eq!(opened(&program), ["files/java", "files/java/com", "files/java/com/moon", "files/web"]);
+    assert!(page(&program).rows().iter().any(|row| row.path == "java/com/moon/lander"), "and shows what is in the last");
+
+    tap(&mut program, &RowKey::List(List::Files));
+    tap(&mut program, &RowKey::List(List::SkillsAndRules));
+    let of_rules: Vec<String> = opened(&program).into_iter().filter(|key| key.starts_with("group/")).collect();
+    assert_eq!(of_rules, ["group/project", "group/project/memory", "group/project/memory/ai/public"], "a list that holds one group opens it too");
 }
 
 /// A terminal opens in the project's folder, has a row, comes to the front
@@ -185,14 +280,14 @@ fn a_change_wakes_the_window() {
     let programs: Arc<StandIn> = Arc::new(StandIn { has_claude: true, ..StandIn::default() });
     programs.set_live(&[(1, "a", None, "busy", &folder)]);
     let (woken, wakes) = std::sync::mpsc::channel();
-    let watch: SessionWatch = SessionWatch::start(programs.clone(), folder.clone(), Some(Arc::new(move || woken.send(()).expect("the test waits"))));
+    let watch: SessionWatch = SessionWatch::start(programs.clone(), folder.clone(), None, Some(Arc::new(move || woken.send(()).expect("the test waits"))));
     let wait = |seconds: u64| wakes.recv_timeout(std::time::Duration::from_secs(seconds));
     assert!(wait(20).is_ok(), "the first list");
-    assert_eq!(watch.take().map(|live| live.len()), Some(1));
+    assert_eq!(watch.take().map(|look| look.live.len()), Some(1));
     assert!(wait(3).is_err() && watch.take().is_none(), "looked again, and nothing new");
     programs.set_live(&[(1, "a", None, "idle", &folder)]);
     assert!(wait(20).is_ok());
-    assert_eq!(watch.take().expect("a new list")[0].status, "idle");
+    assert_eq!(watch.take().expect("a new list").live[0].status, "idle");
 }
 
 /// The side pane with its sessions, the question and the box for a name, for

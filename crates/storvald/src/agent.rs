@@ -162,7 +162,7 @@ const NO_CONVERSATION: &str = "No conversation found";
 pub const DENIED: &str = "The person pressed Deny.";
 
 /// The text in `value`: itself, or the texts of its parts, a line each.
-fn text_in(value: &Value) -> String {
+pub(crate) fn text_in(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),

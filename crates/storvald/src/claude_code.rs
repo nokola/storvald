@@ -24,6 +24,52 @@ pub struct LiveSession {
     pub status: String,
     /// When it started, in milliseconds since 1970.
     pub started_ms: u64,
+    pub runs_in: RunsIn,
+}
+
+/// The program a session runs in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum RunsIn {
+    /// Storvald: one of its chats or terminals.
+    Storvald,
+    /// Another editor, by its name (`VS Code`).
+    Editor(String),
+    /// A terminal, or a program Storvald does not know.
+    #[default]
+    Terminal,
+}
+
+impl RunsIn {
+    /// Its name, as a sentence has it.
+    pub fn name(&self) -> &str {
+        match self {
+            RunsIn::Storvald => "Storvald",
+            RunsIn::Editor(name) => name,
+            RunsIn::Terminal => "a terminal",
+        }
+    }
+}
+
+/// The editor whose program's file is named `file` (`Code.exe`), as a person
+/// calls it. `None`: it is no editor Storvald knows.
+pub fn editor_named(file: &str) -> Option<&'static str> {
+    const EDITORS: [(&str, &str); 9] = [
+        ("code - insiders", "VS Code Insiders"),
+        ("code", "VS Code"),
+        ("vscodium", "VSCodium"),
+        ("cursor", "Cursor"),
+        ("windsurf", "Windsurf"),
+        ("zed", "Zed"),
+        ("idea", "IntelliJ IDEA"),
+        ("rustrover", "RustRover"),
+        ("devenv", "Visual Studio"),
+    ];
+    let file: String = file.to_lowercase();
+    let name: &str = file.trim_end_matches(".exe");
+    // On a Mac an editor's parts are `Code Helper (Plugin)`; JetBrains' files
+    // end in `64`.
+    let name: &str = name.split(" helper").next().unwrap_or(name).trim_end_matches("64");
+    EDITORS.iter().find(|(known, _)| *known == name).map(|(_, shown)| *shown)
 }
 
 /// A session as `claude agents --json` writes it. Every field but the first
@@ -56,7 +102,7 @@ pub fn parse_sessions(json: &str) -> Result<Vec<LiveSession>, String> {
         .filter_map(|line| serde_json::from_value::<AgentLine>(line).ok())
         .map(|line| {
             let name: Option<String> = line.name.filter(|name| !name.trim().is_empty() && !is_made_up(name, &line.cwd));
-            LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name, status: line.status.unwrap_or_default(), started_ms: line.started_at }
+            LiveSession { pid: line.pid, folder: line.cwd, id: line.session_id, name, status: line.status.unwrap_or_default(), started_ms: line.started_at, runs_in: RunsIn::default() }
         })
         .collect();
     sessions.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| a.id.cmp(&b.id)));
@@ -64,14 +110,15 @@ pub fn parse_sessions(json: &str) -> Result<Vec<LiveSession>, String> {
 }
 
 /// Whether `name` is what Claude Code lists a session as that has no name:
-/// the name of its folder and a number (`moon-lander-53` in `Moon Lander`).
+/// the name of its folder and two hexadecimal digits (`moon-lander-d9` in
+/// `Moon Lander`).
 ///
 /// Needed because Storvald keeps the first name a session has: that one would
 /// stay when Claude Code names the session after its first message.
-fn is_made_up(name: &str, folder: &Path) -> bool {
+pub fn is_made_up(name: &str, folder: &Path) -> bool {
     let letters = |text: &str| -> String { text.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
     let of_folder: String = folder.file_name().map(|name| letters(&name.to_string_lossy())).unwrap_or_default();
-    name.rsplit_once('-').is_some_and(|(start, number)| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()) && letters(start) == of_folder)
+    name.rsplit_once('-').is_some_and(|(start, number)| number.len() == 2 && number.chars().all(|digit| matches!(digit, '0'..='9' | 'a'..='f')) && letters(start) == of_folder)
 }
 
 /// Whether a session in the folder `inner` works in the project in
@@ -276,10 +323,11 @@ mod tests {
             {"pid": 3, "cwd": "/games/Moon Lander_2", "startedAt": 5, "sessionId": "c", "name": "moon-lander-2-53"},
             {"pid": 4, "cwd": "/games/Moon Lander_2", "startedAt": 4, "sessionId": "d", "name": "moon-lander-2-levels"},
             {"pid": 5, "cwd": "/games/moon", "startedAt": 3, "sessionId": "e", "name": "Level-2"},
+            {"pid": 6, "cwd": "/games/moon", "startedAt": 2, "sessionId": "f", "name": "moon-d9"},
             {"kind": "of a later version"}
         ]"#;
         let sessions: Vec<LiveSession> = parse_sessions(json).expect("a list");
-        assert_eq!(sessions.iter().map(|session| (session.pid, session.id.as_str(), session.name.as_deref(), session.status.as_str())).collect::<Vec<_>>(), [(2, "b", None, ""), (1, "a", Some("Boss fight"), "busy"), (3, "c", None, ""), (4, "d", Some("moon-lander-2-levels"), ""), (5, "e", Some("Level-2"), "")], "the last started first; a name made of the folder's and a number is none");
+        assert_eq!(sessions.iter().map(|session| (session.pid, session.id.as_str(), session.name.as_deref(), session.status.as_str())).collect::<Vec<_>>(), [(2, "b", None, ""), (1, "a", Some("Boss fight"), "busy"), (3, "c", None, ""), (4, "d", Some("moon-lander-2-levels"), ""), (5, "e", Some("Level-2"), ""), (6, "f", None, "")], "the last started first; a name made of the folder's and two digits is none");
         assert_eq!(parse_sessions("[]"), Ok(Vec::new()));
         assert!(parse_sessions("claude: not signed in").is_err());
     }
@@ -291,6 +339,16 @@ mod tests {
         assert!(!is_in("/games/moon2", "/games/moon") && !is_in("/games", "/games/moon") && !is_in("/games", ""));
         if cfg!(windows) {
             assert!(is_in(r"d:\Games\Moon", "D:/games/moon"), "one folder, written two ways");
+        }
+    }
+
+    #[test]
+    fn an_editor_is_known_by_its_file() {
+        for (file, name) in [("Code.exe", "VS Code"), ("Code - Insiders.exe", "VS Code Insiders"), ("Code Helper (Plugin)", "VS Code"), ("code", "VS Code"), ("rustrover64.exe", "RustRover"), ("Cursor", "Cursor")] {
+            assert_eq!(editor_named(file), Some(name), "{file}");
+        }
+        for file in ["explorer.exe", "pwsh.exe", "codex", "storvald.exe", ""] {
+            assert_eq!(editor_named(file), None, "{file}");
         }
     }
 

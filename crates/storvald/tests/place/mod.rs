@@ -9,7 +9,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
-use storvald::claude_code::{LiveSession, ProgramStart};
+use storvald::claude_code::{LiveSession, ProgramStart, RunsIn};
+use storvald::conversations::folder_of_project;
 use storvald::programs::{FromProgram, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
@@ -38,8 +39,10 @@ pub struct StandIn {
     /// What a chat's `claude` answers: a recorded one (`recorded`), from its
     /// first line on. Empty: what a test has it say (`ChatProgram::say`).
     pub recorded: Mutex<Vec<(bool, Value)>>,
-    /// The programs that have a window.
+    /// The programs that have a window, or an editor's over them.
     pub with_window: Mutex<Vec<u32>>,
+    /// Those that run in VS Code.
+    pub in_vs_code: Mutex<Vec<u32>>,
     pub shown: Mutex<Vec<u32>>,
 }
 
@@ -106,7 +109,7 @@ impl Programs for StandIn {
         Ok(pid)
     }
 
-    fn show_window(&self, pid: u32) -> bool {
+    fn show_window(&self, pid: u32, _folder: &Path) -> bool {
         let has_window: bool = self.with_window.lock().unwrap().contains(&pid);
         if has_window {
             self.shown.lock().unwrap().push(pid);
@@ -159,7 +162,16 @@ impl StandIn {
     }
 
     pub fn set_live(&self, live: &[(u32, &str, Option<&str>, &str, &Path)]) {
-        *self.live.lock().unwrap() = live.iter().map(|(pid, id, name, status, folder)| LiveSession { pid: *pid, folder: folder.to_path_buf(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0 }).collect();
+        let runs_in = |pid: &u32| {
+            if self.in_vs_code.lock().unwrap().contains(pid) {
+                RunsIn::Editor("VS Code".to_string())
+            } else if *pid >= 100 {
+                RunsIn::Storvald
+            } else {
+                RunsIn::Terminal
+            }
+        };
+        *self.live.lock().unwrap() = live.iter().map(|(pid, id, name, status, folder)| LiveSession { pid: *pid, folder: folder.to_path_buf(), id: id.to_string(), name: name.map(str::to_string), status: status.to_string(), started_ms: 0, runs_in: runs_in(pid) }).collect();
     }
 }
 
@@ -206,6 +218,13 @@ impl Place {
         program
     }
 
+    /// Claude Code's file of the conversation `id`, with `lines` in it.
+    pub fn keep_conversation(&self, id: &str, lines: &[Value]) {
+        let folder: PathBuf = folder_of_project(&self.claude, &self.folder);
+        std::fs::create_dir_all(&folder).expect("the folder can be made");
+        std::fs::write(folder.join(format!("{id}.jsonl")), lines.iter().map(|line| format!("{line}\n")).collect::<String>()).expect("the file can be written");
+    }
+
     /// The folders of the sessions Storvald started, in their order.
     pub fn sessions(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.folder.join(".storvald/sessions")).map(|entries| entries.filter_map(Result::ok).filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
@@ -216,6 +235,12 @@ impl Place {
 
 pub fn frame(program: &mut Program<AppState>) {
     program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
+}
+
+/// A line of a conversation's file: the person said `words` in VS Code, or
+/// Claude did.
+pub fn said_elsewhere(by: &str, words: &str, at: &str) -> Value {
+    serde_json::json!({ "type": by, "entrypoint": "claude-vscode", "timestamp": at, "message": { "role": by, "content": [{ "type": "text", "text": words }] } })
 }
 
 /// Frames until `is_it` says yes.

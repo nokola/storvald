@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::claude_code::is_made_up;
+use crate::conversations::file_of;
 use crate::settings::write_whole;
 
 /// The folder of the sessions, from the project's folder.
@@ -54,6 +56,25 @@ impl Session {
             (Some(day), Some(hour), Some(minute)) => format!("{day} {hour}:{minute}"),
             _ => self.folder.clone(),
         }
+    }
+
+    /// When it was started, in seconds since 1970, by its folder's name.
+    pub fn started(&self) -> Option<i64> {
+        let time = jiff::civil::DateTime::strptime("%Y-%m-%d-%H%M", self.folder.get(..15)?).ok()?;
+        Some(time.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()?.timestamp().as_second())
+    }
+
+    /// Whether there is something in it to go on with, of the project in
+    /// `project`: words said to Claude, or notes. `claude_folder`: where
+    /// Claude Code keeps its conversations.
+    ///
+    /// Needed because Claude Code writes a conversation's file with its first
+    /// message: a session closed before that shows "No conversation found" when
+    /// it is opened again (docs/todo-claude.md/CL37).
+    pub fn was_used(&self, project: &Path, claude_folder: &Path) -> bool {
+        let folder: PathBuf = self.path(project);
+        let has_words = |file: &&str| std::fs::read_to_string(folder.join(file)).is_ok_and(|text| !text.trim().is_empty());
+        [HUMAN_NOTES, AI_NOTES, crate::chat::FILE_NAME].iter().any(has_words) || self.conversations.iter().any(|id| file_of(claude_folder, project, id).is_some())
     }
 
     /// The conversation it goes on with: its last.
@@ -155,7 +176,10 @@ pub fn sessions_of(project: &Path) -> Vec<Session> {
         .filter_map(|entry| {
             let folder: String = entry.file_name().to_string_lossy().into_owned();
             let json: String = std::fs::read_to_string(entry.path().join(FILE_NAME)).ok()?;
-            Some(Session { folder, ..serde_json::from_str(&json).ok()? })
+            let session: Session = serde_json::from_str(&json).ok()?;
+            // Storvald kept such a name once, in place of the one Claude gives.
+            let name: Option<String> = session.name.filter(|name| !is_made_up(name, project));
+            Some(Session { folder, name, conversations: session.conversations })
         })
         .collect();
     sessions.sort_by(|a, b| b.folder.cmp(&a.folder));
@@ -232,6 +256,37 @@ mod tests {
         // One that is broken leaves the others.
         std::fs::write(project.join(".storvald/sessions/2026-12-18-2214-boss-fight/session.json"), "{").expect("the file can be written");
         assert_eq!(sessions_of(&project).len(), 2);
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    /// One closed before anything was said is nothing to go on with; a
+    /// message, a chat's words or a note make it something.
+    #[test]
+    fn a_session_nothing_was_said_in_was_not_used() {
+        let project: PathBuf = test_folder("used");
+        let claude: PathBuf = project.join("claude");
+        let session: Session = make_session(&project, "2026-12-18-2214", "menu", "a").expect("the folder is made");
+        assert!(session.started().is_some_and(|at| at > 1_797_000_000));
+        assert!(!session.was_used(&project, &claude));
+        std::fs::write(session.path(&project).join(crate::chat::FILE_NAME), "").expect("written");
+        assert!(!session.was_used(&project, &claude), "an empty chat");
+        std::fs::create_dir_all(claude.join("projects/any")).expect("the folder can be made");
+        std::fs::write(claude.join("projects/any/a.jsonl"), "{}").expect("written");
+        assert!(session.was_used(&project, &claude));
+        let noted: Session = make_session(&project, "2026-12-18-2215", "", "b").expect("the folder is made");
+        std::fs::write(noted.path(&project).join(HUMAN_NOTES), "Ship on Friday").expect("written");
+        assert!(noted.was_used(&project, &claude));
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    /// A name Claude Code made up is none, also one that was kept.
+    #[test]
+    fn a_made_up_name_is_no_name() {
+        let project: PathBuf = test_folder("Moon Lander");
+        let folder: String = project.file_name().expect("a name").to_string_lossy().to_lowercase().replace([' ', '_'], "-");
+        make_session(&project, "2026-12-18-2214", &format!("{folder}-d9"), "a").expect("the folder is made");
+        make_session(&project, "2026-12-18-2213", &format!("{folder}-levels"), "b").expect("the folder is made");
+        assert_eq!(sessions_of(&project).iter().map(|session| session.name.is_some()).collect::<Vec<_>>(), [false, true]);
         let _ = std::fs::remove_dir_all(&project);
     }
 

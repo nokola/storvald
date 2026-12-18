@@ -5,12 +5,13 @@
 //! says which sessions run and sees what was started, with no window on the
 //! screen and no use of the person's plan.
 
+use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use crate::claude_code::{LiveSession, ProgramStart, find_claude, left_out_of, own_variables, parse_sessions};
+use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
 
 /// What a program started with `Programs::start_piped` said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,11 +47,11 @@ pub trait Programs: Send + Sync {
     fn open_terminal(&self, start: &ProgramStart, when_ended: Box<dyn FnOnce() + Send>) -> Result<u32, String>;
 
     /// Brings the window the program with the id `pid` shows in to the
-    /// front.
+    /// front: its own, else the one of the editor it runs in. Of an editor's
+    /// windows, the one with `folder` open.
     ///
-    /// Returns false when it has none: it runs in another program, as a
-    /// session of an editor does.
-    fn show_window(&self, pid: u32) -> bool;
+    /// Returns false when there is none Storvald can find.
+    fn show_window(&self, pid: u32, folder: &Path) -> bool;
 
     /// Starts `start` with no window, and calls `hear` with each line it
     /// writes and with its end. It ends with Storvald, however that ends.
@@ -78,6 +79,9 @@ pub fn shell_in(folder: &Path) -> ProgramStart {
 pub struct OsPrograms {
     /// Where `claude` is, once it was found.
     claude: OnceLock<PathBuf>,
+    /// What each session runs in, by its program's id and start: the programs
+    /// of the PC are looked through once for each.
+    runs_in: Mutex<HashMap<(u32, u64), RunsIn>>,
 }
 
 impl Programs for OsPrograms {
@@ -101,7 +105,13 @@ impl Programs for OsPrograms {
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
-        parse_sessions(&String::from_utf8_lossy(&output.stdout))
+        let mut sessions: Vec<LiveSession> = parse_sessions(&String::from_utf8_lossy(&output.stdout))?;
+        let mut known = self.runs_in.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut running: Option<RunningPrograms> = None;
+        for session in &mut sessions {
+            session.runs_in = known.entry((session.pid, session.started_ms)).or_insert_with(|| running.get_or_insert_with(RunningPrograms::now).runs_in(session.pid)).clone();
+        }
+        Ok(sessions)
     }
 
     fn open_terminal(&self, start: &ProgramStart, when_ended: Box<dyn FnOnce() + Send>) -> Result<u32, String> {
@@ -117,8 +127,8 @@ impl Programs for OsPrograms {
         Ok(pid)
     }
 
-    fn show_window(&self, pid: u32) -> bool {
-        show_window_of(pid)
+    fn show_window(&self, pid: u32, folder: &Path) -> bool {
+        show_window_of(pid, None) || RunningPrograms::now().editor_of(pid).is_some_and(|(editor, _)| show_window_of(editor, folder.file_name().map(|name| name.to_string_lossy()).as_deref()))
     }
 
     fn start_piped(&self, start: ProgramStart, mut hear: HearProgram) -> Sender<String> {
@@ -131,6 +141,90 @@ impl Programs for OsPrograms {
         });
         to_program
     }
+}
+
+/// The programs that run on the PC: each with the one that started it and its
+/// file's name.
+struct RunningPrograms(HashMap<u32, (u32, String)>);
+
+impl RunningPrograms {
+    fn now() -> RunningPrograms {
+        RunningPrograms(running_programs())
+    }
+
+    /// The programs over `pid`: the one that started it, the one that started
+    /// that, and so on, each with its file's name.
+    ///
+    /// Gotcha: the OS gives the id of a program that has ended to another, so
+    /// a chain can come back to itself.
+    fn over(&self, pid: u32) -> impl Iterator<Item = (u32, &str)> {
+        /// More than any session is deep.
+        const MOST: usize = 16;
+        let above = |pid: u32| self.0.get(&pid).and_then(|(parent, _)| Some((*parent, self.0.get(parent)?.1.as_str())));
+        std::iter::successors(above(pid), move |(pid, _)| above(*pid)).take(MOST)
+    }
+
+    /// The editor `pid` runs in, its topmost program, and what it is called.
+    /// `None`: it runs in Storvald, or in no editor.
+    ///
+    /// The topmost: VS Code starts a session from a program of its own that
+    /// has no window.
+    fn editor_of(&self, pid: u32) -> Option<(u32, &'static str)> {
+        self.over(pid).take_while(|(above, _)| *above != std::process::id()).filter_map(|(above, file)| Some((above, editor_named(file)?))).last()
+    }
+
+    fn runs_in(&self, pid: u32) -> RunsIn {
+        if self.over(pid).any(|(above, _)| above == std::process::id()) {
+            RunsIn::Storvald
+        } else {
+            self.editor_of(pid).map_or(RunsIn::Terminal, |(_, name)| RunsIn::Editor(name.to_string()))
+        }
+    }
+}
+
+/// Every program that runs, by its id: the id of the one that started it, and
+/// its file's name. Empty when the OS does not say.
+#[cfg(windows)]
+fn running_programs() -> HashMap<u32, (u32, String)> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    let mut programs: HashMap<u32, (u32, String)> = HashMap::new();
+    // SAFETY: the snapshot is a handle of this function's own, closed at its
+    // end. `entry` is a plain block of numbers and letters that says its own
+    // size, as Windows asks, and is written during the calls alone.
+    unsafe {
+        let snapshot: HANDLE = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return programs;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut is_there: bool = Process32FirstW(snapshot, &raw mut entry) != 0;
+        while is_there {
+            let length: usize = entry.szExeFile.iter().position(|letter| *letter == 0).unwrap_or(entry.szExeFile.len());
+            programs.insert(entry.th32ProcessID, (entry.th32ParentProcessID, String::from_utf16_lossy(&entry.szExeFile[..length])));
+            is_there = Process32NextW(snapshot, &raw mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    programs
+}
+
+#[cfg(not(windows))]
+fn running_programs() -> HashMap<u32, (u32, String)> {
+    let Ok(output) = std::process::Command::new("ps").args(["-A", "-o", "pid=,ppid=,comm="]).output() else { return HashMap::new() };
+    programs_in(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Reads what `ps -A -o pid=,ppid=,comm=` prints: a program a line.
+#[cfg(any(test, not(windows)))]
+fn programs_in(lines: &str) -> HashMap<u32, (u32, String)> {
+    let program = |line: &str| {
+        let (pid, rest): (&str, &str) = line.trim_start().split_once(' ')?;
+        let (parent, file): (&str, &str) = rest.trim_start().split_once(' ')?;
+        Some((pid.parse().ok()?, (parent.parse().ok()?, file.trim().rsplit('/').next().unwrap_or_default().to_string())))
+    };
+    lines.lines().filter_map(program).collect()
 }
 
 /// How much of what a program said of its own troubles is kept.
@@ -291,17 +385,19 @@ fn in_terminal(start: &ProgramStart) -> Result<std::process::Command, String> {
     Ok(whole.command())
 }
 
-/// Brings the window of the console program `pid` to the front, out of the
-/// task bar when it is down there.
+/// Brings the window of the program `pid` to the front, out of the task bar
+/// when it is down there. Of several, the one in front of the others, and
+/// before it one whose title has `word`.
 ///
 /// Returns false when no window is its.
 #[cfg(windows)]
-fn show_window_of(pid: u32) -> bool {
+fn show_window_of(pid: u32, word: Option<&str>) -> bool {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GA_ROOTOWNER, GetAncestor, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GA_ROOTOWNER, GetAncestor, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow};
 
-    struct Search {
+    struct Search<'a> {
         pid: u32,
+        word: Option<&'a str>,
         found: HWND,
     }
 
@@ -311,7 +407,7 @@ fn show_window_of(pid: u32) -> bool {
     unsafe extern "system" fn look_at(window: HWND, search: LPARAM) -> BOOL {
         // SAFETY: `EnumWindows` below hands on the address of its `search`,
         // which lives until that call returns.
-        let search: &mut Search = unsafe { &mut *(search as *mut Search) };
+        let search: &mut Search<'_> = unsafe { &mut *(search as *mut Search<'_>) };
         let mut owner: u32 = 0;
         // SAFETY: `window` is one Windows just named, `owner` a local.
         unsafe { GetWindowThreadProcessId(window, &mut owner) };
@@ -320,14 +416,28 @@ fn show_window_of(pid: u32) -> bool {
         }
         // SAFETY: both only read `window`, and say 0 of one that is gone.
         let shown: HWND = unsafe { GetAncestor(window, GA_ROOTOWNER) };
-        if shown != 0 && unsafe { IsWindowVisible(shown) } != 0 {
+        if shown == 0 || unsafe { IsWindowVisible(shown) } == 0 {
+            return 1;
+        }
+        let Some(word) = search.word else {
             search.found = shown;
             return 0;
+        };
+        let mut title: [u16; 512] = [0; 512];
+        // SAFETY: Windows writes no more than the length it is told.
+        let length: i32 = unsafe { GetWindowTextW(shown, title.as_mut_ptr(), title.len() as i32) };
+        let title: String = String::from_utf16_lossy(&title[..usize::try_from(length).unwrap_or_default()]);
+        if title.is_empty() {
+            return 1;
         }
-        1
+        let has_word: bool = title.contains(word);
+        if has_word || search.found == 0 {
+            search.found = shown;
+        }
+        BOOL::from(!has_word)
     }
 
-    let mut search: Search = Search { pid, found: 0 };
+    let mut search: Search<'_> = Search { pid, word, found: 0 };
     // SAFETY: `look_at` takes `search` back as what it is, and no call of it
     // outlives this one.
     unsafe { EnumWindows(Some(look_at), &raw mut search as LPARAM) };
@@ -345,6 +455,31 @@ fn show_window_of(pid: u32) -> bool {
 }
 
 #[cfg(not(windows))]
-fn show_window_of(_pid: u32) -> bool {
+fn show_window_of(_pid: u32, _word: Option<&str>) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Red when a session of VS Code reads as a terminal's, one Storvald
+    /// started as another program's, or a chain that ends in itself is
+    /// followed for ever.
+    #[test]
+    fn a_session_runs_in_the_program_over_it() {
+        let own: u32 = std::process::id();
+        let running = RunningPrograms(programs_in(&format!("    1     0 /sbin/init\n   20     1 /opt/vscode/code\n   21    20 code\n   22    21 claude\n   30     1 zsh\n   31    30 claude\n{own}    20 storvald\n   41 {own} claude\n   51    52 a\n   52    51 b\nnot a program\n")));
+        assert_eq!(running.editor_of(22), Some((20, "VS Code")), "its topmost program has the window");
+        assert_eq!([22, 31, 41, 51, 99].map(|pid| running.runs_in(pid)), [RunsIn::Editor("VS Code".to_string()), RunsIn::Terminal, RunsIn::Storvald, RunsIn::Terminal, RunsIn::Terminal]);
+        assert_eq!(running.editor_of(41), None, "Storvald itself was started in VS Code");
+    }
+
+    /// The OS is asked: this test's own program is among those that run.
+    #[test]
+    fn the_programs_that_run_are_listed() {
+        let running: HashMap<u32, (u32, String)> = running_programs();
+        let (_, file): &(u32, String) = running.get(&std::process::id()).expect("this program runs");
+        assert!(file.starts_with("storvald"), "{file}");
+    }
 }

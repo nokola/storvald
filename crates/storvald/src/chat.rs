@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, ClaudeAgent, Question, ToolCall};
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
 use crate::claude_code::ProgramStart;
+use crate::conversations::{Talk, file_of, talk_in};
 use crate::programs::Programs;
 use crate::session_watch::Wake;
+use crate::sessions::{Session, sessions_of};
 
 /// The chat's file in its session's folder.
 pub const FILE_NAME: &str = "chat.jsonl";
@@ -83,11 +85,22 @@ const STOPPING: &str = "Stopping…";
 /// What a chat says whose conversation Claude Code deleted.
 const FORGOT: &str = "Claude Code does not have this conversation any more. It starts a new one, and does not know what is above.";
 
+/// What a chat says whose start, or all of it, was held elsewhere and is not
+/// shown.
+const SAID_BEFORE: &str = "What was said before this is in Claude Code. Claude knows it.";
+
+/// How much later than a chat's last piece Claude Code's own file may be
+/// written with nothing new in it, in seconds: it adds lines of its own after
+/// a turn.
+const WRITTEN_AFTER: i64 = 10;
+
 /// What a chat is now.
 #[derive(Default)]
 struct State {
     /// Its file was read.
     is_loaded: bool,
+    /// Its last finished piece.
+    newest: Option<Piece>,
     /// All of it as Markdown, the words that still arrive too. Only ever
     /// grows: a page keeps how much of it it has.
     markdown: String,
@@ -144,25 +157,28 @@ pub struct Chat {
     /// The session's folder's name.
     pub session: String,
     file: PathBuf,
+    claude_folder: Option<PathBuf>,
     state: Mutex<State>,
     wake: Option<Wake>,
 }
 
 impl Chat {
     /// The chat whose file is `file`, of the session `session` of the project
-    /// in `project`. Reads nothing yet (`load`). `wake` has the window draw a
-    /// frame.
-    pub fn new(project: &Path, session: &str, file: PathBuf, wake: Option<Wake>) -> Arc<Chat> {
-        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, state: Mutex::new(State::default()), wake })
+    /// in `project`. Reads nothing yet (`load`). `claude_folder`: where Claude
+    /// Code keeps what was said in it elsewhere; `None`: not looked at. `wake`
+    /// has the window draw a frame.
+    pub fn new(project: &Path, session: &str, file: PathBuf, claude_folder: Option<PathBuf>, wake: Option<Wake>) -> Arc<Chat> {
+        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, claude_folder, state: Mutex::new(State::default()), wake })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// All that was said, as Markdown: read from its file at the first call.
+    /// All that was said, as Markdown: read from its file at the first call,
+    /// and what was said in it elsewhere since.
     ///
-    /// WARNING: reads the disk then: call it on a thread.
+    /// WARNING: reads the disk: call it on a thread.
     pub fn load(&self) -> String {
         let mut state = self.state();
         if !state.is_loaded {
@@ -173,12 +189,51 @@ impl Chat {
             for piece in pieces_in(&text) {
                 state.has_begun |= piece.by == Author::You;
                 add_to(&mut markdown, &mut last, &piece);
+                state.newest = Some(piece);
             }
             (state.markdown, state.last) = (markdown, last);
+            self.catch_up(&mut state);
             // Said before the file was read.
             self.say_what_waits(&mut state);
+        } else if state.agent.is_none() {
+            self.catch_up(&mut state);
         }
         state.markdown.clone()
+    }
+
+    /// Adds what was said in the chat's conversation elsewhere since its last
+    /// piece: in another editor, in a terminal. All of it for a conversation
+    /// that was never open here.
+    ///
+    /// Gotcha: Claude Code's file is in a form of its own, which may change
+    /// (`conversations`). When none of it can be read, the chat says where the
+    /// talk is, and goes on.
+    fn catch_up(&self, state: &mut State) {
+        let Some(claude_folder) = &self.claude_folder else { return };
+        let session: Option<Session> = sessions_of(&self.project).into_iter().find(|session| session.folder == self.session);
+        let Some(file) = session.as_ref().and_then(Session::conversation).and_then(|id| file_of(claude_folder, &self.project, id)) else { return };
+        state.has_begun = true;
+        let newest: Option<Piece> = state.newest.clone();
+        let is_up_to_date: bool = newest.as_ref().is_some_and(|newest| {
+            let written: Option<i64> = std::fs::metadata(&file).and_then(|is| is.modified()).ok().and_then(|at| jiff::Timestamp::try_from(at).ok()).map(|at| at.as_second());
+            let said: Option<i64> = newest.at.parse::<jiff::civil::DateTime>().ok().and_then(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()).map(|at| at.timestamp().as_second());
+            written.zip(said).is_some_and(|(written, said)| written <= said + WRITTEN_AFTER)
+        });
+        if is_up_to_date {
+            return;
+        }
+        let talk: Option<Talk> = talk_in(&file, &self.project);
+        match newest {
+            None => {
+                if talk.as_ref().is_none_or(|talk| talk.is_cut) {
+                    self.keep(state, Author::Storvald, SAID_BEFORE.to_string());
+                }
+                talk.iter().flat_map(|talk| &talk.pieces).for_each(|piece| self.add(state, piece));
+            }
+            // A piece is as old here as it is there, or a moment younger: the
+            // last one may be in both.
+            Some(newest) => talk.iter().flat_map(|talk| &talk.pieces).filter(|piece| piece.at > newest.at && (piece.by, &piece.text) != (newest.by, &newest.text)).for_each(|piece| self.add(state, piece)),
+        }
     }
 
     /// What there is beyond the first `shown` bytes of its Markdown, and what
@@ -420,10 +475,14 @@ impl Chat {
 
     /// Adds a finished piece to what shows and to the file.
     fn keep(&self, state: &mut State, by: Author, text: String) {
-        let piece: Piece = Piece { at: now(), by, text };
+        self.add(state, &Piece { at: now(), by, text });
+    }
+
+    /// As `keep`, with the time `piece` has.
+    fn add(&self, state: &mut State, piece: &Piece) {
         let State { markdown, last, .. } = &mut *state;
-        add_to(markdown, last, &piece);
-        self.append(state, &piece);
+        add_to(markdown, last, piece);
+        self.append(state, piece);
     }
 
     /// Adds a finished piece that shows already to the file.
@@ -437,6 +496,7 @@ impl Chat {
         if piece.text.trim().is_empty() {
             return;
         }
+        state.newest = Some(piece.clone());
         let write = || -> std::io::Result<()> {
             let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
             let line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;
