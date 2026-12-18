@@ -144,6 +144,14 @@ pub fn data_folder() -> PathBuf {
     turbodot::app_data_dir(crate::TITLE)
 }
 
+/// The folder Claude Code keeps the person's own rules, memory and skills
+/// in: the one its variable `CLAUDE_CONFIG_DIR` names, `~/.claude` without.
+///
+/// Returns `None` when the person has no home folder.
+pub fn claude_folder() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR").filter(|folder| !folder.is_empty()).map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".claude")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

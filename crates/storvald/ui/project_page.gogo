@@ -1,8 +1,9 @@
 // A project's page: what the window shows under its strip while the
-// project's tab is picked. Its panes are a Dock's: the project's folders
-// and files at the left, a folder's read when it opens, and the open files
-// beside them, each a page of its own under a tab (`file_page.gogo`). The person sizes the panes; the
-// page opens with them as they were left (`src/project_page.rs`).
+// project's tab is picked. Its panes are a Dock's: at the left the side
+// pane, with the project's todo files, its skills and rules, and its folders
+// and files, and beside it the open files, each a page of its own under a
+// tab (`file_page.gogo`). The person sizes the panes; the page opens with
+// them as they were left (`src/project_page.rs`).
 uses "look.gogo"
 uses "progress_bar.gogo"
 
@@ -26,7 +27,7 @@ View projectPage background=$back {
         template Splitter color=$rule
         layout Row {
             // Dragged wider, it makes room for long file names.
-            Pane fileTree title="Files", close_button=gone, width=300, min_width=160, background=$side {
+            Pane sidePane title="Project", icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$side {
                 Column width=fill, height=fill {
                     // 14 at the right, here and in the rows: the tree's scroll bar
                     // lies over the last 10.
@@ -38,6 +39,9 @@ View projectPage background=$back {
                         }
                         Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
                     }
+                    // Every list of the side pane in one tree: one scroll bar, one
+                    // picked row. A list is a row that opens like a folder.
+                    //
                     // The tree runs from edge to edge of its side, so a row takes
                     // the mouse on all of it: the room at its left is the row's.
                     // A row's arrow is a picture of its own: `when opened` turns
@@ -47,10 +51,57 @@ View projectPage background=$back {
                     // with it.
                     // `row_height=`: rows are made for the files in view only, so a
                     // folder of thousands opens as fast as a small one.
-                    Tree files width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=FilePressed, on:double_click=FileKept, on:open=FolderOpened {
+                    Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened {
+                        // A list's own row. At its right, how much of all the todo
+                        // files is done, or how many files stay on this PC.
+                        template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="" {
+                            Row width=fill, height=fill, padding_left=10, padding_right=14 {
+                                Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
+                                Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=center, font_size=13, bold=true, font_color=$ink
+                                Label warning text=$warning, valign=center, font_size=12, font_color=$warn
+                                Label percentText text=$percent_text, valign=center, font_size=12, font_color=$ink
+                            }
+                            when opened arrow.source="res://assets/icons/arrow-open.svg"
+                            when hovered background=$hover
+                            when selected background=$pick
+                            when held background=$pick
+                        }
+                        // A row that holds others and is no folder of the project
+                        // ("Memory", "Done"), with how many files are in it.
+                        template TreeItem for_type=group, $title="", $count="" {
+                            Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
+                                Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                Label count text=$count, font_size=12, font_color=$dim
+                            }
+                            when opened arrow.source="res://assets/icons/arrow-open.svg"
+                            when hovered background=$hover
+                            when selected background=$pick
+                            when held background=$pick
+                        }
+                        // What a person must know of the rows under it. Two lines
+                        // at the side pane's own width; a press shows what it
+                        // speaks of.
+                        template TreeItem for_type=note, row_height=40, $title="" {
+                            Row width=fill, padding=4, padding_left=30, padding_right=14 {
+                                Label title text=$title, width=fill, wrap=true, font_size=12, font_color=$warn
+                            }
+                            when hovered background=$hover
+                            when selected background=$pick
+                            when held background=$pick
+                        }
+                        // What a list with nothing in it says. Nothing to press:
+                        // it stays as it is under the mouse.
+                        template TreeItem for_type=words, $title="" {
+                            Row width=fill, padding=4, padding_left=30, padding_right=14 {
+                                Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$dim
+                            }
+                            when selected background=#00000000
+                            when held background=#00000000
+                        }
                         // A todo file (`todo*.md`) with items that have a status (TODO,
-                        // DONE, …): how much of them is completed, and what is left. The
-                        // page counts again as the file is saved.
+                        // DONE, …), in Todos and in Files: how much of them is completed,
+                        // and what is left. The page counts again as the file is saved.
                         template TreeItem for_type=tracker, row_height=48, $title="", $icon="", $left="", $percent=0, $percent_text="" {
                             // 30: where a file's icon starts beside its arrow's
                             // room. Its icon is the checked box once all of it
@@ -58,8 +109,10 @@ View projectPage background=$back {
                             Row padding=4, padding_left=30, padding_right=14, spacing=4 {
                                 Image trackerIcon source=$icon, width=16, height=16
                                 Column width=fill, spacing=2 {
-                                    Row width=fill {
-                                        Label trackerTitle text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                    Row width=fill, spacing=6 {
+                                        // Two of one name in Todos say their whole
+                                        // path: cut, it keeps the name.
+                                        Label trackerTitle text=$title, width=fill, clip_text=path, font_size=13, font_color=$ink
                                         Label percentText text=$percent_text, font_size=12, font_color=$ink
                                     }
                                     Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
@@ -70,6 +123,7 @@ View projectPage background=$back {
                             when selected background=$pick
                             when held background=$pick
                         }
+                        // A folder, and every other file.
                         template TreeItem $title="", $icon="", $percent_text="" {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
@@ -92,11 +146,9 @@ View projectPage background=$back {
                             when selected background=$pick
                             when held background=$pick
                         }
-                        empty {
-                            Column padding=10 { Label noFiles text="This folder is empty.", font_size=13, font_color=$dim }
-                        }
-                        repeat rows by $item.path {
-                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_file, title=$item.name, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text
+                        empty { }
+                        repeat rows by $item.key {
+                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count
                         }
                     }
                 }

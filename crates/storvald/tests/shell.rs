@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
+use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
 use storvald::ui::{home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
@@ -346,13 +347,13 @@ fn the_window_opens_as_it_was_left() {
         frame(&mut program, 0.0);
         program
     };
-    /// The tree's rows in view with their places, the selected ones, what
-    /// open file shows, and how wide the tree is.
+    /// The side pane's rows in view with their places, the selected ones,
+    /// what open file shows, and how wide the side pane is.
     type Looks = (Vec<(String, f32)>, Vec<ItemKey>, String, f32);
     fn looks(program: &Program<AppState>) -> Looks {
         let ui: &PageUi = content(program);
         let layout = ui.layout().expect("laid out");
-        let view: RectEpx = layout.rect(PROJECT.files);
+        let view: RectEpx = layout.rect(PROJECT.lists);
         let mut rows: Vec<(String, f32)> = ui
             .rows(PROJECT.rows)
             .into_iter()
@@ -362,7 +363,7 @@ fn the_window_opens_as_it_was_left() {
             .collect();
         rows.sort_by(|a, b| a.1.total_cmp(&b.1));
         let shown: Option<NodeId> = ui.rows(PROJECT.open_files).into_iter().find(|pane| layout.rect(*pane).w > Epx::ZERO);
-        (rows, ui.selected_keys(PROJECT.files), shown.map(|pane| format!("{:?}", ui.row_key(pane))).unwrap_or_default(), layout.rect(PROJECT.file_tree).w.0)
+        (rows, ui.selected_keys(PROJECT.lists), shown.map(|pane| format!("{:?}", ui.row_key(pane))).unwrap_or_default(), layout.rect(PROJECT.side_pane).w.0)
     }
 
     let mut program: Program<AppState> = start();
@@ -373,23 +374,24 @@ fn the_window_opens_as_it_was_left() {
     tap_tab(&mut program, SHELL.home, 3.0);
     open(&mut program, &lander, 4.0);
     let mut t: f64 = 5.0;
-    let mut tap_row = |program: &mut Program<AppState>, path: &str| {
-        let row: NodeId = content(program).rows(PROJECT.rows).into_iter().find(|row| content(program).row_key(*row) == Some(&ItemKey::from(path))).expect("a row in view");
+    let mut tap_row = |program: &mut Program<AppState>, key: &RowKey| {
+        let row: NodeId = content(program).rows(PROJECT.rows).into_iter().find(|row| content(program).row_key(*row) == Some(&ItemKey::from(key))).expect("a row in view");
         let rect: RectEpx = content(program).layout().expect("laid out").rect(row);
         t += 1.0;
         tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
     };
-    tap_row(&mut program, "docs");
-    tap_row(&mut program, "docs/old");
-    tap_row(&mut program, "docs/old/todo-03.md");
+    let file = |path: &str| RowKey::File(path.to_string());
+    for key in [RowKey::List(List::SkillsAndRules), file("docs"), file("docs/old"), file("docs/old/todo-03.md")] {
+        tap_row(&mut program, &key);
+    }
     for _ in 0..12 {
-        let at: PointEpx = content(&program).layout().expect("laid out").rect(PROJECT.files).center();
+        let at: PointEpx = content(&program).layout().expect("laid out").rect(PROJECT.lists).center();
         program.wheel(at, -3.0, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
     }
     read_to_the_end(&mut program);
     // The files made 80 wider, by the bar beside them.
-    let side: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.file_tree);
+    let side: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.side_pane);
     for (phase, x) in [(Phase::Down, side.right()), (Phase::Move, side.right() + Epx(80.0)), (Phase::Up, side.right() + Epx(80.0))] {
         program.touch(phase, PointEpx { x, y: side.y + Epx(200.0) }, 60.0);
         frame(&mut program, 1.0 / 60.0);
@@ -398,12 +400,14 @@ fn the_window_opens_as_it_was_left() {
         frame(&mut program, 1.0 / 60.0);
     }
     let left: Looks = looks(&program);
-    assert!(left.0.first().is_some_and(|(key, _)| key.contains("docs/")) && left.0.len() > 8, "scrolled into the files: {:?}", left.0);
-    assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from("docs/old/todo-03.md")], "Some(Str(\"docs/old/todo-03.md\"))"));
+    assert!(left.0.first().is_some_and(|(key, _)| key.contains("files/docs/")) && left.0.len() > 8, "scrolled into the files: {:?}", left.0);
+    assert_eq!((left.1.clone(), left.2.as_str()), (vec![ItemKey::from(&file("docs/old/todo-03.md"))], "Some(Str(\"docs/old/todo-03.md\"))"));
     assert_eq!(left.3, 380.0);
     program.quitting();
 
     let mut again: Program<AppState> = start();
+    let is_open = |program: &Program<AppState>, list: List| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::List(list)));
+    assert_eq!(List::ALL.map(|list| is_open(&again, list)), [false, true, true], "the lists that were open");
     assert_eq!(tab_folders(&again), [notes.clone(), lander.clone()]);
     assert_eq!((picked(&again), shown_project(&again)), (Some(tab_of(&lander)), Some(lander.clone())));
     assert_eq!(looks(&again), left, "in the first frame");
@@ -439,6 +443,7 @@ fn the_window_opens_as_it_was_left() {
     home.quitting();
     let gone: Program<AppState> = start();
     assert_eq!(shown_project(&gone), Some(lander));
-    assert_eq!(content(&gone).text_of(PROJECT.no_files), Some("Missing folder"));
+    let says: Vec<&str> = gone.child_page::<ProjectPage>(SHELL.content).expect("the project's page").side_rows().iter().filter(|row| row.key == RowKey::Words(List::Files)).map(|row| row.title.as_str()).collect();
+    assert_eq!(says, ["Missing folder"]);
     let _ = std::fs::remove_dir_all(&folder);
 }

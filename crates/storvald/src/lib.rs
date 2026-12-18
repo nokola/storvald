@@ -23,6 +23,9 @@
 //!   between runs too.
 //! - [`project_files`]: what lies in a project's folder, read on a
 //!   thread.
+//! - [`ai_files`]: the rules, the memory and the skills an AI agent reads
+//!   there.
+//! - [`side_rows`]: the rows of a project page's side pane.
 //! - [`call`]: what a call of the command asks for.
 //!
 //! Pages run on TurboDot: [`program`] makes them with no window, the
@@ -33,6 +36,7 @@ use std::path::{Path, PathBuf};
 use turbodot::{AppHost, IntoPage, Program};
 
 pub mod about_page;
+pub mod ai_files;
 pub mod call;
 pub mod file_page;
 pub mod home_page;
@@ -43,6 +47,7 @@ pub mod project_files;
 pub mod project_page;
 pub mod settings;
 pub mod shell_page;
+pub mod side_rows;
 pub mod skills;
 pub mod skills_page;
 pub mod tracker;
@@ -78,6 +83,9 @@ pub struct AppState {
     /// Folder the files of both are in. `None`: kept nowhere, as in a
     /// test.
     pub data_folder: Option<PathBuf>,
+    /// The person's own rules, memory and skills, for every project
+    /// (`~/.claude`). `None`: not looked at, as in a test.
+    pub claude_folder: Option<PathBuf>,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
 }
@@ -210,6 +218,12 @@ pub struct Start {
     /// `tabs.json` are read from it, once, and written to it as they
     /// change. `None`: a first start, kept nowhere.
     pub data_folder: Option<PathBuf>,
+    /// Folder of the person's own rules, memory and skills
+    /// (`settings::claude_folder`). `None`: a project's page lists the
+    /// project's alone.
+    ///
+    /// Needed so a test lists no file of the PC it runs on.
+    pub claude_folder: Option<PathBuf>,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -231,7 +245,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

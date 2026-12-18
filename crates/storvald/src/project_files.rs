@@ -6,10 +6,11 @@
 //! holds nothing up.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use crate::ai_files::{AiFiles, AiFolders};
 use crate::tracker::{Progress, progress_of};
 
 /// The one folder of a project that is never shown nor looked into: git's
@@ -186,6 +187,8 @@ pub(crate) struct Read {
     pub is_there: bool,
     /// The rows of the folder and of the open folders in it.
     pub rows: Vec<FileRow>,
+    /// The rules, the memory and the skills an AI agent reads there.
+    pub ai_files: AiFiles,
     /// What each file that was counted tracks. A read of what shows may
     /// not come to all of them; a read of everything does.
     pub counted: HashMap<String, Option<Progress>>,
@@ -203,43 +206,48 @@ pub(crate) struct Reading {
 }
 
 impl Reading {
-    /// Reads what the project in `folder` shows with the folders `open`
-    /// open, and counts the todo files among it for a short time, the ones
-    /// from the row `top` on first.
+    /// Reads what the project in `folders` shows with the folders `open`
+    /// open, and counts for a short time the files `todos`, then the todo
+    /// files among the rows, the ones from the row `top` on first.
     ///
-    /// Needed from there: those are the files in view.
-    pub fn shown(folder: PathBuf, open: HashSet<String>, top: Option<String>) -> Reading {
-        Reading::start(folder, open, move |folder, open| {
+    /// Needed from there: those are the files in view. `todos` are the ones
+    /// the list Todos shows before the project was looked through.
+    pub fn shown(folders: AiFolders, open: HashSet<String>, top: Option<String>, todos: Vec<String>) -> Reading {
+        Reading::start(folders, open, move |folders, open| {
             let started: Instant = Instant::now();
+            let folder: &Path = &folders.project;
             let rows: Vec<FileRow> = project_rows(folder, &|path: &str| open.contains(path));
+            let ai_files: AiFiles = AiFiles::read(folders);
             let first: usize = rows.iter().position(|row| Some(&row.path) == top.as_ref()).unwrap_or(0);
-            let in_view_first = rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_todo_file(&row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
-            let counted: HashMap<String, Option<Progress>> = in_view_first.map(|(_, row)| (row.path.clone(), count(folder, &row.path))).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, counted, todo_files: None }
+            let in_view_first = todos.iter().chain(rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_todo_file(&row.path)).map(|row| &row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
+            let counted: HashMap<String, Option<Progress>> = in_view_first.map(|(_, path)| (path.clone(), count(folder, path))).collect();
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, counted, todo_files: None }
         })
     }
 
     /// As `shown`, and looks through the whole project and counts every
     /// todo file in it.
-    pub fn everything(folder: PathBuf, open: HashSet<String>) -> Reading {
-        Reading::start(folder, open, |folder, open| {
+    pub fn everything(folders: AiFolders, open: HashSet<String>) -> Reading {
+        Reading::start(folders, open, |folders, open| {
+            let folder: &Path = &folders.project;
             let rows: Vec<FileRow> = project_rows(folder, &|path: &str| open.contains(path));
+            let ai_files: AiFiles = AiFiles::read(folders);
             let todo_files: TodoFiles = TodoFiles::find(folder);
             // The rows hold files git ignores too, in a folder that is open.
             let of_rows = rows.iter().filter(|row| row.is_file && is_todo_file(&row.path) && !todo_files.files.contains(&row.path)).map(|row| &row.path);
             let counted: HashMap<String, Option<Progress>> = todo_files.files.iter().chain(of_rows).map(|path| (path.clone(), count(folder, path))).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, counted, todo_files: Some(todo_files) }
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, counted, todo_files: Some(todo_files) }
         })
     }
 
-    fn start(folder: PathBuf, open: HashSet<String>, read: impl FnOnce(&Path, &HashSet<String>) -> Read + Send + 'static) -> Reading {
+    fn start(folders: AiFolders, open: HashSet<String>, read: impl FnOnce(&AiFolders, &HashSet<String>) -> Read + Send + 'static) -> Reading {
         let (to_page, of_thread) = mpsc::channel();
         let for_thread: HashSet<String> = open.clone();
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-read".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(read(&folder, &for_thread));
+            let _ = to_page.send(read(&folders, &for_thread));
         });
         Reading { of_thread, open }
     }
@@ -259,6 +267,8 @@ impl Reading {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     /// A folder's percent is of every todo file in it and in the folders
@@ -284,13 +294,14 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
             std::fs::write(path, text).expect("the file can be written");
         }
-        let read: Read = Reading::everything(folder.clone(), HashSet::from(["target".to_string(), "target/doc".to_string()])).take(Duration::from_secs(20)).expect("the read ends");
+        let folders = |project: PathBuf| AiFolders { project, system: None };
+        let read: Read = Reading::everything(folders(folder.clone()), HashSet::from(["target".to_string(), "target/doc".to_string()])).take(Duration::from_secs(20)).expect("the read ends");
         let todo_files: TodoFiles = read.todo_files.expect("everything was read");
         let mut sums: Vec<(String, u32, u32)> = todo_files.folder_progress(&read.counted).into_iter().map(|(path, sum)| (path, sum.percent(), sum.total())).collect();
         sums.sort();
         assert_eq!(sums, [(String::new(), 66, 6), (".claude".to_string(), 100, 1), ("docs".to_string(), 75, 4), ("docs/old".to_string(), 0, 1)]);
         assert_eq!(read.counted["target/doc/todo.md"].map(|progress| progress.total()), Some(1), "its own row, in an open folder, says it");
-        assert!(read.is_there && !Reading::shown(folder.join("nowhere"), HashSet::new(), None).take(Duration::from_secs(20)).expect("the read ends").is_there);
+        assert!(read.is_there && !Reading::shown(folders(folder.join("nowhere")), HashSet::new(), None, Vec::new()).take(Duration::from_secs(20)).expect("the read ends").is_there);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

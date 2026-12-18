@@ -86,7 +86,7 @@ sub-line.
 | CL31 | Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); changes CL24 |
 | CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
-| CL34 | A warning when a project has private memory or rules | <span style='color:red'>TODO</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
+| CL34 | A warning when a project has private memory or rules | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
 
 ## How Storvald runs Claude Code
 
@@ -625,6 +625,20 @@ user's PC:
       chat for a while ("do with your recommendation").
     - 6 to 10 more small real `claude` runs, beside the 3 of step 1:
       Allow, Deny, an edit, Stop, going on with a chat.
+  - BUILT 2026-12-18: step 2. The pane "Project" holds one Tree with
+    Todos, "Skills & rules" and Files; "Working on" and Terminals come
+    over them with step 3. Claude's choices, for the user to look at:
+    - A project opened the first time shows Files open, the others closed;
+      after that each list is as it was left, its rows in the first frame.
+    - In "Skills & rules" a folder says whose its files are: "Yours"
+      (`human/`), "Claude's" (`ai/`), "Storvald's" (`storvald/`),
+      "Public" and "Private" (`memory/ai/`). Any other folder keeps its
+      name. A folder with nothing but an index is not listed, and a number
+      at the right counts files without the index.
+    - A picked tab selects its file in Files, or in another list that is
+      open. A list the person closed stays closed.
+    - The pane's name in the page is `sidePane` (was `fileTree`), so its
+      width goes back to 300 once.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
   DECIDED 2026-12-18 (the user), as Claude proposed it: the whole
@@ -843,7 +857,7 @@ user's PC:
     project's name in the side pane until it is answered, with two
     buttons: "Yes (recommended)" and "No".
 
-- <span style='color:red'>TODO</span> **CL34: A warning when a project has private memory or rules.**
+- <span style='color:lightgreen'>DONE</span> **CL34: A warning when a project has private memory or rules.**
   The user, 2026-12-18: "Display warning when repo has private memory or
   rules "This project has private memory or rules, which will not be
   comitted"", and "I'd like to avoid private stuff, unless needed",
@@ -874,6 +888,12 @@ user's PC:
     good, read by no one after a while), a message at opening, a mark on
     Home's card.
     Weak spot: the row scrolls out of view under long lists above it.
+  - BUILT 2026-12-18 with step 2 of CL26 (`ai_files::AiFiles::private`,
+    `side_rows::ai_rows`). Added (Claude), for the user to look at: when
+    Git does not ignore such a file, "will not be committed" would be
+    wrong, so the sentence then says "Git does not ignore this project's
+    private memory or rules: a commit would take them." Check: test
+    `private_memory_and_rules_are_warned_of`.
 
 ## Questions for the user
 

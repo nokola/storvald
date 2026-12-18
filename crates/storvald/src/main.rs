@@ -18,7 +18,7 @@ const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in develop
 ///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()) };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()), claude_folder: storvald::settings::claude_folder() };
     let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start(options, storvald::program(start)?)
 }

@@ -1,9 +1,12 @@
 //! A project's page: what the window shows under its strip of tabs
 //! while the project's tab is picked. Picture: `ui/project_page.gogo`.
 //!
-//! At its left, the project's folders and files as a tree. A folder is
-//! read from the disk when it opens, so a project of many thousand files
-//! costs the folders that are open and no more.
+//! At its left, the side pane: one tree with a row for each of its lists
+//! (`side_rows`). Todos has every todo file of the project, "Skills &
+//! rules" what an AI agent reads there (`ai_files`), and Files the
+//! project's folders and files. A folder is read from the disk when it
+//! opens, so a project of many thousand files costs the folders that are
+//! open and no more.
 //!
 //! The tree follows the disk: a file that is made, renamed or deleted
 //! comes and goes in it, and a `.md` file with items that have a status
@@ -27,11 +30,13 @@ use turbodot::gogo::{ImageKey, Key, Mods};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::ai_files::{AiFiles, AiFolders, path_text};
 use crate::file_icons::icon_of;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
+use crate::side_rows::{List, RowKey, SideRow, ai_rows, private_memory_group, project_file_rows, todo_rows};
 use crate::tracker::Progress;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
 
@@ -45,8 +50,18 @@ const COUNT_A_FRAME: Duration = Duration::from_millis(4);
 /// is asleep or gone takes longer, and the page opens without.
 const WAIT_FOR_ROWS: Duration = Duration::from_millis(100);
 
-/// What an empty tree says.
+/// What Files says while its first rows have not come.
 const READING_NOTE: &str = "Reading the folder…";
+
+/// What Files says when the project's folder has nothing in it, and when it
+/// is not there.
+const EMPTY_NOTE: &str = "This folder is empty.";
+const GONE_NOTE: &str = "Missing folder";
+
+/// What Todos says until the project was looked through, and after that
+/// when it has none.
+const LOOKING_NOTE: &str = "Looking through the project…";
+const NO_TODO_NOTE: &str = "No todo*.md file yet.";
 
 /// How many files the Ctrl+P box lists at most: more than its height
 /// shows, and few enough that a letter typed lists them at once.
@@ -90,27 +105,46 @@ struct GoTo {
     /// the layout that shows it (`Host::focus`).
     is_focus_due: bool,
 }
-const EMPTY_NOTE: &str = "This folder is empty.";
-const GONE_NOTE: &str = "Missing folder";
 
-/// A row of the tree as the tree takes it. `progress` is what its file
-/// tracks, or the todo files in its folder together; `None` for a file
-/// that tracks nothing, a folder that holds none, and one not counted yet.
-fn item_of(row: &FileRow, progress: Option<&Progress>) -> Item {
-    let is_tracker: bool = row.is_file && progress.is_some();
+/// A row of the side pane as the tree takes it. `progress` is what its file
+/// tracks, or the todo files in its folder or its list together; `None` for
+/// a file that tracks nothing, a folder that holds none, and one not counted
+/// yet. `private` is how many files of the project stay on this PC.
+fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
     let mut fields: Vec<(String, ItemValue)> = vec![
-        ("path".to_string(), ItemValue::Str(row.path.clone())),
-        ("type".to_string(), ItemValue::Str(if is_tracker { "tracker" } else { "file" }.to_string())),
-        ("name".to_string(), ItemValue::Str(row.name.clone())),
+        ("key".to_string(), ItemValue::Str(row.key.text())),
+        ("title".to_string(), ItemValue::Str(row.title.clone())),
         ("level".to_string(), ItemValue::Int(i64::from(row.level))),
-        ("is_file".to_string(), ItemValue::Bool(row.is_file)),
-        ("icon".to_string(), ItemValue::Picture(icon_of(&row.name, row.is_file, progress.filter(|_| row.is_file)))),
-        ("percent_text".to_string(), ItemValue::Str(percent_text(progress))),
+        ("is_leaf".to_string(), ItemValue::Bool(row.is_leaf)),
     ];
-    if let (true, Some(progress)) = (is_tracker, progress) {
-        fields.push(("left".to_string(), ItemValue::Str(progress.in_short())));
-        fields.push(("percent".to_string(), ItemValue::Int(i64::from(progress.percent()))));
-    }
+    let row_type: &str = match &row.key {
+        RowKey::List(list) => {
+            let warning: String = if *list == List::SkillsAndRules && private > 0 { format!("{private} private") } else { String::new() };
+            fields.push(("warning".to_string(), ItemValue::Str(warning)));
+            fields.push(("percent_text".to_string(), ItemValue::Str(percent_text(progress))));
+            "list"
+        }
+        RowKey::Group(_) => {
+            fields.push(("count".to_string(), ItemValue::Str(row.count.map(|count| count.to_string()).unwrap_or_default())));
+            "group"
+        }
+        RowKey::PrivateNote => "note",
+        RowKey::Words(_) => "words",
+        RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) => {
+            let name: &str = path.rsplit('/').next().unwrap_or(path);
+            fields.push(("icon".to_string(), ItemValue::Picture(icon_of(name, row.is_leaf, progress.filter(|_| row.is_leaf)))));
+            fields.push(("percent_text".to_string(), ItemValue::Str(percent_text(progress))));
+            match progress.filter(|_| row.is_leaf) {
+                Some(progress) => {
+                    fields.push(("left".to_string(), ItemValue::Str(progress.in_short())));
+                    fields.push(("percent".to_string(), ItemValue::Int(i64::from(progress.percent()))));
+                    "tracker"
+                }
+                None => "file",
+            }
+        }
+    };
+    fields.push(("type".to_string(), ItemValue::Str(row_type.to_string())));
     Item::Record(fields)
 }
 
@@ -119,11 +153,17 @@ fn item_of(row: &FileRow, progress: Option<&Progress>) -> Item {
 ///
 /// A tree at its top stays there: what comes first shows.
 fn keeping_its_place(host: &mut Host<AppState>, change: impl FnOnce(&mut Host<AppState>)) {
-    let at: Option<RowAtTop> = host.ui.row_at_top(NAMES.files).filter(|_| host.ui.scroll_of(NAMES.files).y > Epx::ZERO);
+    let at: Option<RowAtTop> = host.ui.row_at_top(NAMES.lists).filter(|_| host.ui.scroll_of(NAMES.lists).y > Epx::ZERO);
     change(host);
     if let Some(at) = at {
-        host.ui.set_row_at_top(NAMES.files, &at);
+        host.ui.set_row_at_top(NAMES.lists, &at);
     }
+}
+
+/// The key of a row as `OpenProject` keeps it: a text that is no key is the
+/// path of a file.
+fn left_key(text: &str) -> RowKey {
+    RowKey::of_text(text).unwrap_or_else(|| RowKey::File(text.to_string()))
 }
 
 /// `57%`; nothing for nothing.
@@ -131,15 +171,23 @@ fn percent_text(progress: Option<&Progress>) -> String {
     progress.map(|progress| format!("{}%", progress.percent())).unwrap_or_default()
 }
 
-/// A project's page: the project's folder, the rows of its tree as they
-/// were last read, and how much of its todo files is done.
+/// A project's page: the project's folder, the rows of its side pane as
+/// they were last read, and how much of its todo files is done.
 pub struct ProjectPage {
     folder: PathBuf,
     /// How the page was left, until its first rows show.
     left: Option<OpenProject>,
-    /// The rows the tree has, in its order. Read again from the disk
-    /// each time a folder opens.
+    /// What Files shows, in its order. Read again from the disk each time
+    /// a folder opens.
     rows: Vec<FileRow>,
+    /// What Files says while it has no row.
+    files_note: &'static str,
+    /// What an AI agent reads in the project, and where that lies.
+    ai_files: AiFiles,
+    ai_folders: AiFolders,
+    /// The rows the side pane has, in its order: every list's, whether it
+    /// is open or not.
+    side_rows: Vec<SideRow>,
     /// How often the rows were read here, not by `reading`: rows it brings
     /// are older than one of these that came after its start.
     reads_of_rows: u32,
@@ -153,6 +201,8 @@ pub struct ProjectPage {
     /// `None` until the project was looked through, a moment after the
     /// page's first frame.
     todo_files: Option<TodoFiles>,
+    /// What Todos shows until then: the todo files of the last run.
+    todos_before: Vec<String>,
     /// How much is done in each folder, by its path. Empty until then.
     folders: HashMap<String, Progress>,
     /// Folders that came and that the look through the project passed: git
@@ -198,8 +248,13 @@ impl ProjectPage {
     pub fn new(left: OpenProject) -> ProjectPage {
         ProjectPage {
             folder: left.folder.clone(),
+            ai_folders: AiFolders { project: left.folder.clone(), system: None },
+            todos_before: left.todo_files.clone(),
             left: Some(left),
             rows: Vec::new(),
+            files_note: READING_NOTE,
+            ai_files: AiFiles::default(),
+            side_rows: Vec::new(),
             reads_of_rows: 0,
             counted: HashMap::new(),
             to_count: VecDeque::new(),
@@ -290,10 +345,15 @@ impl ProjectPage {
         &self.folder
     }
 
-    /// The rows the tree has: what lies in the project's folder, and in
-    /// each folder that is open.
+    /// What Files has: what lies in the project's folder, and in each
+    /// folder that is open.
     pub fn rows(&self) -> &[FileRow] {
         &self.rows
+    }
+
+    /// Every row of the side pane, those of closed lists too.
+    pub fn side_rows(&self) -> &[SideRow] {
+        &self.side_rows
     }
 
     /// Whether the page still reads the disk: its folders' percents may
@@ -309,9 +369,30 @@ impl ProjectPage {
         self.counted.get(path).and_then(Option::as_ref).or_else(|| self.folders.get(path))
     }
 
-    /// The folders that are open in the tree, by their paths.
+    /// The folders that are open in Files, by their paths.
     fn open_folders(host: &Host<AppState>) -> HashSet<String> {
-        host.ui.opened_keys(NAMES.files).iter().filter_map(|key| if let ItemKey::Str(path) = key { Some(path.clone()) } else { None }).collect()
+        host.ui.opened_keys(NAMES.lists).iter().filter_map(|key| if let Some(RowKey::File(path)) = RowKey::of(key) { Some(path) } else { None }).collect()
+    }
+
+    /// Whether the row with the key `key` is open in the side pane.
+    fn is_open(host: &Host<AppState>, key: &RowKey) -> bool {
+        host.ui.is_opened(NAMES.lists, &ItemKey::from(key))
+    }
+
+    /// The project's todo files, by their paths: those of the last run until
+    /// the project was looked through.
+    fn todo_paths(&self) -> Vec<&String> {
+        match &self.todo_files {
+            Some(todo_files) => todo_files.files.iter().collect(),
+            None => self.todos_before.iter().collect(),
+        }
+    }
+
+    /// Whether Git leaves every private file of the project out of a commit:
+    /// the look through the project passes what Git ignores. True until it
+    /// is done.
+    fn is_private_ignored(&self) -> bool {
+        !self.todo_files.as_ref().is_some_and(|todo_files| self.ai_files.private.iter().any(|path| todo_files.every_file.contains(path)))
     }
 
     /// Reads the project's folder and every open folder from the disk
@@ -336,11 +417,26 @@ impl ProjectPage {
         self.show_rows(host);
     }
 
-    /// Hands the tree its rows with what each tracks.
-    fn show_rows(&self, host: &mut Host<AppState>) {
-        let items: Vec<Item> = self.rows.iter().map(|row| item_of(row, self.progress(&row.path))).collect();
+    /// The row `row` as the tree takes it.
+    fn item(&self, row: &SideRow) -> Item {
+        let progress: Option<&Progress> = match &row.key {
+            RowKey::List(List::Todos) => self.progress(""),
+            RowKey::File(path) | RowKey::Todo(path) => self.progress(path),
+            _ => None,
+        };
+        item_of(row, progress, self.ai_files.private.len())
+    }
+
+    /// Puts the rows of every list together and hands them to the tree, with
+    /// what each tracks.
+    fn show_rows(&mut self, host: &mut Host<AppState>) {
+        let mut rows: Vec<SideRow> = todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE });
+        rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
+        rows.append(&mut project_file_rows(&self.rows, self.files_note));
+        self.side_rows = rows;
+        let items: Vec<Item> = self.side_rows.iter().map(|row| self.item(row)).collect();
         keeping_its_place(host, |host| {
-            host.ui.set_items(NAMES.rows, &items).expect("each row has a path of its own");
+            host.ui.set_items(NAMES.rows, &items).expect("each row has a key of its own");
         });
         self.show_totals(host);
     }
@@ -371,12 +467,18 @@ impl ProjectPage {
         }
     }
 
-    /// Hands the tree the rows of `paths` and of the folders they lie in,
-    /// with what they track now.
+    /// Hands the tree the rows of `paths` in every list, of the folders they
+    /// lie in, and of Todos, with what they track now.
     fn show_counts(&self, host: &mut Host<AppState>, paths: &[String]) {
+        let is_changed = |row: &&SideRow| match &row.key {
+            RowKey::List(list) => *list == List::Todos,
+            RowKey::File(folder) if !row.is_leaf => paths.iter().any(|path| is_in(path, folder)),
+            RowKey::File(path) | RowKey::Todo(path) => paths.contains(path),
+            _ => false,
+        };
         keeping_its_place(host, |host| {
-            for row in self.rows.iter().filter(|row| if row.is_file { paths.contains(&row.path) } else { paths.iter().any(|path| is_in(path, &row.path)) }) {
-                host.ui.set_item(NAMES.rows, &item_of(row, self.progress(&row.path))).expect("a row as `show_rows` hands it");
+            for row in self.side_rows.iter().filter(is_changed) {
+                host.ui.set_item(NAMES.rows, &self.item(row)).expect("a row as `show_rows` hands it");
             }
         });
         self.show_totals(host);
@@ -512,26 +614,84 @@ impl ProjectPage {
         }
     }
 
-    /// Selects the file at `path` in the tree and scrolls just enough to
-    /// show its row, opening the folders it lies in first: `docs/cards/a.md`
-    /// opens `docs` and `docs/cards`.
+    /// Selects the file at `path` in the side pane and scrolls just enough to
+    /// show its row, opening what it lies in first: `docs/cards/a.md` opens
+    /// `docs` and `docs/cards`.
     ///
-    /// Needed so the tree shows where the file in view lies, as VS Code's
-    /// list of files follows its picked tab.
+    /// Needed so the side pane shows where the file in view lies, as VS
+    /// Code's list of files follows its picked tab.
+    ///
+    /// A file can be in two lists. The row that is picked stays when it is
+    /// this file's; else it is picked in Files, then in Todos, then in
+    /// "Skills & rules", the first of them that is open and has it. A list
+    /// the person closed stays closed: with none, no row is picked.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
         self.file_in_use = Some(path.to_string());
-        let mut is_folder_opened: bool = false;
-        for (end, _) in path.match_indices('/') {
-            is_folder_opened |= host.ui.set_opened(NAMES.files, &ItemKey::from(&path[..end]), true);
+        let mut keys: Vec<RowKey> = host.ui.selected_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
+        keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::AiFile(path.to_string())]);
+        let shown: Option<RowKey> = keys.into_iter().find(|key| match key {
+            // Its row may not be there yet: it lies in a closed folder.
+            RowKey::File(_) => ProjectPage::is_open(host, &RowKey::List(List::Files)) && !Path::new(path).is_absolute(),
+            RowKey::Todo(_) => ProjectPage::is_open(host, &RowKey::List(List::Todos)) && self.has_row(key),
+            _ => ProjectPage::is_open(host, &RowKey::List(List::SkillsAndRules)) && self.has_row(key),
+        });
+        let Some(key) = shown else {
+            // An error: more than one key, which this is not.
+            let _ = host.ui.set_selected(NAMES.lists, &[]);
+            return;
+        };
+        if let RowKey::File(_) = key {
+            let mut is_folder_opened: bool = false;
+            for (end, _) in path.match_indices('/') {
+                is_folder_opened |= host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::File(path[..end].to_string())), true);
+            }
+            // Their rows come from the disk, as at a tap on a folder.
+            if is_folder_opened {
+                self.read_rows(host);
+            }
+        } else {
+            self.open_rows_over(host, &key);
         }
-        // Their rows come from the disk, as at a tap on a folder.
-        if is_folder_opened {
-            self.read_rows(host);
-        }
-        let key: ItemKey = ItemKey::from(path);
+        self.pick_row(host, &key);
+    }
+
+    /// Whether the side pane has a row with the key `key`, in a closed list
+    /// or in an open one.
+    fn has_row(&self, key: &RowKey) -> bool {
+        self.side_rows.iter().any(|row| row.key == *key)
+    }
+
+    /// Picks the row with the key `key` and scrolls just enough to show it.
+    fn pick_row(&self, host: &mut Host<AppState>, key: &RowKey) {
+        let key: ItemKey = ItemKey::from(key);
         // An error: more than one key, which this is not.
-        let _ = host.ui.set_selected(NAMES.files, std::slice::from_ref(&key));
-        host.ui.scroll_to_key(NAMES.files, &key);
+        let _ = host.ui.set_selected(NAMES.lists, std::slice::from_ref(&key));
+        host.ui.scroll_to_key(NAMES.lists, &key);
+    }
+
+    /// Opens every row the one with the key `key` lies in.
+    fn open_rows_over(&self, host: &mut Host<AppState>, key: &RowKey) {
+        let Some(at) = self.side_rows.iter().position(|row| row.key == *key) else { return };
+        let mut level: u16 = self.side_rows[at].level;
+        for row in self.side_rows[..at].iter().rev() {
+            if row.level < level {
+                level = row.level;
+                host.ui.set_opened(NAMES.lists, &ItemKey::from(&row.key), true);
+            }
+        }
+    }
+
+    /// Opens what the project's private files lie in and picks the first: a
+    /// press on the sentence that says there are some.
+    fn show_private_files(&self, host: &mut Host<AppState>) {
+        for path in &self.ai_files.private {
+            self.open_rows_over(host, &RowKey::AiFile(path.clone()));
+        }
+        let folder: RowKey = private_memory_group();
+        let first: Option<RowKey> = if self.has_row(&folder) { Some(folder) } else { self.ai_files.private.first().map(|path| RowKey::AiFile(path.clone())) };
+        if let Some(key) = first {
+            self.pick_row(host, &key);
+        }
     }
 
     /// Keeps the open file at `path`: no other takes its place.
@@ -559,7 +719,8 @@ impl ProjectPage {
     /// those of files that were saved since it started. A file it did not
     /// come to is counted by the look through the project that follows.
     fn take(&mut self, host: &mut Host<AppState>, read: Read, reading: &Reading, reads_of_rows: u32) {
-        host.ui.set_text(NAMES.no_files, if read.is_there { EMPTY_NOTE } else { GONE_NOTE });
+        self.files_note = if read.is_there { EMPTY_NOTE } else { GONE_NOTE };
+        self.ai_files = read.ai_files;
         if reads_of_rows == self.reads_of_rows && ProjectPage::open_folders(host) == reading.open {
             self.rows = read.rows;
         }
@@ -583,13 +744,12 @@ impl ProjectPage {
     /// was scrolled to. The open folders are open by now. A file that is
     /// gone is not selected.
     fn show_as_left(&self, host: &mut Host<AppState>, left: &OpenProject) {
-        let is_there = |path: &&String| self.rows.iter().any(|row| row.path == **path);
-        if let Some(selected) = left.selected.as_ref().filter(is_there) {
+        if let Some(selected) = left.selected.as_deref().map(left_key).filter(|key| self.has_row(key)) {
             // An error: more than one key, which this is not.
-            let _ = host.ui.set_selected(NAMES.files, &[ItemKey::Str(selected.clone())]);
+            let _ = host.ui.set_selected(NAMES.lists, &[ItemKey::from(&selected)]);
         }
         if let Some(top) = &left.top_row {
-            host.ui.set_row_at_top(NAMES.files, &RowAtTop { key: ItemKey::Str(top.path.clone()), hidden: Epx(top.hidden_epx) });
+            host.ui.set_row_at_top(NAMES.lists, &RowAtTop { key: ItemKey::from(&left_key(&top.key)), hidden: Epx(top.hidden_epx) });
         }
     }
 
@@ -602,10 +762,14 @@ impl ProjectPage {
         }
         let mut open_folders: Vec<String> = ProjectPage::open_folders(host).into_iter().filter(|path| self.is_open_folder_there(path)).collect();
         open_folders.sort();
-        let selected: Option<String> = host.ui.selected_keys(NAMES.files).into_iter().find_map(|key| if let ItemKey::Str(path) = key { Some(path) } else { None });
-        let is_scrolled: bool = host.ui.scroll_of(NAMES.files).y > Epx::ZERO;
-        let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.files).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(path) = at.key { Some(TopRow { path, hidden_epx: at.hidden.0 }) } else { None });
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, selected, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
+        let mut open_lists: Vec<String> = host.ui.opened_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| !matches!(key, RowKey::File(_))).map(|key| key.text()).collect();
+        open_lists.sort();
+        let selected: Option<String> = host.ui.selected_keys(NAMES.lists).into_iter().find_map(|key| if let ItemKey::Str(key) = key { Some(key) } else { None });
+        let is_scrolled: bool = host.ui.scroll_of(NAMES.lists).y > Epx::ZERO;
+        let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
+        let mut todo_files: Vec<String> = if ProjectPage::is_open(host, &RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
+        todo_files.sort();
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -622,28 +786,33 @@ impl Page<AppState> for ProjectPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Writes the project's name and its folder's path, opens the folders
-    /// and the files that were open, each pane where it was left, and starts
-    /// to read what the folders hold. An open file that is gone is left out.
+    /// Writes the project's name and its folder's path, opens the lists, the
+    /// folders and the files that were open, each pane where it was left, and
+    /// starts to read what the folders hold. An open file that is gone is
+    /// left out.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
-        host.ui.set_text(NAMES.no_files, READING_NOTE);
+        self.ai_folders.system = host.app.claude_folder.clone();
         if let Some(left) = &self.left {
-            let open: Vec<ItemKey> = left.open_folders.iter().map(|path| ItemKey::Str(path.clone())).collect();
-            host.ui.set_opened_keys(NAMES.files, &open);
+            let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
+            let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
+            host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
             self.open_files = left.open_files.iter().filter(|path| self.folder.join(path).is_file()).cloned().collect();
             self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.
-            self.file_in_use = left.selected.clone();
+            self.file_in_use = left.selected.as_deref().map(left_key).and_then(|key| key.path().map(str::to_string));
             self.show_open_files(host);
             self.show_file_pages(host);
         }
-        let top: Option<String> = self.left.as_ref().and_then(|left| Some(left.top_row.as_ref()?.path.clone()));
-        self.reading = Some((Reading::shown(self.folder.clone(), ProjectPage::open_folders(host), top), self.reads_of_rows));
+        let top: Option<String> = self.left.as_ref().and_then(|left| left_key(&left.top_row.as_ref()?.key).path().map(str::to_string));
+        self.reading = Some((Reading::shown(self.ai_folders.clone(), ProjectPage::open_folders(host), top, self.todos_before.clone()), self.reads_of_rows));
         host.files.watch(&self.folder);
+        for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
+            host.files.watch(folder);
+        }
     }
 
     /// Gives the panes that came to show their files' pages, takes what was
@@ -655,16 +824,23 @@ impl Page<AppState> for ProjectPage {
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         self.show_file_pages(host);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
-            let wait: Duration = if self.has_waited { Duration::ZERO } else { WAIT_FOR_ROWS };
+            let is_first_wait: bool = !self.has_waited;
             self.has_waited = true;
-            match reading.take(wait) {
+            match reading.take(if is_first_wait { WAIT_FOR_ROWS } else { Duration::ZERO }) {
                 Some(read) => self.take(host, read, &reading, reads_of_rows),
-                None => self.reading = Some((reading, reads_of_rows)),
+                None => {
+                    self.reading = Some((reading, reads_of_rows));
+                    // A drive that is slow or gone: the lists show, and Files
+                    // says that it is read.
+                    if is_first_wait {
+                        self.show_rows(host);
+                    }
+                }
             }
         } else if self.is_look_due {
             self.is_look_due = false;
             self.saved_since.clear();
-            self.reading = Some((Reading::everything(self.folder.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
+            self.reading = Some((Reading::everything(self.ai_folders.clone(), ProjectPage::open_folders(host)), self.reads_of_rows));
         }
         if !self.to_count.is_empty() {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
@@ -711,9 +887,18 @@ impl Page<AppState> for ProjectPage {
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
         let mut is_tree_changed: bool = false;
         let mut is_file_gone: bool = false;
+        let mut are_ai_files_changed: bool = false;
         for path in changed {
-            let Some(key) = key_of(&self.folder, path) else { continue };
+            let Some(key) = key_of(&self.folder, path) else {
+                // One of the person's own rules, memory or skills.
+                if self.ai_folders.system.as_ref().is_some_and(|system| path.starts_with(system)) {
+                    are_ai_files_changed = true;
+                    self.tell_open_files(host, &path_text(path));
+                }
+                continue;
+            };
             self.tell_open_files(host, &key);
+            are_ai_files_changed |= AiFiles::is_one(&key);
             // The project's own folder: the watch has begun, or the OS lost
             // count of what changed.
             if key.is_empty() {
@@ -725,7 +910,7 @@ impl Page<AppState> for ProjectPage {
             }
             let folder: &str = folder_of(&key);
             let is_looked_into: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.folders.contains(folder));
-            let is_shown: bool = folder.is_empty() || host.ui.is_opened(NAMES.files, &ItemKey::from(folder));
+            let is_shown: bool = folder.is_empty() || ProjectPage::is_open(host, &RowKey::File(folder.to_string()));
             if !is_looked_into && !is_shown {
                 // The project was not looked through yet: the look that runs
                 // may have read this file before.
@@ -736,7 +921,13 @@ impl Page<AppState> for ProjectPage {
             // A file that came where the look went: git does not ignore its
             // folder.
             if is_there && !is_folder && is_looked_into && let Some(todo_files) = &mut self.todo_files {
-                todo_files.every_file.insert(key.clone());
+                // Git may ignore this one by its own name (`CLAUDE.local.md`),
+                // and the side pane says whether it does: a look finds out.
+                if AiFiles::is_one(&key) {
+                    self.is_look_due |= !todo_files.every_file.contains(&key);
+                } else {
+                    todo_files.every_file.insert(key.clone());
+                }
             }
             let is_known: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.files.contains(&key));
             // The look that runs may have passed by here before.
@@ -777,17 +968,30 @@ impl Page<AppState> for ProjectPage {
         if is_file_gone {
             self.sum_folders();
         }
+        // A read that runs may have passed them before they changed.
+        self.is_look_due |= are_ai_files_changed && self.reading.is_some();
         if self.left.is_some() {
             // Its first rows come in a moment, and are handed then. They
             // may be older than this change.
             self.is_look_due |= is_tree_changed;
-        } else if is_tree_changed {
+            return;
+        }
+        let mut are_rows_changed: bool = is_file_gone;
+        if are_ai_files_changed {
+            let ai_files: AiFiles = AiFiles::read(&self.ai_folders);
+            are_rows_changed |= ai_files != self.ai_files;
+            self.ai_files = ai_files;
+        }
+        if is_tree_changed {
             self.read_rows(host);
-        } else if !self.to_count.is_empty() {
+            return;
+        }
+        if are_rows_changed {
+            self.show_rows(host);
+        }
+        if !self.to_count.is_empty() {
             let counted: Vec<String> = self.count_for(COUNT_A_FRAME);
             self.show_counts(host, &counted);
-        } else if is_file_gone {
-            self.show_rows(host);
         }
     }
 
@@ -809,9 +1013,14 @@ impl Page<AppState> for ProjectPage {
         match event.handler {
             // A folder opened: it is open in the tree already, so the
             // rows read now show under it in this frame.
-            Handler::FolderOpened(_, true) => self.read_rows(host),
-            // A folder closed: the tree has folded its rows away.
-            Handler::FolderOpened(_, false) => {}
+            Handler::RowOpened(key, true) => {
+                if let Some(RowKey::File(_)) = RowKey::of(&key) {
+                    self.read_rows(host);
+                }
+            }
+            // A list or a group opened: the tree has its rows already. A row
+            // closed: the tree has folded the rows in it away.
+            Handler::RowOpened(_, false) => {}
             Handler::GoToTyped => self.show_go_to(host),
             // Enter in the field: the file picked, the first listed until
             // Up or Down picks another. Only Enter comes here: the field
@@ -834,16 +1043,25 @@ impl Page<AppState> for ProjectPage {
                     host.platform.copy_text(&path);
                 }
             }
-            // A tap or Enter on a row: a file opens.
-            Handler::FilePressed(ItemKey::Str(path)) => {
-                if self.rows.iter().any(|row| row.is_file && row.path == path) {
-                    self.open_file(host, path);
+            // A tap or Enter on a row: a file opens. A row that holds others
+            // has opened or closed already.
+            Handler::RowPressed(key) => match RowKey::of(&key) {
+                Some(RowKey::PrivateNote) => self.show_private_files(host),
+                Some(key) => {
+                    if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
+                        self.open_file(host, path.to_string());
+                    }
+                }
+                None => {}
+            },
+            // The second press of two on a row: the first opened the file.
+            Handler::RowKept(key) => {
+                if let Some(path) = RowKey::of(&key).as_ref().and_then(RowKey::path) {
+                    self.keep_file(host, path);
                 }
             }
-            Handler::FilePressed(_) => {}
-            // The second press of two on a row: the first opened the file.
-            Handler::FileKept(ItemKey::Str(path)) | Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
-            Handler::FileKept(_) | Handler::PaneKept(_) => {}
+            Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
+            Handler::PaneKept(_) => {}
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.
@@ -867,8 +1085,8 @@ impl Page<AppState> for ProjectPage {
                     self.show_in_tree(host, &path);
                 }
             }
-            // The tree never closes.
-            Handler::PaneClosed(Pane::FileTree) => {}
+            // The side pane never closes.
+            Handler::PaneClosed(Pane::SidePane) => {}
         }
     }
 }

@@ -7,6 +7,7 @@ use storvald::file_page::FilePage;
 use storvald::preview_page::PreviewPage;
 use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
+use storvald::side_rows::{List, RowKey};
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
@@ -83,7 +84,12 @@ fn tap_at(program: &mut Program<AppState>, at: PointEpx, t: f64) {
 /// tabs: Home's "Open Existing" button, and the folder dialog answered
 /// as the device would.
 fn opened(folder: &Path) -> Program<AppState> {
-    let mut program: Program<AppState> = storvald::program(Start::default()).expect("the pages can be shown");
+    opened_with(folder, Start::default())
+}
+
+/// As `opened`, with a program that starts as `start` says.
+fn opened_with(folder: &Path, start: Start) -> Program<AppState> {
+    let mut program: Program<AppState> = storvald::program(start).expect("the pages can be shown");
     frame(&mut program, 0.0);
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
@@ -110,32 +116,53 @@ fn read_to_the_end(program: &mut Program<AppState>) {
     }
 }
 
-/// The row of the tree for `path` and its place in the window.
-fn row_of(program: &Program<AppState>, path: &str) -> (NodeId, RectEpx) {
+/// The key the side pane's tree has for the file or folder at `path` in
+/// Files.
+fn file_key(path: &str) -> ItemKey {
+    ItemKey::from(&RowKey::File(path.to_string()))
+}
+
+/// The row of the side pane with the key `key` and its place in the window.
+fn side_row(program: &Program<AppState>, key: &RowKey) -> (NodeId, RectEpx) {
     let ui: &PageUi = content(program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(path))).unwrap_or_else(|| panic!("no row for `{path}`"));
+    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).unwrap_or_else(|| panic!("no row for `{key:?}`"));
     (row, ui.layout().expect("laid out").rect(row))
 }
 
-/// The paths of the tree's rows that show, top to bottom: a row folded
+/// The row of `path` in Files and its place in the window.
+fn row_of(program: &Program<AppState>, path: &str) -> (NodeId, RectEpx) {
+    side_row(program, &RowKey::File(path.to_string()))
+}
+
+/// The keys of the side pane's rows that show, top to bottom: a row folded
 /// away has no height.
-fn shown_files(program: &Program<AppState>) -> Vec<String> {
+fn shown_rows(program: &Program<AppState>) -> Vec<RowKey> {
     let ui: &PageUi = content(program);
-    let mut shown: Vec<(f32, String)> = Vec::new();
+    let mut shown: Vec<(f32, RowKey)> = Vec::new();
     for row in ui.rows(PROJECT.rows) {
         let rect: RectEpx = ui.layout().expect("laid out").rect(row);
-        if let (true, Some(ItemKey::Str(path))) = (rect.h > Epx(0.0), ui.row_key(row)) {
-            shown.push((rect.y.0, path.clone()));
+        if let (true, Some(key)) = (rect.h > Epx(0.0), ui.row_key(row)) {
+            shown.push((rect.y.0, RowKey::of(key).unwrap_or_else(|| panic!("a key of the side pane: {key:?}"))));
         }
     }
     shown.sort_by(|a, b| a.0.total_cmp(&b.0));
-    shown.into_iter().map(|(_, path)| path).collect()
+    shown.into_iter().map(|(_, key)| key).collect()
 }
 
-/// Press and lift near the right end of the tree's row for `path`.
-fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
-    let rect: RectEpx = row_of(program, path).1;
+/// The paths of the rows of Files that show, top to bottom.
+fn shown_files(program: &Program<AppState>) -> Vec<String> {
+    shown_rows(program).into_iter().filter_map(|key| if let RowKey::File(path) = key { Some(path) } else { None }).collect()
+}
+
+/// Press and lift near the right end of the side pane's row `key`.
+fn tap_row(program: &mut Program<AppState>, key: &RowKey, t: f64) {
+    let rect: RectEpx = side_row(program, key).1;
     tap_at(program, PointEpx { x: rect.x + rect.w - Epx(12.0), y: rect.y + rect.h / 2.0 }, t);
+}
+
+/// Press and lift near the right end of the row of `path` in Files.
+fn tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
+    tap_row(program, &RowKey::File(path.to_string()), t);
 }
 
 /// Where `node` of the page `ui` is in the window.
@@ -257,7 +284,7 @@ fn a_press_on_a_file_opens_it() {
     assert_eq!(shown_path(&program), None, "a folder is no file");
     double_tap_file(&mut program, "src/main.rs", 3.0);
     assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/main.rs")]);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("src/main.rs")]);
     tap_file(&mut program, "readme.md", 4.0);
     tap_file(&mut program, "src/main.rs", 5.0);
     assert_eq!(shown_path(&program), Some("src/main.rs".to_string()));
@@ -328,12 +355,13 @@ fn the_trees_scroll_bar_is_dragged() {
     let mut program: Program<AppState> = opened(&folder);
     tap_file(&mut program, "src", 2.0);
     tap_file(&mut program, "src/many", 3.0);
-    let tree: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.files);
+    let tree: RectEpx = content(&program).layout().expect("laid out").rect(PROJECT.lists);
     assert_eq!(row_of(&program, "src").1.w, tree.w, "the bar takes no room from the rows");
     let at = |y: Epx| PointEpx { x: tree.right() - Epx(5.0), y };
     program.mouse_moved(at(tree.y + Epx(5.0)), 4.0, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, true, at(tree.y + Epx(5.0)), 4.1, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
+    assert!(shown_files(&program).last().is_some_and(|last| last.ends_with(".rs")), "more rows than fit");
     for (y, first_or_last) in [(tree.bottom() + Epx(100.0), "readme.md"), (tree.y - Epx(100.0), "docs")] {
         program.mouse_moved(at(y), 4.2, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
@@ -342,7 +370,7 @@ fn the_trees_scroll_bar_is_dragged() {
     }
     program.mouse_button(Buttons::PRIMARY, false, at(tree.y), 4.3, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("src/many")], "the row pressed before");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("src/many")], "the row pressed before");
 }
 
 /// A folder of many files opens with a row for each file in view and no
@@ -387,11 +415,16 @@ fn rest(program: &mut Program<AppState>) {
     }
 }
 
-/// The words in the row of `path` that show, left to right and down, and
-/// how long its bar is of the bar's room, in percent (`None`: no bar).
+/// What the row of `path` in Files says (`side_row_says`).
 fn row_says(program: &Program<AppState>, path: &str) -> (Vec<String>, Option<u32>) {
+    side_row_says(program, &RowKey::File(path.to_string()))
+}
+
+/// The words in the side pane's row `key` that show, left to right and down,
+/// and how long its bar is of the bar's room, in percent (`None`: no bar).
+fn side_row_says(program: &Program<AppState>, key: &RowKey) -> (Vec<String>, Option<u32>) {
     let ui: &PageUi = content(program);
-    let (row, _) = row_of(program, path);
+    let (row, _) = side_row(program, key);
     let page = &ui.page;
     let mut words: Vec<(f32, f32, String)> = Vec::new();
     let mut bar: Vec<f32> = Vec::new();
@@ -436,7 +469,7 @@ fn a_tracker_shows_how_much_is_done_as_it_is_saved() {
     save(&mut program, &folder, "todo.md", "- DONE the base\n- DONE the roof\n- LATER a garden\n- CUT a tower\n");
     assert_eq!(row_says(&program, "todo.md"), (vec!["todo.md".to_string(), "75%".to_string(), "3 of 4 · 1 later".to_string()], Some(75)));
     assert_eq!(shown_file(&program), Some(("todo.md".to_string(), "75%: 3 of 4 · 1 later · 2 done · 1 cut".to_string())));
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("todo.md")], "the picked file stays picked");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("todo.md")], "the picked file stays picked");
 
     // A todo file with no item in it becomes a tracker, and back.
     save(&mut program, &folder, "todo-later.md", "# Later\n");
@@ -470,7 +503,7 @@ fn the_tree_follows_the_disk() {
     tell(&mut program, &["docs", "docs/todo-new.md", "Cargo.toml", "src/unseen.rs", ".git/index"]);
     assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/plan.md", "docs/todo-new.md", "src", "readme.md"]);
     assert_eq!(row_says(&program, "docs/todo-new.md").1, Some(0));
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("docs/plan.md")]);
     std::fs::rename(folder.join("docs/todo-new.md"), folder.join("docs/todo-old.md")).expect("the file can be renamed");
     tell(&mut program, &["docs/todo-new.md", "docs/todo-old.md"]);
     assert_eq!(shown_files(&program), ["docs", "docs/Art.md", "docs/plan.md", "docs/todo-old.md", "src", "readme.md"]);
@@ -482,6 +515,280 @@ fn the_tree_follows_the_disk() {
     tell(&mut program, &[""]);
     assert!(shown_files(&program).contains(&"last.txt".to_string()));
     assert_eq!(row_says(&program, "docs/todo-old.md").1, Some(100));
+}
+
+/// Writes `text` into `file` in `folder`, whose folders are made.
+fn write(folder: &Path, file: &str, text: &str) {
+    let path: PathBuf = folder.join(file);
+    std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");
+    std::fs::write(path, text).expect("the file can be written");
+}
+
+/// What the side pane's rows that show say, top to bottom, two spaces a
+/// level, with what stands at their right.
+fn side_pane(program: &Program<AppState>) -> Vec<String> {
+    let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+    shown_rows(program)
+        .into_iter()
+        .map(|key| {
+            let level: u16 = page.side_rows().iter().find(|row| row.key == key).expect("a row of the page").level;
+            format!("{}{}", "  ".repeat(usize::from(level)), side_row_says(program, &key).0.join(" | "))
+        })
+        .collect()
+}
+
+/// The side pane opens on Files, with Todos and "Skills & rules" closed
+/// over it. Todos has every todo file of the project, by name, with its
+/// bar, and the closed ones in "Done"; a press opens one, as a press on its
+/// row in Files does, and the row pressed stays the picked one. The list
+/// follows the disk.
+///
+/// Red when a list is missing, a todo file's row in one list does not
+/// follow a save that its row in the other does, or a press on it opens
+/// nothing.
+#[test]
+fn todos_lists_every_todo_file() {
+    let folder: PathBuf = project("todos");
+    write(&folder, "docs/todo-tree.md", "- DONE a\n- TODO b\n");
+    write(&folder, "docs/todo-DONE-menu.md", "- DONE a\n");
+    write(&folder, "todo-main.md", "- TODO a\n");
+    write(&folder, "target/todo-other.md", "- TODO another's\n");
+    write(&folder, ".gitignore", "target/\n");
+    let mut program: Program<AppState> = opened(&folder);
+    assert_eq!(side_pane(&program)[..4], ["Todos | 50%", "Skills & rules", "Files", "  docs | 66%"]);
+    tap_row(&mut program, &RowKey::List(List::Todos), 2.0);
+    rest(&mut program);
+    let of_todos = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().take_while(|line| line != "Skills & rules").collect() };
+    assert_eq!(of_todos(&program), ["Todos | 50%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  todo-tree.md | 50% | 1 of 2 · 1 todo", "  Done | 1"]);
+    let tree: RowKey = RowKey::Todo("docs/todo-tree.md".to_string());
+    assert_eq!((side_row(&program, &tree).1.h, side_row_says(&program, &tree).1), (Epx(48.0), Some(50)), "a tracker's row, with its bar");
+
+    tap_row(&mut program, &tree, 3.0);
+    assert_eq!(shown_path(&program), Some("docs/todo-tree.md".to_string()));
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&tree)]);
+    tap_file(&mut program, "docs", 4.0);
+    save(&mut program, &folder, "docs/todo-tree.md", "- DONE a\n- DONE b\n");
+    assert_eq!((side_row_says(&program, &tree).1, row_says(&program, "docs/todo-tree.md").1), (Some(100), Some(100)), "both its rows");
+    assert_eq!(of_todos(&program)[0], "Todos | 75%");
+
+    tap_row(&mut program, &RowKey::Group("todos/done".to_string()), 5.0);
+    write(&folder, "web/todo-main.md", "- DONE a\n");
+    assert!(program.files_changed(&[folder.join("web")]));
+    rest(&mut program);
+    std::fs::remove_file(folder.join("docs/todo-tree.md")).expect("the file can be deleted");
+    assert!(program.files_changed(&[folder.join("docs/todo-tree.md")]));
+    rest(&mut program);
+    assert_eq!(of_todos(&program), ["Todos | 66%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  web/todo-main.md | 100% | 1 of 1", "  Done | 1", "    todo-DONE-menu.md | 100% | 1 of 1"], "two of one name say where they lie");
+}
+
+/// A list that was left open has its rows in the first frame of the next
+/// start, its todo files' bars too, before the project is looked through:
+/// nothing under it moves.
+#[test]
+fn a_list_left_open_is_there_in_the_first_frame() {
+    let folder: PathBuf = project("todos_left");
+    let home: PathBuf = folder.parent().expect("a folder of the test's own").join("home");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    for old in [&home, &data] {
+        let _ = std::fs::remove_dir_all(old);
+    }
+    write(&folder, "docs/todo-tree.md", "- DONE a\n- TODO b\n");
+    write(&folder, "docs/todo-DONE-menu.md", "- DONE a\n");
+    write(&folder, ".claude/rules/ai/levels.md", "# Levels");
+    write(&home, "rules/human/words.md", "# Words");
+    let start = || Start { data_folder: Some(data.clone()), claude_folder: Some(home.clone()), ..Start::default() };
+    let mut program: Program<AppState> = opened_with(&folder, start());
+    let group = |name: &str| RowKey::Group(name.to_string());
+    for (at, key) in [RowKey::List(List::Todos), group("todos/done"), RowKey::List(List::SkillsAndRules), group("project"), group("project/rules"), group("project/rules/ai"), RowKey::AiFile(".claude/rules/ai/levels.md".to_string())].into_iter().enumerate() {
+        tap_row(&mut program, &key, 2.0 + at as f64);
+    }
+    rest(&mut program);
+    // The percents of Todos and of the folders are of the whole project:
+    // they come once it was looked through.
+    let without_sums = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().map(|line| if line.starts_with("Todos") || line.starts_with("  docs") { line.split(" | ").next().unwrap_or_default().to_string() } else { line }).collect() };
+    let left: Vec<String> = without_sums(&program);
+    assert_eq!(left[..10], ["Todos", "  todo-tree.md | 50% | 1 of 2 · 1 todo", "  Done | 1", "    todo-DONE-menu.md | 100% | 1 of 1", "Skills & rules", "  Project", "    Rules | 1", "      Claude's | 1", "        levels.md", "  System"]);
+    let picked: Vec<ItemKey> = content(&program).selected_keys(PROJECT.lists);
+    program.quitting();
+    let mut again: Program<AppState> = storvald::program(start()).expect("the pages can be shown");
+    frame(&mut again, 0.0);
+    assert_eq!((without_sums(&again), content(&again).selected_keys(PROJECT.lists)), (left.clone(), picked));
+    rest(&mut again);
+    assert_eq!(without_sums(&again), left);
+}
+
+/// "Skills & rules" has what an AI agent reads: the project's, then the
+/// person's own. A press opens a file, one of the person's own too, which
+/// lies in no project. A file that comes or goes is followed, and an open
+/// one shows what it says now.
+///
+/// Red when a file of either is missing, or one outside the project says
+/// "Missing file".
+#[test]
+fn skills_and_rules_lists_what_an_agent_reads() {
+    let folder: PathBuf = project("rules");
+    let home: PathBuf = folder.parent().expect("a folder of the test's own").join("home");
+    let _ = std::fs::remove_dir_all(&home);
+    write(&folder, "CLAUDE.md", "# Moon Lander");
+    write(&folder, ".claude/rules/human/code.md", "# Code");
+    write(&folder, ".claude/memory/ai/public/MEMORY.md", "- [Fuel](fuel.md)");
+    write(&folder, ".claude/memory/ai/public/fuel.md", "# Fuel");
+    write(&folder, ".claude/skills/land/SKILL.md", "# Land");
+    write(&home, "rules/ai/words.md", "# Words");
+    let mut program: Program<AppState> = opened_with(&folder, Start { claude_folder: Some(home.clone()), ..Start::default() });
+    let group = |name: &str| RowKey::Group(name.to_string());
+    let list: RowKey = RowKey::List(List::SkillsAndRules);
+    for (at, key) in [list.clone(), group("project"), group("system"), group("system/rules"), group("system/rules/ai"), group("project/skills"), group("project/memory"), group("project/memory/ai/public"), group("project/rules")].iter().enumerate() {
+        tap_row(&mut program, key, 2.0 + at as f64);
+    }
+    rest(&mut program);
+    let listed = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip_while(|line| line != "Skills & rules").take_while(|line| line != "Files").collect() };
+    let rows: [&str; 16] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 1", "      Claude's | 1", "        words.md", ""];
+    assert_eq!(listed(&program), rows[..15]);
+
+    // A skill's row says its name and opens its file.
+    tap_row(&mut program, &RowKey::AiFile(".claude/skills/land/SKILL.md".to_string()), 20.0);
+    assert_eq!(file_shows(&mut program, ".claude/skills/land/SKILL.md"), ("markdown", "# Land".to_string()));
+    let words: String = format!("{}/rules/ai/words.md", home.display().to_string().replace('\\', "/"));
+    let key: RowKey = RowKey::AiFile(words.clone());
+    double_tap_row(&mut program, &key, 21.0);
+    assert_eq!(file_shows(&mut program, &words), ("markdown", "# Words".to_string()));
+    write(&home, "rules/ai/words.md", "# Short words");
+    write(&home, "rules/ai/more.md", "# More");
+    assert!(program.files_changed(&[home.join("rules/ai/words.md"), home.join("rules/ai/more.md")]), "the page asked to hear of the person's own rules");
+    rest(&mut program);
+    assert_eq!(file_shows(&mut program, &words).1, "# Short words");
+    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md"]);
+
+    // Another file, then this one's tab again: the side pane picks its row.
+    tap_row(&mut program, &RowKey::AiFile("CLAUDE.md".to_string()), 23.0);
+    let at: PointEpx = tab_of(&program, "words.md");
+    tap_at(&mut program, at, 24.0);
+    rest(&mut program);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&key)]);
+
+    // With its list closed no row is picked, and no list opens by itself.
+    tap_row(&mut program, &list, 25.0);
+    let at: PointEpx = tab_of(&program, "CLAUDE.md");
+    tap_at(&mut program, at, 26.0);
+    rest(&mut program);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("CLAUDE.md")], "Files is open, and has it");
+    let at: PointEpx = tab_of(&program, "words.md");
+    tap_at(&mut program, at, 27.0);
+    rest(&mut program);
+    assert!(content(&program).selected_keys(PROJECT.lists).is_empty());
+    assert!(!content(&program).is_opened(PROJECT.lists, &ItemKey::from(&list)));
+}
+
+/// Two presses in a row on the side pane's row `key`.
+fn double_tap_row(program: &mut Program<AppState>, key: &RowKey, t: f64) {
+    tap_row(program, key, t);
+    tap_row(program, key, t + 0.2);
+}
+
+/// A project in Git with private memory or rules says so: how many, on the
+/// closed "Skills & rules", and in words over the project's part of it. A
+/// press on the words shows the files. When Git would commit them it says
+/// that. Both go with the last file, and a project in no repository has
+/// neither.
+///
+/// Red when an index alone counts, when the words say "will not be
+/// committed" of files Git does not ignore, or when they stay once the files
+/// are gone.
+#[test]
+fn private_memory_and_rules_are_warned_of() {
+    let folder: PathBuf = project("private");
+    let private: &str = ".claude/memory/ai/private";
+    write(&folder, &format!("{private}/MEMORY.md"), "");
+    write(&folder, ".gitignore", "/.claude/memory/ai/private/\nCLAUDE.local.md\n");
+    let mut program: Program<AppState> = opened(&folder);
+    let list: RowKey = RowKey::List(List::SkillsAndRules);
+    let says = |program: &Program<AppState>| side_row_says(program, &list).0;
+    let words = |program: &Program<AppState>| program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").side_rows().iter().find(|row| row.key == RowKey::PrivateNote).map(|row| row.title.clone());
+    let tell = |program: &mut Program<AppState>, files: &[&str]| {
+        program.files_changed(&files.iter().map(|file| folder.join(file)).collect::<Vec<_>>());
+        rest(program);
+    };
+    assert_eq!((says(&program), words(&program)), (vec!["Skills & rules".to_string()], None), "an index alone");
+    let (phone, shop): (String, String) = (format!("{private}/phone.md"), format!("{private}/shop.md"));
+    write(&folder, &phone, "# Phone");
+    write(&folder, &shop, "# Shop");
+    write(&folder, "CLAUDE.local.md", "# Mine");
+    tell(&mut program, &[&phone, &shop, "CLAUDE.local.md"]);
+    assert_eq!(says(&program), ["Skills & rules", "3 private"]);
+    assert_eq!(words(&program).as_deref(), Some("This project has private memory or rules, which will not be committed."));
+
+    tap_row(&mut program, &list, 2.0);
+    tap_row(&mut program, &RowKey::Group("project".to_string()), 3.0);
+    let (_, note): (NodeId, RectEpx) = side_row(&program, &RowKey::PrivateNote);
+    assert_eq!(note.h, Epx(40.0));
+    let label: RectEpx = { let ui: &PageUi = content(&program); let row: NodeId = side_row(&program, &RowKey::PrivateNote).0; ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).map(|node| rect(ui, node)).find(|label| label.h > Epx::ZERO).expect("its words") };
+    assert!(label.bottom() <= note.bottom() && label.h > Epx(20.0), "both lines fit the row: {label:?} in {note:?}");
+    tap_row(&mut program, &RowKey::PrivateNote, 4.0);
+    rest(&mut program);
+    let shown: Vec<RowKey> = shown_rows(&program);
+    for path in [&phone, &shop, &"CLAUDE.local.md".to_string()] {
+        assert!(shown.contains(&RowKey::AiFile(path.clone())), "{path} shows: {shown:?}");
+    }
+    assert_eq!(shown_path(&program), None, "the words are no file");
+
+    // Git told to ignore them no more.
+    write(&folder, ".gitignore", "target/\n");
+    tell(&mut program, &[".gitignore"]);
+    assert_eq!(words(&program).as_deref(), Some("Git does not ignore this project's private memory or rules: a commit would take them."));
+    write(&folder, ".gitignore", "/.claude/memory/ai/private/\nCLAUDE.local.md\n");
+    tell(&mut program, &[".gitignore"]);
+    assert!(words(&program).is_some_and(|words| words.contains("will not be committed")));
+
+    for path in [&phone, &shop, "CLAUDE.local.md"] {
+        std::fs::remove_file(folder.join(path)).expect("the file can be deleted");
+    }
+    tell(&mut program, &[&phone, &shop, "CLAUDE.local.md"]);
+    assert_eq!((says(&program), words(&program)), (vec!["Skills & rules".to_string()], None));
+
+    // No repository: nothing is committed, so nothing is left out.
+    write(&folder, &phone, "# Phone");
+    std::fs::remove_dir_all(folder.join(".git")).expect("the folder can be deleted");
+    tell(&mut program, &[&phone, ".git"]);
+    assert_eq!((says(&program), words(&program)), (vec!["Skills & rules".to_string()], None));
+}
+
+/// The side pane drawn with its lists open, for a look by eye:
+/// `target/pictures/side_pane.png`.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn the_side_pane_is_drawn() {
+    let folder: PathBuf = project("side_pane_picture");
+    let home: PathBuf = folder.parent().expect("a folder of the test's own").join("home");
+    let _ = std::fs::remove_dir_all(&home);
+    write(&folder, "docs/todo-levels.md", "- DONE a\n- TODO b\n- LATER c\n");
+    write(&folder, "docs/todo-audio.md", "- DONE a\n- DONE b\n");
+    write(&folder, "docs/todo-DONE-menu.md", "- DONE a\n");
+    write(&folder, ".gitignore", ".claude/memory/ai/private/\n");
+    write(&folder, ".claude/rules/human/code.md", "# Code");
+    write(&folder, ".claude/memory/ai/public/fuel.md", "# Fuel");
+    write(&folder, ".claude/memory/ai/private/phone.md", "# Phone");
+    write(&folder, ".claude/skills/land/SKILL.md", "# Land");
+    write(&home, "rules/storvald/treat-repos-as-public.md", "# Public");
+    let mut program: Program<AppState> = opened_with(&folder, Start { claude_folder: Some(home), ..Start::default() });
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let draw = |program: &mut Program<AppState>, name: &str| {
+        for _ in 0..30 {
+            program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
+        }
+        let picture: Picture = gpu.draw_program(program).expect("the window is drawn");
+        picture.save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
+        picture
+    };
+    draw(&mut program, "side_pane_closed.png");
+    let group = |name: &str| RowKey::Group(name.to_string());
+    for (at, key) in [RowKey::List(List::Todos), RowKey::List(List::SkillsAndRules), group("project"), group("project/memory"), group("system"), group("system/rules")].iter().enumerate() {
+        tap_row(&mut program, key, 2.0 + at as f64);
+    }
+    let picture: Picture = draw(&mut program, "side_pane.png");
+    let warns = |row: RectEpx| (row.y.0 as u32..row.bottom().0 as u32).any(|y| (row.x.0 as u32..row.right().0 as u32).any(|x| { let [red, green, blue, _] = picture.at(x, y); is_near([red, green, blue], 0xF2B35A) }));
+    assert!(warns(side_row(&program, &RowKey::List(List::SkillsAndRules)).1) && warns(side_row(&program, &RowKey::PrivateNote).1), "the count and the words in the color of a warning");
+    assert!(!warns(side_row(&program, &RowKey::List(List::Files)).1));
 }
 
 /// A folder's row says how much of all the todo files in it is done, at
@@ -666,7 +973,7 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
         (0..ui.page.nodes.len())
             .map(NodeId::from_index)
             .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
-            .filter(|node| rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.file_tree).y)
+            .filter(|node| rect(ui, *node).w > Epx::ZERO && rect(ui, *node).y < rect(ui, PROJECT.side_pane).y)
             .map(|node| (ui.text_of(node).unwrap_or_default().to_string(), ui.kept.frame().look().prop(&ui.page, node, PropKey::Italic) == Some(Value::VBool(true)), rect(ui, node)))
             .collect()
     };
@@ -788,7 +1095,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
 /// pane: right of the tree, whose rows have titles too.
 fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {
     let ui: &PageUi = content(program);
-    let tree: RectEpx = rect(ui, PROJECT.file_tree);
+    let tree: RectEpx = rect(ui, PROJECT.side_pane);
     (0..ui.page.nodes.len())
         .map(NodeId::from_index)
         .filter(|node| ui.page.nodes[node.index()].kind == Kind::Label && ui.page.str(ui.page.nodes[node.index()].name).ends_with("/title"))
@@ -814,26 +1121,26 @@ fn a_picked_tab_selects_its_file_in_the_tree() {
     let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
     frame(&mut program, 0.0);
     read_to_the_end(&mut program);
-    let docs: ItemKey = ItemKey::from("docs");
-    assert!(!content(&program).is_opened(PROJECT.files, &docs), "closed at the start");
+    let docs: ItemKey = file_key("docs");
+    assert!(!content(&program).is_opened(PROJECT.lists, &docs), "closed at the start");
     let at: PointEpx = tab_of(&program, "plan.md");
     tap_at(&mut program, at, 2.0);
     rest(&mut program);
     assert_eq!(shown_path(&program), Some("docs/plan.md".to_string()));
     let ui: &PageUi = content(&program);
-    assert!(ui.is_opened(PROJECT.files, &docs), "the folder it lies in is open");
-    assert_eq!(ui.selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
-    assert!(ui.row_for_key(PROJECT.files, &ItemKey::from("docs/plan.md")).is_some(), "its row is made: it is in view");
+    assert!(ui.is_opened(PROJECT.lists, &docs), "the folder it lies in is open");
+    assert_eq!(ui.selected_keys(PROJECT.lists), [file_key("docs/plan.md")]);
+    assert!(ui.row_for_key(PROJECT.lists, &file_key("docs/plan.md")).is_some(), "its row is made: it is in view");
     let at: PointEpx = tab_of(&program, "readme.md");
     tap_at(&mut program, at, 3.0);
     rest(&mut program);
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("readme.md")]);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("readme.md")]);
     // Ctrl+W closes the picked tab: the tab before it is picked in its
     // place.
     program.key(Key::Char('w'), Mods::CTRL);
     rest(&mut program);
     assert_eq!(shown_path(&program), Some("docs/plan.md".to_string()));
-    assert_eq!(content(&program).selected_keys(PROJECT.files), [ItemKey::from("docs/plan.md")]);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [file_key("docs/plan.md")]);
 }
 
 /// With two groups of tabs one over the other, a click on the picked tab
@@ -850,13 +1157,13 @@ fn a_click_in_another_group_selects_its_file_in_the_tree() {
     let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).expect("the folder can be made");
-    let layout: &str = r#"{"panes":{"row":[{"width":300.0,"tabs":["fileTree"]},{"fill":1.0,"column":[{"fill":1.0,"name":"editors","tabs":["file:Cargo.toml"]},{"fill":1.0,"tabs":["file:docs/plan.md","file:readme.md"]}]}]}}"#;
+    let layout: &str = r#"{"panes":{"row":[{"width":300.0,"tabs":["sidePane"]},{"fill":1.0,"column":[{"fill":1.0,"name":"editors","tabs":["file:Cargo.toml"]},{"fill":1.0,"tabs":["file:docs/plan.md","file:readme.md"]}]}]}}"#;
     let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","docs/plan.md","readme.md"],"layout":{layout}}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
     let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
     frame(&mut program, 0.0);
     read_to_the_end(&mut program);
-    let selected = |program: &Program<AppState>| -> Vec<ItemKey> { content(program).selected_keys(PROJECT.files) };
+    let selected = |program: &Program<AppState>| -> Vec<ItemKey> { content(program).selected_keys(PROJECT.lists) };
     let inside = |program: &Program<AppState>, path: &str| -> PointEpx {
         let ui: &PageUi = content(program);
         let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).unwrap_or_else(|| panic!("no pane for `{path}`"));
@@ -867,22 +1174,22 @@ fn a_click_in_another_group_selects_its_file_in_the_tree() {
     assert!(cargo.y < plan.y, "one group over the other");
     tap_at(&mut program, plan, 2.0);
     rest(&mut program);
-    assert_eq!(selected(&program), [ItemKey::from("docs/plan.md")]);
+    assert_eq!(selected(&program), [file_key("docs/plan.md")]);
     tap_at(&mut program, cargo, 3.0);
     rest(&mut program);
-    assert_eq!(selected(&program), [ItemKey::from("Cargo.toml")], "the picked tab of the other group");
+    assert_eq!(selected(&program), [file_key("Cargo.toml")], "the picked tab of the other group");
     let at: PointEpx = inside(&program, "docs/plan.md");
     tap_at(&mut program, at, 4.0);
     rest(&mut program);
-    assert_eq!(selected(&program), [ItemKey::from("docs/plan.md")], "a click in the other group's page");
+    assert_eq!(selected(&program), [file_key("docs/plan.md")], "a click in the other group's page");
     // A folder's row in the tree, then the same file's page again.
     tap_file(&mut program, "src", 5.0);
     rest(&mut program);
-    assert_eq!(selected(&program), [ItemKey::from("src")]);
+    assert_eq!(selected(&program), [file_key("src")]);
     let at: PointEpx = inside(&program, "docs/plan.md");
     tap_at(&mut program, at, 6.0);
     rest(&mut program);
-    assert_eq!(selected(&program), [ItemKey::from("src")], "the tree stays where the person put it");
+    assert_eq!(selected(&program), [file_key("src")], "the tree stays where the person put it");
 }
 
 /// Draws this repository's own files in the pane, for a look by eye:
@@ -1544,8 +1851,8 @@ fn ctrl_p_opens_a_file_by_letters_of_its_name() {
     frame(&mut program, 1.0 / 60.0);
     assert!(!listed(&mut program).0, "the box closes");
     assert_eq!(shown_file(&program).map(|(path, _)| path), Some("pln/a.txt".to_string()), "the file picked opens");
-    let selected: Vec<ItemKey> = content(&program).runtime.selected_keys(&content(&program).page, PROJECT.files.node());
-    assert_eq!(selected, [ItemKey::from("pln/a.txt")], "the tree selects it");
+    let selected: Vec<ItemKey> = content(&program).runtime.selected_keys(&content(&program).page, PROJECT.lists.node());
+    assert_eq!(selected, [file_key("pln/a.txt")], "the tree selects it");
     program.key(Key::Char('p'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
     assert!(listed(&mut program).0);
@@ -2690,7 +2997,8 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     let mut program: Program<AppState> = opened(&folder);
     let px: f32 = program.px_per_epx().0;
     let rows = icons_in(&program, PROJECT.rows);
-    let of = |path: &str| rows.iter().find(|(p, _)| p == path).map(|(_, icons)| icons.clone()).unwrap_or_else(|| panic!("a row for {path}: {rows:?}"));
+    let key = |path: &str| RowKey::File(path.to_string()).text();
+    let of = |path: &str| rows.iter().find(|(p, _)| *p == key(path)).map(|(_, icons)| icons.clone()).unwrap_or_else(|| panic!("a row for {path}: {rows:?}"));
     let (gogo, docs, done) = (of("menu.gogo"), of("docs"), of("todo-done.md"));
     assert_eq!((gogo.len(), docs.len(), done.len()), (2, 2, 1), "a file its arrow's room and its icon, a folder its arrow and its icon, a todo file its icon");
     let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
@@ -2707,7 +3015,7 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     // Opened: the folder opens, its arrow turns down.
     tap_file(&mut program, "docs", 2.0);
     frame(&mut program, 1.0 / 60.0);
-    let docs: Vec<RectEpx> = icons_in(&program, PROJECT.rows).into_iter().find(|(p, _)| p == "docs").expect("a row").1;
+    let docs: Vec<RectEpx> = icons_in(&program, PROJECT.rows).into_iter().find(|(p, _)| *p == key("docs")).expect("a row").1;
     let picture: Picture = turbodot::debug_cpu_picture(&mut program).expect("the window is drawn");
     assert!(is_near(icon_color(&picture, px, docs[1], (8.0, 10.0)), 0xA4B9D6), "the open folder's front: {:?}", icon_color(&picture, px, docs[1], (8.0, 10.0)));
     assert!(is_near(icon_brightest(&picture, px, docs[0], OPEN_END), 0x8E98A8) && !is_near(icon_brightest(&picture, px, docs[0], CLOSED_END), 0x8E98A8), "the arrow, down: {:?}", icon_brightest(&picture, px, docs[0], OPEN_END));
