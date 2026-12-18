@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 3dfbff123971165a9e7ec68204a9d49924d5a0ab: instructions by function, 4096689 in all.
+# `first_frame_of_controls_page` at commit 7e7ab26bc1e7e16952ee84541f63fc719f56a3cc: instructions by function, 4096279 in all.
 # A function's own code only: what it calls is counted at the called function.
 381184 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
 260451 <gogo_ui::runtime::Resolved>::override_of_by_id
 212472 <gogo_ui::runtime::Resolved>::prop_by_id
 152816 parley::shape::shape_text::<()>
-134293 __memcpy_avx_unaligned_erms
+133883 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 84787 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next

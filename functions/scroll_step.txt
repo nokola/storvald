@@ -1,4 +1,4 @@
-# `scroll_step` at commit 3dfbff123971165a9e7ec68204a9d49924d5a0ab: instructions by function, 3326175 in all.
+# `scroll_step` at commit 7e7ab26bc1e7e16952ee84541f63fc719f56a3cc: instructions by function, 3326199 in all.
 # A function's own code only: what it calls is counted at the called function.
 690201 gogo_ui::draw::walk'2
 636741 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63826 __memcpy_avx_unaligned_erms
+63850 __memcpy_avx_unaligned_erms
 42596 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
