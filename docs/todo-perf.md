@@ -1768,6 +1768,13 @@ ideas, and what the code says:
     a slide frame -0.25 %, leaving and coming back -0.12 %. No
     allocation count moved. PENDING - `bar_of_pane` held inline again
     (`#[inline]`, or a search with no chain), with the rises above.
+  - RED 2026-12-18, GitHub's run of `4851f69` (a terminal inside
+    Storvald, a Surface that hears every key), against `cb93344`: a dock
+    drop +0.39 % (2,215,189 to 2,223,740), +8,505 of it `memcmp` as at
+    `fe9b965`; the rest is the press that asks whether another page gives
+    up the keyboard, +44. Leaving and coming back +0.19 %, `memcmp` too;
+    no other scenario past 0.1 %. No allocation count moved. PENDING - the
+    `memcmp` callers, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

@@ -11,3 +11,4 @@
 - [turbodot-wgpu release](turbogpu-release.md) - `turbodot-wgpu` fork; the USER pushes + publishes
 - [Storvald docs tour](storvald-docs-tour.md) - Rust examples cut from examples/tour/src/lib.rs
 - [Frame allocations are wgpu's](frame-allocations-are-wgpus.md) - ~100 a GL frame, inside wgpu; pages 0
+- [A real terminal with no window](real-terminal-with-no-window.md) - open before trying a shell or `claude` in Storvald's terminal
