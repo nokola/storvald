@@ -698,6 +698,9 @@ All rows PROPOSED.
   with its system skills (AD23). Not designed. Until then an agent reads
   the copies under `.claude/skills`, and a test keeps them the same as the
   carried ones.
+  - Ways to run Claude Code from Storvald, sign-in, rules and memory:
+    proposals and decisions since 2026-12-15 in
+    [todo-claude.md](todo-claude.md) (CL rows).
 - <span style='color:red'>TODO</span> AD28: rules for agent work in this repository's `.claude`
   folder (user, 2026-11-22: "check all the claude and other docs in
   FanRust for style, language, expression etc and move them to this

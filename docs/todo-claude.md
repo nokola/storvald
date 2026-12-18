@@ -1,0 +1,338 @@
+# Claude in Storvald — how Storvald runs Claude Code, signs in, and gives it rules and memory (2026-12-18)
+
+This file exists because the user asked for one: "create a todo-claude.md
+in storvald, write all decisions and proposals so far" (2026-12-18). It
+holds every point of the talk of 2026-12-15 on running Claude Code from
+Storvald, so the points survive long sessions and compactions.
+
+How it was produced: from that talk, the user's words quoted as written.
+Claude Code's side was read on 2026-12-15 in its docs
+(code.claude.com/docs/en, support.claude.com) and in `claude --help` of
+version 2.1.347 on the user's PC. Nothing was tried, nothing built.
+Claude Code changes often: re-read a fact before building on it. Every
+point is PROPOSED by Claude and not agreed, unless it says DECIDED.
+
+Sources of truth:
+
+- [todo-storvald-masterplan.md](todo-storvald-masterplan.md): MP13 (rules
+  and facts at three levels: the user's words and the decisions), MP20
+  (the user's idea: self-improvement from feedback given inside
+  Storvald), Q9.
+- [todo-ai-dev.md](todo-ai-dev.md): AD27 (Storvald opens a folder and
+  drives the Claude agent), AD4 (sell Storvald or not).
+- [TODO-main.md](TODO-main.md): the user's notes on project memory and
+  key info per session.
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Words
+
+- **Claude Code**: Anthropic's `claude` program. A person runs it in a
+  terminal; another program can run it too.
+- **`claude -p`**: Claude Code with no screen of its own. With
+  `--input-format stream-json --output-format stream-json` it reads
+  messages and writes replies as lines of JSON.
+- **Subscription**: the user's Claude Pro or Max plan. `claude auth
+  login` signs in to it.
+- **API key**: pay per use, given to `claude` in `ANTHROPIC_API_KEY`.
+- **ACP**: Agent Client Protocol, a published protocol from Zed between
+  an editor and an AI agent.
+- **Level**: system (every project), project (one folder), session (one
+  Claude conversation in a project).
+- **Rules**: what to do. Claude reads them whole at every start.
+- **Memory**: what was learned. Claude reads a short index at the start,
+  and each fact, a file of its own, when needed.
+
+## Overview
+
+| id | scope | status |
+|---|---|---|
+| CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), not agreed |
+| CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude), as the second thing to build |
+| CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:red'>TODO</span> not designed |
+| CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
+| CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL7 | Storvald sets the environment of each `claude` it starts for the sign-in picked | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL8 | Ask Anthropic before Storvald is sold | <span style='color:orange'>LATER</span> waits for AD4 |
+| CL9 | Rules and memory at three levels, checked into the project's Git | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
+| CL10 | Two files at each level, the person's and a shared one, shown as one page | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
+| CL11 | A rule the AI writes applies at once | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
+| CL12 | Rules and memory kept apart | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); file name open (Q3) |
+| CL13 | Which text wins when two disagree | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL14 | System level: what Storvald ships is read-only; the person's own layer sits on top | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL15 | Session notes stay out of Git; "promote" moves a line up a level | <span style='color:red'>TODO</span> promote is the user's idea; the rest PROPOSED 2026-12-15 (Claude) |
+| CL16 | How each level's files reach Claude | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL17 | Claude cannot change the person's file | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude) |
+| CL18 | Memory checked into a public repository | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); open (Q5) |
+| CL19 | A first trial in the Storvald repository, before any screen exists | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); the user has not answered (Q2) |
+| CL20 | Other AIs read the same files | <span style='color:orange'>LATER</span> not designed |
+
+## How Storvald runs Claude Code
+
+- <span style='color:red'>TODO</span> **CL1: Storvald draws Claude's chat in gogo, fed by `claude -p`.**
+  The user, 2026-12-15: "what would be a good way to run claude code in
+  storvald with nice display? options?", naming a terminal, "some agent
+  client server with gogo output (or html?)", a web view, and hosting VS
+  Code extensions.
+  PROPOSED: Storvald starts `claude -p --input-format stream-json
+  --output-format stream-json --verbose --include-partial-messages` in
+  the project's folder, reads its JSON lines, and draws the chat in gogo:
+  - Claude's reply grows in a `Document` (`append_markdown`; the
+    Document card names "an AI's reply that grows a few words at a
+    time");
+  - each tool call is a row; a permission ask shows Buttons.
+  Why: best display, all of it gogo; Storvald stays one file to run, and
+  the native `claude` needs no Node; `--session-id`, `--resume`,
+  `--fork-session` and `--append-system-prompt-file` give each project
+  its sessions and rules (CL16).
+  Concerns:
+  - The output side is documented: messages `system` (`init`),
+    `assistant`, `user`, `stream_event` (words as they come), `result`,
+    hook events. On the input side only user messages are documented.
+    Permission answers, interrupt and a model change go through a
+    control protocol the Python SDK's docs call "a low-level internal
+    API. The interface may change in future releases." Official SDKs
+    exist for TypeScript and Python only.
+  - First cut, so: Storvald sends user messages only, and
+    `--permission-mode` and allow rules settle permissions. Permission
+    asks inside Storvald come after.
+  - Screens only the terminal has (`/login`, `/config`, `/mcp`) stay
+    out of reach until CL3.
+  - Anthropic announced a meter of its own for `-p` and the Agent SDK on
+    subscriptions, then paused it: "We've paused the
+    previously-announced changes to Claude Agent SDK usage. For now,
+    nothing has changed." If it returns, it applies to CL1 and to ACP
+    (CL2). Claude's guess: it would leave the terminal (CL3) alone.
+  - The six ways weighed are below, in "The six ways weighed".
+
+- <span style='color:red'>TODO</span> **CL2: Storvald talks to `claude` through one Rust trait, so ACP can take its place.**
+  PROPOSED: the code that starts `claude` and reads its lines sits
+  behind one trait. If the internal input format of CL1 changes, an ACP
+  client takes its place and the chat page does not change.
+  Facts read 2026-12-15: the adapter is `@agentclientprotocol/claude-agent-acp`
+  (Apache-2.0, in the agentclientprotocol GitHub organization, not
+  Anthropic's), built on the Agent SDK. Its standalone programs need no
+  Node; it needs `claude` 2.1.328 or newer. Anthropic's docs do not
+  mention ACP, and `claude` has no ACP flag. ACP would also bring other
+  agents.
+
+- <span style='color:red'>TODO</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
+  PROPOSED as the second thing to build. It gives every Claude Code
+  screen on day one, and is the fallback if `-p` gets a meter of its own
+  (CL1). An IDE needs a terminal anyway, for cargo and shells. The
+  JetBrains plugin works this way: it "runs the `claude` command in your
+  IDE's integrated terminal".
+  Facts read 2026-12-15:
+  - Windows' ConPTY leaves bits of old output on screen in Claude Code's
+    fullscreen mode; `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` is the
+    documented way around it.
+  - Shift+Enter needs the kitty keyboard protocol; else Ctrl+J.
+  - Fullscreen mode takes mouse events; Claude Code probes the terminal
+    for synchronized output at its start.
+  Add-on, PROPOSED: Storvald answers as Claude Code's "IDE" (a loopback
+  MCP server named `ide`, found through `~/.claude/ide/<port>.lock`), so
+  `claude` opens its diffs and reads the selection in Storvald. The docs
+  call that connection internal and give other editors no guidance.
+
+- <span style='color:red'>TODO</span> **CL4: gogo controls the chat needs: a multi-line `Input`, a diff view.**
+  The prompt box needs more than one line; gogo's `Input` is one line
+  today (its card). gogo has no diff view. Whether a `Document` colors
+  code was not checked. Not designed.
+
+### The six ways weighed (2026-12-15)
+
+| # | Way | Main pros | Main cons | Subscription |
+|---|---|---|---|---|
+| 1 | gogo chat over `claude -p` (CL1) | Best display, all gogo; one file to run, no Node; `Document.append_markdown` fits; sessions match MP13 | Permission answers and interrupt use an internal format; terminal-only screens out of reach; needs a multi-line `Input` and a diff view | Works today; exposed if the paused meter returns |
+| 2 | gogo chat over ACP (CL2) | Same display as 1; a published protocol with tool calls, diffs and permission asks; other agents come along | A second program to carry or download; adapter not Anthropic's, trails Claude Code; no ACP in Anthropic's docs | Same as 1, built on the Agent SDK |
+| 3 | Terminal inside Storvald (CL3) | Every Claude Code feature at once; also runs cargo, shells, other agents | Display stays a terminal: one font, no gogo look; large build; ConPTY needs the full repaint | Plain interactive use of the plan |
+| 4 | Web view | Browser engine draws Markdown, code, diffs | A second UI toolkit; a child window gogo cannot draw over; slower start; still needs 1 or 2 for the data | As the way underneath; claude.ai sign-in inside Storvald's own web view unclear |
+| 5 | Host the VS Code extension | Anthropic's own chat panel, kept current by Anthropic | Needs Node, part of the `vscode` API, a web view; breaks with any update; license for use outside VS Code not in the docs | Shares the CLI's login and plan limits |
+| 6 | Storvald's own agent on the Messages API | Full control of the loop and the display | Loses skills, `CLAUDE.md`, hooks, MCP | Not possible: API key only |
+
+PROPOSED: 1 first, 3 second, 2 kept open by CL2; 4, 5 and 6 set aside.
+The user has not said (Q1).
+
+## Sign-in and billing
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL5: Claude through the user's subscription first, an API key optional.**
+  The user, 2026-12-15: "consider I want to use claude mainly through
+  subscription, optionally through api".
+  Facts read 2026-12-15:
+  - A `claude` Storvald starts reads the same saved login as a terminal,
+    with no extra step. Signed in with the plan, `-p` and the Agent SDK
+    "still draw from your subscription limits".
+  - The monthly API credits of Max, Ultra and Team plans cover `-p` only
+    with an API key from the linked Console organization.
+  - Each background session (`claude --bg`) "uses your subscription
+    quota independently".
+  - Of the six ways, only Storvald's own agent (way 6) cannot use the
+    subscription.
+
+- <span style='color:red'>TODO</span> **CL6: Storvald shows no sign-in of its own; it starts the user's own `claude`.**
+  Anthropic's legal page permits "an end user ... signing in to the
+  unmodified Claude Code binary with their own Claude subscription". It
+  forbids: "Anthropic does not permit third-party developers to offer
+  Claude.ai login into their own applications, or to route requests
+  through Free, Pro, Max, or Ultra plan credentials on behalf of their
+  users. Moreover, developers may not collect, store, or intermediate
+  Claude.ai credentials or session tokens".
+  PROPOSED: Storvald runs `claude auth login` and `claude auth status`
+  for the person, and never reads or keeps a token. Storvald's name
+  never carries "Claude Code". That an app may run `claude auth login`
+  is Claude's reading of the page, not a sentence in it.
+
+- <span style='color:red'>TODO</span> **CL7: Storvald sets the environment of each `claude` it starts for the sign-in picked.**
+  Facts read 2026-12-15: `ANTHROPIC_API_KEY` wins over the subscription
+  login, and with `-p` "the key is always used when present". `--bare`
+  never reads the subscription login, though the docs recommend it for
+  scripted calls.
+  PROPOSED: with the subscription picked, Storvald removes
+  `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the started
+  process's environment; with the API key picked, it sets
+  `ANTHROPIC_API_KEY`. Storvald never passes `--bare`.
+  USER SEES without it: a key left set on the PC bills the API in
+  silence while the person believes the plan pays.
+
+- <span style='color:orange'>LATER</span> **CL8: Ask Anthropic before Storvald is sold.**
+  Whether Storvald is sold is open (AD4). The docs do not settle an app
+  that starts the user's own signed-in `claude`, beyond CL6's quote.
+  They also say: "Customers may not pay for, resell, or intermediate
+  Claude usage on their end users' behalf", and send other questions to
+  Anthropic's sales.
+
+## Rules and memory
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL9: Rules and memory at three levels, checked into the project's Git.**
+  The user, 2026-12-15: "I'd like to have multiple "memory" hierarchies,
+  effectifely a md file and skills, some set by human some by AI,
+  collaboratively." "I don't want memory stored for claude project, but
+  checked into repo of the storvald project instead". The levels, in
+  the user's words:
+  - "system -> storvald system skills + rules-system.md, somehow passed
+    to underlying AIs. rules.md has the human/AI sections as any other
+    rules file; memory-system.md"
+  - "project -> per project skills + rules-project.md +
+    memory-project.md"
+  - "session -> memory/important stuff for current session, some parts
+    can be "promoted" to project to system level"
+  Also in MP13 of the master plan.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL10: Two files at each level, the person's and a shared one, shown as one page.**
+  The user, 2026-12-15: "two files as one are ok."
+  Why Claude proposed two files: Claude Code refuses an edit by file
+  (CL17), not by a section inside one. The person's file is
+  `rules-project.md` (the user's name); the shared one is
+  `rules-project-ai.md` (Claude's name). The system and session levels
+  follow the same pattern. Storvald shows each pair as one page.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL11: A rule the AI writes applies at once.**
+  The user, 2026-12-15: "rules apply right away." No accept step. Each
+  rule the AI writes carries its date and the person's words it came
+  from, so a passing remark that became a rule is easy to find and
+  delete.
+
+- <span style='color:red'>TODO</span> **CL12: Rules and memory kept apart.**
+  PROPOSED: rules are short and read whole at every start. Memory is a
+  short index read at the start, with one small file per fact, read when
+  needed.
+  Why: the Fantasia project's Claude memory holds about 177 files
+  (790 KB) today, and 17 of its 119 index lines say "READ": they are
+  rules kept as memory.
+  Open (Q3): Claude Code's own memory reads an index named `MEMORY.md`
+  in its memory folder (the first 200 lines or 25 KB, at the start); the
+  user named the file `memory-project.md`.
+
+- <span style='color:red'>TODO</span> **CL13: Which text wins when two disagree.**
+  PROPOSED: the person's file wins over the shared one; then session
+  over project, and project over system.
+
+- <span style='color:red'>TODO</span> **CL14: System level: what Storvald ships is read-only; the person's own layer sits on top.**
+  PROPOSED: Storvald's system skills and its own system rules are
+  read-only. The person's `rules-system.md` and `memory-system.md` sit
+  on top, in the person's data folder, never in the Storvald
+  repository, so an update of Storvald never overwrites them and they
+  never ship to others. [TODO-main.md](TODO-main.md) has the same point:
+  "System skills are read-only, with your own layer on top."
+
+- <span style='color:red'>TODO</span> **CL15: Session notes stay out of Git; "promote" moves a line up a level.**
+  Promote is the user's idea (CL9). PROPOSED: a session's notes live in
+  `<project>/.storvald/sessions/<session>/`, which Git ignores.
+  "Promote" moves a line up a level, so no second copy exists. The AI
+  may suggest a promotion; the person presses it.
+
+- <span style='color:red'>TODO</span> **CL16: How each level's files reach Claude.**
+  PROPOSED, from the docs read 2026-12-15:
+
+  | Part | How | Limit |
+  |---|---|---|
+  | System rules | `--append-system-prompt-file` | An edit applies after a compaction or in a new conversation; `--resume` reuses the first one |
+  | System skills | `--plugin-dir` | Skill names become `/storvald:doc`; an added folder (`--add-dir`) keeps plain names (Q4) |
+  | Project rules | `@` lines in the project's `CLAUDE.md` | Four `@` hops at most; also works without Storvald |
+  | Project skills | the project's `.claude/skills` | none known |
+  | Project memory | setting `autoMemoryDirectory`, an absolute path, passed with `--settings` | Index named `MEMORY.md`; first 200 lines or 25 KB read at the start |
+  | Session notes | a `SessionStart` hook; it runs again after a compaction | 10,000 characters |
+
+  Why system rules go by the appended system prompt: Claude Code hands
+  `CLAUDE.md` to Claude as a user message after the system prompt.
+
+- <span style='color:red'>TODO</span> **CL17: Claude cannot change the person's file.**
+  PROPOSED: a deny rule `Edit(<path of the person's file>)` in the
+  project's settings. Docs read 2026-12-15: `Edit(...)` rules also stop
+  Write; with `-p`, a project's deny rules apply at once, even in a
+  folder never trusted. They stop a shell command only when Claude Code
+  can read the command (`cat`, `sed`, `tee`, a redirection). So Storvald
+  also compares the person's file with the last version it saw, and
+  shows a change the person did not make.
+  USER SEES without it: a rule of theirs changed by the AI, found only
+  when Claude acts against it.
+
+- <span style='color:red'>TODO</span> **CL18: Memory checked into a public repository.**
+  The Storvald repository is public by Claude's notes (not checked on
+  2026-12-15). A memory checked in is published, with quotes from the
+  user and facts about their PC. PROPOSED: AI memory gets a look before
+  each commit, and a folder Git ignores keeps private facts. Open (Q5):
+  which facts are private.
+
+- <span style='color:red'>TODO</span> **CL19: A first trial in the Storvald repository, before any screen exists.**
+  PROPOSED 2026-12-15: in the Storvald repository, the two project rules
+  files (CL10), the `@` lines in `.claude/CLAUDE.md` that load them, the
+  `Edit` deny rule on the person's file (CL17), and project memory in a
+  folder Git ignores, through `autoMemoryDirectory` in
+  `.claude/settings.local.json`. It shows whether Claude Code behaves
+  as its docs say, and the user can use it at once. Only sessions opened
+  in the Storvald folder change. Facts about Storvald in the Fantasia
+  project's memory today need sorting by hand.
+  Open with it: `.claude/CLAUDE.md` and `.claude/rules/*.md` exist today
+  (AD28); which of them become the person's file?
+  Asked 2026-12-15: "Want me to set up that trial in the Storvald repo";
+  the user answered the two questions of the same message (CL10, CL11),
+  not this one.
+
+- <span style='color:orange'>LATER</span> **CL20: Other AIs read the same files.**
+  The user: rules "somehow passed to underlying AIs". The files are
+  plain Markdown, so each agent needs only its own way of loading them.
+  Facts read 2026-12-15: Claude Code reads `AGENTS.md` only when no
+  `CLAUDE.md` exists (since 2.1.277); Codex reads `AGENTS.md`; Gemini
+  CLI reads `GEMINI.md` unless told another name. Not designed.
+
+## Questions for the user
+
+- Q1 (CL1, CL3): the chat in gogo over `claude -p` first, a terminal
+  second?
+- Q2 (CL19): set up the trial in the Storvald repository?
+- Q3 (CL12): the project memory's index: Claude Code's own name
+  `MEMORY.md` in a memory folder, so Claude Code's memory writes there
+  by itself? Or the user's `memory-project.md`, loaded by an `@` line,
+  with Claude Code's own memory turned off (`autoMemoryEnabled: false`)
+  and a rule that tells Claude where to write?
+- Q4 (CL16): system skills named `/storvald:doc` (a plugin folder) or
+  plain `/doc` (an added folder)?
+- Q5 (CL18): which facts stay out of a public repository?

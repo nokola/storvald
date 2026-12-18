@@ -712,6 +712,9 @@ no folder dialog, no sound, no setting it saves.
   person offers a skill to others, is open (Q8).
 
 - <span style='color:red'>TODO</span> **MP13: Rules and facts at three levels, each with a part by the person and a part by the AI.**
+  The design goes on in [todo-claude.md](todo-claude.md), rows CL9 to
+  CL20 (2026-12-18); this entry keeps the user's words of 2026-12-14
+  and 2026-12-15.
   The user's three levels: (a) Storvald, shared by every project, the
   "system skills"; (b) a project: "a list of Rules/facts/invariants
   updated in 2 sections - by human and AI"; (c) an AI session: "Key
