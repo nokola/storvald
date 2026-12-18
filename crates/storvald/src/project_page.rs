@@ -153,7 +153,9 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) => {
             let name: &str = path.rsplit('/').next().unwrap_or(path);
             fields.push(("icon".to_string(), ItemValue::Picture(icon_of(name, row.is_leaf, progress.filter(|_| row.is_leaf)))));
-            fields.push(("percent_text".to_string(), ItemValue::Str(percent_text(progress))));
+            // A file that is there twice says that in the percent's place: one
+            // is a rule or a skill, which tracks nothing.
+            fields.push(("percent_text".to_string(), ItemValue::Str(if row.status.is_empty() { percent_text(progress) } else { row.status.clone() })));
             match progress.filter(|_| row.is_leaf) {
                 Some(progress) => {
                     fields.push(("left".to_string(), ItemValue::Str(progress.in_short())));

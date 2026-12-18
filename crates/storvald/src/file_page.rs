@@ -17,9 +17,12 @@ use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
 use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
+use crate::ai_files::path_text;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
+use crate::sessions::stamp_now;
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 
 /// How long a page that is made waits for its file: most are read in
@@ -39,6 +42,43 @@ const LOOKED_AT_BYTES: usize = 8 * 1024;
 
 /// What a file that is not there says: the words of a folder that is gone.
 const GONE_NOTE: &str = "Missing file";
+
+/// What "Offer to Storvald" says when none of the person's projects is the
+/// Storvald repository.
+const NO_REPOSITORY: &str = "Storvald copies what you offer into its own repository on this PC, and none of your projects is it. Clone <https://github.com/nokola/storvald>, open its folder as a project, then press again.";
+
+/// The most words a text lists that may be private.
+const MOST_PRIVATE_SHOWN: usize = 12;
+
+/// What "Offer to Storvald" does with `offer`, a file that is `kind`, as
+/// Markdown.
+fn offer_text(offer: &Offer, kind: OwnKind) -> String {
+    let (kind, repository): (&str, String) = (kind.name(), path_text(&offer.repository));
+    if offer.is_there() {
+        return format!("The Storvald repository in `{repository}` has this {kind} already, word for word: `{}`.", offer.path);
+    }
+    let mut text: String = format!("Storvald copies this {kind} into its repository on this PC: `{}` in `{repository}`. You look at the change there and commit it. Each version built after that gives it to everyone.\n\n**The repository is public: read the file below first.**", offer.path);
+    if kind == OwnKind::Fact.name() {
+        text.push_str(" It goes in as a rule, which Claude reads at the start of every session");
+        text.push_str(if offer.loses_head { ", without the lines between its two `---`." } else { "." });
+    }
+    if offer.replaces() {
+        text.push_str(" It takes the place of the one that is there, which says something else.");
+    }
+    if offer.left_out > 0 {
+        text.push_str(&format!(" Storvald carries a skill's `SKILL.md` alone: {} of its files {} here.", offer.left_out, if offer.left_out == 1 { "stays" } else { "stay" }));
+    }
+    if offer.private.is_empty() {
+        text.push_str("\n\nStorvald found no name of yours, email address, folder of a PC or key in it.");
+        return text;
+    }
+    text.push_str("\n\nThis may be private:\n");
+    text.extend(offer.private.iter().take(MOST_PRIVATE_SHOWN).map(|part| format!("\n- line {}: `{}` ({})", part.line, part.words, part.what)));
+    if let Some(more) = offer.private.len().checked_sub(MOST_PRIVATE_SHOWN).filter(|more| *more > 0) {
+        text.push_str(&format!("\n- and {more} more"));
+    }
+    text
+}
 
 /// What a file holds, as its page shows it: a text already read into
 /// blocks for its Document.
@@ -339,12 +379,17 @@ pub struct FilePage {
     /// The file's pane was picked while its text did not show yet: the
     /// text takes the keyboard once it does (`take_keyboard`).
     is_keyboard_due: bool,
+    /// The file is a rule, a fact or a skill of the person's own, for every
+    /// project: one a version of Storvald can carry.
+    own: Option<OwnFile>,
+    /// What "Copy it there" writes, while the bar asks for it.
+    offer: Option<Offer>,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None, is_keyboard_due: false }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None }
     }
 
     /// The page of the file, taking the keyboard once its text shows: its
@@ -414,6 +459,10 @@ impl FilePage {
     pub fn file_changed(&mut self, host: &mut Host<AppState>, key: &str) {
         if is_in(&self.path, key) {
             self.is_read_due = true;
+            // What the bar asks for is the text as it was.
+            if self.offer.is_some() {
+                self.show_offer_bar(host);
+            }
         }
         if self.has_preview {
             host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| preview.file_changed(key));
@@ -538,6 +587,83 @@ impl FilePage {
         host.ui.set_text(NAMES.find_count, "");
     }
 
+    /// Shows the bar over a file of the person's own as it is before a press:
+    /// "Offer to Storvald", or that this version carries one of the same name.
+    fn show_offer_bar(&mut self, host: &mut Host<AppState>) {
+        self.offer = None;
+        host.ui.set_visible(NAMES.offer_bar, self.own.is_some());
+        let Some(own) = &self.own else { return };
+        let kind: &str = own.kind.name();
+        let is_carried: bool = own.carried().is_some();
+        let is_whole: bool = own.is_carried_whole();
+        let words: String = match own.kind {
+            _ if !is_carried => String::new(),
+            OwnKind::Skill => format!("Storvald carries a skill `{0}` too: `/storvald:{0}`, in the sessions it starts. Yours is `/{0}`, in every session.", own.name),
+            _ if is_whole => format!("Storvald carries this {kind} itself now, word for word: Claude reads it twice."),
+            _ => format!("Storvald carries a rule `{}` too, in other words than yours: Claude reads both.", own.name),
+        };
+        let about: String = if is_carried { "\u{201C}Remove mine\u{201D} keeps yours in Storvald's own folder.".to_string() } else { format!("A next version of Storvald can carry this {kind}, for everyone.") };
+        self.say_in_offer_bar(host, &words, &about);
+        host.ui.set_visible(NAMES.offer, !is_whole);
+        host.ui.set_visible(NAMES.remove_own, is_carried);
+    }
+
+    /// Shows `words` in the bar over a file of the person's own ("": none),
+    /// and `about` beside its buttons. No button shows after it.
+    fn say_in_offer_bar(&self, host: &mut Host<AppState>, words: &str, about: &str) {
+        host.ui.set_visible(NAMES.offer_words, !words.is_empty());
+        host.ui.set_markdown(NAMES.offer_words, words);
+        host.ui.set_scroll(NAMES.offer_words, PointEpx::ZERO);
+        host.ui.set_text(NAMES.offer_about, about);
+        for button in [NAMES.offer, NAMES.copy_offer, NAMES.remove_own, NAMES.close_offer] {
+            host.ui.set_visible(button, false);
+        }
+    }
+
+    /// Says what offering the file does, and asks for it.
+    fn ask_to_offer(&mut self, host: &mut Host<AppState>) {
+        let Some(own) = &self.own else { return };
+        let app: &AppState = host.app;
+        let projects = std::iter::once(&self.folder).chain(app.tabs.projects.iter().map(|open| &open.folder)).chain(&app.settings.recent_projects).map(PathBuf::as_path);
+        let offer: Result<Offer, String> = storvald_among(projects).ok_or_else(|| NO_REPOSITORY.to_string()).and_then(|repository| own.offer(&repository, &names_of_person()));
+        let (words, is_new): (String, bool) = match &offer {
+            Ok(offer) => (offer_text(offer, own.kind), !offer.is_there()),
+            Err(why) => (why.clone(), false),
+        };
+        self.say_in_offer_bar(host, &words, "");
+        host.ui.set_visible(NAMES.copy_offer, is_new);
+        host.ui.set_visible(NAMES.close_offer, true);
+        host.ui.set_text(NAMES.close_offer, if is_new { "Cancel" } else { "OK" });
+        self.offer = offer.ok().filter(|_| is_new);
+    }
+
+    /// Copies what the bar asks for into the Storvald repository.
+    fn copy_offer(&mut self, host: &mut Host<AppState>) {
+        let Some(offer) = self.offer.take() else { return };
+        let words: String = match offer.copy() {
+            Ok(()) => format!("Copied to `{}` in `{}`. Look at the change there, then commit it.", offer.path, path_text(&offer.repository)),
+            Err(why) => format!("It could not be copied. {why}"),
+        };
+        self.say_in_offer_bar(host, &words, "");
+        host.ui.set_text(NAMES.close_offer, "OK");
+        host.ui.set_visible(NAMES.close_offer, true);
+    }
+
+    /// Moves the person's own file out of Claude Code's folder: this version
+    /// of Storvald carries one of the same name.
+    fn remove_own(&mut self, host: &mut Host<AppState>) {
+        let Some(own) = &self.own else { return };
+        let moved: Result<PathBuf, String> = host.app.data_folder.as_deref().ok_or("Storvald has no folder of its own to keep it in.".to_string()).and_then(|data| own.remove(data, &stamp_now()));
+        match moved {
+            Ok(to) => {
+                self.own = None;
+                self.is_read_due = true;
+                self.say_in_offer_bar(host, &format!("Moved to `{}`.", path_text(&to)), "");
+            }
+            Err(why) => self.say_in_offer_bar(host, &format!("It could not be moved. {why}"), ""),
+        }
+    }
+
     /// Shows how the file is imported, under the file, when it is in a
     /// program's `assets/` (`import_settings_text`).
     fn show_import_settings(&self, host: &mut Host<AppState>, settings: Option<ReadText>) {
@@ -607,6 +733,10 @@ impl Page<AppState> for FilePage {
 
     /// Reads the file, so the pane's first frame has its words in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.own = host.app.claude_folder.as_deref().and_then(|claude_folder| OwnFile::of(claude_folder, &self.path));
+        if self.own.is_some() {
+            self.show_offer_bar(host);
+        }
         self.follow_file(host, WAIT_FOR_FILE);
     }
 
@@ -679,6 +809,10 @@ impl Page<AppState> for FilePage {
             // leaving): the places were found as the words were typed.
             Handler::FindText => {}
             Handler::FindClosed => self.close_find(host),
+            Handler::OfferPressed => self.ask_to_offer(host),
+            Handler::CopyPressed => self.copy_offer(host),
+            Handler::RemovePressed => self.remove_own(host),
+            Handler::OfferClosed => self.show_offer_bar(host),
             // The selection of the text moved: the preview outlines the
             // boxes its line makes.
             Handler::CodeSelected => {

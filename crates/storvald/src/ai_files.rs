@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::offer::OwnFile;
 use crate::project_files::is_in;
 
 /// The project's own folder of them, from the project's folder.
@@ -78,6 +79,11 @@ pub struct AiLevel {
 }
 
 impl AiLevel {
+    /// Every file of it.
+    pub fn files(&self) -> impl Iterator<Item = &AiFile> {
+        [&self.rules, &self.memory].into_iter().flat_map(|part| part.groups.iter().flat_map(|group| &group.files).chain(&part.files)).chain(&self.skills)
+    }
+
     /// Whether it holds nothing at all.
     pub fn is_empty(&self) -> bool {
         self.rules.count() + self.memory.count() + self.skills.len() == 0
@@ -116,6 +122,9 @@ pub struct AiFiles {
     /// memory and `CLAUDE.local.md`. Empty for a project in no Git
     /// repository: nothing of it is committed, so nothing is kept from it.
     pub private: Vec<String>,
+    /// The person's own files that are there twice, by their paths: this
+    /// version of Storvald carries one of the same name.
+    pub twice: Vec<String>,
 }
 
 impl AiFiles {
@@ -133,7 +142,10 @@ impl AiFiles {
         } else {
             Vec::new()
         };
-        AiFiles { system: folders.system.as_deref().map(|system| read_level(system, &path_text(system))), project, private }
+        let system: Option<AiLevel> = folders.system.as_deref().map(|system| read_level(system, &path_text(system)));
+        let is_twice = |file: &&AiFile| folders.system.as_deref().and_then(|system| OwnFile::of(system, &file.path)).is_some_and(|own| own.carried().is_some());
+        let twice: Vec<String> = system.iter().flat_map(AiLevel::files).filter(is_twice).map(|file| file.path.clone()).collect();
+        AiFiles { system, project, private, twice }
     }
 
     /// Whether a change of `key`, a path from the project's folder, can

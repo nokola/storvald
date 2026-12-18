@@ -1,24 +1,6 @@
-//! The system skills this program carries inside it.
+//! The system skills this program carries inside it (`system_set::SKILLS`).
 
-/// The `SKILL.md` file of every system skill, by folder name, in the order
-/// the list shows them.
-///
-/// Needed so Storvald is one file that works with nothing beside it: the
-/// skills are read when the program is built, not when it runs.
-///
-/// WARNING: a new folder under `skills/` needs a line here. The test
-/// `every_skill_folder_is_bundled` fails for a folder this list leaves out.
-const BUNDLED: &[(&str, &str)] = &[
-    ("doc", include_str!("../skills/doc/SKILL.md")),
-    ("explain-comments", include_str!("../skills/explain-comments/SKILL.md")),
-    ("make-todo", include_str!("../skills/make-todo/SKILL.md")),
-    ("noise-free-copy", include_str!("../skills/noise-free-copy/SKILL.md")),
-];
-
-/// The `SKILL.md` file of every system skill, whole, by its folder's name.
-pub(crate) fn files() -> impl Iterator<Item = (&'static str, &'static str)> {
-    BUNDLED.iter().copied()
-}
+use crate::system_set::SKILLS;
 
 /// One skill: instructions an AI agent follows for one kind of work.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,11 +54,11 @@ impl Skill {
 /// `name:` is not its folder's name. Both are mistakes in this repository
 /// that the tests catch before a program is given out.
 pub fn bundled() -> Vec<Skill> {
-    BUNDLED
+    SKILLS
         .iter()
         .map(|(folder, file)| {
-            let skill: Skill = Skill::parse(file).unwrap_or_else(|why| panic!("skills/{folder}/SKILL.md: {why}"));
-            assert_eq!(skill.name, *folder, "skills/{folder}/SKILL.md names itself `{}`", skill.name);
+            let skill: Skill = Skill::parse(file).unwrap_or_else(|why| panic!("system/skills/{folder}/SKILL.md: {why}"));
+            assert_eq!(skill.name, *folder, "system/skills/{folder}/SKILL.md names itself `{}`", skill.name);
             skill
         })
         .collect()
@@ -107,18 +89,8 @@ mod tests {
         assert_eq!(Skill::parse("---\nname: doc\n---\n"), Err("the head has no `description:` line".to_string()));
     }
 
-    /// Every folder under `skills/` is in `BUNDLED`, and nothing else is.
-    ///
-    /// Needed because the list is written by hand: a skill added as a
-    /// folder alone would be in the repository and missing from the
-    /// program, and nothing else would say so.
     #[test]
-    fn every_skill_folder_is_bundled() {
-        let dir: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/skills");
-        let mut folders: Vec<String> = std::fs::read_dir(dir).expect("the skills folder").map(|e| e.expect("a folder entry").file_name().to_string_lossy().into_owned()).collect();
-        folders.sort();
-        let mut bundled: Vec<String> = bundled().into_iter().map(|s| s.name).collect();
-        bundled.sort();
-        assert_eq!(bundled, folders);
+    fn every_skill_carried_can_be_read() {
+        assert_eq!(bundled().into_iter().map(|skill| skill.name).collect::<Vec<_>>(), SKILLS.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>());
     }
 }

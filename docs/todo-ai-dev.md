@@ -637,6 +637,9 @@ All rows PROPOSED.
     `crates/storvald/skills/<name>/SKILL.md` when the program is built.
     The page and the font are carried the same way, so the program runs
     from any folder with nothing beside it.
+    - MOVED 2026-12-18: the skills lie in `crates/storvald/system/skills/`,
+      beside the rules, and the build lists them by itself
+      (docs/todo-claude.md/CL32).
 - <span style='color:deepskyblue'>DECIDED</span> AD23: this repository is set up for agent work for now.
   Once the first Storvald runs, the user starts it and opens this folder,
   it drives the Claude agent with its system skills, and the development

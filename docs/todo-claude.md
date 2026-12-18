@@ -84,7 +84,7 @@ sub-line.
 | CL29 | Nothing of this slows Storvald's start | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL30 | A session's folder: date and time, then Claude's name | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): a name asked at the start, may stay empty; never renamed |
 | CL31 | Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); changes CL24 |
-| CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); the offer is built, PENDING - save and restore |
 | CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
 | CL34 | A warning when a project has private memory or rules | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user asked for it): a count on the "Skills & rules" row, the sentence inside it |
 | CL35 | A very long chat: each word that arrives reads all of it again | <span style='color:orange'>LATER</span> found 2026-12-18; no chat is that long yet |
@@ -940,6 +940,32 @@ user's PC:
     makes Storvald write that folder.
   - DECIDED 2026-12-18 (the user): "build the "offer to storvald", no
     need for save/restore yet."
+  - BUILT 2026-12-18 (Claude): the offer, for the user to look at. Save,
+    restore, export, import and "one step back" wait.
+    - Over an open rule, fact or skill of the person's own (the System part
+      of "Skills & rules"): "Offer to Storvald". A press says which file it
+      becomes in which folder, that the repository is public, and the words
+      that may be private, by line: an email address, a folder of one PC, a
+      key, the person's names (their sign-in name, and the name and the email
+      Git uses). "Copy it there" writes it; the person commits it.
+    - The Storvald repository is the first of the person's open and recent
+      projects that has `crates/storvald/system/`, or lies in it. None: the
+      bar says to clone it and open it.
+    - A fact goes in as a rule, without the lines between its two `---`,
+      with the title its `MEMORY.md` gives it. Reason: the set has rules and
+      skills alone. The cost: a rule is read in every session, a fact when
+      Claude looks it up.
+    - No button on a fact in `memory/ai/private/`: it moves to `public/`
+      first.
+    - `build.rs` lists what is in `system/`, so one file more is the whole
+      change. The skills moved there, to `system/skills/`.
+    - A file of the same name as one this version carries says "twice" on its
+      row, and over its text whether the words are the same. "Remove mine"
+      moves it to `removed/<date>-<time>/` in Storvald's own folder, a fact
+      with its line of `MEMORY.md`.
+    - Checks: `tests/offer.rs`, and in `src/offer.rs`
+      `what_looks_private_is_found`, `what_is_removed_is_kept`,
+      `the_set_holds_nothing_private`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL33: Storvald writes `.claude/settings.local.json` once per project.**
   PROPOSED (Claude): it holds `autoMemoryDirectory`, which must be an

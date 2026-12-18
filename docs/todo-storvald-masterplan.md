@@ -105,7 +105,7 @@ no folder dialog, no sound, no setting it saves.
 - **Project**: a folder the user opened or made with Storvald.
 - **Project tab**: the tab of one open project.
 - **System skills**: the skills every project shares; today the four
-  the program carries (`crates/storvald/skills/`).
+  the program carries (`crates/storvald/system/skills/`).
 - **Session**: one Claude session of a project.
 
 ## Overview

@@ -169,7 +169,8 @@ View projectPage background=$back {
                                 Image openIcon source="res://assets/icons/folder-open.svg", width=16, height=16, valign=center, visibility=gone
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink
                                 // A folder's: how much of the todo files in it is
-                                // done, at any depth.
+                                // done, at any depth. "twice" on a rule or a skill
+                                // of the person's own that Storvald carries too.
                                 Label percentText text=$percent_text, font_size=12, font_color=$ink
                             }
                             when opened {

@@ -4,11 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// Every rule, by its file's name.
-///
-/// WARNING: a new file under `system/rules/` needs a line here. The test
-/// `every_rule_is_bundled` fails for a file this list leaves out.
-const RULES: &[(&str, &str)] = &[("treat-repos-as-public.md", include_str!("../system/rules/treat-repos-as-public.md"))];
+// `RULES` and `SKILLS`: what lies in `system/`, listed by `build.rs`.
+include!(concat!(env!("OUT_DIR"), "/system_set.rs"));
 
 /// Writes `text` into `file` unless that is what it holds.
 fn write_if_changed(file: &Path, text: &str) -> Result<(), String> {
@@ -43,7 +40,7 @@ pub fn write_plugin(data_folder: &Path) -> Result<PathBuf, String> {
     let folder: PathBuf = data_folder.join("shipped").join(version);
     let about = serde_json::json!({ "name": "storvald", "version": version, "description": "The system skills Storvald carries." });
     write_if_changed(&folder.join(".claude-plugin").join("plugin.json"), &format!("{about:#}\n"))?;
-    for (name, text) in crate::skills::files() {
+    for (name, text) in SKILLS {
         write_if_changed(&folder.join("skills").join(name).join("SKILL.md"), text)?;
     }
     Ok(folder)
@@ -53,12 +50,19 @@ pub fn write_plugin(data_folder: &Path) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
+    /// A file in `system/` is all it takes for Storvald to carry it.
     #[test]
-    fn every_rule_is_bundled() {
-        let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("system").join("rules");
-        let mut names: Vec<String> = std::fs::read_dir(folder).expect("the rules' folder").filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        assert_eq!(names, RULES.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>());
+    fn every_file_of_the_set_is_carried() {
+        let names_in = |part: &str| {
+            let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("system").join(part);
+            let mut names: Vec<String> = std::fs::read_dir(folder).expect("the set's folder").filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        let names_of = |set: &[(&str, &str)]| set.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
+        assert_eq!(names_of(RULES), names_in("rules"));
+        assert_eq!(names_of(SKILLS), names_in("skills"));
+        assert!(RULES.iter().all(|(name, text)| name.ends_with(".md") && text.starts_with("# ")), "Claude Code reads Markdown files alone");
     }
 
     /// Both are written where Claude Code looks, a changed one is put back,

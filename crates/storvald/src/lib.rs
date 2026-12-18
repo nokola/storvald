@@ -13,7 +13,7 @@
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills, read from the `SKILL.md` files under
-//!   `skills/` when the program is built.
+//!   `system/skills/` when the program is built.
 //! - [`skills_page`]: the page that lists them (`ui/skills_page.gogo`).
 //! - [`about_page`]: the page that says what this version is
 //!   (`ui/about_page.gogo`).
@@ -38,6 +38,8 @@
 //!   terminals, behind one trait.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
+//! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
+//!   the set a later version carries.
 //! - [`project_setup`], [`system_set`]: what Storvald writes for Claude
 //!   Code, once in a project and for every project.
 //! - [`call`]: what a call of the command asks for.
@@ -62,6 +64,7 @@ pub mod claude_code;
 pub mod conversations;
 pub mod file_page;
 pub mod home_page;
+pub mod offer;
 pub mod open_tabs;
 pub mod file_icons;
 pub mod preview_page;

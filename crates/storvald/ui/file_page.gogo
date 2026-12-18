@@ -10,52 +10,69 @@ text_theme FileText {
 }
 
 View filePage background=$back {
-    Layers width=fill, height=fill {
-        // A file that shows as text. Beside a `.gogo` file's text, the page
-        // it makes, drawn by gogo (`src/preview_page.rs`); the bar between
-        // them trades their room.
-        Row text width=fill, height=fill, visibility=gone {
-            Column textSide width=fill, height=fill, min_width=200 {
-                // Ctrl+F, over the text alone: the words typed are looked
-                // for in it, with no notice of capitals; every place is lit,
-                // and the first from the selection on is selected. Enter or
-                // Down goes to the next place, Shift+Enter or Up to the one
-                // before, as do the bar's buttons; Esc and the cross close it.
-                Row findBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
-                    Input findText width=260, placeholder_text="Find in the file", font_size=13,
-                        on:edit=FindTyped, on:key=FindKey
-                    Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
-                    Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
-                    Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
-                    Button findClose .TabClose, text="x", valign=center, on:activate=FindClosed
-                }
-                Layers width=fill, height=fill {
-                    // A Markdown file, as it reads.
-                    Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
-                        text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
-                    // Any other text, a line a line, each with its number.
-                    Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
-                        font_size=13, font_color=$ink, line_numbers=true, visibility=gone, on:select=CodeSelected
-                }
+    Column width=fill, height=fill {
+        // Over a rule, a fact or a skill of the person's own, for every project
+        // on the PC (`src/offer.rs`): "Offer to Storvald". A press says what
+        // happens and where, then asks once more. Where this version carries a
+        // file of the same name, the person's own can go.
+        Column offerBar width=fill, padding=10, padding_left=16, padding_right=16, spacing=10, background=$side, visibility=gone {
+            Document offerWords width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
+                text_theme=FileText, visibility=gone
+            Row width=fill, spacing=8 {
+                Button copyOffer .QuietButton, text="Copy it there", background=$accent, visibility=gone, on:activate=CopyPressed
+                Button removeOwn .QuietButton, text="Remove mine", visibility=gone, on:activate=RemovePressed
+                Button offer .QuietButton, text="Offer to Storvald", on:activate=OfferPressed
+                Button closeOffer .QuietButton, text="Cancel", visibility=gone, on:activate=OfferClosed
+                Label offerAbout text="", width=fill, wrap=true, font_size=12, font_color=$dim, valign=center
             }
-            Splitter split color=$rule, visibility=gone
-            ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
-                on:picked=BoxPicked
         }
-        // A picture, or what a file is that shows as no text and no
-        // picture. Over it, just under the file's tab, for a file of a
-        // program's `assets/`: how it is imported, each setting with its
-        // value and the `assets.toml` line it comes from.
-        Column assetSide width=fill, height=fill, padding=16, spacing=12, visibility=gone {
-            Document importSettings width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
-                text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
-            Label note text="", width=fill, wrap=true, font_size=14, font_color=$dim, visibility=gone
-            // A picture, whole: made smaller to the pane, never larger
-            // than it is. The code writes its size into the two `max_`
-            // words. An SVG shows drawn, as a program draws it.
-            Layers pictureRoom width=fill, height=fill, visibility=gone {
-                Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, halign=left,
-                    valign=top
+        Layers width=fill, height=fill {
+            // A file that shows as text. Beside a `.gogo` file's text, the page
+            // it makes, drawn by gogo (`src/preview_page.rs`); the bar between
+            // them trades their room.
+            Row text width=fill, height=fill, visibility=gone {
+                Column textSide width=fill, height=fill, min_width=200 {
+                    // Ctrl+F, over the text alone: the words typed are looked
+                    // for in it, with no notice of capitals; every place is lit,
+                    // and the first from the selection on is selected. Enter or
+                    // Down goes to the next place, Shift+Enter or Up to the one
+                    // before, as do the bar's buttons; Esc and the cross close it.
+                    Row findBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
+                        Input findText width=260, placeholder_text="Find in the file", font_size=13,
+                            on:edit=FindTyped, on:key=FindKey
+                        Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
+                        Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
+                        Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
+                        Button findClose .TabClose, text="x", valign=center, on:activate=FindClosed
+                    }
+                    Layers width=fill, height=fill {
+                        // A Markdown file, as it reads.
+                        Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
+                            text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+                        // Any other text, a line a line, each with its number.
+                        Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
+                            font_size=13, font_color=$ink, line_numbers=true, visibility=gone, on:select=CodeSelected
+                    }
+                }
+                Splitter split color=$rule, visibility=gone
+                ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
+                    on:picked=BoxPicked
+            }
+            // A picture, or what a file is that shows as no text and no
+            // picture. Over it, just under the file's tab, for a file of a
+            // program's `assets/`: how it is imported, each setting with its
+            // value and the `assets.toml` line it comes from.
+            Column assetSide width=fill, height=fill, padding=16, spacing=12, visibility=gone {
+                Document importSettings width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
+                    text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+                Label note text="", width=fill, wrap=true, font_size=14, font_color=$dim, visibility=gone
+                // A picture, whole: made smaller to the pane, never larger
+                // than it is. The code writes its size into the two `max_`
+                // words. An SVG shows drawn, as a program draws it.
+                Layers pictureRoom width=fill, height=fill, visibility=gone {
+                    Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, halign=left,
+                        valign=top
+                }
             }
         }
     }
