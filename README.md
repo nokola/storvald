@@ -9,11 +9,11 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-18T06:07:56Z, commit [b45e42a](https://github.com/nokola/storvald/commit/b45e42abbb3cf23a474a9bd3ecc6df611b112147), rustc 1.100.1, machine `github-ubuntu26`. 305 runs so far.
+2026-12-18T08:29:21Z, commit [86b23f2](https://github.com/nokola/storvald/commit/86b23f2bd6b73e854009b11923019f0d0dc5dbac), rustc 1.100.1, machine `github-ubuntu26`. 306 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,144,229 | -0.0 % | 3,293 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,145,238 | +0.0 % | 3,293 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 783,990 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 177,764 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,086,201 | +0.0 % | 386 | 115 | 192 |
@@ -28,8 +28,8 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 62,134 | +0.0 % | 0 | 0 | 0 |
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,079 | +0.0 % | 2 | 413 | 708 |
 | `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,164 | +0.0 % | 2 | 436 | 718 |
-| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,249 | +0.0 % | 0 | 0 | 0 |
-| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,205,014 | +0.0 % | 7 | 454 | 40 |
+| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,246 | -0.0 % | 0 | 0 | 0 |
+| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,205,015 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,493 | +0.0 % | 3 | 0 | 2 |
 | `slide_frame` | frame while the controls page slides in | 2,843 | +0.0 % | 0 | 0 | 0 |
 | `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 109,083 | +0.0 % | 0 | 0 | 0 |

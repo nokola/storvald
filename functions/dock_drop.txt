@@ -1,4 +1,4 @@
-# `dock_drop` at commit b45e42abbb3cf23a474a9bd3ecc6df611b112147: instructions by function, 2205014 in all.
+# `dock_drop` at commit 86b23f2bd6b73e854009b11923019f0d0dc5dbac: instructions by function, 2205015 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -77,7 +77,7 @@
 572 <gogo_ui::dock::Part>::is_folded
 567 <gogo_ui::page::Placement>::write
 535 <gogo_ui::layout::Lay>::narrow_panes
-524 <gogo_ui::dock::Dock>::landing_at
+525 <gogo_ui::dock::Dock>::landing_at
 493 <gogo_ui::dock::Dock>::line_of
 428 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 415 gogo_ui::runtime::deref
