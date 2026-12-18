@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/.claude/rules/human/**)",
+      "Edit(/.claude/memory/human/**)",
+      "Edit(/.storvald/sessions/*/notes-human.md)"
+    ]
+  }
+}
