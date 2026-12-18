@@ -1,4 +1,4 @@
-# `mouse_move` at commit ab2bf9b6f241434700e850eedbec2ac1104002c9: instructions by function, 116607 in all.
+# `mouse_move` at commit 257411136d89f3960ff304ba88b960928c645f4c: instructions by function, 116696 in all.
 # A function's own code only: what it calls is counted at the called function.
 16301 gogo_ui::runtime::resolve_into
 15490 gogo_ui::draw::walk'2
@@ -11,7 +11,7 @@
 3724 gogo_ui::draw::hit_walk::<false, false>
 2964 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1738 gogo_ui::draw::hit_under_splitters
+1740 gogo_ui::draw::hit_under_splitters
 1686 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1322 <gogo_ui::draw::DrawCache>::patch
 924 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -21,9 +21,9 @@
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
 667 gogo_ui::draw::walk
-636 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 459 gogo_ui::runtime::settle_seats
+445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 402 gogo_ui::runtime::find_rule
 374 gogo_ui::draw::own_opacity
@@ -36,12 +36,14 @@
 263 <gogo_ui::runtime::Runtime>::tick
 261 <gogo_ui::input::Input>::tell_kept
 259 <turbodot::program::Program<storvald_perf::AppState>>::frame
+240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 217 <gogo_ui::input::Input>::tick
 216 gogo_ui::draw::push_shown
 210 gogo_ui::runtime::shown_for_key
 204 <gogo_ui::runtime::Runtime>::frame_retained
 199 <gogo_ui::layout::LayoutCache>::patch
+187 <gogo_ui::draw::DrawCache>::emit
 171 <turbodot::pages::PageUi>::relayout
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
@@ -53,7 +55,6 @@
 153 <gogo_ui::layout::LayoutCache>::run
 153 gogo_ui::input::cursor_over
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
-149 <gogo_ui::draw::DrawCache>::emit
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 128 gogo_ui::input::scroll_range_grown
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity

@@ -1,4 +1,4 @@
-# `text_change` at commit ab2bf9b6f241434700e850eedbec2ac1104002c9: instructions by function, 67554 in all.
+# `text_change` at commit 257411136d89f3960ff304ba88b960928c645f4c: instructions by function, 67594 in all.
 # A function's own code only: what it calls is counted at the called function.
 13957 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -32,15 +32,15 @@
 204 gogo_ui::draw::own_opacity
 194 <gogo_ui::input::Input>::tick
 192 <gogo_ui::layout::LookCopy>::follow
+187 <gogo_ui::draw::DrawCache>::emit
 185 <gogo_ui::layout::Lay>::content_min
 185 <turbodot::pages::PageUi>::relayout
+168 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 168 <gogo_ui::runtime::Resolved>::font
-166 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 164 <turbodot::pages::PageUi>::frame
 160 <gogo_ui::runtime::Resolved>::color_by_id
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
-149 <gogo_ui::draw::DrawCache>::emit
 136 <gogo_text::TextEngine>::measured_keyed
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 130 <gogo_ui::layout::Lay>::inner_inset
