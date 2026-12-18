@@ -5,6 +5,7 @@
 //! the first of its tabs. `storvald session-notes <folder>` is for Claude
 //! Code, which runs it at the start of a session.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -46,9 +47,19 @@ impl GpuStartHooks for KeepWaker {
 /// Opens the window as it was left, on Home at a first start, and stays
 /// until it is closed.
 ///
+/// The program works in Storvald's own folder from here on. Needed because
+/// Windows looks in the folder a program works in for a library it did not
+/// find beside it, `conpty.dll` of a terminal among them: opened from a
+/// project's folder, Storvald would run a file of that name there. Windows
+/// also deletes no folder a program works in.
+///
 /// Returns why pages or window could not show.
 fn window() -> Result<(), String> {
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(storvald::settings::data_folder()), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())) };
+    let data_folder: PathBuf = storvald::settings::data_folder();
+    // An error: the folder cannot be made or used, which its first write
+    // says.
+    let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())) };
     let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, KeepWaker)
 }

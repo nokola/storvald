@@ -1,0 +1,536 @@
+//! A terminal inside Storvald: a program on a console of its own, and the
+//! letters it shows (docs/todo-claude.md/CL3).
+//!
+//! `alacritty_terminal` reads what the program writes into a grid of letters
+//! and answers its questions. `terminal_draw` draws the grid, and
+//! `terminal_keys` says what the program hears of the keys and the mouse.
+//!
+//! A thread reads what the program writes, so one that writes much does not
+//! hold up the window. The terminal goes on while no pane shows it.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use alacritty_terminal::Term;
+use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side as LetterSide};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::{Config, TermMode};
+use alacritty_terminal::vte::ansi::Processor;
+use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
+use turbodot::prelude::Epx;
+
+use crate::claude_code::ProgramStart;
+use crate::programs::{Console, ConsoleSize, FromConsole, Programs};
+use crate::session_watch::Wake;
+use crate::terminal_draw::{LETTER, PAD, console_size, draw, numbered, thumb};
+use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
+
+/// How many lines that scrolled away are kept.
+const LINES_KEPT: usize = 10_000;
+
+/// How many pieces of what the program wrote wait to be read. One that writes
+/// faster waits itself.
+const PIECES_AHEAD: usize = 16;
+
+/// How many lines one notch of the wheel scrolls.
+const LINES_A_NOTCH: f32 = 3.0;
+
+/// How many lines a link's address may go on over, up and down.
+const LINES_OF_A_LINK: usize = 20;
+
+/// What the path of a terminal's pane begins with. No file's path does: `:`
+/// comes after a drive's letter alone.
+const PATH_START: &str = "terminal:";
+
+/// The path of the pane of the terminal with the number `id`, among the open
+/// files.
+pub fn terminal_path(id: u32) -> String {
+    format!("{PATH_START}{id}")
+}
+
+/// The number of the terminal whose pane has the path `path`.
+pub fn terminal_of_path(path: &str) -> Option<u32> {
+    path.strip_prefix(PATH_START)?.parse().ok()
+}
+
+/// Hands on what `alacritty_terminal` asks for while it reads.
+struct Asks(Sender<Event>);
+
+impl EventListener for Asks {
+    fn send_event(&self, event: Event) {
+        // An error: the terminal is gone.
+        let _ = self.0.send(event);
+    }
+}
+
+impl Dimensions for ConsoleSize {
+    fn total_lines(&self) -> usize {
+        self.screen_lines()
+    }
+
+    fn screen_lines(&self) -> usize {
+        usize::from(self.lines)
+    }
+
+    fn columns(&self) -> usize {
+        usize::from(self.columns)
+    }
+}
+
+/// How the program of a terminal is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// It starts once a pane shows the terminal: a program draws itself for
+    /// the size it starts with.
+    Waits,
+    Runs,
+    /// It has ended, or did not start. Not empty: why, when that was no plain
+    /// end.
+    Ended(String),
+}
+
+struct State {
+    term: Term<Asks>,
+    reader: Processor,
+    asks: Receiver<Event>,
+    console: Option<Box<dyn Console>>,
+    /// The program's id, once it has started.
+    pid: Option<u32>,
+    size: ConsoleSize,
+    run: Run,
+    /// A text the program put on the clipboard.
+    copied: Option<String>,
+    /// The wheel's turn that was not yet a whole line.
+    turned: f32,
+}
+
+/// A terminal Storvald opened. Shared by the pane that shows it and the
+/// thread that reads what its program writes.
+pub struct Terminal {
+    /// The folder of the project it was opened in.
+    pub project: PathBuf,
+    /// Its number among the terminals of this run of Storvald: its row and
+    /// its pane are known by it.
+    pub id: u32,
+    /// What its row says: its program's name.
+    pub title: String,
+    /// When it was opened (`22:14`).
+    pub opened: String,
+    /// The folder's name of the session it was opened for (`Session`).
+    /// `None`: a terminal of the person's own.
+    pub session: Option<String>,
+    start: ProgramStart,
+    state: Mutex<State>,
+    /// What it shows changed since `take_news`.
+    has_news: AtomicBool,
+    wake: Option<Wake>,
+}
+
+impl Terminal {
+    /// A terminal for `start`, which begins once a pane shows it (`fit`).
+    pub fn new(project: PathBuf, id: u32, start: ProgramStart, title: &str, opened: String, session: Option<String>, wake: Option<Wake>) -> Arc<Terminal> {
+        let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
+        let (to_us, asks) = mpsc::channel();
+        let config: Config = Config { scrolling_history: LINES_KEPT, ..Config::default() };
+        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, run: Run::Waits, copied: None, turned: 0.0 };
+        Arc::new(Terminal { project, id, title: title.to_string(), opened, session, start, state: Mutex::new(state), has_news: AtomicBool::new(false), wake })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How its program is.
+    pub fn run(&self) -> Run {
+        self.state().run.clone()
+    }
+
+    pub fn has_ended(&self) -> bool {
+        matches!(self.state().run, Run::Ended(_))
+    }
+
+    /// The program's id, once it has started. It stays after the end, when
+    /// the OS may give it to another program.
+    pub fn pid(&self) -> Option<u32> {
+        self.state().pid
+    }
+
+    /// Fits the letters into a Surface of the size `size`, and starts the
+    /// program when it has not started yet.
+    ///
+    /// Returns whether anything changed.
+    pub fn fit(self: &Arc<Terminal>, programs: &dyn Programs, size: SizeEpx) -> bool {
+        let size: ConsoleSize = console_size(size);
+        let mut state = self.state();
+        if state.size == size && state.run != Run::Waits {
+            return false;
+        }
+        state.size = size;
+        state.term.resize(size);
+        if let Some(console) = &state.console {
+            console.resize(size);
+        }
+        if state.run != Run::Waits {
+            return true;
+        }
+        let (to_reader, heard) = mpsc::sync_channel(PIECES_AHEAD);
+        let hear = Box::new(move |said: FromConsole| {
+            // An error: the thread that reads is gone.
+            let _ = to_reader.send(said);
+        });
+        match programs.start_on_console(&self.start, size, hear) {
+            Ok(console) => {
+                (state.pid, state.console, state.run) = (Some(console.pid()), Some(console), Run::Runs);
+                let terminal: Arc<Terminal> = self.clone();
+                if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.follow(&heard)) {
+                    (state.console, state.run) = (None, Run::Ended(why.to_string()));
+                }
+            }
+            Err(why) => state.run = Run::Ended(why),
+        }
+        true
+    }
+
+    /// Reads what the program writes until it ends.
+    ///
+    /// Gotcha: a program can ask that nothing shows before it has drawn all
+    /// of a picture. `alacritty_terminal` then holds what comes until the end
+    /// of it; when none comes in time, this has it show what there is.
+    fn follow(&self, heard: &Receiver<FromConsole>) {
+        loop {
+            let until: Option<Instant> = self.state().reader.sync_timeout().sync_timeout();
+            let said: Result<FromConsole, RecvTimeoutError> = match until {
+                Some(until) => heard.recv_timeout(until.saturating_duration_since(Instant::now())),
+                None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            let mut guard = self.state();
+            let state: &mut State = &mut guard;
+            match said {
+                Ok(FromConsole::Wrote(bytes)) => state.reader.advance(&mut state.term, &bytes),
+                Ok(FromConsole::Ended(why)) => {
+                    state.console = None;
+                    // One that was closed (`close`) ended as it was asked to.
+                    if state.run == Run::Runs {
+                        state.run = Run::Ended(why);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => state.reader.stop_sync(&mut state.term),
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            state.answer();
+            let has_ended: bool = matches!(state.run, Run::Ended(_));
+            drop(guard);
+            // One frame shows all that came until it. The end has one of its
+            // own: where no pane shows the terminal, nobody took the news
+            // before it.
+            let is_news: bool = !self.has_news.swap(true, Ordering::AcqRel);
+            if (is_news || has_ended)
+                && let Some(wake) = &self.wake
+            {
+                wake();
+            }
+            if has_ended {
+                return;
+            }
+        }
+    }
+
+    /// Whether what it shows changed since the last call.
+    pub fn take_news(&self) -> bool {
+        self.has_news.swap(false, Ordering::AcqRel)
+    }
+
+    /// A text the program put on the clipboard, once.
+    pub fn take_copied(&self) -> Option<String> {
+        self.state().copied.take()
+    }
+
+    /// Ends the program, and all it started on its console.
+    pub fn close(&self) {
+        let mut state = self.state();
+        (state.console, state.run) = (None, Run::Ended(String::new()));
+    }
+
+    /// The person pressed `key`.
+    pub fn key(&self, key: Key, mods: Mods) {
+        let mut state = self.state();
+        let bytes: Vec<u8> = key_bytes(key, mods, state.asked());
+        state.type_in(bytes);
+    }
+
+    /// The person pasted `text`. `None`: there was no text to paste; the
+    /// program hears the key itself, with which Claude Code takes a picture.
+    pub fn paste(&self, text: Option<&str>) {
+        let mut state = self.state();
+        let bytes: Vec<u8> = match text {
+            Some(text) => paste_bytes(text, state.asked()),
+            None => key_bytes(Key::Char('v'), Mods::CTRL, state.asked()),
+        };
+        state.type_in(bytes);
+    }
+
+    /// Tells the program that its terminal got the keyboard, or lost it, when
+    /// it asked to hear that.
+    pub fn tell_focus(&self, is_focused: bool) {
+        let state = self.state();
+        if state.term.mode().contains(TermMode::FOCUS_IN_OUT) {
+            state.write(if is_focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
+        }
+    }
+
+    /// The letter at `at`, a place in the Surface: its column and its line in
+    /// view, the nearest one for a place beside the letters.
+    pub fn letter_at(&self, at: PointEpx) -> (usize, usize) {
+        let size: ConsoleSize = self.state().size;
+        let place = |at: Epx, each: Epx, count: u16| ((at - PAD) / each).floor().clamp(0.0, f32::from(count) - 1.0) as usize;
+        (place(at.x, LETTER.w, size.columns), place(at.y, LETTER.h, size.lines))
+    }
+
+    /// Whether the program asked to hear what the mouse does.
+    pub fn hears_the_mouse(&self) -> bool {
+        self.state().term.mode().intersects(TermMode::MOUSE_MODE)
+    }
+
+    /// Tells the program what the mouse did at `at`, when it asked to hear
+    /// that.
+    pub fn mouse(&self, act: MouseAct, at: PointEpx, mods: Mods) {
+        let (column, line): (usize, usize) = self.letter_at(at);
+        let state = self.state();
+        let heard: TermMode = match act {
+            MouseAct::Drag(_) => TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION,
+            MouseAct::Move => TermMode::MOUSE_MOTION,
+            _ => TermMode::MOUSE_MODE,
+        };
+        if state.term.mode().intersects(heard) {
+            state.write(mouse_bytes(act, column, line, mods, state.asked()));
+        }
+    }
+
+    /// The wheel turned by `notches` over `at`. The program hears it when it
+    /// asked to; one that fills the screen gets arrows; else the lines that
+    /// scrolled away come back.
+    pub fn wheel(&self, at: PointEpx, notches: f32, mods: Mods) {
+        let mut state = self.state();
+        state.turned += notches * LINES_A_NOTCH;
+        let lines: i32 = state.turned.trunc() as i32;
+        state.turned -= lines as f32;
+        if lines == 0 {
+            return;
+        }
+        let mode: TermMode = *state.term.mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !mods.shift {
+            drop(state);
+            // One for a notch: how many lines that is, the program knows.
+            for _ in 0..lines.unsigned_abs().div_ceil(LINES_A_NOTCH as u32) {
+                self.mouse(if lines > 0 { MouseAct::WheelUp } else { MouseAct::WheelDown }, at, mods);
+            }
+        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let arrow: Vec<u8> = key_bytes(if lines > 0 { Key::Up } else { Key::Down }, Mods::NONE, state.asked());
+            state.write(arrow.repeat(lines.unsigned_abs() as usize));
+        } else {
+            state.term.scroll_display(Scroll::Delta(lines));
+        }
+    }
+
+    /// Scrolls one view's length back (`is_back`) or on.
+    ///
+    /// Returns false, with nothing done, for a program that fills the screen:
+    /// no line of it scrolled away, and the key is its own.
+    pub fn scroll_a_view(&self, is_back: bool) -> bool {
+        let mut state = self.state();
+        if state.term.mode().contains(TermMode::ALT_SCREEN) {
+            return false;
+        }
+        state.term.scroll_display(if is_back { Scroll::PageUp } else { Scroll::PageDown });
+        true
+    }
+
+    /// The place of the scroll thumb in a Surface of the size `size`. `None`
+    /// while no line scrolled away.
+    pub fn thumb(&self, size: SizeEpx) -> Option<RectEpx> {
+        thumb(&self.state().term, size)
+    }
+
+    /// Scrolls so that the thumb's top is at `top`, in a Surface of the size
+    /// `size`.
+    pub fn drag_thumb(&self, top: Epx, size: SizeEpx) {
+        let mut state = self.state();
+        let Some(thumb) = thumb(&state.term, size) else { return };
+        let way: Epx = size.h - thumb.h;
+        let back: f32 = (1.0 - top / way).clamp(0.0, 1.0) * state.term.grid().history_size() as f32;
+        let delta: i32 = back.round() as i32 - state.term.grid().display_offset() as i32;
+        state.term.scroll_display(Scroll::Delta(delta));
+    }
+
+    /// Starts a selection at `at`. `presses`: how many in a row, where two
+    /// select a word and three a line.
+    pub fn select_from(&self, at: PointEpx, presses: u32) {
+        let kind: SelectionType = match presses {
+            0 | 1 => SelectionType::Simple,
+            2 => SelectionType::Semantic,
+            _ => SelectionType::Lines,
+        };
+        let (point, side): (Point, LetterSide) = self.place_at(at);
+        self.state().term.selection = Some(Selection::new(kind, point, side));
+    }
+
+    /// Takes the selection on to `at`. Above the letters or under them, the
+    /// lines scroll.
+    pub fn select_to(&self, at: PointEpx) {
+        let bottom: Epx = PAD + LETTER.h * f32::from(self.state().size.lines);
+        let scrolled: i32 = i32::from(at.y < PAD) - i32::from(at.y > bottom);
+        if scrolled != 0 {
+            self.state().term.scroll_display(Scroll::Delta(scrolled));
+        }
+        let (point, side): (Point, LetterSide) = self.place_at(at);
+        if let Some(selection) = &mut self.state().term.selection {
+            selection.update(point, side);
+        }
+    }
+
+    pub fn select_nothing(&self) {
+        self.state().term.selection = None;
+    }
+
+    /// The text that is selected; `None` when nothing is.
+    pub fn selected(&self) -> Option<String> {
+        self.state().term.selection_to_string().filter(|text| !text.is_empty())
+    }
+
+    /// The letter at `at` among all the lines there are, and its side that is
+    /// nearer.
+    fn place_at(&self, at: PointEpx) -> (Point, LetterSide) {
+        let (column, line): (usize, usize) = self.letter_at(at);
+        let is_right: bool = at.x - PAD - LETTER.w * column as f32 > LETTER.w / 2.0;
+        let offset: usize = self.state().term.grid().display_offset();
+        (Point::new(Line(line as i32 - offset as i32), Column(column)), if is_right { LetterSide::Right } else { LetterSide::Left })
+    }
+
+    /// The address of the link at `at`: one the program wrote as a link, else
+    /// a web address among the letters.
+    pub fn link_at(&self, at: PointEpx) -> Option<String> {
+        let (point, _) = self.place_at(at);
+        let state = self.state();
+        let grid = state.term.grid();
+        if let Some(link) = grid[point].hyperlink() {
+            return Some(link.uri().to_string());
+        }
+        // A line the person sees folded is one to the program.
+        let last: Column = grid.last_column();
+        let goes_on = |line: Line| grid[line][last].flags.contains(Flags::WRAPLINE);
+        let (mut from, mut to): (Line, Line) = (point.line, point.line);
+        for _ in 0..LINES_OF_A_LINK {
+            if from > grid.topmost_line() && goes_on(from - 1) {
+                from -= 1;
+            }
+            if to < grid.bottommost_line() && goes_on(to) {
+                to += 1;
+            }
+        }
+        let letters: Vec<char> = (from.0..=to.0).flat_map(|line| (0..=last.0).map(move |column| Point::new(Line(line), Column(column)))).map(|at| grid[at].c).collect();
+        let pressed: usize = (point.line.0 - from.0) as usize * (last.0 + 1) + point.column.0;
+        link_in(&letters, pressed)
+    }
+
+    /// Draws its letters into `out`. `is_focused`: it has the keyboard, and
+    /// its cursor is filled.
+    pub fn draw(&self, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+        draw(&self.state().term, is_focused, out);
+    }
+
+    /// The lines in view as text, with nothing after their last letters.
+    pub fn text(&self) -> String {
+        let state = self.state();
+        let offset: i32 = state.term.grid().display_offset() as i32;
+        let mut lines: Vec<String> = vec![String::new(); state.size.screen_lines()];
+        for cell in state.term.grid().display_iter().filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)) {
+            if let Some(line) = lines.get_mut((cell.point.line.0 + offset) as usize) {
+                line.push(cell.c);
+            }
+        }
+        lines.iter().map(|line| line.trim_end()).collect::<Vec<_>>().join("\n").trim_end().to_string()
+    }
+}
+
+impl State {
+    /// What the program asked for of keys, pastes and the mouse.
+    fn asked(&self) -> Asked {
+        let mode: &TermMode = self.term.mode();
+        Asked { app_cursor: mode.contains(TermMode::APP_CURSOR), marked_paste: mode.contains(TermMode::BRACKETED_PASTE), mouse_numbers: mode.contains(TermMode::SGR_MOUSE) }
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        if let Some(console) = self.console.as_ref().filter(|_| !bytes.is_empty()) {
+            console.write(bytes);
+        }
+    }
+
+    /// Hands the program what the person typed: the last lines show, and
+    /// nothing is selected any more.
+    fn type_in(&mut self, bytes: Vec<u8>) {
+        self.term.selection = None;
+        self.term.scroll_display(Scroll::Bottom);
+        self.write(bytes);
+    }
+
+    /// Carries out what the program asked the terminal for.
+    fn answer(&mut self) {
+        while let Ok(ask) = self.asks.try_recv() {
+            let words: String = match ask {
+                Event::PtyWrite(words) => words,
+                Event::ColorRequest(at, words) => words(self.term.colors()[at].unwrap_or_else(|| numbered(at))),
+                Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: LETTER.w.0 as u16, cell_height: LETTER.h.0 as u16 }),
+                // The other way round, a program that wants to read the
+                // clipboard, gets no answer: what the person copied elsewhere
+                // is not for it.
+                Event::ClipboardStore(_, text) => {
+                    self.copied = Some(text);
+                    continue;
+                }
+                _ => continue,
+            };
+            self.write(words.into_bytes());
+        }
+    }
+}
+
+/// The web address in `letters` that has the letter `at`.
+fn link_in(letters: &[char], at: usize) -> Option<String> {
+    let is_outside = |letter: &char| letter.is_whitespace() || letter.is_control() || "\"'`<>|{}\\^".contains(*letter);
+    let from: usize = letters[..at].iter().rposition(is_outside).map_or(0, |before| before + 1);
+    let to: usize = letters[at..].iter().position(is_outside).map_or(letters.len(), |after| at + after);
+    let word: String = letters[from..to].iter().collect();
+    let start: usize = ["https://", "http://"].iter().filter_map(|start| word.find(start)).min()?;
+    let address: &str = word[start..].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '*', '_']);
+    // Pressed on it, not on what stands before it.
+    let begins: usize = from + word[..start].chars().count();
+    (begins..begins + address.chars().count()).contains(&at).then(|| address.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminals_pane_has_a_path_no_file_has() {
+        assert_eq!(terminal_of_path(&terminal_path(7)), Some(7));
+        for path in ["src/main.rs", "terminal:", "terminal:a", "C:/terminal:7"] {
+            assert_eq!(terminal_of_path(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_web_address_is_found_among_the_letters() {
+        let text: Vec<char> = "see (https://example.com/a_b?c=1), or http://example.com.  x".chars().collect();
+        let at = |part: &str| text.iter().collect::<String>().find(part).expect("in the text");
+        assert_eq!(link_in(&text, at("example.com/a_b")).as_deref(), Some("https://example.com/a_b?c=1"));
+        assert_eq!(link_in(&text, at("http://")).as_deref(), Some("http://example.com"));
+        assert_eq!([link_in(&text, 0), link_in(&text, at("(https")), link_in(&text, at(", or")), link_in(&text, text.len() - 1)], [None, None, None, None]);
+    }
+}

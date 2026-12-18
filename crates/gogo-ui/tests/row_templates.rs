@@ -306,6 +306,9 @@ fn the_build_refuses_a_wrong_template() {
     };
     // Outside a List.
     refused("View v { Column { template ListItem { Label text=\"x\" } } }".to_string(), "in the body of a `List`");
+    // A look on a line of its own: it did nothing, with no word of it.
+    let text: String = messages(&list("template ListItem { background = #FF0000; Label text=\"x\" }", "ListItem", "Column"));
+    assert!(text.contains("G0022") && text.contains("`background = …`"), "{text}");
     // Another kind than the List's rows.
     refused(list("template Button { Label text=\"x\" }", "ListItem", "Column"), "this List's rows are `ListItem`s");
     // Two for one layout, two with none.

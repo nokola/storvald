@@ -17,10 +17,16 @@ license = "(MIT OR Apache-2.0) AND OFL-1.1"
 repository.workspace = true
 
 [dependencies]
+# Reads what the program in a terminal writes into a grid of letters
+# (`terminal`).
+alacritty_terminal = { version = "0.26.0", default-features = false }
 ignore = "0.4.35"
 # The time a session was started, on the PC's own clock: its folder is named
 # by it. Version: the one TurboDot uses.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
+# Starts a program on a console of its own, for a terminal (`programs`):
+# ConPTY on Windows, a pseudo-terminal elsewhere.
+portable-pty = "0.9.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # `hot-reload`: a debug build run from this repository follows the pages'
@@ -42,11 +48,12 @@ turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, 
 [dev-dependencies]
 log = "0.4.34"
 
-# Opens a terminal, finds its window and brings it to the front (`programs`).
+# Lists the programs that run, brings the window of one to the front, and
+# has one end with Storvald (`programs`).
 # Version: the one TurboDot and winit build with, so no second copy is
 # compiled.
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
 
 # Storvald's icon: its mark on a plate of the homepage's background. Draw
 # it after a change to the picture or the color, from the repository's

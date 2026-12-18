@@ -1,0 +1,15 @@
+// A terminal, in its pane of a project's page (`src/terminal_page.rs`): the
+// letters its program writes, drawn by code.
+uses "look.gogo"
+
+View terminalPage background=$back {
+    Column width=fill, height=fill {
+        // It has the keyboard after a press on it, and hears every key: Tab
+        // and Esc mean something to the programs in it.
+        Surface grid draw=commands, width=fill, height=fill, clip_contents=true, interactive=true, mouse_buttons=any,
+            on:pointer=GridPressed, on:hover=GridHovered, on:wheel=GridWheel, on:key=GridKey
+        // Why the program ended, when that was no plain end, or never
+        // started. One that ends plainly takes its pane with it.
+        Label ended text="", width=fill, wrap=true, padding=10, padding_left=16, background=$side, font_size=13, font_color=$warn, visibility=gone
+    }
+}

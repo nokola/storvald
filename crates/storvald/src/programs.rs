@@ -26,6 +26,37 @@ pub enum FromProgram {
 /// What hears such a program, on a thread of its own.
 pub type HearProgram = Box<dyn FnMut(FromProgram) + Send>;
 
+/// How many letters a console shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsoleSize {
+    pub columns: u16,
+    pub lines: u16,
+}
+
+/// What a program on a console (`Programs::start_on_console`) said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromConsole {
+    /// Letters, and what a terminal does: colors, places, questions.
+    Wrote(Vec<u8>),
+    /// It has ended. Not empty: why, when that was no plain end.
+    Ended(String),
+}
+
+/// What hears such a program, on a thread of its own.
+pub type HearConsole = Box<dyn FnMut(FromConsole) + Send>;
+
+/// The console a program runs on. Dropped, it closes, and the program ends
+/// with all it started there.
+pub trait Console: Send {
+    /// The program's id.
+    fn pid(&self) -> u32;
+
+    /// Hands the program `bytes`, as its keyboard does.
+    fn write(&self, bytes: Vec<u8>);
+
+    fn resize(&self, size: ConsoleSize);
+}
+
 /// What a page asks of the programs beside Storvald.
 ///
 /// WARNING: `claude` and `sessions` read the disk and wait for a program:
@@ -40,11 +71,21 @@ pub trait Programs: Send + Sync {
     /// Returns why there is no list.
     fn sessions(&self) -> Result<Vec<LiveSession>, String>;
 
-    /// Starts `start` in a terminal window of its own. `when_ended` is
-    /// called on another thread once the program has ended.
+    /// Starts `start` on a console of its own, `size` large, and calls `hear`
+    /// with what it writes and with its end, on a thread. It ends with
+    /// Storvald, however that ends.
     ///
-    /// Returns the program's id, or why it did not start.
-    fn open_terminal(&self, start: &ProgramStart, when_ended: Box<dyn FnOnce() + Send>) -> Result<u32, String>;
+    /// Returns the console, or why the program did not start.
+    fn start_on_console(&self, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String>;
+
+    /// The ids of the programs over the one with the id `pid`: the one that
+    /// started it, the one that started that, and so on.
+    fn programs_over(&self, pid: u32) -> Vec<u32>;
+
+    /// Whether the program with the id `pid` has started one that still runs.
+    ///
+    /// Needed to tell a shell at rest from one with a command at work.
+    fn has_started_any(&self, pid: u32) -> bool;
 
     /// Brings the window the program with the id `pid` shows in to the
     /// front: its own, else the one of the editor it runs in. Of an editor's
@@ -114,17 +155,16 @@ impl Programs for OsPrograms {
         Ok(sessions)
     }
 
-    fn open_terminal(&self, start: &ProgramStart, when_ended: Box<dyn FnOnce() + Send>) -> Result<u32, String> {
-        let mut command: std::process::Command = in_terminal(start)?;
-        let mut child: std::process::Child = spawn_with_own_console(&mut command).map_err(|e| format!("{}: {e}", start.program.display()))?;
-        let pid: u32 = child.id();
-        // An error: the OS has no thread to give. The terminal's row then
-        // stays until Storvald ends.
-        let _ = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || {
-            let _ = child.wait();
-            when_ended();
-        });
-        Ok(pid)
+    fn start_on_console(&self, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
+        OsConsole::start(start, size, hear).map(|console| Box::new(console) as Box<dyn Console>).map_err(|why| format!("{}: {why}", start.program.display()))
+    }
+
+    fn programs_over(&self, pid: u32) -> Vec<u32> {
+        RunningPrograms::now().over(pid).map(|(above, _)| above).collect()
+    }
+
+    fn has_started_any(&self, pid: u32) -> bool {
+        RunningPrograms::now().has_started_any(pid)
     }
 
     fn show_window(&self, pid: u32, folder: &Path) -> bool {
@@ -171,6 +211,12 @@ impl RunningPrograms {
     /// has no window.
     fn editor_of(&self, pid: u32) -> Option<(u32, &'static str)> {
         self.over(pid).take_while(|(above, _)| *above != std::process::id()).filter_map(|(above, file)| Some((above, editor_named(file)?))).last()
+    }
+
+    /// Whether a program `pid` started still runs. Windows' own helper of a
+    /// console counts for none.
+    fn has_started_any(&self, pid: u32) -> bool {
+        self.0.values().any(|(parent, file)| *parent == pid && !matches!(file.to_lowercase().as_str(), "conhost.exe" | "openconsole.exe"))
     }
 
     fn runs_in(&self, pid: u32) -> RunsIn {
@@ -227,6 +273,135 @@ fn programs_in(lines: &str) -> HashMap<u32, (u32, String)> {
     lines.lines().filter_map(program).collect()
 }
 
+/// The variables that tell a program what its terminal can do: every color,
+/// and letters as xterm takes them. The last has Claude Code draw a whole
+/// screen anew: Windows' console leaves bits of the old one else.
+const OF_A_TERMINAL: [(&str, &str); 3] = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1")];
+
+/// Whether the variable `name` speaks of the terminal Storvald itself was
+/// started from, which is not the one the program gets.
+fn is_of_another_terminal(name: &str) -> bool {
+    ["WT_", "VSCODE_", "TERM_PROGRAM"].iter().any(|start| name.starts_with(start))
+}
+
+/// How much is read at once of what a program on a console writes.
+const READ_BYTES: usize = 64 * 1024;
+
+/// What the thread of a console carries out.
+enum ToConsole {
+    Write(Vec<u8>),
+    Resize(ConsoleSize),
+    Close,
+}
+
+/// A console of this PC (Windows' ConPTY, a pseudo-terminal elsewhere).
+///
+/// Needed with a thread that has the console to itself: a program that reads
+/// nothing holds up the one that writes to it, and closing waits for the
+/// program's end.
+struct OsConsole {
+    pid: u32,
+    to_thread: Sender<ToConsole>,
+}
+
+impl OsConsole {
+    /// Starts `start` on a console `size` large.
+    ///
+    /// Returns why it did not start.
+    fn start(start: &ProgramStart, size: ConsoleSize, mut hear: HearConsole) -> Result<OsConsole, String> {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+        let in_letters = |size: ConsoleSize| PtySize { rows: size.lines, cols: size.columns, pixel_width: 0, pixel_height: 0 };
+        let mut command: CommandBuilder = CommandBuilder::new(&start.program);
+        command.args(&start.args);
+        command.cwd(&start.folder);
+        start.left_out.iter().cloned().chain(own_variables().filter(|name| is_of_another_terminal(name))).for_each(|name| command.env_remove(name));
+        OF_A_TERMINAL.iter().for_each(|(name, value)| command.env(name, value));
+
+        let pair = native_pty_system().openpty(in_letters(size)).map_err(|e| e.to_string())?;
+        let mut child = pair.slave.spawn_command(command).map_err(|e| e.to_string())?;
+        // Its own end alone is open now: what reads the console hears its end.
+        drop(pair.slave);
+        #[cfg(windows)]
+        if let Some(handle) = child.as_raw_handle() {
+            end_with_storvald(handle);
+        }
+        let pid: u32 = child.process_id().ok_or("it has ended already")?;
+        let mut killer = child.clone_killer();
+        let mut output = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let mut input = pair.master.take_writer().map_err(|e| e.to_string())?;
+        let console = pair.master;
+        let (to_thread, asks): (Sender<ToConsole>, Receiver<ToConsole>) = mpsc::channel();
+        let (to_reader, status) = mpsc::channel();
+        let thread = |name: &str| std::thread::Builder::new().name(format!("storvald-console-{name}"));
+
+        thread("in").spawn(move || {
+            for ask in asks {
+                match ask {
+                    // An error: the program has ended, which its reader hears.
+                    ToConsole::Write(bytes) => drop(input.write_all(&bytes).and_then(|()| input.flush())),
+                    ToConsole::Resize(size) => drop(console.resize(in_letters(size))),
+                    ToConsole::Close => break,
+                }
+            }
+            // The programs hear that their console closes, and end; one that
+            // does not is ended.
+            drop(input);
+            drop(console);
+            let _ = killer.kill();
+        }).map_err(|e| e.to_string())?;
+        // On Windows a console stays open when its program has ended.
+        let when_ended: Sender<ToConsole> = to_thread.clone();
+        thread("wait").spawn(move || {
+            let why: String = match child.wait() {
+                Ok(status) if status.success() => String::new(),
+                Ok(status) => status.to_string(),
+                Err(why) => why.to_string(),
+            };
+            let _ = to_reader.send(why);
+            let _ = when_ended.send(ToConsole::Close);
+        }).map_err(|e| e.to_string())?;
+        thread("out").spawn(move || {
+            let mut bytes: Vec<u8> = vec![0; READ_BYTES];
+            loop {
+                match output.read(&mut bytes) {
+                    Ok(0) => break,
+                    Ok(length) => hear(FromConsole::Wrote(bytes[..length].to_vec())),
+                    Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
+                    // A Mac and Linux say the end so.
+                    Err(_) => break,
+                }
+            }
+            hear(FromConsole::Ended(status.recv().unwrap_or_default()));
+        }).map_err(|e| e.to_string())?;
+        Ok(OsConsole { pid, to_thread })
+    }
+
+    fn ask(&self, ask: ToConsole) {
+        // An error: the console is closed.
+        let _ = self.to_thread.send(ask);
+    }
+}
+
+impl Console for OsConsole {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        self.ask(ToConsole::Write(bytes));
+    }
+
+    fn resize(&self, size: ConsoleSize) {
+        self.ask(ToConsole::Resize(size));
+    }
+}
+
+impl Drop for OsConsole {
+    fn drop(&mut self) {
+        self.ask(ToConsole::Close);
+    }
+}
+
 /// How much of what a program said of its own troubles is kept.
 const TROUBLE_LETTERS: usize = 2_000;
 
@@ -240,7 +415,8 @@ fn run_piped(start: &ProgramStart, lines: Receiver<String>, hear: &mut HearProgr
     command.stdin(pipe()).stdout(pipe()).stderr(pipe());
     without_window(&mut command);
     let mut child: std::process::Child = command.spawn()?;
-    end_with_storvald(&child);
+    #[cfg(windows)]
+    end_with_storvald(std::os::windows::io::AsRawHandle::as_raw_handle(&child));
     let no_pipe = || std::io::Error::other("it has no input or output");
     let mut input: std::process::ChildStdin = child.stdin.take().ok_or_else(no_pipe)?;
     let output: std::process::ChildStdout = child.stdout.take().ok_or_else(no_pipe)?;
@@ -281,7 +457,8 @@ fn run_piped(start: &ProgramStart, lines: Receiver<String>, hear: &mut HearProgr
     })
 }
 
-/// Has Windows end `child`, and every program it starts, when Storvald ends.
+/// Has Windows end the program with the handle `child`, and every program it
+/// starts, when Storvald ends.
 ///
 /// Needed because Windows lets a program live on when the one that started it
 /// is gone: after a crash of Storvald, a `claude` at work would go on with
@@ -290,8 +467,7 @@ fn run_piped(start: &ProgramStart, lines: Receiver<String>, hear: &mut HearProgr
 /// Gotcha: an OS that refuses says nothing here: the program then ends as it
 /// does elsewhere, when its input closes.
 #[cfg(windows)]
-fn end_with_storvald(child: &std::process::Child) {
-    use std::os::windows::io::AsRawHandle;
+fn end_with_storvald(child: std::os::windows::io::RawHandle) {
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject};
     /// The one job of all of them. Its handle stays open for as long as
@@ -310,11 +486,8 @@ fn end_with_storvald(child: &std::process::Child) {
         }
     });
     // SAFETY: `child` is a process Storvald started and still holds.
-    unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) };
+    unsafe { AssignProcessToJobObject(job, child as HANDLE) };
 }
-
-#[cfg(not(windows))]
-fn end_with_storvald(_child: &std::process::Child) {}
 
 /// Has a console program started by `command` open no window: one would
 /// blink on the screen at each look at the sessions.
@@ -328,62 +501,6 @@ pub(crate) fn without_window(command: &mut std::process::Command) {
 
 #[cfg(not(windows))]
 pub(crate) fn without_window(_command: &mut std::process::Command) {}
-
-/// The command that shows `start` in a terminal window of its own.
-#[cfg(windows)]
-fn in_terminal(start: &ProgramStart) -> Result<std::process::Command, String> {
-    use std::os::windows::process::CommandExt;
-    /// Windows' own name and number for it: the window is a console's, or a
-    /// tab of Windows Terminal where that is the person's terminal.
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    let mut command: std::process::Command = start.command();
-    command.creation_flags(CREATE_NEW_CONSOLE);
-    Ok(command)
-}
-
-/// Starts `command` with the keyboard and the screen of its own console.
-///
-/// Needed for a Storvald that was itself started from a terminal: a program
-/// it starts gets that terminal's input and output by default, so `claude`
-/// would draw into the old window and leave its own empty.
-#[cfg(windows)]
-fn spawn_with_own_console(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
-    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
-    const EACH: [STD_HANDLE; 3] = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
-    /// One start at a time: the second would put back what the first took
-    /// away.
-    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one: std::sync::MutexGuard<'_, ()> = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // SAFETY: these calls read and write three numbers of this process. The
-    // handles stay open, and go back where they were right after the start.
-    let own = EACH.map(|which| unsafe { GetStdHandle(which) });
-    for which in EACH {
-        unsafe { SetStdHandle(which, 0) };
-    }
-    let child: std::io::Result<std::process::Child> = command.spawn();
-    for (which, handle) in EACH.into_iter().zip(own) {
-        unsafe { SetStdHandle(which, handle) };
-    }
-    child
-}
-
-#[cfg(not(windows))]
-fn spawn_with_own_console(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
-    command.spawn()
-}
-
-#[cfg(not(windows))]
-fn in_terminal(start: &ProgramStart) -> Result<std::process::Command, String> {
-    if cfg!(target_os = "macos") {
-        return Err("Storvald opens no terminal on a Mac yet".to_string());
-    }
-    // Debian's name for the person's own terminal; `-e` and what follows is
-    // the program it shows.
-    let mut whole: ProgramStart = start.clone();
-    whole.args = ["-e".to_string(), start.program.display().to_string()].into_iter().chain(start.args.iter().cloned()).collect();
-    whole.program = PathBuf::from("x-terminal-emulator");
-    Ok(whole.command())
-}
 
 /// Brings the window of the program `pid` to the front, out of the task bar
 /// when it is down there. Of several, the one in front of the others, and
@@ -473,6 +590,9 @@ mod tests {
         assert_eq!(running.editor_of(22), Some((20, "VS Code")), "its topmost program has the window");
         assert_eq!([22, 31, 41, 51, 99].map(|pid| running.runs_in(pid)), [RunsIn::Editor("VS Code".to_string()), RunsIn::Terminal, RunsIn::Storvald, RunsIn::Terminal, RunsIn::Terminal]);
         assert_eq!(running.editor_of(41), None, "Storvald itself was started in VS Code");
+        assert!(running.has_started_any(30) && !running.has_started_any(31));
+        let helper = RunningPrograms(HashMap::from([(8, (7, "conhost.exe".to_string()))]));
+        assert!(!helper.has_started_any(7), "Windows' own helper is no work");
     }
 
     /// The OS is asked: this test's own program is among those that run.

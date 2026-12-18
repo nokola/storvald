@@ -1782,9 +1782,40 @@ impl<A: App> Program<A> {
             self.note_dock_use(touch.at, taker);
         }
         let Some(id) = taker else { return false };
+        let had: Option<NodeId> = self.stack.get(id).input.focused();
         let events: EventList = self.stack.pointer_to(id, touch, self.px_per_epx, &self.assets);
+        let has: Option<NodeId> = self.stack.get(id).input.focused();
+        if has.is_some() && has != had {
+            self.take_focus_from_the_rest(id);
+        }
         self.hand_events(id, &events);
         true
+    }
+
+    /// A press gave a node of page `id` the keyboard: every other page that
+    /// is in it, or that it is in, lets go, and hears the edit a field of it
+    /// had not committed.
+    ///
+    /// Needed because each page keeps a focus of its own, and keys go to the
+    /// topmost page that has one: after a press beside a pane, the page in
+    /// the pane went on taking the keys.
+    ///
+    /// Gotcha: the page under a dialog keeps its focus: keys go on from the
+    /// button that opened the dialog once that is gone.
+    #[cold]
+    #[inline(never)]
+    fn take_focus_from_the_rest(&mut self, id: PageId) {
+        let outermost = |program: &Program<A>, page: PageId| std::iter::successors(Some(page), |page| program.parent_of[page.index()].map(|(parent, _)| parent)).last();
+        let of_press: Option<PageId> = outermost(self, id);
+        for place in 0..self.stack.order.len() {
+            let Some(&other) = self.stack.order.get(place) else { return };
+            if other == id || self.stack.get(other).input.focused().is_none() || outermost(self, other) != of_press {
+                continue;
+            }
+            let page_ui: &mut PageUi = self.stack.get_mut(other);
+            let events: EventList = page_ui.input.focus_on(&page_ui.page, &mut page_ui.runtime, page_ui.kept.frame(), None);
+            self.hand_events(other, &events);
+        }
     }
 
     /// `pointer` for a host that has the sample's place from the
@@ -2557,8 +2588,10 @@ impl<A: App> Program<A> {
         if !self.stack.get(top).kept.is_laid_out() {
             return;
         }
-        let taken: Option<(PageId, EventList)> = if gogo_ui::Input::is_tabs_key(key, mods) { self.tabs_key(key, mods) } else { None };
-        if taken.is_none() && self.shortcut(key, mods) {
+        // A Surface with `on:key=` hears it, but for the way to another tab.
+        let is_the_surfaces: bool = self.takes_every_key() && !gogo_ui::Input::is_walk_of_tabs(key, mods);
+        let taken: Option<(PageId, EventList)> = if gogo_ui::Input::is_tabs_key(key, mods) && !is_the_surfaces { self.tabs_key(key, mods) } else { None };
+        if taken.is_none() && !is_the_surfaces && self.shortcut(key, mods) {
             return;
         }
         let Some((id, events)) = taken.or_else(|| self.stack.key(key, mods)) else { return };
@@ -2567,6 +2600,18 @@ impl<A: App> Program<A> {
         for event in &events {
             self.hand_events(id, std::slice::from_ref(event));
         }
+    }
+
+    /// Whether the keyboard is on a `Surface` with `on:key=`, whose page
+    /// hears every key (`gogo_ui::Input::takes_every_key`).
+    ///
+    /// Needed by a host that has uses of its own for some keys (Escape goes
+    /// back, Ctrl+V pastes into a field): it hands them to `key` instead.
+    pub fn takes_every_key(&self) -> bool {
+        self.stack.focused().is_some_and(|id| {
+            let page: &PageUi = self.stack.get(id);
+            page.input.takes_every_key(&page.page)
+        })
     }
 
     /// Offers a key held with Ctrl or Alt to the pages as a shortcut
@@ -2918,6 +2963,21 @@ impl<A: App> Program<A> {
             return false;
         }
         self.call(id, |page, host| page.file_picked(host, file));
+        self.carry_out_requests();
+        true
+    }
+
+    /// Hands the page that asked for the clipboard's text
+    /// (`Platform::paste_text`) what is on it: its `Page::text_pasted`. As
+    /// `folder_picked`.
+    ///
+    /// Returns false when no page waits for it.
+    pub fn text_pasted(&mut self, text: Option<String>) -> bool {
+        let Some(id) = self.platform_asks.waiting_text.take() else { return false };
+        if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
+            return false;
+        }
+        self.call(id, |page, host| page.text_pasted(host, text));
         self.carry_out_requests();
         true
     }

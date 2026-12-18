@@ -1,5 +1,5 @@
-//! The sessions of Claude Code and the terminals of a project's side pane,
-//! run with no window, no `claude` and no terminal (`place`).
+//! The sessions of Claude Code in a project's side pane, run with no window
+//! and no `claude` (`place`).
 
 mod place;
 
@@ -31,12 +31,12 @@ fn a_session_is_started_followed_and_gone_on_with() {
     assert!(is_shown(&program, PROJECT.new_session));
     assert!(program.back(), "Esc closes the box");
     frame(&mut program);
-    assert!(!is_shown(&program, PROJECT.new_session) && place.programs.started.lock().unwrap().is_empty());
+    assert!(!is_shown(&program, PROJECT.new_session) && place.programs.started.lock().unwrap().is_empty() && page(&program).open_files().is_empty());
 
     start_session(&mut program, "Boss fight");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     assert_eq!(place.programs.arg_after(0, "--name").as_deref(), Some("Boss fight"));
-    assert_eq!(place.programs.started.lock().unwrap()[0].0.folder.file_name(), place.folder.file_name(), "in the project's folder");
+    assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name(), "in the project's folder");
     let [folder] = place.sessions().try_into().expect("one session's folder");
     assert!(folder.ends_with("-boss-fight"), "{folder}");
     let settings: PathBuf = PathBuf::from(place.programs.arg_after(0, "--settings").expect("settings of its own"));
@@ -49,13 +49,17 @@ fn a_session_is_started_followed_and_gone_on_with() {
     place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
     assert_eq!(session_key(&program, 0), row, "the same row");
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!(shown_terminal(&program), None, "a file has its place");
     tap(&mut program, &row);
-    assert_eq!(*place.programs.shown.lock().unwrap(), [100], "its window comes to the front");
+    assert_eq!(shown_terminal(&program), Some(0), "its pane is picked again");
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1);
 
     // Its program ends: Claude Code may list it for a moment more.
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
-    place.programs.end(0);
+    place.programs.console(0).end("");
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+    assert_eq!(page(&program).open_files(), ["main.rs"], "its pane goes");
     place.programs.set_live(&[]);
     tap(&mut program, &RowKey::Group("working/earlier".to_string()));
     tap(&mut program, &RowKey::EarlierSession(folder.clone()));
@@ -80,7 +84,7 @@ fn what_claude_code_says_of_a_session_is_kept() {
     place.programs.set_live(&[(100, "after-clear", Some("Fix the menu"), "idle", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Fix the menu [idle]"]);
     place.keep_conversation("after-clear", &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
-    place.programs.end(0);
+    place.programs.console(0).end("");
     place.programs.set_live(&[]);
     program.quitting();
 
@@ -100,7 +104,7 @@ fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let place: Place = Place::new("unused", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
     start_session(&mut program, "Opened and closed");
-    place.programs.end(0);
+    place.programs.console(0).end("");
     until(&mut program, |program| working_on(program).is_empty());
     assert!(place.sessions().is_empty());
 
@@ -108,7 +112,7 @@ fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
     let [folder] = place.sessions().try_into().expect("one session's folder");
     std::fs::write(place.folder.join(".storvald/sessions").join(&folder).join("notes-ai.md"), "The boss has three arms.").expect("Claude wrote a note");
-    place.programs.end(1);
+    place.programs.console(1).end("");
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     tap(&mut program, &RowKey::Group("working/earlier".to_string()));
     tap(&mut program, &RowKey::EarlierSession(folder));
@@ -197,24 +201,6 @@ fn folders_alone_in_each_other_open_together() {
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
     let of_rules: Vec<String> = opened(&program).into_iter().filter(|key| key.starts_with("group/")).collect();
     assert_eq!(of_rules, ["group/project", "group/project/memory", "group/project/memory/ai/public"], "a list that holds one group opens it too");
-}
-
-/// A terminal opens in the project's folder, has a row, comes to the front
-/// at a press, and its row goes when its program ends.
-#[test]
-fn a_terminal_is_listed_until_it_ends() {
-    let place: Place = Place::new("terminal", &["main.rs"]);
-    let mut program: Program<AppState> = place.start_and_look();
-    tap(&mut program, &RowKey::List(List::Terminals));
-    tap(&mut program, &RowKey::NewTerminal);
-    let of_terminals = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip_while(|row| row != "Terminals").skip(2).collect() };
-    let [row] = of_terminals(&program).try_into().expect("one terminal");
-    assert!(row.contains(":") && working_on(&program).is_empty(), "with the time it was opened, and no session: {row}");
-    assert_eq!(place.programs.started.lock().unwrap()[0].0.folder.file_name(), place.folder.file_name());
-    tap(&mut program, &RowKey::Terminal(100));
-    assert_eq!(*place.programs.shown.lock().unwrap(), [100]);
-    place.programs.end(0);
-    until(&mut program, |program| of_terminals(program).is_empty());
 }
 
 /// A project opened the first time gets its `.gitignore` line, and is asked

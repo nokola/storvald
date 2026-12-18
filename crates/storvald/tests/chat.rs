@@ -12,7 +12,7 @@ use storvald::chat::{Author, Piece, pieces_in};
 use storvald::claude_code::ProgramStart;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
 use storvald::sessions::chat_path;
-use storvald::side_rows::RowKey;
+use storvald::side_rows::{List, RowKey};
 use storvald::ui::chat_page;
 use storvald::AppState;
 use turbodot::Program;
@@ -145,6 +145,23 @@ fn a_new_session_is_a_chat() {
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
     say(&mut program, "   ");
     assert_eq!(claude.messages().len(), 1, "nothing to say");
+}
+
+/// A press in the side pane takes the keyboard from the chat's box, which
+/// keeps what was typed until the person goes on there.
+///
+/// Red when letters typed after the press go into the message.
+#[test]
+fn a_press_in_the_side_pane_takes_the_keyboard() {
+    let place: Place = Place::new("chat_keyboard", &["main.rs"]);
+    let (mut program, session) = with_chat(&place, "Boss fight");
+    program.key(Key::Char('a'), Mods::NONE);
+    tap(&mut program, &RowKey::List(List::Todos));
+    program.key(Key::Char('b'), Mods::NONE);
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("a"));
+    press(&mut program, &session, CHAT.prompt);
+    program.key(Key::Char('c'), Mods::NONE);
+    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("ac"));
 }
 
 /// A whole talk, answered by a recorded Claude Code: its words as they come,

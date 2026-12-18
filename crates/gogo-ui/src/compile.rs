@@ -9566,8 +9566,10 @@ impl<'a> Compiler<'a> {
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
         // (the addon's focus_mode=none + lint pair). A Document takes
-        // it for Ctrl+A and a copy of its selection.
-        node.focusable = (node.focusable || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document))
+        // it for Ctrl+A and a copy of its selection. A Surface takes it
+        // when its code hears the keys (`on:key=`).
+        let hears_keys: bool = node.kind == Kind::Surface && handlers.iter().any(|handler| self.page.str(handler.event) == "key");
+        node.focusable = (node.focusable || hears_keys || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document))
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
@@ -10393,6 +10395,11 @@ impl<'a> Compiler<'a> {
         if roots != 1 {
             self.error_in(t.origin, "G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines go beside it"));
             return None;
+        }
+        // Such a line would do nothing: the row's looks are in its `when`
+        // lines, and the body's own on the node inside.
+        for (key, line) in t.children.iter().filter_map(|c| if let AstItem::Assign { key, dollar: false, line, .. } = c { Some((key, *line)) } else { None }) {
+            self.error_in(t.origin, "G0022", line, format!("`{key} = …` is only legal inside a `when` block; a look of the row goes on the node inside its `template`"));
         }
         // A `$param` and a word of the row itself would be one word with
         // two meanings on the row's line.

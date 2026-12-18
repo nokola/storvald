@@ -55,7 +55,7 @@ sub-line.
 |---|---|---|
 | CL1 | Storvald draws Claude's chat in gogo, fed by `claude -p` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): built with step 4 of CL26, PENDING - the user's own look |
 | CL2 | Storvald talks to `claude` through one Rust trait, so ACP can take its place | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18: built as `agent::Agent` with step 4 of CL26 |
-| CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL3 | A terminal inside Storvald runs the interactive `claude` | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user) |
 | CL4 | gogo controls the chat needs: a multi-line `Input`, a diff view | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): `multiline=true`, `commit_on_enter=true`; diff colors in CL27 |
 | CL5 | Claude through the user's subscription first, an API key optional | <span style='color:deepskyblue'>DECIDED</span> 2026-12-15 (the user) |
 | CL6 | Storvald shows no sign-in of its own; it starts the user's own `claude` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
@@ -75,7 +75,7 @@ sub-line.
 | CL20 | Other AIs read the same files | <span style='color:orange'>LATER</span> not designed |
 | CL21 | The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): the first list is named "Working on" |
 | CL22 | The Agents list comes from `claude agents --json --cwd <project>` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
-| CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
+| CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8); CL3 has taken its place |
 | CL24 | Where each level's files lie on disk | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q7) |
 | CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user), with the asks in it |
 | CL26 | The order of building | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user, Q8) |
@@ -93,6 +93,10 @@ sub-line.
 | CL38 | A chat keeps the name Claude Code makes up (`painttest1-d9`) | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user): fix |
 | CL39 | A folder that holds one closed folder opens with it, and so on down | <span style='color:lightgreen'>DONE</span> 2026-12-18 (the user) |
 | CL40 | Claude's questions with choices as buttons in the chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL41 | Storvald answers as Claude Code's "IDE" | <span style='color:orange'>LATER</span> not designed |
+| CL42 | Storvald's window closes over a program at work without a word | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL43 | A terminal shows no Japanese or Chinese, and none can be typed | <span style='color:orange'>LATER</span> found 2026-12-18 |
+| CL44 | A web address in a terminal does not show that Ctrl and a click open it | <span style='color:orange'>LATER</span> PROPOSED 2026-12-18 (Claude) |
 
 ## How Storvald runs Claude Code
 
@@ -147,7 +151,7 @@ sub-line.
     `crates/storvald/src/agent.rs`. The chat hears `AgentEvent`s and knows
     none of Claude Code's lines.
 
-- <span style='color:deepskyblue'>DECIDED</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
+- <span style='color:lightgreen'>DONE</span> **CL3: A terminal inside Storvald runs the interactive `claude`.**
   PROPOSED as the second thing to build. It gives every Claude Code
   screen on day one, and is the fallback if `-p` gets a meter of its own
   (CL1). An IDE needs a terminal anyway, for cargo and shells. The
@@ -190,6 +194,34 @@ sub-line.
       row in the side pane, and a press on the row brings it back.
     - Lines, boxes and blocks are drawn, not written: the font has none of
       them, and another font's leave gaps between the lines.
+  - BUILT 2026-12-18 (`terminal`, `terminal_draw`, `terminal_keys`,
+    `terminal_signs`, `terminal_page`, `Programs::start_on_console`). Seen
+    with a real `pwsh` and the real `claude` in it: its box, a second line
+    with Shift+Enter, `/help`, `/exit`. Beside the design above:
+    - Every terminal ends with Storvald, also after a crash of it. The
+      windows outside went on (CL42).
+    - A shell is at rest when nothing it started runs; a `claude` when
+      Claude Code lists it as `idle`, or when nothing was said in it yet.
+      While "Working on" is closed nobody asks, and it counts as at work.
+      A closed project ends its terminals at rest too.
+    - A program that ends plainly takes its pane with it. One that ends with
+      trouble, or does not start, keeps its pane, which says why.
+    - A `claude` typed by hand into a shell here has its row in "Working
+      on", and a press shows that shell.
+    - A program may put a text on the clipboard, and cannot read it.
+    - 10,000 lines that scrolled away are kept. A terminal is not among the
+      files a project opens with at the next start.
+    - The command's window works in Storvald's own data folder, not in the
+      one it was started from: Windows looks there for a library of the
+      consoles, and deletes no folder a program works in.
+    - TurboDot: a press in a page takes the keyboard from the pages in it
+      and around it. Until now a chat's box kept it after a press in the
+      side pane, and letters typed went there.
+    - gogo: a look written straight into the body of a `template` did
+      nothing, with no word; it is the error G0022 now, as elsewhere.
+    Checks: `crates/storvald/tests/terminal.rs` (one runs a real shell),
+    `tests/surface_keys.rs` of gogo,
+    `a_surface_that_hears_every_key_gets_the_loops_own_too` of TurboDot.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL4: gogo controls the chat needs: a multi-line `Input`, a diff view.**
   The prompt box needs more than one line; gogo's `Input` is one line
@@ -744,6 +776,8 @@ user's PC:
     too. Not seen: a question in auto mode, which let every tool of these
     runs through. The tests replay one of the runs
     (`crates/storvald/tests/streams/`).
+  - BUILT 2026-12-18: step 6 (CL3). The windows outside Storvald of step 3
+    are gone.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL27: The chat shows a conversation in one growing `Document`.**
   DECIDED 2026-12-18 (the user), as Claude proposed it: the whole
@@ -1177,6 +1211,31 @@ user's PC:
     `a_question_is_kept_with_its_answer`,
     `own_words_answer_what_is_not_picked`. With something picked for every
     question, typed words are told after the last answer.
+
+- <span style='color:orange'>LATER</span> **CL41: Storvald answers as Claude Code's "IDE".**
+  Was the add-on of CL3, where its facts are. USER SEES without it:
+  `claude` in a terminal shows a change as text in the terminal, and does
+  not know which lines are selected in Storvald.
+
+- <span style='color:red'>TODO</span> **CL42: Storvald's window closes over a program at work without a word.**
+  Found 2026-12-18 while building CL3: terminals and chats end with
+  Storvald. USER SEES: a build, or Claude in the middle of its turn, is
+  gone at a press on the window's X. The conversation is kept, and goes on
+  from "Earlier".
+  PROPOSED (Claude): the window asks once, "Claude is at work in 2
+  sessions. Close anyway?", when a chat or a terminal is at work, and not
+  at all when none is. Check: both, and that nothing is asked at rest.
+
+- <span style='color:orange'>LATER</span> **CL43: A terminal shows no Japanese or Chinese, and none can be typed.**
+  Storvald loads two fonts, and neither has those letters: they are blank,
+  each as wide as it should be. The same holds for a chat and a file.
+  Typing them needs the OS's window for choosing letters, which TurboDot
+  opens for a text field alone.
+
+- <span style='color:orange'>LATER</span> **CL44: A web address in a terminal does not show that Ctrl and a click open it.**
+  A link a program wrote as one is underlined; an address among the letters
+  is not. PROPOSED (Claude): underlined while the mouse is over it, as
+  Windows Terminal and VS Code do.
 
 ## Questions for the user
 

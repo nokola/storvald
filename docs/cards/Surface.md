@@ -40,6 +40,8 @@ one finger (a stroke) from two (a zoom). With `on:pointer=<name>` it
 holds one finger at a time. Without either a finger goes through to what
 is under it.
 
+With `on:key=<name>` it takes the keyboard at a press on it, and its code hears every key, Tab and Esc too: a terminal is made so. Ctrl+Tab alone still goes to the next tab.
+
 `capture_mouse=true` hides the cursor and hands every move of the mouse
 to the Surface: a game turns its camera that way.
 

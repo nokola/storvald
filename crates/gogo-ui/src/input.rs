@@ -1153,6 +1153,13 @@ pub enum Key {
     /// there one view's length on.
     PageUp,
     PageDown,
+    /// These three mean nothing to a control: they go to a `Surface` with
+    /// `on:key=` alone (`Input::takes_every_key`). A host has its own use
+    /// for Escape otherwise (TurboDot goes back).
+    Escape,
+    Insert,
+    /// F1 is `F(1)`.
+    F(u8),
 }
 
 /// How a press picks a row of a List or a Tree with `select=many`
@@ -2685,7 +2692,8 @@ impl Input {
     /// commits `change` once per genuine change (the shipped
     /// changed-means-CHANGED law), Home/End move the caret. An Input
     /// with `on:key=` also hears every Enter and the keys it does not
-    /// use (Up, Down, PageUp, PageDown).
+    /// use (Up, Down, PageUp, PageDown). A Surface with it hears every key
+    /// (`takes_every_key`).
     pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> EventList {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
@@ -2699,8 +2707,17 @@ impl Input {
             set_chain(page, rt, f, FOCUS_WITHIN, true);
             rt.dirty = true;
         }
-        if let Some(tab_events) = self.tabs_key(page, rt, k, mods) {
+        let surface: Option<(NodeId, Action)> = self.surface_for_keys(page);
+        if (surface.is_none() || Input::is_walk_of_tabs(k, mods))
+            && let Some(tab_events) = self.tabs_key(page, rt, k, mods)
+        {
             return tab_events;
+        }
+        if let Some((surface, action)) = surface {
+            if hears_keys(page, rt, surface) {
+                self.push_event(page, rt, &mut events, surface, EventKind::Key { key: k, mods }, Some(action));
+            }
+            return events;
         }
         let focus_kind = self.focus.map(|f| page.nodes[f].kind);
         let in_field = focus_kind == Some(Kind::Input);
@@ -3517,6 +3534,29 @@ impl Input {
         Some(events)
     }
 
+    /// The Surface with `on:key=` that has the keyboard.
+    fn surface_for_keys(&self, page: &Page) -> Option<(NodeId, Action)> {
+        let surface: NodeId = self.focus.filter(|f| page.nodes[*f].kind == Kind::Surface)?;
+        Some((surface, event_action(page, surface, "key")?))
+    }
+
+    /// Whether the keyboard is on a Surface with `on:key=`: its code hears
+    /// every key, Tab, Escape and Ctrl+W too. Ctrl+Tab and Ctrl+Shift+Tab
+    /// alone still walk the tabs of a Tabs (`is_walk_of_tabs`).
+    ///
+    /// Needed by a terminal, whose program has a use for each key, and by the
+    /// host, which has uses of its own for some: it hands them here instead.
+    pub fn takes_every_key(&self, page: &Page) -> bool {
+        self.surface_for_keys(page).is_some()
+    }
+
+    /// Whether `k` with `mods` held goes to the next tab or the one before:
+    /// Ctrl+Tab, Ctrl+Shift+Tab.
+    #[inline]
+    pub fn is_walk_of_tabs(k: Key, mods: Mods) -> bool {
+        mods.ctrl && !mods.alt && matches!(k, Key::Tab | Key::TabBack)
+    }
+
     /// Whether `k` with `mods` held is a key a Tabs takes (`tabs_key`):
     /// Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W.
     ///
@@ -3524,7 +3564,7 @@ impl Input {
     /// such a key, not at every key typed.
     #[inline]
     pub fn is_tabs_key(k: Key, mods: Mods) -> bool {
-        mods.ctrl && !mods.alt && (matches!(k, Key::Tab | Key::TabBack) || (matches!(k, Key::Char('w' | 'W')) && !mods.shift))
+        Input::is_walk_of_tabs(k, mods) || (mods.ctrl && !mods.alt && matches!(k, Key::Char('w' | 'W')) && !mods.shift)
     }
 
     /// The Tabs the tab keys go to (`tabs_key`).

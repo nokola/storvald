@@ -121,6 +121,7 @@ mod states_themes_styles;
 mod strings;
 mod style_formats;
 mod surface;
+mod surface_keys;
 mod tabs;
 mod tabs_in_widgets;
 mod toolbar;

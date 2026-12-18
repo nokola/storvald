@@ -1878,6 +1878,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn key_raw(&mut self, k: winit::keyboard::Key) {
         use winit::keyboard::{Key as W, NamedKey};
         let mods: Mods = self.mods;
+        // A Surface that hears every key (a terminal) comes before every use
+        // the loop has for one.
+        if self.ui.stack.focused().is_none() && self.ui.program.takes_every_key() {
+            match k {
+                W::Named(named) => {
+                    if let Some(key) = gogo_key(named, mods).or_else(|| key_no_control_takes(named)) {
+                        self.key(key, mods);
+                    }
+                }
+                W::Character(s) => s.chars().for_each(|ch| self.key(gogo_ui::Key::Char(letter_of(ch, mods)), mods)),
+                _ => {}
+            }
+            return;
+        }
         match k {
             W::Named(NamedKey::Escape) | W::Named(NamedKey::GoBack) | W::Named(NamedKey::BrowserBack) => self.back_key(),
             // The desktop's door of the developer's switch (the phone's
@@ -1890,10 +1904,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             }
             W::Character(s) => {
                 for ch in s.chars() {
-                    // Ctrl held: Windows delivers the CONTROL character
-                    // (Ctrl+C = \u{3}); fold it back to the letter so
-                    // one match handles both spellings.
-                    let ch = if mods.ctrl && (1..=26).contains(&(ch as u32)) { char::from(b'a' + ch as u8 - 1) } else { ch };
+                    let ch: char = letter_of(ch, mods);
                     if mods.ctrl && matches!(ch, 'c' | 'x' | 'v') {
                         self.clipboard(ch);
                     } else {
@@ -3430,6 +3441,24 @@ fn gogo_key(key: winit::keyboard::NamedKey, mods: Mods) -> Option<gogo_ui::Key> 
     }
 }
 
+/// The letter of the key that gave `ch`. With Ctrl held Windows gives the
+/// control character (Ctrl+C is `\u{3}`): folded back to the letter, so one
+/// match handles both spellings.
+fn letter_of(ch: char, mods: Mods) -> char {
+    if mods.ctrl && (1..=26).contains(&(ch as u32)) { char::from(b'a' + ch as u8 - 1) } else { ch }
+}
+
+/// A key only a Surface that hears every key has a use for.
+fn key_no_control_takes(key: winit::keyboard::NamedKey) -> Option<gogo_ui::Key> {
+    use winit::keyboard::NamedKey as N;
+    const F_KEYS: [N; 12] = [N::F1, N::F2, N::F3, N::F4, N::F5, N::F6, N::F7, N::F8, N::F9, N::F10, N::F11, N::F12];
+    match key {
+        N::Escape => Some(gogo_ui::Key::Escape),
+        N::Insert => Some(gogo_ui::Key::Insert),
+        _ => F_KEYS.iter().position(|f| *f == key).map(|at| gogo_ui::Key::F(at as u8 + 1)),
+    }
+}
+
 /// The time and heap allocations since `start`, when the allocation
 /// counter read `allocations_at`: one part of a frame (`FramePart`).
 fn part_since(start: Instant, allocations_at: u64) -> FramePart {
@@ -3672,6 +3701,86 @@ pub(crate) mod tests {
         app.key_raw(WinitKey::Character("x".into()));
         assert_eq!(field_text(&app), "", "Ctrl+X: the field is empty");
         assert_eq!(clipboard(&device).as_deref(), Some("hellohello"), "and its text is on the clipboard");
+    }
+
+    /// The loop's test page with code that notes what it hears: its Surface's
+    /// keys, the pasted text, and whether Back or a shortcut came.
+    #[derive(Default)]
+    struct HearsKeys(Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl HearsKeys {
+        fn note(&self, heard: String) {
+            self.0.lock().unwrap().push(heard);
+        }
+    }
+
+    impl crate::Page<()> for HearsKeys {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+
+        fn handle(&mut self, host: &mut crate::Host<'_, ()>, event: crate::PageEvent<Self::Handler>) {
+            if let gogo_ui::EventKind::Key { key, mods } = event.kind {
+                self.note(format!("{}{key:?}", if mods.ctrl { "Ctrl+" } else { "" }));
+                if key == gogo_ui::Key::Char('v') && mods.ctrl {
+                    host.platform.paste_text();
+                }
+            }
+        }
+
+        fn shortcut(&mut self, _host: &mut crate::Host<'_, ()>, key: gogo_ui::Key, _mods: Mods) -> bool {
+            self.note(format!("shortcut {key:?}"));
+            false
+        }
+
+        fn back(&mut self, _host: &mut crate::Host<'_, ()>) -> crate::Back {
+            self.note("back".to_string());
+            crate::Back::Stay
+        }
+
+        fn text_pasted(&mut self, _host: &mut crate::Host<'_, ()>, text: Option<String>) {
+            self.note(format!("pasted {text:?}"));
+        }
+    }
+
+    /// While a Surface with `on:key=` has the keyboard, the loop hands its
+    /// page every key: Esc does not go back, F12 flips no switch, Ctrl+C
+    /// leaves the clipboard as it is, and no shortcut is asked for. The
+    /// clipboard's text comes when the page asks for it.
+    ///
+    /// Red when a terminal cannot be told Ctrl+C or Esc.
+    #[test]
+    fn a_surface_that_hears_every_key_gets_the_loops_own_too() {
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        let device: Arc<KeepsClipboard> = Arc::new(KeepsClipboard::default());
+        device.clipboard_set("a text");
+        let page: HearsKeys = HearsKeys::default();
+        let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+        let take = || std::mem::take(&mut *heard.lock().unwrap());
+        let program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
+        let screen: Screen = test_screen(SIZE_PX);
+        app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+
+        // Nothing has the keyboard: the loop's uses of the keys.
+        app.key_raw(WinitKey::Named(NamedKey::Escape));
+        assert_eq!(take(), ["back"]);
+        let at: PointEpx = app.ui.program.page_ui(app.ui.program.top()).expect("the page").layout().expect("laid out").rect(ui::loop_test_page::NAMES.grid).center();
+        app.ui.program.pointer(Touch::mouse(Phase::Down, at, 0.0, Buttons::PRIMARY));
+        app.ui.program.pointer(Touch::mouse(Phase::Up, at, 0.1, Buttons::NONE));
+        assert!(app.ui.program.takes_every_key(), "the press gave the Surface the keyboard");
+        for key in [NamedKey::Escape, NamedKey::F12, NamedKey::Insert, NamedKey::Tab, NamedKey::Space] {
+            app.key_raw(WinitKey::Named(key));
+        }
+        assert_eq!(take(), ["Escape", "F(12)", "Insert", "Tab", "Char(' ')"]);
+        app.mods = Mods::CTRL;
+        // Windows sends Ctrl+C as a control character (3).
+        app.key_raw(WinitKey::Character("\u{3}".into()));
+        app.key_raw(WinitKey::Character("w".into()));
+        assert_eq!(take(), ["Ctrl+Char('c')", "Ctrl+Char('w')"], "and no shortcut was asked for");
+        assert_eq!(device.clipboard_get().as_deref(), Some("a text"));
+        app.key_raw(WinitKey::Character("v".into()));
+        assert_eq!(take(), ["Ctrl+Char('v')", "pasted Some(\"a text\")"]);
     }
 
     /// A device that notes what the loop asks of the on-screen keyboard

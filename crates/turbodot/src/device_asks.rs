@@ -150,6 +150,9 @@ impl DeviceAsks {
                 PlatformAsk::MailLog { to, subject, body } => device.mail_log(&to, &subject, &body),
                 PlatformAsk::OpenUrl { url } => device.open_url(&url),
                 PlatformAsk::CopyText { text } => device.clipboard_set(&text),
+                PlatformAsk::PasteText => {
+                    program.text_pasted(device.clipboard_get());
+                }
                 PlatformAsk::OpenStorePage { app_id } => device.open_store_page(&app_id),
                 PlatformAsk::MoveToBackground => device.move_to_background(),
                 PlatformAsk::LockOrientation { is_locked } => device.lock_orientation(is_locked),
@@ -379,6 +382,12 @@ mod tests {
         asks.hand_answers(&device, &mut program, &[PlatformEvent::FilePicked { path: None }]);
         assert!(!program.is_waiting_for_path(), "the page heard that none was picked");
         assert!(!program.file_picked(None), "no page waits: the answer is dropped");
+    }
+
+    /// The clipboard's text is asked for once, by the page that waits.
+    #[test]
+    fn a_paste_with_no_page_waiting_is_dropped() {
+        assert!(!program().text_pasted(Some("a".to_string())), "no page asked");
     }
 
     /// A device with no dialog answers a folder's and a file's ask with

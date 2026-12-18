@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use storvald::claude_code::{LiveSession, ProgramStart, RunsIn};
 use storvald::conversations::folder_of_project;
-use storvald::programs::{FromProgram, HearProgram, Programs};
+use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
+use storvald::terminal::terminal_of_path;
 use storvald::ui::{project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
@@ -25,15 +26,21 @@ pub const SHELL: shell_page::Names = shell_page::NAMES;
 /// Nodes of a project's page.
 pub const PROJECT: project_page::Names = project_page::NAMES;
 
-pub type WhenEnded = Box<dyn FnOnce() + Send>;
-
 /// The programs beside Storvald, as a test says they are.
 #[derive(Default)]
 pub struct StandIn {
     pub has_claude: bool,
     pub live: Mutex<Vec<LiveSession>>,
-    /// What was started, each with the id 100, 101, … in its order.
-    pub started: Mutex<Vec<(ProgramStart, Option<WhenEnded>)>>,
+    /// The programs in terminals, in the order they were started, with the
+    /// ids 100, 101, ….
+    pub started: Mutex<Vec<ConsoleProgram>>,
+    /// The ids of those of them that have started one that still runs.
+    pub at_work: Mutex<Vec<u32>>,
+    /// The programs over another: `(7, 100)` was started by the one with the
+    /// id 100.
+    pub over: Mutex<Vec<(u32, u32)>>,
+    /// Why no program starts in a terminal. Empty: it does.
+    pub no_console: Mutex<String>,
     /// The chats' `claude`s that were started, in their order.
     pub chats: Mutex<Vec<ChatProgram>>,
     /// What a chat's `claude` answers: a recorded one (`recorded`), from its
@@ -44,6 +51,72 @@ pub struct StandIn {
     /// Those that run in VS Code.
     pub in_vs_code: Mutex<Vec<u32>>,
     pub shown: Mutex<Vec<u32>>,
+}
+
+/// The program in a terminal, as a test sees it.
+#[derive(Clone)]
+pub struct ConsoleProgram {
+    pub start: ProgramStart,
+    /// How large its console is, each size it had.
+    pub sizes: Arc<Mutex<Vec<(u16, u16)>>>,
+    /// What it heard of its keyboard and its mouse.
+    heard: Arc<Mutex<Vec<u8>>>,
+    /// Its terminal. `None`: it has ended, or its console was closed.
+    hear: Arc<Mutex<Option<HearConsole>>>,
+}
+
+impl ConsoleProgram {
+    /// It writes `words`.
+    pub fn write(&self, words: &str) {
+        (self.hear.lock().unwrap().as_mut().expect("it runs"))(FromConsole::Wrote(words.as_bytes().to_vec()));
+    }
+
+    /// It ends, for the reason `why`: "" for a plain end.
+    pub fn end(&self, why: &str) {
+        (self.hear.lock().unwrap().take().expect("it runs"))(FromConsole::Ended(why.to_string()));
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.hear.lock().unwrap().is_some()
+    }
+
+    /// What it heard since the last call, as text.
+    pub fn take_heard(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.heard.lock().unwrap())).expect("letters")
+    }
+}
+
+/// The console of such a program.
+struct StandInConsole {
+    pid: u32,
+    program: ConsoleProgram,
+}
+
+impl Console for StandInConsole {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        self.program.heard.lock().unwrap().extend(bytes);
+    }
+
+    fn resize(&self, size: ConsoleSize) {
+        self.program.sizes.lock().unwrap().push((size.columns, size.lines));
+    }
+}
+
+impl Drop for StandInConsole {
+    /// The program of a console that closes ends.
+    fn drop(&mut self) {
+        // Held by the program's own last word (`ConsoleProgram::end`), which
+        // comes to this end too.
+        if let Ok(mut hear) = self.program.hear.try_lock()
+            && let Some(mut hear) = hear.take()
+        {
+            hear(FromConsole::Ended("closed".to_string()));
+        }
+    }
 }
 
 /// A chat's `claude`, as a test sees it.
@@ -112,12 +185,23 @@ impl Programs for StandIn {
         if self.has_claude { Ok(self.live.lock().unwrap().clone()) } else { Err("not installed".to_string()) }
     }
 
-    fn open_terminal(&self, start: &ProgramStart, when_ended: WhenEnded) -> Result<u32, String> {
+    fn start_on_console(&self, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
+        let why_not: String = self.no_console.lock().unwrap().clone();
+        if !why_not.is_empty() {
+            return Err(why_not);
+        }
         let mut started = self.started.lock().unwrap();
-        started.push((start.clone(), Some(when_ended)));
-        let pid: u32 = 99 + started.len() as u32;
-        self.with_window.lock().unwrap().push(pid);
-        Ok(pid)
+        let program = ConsoleProgram { start: start.clone(), sizes: Arc::new(Mutex::new(vec![(size.columns, size.lines)])), heard: Arc::default(), hear: Arc::new(Mutex::new(Some(hear))) };
+        started.push(program.clone());
+        Ok(Box::new(StandInConsole { pid: 99 + started.len() as u32, program }))
+    }
+
+    fn programs_over(&self, pid: u32) -> Vec<u32> {
+        self.over.lock().unwrap().iter().filter(|(under, _)| *under == pid).map(|(_, over)| *over).collect()
+    }
+
+    fn has_started_any(&self, pid: u32) -> bool {
+        self.at_work.lock().unwrap().contains(&pid)
     }
 
     fn show_window(&self, pid: u32, _folder: &Path) -> bool {
@@ -156,20 +240,16 @@ impl StandIn {
         self.chats.lock().unwrap()[at].clone()
     }
 
-    pub fn args(&self, at: usize) -> Vec<String> {
-        self.started.lock().unwrap()[at].0.args.clone()
+    /// The program in the terminal started at `at`.
+    pub fn console(&self, at: usize) -> ConsoleProgram {
+        self.started.lock().unwrap()[at].clone()
     }
 
-    /// What follows `word` in the call of the program started at `at`.
+    /// What follows `word` in the call of the program in the terminal started
+    /// at `at`.
     pub fn arg_after(&self, at: usize, word: &str) -> Option<String> {
-        let args: Vec<String> = self.args(at);
+        let args: Vec<String> = self.console(at).start.args;
         args.iter().position(|arg| arg == word).map(|found| args[found + 1].clone())
-    }
-
-    /// The program started at `at` ends.
-    pub fn end(&self, at: usize) {
-        let when_ended: WhenEnded = self.started.lock().unwrap()[at].1.take().expect("it runs");
-        when_ended();
     }
 
     pub fn set_live(&self, live: &[(u32, &str, Option<&str>, &str, &Path)]) {
@@ -272,6 +352,15 @@ pub fn page(program: &Program<AppState>) -> &ProjectPage {
 
 pub fn content(program: &Program<AppState>) -> &PageUi {
     program.child_page_ui(SHELL.content).expect("a page under the tabs")
+}
+
+/// The number of the terminal whose tab is picked. `None`: another file's is,
+/// or none.
+pub fn shown_terminal(program: &Program<AppState>) -> Option<u32> {
+    match content(program).picked_tab(PROJECT.panes) {
+        Some(project_page::Pane::File(ItemKey::Str(path))) => terminal_of_path(&path),
+        _ => None,
+    }
 }
 
 pub fn rect(program: &Program<AppState>, node: impl NodeName) -> RectEpx {

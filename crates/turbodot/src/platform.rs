@@ -1,11 +1,11 @@
 //! What a page asks of the device it runs on: a photo from the gallery or
 //! the camera, a folder or a file from the device's dialog, a picture
 //! saved or shared, a mail, a link, the store page, the app sent to the
-//! background, the screen's turning. The host carries an ask out
-//! (`Program::take_platform_ask`) and hands an answer back
+//! background, the screen's turning, the clipboard. The host carries an
+//! ask out (`Program::take_platform_ask`) and hands an answer back
 //! (`Program::image_picked`, `Program::image_saved`,
-//! `Program::folder_picked`, `Program::file_picked`) to the page that
-//! asked.
+//! `Program::folder_picked`, `Program::file_picked`,
+//! `Program::text_pasted`) to the page that asked.
 //!
 //! Needed so the page that asks is the page that gets the answer, with
 //! no list of purposes in the program: on a phone the gallery covers
@@ -95,6 +95,9 @@ pub enum PlatformAsk {
         /// The text, as it is pasted.
         text: String,
     },
+    /// Hand over the text on the device's clipboard. Answered by
+    /// `Program::text_pasted`.
+    PasteText,
     /// Open an app's page in the device's store: on Android, Google Play's
     /// page of the app whose id is `app_id`, in the store's app where
     /// there is one, else on the web.
@@ -199,7 +202,8 @@ pub fn mime_type_of(file_name: &str) -> &'static str {
 /// the program while the gallery, the camera or the device's picker was
 /// open and the page came back (`Program::restore_pages`). The page that
 /// asks for a folder or a file gets the answer in `Page::folder_picked`
-/// or `Page::file_picked`. The other asks have no answer.
+/// or `Page::file_picked`, and one that asks for the clipboard's text in
+/// `Page::text_pasted`. The other asks have no answer.
 pub struct Platform<'a> {
     pub(crate) asks: &'a mut PlatformAsks,
     /// Page whose function is running: the page that asks.
@@ -305,6 +309,20 @@ impl Platform<'_> {
         self.asks.ask(PlatformAsk::CopyText { text: text.to_string() });
     }
 
+    /// Asks for the text on the device's clipboard: the page hears it in
+    /// `Page::text_pasted`, before the next frame.
+    ///
+    /// Needed by a page that takes a paste with no text field: a terminal,
+    /// whose `Surface` hears Ctrl+V as any key (`on:key=`). A field takes
+    /// its paste itself.
+    ///
+    /// WARNING: a debug build stops when the page has no
+    /// `Page::text_pasted`.
+    pub fn paste_text(&mut self) {
+        self.asks.ask(PlatformAsk::PasteText);
+        self.asks.waiting_text = Some(self.caller);
+    }
+
     /// Opens the store's page of the app whose id is `app_id`: where the
     /// user rates it.
     pub fn open_store_page(&mut self, app_id: &str) {
@@ -353,6 +371,8 @@ pub(crate) struct PlatformAsks {
     pub(crate) waiting_folder: Option<PageId>,
     /// Page that waits for a file. As `waiting_folder`.
     pub(crate) waiting_file: Option<PageId>,
+    /// Page that waits for the clipboard's text.
+    pub(crate) waiting_text: Option<PageId>,
     /// True from an ask until the program checked that the asking page
     /// can hear its answer (`Program::check_asking_page`).
     pub(crate) is_unchecked: bool,
@@ -378,6 +398,9 @@ impl PlatformAsks {
         }
         if self.waiting_file == Some(page) {
             self.waiting_file = None;
+        }
+        if self.waiting_text == Some(page) {
+            self.waiting_text = None;
         }
     }
 }

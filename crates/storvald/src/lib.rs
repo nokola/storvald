@@ -35,7 +35,10 @@
 //! - [`conversations`]: the conversations Claude Code keeps of a project,
 //!   held in Storvald or elsewhere.
 //! - [`programs`]: the programs beside Storvald's window, `claude` and
-//!   terminals, behind one trait.
+//!   those in a terminal, behind one trait.
+//! - [`terminal`]: a terminal, with a program on a console of its own;
+//!   [`terminal_keys`]: what the program hears of the keys and the mouse;
+//!   [`terminal_page`]: its page (`ui/terminal_page.gogo`).
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
 //! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
@@ -49,7 +52,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use turbodot::{AppHost, IntoPage, Program};
 
@@ -80,6 +82,11 @@ pub mod side_rows;
 pub mod skills;
 pub mod skills_page;
 pub mod system_set;
+pub mod terminal;
+mod terminal_draw;
+pub mod terminal_keys;
+pub mod terminal_page;
+mod terminal_signs;
 pub mod tracker;
 
 turbodot::built_pages!();
@@ -89,11 +96,12 @@ use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_i
 use open_tabs::{OpenProject, OpenTabs};
 use programs::Programs;
 use session_watch::Wake;
-use sessions::{Session, chat_path, sessions_of, write_settings};
+use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, write_whole};
 use shell_page::ShellPage;
 use skills::Skill;
 use system_set::{write_plugin, write_rules};
+use terminal::Terminal;
 use turbodot::gogo::SizeEpx;
 
 /// The window's title, and the name of the folder TurboDot keeps this
@@ -103,33 +111,15 @@ pub const TITLE: &str = "Storvald";
 /// Size window opens at, in epx.
 pub const WINDOW_SIZE_EPX: SizeEpx = SizeEpx::new(1100.0, 720.0);
 
-/// A terminal Storvald opened, until its program ends.
-#[derive(Clone, Debug)]
-pub struct OpenTerminal {
-    /// The folder of the project it was opened in.
-    pub project: PathBuf,
-    /// Its program's id.
-    pub pid: u32,
-    /// What its row says: its program's name.
-    pub title: String,
-    /// When it was opened (`22:14`).
-    pub opened: String,
-    /// The folder's name of the session it was opened for (`Session`).
-    /// `None`: a terminal of the person's own.
-    pub session: Option<String>,
-    /// Its program has ended.
-    pub has_ended: Arc<AtomicBool>,
-}
-
 /// What an action that needs Claude Code says on a PC that has none.
 pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed. Get it at https://claude.com/claude-code, then try again.";
 
 /// Where a session of Claude Code shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShownIn {
-    /// A chat inside Storvald.
+    /// A chat.
     Chat,
-    /// A terminal window of its own.
+    /// A terminal, with Claude Code's own screens.
     Terminal,
 }
 
@@ -157,11 +147,14 @@ pub struct AppState {
     pub programs: Option<Arc<dyn Programs>>,
     /// Has the window draw a frame, from any thread. `None` with no window.
     pub wake: Option<Wake>,
-    /// The terminals that are open, of every project.
+    /// The terminals of every project: those that run, and those whose pane
+    /// still says why they ended.
     ///
-    /// Needed here, not in a project's page: they stay open when its tab
-    /// closes.
-    pub terminals: Vec<OpenTerminal>,
+    /// Needed here, not in a terminal's page: one at work goes on while its
+    /// tab is closed.
+    pub terminals: Vec<Arc<Terminal>>,
+    /// How many were opened in this run of Storvald: the next one's number.
+    terminals_opened: u32,
     /// The chats that were opened, of every project.
     ///
     /// Needed here, not in a chat's page: one goes on while its tab is
@@ -218,9 +211,22 @@ impl AppState {
         self.write_tabs();
     }
 
-    /// The terminals of the project in `folder` that are open.
-    pub fn terminals_of<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a OpenTerminal> {
-        self.terminals.iter().filter(move |terminal| terminal.project == folder && !terminal.has_ended.load(Ordering::Relaxed))
+    /// The terminals of the project in `folder` that run, or start once their
+    /// pane shows.
+    pub fn terminals_of<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a Arc<Terminal>> {
+        self.terminals.iter().filter(move |terminal| terminal.project == folder && !terminal.has_ended())
+    }
+
+    /// Makes a terminal for `start` in the project in `project`. Its program
+    /// starts once a pane shows it. `title`: what its row says; `session`:
+    /// the folder's name of the session it is for.
+    pub fn open_terminal(&mut self, project: &Path, start: ProgramStart, title: &str, session: Option<String>) -> Arc<Terminal> {
+        let stamp: String = stamp_now();
+        let opened: String = format!("{}:{}", &stamp[11..13], &stamp[13..15]);
+        let terminal: Arc<Terminal> = Terminal::new(project.to_path_buf(), self.terminals_opened, start, title, opened, session, self.wake.clone());
+        self.terminals_opened += 1;
+        self.terminals.push(terminal.clone());
+        terminal
     }
 
     /// The chats of the project in `folder` that were opened.
@@ -423,7 +429,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), chats: Vec::new() };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

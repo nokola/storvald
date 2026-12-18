@@ -5,7 +5,7 @@
 //! (`side_rows`). "Working on" has the sessions of Claude Code at work in
 //! the project (`session_watch`), and those that have ended: what Storvald
 //! started (`sessions`), and what was held elsewhere (`conversations`);
-//! Terminals those Storvald opened; Todos every todo file of
+//! Terminals those Storvald opened (`terminal`); Todos every todo file of
 //! the project; "Skills & rules" what an AI agent reads there (`ai_files`);
 //! and Files the project's folders and files. A folder is read from the disk when it
 //! opens, so a project of many thousand files costs the folders that are
@@ -20,7 +20,9 @@
 //!
 //! A file that is pressed shows in a pane beside the tree (`file_page`). The
 //! next one takes its place, so a look through ten files leaves one tab; a
-//! double click keeps it. The panes are a Dock's: the person sizes them.
+//! double click keeps it. A chat (`chat_page`) and a terminal
+//! (`terminal_page`) are panes there too. The panes are a Dock's: the person
+//! sizes them.
 //!
 //! The page opens as it was left (`open_tabs`): its open folders, its open
 //! files, where each pane is, and where the tree was scrolled to.
@@ -28,7 +30,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{ImageKey, Key, Mods};
@@ -43,14 +44,17 @@ use crate::file_page::FilePage;
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
-use crate::programs::{Programs, shell_in};
+use crate::programs::shell_in;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
+use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
+use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
-use crate::{AppState, OpenTerminal, ShownIn};
+use crate::{AppState, ShownIn};
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -234,8 +238,8 @@ pub struct ProjectPage {
     kept: Vec<Kept>,
     /// Follows them, while the page shows and "Working on" is open.
     watch: Option<SessionWatch>,
-    /// The project's terminals as the rows show them.
-    terminals: Vec<OpenTerminal>,
+    /// The project's terminals that run, as the rows show them.
+    terminals: Vec<Arc<Terminal>>,
     /// The project's chats that run, by their sessions' folders, as the rows
     /// show them: what each does.
     chats: Vec<(String, &'static str)>,
@@ -297,7 +301,7 @@ pub struct ProjectPage {
     /// takes the keyboard (`FilePage::take_keyboard`).
     keyboard_due: Option<String>,
     /// The files opened, the last one first: what the Ctrl+P box lists
-    /// before a letter is typed.
+    /// before a letter is typed. No terminal is among them: it is no file.
     opened_last: Vec<String>,
     /// The Ctrl+P box while it shows; `None` while it does not.
     go_to: Option<GoTo>,
@@ -362,7 +366,7 @@ impl ProjectPage {
             return;
         }
         let letters: String = host.ui.text_of(NAMES.go_to_text).unwrap_or_default().to_string();
-        let opened = self.opened_last.iter().chain(&self.open_files);
+        let opened = self.opened_last.iter().chain(self.open_files.iter().filter(|path| terminal_of_path(path).is_none()));
         let mut shown: Vec<String> = Vec::new();
         if letters.trim().is_empty() {
             for path in opened {
@@ -503,7 +507,7 @@ impl ProjectPage {
         if host.app.programs.is_some() {
             let running: Vec<&str> = self.terminals.iter().filter_map(|terminal| terminal.session.as_deref()).collect();
             rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats }));
-            rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.pid, terminal.title.as_str(), terminal.opened.as_str()))));
+            rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str()))));
         }
         rows.append(&mut todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
         rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
@@ -582,15 +586,15 @@ impl ProjectPage {
         if is_named || chats != self.chats {
             self.chats = chats;
             let in_use: Option<String> = self.file_in_use.as_deref().and_then(session_of_chat).map(str::to_string);
-            let row_before: Option<RowKey> = in_use.as_deref().and_then(|session| self.row_of_chat(session));
+            let row_before: Option<RowKey> = in_use.as_deref().and_then(|session| self.row_of_session(session));
             // Its tab has its name too.
             self.show_rows(host);
             // The chat in use got a row, or another one: it is picked. One
             // that stays leaves the pick where the person put it.
             if let Some(session) = in_use
-                && self.row_of_chat(&session) != row_before
+                && self.row_of_session(&session) != row_before
             {
-                self.show_chat_in_tree(host, &session);
+                self.show_session_in_tree(host, &session);
             }
         }
         if let Some(why) = why_not {
@@ -599,8 +603,7 @@ impl ProjectPage {
     }
 
     /// Follows the sessions that run in the project, for as long as the
-    /// person sees them: the page shows and "Working on" is open. Takes the
-    /// news, and the terminals that were opened or have ended.
+    /// person sees them: the page shows and "Working on" is open.
     fn follow_sessions(&mut self, host: &mut Host<AppState>) {
         let Some(programs) = &host.app.programs else { return };
         if !self.is_in_view || !ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
@@ -614,19 +617,39 @@ impl ProjectPage {
                 self.take_look(host, look);
             }
         }
-        let is_same: bool = host.app.terminals_of(&self.folder).map(|terminal| terminal.pid).eq(self.terminals.iter().map(|terminal| terminal.pid));
-        if !is_same {
+    }
+
+    /// Takes the terminals that were opened or have ended. The pane of one
+    /// that ended plainly goes with it; one that ended with trouble keeps
+    /// its pane, which says why.
+    fn follow_terminals(&mut self, host: &mut Host<AppState>) {
+        let is_same: bool = host.app.terminals_of(&self.folder).map(|terminal| terminal.id).eq(self.terminals.iter().map(|terminal| terminal.id));
+        if is_same {
+            return;
+        }
+        let now: Vec<Arc<Terminal>> = host.app.terminals_of(&self.folder).cloned().collect();
+        let before: Vec<Arc<Terminal>> = std::mem::replace(&mut self.terminals, now);
+        let is_new = |id: u32| !before.iter().any(|terminal| terminal.id == id);
+        // The one in use got its row: it is picked there.
+        let picked: Option<String> = self.file_in_use.clone().filter(|path| terminal_of_path(path).is_some_and(is_new));
+        for ended in before.iter().filter(|terminal| terminal.has_ended()) {
             // What ended is listed no more before Claude Code says so.
-            let ended: Vec<u32> = host.app.terminals.iter().filter(|terminal| terminal.has_ended.load(Ordering::Relaxed)).map(|terminal| terminal.pid).collect();
-            self.live.retain(|session| !ended.contains(&session.pid));
-            let of_ended: Vec<String> = self.terminals.iter().filter(|terminal| ended.contains(&terminal.pid)).filter_map(|terminal| terminal.session.clone()).collect();
-            self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
-            let own: &Path = &self.folder;
-            host.app.terminals.retain(|terminal| terminal.project != own || !ended.contains(&terminal.pid));
-            for session in of_ended {
-                self.drop_unused(host, &session);
+            self.live.retain(|session| Some(session.pid) != ended.pid());
+            if let Some(session) = &ended.session {
+                self.drop_unused(host, session);
             }
-            self.show_rows(host);
+            let path: String = terminal_path(ended.id);
+            let is_shown: bool = self.open_files.contains(&path);
+            if is_shown && ended.run() == Run::Ended(String::new()) {
+                self.close_pane(host, &path);
+            }
+            if !self.open_files.contains(&path) {
+                host.app.terminals.retain(|terminal| terminal.id != ended.id);
+            }
+        }
+        self.show_rows(host);
+        if let Some(path) = picked {
+            self.show_in_tree(host, &path);
         }
     }
 
@@ -655,7 +678,7 @@ impl ProjectPage {
         let Look { live, kept } = look;
         let mut why_not: Option<String> = None;
         for session in &mut self.sessions {
-            let pid: Option<u32> = self.terminals.iter().find(|terminal| terminal.session.as_ref() == Some(&session.folder)).map(|terminal| terminal.pid);
+            let pid: Option<u32> = self.terminals.iter().find(|terminal| terminal.session.as_ref() == Some(&session.folder)).and_then(|terminal| terminal.pid());
             let Some(now) = live.iter().find(|live| Some(live.pid) == pid || session.conversations.contains(&live.id)) else { continue };
             let is_new: bool = !session.conversations.contains(&now.id);
             if is_new {
@@ -774,28 +797,11 @@ impl ProjectPage {
 
     /// Opens a terminal with `claude` on `conversation` of `session`.
     ///
-    /// Returns why it did not start, in words for the person.
-    fn open_session(&self, host: &mut Host<AppState>, session: &Session, conversation: Conversation<'_>) -> Result<(), String> {
+    /// Returns why it cannot start, in words for the person.
+    fn open_session(&mut self, host: &mut Host<AppState>, session: &Session, conversation: Conversation<'_>) -> Result<(), String> {
         let start: ProgramStart = host.app.claude_start(&self.folder, session, conversation, ShownIn::Terminal)?;
-        self.open_terminal(host, &start, "claude", Some(session.folder.clone()))
-    }
-
-    /// Starts `start` in a terminal of its own, and keeps it among the
-    /// project's. `session`: the one it is for.
-    fn open_terminal(&self, host: &mut Host<AppState>, start: &ProgramStart, title: &str, session: Option<String>) -> Result<(), String> {
-        let programs: Arc<dyn Programs> = host.app.programs.clone().ok_or("no terminal can be opened")?;
-        let has_ended: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
-        let (ended, wake) = (has_ended.clone(), host.app.wake.clone());
-        let when_ended = Box::new(move || {
-            ended.store(true, Ordering::Relaxed);
-            if let Some(wake) = wake {
-                wake();
-            }
-        });
-        let pid: u32 = programs.open_terminal(start, when_ended)?;
-        let stamp: String = stamp_now();
-        let opened: String = format!("{}:{}", &stamp[11..13], &stamp[13..15]);
-        host.app.terminals.push(OpenTerminal { project: self.folder.clone(), pid, title: title.to_string(), opened, session, has_ended });
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, "claude", Some(session.folder.clone()));
+        self.show_terminal(host, terminal.id);
         Ok(())
     }
 
@@ -803,9 +809,51 @@ impl ProjectPage {
     fn open_shell(&mut self, host: &mut Host<AppState>) {
         let start: ProgramStart = shell_in(&self.folder);
         let title: String = start.program.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        if let Err(why) = self.open_terminal(host, &start, &title, None) {
-            self.say(host, &why);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, &title, None);
+        self.show_terminal(host, terminal.id);
+    }
+
+    /// Opens the pane of the terminal with the number `id`, or picks the one
+    /// it has, and gives it the keyboard.
+    fn show_terminal(&mut self, host: &mut Host<AppState>, id: u32) {
+        let path: String = terminal_path(id);
+        self.open_file(host, path.clone());
+        self.keep_file(host, &path);
+        self.give_keyboard(host, &path);
+    }
+
+    /// The pane of the terminal with the number `id` goes. One at rest ends
+    /// with it; one at work goes on with its row, and a press there shows it
+    /// again.
+    fn leave_terminal(&self, host: &mut Host<AppState>, id: u32) {
+        if let Some(terminal) = self.terminals.iter().find(|terminal| terminal.id == id)
+            && self.is_at_rest(host, terminal)
+        {
+            terminal.close();
         }
+        // One that ended before has said why.
+        host.app.terminals.retain(|terminal| terminal.id != id || !terminal.has_ended());
+    }
+
+    /// Whether nothing is lost when the program in `terminal` ends now: a
+    /// shell with no command at work, or a `claude` that waits for the next
+    /// message, or in which nothing was said. While nobody follows the
+    /// sessions (`follow_sessions`), a `claude` counts as at work.
+    fn is_at_rest(&self, host: &Host<AppState>, terminal: &Terminal) -> bool {
+        let Some(pid) = terminal.pid() else { return true };
+        let Some(session) = &terminal.session else {
+            return host.app.programs.as_ref().is_none_or(|programs| !programs.has_started_any(pid));
+        };
+        let was_used: bool = host.app.claude_folder.as_ref().is_none_or(|claude_folder| self.sessions.iter().any(|kept| kept.folder == *session && kept.was_used(&self.folder, claude_folder)));
+        !was_used || (self.watch.is_some() && self.live.iter().any(|live| live.pid == pid && live.status == "idle"))
+    }
+
+    /// The terminal here that the session of Claude Code `live` runs in: one
+    /// that was opened for it, or one whose shell the person typed `claude`
+    /// into.
+    fn terminal_of(&self, host: &Host<AppState>, live: &LiveSession) -> Option<u32> {
+        let over: Vec<u32> = host.app.programs.as_ref().map(|programs| programs.programs_over(live.pid)).unwrap_or_default();
+        self.terminals.iter().find(|terminal| terminal.pid().is_some_and(|pid| pid == live.pid || over.contains(&pid))).map(|terminal| terminal.id)
     }
 
     /// Brings the window of the program with the id `pid` to the front, or
@@ -835,15 +883,15 @@ impl ProjectPage {
                 self.sessions.sort_by(|a, b| b.folder.cmp(&a.folder));
                 self.open_chat(host, &folder);
                 self.show_rows(host);
-                self.show_chat_in_tree(host, &folder);
+                self.show_session_in_tree(host, &folder);
             }
             Err(why) => self.say(host, &why),
         }
     }
 
-    /// A press on a session's row: a chat's pane shows, running or not; the
-    /// terminal or the editor of a session that runs in one comes to the
-    /// front, and one that has ended goes on from where it was left.
+    /// A press on a session's row: the pane of its chat or of its terminal
+    /// here shows; the window of one that runs elsewhere comes to the front;
+    /// and one that has ended goes on from where it was left.
     fn show_session(&mut self, host: &mut Host<AppState>, key: &RowKey) {
         if let RowKey::Conversation(id) = key {
             self.open_conversation(host, id);
@@ -864,9 +912,13 @@ impl ProjectPage {
         let title: String = self.side_rows.iter().find(|row| row.key == *key).map(|row| row.title.clone()).unwrap_or_default();
         match key {
             RowKey::Session(id) => {
-                let of_terminal = self.terminals.iter().find(|terminal| self.sessions.iter().any(|session| terminal.session.as_ref() == Some(&session.folder) && session.conversations.contains(id))).map(|terminal| terminal.pid);
-                if let Some(pid) = self.live.iter().find(|live| live.id == *id).map(|live| live.pid).or(of_terminal) {
-                    self.show_program(host, pid, &title, elsewhere.as_ref().map_or(RunsIn::Terminal.name(), |live| live.runs_in.name()));
+                let live: Option<LiveSession> = self.live.iter().find(|live| live.id == *id).cloned();
+                // Claude Code may not list it yet.
+                let started_for_it = self.terminals.iter().find(|terminal| session.is_some_and(|session| terminal.session.as_ref() == Some(&session.folder))).map(|terminal| terminal.id);
+                if let Some(terminal) = started_for_it.or_else(|| self.terminal_of(host, live.as_ref()?)) {
+                    self.show_terminal(host, terminal);
+                } else if let Some(live) = live {
+                    self.show_program(host, live.pid, &title, live.runs_in.name());
                 }
             }
             RowKey::EarlierSession(folder) => {
@@ -912,12 +964,15 @@ impl ProjectPage {
             .map(|path| {
                 let tracked: String = self.progress(path).map(|progress| format!("{}%: {}", progress.percent(), progress.in_full())).unwrap_or_default();
                 let name: &str = path.rsplit('/').next().unwrap_or(path);
-                let icon: ImageKey = icon_of(name, true, self.progress(path));
-                // A chat's tab says what its session is called, and its pane
-                // has no line for a path: nobody looks for that file.
-                let session: Option<String> = session_of_chat(path).map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title));
-                let path_line: &str = if session.is_some() { "gone" } else { "visible" };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(session.unwrap_or_else(|| name.to_string()))), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| host.app.terminals.iter().find(|terminal| terminal.id == id));
+                let icon: ImageKey = if terminal.is_some() { icons::TERMINAL } else { icon_of(name, true, self.progress(path)) };
+                // The tab of a chat or of a terminal says what its session is
+                // called, and its pane has no line for a path: nobody looks
+                // for that file.
+                let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
+                let title: Option<String> = session.map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title)).or_else(|| Some(terminal?.title.clone()));
+                let path_line: &str = if title.is_some() { "gone" } else { "visible" };
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -938,9 +993,14 @@ impl ProjectPage {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
                 let line: Option<u32> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
                 let is_keyboard_due: bool = self.keyboard_due.take_if(|due| due == path).is_some();
-                match session_of_chat(path).map(str::to_string) {
-                    Some(session) => host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due)),
-                    None => host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due)),
+                if let Some(id) = terminal_of_path(path) {
+                    if let Some(terminal) = host.app.terminals.iter().find(|terminal| terminal.id == id).cloned() {
+                        host.nav.show_child_page(content, path.clone(), move || TerminalPage::new(terminal, is_keyboard_due));
+                    }
+                } else if let Some(session) = session_of_chat(path).map(str::to_string) {
+                    host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
+                } else {
+                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due));
                 }
                 self.files_with_page.insert(path.clone());
             }
@@ -956,9 +1016,14 @@ impl ProjectPage {
     /// for its arrow keys.
     fn give_keyboard(&mut self, host: &mut Host<AppState>, path: &str) {
         let has_page: bool = self.files_with_page.contains(path)
-            && ProjectPage::box_of(host, path).is_some_and(|(_, content)| match session_of_chat(path) {
-                Some(_) => host.with_child_page(content, |chat: &mut ChatPage, host| chat.take_keyboard(host)),
-                None => host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host)),
+            && ProjectPage::box_of(host, path).is_some_and(|(_, content)| {
+                if terminal_of_path(path).is_some() {
+                    host.with_child_page(content, |terminal: &mut TerminalPage, host| terminal.take_keyboard(host))
+                } else if session_of_chat(path).is_some() {
+                    host.with_child_page(content, |chat: &mut ChatPage, host| chat.take_keyboard(host))
+                } else {
+                    host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host))
+                }
             });
         self.keyboard_due = (!has_page).then(|| path.to_string());
     }
@@ -976,6 +1041,10 @@ impl ProjectPage {
         {
             host.nav.close_child_page(content, path);
         }
+        if let Some(id) = terminal_of_path(path) {
+            self.leave_terminal(host, id);
+            return;
+        }
         // Claude ends its turn in a chat nobody sees, and its program then
         // ends.
         let Some(session) = session_of_chat(path) else { return };
@@ -984,6 +1053,18 @@ impl ProjectPage {
         if !chat.has_begun() {
             self.drop_unused(host, session);
             self.show_rows(host);
+        }
+    }
+
+    /// Closes the pane of the open file at `path`. The tree shows the file
+    /// whose tab is picked in its place.
+    pub fn close_pane(&mut self, host: &mut Host<AppState>, path: &str) {
+        self.free_page(host, path);
+        self.open_files.retain(|open| open != path);
+        self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
+        self.show_open_files(host);
+        if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
+            self.show_in_tree(host, &path);
         }
     }
 
@@ -1009,9 +1090,11 @@ impl ProjectPage {
     /// one is temporary: it takes the place of the one that was, and the
     /// next file takes its place, unless it is kept (`keep_file`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
-        self.opened_last.retain(|opened| *opened != path);
-        self.opened_last.insert(0, path.clone());
-        self.opened_last.truncate(GO_TO_ROWS);
+        if terminal_of_path(&path).is_none() {
+            self.opened_last.retain(|opened| *opened != path);
+            self.opened_last.insert(0, path.clone());
+            self.opened_last.truncate(GO_TO_ROWS);
+        }
         if !self.open_files.contains(&path) {
             let before: Option<usize> = self.temporary_file.take().and_then(|before| self.open_files.iter().position(|open| *open == before));
             match before {
@@ -1068,8 +1151,13 @@ impl ProjectPage {
     /// the person closed stays closed: with none, no row is picked.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
         self.file_in_use = Some(path.to_string());
-        if let Some(session) = session_of_chat(path) {
-            self.show_chat_in_tree(host, session);
+        let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| self.terminals.iter().find(|terminal| terminal.id == id));
+        if let Some(session) = session_of_chat(path).or_else(|| terminal?.session.as_deref()) {
+            self.show_session_in_tree(host, session);
+            return;
+        }
+        if let Some(terminal) = terminal.filter(|_| ProjectPage::is_open(host, &RowKey::List(List::Terminals))) {
+            self.pick_row(host, &RowKey::Terminal(terminal.id));
             return;
         }
         let mut keys: Vec<RowKey> = host.ui.selected_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
@@ -1100,12 +1188,11 @@ impl ProjectPage {
         self.pick_row(host, &key);
     }
 
-    /// Picks the row of the chat of the session in the folder `session`, when
-    /// "Working on" is open and shows it: one under "Earlier" stays folded
-    /// away.
-    fn show_chat_in_tree(&self, host: &mut Host<AppState>, session: &str) {
+    /// Picks the row of the session in the folder `session`, when "Working on"
+    /// is open and shows it: one under "Earlier" stays folded away.
+    fn show_session_in_tree(&self, host: &mut Host<AppState>, session: &str) {
         let is_open = |list: RowKey| ProjectPage::is_open(host, &list);
-        let shown: Option<RowKey> = self.row_of_chat(session).filter(|key| is_open(RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || is_open(RowKey::Group("working/earlier".to_string()))));
+        let shown: Option<RowKey> = self.row_of_session(session).filter(|key| is_open(RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || is_open(RowKey::Group("working/earlier".to_string()))));
         match shown {
             Some(key) => self.pick_row(host, &key),
             None => {
@@ -1115,9 +1202,9 @@ impl ProjectPage {
         }
     }
 
-    /// The row of the chat of the session in the folder `session`: among what
-    /// runs, else under "Earlier". `None` before its row is there.
-    fn row_of_chat(&self, session: &str) -> Option<RowKey> {
+    /// The row of the session in the folder `session`: among what runs, else
+    /// under "Earlier". `None` before its row is there.
+    fn row_of_session(&self, session: &str) -> Option<RowKey> {
         let conversation: Option<&str> = self.sessions.iter().find(|kept| kept.folder == session).and_then(|kept| kept.conversation());
         let running: Option<RowKey> = conversation.map(|id| RowKey::Session(id.to_string()));
         running.into_iter().chain([RowKey::EarlierSession(session.to_string())]).find(|key| self.has_row(key))
@@ -1241,7 +1328,9 @@ impl ProjectPage {
         let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
         let mut todo_files: Vec<String> = if ProjectPage::is_open(host, &RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
         todo_files.sort();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files: self.open_files.clone(), temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
+        // A terminal ends with Storvald.
+        let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none()).cloned().collect();
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files, temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1266,6 +1355,8 @@ impl Page<AppState> for ProjectPage {
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
         self.ai_folders.system = host.app.claude_folder.clone();
+        // Those that ended while the project's tab was closed.
+        host.app.terminals.retain(|terminal| terminal.project != self.folder || !terminal.has_ended());
         if let Some(left) = &self.left {
             let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
             let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
@@ -1327,6 +1418,7 @@ impl Page<AppState> for ProjectPage {
         // look at the sessions runs.
         if self.left.is_none() {
             self.follow_sessions(host);
+            self.follow_terminals(host);
             self.follow_chats(host);
         }
     }
@@ -1505,6 +1597,15 @@ impl Page<AppState> for ProjectPage {
         self.watch = None;
     }
 
+    /// The project's tab was closed: its terminals at rest end. One at work
+    /// goes on, and has its row again when the project is opened.
+    fn left(&mut self, host: &mut Host<AppState>) {
+        for terminal in self.terminals.iter().filter(|terminal| self.is_at_rest(host, terminal)) {
+            terminal.close();
+        }
+        host.app.terminals.retain(|terminal| terminal.project != self.folder || !terminal.has_ended());
+    }
+
     fn focus_lost(&mut self, host: &mut Host<AppState>) {
         self.keep(host);
         if let Some(watch) = &self.watch {
@@ -1563,7 +1664,7 @@ impl Page<AppState> for ProjectPage {
                     Some(RowKey::NewSessionInTerminal) => self.open_new_session(host, ShownIn::Terminal),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
-                    Some(RowKey::Terminal(pid)) => self.show_program(host, pid, "The terminal", "a window of its own"),
+                    Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
                     Some(key) => {
                         if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
                             self.open_file(host, path.to_string());
@@ -1608,21 +1709,13 @@ impl Page<AppState> for ProjectPage {
                 self.give_keyboard(host, &path);
             }
             Handler::PanePicked(_) => {}
-            // A tab's own button, Ctrl+W, the mouse's middle button. The
-            // tree shows the file whose tab is picked in its place.
-            Handler::PaneClosed(Pane::File(key)) => {
-                if let ItemKey::Str(path) = &key {
-                    self.free_page(host, path);
-                }
-                self.open_files.retain(|path| ItemKey::from(path.as_str()) != key);
-                self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
-                self.show_open_files(host);
-                if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
-                    self.show_in_tree(host, &path);
-                }
+            // A tab's own button, Ctrl+W, the mouse's middle button.
+            Handler::PaneClosed(Pane::File(ItemKey::Str(path))) => {
+                self.close_pane(host, &path);
+                self.follow_terminals(host);
             }
             // The side pane never closes.
-            Handler::PaneClosed(Pane::SidePane) => {}
+            Handler::PaneClosed(_) => {}
         }
     }
 }

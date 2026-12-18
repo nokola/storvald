@@ -1,0 +1,218 @@
+//! A terminal, as its pane of a project's page shows it. Picture:
+//! `ui/terminal_page.gogo`; the letters and the program are `terminal`'s.
+//!
+//! Copy and paste are as in Windows Terminal: Ctrl+C copies what is
+//! selected, and stops the program when nothing is; Ctrl+V pastes; the right
+//! button does one or the other. Shift has the mouse select where a program
+//! hears it itself. Ctrl and a click open a link.
+
+use std::sync::Arc;
+
+use turbodot::gogo::{Buttons, HoverPhase, Key, Mods, Phase, PointEpx, PointerSample, RectEpx, SizeEpx, SurfaceCommands};
+use turbodot::prelude::*;
+
+use crate::AppState;
+use crate::terminal::{Run, Terminal};
+use crate::terminal_keys::MouseAct;
+use crate::ui::terminal_page::{Handler, NAMES, PAGE};
+
+/// Presses on one letter this close in time, in seconds, are presses in a
+/// row: two select a word, three a line.
+const PRESSES_IN_A_ROW: f64 = 0.35;
+
+/// Beside the scroll thumb, how much still counts as a press on it.
+const THUMB_MARGIN: Epx = Epx(6.0);
+
+/// What a press that is held does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Press {
+    Select,
+    /// The program hears it: this button (`MouseAct`).
+    Told(u8),
+    /// It drags the scroll thumb, held this far under its top.
+    Thumb(Epx),
+}
+
+/// The page of a terminal.
+pub struct TerminalPage {
+    terminal: Arc<Terminal>,
+    press: Option<Press>,
+    /// How many presses in a row there were, when the last came, and on which
+    /// letter.
+    presses: (u32, f64, (usize, usize)),
+    /// The letter the mouse was over last.
+    letter: (usize, usize),
+    has_keyboard: bool,
+    /// It takes the keyboard once it is laid out.
+    is_keyboard_due: bool,
+}
+
+impl TerminalPage {
+    /// The page of `terminal`. `is_keyboard_due`: the person opened it, and
+    /// types next.
+    pub fn new(terminal: Arc<Terminal>, is_keyboard_due: bool) -> TerminalPage {
+        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, is_keyboard_due }
+    }
+
+    /// Takes the keyboard: the terminal's pane was picked.
+    pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
+        host.focus(NAMES.grid);
+    }
+
+    /// The Surface's size; nothing before the first layout.
+    fn size(host: &Host<AppState>) -> SizeEpx {
+        host.ui.layout().map_or(SizeEpx::ZERO, |layout| {
+            let rect: RectEpx = layout.rect(NAMES.grid);
+            SizeEpx { w: rect.w, h: rect.h }
+        })
+    }
+
+    /// Puts what is selected on the clipboard, and selects nothing after.
+    /// Returns false when nothing is selected.
+    fn copy(&self, host: &mut Host<AppState>) -> bool {
+        let Some(text) = self.terminal.selected() else { return false };
+        host.platform.copy_text(&text);
+        self.terminal.select_nothing();
+        true
+    }
+
+    /// What the mouse's press does, from its landing to its lift.
+    fn pressed(&mut self, host: &mut Host<AppState>, phase: Phase, sample: &PointerSample) {
+        let (at, mods): (PointEpx, Mods) = (sample.at, sample.mods);
+        let size: SizeEpx = TerminalPage::size(host);
+        match (phase, self.press) {
+            (Phase::Down, _) => self.press = self.begin(host, sample, size),
+            (Phase::Move, Some(Press::Select)) => self.terminal.select_to(at),
+            (Phase::Move, Some(Press::Thumb(held))) => self.terminal.drag_thumb(at.y - held, size),
+            // Once for each letter it comes to.
+            (Phase::Move, Some(Press::Told(button))) => {
+                let letter: (usize, usize) = self.terminal.letter_at(at);
+                if std::mem::replace(&mut self.letter, letter) != letter {
+                    self.terminal.mouse(MouseAct::Drag(button), at, mods);
+                }
+            }
+            (Phase::Up | Phase::Cancel, Some(press)) => {
+                self.press = None;
+                if let Press::Told(button) = press {
+                    self.terminal.mouse(MouseAct::Up(button), at, mods);
+                }
+            }
+            _ => {}
+        }
+        host.ui.surface_changed(NAMES.grid);
+    }
+
+    /// A button went down. Returns what its press does while it is held.
+    fn begin(&mut self, host: &mut Host<AppState>, sample: &PointerSample, size: SizeEpx) -> Option<Press> {
+        let (at, mods): (PointEpx, Mods) = (sample.at, sample.mods);
+        let button: u8 = if sample.buttons.has(Buttons::PRIMARY) { 0 } else if sample.buttons.has(Buttons::MIDDLE) { 1 } else { 2 };
+        if let Some(thumb) = self.terminal.thumb(size).filter(|thumb| button == 0 && at.x >= thumb.x - THUMB_MARGIN) {
+            let is_on_it: bool = at.y >= thumb.y && at.y < thumb.y + thumb.h;
+            let held: Epx = if is_on_it { at.y - thumb.y } else { thumb.h / 2.0 };
+            self.terminal.drag_thumb(at.y - held, size);
+            return Some(Press::Thumb(held));
+        }
+        if button == 0 && mods.ctrl && let Some(address) = self.terminal.link_at(at).filter(|address| turbodot::is_web_or_mail(address)) {
+            host.platform.open_url(&address);
+            return None;
+        }
+        self.letter = self.terminal.letter_at(at);
+        if self.terminal.hears_the_mouse() && !mods.shift {
+            self.terminal.mouse(MouseAct::Down(button), at, mods);
+            return Some(Press::Told(button));
+        }
+        match button {
+            0 => {
+                let (count, last, letter): (u32, f64, (usize, usize)) = self.presses;
+                let is_in_a_row: bool = sample.time - last < PRESSES_IN_A_ROW && letter == self.letter;
+                self.presses = (if is_in_a_row { count % 3 + 1 } else { 1 }, sample.time, self.letter);
+                self.terminal.select_from(at, self.presses.0);
+                Some(Press::Select)
+            }
+            2 => {
+                if !self.copy(host) {
+                    host.platform.paste_text();
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// A key, every one the person presses here.
+    fn typed(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) {
+        let letter: Option<char> = if let Key::Char(letter) = key { Some(letter.to_ascii_lowercase()) } else { None };
+        let is_ctrl: bool = mods.ctrl && !mods.alt;
+        match (key, letter) {
+            // With Shift it copies alone: it never stops a program.
+            (_, Some('c')) if is_ctrl && (self.copy(host) || mods.shift) => {}
+            (_, Some('v')) if is_ctrl => host.platform.paste_text(),
+            (Key::Insert, _) if mods.shift => host.platform.paste_text(),
+            (Key::PageUp | Key::PageDown, _) if mods.shift && self.terminal.scroll_a_view(key == Key::PageUp) => {}
+            _ => self.terminal.key(key, mods),
+        }
+        host.ui.surface_changed(NAMES.grid);
+    }
+}
+
+impl Page<AppState> for TerminalPage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        let has_keyboard: bool = host.ui.input.focused() == Some(NAMES.grid.node());
+        let is_changed: bool = std::mem::replace(&mut self.has_keyboard, has_keyboard) != has_keyboard;
+        if is_changed {
+            self.terminal.tell_focus(has_keyboard);
+        }
+        if !self.terminal.take_news() && !is_changed {
+            return;
+        }
+        host.ui.surface_changed(NAMES.grid);
+        if let Some(text) = self.terminal.take_copied() {
+            host.platform.copy_text(&text);
+        }
+        if let Run::Ended(why) = self.terminal.run() && !why.is_empty() {
+            host.ui.set_text(NAMES.ended, &format!("The program has ended: {why}"));
+            host.ui.set_visible(NAMES.ended, true);
+        }
+    }
+
+    /// Fits the letters into the pane. The program starts at the first call.
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if std::mem::take(&mut self.is_keyboard_due) {
+            self.take_keyboard(host);
+        }
+        let Some(programs) = host.app.programs.clone() else { return };
+        if self.terminal.fit(&*programs, TerminalPage::size(host)) {
+            host.ui.surface_changed(NAMES.grid);
+        }
+    }
+
+    fn draw_surface(&self, _app: &AppState, _surface: CommandSurface, out: &mut SurfaceCommands<'_>) {
+        self.terminal.draw(self.has_keyboard, out);
+    }
+
+    fn text_pasted(&mut self, host: &mut Host<AppState>, text: Option<String>) {
+        self.terminal.paste(text.as_deref());
+        host.ui.surface_changed(NAMES.grid);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match (event.handler, event.kind) {
+            (Handler::GridPressed, EventKind::Pointer(phase, sample)) => self.pressed(host, phase, &sample),
+            (Handler::GridHovered, EventKind::Hover(HoverPhase::Over, sample)) => {
+                let letter: (usize, usize) = self.terminal.letter_at(sample.at);
+                if std::mem::replace(&mut self.letter, letter) != letter {
+                    self.terminal.mouse(MouseAct::Move, sample.at, sample.mods);
+                }
+            }
+            (Handler::GridWheel, EventKind::Wheel { at, notches, mods }) => {
+                self.terminal.wheel(at, notches, mods);
+                host.ui.surface_changed(NAMES.grid);
+            }
+            (Handler::GridKey, EventKind::Key { key, mods }) => self.typed(host, key, mods),
+            _ => {}
+        }
+    }
+}

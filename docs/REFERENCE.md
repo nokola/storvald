@@ -2550,6 +2550,16 @@ View main {
   lift: the code tells one finger (a stroke) from two (a zoom). With
   `on:pointer=<name>` it holds one finger at a time. A Surface with
   neither wire lets a finger through to what is under it.
+- **The keyboard.** With `on:key=<name>` a Surface takes the keyboard as
+  a control does (a press on it, Tab; `keyboard_target=off` takes it
+  out), and its code then hears EVERY key as a `key` event: letters, Tab,
+  the arrows, and three no other node hears, `Key::Escape`,
+  `Key::Insert` and `Key::F(5)`. The keys that mean something elsewhere
+  come too: no shortcut of a page (`Page::shortcut`) runs, Ctrl+W closes
+  no tab, Esc does not go back, Ctrl+C and Ctrl+V touch no clipboard.
+  Ctrl+Tab and Ctrl+Shift+Tab alone still walk the tabs, so there is
+  always a way off. A terminal is made so. The code asks for the
+  clipboard's text itself (`host.platform.paste_text`).
 - **`capture_mouse=true`** gives a Surface the mouse with no place: the
   cursor is hidden and held, and its moves do not stop at the edge of
   the screen. A game turns its camera that way, a 3D editor a model. It
@@ -4662,6 +4672,7 @@ focus loss. With `on:key=`, `key` at every Enter (after `change`; Shift
 told apart in `mods`) and at Up, Down, Page Up and Page Down, which then
 stay in the field (with `unused_keys_to=` they pick rows instead). With
 `multiline=true` Enter may start a line: see "An Input of many lines".
+**Surface** — with `on:key=`, `key` at every key while it has the keyboard.
 **Toggle** — `change` on settle, only if the settled side
 differs from the pre-gesture side. **choice** — `change` on the GROUP
 (the value is the picked Radio's name; items refuse it). **List** —

@@ -1,0 +1,524 @@
+//! A terminal in a pane of a project's page: what its program hears of the
+//! keyboard and the mouse, and when it ends. The programs are a stand-in
+//! (`place`), but for one real shell.
+
+mod place;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use place::*;
+use storvald::AppState;
+use storvald::claude_code::ProgramStart;
+use storvald::open_tabs::OpenTabs;
+use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
+use storvald::project_page::ProjectPage;
+use storvald::session_watch::Wake;
+use storvald::shell_page::ShellPage;
+use storvald::side_rows::{List, RowKey};
+use storvald::terminal::{Terminal, terminal_path};
+use storvald::ui::terminal_page;
+use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, PointEpx, RectEpx};
+use turbodot::prelude::{Epx, ItemKey, PageUi};
+use turbodot::{PlatformAsk, Program};
+
+/// Nodes of a terminal's page.
+const TERMINAL: terminal_page::Names = terminal_page::NAMES;
+
+/// The size of one letter, and the room around the letters, in epx.
+const LETTER: (f32, f32) = (13.0 * 1229.0 / 2048.0, 17.0);
+const PAD: f32 = 8.0;
+
+/// A project with a terminal of the person's own shell in it, whose program
+/// has started.
+fn with_terminal(place: &Place) -> (Program<AppState>, ConsoleProgram) {
+    let mut program: Program<AppState> = place.start_and_look();
+    tap(&mut program, &RowKey::List(List::Terminals));
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    let shell: ConsoleProgram = place.programs.console(0);
+    (program, shell)
+}
+
+/// The rows of Terminals under "+ New terminal".
+fn of_terminals(program: &Program<AppState>) -> Vec<String> {
+    side_pane(program).into_iter().skip_while(|row| row != "Terminals").skip(2).collect()
+}
+
+fn terminal(program: &Program<AppState>, id: u32) -> Arc<Terminal> {
+    program.app().terminals.iter().find(|terminal| terminal.id == id).expect("it is open").clone()
+}
+
+/// The program writes `words`; the terminal shows `shown` after it.
+#[track_caller]
+fn write(program: &mut Program<AppState>, shell: &ConsoleProgram, words: &str, shown: &str) {
+    shell.write(words);
+    until(program, |program| terminal(program, 0).text().contains(shown));
+}
+
+/// The page of the terminal with the number `id`.
+fn terminal_ui(program: &Program<AppState>, id: u32) -> &PageUi {
+    let ui: &PageUi = content(program);
+    let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(terminal_path(id).as_str())).expect("it has a pane");
+    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content]).expect("its page")
+}
+
+/// The place in the window of the letter in `column` and `line` of the first
+/// terminal.
+fn letter(program: &Program<AppState>, column: usize, line: usize) -> PointEpx {
+    let grid: RectEpx = terminal_ui(program, 0).layout().expect("laid out").rect(TERMINAL.grid);
+    PointEpx { x: grid.x + Epx(PAD + LETTER.0 * (column as f32 + 0.3)), y: grid.y + Epx(PAD + LETTER.1 * (line as f32 + 0.5)) }
+}
+
+/// A press of `button` at `from`, with a move to `to` before its lift.
+fn drag(program: &mut Program<AppState>, button: Buttons, from: PointEpx, to: PointEpx, mods: Mods) {
+    press_at(program, program_clock(), button, from, to, mods);
+}
+
+fn press_at(program: &mut Program<AppState>, t: f64, button: Buttons, from: PointEpx, to: PointEpx, mods: Mods) {
+    program.mouse_button(button, true, from, t, mods);
+    if to != from {
+        program.mouse_moved(to, t + 0.02, mods);
+    }
+    program.mouse_button(button, false, to, t + 0.04, mods);
+    frame(program);
+}
+
+/// What the program asks of the PC since the last call.
+fn asks(program: &mut Program<AppState>) -> Vec<PlatformAsk> {
+    std::iter::from_fn(|| program.take_platform_ask()).collect()
+}
+
+fn copied(text: &str) -> Vec<PlatformAsk> {
+    vec![PlatformAsk::CopyText { text: text.to_string() }]
+}
+
+/// Presses the mouse's middle button on the last tab, a terminal's, which
+/// closes it.
+fn close_last_tab(program: &mut Program<AppState>) {
+    let title: String = program.app().terminals.last().expect("a terminal").title.clone();
+    let before: usize = page(program).open_files().len();
+    let side: RectEpx = rect(program, PROJECT.side_pane);
+    let ui: &PageUi = content(program);
+    let tabs = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.text_of(*node) == Some(title.as_str())).map(|node| rect(program, node)).filter(|tab| tab.w > Epx::ZERO && tab.x > side.x + side.w);
+    let at: PointEpx = tabs.max_by(|a, b| a.x.0.total_cmp(&b.x.0)).expect("its tab").center();
+    drag(program, Buttons::MIDDLE, at, at, Mods::NONE);
+    frame(program);
+    assert_eq!(page(program).open_files().len(), before - 1, "the tab is gone");
+}
+
+/// "+ New terminal" opens the shell in a pane, in the project's folder, as
+/// large as the pane, with the keyboard: it hears every key, also those that
+/// mean something in Storvald elsewhere. It gets a row, and goes with its
+/// program.
+///
+/// Red when Esc goes back, Ctrl+W closes the tab, Tab leaves the terminal, or
+/// a terminal is in the files the project opens with at the next start.
+#[test]
+fn a_terminal_is_a_pane_that_hears_every_key() {
+    let place: Place = Place::new("terminal", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
+    let [row] = of_terminals(&program).try_into().expect("one terminal");
+    assert!(row.contains(':') && working_on(&program).is_empty(), "with the time it was opened, and no session: {row}");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::Terminal(0))], "its row is picked");
+
+    write(&mut program, &shell, "\x1b[1mready\x1b[0m> ", "ready>");
+    for letter in "dir".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    for (key, mods) in [(Key::Enter, Mods::NONE), (Key::Tab, Mods::NONE), (Key::Escape, Mods::NONE), (Key::Char('w'), Mods::CTRL), (Key::Char('p'), Mods::CTRL), (Key::Char('c'), Mods::CTRL), (Key::Enter, Mods::SHIFT), (Key::Up, Mods::NONE)] {
+        program.key(key, mods);
+    }
+    frame(&mut program);
+    assert_eq!(shell.take_heard(), "dir\r\t\x1b\x17\x10\x03\x1b\r\x1b[A");
+    assert_eq!(shown_terminal(&program), Some(0), "it stays");
+    assert!(!is_shown(&program, PROJECT.go_to), "Ctrl+P is the shell's");
+
+    let before: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
+    for _ in 0..3 {
+        program.frame(turbodot::gogo::SizeEpx::new(700.0, 400.0), 1.0 / 60.0);
+    }
+    let after: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
+    assert!(after.0 < before.0 && after.1 < before.1 && shell.sizes.lock().unwrap().len() == 2, "one size for a new window: {before:?} {after:?}");
+    frame(&mut program);
+
+    // It is no file: the next start does not look for it.
+    program.quitting();
+    let kept: OpenTabs = OpenTabs::read(&place.data.join("tabs.json"));
+    assert!(kept.projects[0].open_files.is_empty(), "{:?}", kept.projects[0].open_files);
+
+    shell.end("");
+    until(&mut program, |program| of_terminals(program).is_empty());
+    assert!(page(&program).open_files().is_empty() && program.app().terminals.is_empty());
+}
+
+/// Copy, paste and links as in Windows Terminal.
+///
+/// Red when Ctrl+C stops a program while text is selected, a paste of many
+/// lines runs the first by itself in a program that marks pastes, or a link
+/// opens at a plain press.
+#[test]
+fn copy_paste_and_links() {
+    let place: Place = Place::new("terminal_copy", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "one two three\r\nsee https://example.com/a for more", "for more");
+    let ctrl_c = (Key::Char('c'), Mods::CTRL);
+
+    let (from, to): (PointEpx, PointEpx) = (letter(&program, 4, 0), letter(&program, 7, 0));
+    drag(&mut program, Buttons::PRIMARY, from, to, Mods::NONE);
+    program.key(ctrl_c.0, ctrl_c.1);
+    assert_eq!(asks(&mut program), copied("two"));
+    assert_eq!(shell.take_heard(), "", "the program hears nothing of it");
+    program.key(ctrl_c.0, ctrl_c.1);
+    assert_eq!((asks(&mut program), shell.take_heard().as_str()), (vec![], "\x03"), "nothing is selected any more: it stops the program");
+
+    // Two presses take a word, three a line; the right button copies.
+    for presses in [(2, "three"), (3, "one two three\n")] {
+        let (at, t): (PointEpx, f64) = (letter(&program, 9, 0), program_clock());
+        for press in 0..presses.0 {
+            press_at(&mut program, t + 0.1 * f64::from(press), Buttons::PRIMARY, at, at, Mods::NONE);
+        }
+        drag(&mut program, Buttons::SECONDARY, at, at, Mods::NONE);
+        assert_eq!(asks(&mut program), copied(presses.1), "{} presses", presses.0);
+    }
+    // And pastes when nothing is selected, as Ctrl+V does.
+    let at: PointEpx = letter(&program, 0, 5);
+    drag(&mut program, Buttons::SECONDARY, at, at, Mods::NONE);
+    assert_eq!(asks(&mut program), [PlatformAsk::PasteText]);
+    program.text_pasted(Some("a\r\nb".to_string()));
+    assert_eq!(shell.take_heard(), "a\rb");
+    shell.write("\x1b[?2004h");
+    write(&mut program, &shell, "marks", "marks");
+    program.key(Key::Char('v'), Mods::CTRL);
+    assert_eq!(asks(&mut program), [PlatformAsk::PasteText]);
+    program.text_pasted(Some("a\nb".to_string()));
+    assert_eq!(shell.take_heard(), "\x1b[200~a\rb\x1b[201~");
+    // A picture is on the clipboard: the program looks for it itself.
+    program.key(Key::Char('v'), Mods::CTRL);
+    program.text_pasted(None);
+    assert_eq!((asks(&mut program).len(), shell.take_heard().as_str()), (1, "\x16"));
+
+    let at: PointEpx = letter(&program, 12, 1);
+    drag(&mut program, Buttons::PRIMARY, at, at, Mods::NONE);
+    assert_eq!(asks(&mut program), [], "a plain press selects");
+    drag(&mut program, Buttons::PRIMARY, at, at, Mods::CTRL);
+    assert_eq!(asks(&mut program), [PlatformAsk::OpenUrl { url: "https://example.com/a".to_string() }]);
+    // A program may put a text on the clipboard, and read none.
+    write(&mut program, &shell, "\x1b]52;c;?\x07\x1b]52;c;aGVsbG8=\x07copied", "copied");
+    assert_eq!(asks(&mut program), copied("hello"));
+    assert_eq!(shell.take_heard(), "");
+}
+
+/// Lines that scrolled away come back with the wheel, Shift+Page up and the
+/// thumb at the right; a key typed shows the last ones again. A program that
+/// fills the screen gets arrows for the wheel.
+#[test]
+fn what_scrolled_away_comes_back() {
+    let place: Place = Place::new("terminal_scroll", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    let lines: String = (0..200).map(|line| format!("line {line}\r\n")).collect();
+    write(&mut program, &shell, &format!("{lines}end"), "end");
+    let shows = |program: &Program<AppState>, line: &str| terminal(program, 0).text().lines().any(|shown| shown == line);
+    assert!(shows(&program, "line 199") && !shows(&program, "line 150"));
+    let at: PointEpx = letter(&program, 3, 3);
+    program.wheel(at, 16.0, Mods::NONE);
+    assert!(shows(&program, "line 150") && !shows(&program, "line 199"), "three lines a notch");
+    program.key(Key::PageUp, Mods::SHIFT);
+    assert!(!shows(&program, "line 150"));
+    assert_eq!(shell.take_heard(), "");
+    program.key(Key::Char('x'), Mods::NONE);
+    assert!(shows(&program, "line 199"));
+    assert_eq!(shell.take_heard(), "x");
+
+    let grid: RectEpx = terminal_ui(&program, 0).layout().expect("laid out").rect(TERMINAL.grid);
+    let thumb = |down: Epx| PointEpx { x: grid.x + grid.w - Epx(6.0), y: grid.y + down };
+    drag(&mut program, Buttons::PRIMARY, thumb(grid.h - Epx(4.0)), thumb(Epx(-40.0)), Mods::NONE);
+    assert!(shows(&program, "line 0"));
+    drag(&mut program, Buttons::PRIMARY, thumb(grid.h / 2.0), thumb(grid.h / 2.0), Mods::NONE);
+    assert!(shows(&program, "line 100"), "a press beside it brings it there: {}", terminal(&program, 0).text());
+
+    write(&mut program, &shell, "\x1b[?1049h\x1b[Hfull", "full");
+    program.wheel(at, 1.0, Mods::NONE);
+    program.key(Key::PageUp, Mods::SHIFT);
+    assert_eq!(shell.take_heard(), "\x1b[A\x1b[A\x1b[A\x1b[5;2~", "Shift+Page up is the program's");
+}
+
+/// A program that asks for it hears the mouse, and when its terminal gets the
+/// keyboard or loses it; Shift keeps the mouse for a selection.
+#[test]
+fn a_program_that_asks_hears_the_mouse() {
+    let place: Place = Place::new("terminal_mouse", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "\x1b[?1002h\x1b[?1006h\x1b[?1004hpick me", "pick me");
+    let (from, to): (PointEpx, PointEpx) = (letter(&program, 5, 0), letter(&program, 7, 2));
+    drag(&mut program, Buttons::PRIMARY, from, to, Mods::NONE);
+    assert_eq!(shell.take_heard(), "\x1b[<0;6;1M\x1b[<32;8;3M\x1b[<0;8;3m");
+    drag(&mut program, Buttons::SECONDARY, from, from, Mods::NONE);
+    program.wheel(from, 1.0, Mods::NONE);
+    program.mouse_moved(to, program_clock(), Mods::NONE);
+    assert_eq!(shell.take_heard(), "\x1b[<2;6;1M\x1b[<2;6;1m\x1b[<64;6;1M", "a move with no button is not asked for");
+    assert_eq!(asks(&mut program), []);
+    let end: PointEpx = letter(&program, 7, 0);
+    drag(&mut program, Buttons::PRIMARY, from, end, Mods::SHIFT);
+    program.key(Key::Char('c'), Mods::CTRL);
+    assert_eq!((asks(&mut program), shell.take_heard().as_str()), (copied("me"), ""));
+
+    tap(&mut program, &RowKey::List(List::Todos));
+    program.key(Key::Down, Mods::NONE);
+    program.key(Key::Char('p'), Mods::CTRL);
+    frame(&mut program);
+    assert_eq!(shell.take_heard(), "\x1b[O", "the side pane has the keyboard, and Ctrl+P is Storvald's");
+    assert!(is_shown(&program, PROJECT.go_to));
+    let files: &PageUi = content(&program);
+    assert!(files.rows(PROJECT.go_to_rows).iter().all(|row| *files.row_key(*row).expect("a file") != ItemKey::from(terminal_path(0).as_str())), "a terminal is no file to go to");
+    assert!(program.back());
+    frame(&mut program);
+    tap(&mut program, &RowKey::Terminal(0));
+    frame(&mut program);
+    assert_eq!(shell.take_heard(), "\x1b[I");
+}
+
+/// A closed tab ends a shell with nothing at work in it. One at work goes on
+/// with its row, and a press there brings it back as it is by then.
+#[test]
+fn a_closed_tab_ends_a_shell_at_rest() {
+    let place: Place = Place::new("terminal_close", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    place.programs.at_work.lock().unwrap().push(100);
+    close_last_tab(&mut program);
+    assert!(shell.is_running() && of_terminals(&program).len() == 1);
+    write(&mut program, &shell, "built in 3 s", "built");
+    tap(&mut program, &RowKey::Terminal(0));
+    frame(&mut program);
+    assert_eq!(shown_terminal(&program), Some(0));
+    program.key(Key::Char('x'), Mods::NONE);
+    assert_eq!(shell.take_heard(), "x", "it has the keyboard again");
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "the same program");
+
+    place.programs.at_work.lock().unwrap().clear();
+    close_last_tab(&mut program);
+    assert!(!shell.is_running());
+    until(&mut program, |program| of_terminals(program).is_empty() && program.app().terminals.is_empty());
+
+    // Closed while at work, it ends by itself later.
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    place.programs.at_work.lock().unwrap().push(101);
+    close_last_tab(&mut program);
+    place.programs.console(1).end("exit code: 1");
+    until(&mut program, |program| of_terminals(program).is_empty() && program.app().terminals.is_empty());
+}
+
+/// A closed tab ends a `claude` that waits for the next message, and one in
+/// which nothing was said; one at work goes on.
+#[test]
+fn a_closed_tab_leaves_a_session_at_work() {
+    let place: Place = Place::new("terminal_session", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    start_session(&mut program, "Boss fight");
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&session_key(&program, 0))], "its row is picked");
+    let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
+    let close = |program: &mut Program<AppState>| {
+        program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(0)));
+        frame(program);
+        assert_eq!(shown_terminal(program), None);
+    };
+    close(&mut program);
+    assert!(place.programs.console(0).is_running());
+    let row: RowKey = session_key(&program, 0);
+    tap(&mut program, &row);
+    assert_eq!(shown_terminal(&program), Some(0));
+    place.programs.set_live(&[(100, &id, Some("Boss fight"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Boss fight [idle]"]);
+    close(&mut program);
+    assert!(!place.programs.console(0).is_running());
+    place.programs.set_live(&[]);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+
+    // Opened and closed, before Claude Code lists it.
+    start_session(&mut program, "Nothing said");
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(1)));
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
+    assert!(!place.programs.console(1).is_running() && place.sessions().len() == 1, "{:?}", place.sessions());
+}
+
+/// A closed project takes its terminals at rest with it. One at work has its
+/// row again when the project is opened.
+#[test]
+fn a_closed_project_ends_its_terminals_at_rest() {
+    let place: Place = Place::new("terminal_project", &["main.rs"]);
+    let (mut program, at_rest) = with_terminal(&place);
+    tap(&mut program, &RowKey::NewTerminal);
+    start_session(&mut program, "Waits for me");
+    until(&mut program, |_| place.programs.started.lock().unwrap().len() == 3);
+    let (at_work, session): (ConsoleProgram, ConsoleProgram) = (place.programs.console(1), place.programs.console(2));
+    place.programs.at_work.lock().unwrap().push(101);
+    let id: String = place.programs.arg_after(2, "--session-id").expect("a new conversation");
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    place.programs.set_live(&[(102, &id, Some("Waits for me"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Waits for me [idle]"]);
+
+    let shell: &PageUi = program.ui();
+    let tab: RectEpx = (0..shell.page.nodes.len()).map(NodeId::from_index).find(|node| shell.text_of(*node) == Some("Moon Lander")).map(|node| shell.layout().expect("laid out").rect(node)).expect("the project's tab");
+    drag(&mut program, Buttons::MIDDLE, tab.center(), tab.center(), Mods::NONE);
+    frame(&mut program);
+    assert!(program.app().tabs.projects.is_empty(), "the project is closed");
+    assert_eq!([at_rest.is_running(), at_work.is_running(), session.is_running()], [false, true, false]);
+    assert_eq!(program.app().terminals.len(), 1);
+
+    program.with_page(|window: &mut ShellPage, host| {
+        host.app.open_project(place.folder.clone()).expect("the settings can be written");
+        window.show_project(host, &place.folder);
+    });
+    until(&mut program, |program| program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| !page.is_reading()) && of_terminals(program).len() == 1);
+    tap(&mut program, &RowKey::List(List::Terminals));
+    tap(&mut program, &RowKey::Terminal(1));
+    assert_eq!(shown_terminal(&program), Some(1));
+}
+
+/// A program that ends with trouble, or does not start, says why in its pane.
+#[test]
+fn a_program_that_ends_with_trouble_says_why() {
+    let place: Place = Place::new("terminal_trouble", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    let says = |program: &Program<AppState>, id: u32| {
+        let ui: &PageUi = terminal_ui(program, id);
+        if ui.layout().expect("laid out").rect(TERMINAL.ended).h > Epx::ZERO { ui.text_of(TERMINAL.ended).unwrap_or_default().to_string() } else { String::new() }
+    };
+    assert_eq!(says(&program, 0), "");
+    write(&mut program, &shell, "panicked", "panicked");
+    shell.end("exit code: 101");
+    until(&mut program, |program| !says(program, 0).is_empty());
+    assert!(says(&program, 0).contains("exit code: 101") && terminal(&program, 0).text().contains("panicked"), "{}", says(&program, 0));
+    assert!(of_terminals(&program).is_empty(), "nothing runs");
+
+    *place.programs.no_console.lock().unwrap() = "pwsh.exe: not found".to_string();
+    tap(&mut program, &RowKey::NewTerminal);
+    until(&mut program, |program| !says(program, 1).is_empty());
+    assert!(says(&program, 1).contains("pwsh.exe: not found"));
+    close_last_tab(&mut program);
+    until(&mut program, |program| program.app().terminals.len() == 1);
+}
+
+/// A session the person started by typing `claude` in a terminal here is
+/// found in it.
+#[test]
+fn a_session_typed_into_a_shell_is_found_there() {
+    let place: Place = Place::new("terminal_typed", &["main.rs"]);
+    let (mut program, _shell) = with_terminal(&place);
+    place.programs.over.lock().unwrap().push((150, 100));
+    place.programs.set_live(&[(150, "typed", Some("Typed by hand"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Typed by hand [idle]"]);
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!(shown_terminal(&program), None);
+    tap(&mut program, &RowKey::Session("typed".to_string()));
+    assert_eq!(shown_terminal(&program), Some(0));
+    assert!(place.programs.shown.lock().unwrap().is_empty() && !is_shown(&program, PROJECT.notice), "no window is looked for");
+}
+
+/// A real shell on a console of this PC: it starts in the folder it is given,
+/// draws for a terminal, hears what is typed, and its end is heard. One whose
+/// console closes ends with what it started.
+#[test]
+fn a_shell_of_this_pc_runs_on_a_console() {
+    let (shell, echo): (&str, &str) = if cfg!(windows) { ("cmd.exe", "echo in %CD% %TERM% %CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT%\r") } else { ("sh", "echo in $PWD $TERM $CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT\r") };
+    let folder: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_console_{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("the folder can be made");
+    let start: ProgramStart = ProgramStart { program: shell.into(), args: Vec::new(), folder: folder.clone(), left_out: Vec::new() };
+    let programs: OsPrograms = OsPrograms::default();
+    let wakes: Arc<AtomicUsize> = Arc::default();
+    let counted: Arc<AtomicUsize> = wakes.clone();
+    let wake: Wake = Arc::new(move || {
+        counted.fetch_add(1, Ordering::Relaxed);
+    });
+    let open = || -> Arc<Terminal> { Terminal::new(folder.clone(), 0, start.clone(), "shell", String::new(), None, Some(wake.clone())) };
+    let wait = |what: &str, is_it: &dyn Fn() -> bool| {
+        let started: std::time::Instant = std::time::Instant::now();
+        while !is_it() {
+            assert!(started.elapsed() < Duration::from_secs(30), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let terminal: Arc<Terminal> = open();
+    assert_eq!(terminal.pid(), None, "not before it is shown");
+    terminal.fit(&programs, turbodot::gogo::SizeEpx::new(1600.0, 400.0));
+    let pid: u32 = terminal.pid().expect("it runs");
+    wait("it says who it is", &|| !terminal.text().is_empty());
+    let typed = |words: &str| words.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
+    typed(echo);
+    let name: String = folder.file_name().expect("a name").to_string_lossy().into_owned();
+    wait("it echoes", &|| terminal.text().lines().any(|line| line.starts_with("in ") && line.contains(&format!("{name} xterm-256color 1"))));
+    assert!(!programs.has_started_any(pid), "at rest");
+    assert!(programs.programs_over(pid).contains(&std::process::id()));
+    typed("exit 3\r");
+    wait("its end is heard", &|| terminal.has_ended());
+    assert!(format!("{:?}", terminal.run()).contains('3'), "{:?}", terminal.run());
+    wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
+
+    let closed: Arc<Terminal> = open();
+    closed.fit(&programs, turbodot::gogo::SizeEpx::new(800.0, 400.0));
+    let pid: u32 = closed.pid().expect("it runs");
+    closed.close();
+    wait("it is gone", &|| programs.programs_over(pid).is_empty());
+
+    let missing: ProgramStart = ProgramStart { program: "storvald-has-no-such-program".into(), ..start.clone() };
+    let (to_us, _heard) = mpsc::channel();
+    let why: String = programs.start_on_console(&missing, ConsoleSize { columns: 80, lines: 24 }, Box::new(move |said: FromConsole| drop(to_us.send(said)))).map(|console: Box<dyn Console>| console.pid()).expect_err("there is none");
+    assert!(why.contains("storvald-has-no-such-program"), "{why}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Letters that look the same are one text, a rule across the window is one
+/// line, and a link's underline ends with its last letter. The cursor is
+/// filled while the terminal has the keyboard.
+///
+/// Red when each letter is a text of its own (a window has ten thousand), or
+/// the underline runs on to the window's edge, as Claude Code writes its links.
+#[test]
+fn letters_are_drawn_in_few_pieces() {
+    let place: Place = Place::new("terminal_pieces", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "two words \x1b[31mred one\x1b[0m\r\n──────────\r\n\x1b]8;;https://example.com\x1b\\the guide     \x1b]8;;\x1b\\\r\n日本\r\n> ", ">");
+    let drawn = |program: &Program<AppState>| -> Vec<Draw> { terminal_ui(program, 0).page.surface_commands(TERMINAL.grid).to_vec() };
+    let ui: &PageUi = terminal_ui(&program, 0);
+    let texts: Vec<(String, f32)> = drawn(&program).iter().filter_map(|draw| if let Draw::Text { text, rect, .. } = draw { Some((ui.page.str(*text).to_string(), ((rect.x.0 - PAD) / LETTER.0).round())) } else { None }).collect();
+    let named = |texts: &[(&str, f32)]| -> Vec<(String, f32)> { texts.iter().map(|(text, at)| (text.to_string(), *at)).collect() };
+    assert_eq!(texts, named(&[("two words", 0.0), ("red one", 10.0), ("the guide", 0.0), ("日", 0.0), ("本", 2.0), (">", 0.0)]));
+    let lines: Vec<f32> = drawn(&program).iter().filter_map(|draw| if let Draw::Line { rect, .. } = draw { Some((rect.w.0 / LETTER.0).round()) } else { None }).collect();
+    assert_eq!(lines.last(), Some(&9.0), "under \"the guide\": {lines:?}");
+    assert!(lines.len() <= 3, "the rule is no more than its two halves: {lines:?}");
+
+    let cursor = |program: &Program<AppState>| drawn(program).iter().filter_map(|draw| if let Draw::Quad { rect, border, .. } = draw { Some((((rect.x.0 - PAD) / LETTER.0).round(), ((rect.y.0 - PAD) / LETTER.1).round(), border.0 > 0.0)) } else { None }).collect::<Vec<_>>();
+    assert_eq!(cursor(&program), [(2.0, 4.0, false)]);
+    tap(&mut program, &RowKey::List(List::Todos));
+    frame(&mut program);
+    assert_eq!(cursor(&program), [(2.0, 4.0, true)], "an empty box");
+}
+
+/// A terminal with what Claude Code and cargo write, for a look by eye:
+/// `target/pictures/terminal.png`.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_terminal_is_drawn() {
+    let place: Place = Place::new("terminal_drawn", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    let colors: String = (0..16).map(|at| format!("\x1b[38;5;{at}m##\x1b[0m\x1b[48;5;{at}m  \x1b[0m")).collect();
+    let boxed: &str = "\x1b[38;5;208m╭─── Claude Code ───────────────╮\r\n│\x1b[0m  ▐▛███▜▌   \x1b[1mWelcome back!\x1b[0m      \x1b[38;5;208m│\r\n│\x1b[0m ▝▜█████▛▘  \x1b[2mopus, high effort\x1b[0m  \x1b[38;5;208m│\r\n│\x1b[0m   ▘▘ ▝▝    \x1b[3m~/moon-lander\x1b[0m      \x1b[38;5;208m│\r\n╰───────────────────────────────╯\x1b[0m\r\n";
+    let tables: &str = "┌──┬──┐ ╔══╦══╗ ┏━━┳━━┓  ░▒▓█ ▁▂▃▄▅▆▇█ ⣿⡇⢸⠿ → ✓ ● ⏺ ✻ ❯\r\n│ab│cd│ ║ab║cd║ ┃ab┃cd┃\r\n├──┼──┤ ╠══╬══╣ ┣━━╋━━┫  \x1b[4munderlined\x1b[0m \x1b[9mstruck\x1b[0m \x1b[7minverse\x1b[0m\r\n└──┴──┘ ╚══╩══╝ ┗━━┻━━┛  日本語 wide, é ü ж\r\n";
+    let words: String = format!("PS D:\\games\\moon> cargo test\r\n\x1b[32;1m   Compiling\x1b[0m moon v0.1.0\r\n\x1b[31;1merror[E0308]\x1b[0m\x1b[1m: mismatched types\x1b[0m\r\n{colors}\r\n{boxed}{tables}see https://example.com/docs\r\n\x1b[48;5;236m❯ make the boss fire \x1b[0m\r\n> ");
+    write(&mut program, &shell, &words, "make the boss");
+    let (from, to): (PointEpx, PointEpx) = (letter(&program, 4, 13), letter(&program, 12, 13));
+    drag(&mut program, Buttons::PRIMARY, from, to, Mods::NONE);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    for _ in 0..30 {
+        frame(&mut program);
+    }
+    gpu.draw_program(&mut program).expect("the window is drawn").save_png(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/terminal.png"))).expect("the picture is saved");
+}

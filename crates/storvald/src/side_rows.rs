@@ -96,7 +96,7 @@ pub enum RowKey {
     Conversation(String),
     /// "+ New terminal", which opens one.
     NewTerminal,
-    /// A terminal Storvald opened, by its program's id (`terminal/5120`).
+    /// A terminal Storvald opened, by its number (`terminal/3`).
     Terminal(u32),
     /// The sentence over a project's private files.
     PrivateNote,
@@ -119,7 +119,7 @@ impl RowKey {
             RowKey::EarlierSession(folder) => format!("earlier/{folder}"),
             RowKey::Conversation(id) => format!("conversation/{id}"),
             RowKey::NewTerminal => "new/terminal".to_string(),
-            RowKey::Terminal(pid) => format!("terminal/{pid}"),
+            RowKey::Terminal(id) => format!("terminal/{id}"),
             RowKey::PrivateNote => "note/private".to_string(),
             RowKey::Words(list) => format!("words/{}", list.word()),
         }
@@ -270,10 +270,10 @@ pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
 }
 
 /// The rows of Terminals: "+ New terminal", then each that is open, by its
-/// program's id, what it says, and when it was opened.
+/// number, what it says, and when it was opened.
 pub fn terminal_rows<'a>(terminals: impl Iterator<Item = (u32, &'a str, &'a str)>) -> Vec<SideRow> {
     let mut out: Vec<SideRow> = vec![SideRow::holder(RowKey::List(List::Terminals), 0, List::Terminals.title(), None), SideRow::leaf(RowKey::NewTerminal, 1, "+ New terminal")];
-    out.extend(terminals.map(|(pid, title, opened)| SideRow::leaf(RowKey::Terminal(pid), 1, title).with_status(opened)));
+    out.extend(terminals.map(|(id, title, opened)| SideRow::leaf(RowKey::Terminal(id), 1, title).with_status(opened)));
     out
 }
 

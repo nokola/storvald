@@ -1430,6 +1430,8 @@ keystroke that changes the text; `change` commits on Enter or focus
 loss. An Input with `on:key=` also raises `key` at every Enter (after
 `change`, Shift told apart) and at the keys a one-line field does not
 use, Up, Down, Page Up and Page Down, which then stay in the field.
+**Surface** with `on:key=` takes the keyboard and raises `key` at every
+key but Ctrl+Tab and Ctrl+Shift+Tab, Escape, Insert and the F keys too.
 **Toggle**:
 `selected` flips LIVE as the thumb crosses the midpoint (state =
 presentation); `change` fires on settle, only when the settled

@@ -69,7 +69,7 @@ pub use document::{ReadText, TextReader};
 pub use syntax::{CodeColors, CodeWord, Syntax};
 pub use compile::{CompileOptions, Compiled, WordLine, WordLines, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
-pub use draw::{ClipText, Draw, DrawnShift, Fit, GradientKind, Sampling, TextAlign, boxes_at, cut_path, draw, drawn_shift, hit};
+pub use draw::{ClipText, Draw, DrawnShift, Fit, GradientKind, Sampling, Side, TextAlign, boxes_at, cut_path, draw, drawn_shift, hit};
 pub use font_style::FontKey;
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch};
