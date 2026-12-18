@@ -21,7 +21,7 @@ use std::cell::Cell;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
-use crate::draw::{Draw, TextAlign};
+use crate::draw::{Draw, Side, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
@@ -1981,7 +1981,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 }
             }
             BlockKind::Rule => {
-                crate::draw::push_shown(out, Draw::Quad { rect: plate, color: rule, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+                crate::draw::push_shown(out, Draw::Line { rect: plate, color: rule, side: Side::Top });
                 continue;
             }
             BlockKind::ListItem { .. } if shown.marker != NO_RICH => {
@@ -1998,7 +1998,9 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: dim, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {
-                let thin = |rect: RectEpx| Draw::Quad { rect, color: table_line, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border };
+                // Each line names the side of the row or cell it lies on,
+                // so it keeps that edge in pixels (`Draw::Line`).
+                let thin = |rect: RectEpx, side: Side| Draw::Line { rect, color: table_line, side };
                 // A row's first cell draws what the row has once: the head's
                 // plate, the line above and the one at the left, and below
                 // a table's last row its closing line.
@@ -2006,13 +2008,13 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                     if is_head && let Some(color) = looks.table.header_background {
                         crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
                     }
-                    crate::draw::push_shown(out, thin(RectEpx { h: TABLE_BORDER, ..plate }));
-                    crate::draw::push_shown(out, thin(RectEpx { w: TABLE_BORDER, ..plate }));
+                    crate::draw::push_shown(out, thin(RectEpx { h: TABLE_BORDER, ..plate }, Side::Top));
+                    crate::draw::push_shown(out, thin(RectEpx { w: TABLE_BORDER, ..plate }, Side::Left));
                     if view.is_table_end(shown.index as usize) {
-                        crate::draw::push_shown(out, thin(RectEpx { y: plate.bottom() - TABLE_BORDER, h: TABLE_BORDER, ..plate }));
+                        crate::draw::push_shown(out, thin(RectEpx { y: plate.bottom() - TABLE_BORDER, h: TABLE_BORDER, ..plate }, Side::Bottom));
                     }
                 }
-                crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: TABLE_BORDER, ..plate }));
+                crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: TABLE_BORDER, ..plate }, Side::Right));
             }
             // A task's item, with no bullet: its box is in its words.
             BlockKind::ListItem { .. } | BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
@@ -2415,13 +2417,50 @@ mod tests {
         let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };
         // Each row: above, left, and right of each of its 2 cells; below
         // the last.
-        let lines: Vec<RectEpx> = quads_in(line);
+        let lines: Vec<RectEpx> = draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, .. } if *color == line => Some(*rect), _ => None }).collect();
         assert_eq!(lines.len(), 2 * 4 + 1, "{lines:?}");
         assert!(lines.contains(&RectEpx::new(10.0, 20.0 + 40.0 + 41.0 - 1.0, 53.0, 1.0)), "below the last row: {lines:?}");
         assert!(lines.contains(&RectEpx::new(10.0 + 8.0 + 11.0 + 7.0, 20.0, 1.0, 40.0)), "between the head's cells: {lines:?}");
         assert_eq!(quads_in(plate), vec![RectEpx::new(10.0, 20.0, 53.0, 40.0)], "the head row's plate");
         let plate_at: usize = draws.iter().position(|draw| matches!(draw, Draw::Quad { color, .. } if *color == plate)).unwrap_or(usize::MAX);
-        let first_line_at: usize = draws.iter().position(|draw| matches!(draw, Draw::Quad { color, .. } if *color == line)).unwrap_or(0);
+        let first_line_at: usize = draws.iter().position(|draw| matches!(draw, Draw::Line { color, .. } if *color == line)).unwrap_or(0);
         assert!(plate_at < first_line_at, "the plate under the lines");
+    }
+
+    /// At 1.5 pixels an epx, every line of a table and a rule is 2 pixels
+    /// thick (`crate::draw::line_px_box`), and the table's right and bottom
+    /// lines end on its right and bottom edges in pixels, though its text
+    /// starts at an odd place, (11, 17).
+    ///
+    /// Red when a table's line or a rule is drawn as a plain quad (its two
+    /// edges snap on their own: one line 1 pixel, the next 2), or a line
+    /// keeps the wrong edge (a cell's right line one pixel past the
+    /// table's right edge).
+    #[test]
+    fn a_tables_lines_and_a_rule_keep_one_thickness_in_pixels() {
+        let mut laid: Laid = Laid::new("| a | b |\n|---|---|\n| 1 | 2 |\n\n---", 400.0, &crate::layout::FixedAdvance);
+        let (line, rule): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF));
+        laid.view.set_looks(BlockLooks { rule: Some(rule), table: TableLooks { border: Some(line), header_background: None, padding: None }, ..BlockLooks::GOGO });
+        laid.lay_out(&crate::layout::FixedAdvance);
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let mut draws: Vec<Draw> = Vec::new();
+        push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
+        let lines_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<(RectEpx, Side)> { draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color: drawn, side } if *drawn == color => Some((*rect, *side)), _ => None }).collect() };
+        let table: Vec<(RectEpx, Side)> = lines_in(line);
+        let rules: Vec<(RectEpx, Side)> = lines_in(rule);
+        assert_eq!((table.len(), rules.len()), (9, 1), "a table's lines and a rule, each a line: {draws:?}");
+        let right: Epx = table.iter().map(|(rect, _)| rect.right()).fold(Epx(f32::MIN), Epx::max);
+        let bottom: Epx = table.iter().map(|(rect, _)| rect.bottom()).fold(Epx(f32::MIN), Epx::max);
+        for (rect, side) in table.iter().chain(&rules) {
+            let [x, y, w, h]: [f32; 4] = crate::draw::line_px_box(rect, *side, 1.5);
+            let thickness: f32 = if matches!(side, Side::Top | Side::Bottom) { h } else { w };
+            assert_eq!(thickness, 2.0, "{side:?} {rect:?}: [{x}, {y}, {w}, {h}]");
+            if rect.right() == right {
+                assert_eq!(x + w, (right.0 * 1.5).round(), "on the table's right edge: {side:?} {rect:?}");
+            }
+            if rect.bottom() == bottom {
+                assert_eq!(y + h, (bottom.0 * 1.5).round(), "on the table's bottom edge: {side:?} {rect:?}");
+            }
+        }
     }
 }

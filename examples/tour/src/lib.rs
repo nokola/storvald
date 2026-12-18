@@ -2695,6 +2695,42 @@ mod tests {
         assert!(shown.contains(&"frame"));
     }
 
+    /// A page with a button to focus, shown as a child page.
+    struct ButtonProbe;
+
+    impl Page<AppState> for ButtonProbe {
+        const PAGE: &'static BuiltPage = &ui::help_page::PAGE;
+        type Handler = ui::help_page::Handler;
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+    }
+
+    /// A child page whose box the file hides lets go of the keyboard, a
+    /// button's focus too, not only a field's caret: nobody sees it, so
+    /// no key reaches it.
+    ///
+    /// Red when it keeps a button's focus: in Storvald, Ctrl+F after
+    /// another tab was picked went to the hidden tab's file, whose find
+    /// bar opened.
+    #[test]
+    fn a_child_page_in_a_hidden_box_lets_go_of_the_keyboard() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "button", || ButtonProbe)));
+        for _ in 0..3 {
+            frame(&mut program, 0.016);
+        }
+        let focused = |program: &mut Program<AppState>| -> Option<NodeId> {
+            let mut focused: Option<NodeId> = None;
+            assert!(program.with_child_page::<ButtonProbe>(TABS.content, |_, host| focused = host.ui.input.focused()));
+            focused
+        };
+        assert!(program.with_child_page::<ButtonProbe>(TABS.content, |_, host| host.focus(ui::help_page::NAMES.close_help)));
+        assert_eq!(focused(&mut program), Some(ui::help_page::NAMES.close_help), "the button has the keyboard");
+        assert!(program.with_page::<TabsPage>(|_, host| host.ui.set_visible(TABS.content, false)));
+        frame(&mut program, 0.016);
+        assert_eq!(focused(&mut program), None, "a page nobody sees holds no focus");
+    }
+
     /// The mouse wheel over a strip with more tabs than fit pans the
     /// strip sideways; over the body beside it, nothing of the strip
     /// moves.

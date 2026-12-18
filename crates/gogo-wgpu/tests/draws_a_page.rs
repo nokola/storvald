@@ -162,7 +162,7 @@ View v background=#FFFFFF {
 "#;
 
 /// A dashed box drawn at 1.5 pixels an epx: each of its four sides is 2
-/// pixels thick (`gogo_ui::draw::border_dash_px_box`).
+/// pixels thick (`gogo_ui::draw::line_px_box`).
 ///
 /// Red when the renderer snaps a dash's two edges on their own, as it
 /// does a plate's: the box's left and top sides come out 1 pixel thick,

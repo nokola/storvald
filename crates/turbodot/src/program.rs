@@ -174,8 +174,8 @@ struct SavedAsleep {
 /// What focus `Program::drop_focus_with_children` takes from a page.
 #[derive(Clone, Copy)]
 enum FocusToDrop {
-    /// Any node's: a page that leaves, or a child page taken out of its
-    /// box.
+    /// Any node's: a page that leaves, a child page taken out of its box,
+    /// or one whose box is no longer drawn.
     Any,
     /// A field's, with its caret: a page that another page opens over,
     /// or a field that a layer's dialog shows over.
@@ -1979,12 +1979,17 @@ impl<A: App> Program<A> {
 
     /// The box of child page `id` is drawn again (`is_shown`), or is
     /// not drawn any more: the page hears `show`, or lets go of the
-    /// caret and hears `covered`, each with its child pages, as a page
+    /// keyboard and hears `covered`, each with its child pages, as a page
     /// that a fullscreen page uncovers or covers.
     ///
     /// Needed so a page nobody sees gets no `frame` call and keeps no
     /// frames coming (a starfield in a hidden box kept the program
     /// drawing), and knows when it is back.
+    ///
+    /// It lets go of every focus, a button's too, not only a field's
+    /// caret: no key may reach a page nobody sees. A hidden tab's page
+    /// that kept a button's focus took Ctrl+F from the tab picked after
+    /// it.
     fn tell_box_shown(&mut self, id: PageId, is_shown: bool) {
         *slot_of(&mut self.is_box_hidden, id) = !is_shown;
         if is_shown {
@@ -1992,7 +1997,7 @@ impl<A: App> Program<A> {
             self.call_with_children(id, |page, host| page.show(host));
         } else {
             self.sleeper_count += 1;
-            self.drop_focus_with_children(id, FocusToDrop::Caret);
+            self.drop_focus_with_children(id, FocusToDrop::Any);
             self.call_with_children(id, |page, host| page.covered(host));
         }
     }

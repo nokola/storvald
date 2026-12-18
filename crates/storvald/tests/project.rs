@@ -1682,6 +1682,71 @@ fn ctrl_f_finds_words_in_a_files_text() {
     assert_eq!(look(&mut program).1, "1 of 3");
 }
 
+/// Ctrl+F finds in the file whose tab shows: after a search in one file
+/// (its bar's Down button pressed), Esc, and a click on another file's
+/// tab, Ctrl+F opens that file's find bar, and the first file's stays
+/// closed.
+///
+/// Red when the file whose tab was left keeps the keyboard on that button
+/// and Ctrl+F goes to it (the user's "search in first file pops up
+/// instead"), or the tab clicked keeps the keyboard and Ctrl+F opens
+/// nothing.
+#[test]
+fn ctrl_f_finds_in_the_file_whose_tab_shows() {
+    let folder: PathBuf = project("find_in_tab");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/first.gogo"), "View first {\n    Label a text=\"one\"\n}\n").expect("written");
+    std::fs::write(folder.join("ui/second.gogo"), "View second {\n    Label b text=\"one\"\n}\n").expect("written");
+    // Two tabs of their own, as a session left them.
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["ui/first.gogo","ui/second.gogo"]}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    rest(&mut program);
+    let ctrl_f = |program: &mut Program<AppState>| {
+        program.key(Key::Char('f'), Mods { ctrl: true, ..Mods::NONE });
+        frame(program, 1.0 / 60.0);
+    };
+    // A file whose tab was never shown has no page yet: no find bar.
+    let is_finding = |program: &mut Program<AppState>, path: &str| -> bool { has_page(program, path) && in_file(program, path, |file, _| file.is_finding()) };
+    let finding = |program: &mut Program<AppState>| -> (bool, bool) { (is_finding(program, "ui/first.gogo"), is_finding(program, "ui/second.gogo")) };
+    // The first file: its tab, a press in its text, a search, Esc.
+    let first: PointEpx = tab_of(&program, "first.gogo");
+    tap_at(&mut program, first, 2.0);
+    rest(&mut program);
+    read_file_to_the_end(&mut program, "ui/first.gogo");
+    let text: PointEpx = in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.code).center());
+    tap_at(&mut program, text, 2.5);
+    ctrl_f(&mut program);
+    for letter in "one".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(finding(&mut program), (true, false), "Ctrl+F in the first file");
+    // The bar's Down button: a press parks the keyboard on it.
+    let down: PointEpx = in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.find_next.node()).center());
+    tap_at(&mut program, down, 3.0);
+    let focused: Option<NodeId> = in_file(&mut program, "ui/first.gogo", |_, host| host.ui.input.focused());
+    assert_eq!(focused, Some(FILE.find_next.node()), "the button has the keyboard");
+    assert!(program.back(), "Esc is the bar's");
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(finding(&mut program), (false, false), "Esc closes it");
+    // The second file's tab, then Ctrl+F.
+    let second: PointEpx = tab_of(&program, "second.gogo");
+    tap_at(&mut program, second, 4.0);
+    rest(&mut program);
+    assert_eq!(shown_path(&program), Some("ui/second.gogo".to_string()));
+    // Its page takes the keyboard once its text shows.
+    read_file_to_the_end(&mut program, "ui/second.gogo");
+    ctrl_f(&mut program);
+    assert_eq!(finding(&mut program), (false, true), "Ctrl+F in the file whose tab shows");
+    let shown: RectEpx = in_file(&mut program, "ui/second.gogo", |_, host| rect(host.ui, FILE.find_bar));
+    assert!(shown.h > Epx::ZERO, "its bar shows: {shown:?}");
+}
+
 /// A click again with Pick on a widget goes through the lines of its own
 /// boxes, then to the line that places it (`Tile colorize …`), then to
 /// the boxes around it. A caret on that line outlines the widget.

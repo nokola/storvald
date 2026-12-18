@@ -67,13 +67,15 @@ impl Fx {
             .unwrap_or_else(|| panic!("no block {words:?} drawn"))
     }
 
-    /// The rectangles drawn in `color`.
+    /// The plates and lines drawn in `color`, each with its corner (a
+    /// line's is 0).
     fn quads_in(&self, color: u32) -> Vec<(RectEpx, Epx)> {
         let color: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(color);
         self.draws
             .iter()
             .filter_map(|draw| match draw {
                 Draw::Quad { rect, color: drawn, corner, .. } if *drawn == color => Some((*rect, *corner)),
+                Draw::Line { rect, color: drawn, .. } if *drawn == color => Some((*rect, Epx::ZERO)),
                 _ => None,
             })
             .collect()
@@ -346,7 +348,7 @@ View v {
     plain.show("doc", "| a | b |\n|---|---|\n| 1 | 2 |");
     let (format, a): (TextFormat, RectEpx) = plain.drawn_block("a");
     assert!(format.is_bold, "gogo's head row is bold too");
-    let lines: Vec<RectEpx> = plain.draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color, .. } if rect.w.min(rect.h) == Epx(1.0) && color.0[3] < 255 => Some(*rect), _ => None }).collect();
+    let lines: Vec<RectEpx> = plain.draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, .. } if rect.w.min(rect.h) == Epx(1.0) && color.0[3] < 255 => Some(*rect), _ => None }).collect();
     assert_eq!(lines.len(), 9, "gogo's lines, dimmer than the text");
     let left: Epx = lines.iter().map(|line| line.x).fold(Epx(f32::MAX), Epx::min);
     assert!((a.x - left - Epx(1.0 + 15.0 * 0.35)).0.abs() < 0.01, "a line and 0.35 em of room at 15 epx: {a:?} from {left:?}");

@@ -67,8 +67,7 @@ pub enum Sampling {
     Pixel,
 }
 
-/// A side of a box: the one a border's dash lies on
-/// (`Draw::BorderDash`).
+/// A side of a box: the one a thin line lies on (`Draw::Line`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Top,
@@ -91,15 +90,16 @@ pub enum Draw {
     /// A plate whose corners differ (`corner_radius_top_left=` …): radii
     /// clockwise from top-left. The uniform case stays `Quad`.
     QuadCorners { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corners: [Epx; 4], border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
-    /// One dash of a dashed border (`border_dash=`): `rect` is the dash,
-    /// and its `outer` side lies on its box's edge. A renderer draws it
-    /// where `border_dash_px_box` says.
+    /// A thin straight line along one `side` of a box: a border's dash
+    /// (`border_dash=`), a Markdown table's line, a rule. `rect` is the
+    /// line, and its edge on `side` lies on the box's edge. A renderer
+    /// draws it where `line_px_box` says.
     ///
-    /// Needed so every dash of a box is the same number of pixels thick
-    /// on all four sides: a dash drawn as a plain `Quad` has both its
-    /// edges snapped on their own, and at 1.5 pixels an epx a 1-epx
-    /// stroke came out 2 pixels on one side of a box and 1 on the other.
-    BorderDash { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, outer: Side },
+    /// Needed so a line is the same number of pixels thick wherever it
+    /// sits: a line drawn as a plain `Quad` has both its edges snapped on
+    /// their own, and at 1.5 pixels an epx a 1-epx line came out 2 pixels
+    /// on one side of a box and 1 on the other.
+    Line { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, side: Side },
     /// A circular stroke: `from` degrees on the compass (0 = up,
     /// clockwise), `sweep` degrees, `thickness` the stroke width in epx.
     /// `dash` = (offset, dash, period) in degrees around the ring: the
@@ -225,7 +225,7 @@ impl Draw {
         match self {
             Draw::Quad { rect, color, corner, border, border_color } => Draw::Quad { rect: mv(rect), color: fade(color), corner: *corner, border: *border, border_color: fade(border_color) },
             Draw::QuadCorners { rect, color, corners, border, border_color } => Draw::QuadCorners { rect: mv(rect), color: fade(color), corners: *corners, border: *border, border_color: fade(border_color) },
-            Draw::BorderDash { rect, color, outer } => Draw::BorderDash { rect: mv(rect), color: fade(color), outer: *outer },
+            Draw::Line { rect, color, side } => Draw::Line { rect: mv(rect), color: fade(color), side: *side },
             Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: mv(rect), color: fade(color), from: *from, sweep: *sweep, thickness: *thickness, dash: *dash },
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: mv(rect), color: fade(color), border: *border, border_color: fade(border_color) },
             Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: mv(rect), color: fade(color), thickness: *thickness },
@@ -267,7 +267,7 @@ impl Draw {
         match self {
             Draw::Quad { rect, color, corner, border, border_color } => Draw::Quad { rect: r(rect), color: *color, corner: *corner * scale, border: *border * scale, border_color: *border_color },
             Draw::QuadCorners { rect, color, corners, border, border_color } => Draw::QuadCorners { rect: r(rect), color: *color, corners: corners.map(|corner| corner * scale), border: *border * scale, border_color: *border_color },
-            Draw::BorderDash { rect, color, outer } => Draw::BorderDash { rect: r(rect), color: *color, outer: *outer },
+            Draw::Line { rect, color, side } => Draw::Line { rect: r(rect), color: *color, side: *side },
             Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: r(rect), color: *color, from: *from, sweep: *sweep, thickness: *thickness * scale, dash: *dash },
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: r(rect), color: *color, border: *border * scale, border_color: *border_color },
             Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: r(rect), color: *color, thickness: *thickness * scale },
@@ -308,7 +308,7 @@ impl Draw {
         let clear = |c: &Color_Straight_Srgb_4xU8_RGBA| c.0[3] == 0;
         match self {
             Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= Epx(0.0) || clear(border_color)),
-            Draw::BorderDash { color, .. } | Draw::Arc { color, .. } | Draw::CheckMark { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
+            Draw::Line { color, .. } | Draw::Arc { color, .. } | Draw::CheckMark { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
             Draw::Image { tint, .. } => clear(tint),
             _ => false,
         }
@@ -468,7 +468,7 @@ fn dashed_arcs(out: &mut Vec<Draw>, rect: RectEpx, color: Color_Straight_Srgb_4x
 /// perimeter — top edge left→right, right edge down, bottom edge right→
 /// left, left edge up — the pattern running continuously across the
 /// corners like WPF's StrokeDashArray. The stroke sits INSIDE the box like
-/// the solid border; each dash is a crisp axis-aligned `Draw::BorderDash`
+/// the solid border; each dash is a crisp axis-aligned `Draw::Line`
 /// (FanRust docs/DECISIONS.md D257).
 fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Straight_Srgb_4xU8_RGBA, pattern: &[f32]) {
     let mut lengths: Vec<Epx> = pattern.iter().map(|n| *n * border).collect();
@@ -503,7 +503,7 @@ fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Stra
                     let leftx: Epx = if dir.1 > 0.0 { x0 - border } else { x0 };
                     RectEpx { x: leftx, y: y0.min(y1), w: border, h: (y1 - y0).abs() }
                 };
-                push_shown(out, Draw::BorderDash { rect: quad, color, outer: side });
+                push_shown(out, Draw::Line { rect: quad, color, side });
             }
             t += run;
             left -= run;
@@ -516,34 +516,33 @@ fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Stra
     }
 }
 
-/// Where a border's dash (`Draw::BorderDash`) lands at `px_per_epx`, in
-/// pixels, `[x, y, w, h]`: along its side, both ends snap to whole pixels
-/// as a box's edges do; across, the stroke's thickness is rounded once (a
-/// pixel at least) and measured in from the box's snapped edge.
+/// Where a thin line (`Draw::Line`) lands at `px_per_epx`, in pixels,
+/// `[x, y, w, h]`: along its side, both ends snap to whole pixels as a
+/// box's edges do; across, its thickness is rounded once (a pixel at
+/// least) and measured in from the box's snapped edge on `side`.
 ///
-/// Needed so every dash of a box is the same number of pixels thick on
-/// all four sides, wherever the box sits: a 1.5-pixel stroke whose two
-/// edges snap on their own is 1 pixel or 2 by where it starts. Both
-/// renderers, gogo-wgpu's and TurboDot's CPU first frame, call this one
-/// function, so they draw a dash alike.
-pub fn border_dash_px_box(rect: &RectEpx, outer: Side, px_per_epx: f32) -> [f32; 4] {
+/// Needed so every line is the same number of pixels thick wherever it
+/// sits: a 1.5-pixel line whose two edges snap on their own is 1 pixel or
+/// 2 by where it starts. Both renderers, gogo-wgpu's and TurboDot's CPU
+/// first frame, call this one function, so they draw a line alike.
+pub fn line_px_box(rect: &RectEpx, side: Side, px_per_epx: f32) -> [f32; 4] {
     let to_px = |length: Epx| -> f32 { length.0 * px_per_epx };
     let along = |near: Epx, size: Epx| -> (f32, f32) {
         let start: f32 = to_px(near).round();
         (start, if size > Epx::ZERO { (to_px(near + size).round() - start).max(1.0) } else { 0.0 })
     };
-    let across = |near: Epx, size: Epx, is_outer_far: bool| -> (f32, f32) {
+    let across = |near: Epx, size: Epx, is_far_side: bool| -> (f32, f32) {
         let thickness: f32 = to_px(size).round().max(1.0);
-        if is_outer_far { (to_px(near + size).round() - thickness, thickness) } else { (to_px(near).round(), thickness) }
+        if is_far_side { (to_px(near + size).round() - thickness, thickness) } else { (to_px(near).round(), thickness) }
     };
-    match outer {
+    match side {
         Side::Top | Side::Bottom => {
             let (x, w): (f32, f32) = along(rect.x, rect.w);
-            let (y, h): (f32, f32) = across(rect.y, rect.h, outer == Side::Bottom);
+            let (y, h): (f32, f32) = across(rect.y, rect.h, side == Side::Bottom);
             [x, y, w, h]
         }
         Side::Left | Side::Right => {
-            let (x, w): (f32, f32) = across(rect.x, rect.w, outer == Side::Right);
+            let (x, w): (f32, f32) = across(rect.x, rect.w, side == Side::Right);
             let (y, h): (f32, f32) = along(rect.y, rect.h);
             [x, y, w, h]
         }

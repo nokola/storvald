@@ -336,12 +336,41 @@ pub struct FilePage {
     find: Option<Find>,
     /// A line to select once the text shows (`show_line`).
     line_due: Option<u32>,
+    /// The file's pane was picked while its text did not show yet: the
+    /// text takes the keyboard once it does (`take_keyboard`).
+    is_keyboard_due: bool,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None, is_keyboard_due: false }
+    }
+
+    /// The page of the file, taking the keyboard once its text shows: its
+    /// pane was picked before the page was made (`take_keyboard`).
+    pub fn with_keyboard(mut self, is_due: bool) -> FilePage {
+        self.is_keyboard_due = is_due;
+        self
+    }
+
+    /// Takes the keyboard: the file's pane was picked, by a click on its
+    /// tab, a key, or a press in the pane. What of this page has the
+    /// keyboard keeps it, else the text takes it, and every other page
+    /// lets go (`Host::focus`). A file whose text does not show yet
+    /// takes it once its text does.
+    ///
+    /// Needed so a key goes to the file in use: after a click on a tab,
+    /// the tab had the keyboard and Ctrl+F went nowhere, or to another
+    /// file that kept it, whose find bar opened.
+    pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
+        if !self.shows_text {
+            self.is_keyboard_due = true;
+            return;
+        }
+        self.is_keyboard_due = false;
+        let node: NodeId = host.ui.input.focused().unwrap_or(self.searched());
+        host.focus(node);
     }
 
     /// The page of the file, with line `line` of its text selected and in
@@ -392,6 +421,11 @@ impl FilePage {
     }
 
     /// Whether what shows may not be what the file holds.
+    /// Whether the find bar is open (Ctrl+F, until Esc).
+    pub fn is_finding(&self) -> bool {
+        self.find.is_some()
+    }
+
     pub fn is_reading(&self) -> bool {
         self.is_read_due || self.reading.is_some()
     }
@@ -603,8 +637,12 @@ impl Page<AppState> for FilePage {
     }
 
     /// Gives the find bar's field the keyboard once it is laid out, with
-    /// its words selected: a key typed takes their place.
+    /// its words selected: a key typed takes their place. A picked file
+    /// whose text came to show takes the keyboard (`take_keyboard`).
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if self.is_keyboard_due && self.shows_text {
+            self.take_keyboard(host);
+        }
         let Some(find) = self.find.as_mut().filter(|find| find.is_focus_due) else { return };
         find.is_focus_due = false;
         host.focus(NAMES.find_text);

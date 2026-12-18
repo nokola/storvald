@@ -7,7 +7,7 @@
 //! A Circle (2026-09-06, user) dashes its ring along the centerline,
 //! clockwise from the top — ONE masked arc draw per dash/gap pair, never a
 //! draw per dash; an Arc's `dash=` is the same mask along its sweep.
-use gogo_ui::draw::{Draw, Side, border_dash_px_box, draw};
+use gogo_ui::draw::{Draw, Side, draw, line_px_box};
 use gogo_ui::KeptFrame;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::runtime::{Runtime, resolve};
@@ -39,7 +39,7 @@ fn a_dashed_rectangle_walks_its_perimeter_in_four_to_one_dashes() {
     // all, tests/draws_nothing.rs - so this plate is white.)
     let fill = quads.iter().find(|(r, _, _)| r.w == Epx(24.0) && r.h == Epx(24.0)).expect("the plate");
     assert_eq!(fill.2, Epx(0.0), "a dashed plate has no solid border");
-    let dashes: Vec<RectEpx> = d.iter().filter_map(|x| if let Draw::BorderDash { rect, color, .. } = x { (*color == black()).then_some(*rect) } else { None }).collect();
+    let dashes: Vec<RectEpx> = d.iter().filter_map(|x| if let Draw::Line { rect, color, .. } = x { (*color == black()).then_some(*rect) } else { None }).collect();
     // Perimeter 96 epx, pattern 5 → 19 full periods + one 1-epx tail dash:
     // 20 dashes, a dash crossing a corner drawn as two quads.
     assert!(dashes.len() >= 20, "{dashes:?}");
@@ -60,20 +60,20 @@ fn a_dashed_rectangle_walks_its_perimeter_in_four_to_one_dashes() {
 #[test]
 fn thickness_scales_the_pattern_and_an_odd_list_repeats() {
     let d = draws("View v { Panel p 40x20, halign=left, valign=top, background=#FFFFFFFF, border_thickness=2, border_color=#000000FF, border_dash=[3] }");
-    let dashes: Vec<RectEpx> = d.iter().filter_map(|x| if let Draw::BorderDash { rect, color, .. } = x { (*color == black()).then_some(*rect) } else { None }).collect();
+    let dashes: Vec<RectEpx> = d.iter().filter_map(|x| if let Draw::Line { rect, color, .. } = x { (*color == black()).then_some(*rect) } else { None }).collect();
     let top: Vec<&RectEpx> = dashes.iter().filter(|r| r.y == Epx(0.0)).collect();
     // [3] at thickness 2 = 6-epx dashes and 6-epx gaps, 2 thick.
     assert!((top[0].w - Epx(6.0)).abs() < Epx(0.001) && (top[0].h - Epx(2.0)).abs() < Epx(0.001), "{:?}", top[0]);
     assert!((top[1].x - Epx(12.0)).abs() < Epx(0.001), "gap = dash: {:?}", top[1]);
     // No dash at all without a border.
     let none = draws("View v { Panel p 40x20, background=#FFFFFFFF, border_dash=[4, 1] }");
-    assert!(none.iter().all(|x| !matches!(x, Draw::BorderDash { .. })));
+    assert!(none.iter().all(|x| !matches!(x, Draw::Line { .. })));
 }
 
 /// At 1.5 pixels an epx, every dash of a box's 1-epx dashed border is 2
 /// pixels thick on all four sides, its outer edge on the box's own edge
 /// in pixels, though the box sits at an odd place (11, 17) and is 32 by
-/// 14 (`border_dash_px_box`).
+/// 14 (`line_px_box`).
 ///
 /// Red when a dash's two edges snap to pixels on their own, as a plate's
 /// do: the box's left and top sides come out 1 pixel thick, its right and
@@ -81,11 +81,11 @@ fn thickness_scales_the_pattern_and_an_odd_list_repeats() {
 #[test]
 fn every_dash_of_a_box_is_one_thickness_in_pixels() {
     let d = draws("View v { Rectangle r 32x14, margin_left=11, margin_top=17, halign=left, valign=top, border_thickness=1, border_color=#000000FF, border_dash=[4, 1] }");
-    let dashes: Vec<(RectEpx, Side)> = d.iter().filter_map(|x| if let Draw::BorderDash { rect, outer, .. } = x { Some((*rect, *outer)) } else { None }).collect();
+    let dashes: Vec<(RectEpx, Side)> = d.iter().filter_map(|x| if let Draw::Line { rect, side, .. } = x { Some((*rect, *side)) } else { None }).collect();
     // The box's edges in pixels: 11 · 1.5 = 16.5 → 17, 17 · 1.5 = 25.5 →
     // 26, 43 · 1.5 = 64.5 → 65, 31 · 1.5 = 46.5 → 47.
     for (side, edge) in [(Side::Top, 26.0), (Side::Right, 65.0), (Side::Bottom, 47.0), (Side::Left, 17.0)] {
-        let on_side: Vec<[f32; 4]> = dashes.iter().filter(|(_, outer)| *outer == side).map(|(rect, outer)| border_dash_px_box(rect, *outer, 1.5)).collect();
+        let on_side: Vec<[f32; 4]> = dashes.iter().filter(|(_, outer)| *outer == side).map(|(rect, outer)| line_px_box(rect, *outer, 1.5)).collect();
         assert!(on_side.len() >= 2, "{side:?}: {dashes:?}");
         for [x, y, w, h] in on_side {
             let (outer, thickness): (f32, f32) = match side {

@@ -685,7 +685,7 @@ View page background=#F0F0F0 {
 }
 
 /// The CPU draws a dashed box at 1.5 pixels an epx as the GPU does: each
-/// of its four sides 2 pixels thick (`gogo_ui::draw::border_dash_px_box`).
+/// of its four sides 2 pixels thick (`gogo_ui::draw::line_px_box`).
 ///
 /// Red when the CPU snaps a dash's two edges on their own, as it does a
 /// plate's: the box's left and top sides come out 1 pixel thick, its

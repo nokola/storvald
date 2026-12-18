@@ -1200,7 +1200,7 @@ emulator-verified):
   dashed. Bad spellings are G2009. Every dash of a box is the same whole
   number of pixels thick on all four sides, measured in from the box's
   edge in pixels: a 1-epx stroke at 1.5 pixels an epx is 2 pixels on
-  each side (2026-12-17, `gogo_ui::draw::border_dash_px_box`).
+  each side (2026-12-17, `gogo_ui::draw::line_px_box`).
   Why: the crop UI's aspect glyphs were pixel-rendered code images because
   the word did not exist — a declaration is the gogo way.
   - **On a Circle** (added 2026-09-06, user): the ring dashes, the lengths

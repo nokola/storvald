@@ -183,6 +183,9 @@ pub struct ProjectPage {
     /// A file whose page is to be made with this line of its text selected
     /// (`open_at_line`), until its pane shows.
     line_due: Option<(String, u32)>,
+    /// A file whose pane was picked before its page was made: the page
+    /// takes the keyboard (`FilePage::take_keyboard`).
+    keyboard_due: Option<String>,
     /// The files opened, the last one first: what the Ctrl+P box lists
     /// before a letter is typed.
     opened_last: Vec<String>,
@@ -212,6 +215,7 @@ impl ProjectPage {
             files_with_page: HashSet::new(),
             file_in_use: None,
             line_due: None,
+            keyboard_due: None,
             opened_last: Vec::new(),
             go_to: None,
         }
@@ -424,10 +428,23 @@ impl ProjectPage {
             if let Some(content) = ProjectPage::box_of(host, path).filter(|(pane, _)| host.ui.is_pane_shown(*pane)).map(|(_, content)| content) {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
                 let line: Option<u32> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
-                host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line));
+                let is_keyboard_due: bool = self.keyboard_due.take_if(|due| due == path).is_some();
+                host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due));
                 self.files_with_page.insert(path.clone());
             }
         }
+    }
+
+    /// Gives the file at `path` the keyboard, its pane picked by a click
+    /// on its tab, a key, or a press in the pane; a page made later takes
+    /// it once made (`keyboard_due`).
+    ///
+    /// Needed so a key goes to the file in use (`FilePage::take_keyboard`).
+    /// A file shown from the tree takes no keyboard: the tree keeps it,
+    /// for its arrow keys.
+    fn give_keyboard(&mut self, host: &mut Host<AppState>, path: &str) {
+        let has_page: bool = self.files_with_page.contains(path) && ProjectPage::box_of(host, path).is_some_and(|(_, content)| host.with_child_page(content, |file: &mut FilePage, host| file.take_keyboard(host)));
+        self.keyboard_due = (!has_page).then(|| path.to_string());
     }
 
     /// The pane of the open file at `path`, and the box in it that the
@@ -834,6 +851,7 @@ impl Page<AppState> for ProjectPage {
                 if self.file_in_use.as_ref() != Some(&path) {
                     self.show_in_tree(host, &path);
                 }
+                self.give_keyboard(host, &path);
             }
             Handler::PanePicked(_) => {}
             // A tab's own button, Ctrl+W, the mouse's middle button. The
