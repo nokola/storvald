@@ -3151,6 +3151,40 @@ View page {
 }
 ```
 
+## G7030 — a `Divider` out of a Row, a Column or a Toolbar, or a size written across it
+
+A Divider is a line between the boxes of a stack, and the stack says which
+way it runs: down in a Row or a Toolbar, across in a Column. Out of a
+stack (in a `Layers`, a `Panel`, a `Grid`) it has no way to run; a line
+placed there by its margins is a `Rectangle`. Its thickness is
+`thickness=`, so a size across it does not build: `width=` in a Row,
+`height=` in a Column, a `min_` or a `max_` of it, or a size such as
+`2x16`. Its length is the other word.
+
+Wrong:
+
+```gogo error=G7030
+View page {
+    Row tools height=32 {
+        Button cut text="Cut"
+        Divider width=2, height=16
+        Button copy text="Copy"
+    }
+}
+```
+
+Fix: say how thick it is with `thickness=`.
+
+```gogo
+View page {
+    Row tools height=32 {
+        Button cut text="Cut"
+        Divider thickness=2, height=16
+        Button copy text="Copy"
+    }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

@@ -20,7 +20,7 @@ use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, cut_path, line_px_box};
+use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
@@ -1385,26 +1385,10 @@ impl UiRenderer {
         // circle, an arc).
         let px = |r: &RectEpx| [(to_px(r.x)).round(), (to_px(r.y)).round(), to_px(r.w), to_px(r.h)];
         // `px_box` snaps a box's far edges too, each from its true
-        // place: two boxes that share an edge in epx share it in
-        // pixels.
-        //
-        // Needed because a far edge left inside a pixel is drawn as part
-        // cover, and the next box starts at the next whole pixel: the
-        // row between them stays part open, and what lies under shows
-        // as a hairline.
-        //
-        // A box thinner than half a pixel keeps one pixel: it must not
-        // vanish.
-        let whole = |near: Epx, size: Epx| -> (f32, f32) {
-            let start: f32 = to_px(near).round();
-            let end: f32 = to_px(near + size).round();
-            (start, if size > Epx::ZERO { (end - start).max(1.0) } else { 0.0 })
-        };
-        let px_box = |r: &RectEpx| -> [f32; 4] {
-            let (x, w): (f32, f32) = whole(r.x, r.w);
-            let (y, h): (f32, f32) = whole(r.y, r.h);
-            [x, y, w, h]
-        };
+        // place (`gogo_ui::draw::area_px_box`); a border's thickness is a
+        // stroke's, whole pixels (`stroke_px`).
+        let px_box = |r: &RectEpx| -> [f32; 4] { area_px_box(r, px_per_epx.0) };
+        let stroke = |thickness: Epx| -> f32 { stroke_px(thickness, px_per_epx.0) };
         // The scratch stacks step out of self for the pass (push_quad and
         // close_batch borrow self) and go back at its end.
         let mut clips: Vec<[u32; 4]> = std::mem::take(&mut self.clips);
@@ -1466,10 +1450,10 @@ impl UiRenderer {
                     }
                 }
                 Draw::Quad { rect, color, corner, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), to_px(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [to_px(*corner), stroke(*border), KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
-                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
+                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, stroke(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
                 }
                 Draw::Line { rect, color, side } => {
                     self.push_quad(current, Quad { rect: line_px_box(rect, *side, px_per_epx.0), color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });

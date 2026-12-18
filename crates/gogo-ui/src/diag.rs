@@ -268,6 +268,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G7027", "a pane a Splitter sizes has no name, so its size cannot be saved (warning)"),
     ("G7028", "a Dock or a Pane that cannot work"),
     ("G7029", "a Toolbar that does not say where its extra tools go"),
+    ("G7030", "a `Divider` out of a Row, a Column or a Toolbar, or a size written across it"),
     ("G8001", "a translation key carries different English"),
     ("G8002", "displayed text with no translation key (`CompileOptions::require_keys`)"),
     ("G8003", "`allow` takes one word: `allow untranslated`"),

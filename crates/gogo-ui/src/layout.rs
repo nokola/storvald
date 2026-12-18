@@ -1969,6 +1969,12 @@ impl<'a> Lay<'a> {
                 if crate::splitter::is_sideways(self.page, self.res, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
             }
             Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
+            // As thick as its line across its stack, and no size along: the
+            // stack stretches it.
+            Kind::Divider => {
+                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::divider::DIVIDER_EPX);
+                if crate::divider::line_side(self.page, self.res, id) == crate::draw::Side::Left { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
+            }
         };
         (cw + inset[0] + inset[2], ch + inset[1] + inset[3])
     }

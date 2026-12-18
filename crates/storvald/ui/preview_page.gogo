@@ -38,7 +38,7 @@ page {
                     // 1280 by 800: a laptop's window.
                     Radio window .ToolPick { Label text="Window", font_size=12, font_color=$ink }
                 }
-                Rectangle width=1, height=16, color=$rule
+                Divider height=16, color=$rule
                 // How the screen is held. A size picked shows its own way
                 // (a phone and a tablet upright, a window on its side), and
                 // these turn it. Greyed out under Fill: the pane's size does
@@ -47,7 +47,7 @@ page {
                     Radio portrait .ToolPick { Label text="Portrait", font_size=12, font_color=$ink }
                     Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
                 }
-                Rectangle width=1, height=16, color=$rule
+                Divider height=16, color=$rule
                 // On: the box under the mouse has an outline, and a click
                 // lands on the line that wrote it. On until turned off.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled
@@ -61,7 +61,7 @@ page {
                 // The box picked with Pick, shown in a state with no mouse
                 // on it. Shown while a box is picked.
                 Row stateTools spacing=2, visibility=gone {
-                    Rectangle width=1, height=16, color=$rule
+                    Divider height=16, color=$rule
                     gap 2
                     choice shownAs value=asRest, on:change=StateForced {
                         Radio asRest .ToolPick { Label text="at rest", font_size=12, font_color=$ink }
@@ -75,7 +75,7 @@ page {
                 // The file's own arrangements, its base first: a pick moves
                 // the page as `go()` does. Shown when it has any.
                 Row arrangementTools spacing=2, visibility=gone {
-                    Rectangle width=1, height=16, color=$rule
+                    Divider height=16, color=$rule
                     gap 2
                     repeat arrangements by $item.name {
                         Button .ToolPick text=$item.label, font_size=12, font_color=$ink, on:activate=ArrangementPicked
@@ -84,7 +84,7 @@ page {
                 // The file's own theme variants, its defaults first. Shown
                 // when it has any.
                 Row variantTools spacing=2, visibility=gone {
-                    Rectangle width=1, height=16, color=$rule
+                    Divider height=16, color=$rule
                     gap 2
                     repeat variants by $item.name {
                         Button .ToolPick text=$item.label, font_size=12, font_color=$ink, on:activate=VariantPicked
@@ -94,7 +94,7 @@ page {
                 // real ones: "Title 1", "Title 2" … Kept through saves.
                 // Shown when the page has a repeat.
                 Row rowTools spacing=2, visibility=gone {
-                    Rectangle width=1, height=16, color=$rule
+                    Divider height=16, color=$rule
                     gap 2
                     choice sampleRows value=threeRows, on:change=SampleRowsPicked {
                         Radio noRows .ToolPick { Label text="0 rows", font_size=12, font_color=$ink }

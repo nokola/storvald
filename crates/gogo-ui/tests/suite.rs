@@ -35,6 +35,7 @@ mod child_page;
 mod choice_picks;
 mod code_links;
 mod diag_file;
+mod divider;
 mod documents;
 mod double_clicks;
 mod draw_run;

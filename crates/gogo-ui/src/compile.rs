@@ -1053,7 +1053,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     let word = key.word();
     let name = kind_name(kind);
     let shows_text = legal(kind, PropKey::Text);
-    let leaf = matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Image | Kind::Surface);
+    let leaf = matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider);
     // A kind with words of its own and neither a fill nor a plate: a
     // seat, a Grid's `row`, a choice.
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
@@ -1113,7 +1113,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::From | PropKey::Sweep if kind == Kind::Slot => format!("`{word}=` is a radial kind's config — it goes inside the kind: `automatic=arc(from=-135, sweep=270) by $value in $min..$max`, in a widget"),
         PropKey::From | PropKey::To => format!("`{word}=` aims a Gradient (0..1 box points) or an Arc (degrees) — a {name} takes neither"),
         PropKey::Width | PropKey::Height | PropKey::Size | PropKey::Halign | PropKey::Valign if kind == Kind::Splitter => format!("`{word}=` on a Splitter — its Row or Column says how long it is, and `thickness=` how thick its line is; the sizes a person drags are its panes'"),
-        PropKey::Thickness => format!("`thickness=` is how thick an Arc's stroke or a Splitter's line is — a {name} draws neither"),
+        PropKey::Thickness => format!("`thickness=` is how thick an Arc's stroke, a Splitter's line or a Divider is — a {name} draws none of them"),
         PropKey::Sweep => format!("`{word}=` is an Arc word — a {name} sweeps nothing"),
         PropKey::Dash => format!("`dash=` dashes an Arc's stroke — a {name}'s ring or border dashes with `border_dash=`"),
         PropKey::Value | PropKey::Min | PropKey::Max | PropKey::Step => format!("`{word}=` belongs to a Slider, a Toggle or a choice — a {name} holds no value"),
@@ -8559,7 +8559,7 @@ impl<'a> Compiler<'a> {
         // A shape draws itself and holds nothing. Needed because a child
         // written in its block is placed over the shape, and a shape with
         // no size of its own does not grow to hold it.
-        if matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface) {
+        if matches!(kind, Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Image | Kind::Surface | Kind::Divider) {
             let child: Option<&AstNode> = n.children.iter().find_map(|c| match c {
                 AstItem::Node(c) if !matches!(c.type_word.as_str(), "when" | "transition" | "theme") => Some(c),
                 _ => None,
@@ -8853,6 +8853,42 @@ impl<'a> Compiler<'a> {
                 }
             }
             self.page.splitters.push(SplitBar { bar, before, after, stack: parent });
+        }
+    }
+
+    /// Refuses a `Divider` that cannot work (G7030): out of a Row, a Column
+    /// or a Toolbar, where it has no way to run, or with its thickness
+    /// written as a size (`width=` in a Row, `height=` in a Column).
+    ///
+    /// Needed because its stack alone says which way it runs, and its
+    /// thickness is a stroke's (`thickness=`): a size across would be drawn
+    /// as a line of the wrong weight, or none.
+    fn list_dividers(&mut self) {
+        for i in 0..self.page.nodes.len() {
+            let node = &self.page.nodes[i];
+            if node.kind != Kind::Divider {
+                continue;
+            }
+            let line: u32 = node.line;
+            let placement: Placement = node.placement;
+            // The rows a `repeat` makes are its stack's children.
+            let mut parent: NodeId = node.parent;
+            while parent != NO_NODE && self.page.nodes[parent].kind == Kind::Repeat {
+                parent = self.page.nodes[parent].parent;
+            }
+            let stack: Option<Kind> = (parent != NO_NODE).then(|| self.page.nodes[parent].kind);
+            let Some(stack) = stack.filter(|kind| kind.is_stack()) else {
+                self.error_at(i, "G7030", line, format!("a Divider lies between the boxes of a Row, a Column or a Toolbar, which say which way it runs — here it is in {}; write `Column {{ Label one text=\"One\"  Divider  Label two text=\"Two\" }}`, or a `Rectangle` for a line placed by its margins", stack.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
+                continue;
+            };
+            let (across, along, is_written): (&str, &str, bool) = if stack.is_sideways_stack() {
+                ("width", "height", placement.width != Len::Unset || placement.min_width > Epx::ZERO || placement.max_width.is_some() || placement.max_width_fill)
+            } else {
+                ("height", "width", placement.height != Len::Unset || placement.min_height > Epx::ZERO || placement.max_height.is_some() || placement.max_height_fill)
+            };
+            if is_written {
+                self.error_at(i, "G7030", line, format!("a size across a Divider in a {} (`{across}=`) — how thick it is, is `thickness=` (`Divider thickness=2`); how long, `{along}=`", kind_name(stack)));
+            }
         }
     }
 
@@ -11060,6 +11096,7 @@ impl<'a> Compiler<'a> {
         }
         self.list_docks();
         self.list_splitters();
+        self.list_dividers();
         // A Radio outside any `choice` has nothing to be exclusive with:
         // refused, as the addon does (Rust used to invent sibling
         // exclusivity and report through the parent, GPAR22).

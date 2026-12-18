@@ -2006,6 +2006,14 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   says how long it is, `thickness=` how thick. A `gone` pane hides its
   bar. `Runtime::save_layout` gives the sizes a person dragged, by the
   panes' names.
+- **`Divider`** — a thin line between the boxes of a Row, a Column or a
+  Toolbar, which runs as its stack says: down in a Row or a Toolbar,
+  across in a Column. As long as the stack is across unless its
+  `height=` (in a Row) or its `width=` (in a Column) says, `thickness=`
+  thick (1), `color=` a see-through gray. Drawn as a stroke: one
+  thickness in whole pixels wherever it sits. In a Toolbar it is a line
+  between tools, as a `Rectangle` and a `gap` are. Out of a stack, or
+  with a size across it, it does not build (G7030).
 - **`Dock`**, **`Pane`** — panes a person arranges (design:
   docs/todo-dock.md). The Dock's `layout` block says where they are until
   the person changes it: a `Row` or a `Column` splits the room, a `Tabs`

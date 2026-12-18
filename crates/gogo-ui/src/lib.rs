@@ -53,6 +53,7 @@ mod sample_rows;
 mod saved_layout;
 mod scroll_bar;
 pub mod sentence;
+pub mod divider;
 pub mod splitter;
 mod tab_drag;
 pub mod surface;

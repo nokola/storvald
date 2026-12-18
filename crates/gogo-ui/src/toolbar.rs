@@ -109,10 +109,10 @@ fn is_open(rt: &Runtime, more: &ToolbarMore) -> bool {
     rt.states.get(more.more.index()).is_some_and(|state| state & SELECTED != 0)
 }
 
-/// Whether a box of a Toolbar is a line between its tools (a `Rectangle`,
-/// a `gap`), and no tool.
+/// Whether a box of a Toolbar is a line between its tools (a `Divider`, a
+/// `Rectangle`, a `gap`), and no tool.
 fn is_line(page: &Page, node: NodeId) -> bool {
-    matches!(page.nodes[node].kind, Kind::Rectangle | Kind::Gap)
+    matches!(page.nodes[node].kind, Kind::Divider | Kind::Rectangle | Kind::Gap)
 }
 
 impl Runtime {

@@ -43,6 +43,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Check` | independent on/off; a body makes it TEMPLATED (see choice) |
 | `Slider` | value drag |
 | `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
+| `Divider` | a thin line between the boxes of a `Row`, a `Column` or a `Toolbar`: down in a Row, across in a Column (Properties § Divider) |
 | `Dock` | a page's panes, which a person arranges: bars between them, tabs where panes share a place (see Dock) |
 | `Pane` | one pane of a `Dock`, in its `layout` block; holds what the pane shows |
 | `Toolbar` | a row of tools: laid out as a `Row`, each tool in its middle; one stop of Tab, the arrows go from tool to tool; `overflow=more` or `wrap` says where the tools that do not fit go (see Toolbar) |
@@ -2115,7 +2116,7 @@ View page {
         template More text="…", padding=4
         Button cut text="Cut"
         Button copy text="Copy"
-        Rectangle line width=1, height=20, color=#5A5F6B
+        Divider line height=20, color=#5A5F6B
         Button bold text="Bold", toggle=true
     }
 }
@@ -2138,7 +2139,7 @@ View page {
   - `overflow=wrap`: they go on to a new line under the first, each in
     the middle of its line, and the Toolbar grows to hold the lines.
 
-  A line between tools (a `Rectangle`, a `gap`) is never the last thing
+  A line between tools (a `Divider`, a `Rectangle`, a `gap`) is never the last thing
   before the "…" button, nor a row of the list. The word is not taken
   from a style or a `when`: it says which boxes the build makes.
 - **A tool takes a press up and down the whole Toolbar**, its padding
@@ -2213,6 +2214,48 @@ View page {
 - **The size is the pane's own property**: code reads it with
   `look.get(page, pane, prop::WIDTH)` and writes it with `set_prop`. As
   any write it wins over a `when`.
+
+### Divider
+
+A thin line between the boxes of a Row, a Column or a Toolbar: a
+separator between groups of tools, a rule between sections.
+
+```gogo
+View page {
+    Column width=fill, spacing=8 {
+        Label title text="Brushes"
+        Divider
+        Toolbar tools width=fill, height=32, spacing=4, overflow=more {
+            template More text="…"
+            Button pen text="Pen"
+            Button pencil text="Pencil"
+            Divider height=16
+            Button eraser text="Eraser"
+        }
+    }
+}
+```
+
+- **Its stack says which way it runs**: down in a Row or a Toolbar,
+  across in a Column. It is as long as the stack is across, or as its
+  `height=` (in a Row) or its `width=` (in a Column) says; `halign=` and
+  `valign=` place a shorter one, and a Toolbar puts it in its middle as
+  it does each tool.
+- **Its looks**: 1 thick unless `thickness=` says, a see-through gray
+  unless `color=` says (`Divider thickness=2, color=$rule`), and a
+  `style … for=Divider`.
+- **One thickness in pixels wherever it sits.** Its thickness is
+  rounded once to whole pixels, a pixel at least: every Divider of a
+  page has the same weight, at 125 % as at 150 %. A `Rectangle` 1 wide
+  is a box: its two edges each snap to their nearest pixel, so at 150 %
+  it is 1 pixel or 2 by where it sits.
+- **In a Toolbar it is a line between tools**: never the last thing
+  before the "…" button, nor a row of its list.
+- **What does not build** (G7030): a Divider out of a Row, a Column or a
+  Toolbar, where it has no way to run (a line placed by its margins in a
+  `Layers` is a `Rectangle`), and a size across it (`width=` in a Row,
+  `height=` in a Column: its thickness is `thickness=`). It holds nothing
+  (G7014) and takes no padding (G2002).
 - **Kept between runs**: `host.ui.save_layout()` gives every size the
   person dragged on the page, by the panes' names, and
   `host.ui.restore_layout(&saved)` puts them back; `host.ui.reset_layout()`

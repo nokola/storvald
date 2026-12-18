@@ -720,6 +720,42 @@ View page background=#FFFFFF {
     assert_eq!([top, right, bottom, left], [2, 2, 2, 2], "each side's thickness in pixels: top, right, bottom, left");
 }
 
+/// The CPU draws a box's solid border at 1.5 pixels an epx as the GPU
+/// does: each of its four sides 2 pixels thick, each pixel all black
+/// (`gogo_ui::draw::stroke_px`).
+///
+/// Red when the CPU draws a border a fraction of a pixel thick: each side
+/// a black pixel and a half-strength gray one, soft.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_bordered_box_one_sharp_thickness_on_all_four_sides() {
+    let px_per_epx: PxPerEpx = PxPerEpx(1.5);
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    // A box 32 by 14 epx at an odd place, (11, 17), its border solid.
+    stack.add(PageUi::new(page(r#"
+View page background=#FFFFFF {
+    Rectangle r 32x14, margin_left=11, margin_top=17, halign=left, valign=top,
+        border_thickness=1, border_color=#000000FF
+}
+"#)));
+    stack.frame(0.0, SIZE, px_per_epx, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, px_per_epx, SIZE);
+    // The pixels of a run that are not white, and whether each is black.
+    let touched = |pixels: Vec<[u8; 4]>| -> (usize, bool) {
+        let touched: Vec<[u8; 4]> = pixels.into_iter().filter(|p| p[0] < 0xF8 || p[1] < 0xF8 || p[2] < 0xF8).collect();
+        (touched.len(), touched.iter().all(|p| p[0] < 0x10 && p[1] < 0x10 && p[2] < 0x10))
+    };
+    // In pixels the box is 17..65 across and 26..47 down; its middle is
+    // (41, 36).
+    let top = touched((20..36).map(|y| picture.at(41, y)).collect());
+    let bottom = touched((36..55).map(|y| picture.at(41, y)).collect());
+    let left = touched((10..41).map(|x| picture.at(x, 36)).collect());
+    let right = touched((41..75).map(|x| picture.at(x, 36)).collect());
+    assert_eq!([top, right, bottom, left], [(2, true); 4], "each side's pixels and whether all are black: top, right, bottom, left");
+}
+
 /// The CPU draws a line through struck words (`~~words~~`), as the GPU
 /// does: a row of their red across most of the word, between its letters'
 /// top and bottom.

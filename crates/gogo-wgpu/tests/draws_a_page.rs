@@ -197,6 +197,56 @@ fn a_dashed_box_is_one_thickness_on_all_four_sides() {
     assert_eq!([top, right, bottom, left], [2, 2, 2, 2], "each side's thickness in pixels: top, right, bottom, left");
 }
 
+/// A box 32 by 14 epx at an odd place, (11, 17), with a solid border 1
+/// epx thick, on white.
+const BORDERED_BOX: &str = r#"
+View v background=#FFFFFF {
+    Rectangle r 32x14, margin_left=11, margin_top=17, halign=left, valign=top,
+        border_thickness=1, border_color=#000000FF
+}
+"#;
+
+/// The pixels of the row `y` (`is_row`) or the column `x` from `from` to
+/// `to` that are not white, and whether each of them is black: a sharp
+/// stroke's, with no pixel of it half covered.
+fn touched(pixels: &[u8], width: u32, is_row: bool, at: u32, from: u32, to: u32) -> (usize, bool) {
+    let pixel = |i: u32| -> [u8; 4] {
+        let (x, y): (u32, u32) = if is_row { (i, at) } else { (at, i) };
+        let index: usize = ((y * width + x) * 4) as usize;
+        [pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]]
+    };
+    let touched: Vec<[u8; 4]> = (from..to).map(pixel).filter(|p| p[0] < 0xF8 || p[1] < 0xF8 || p[2] < 0xF8).collect();
+    (touched.len(), touched.iter().all(|p| p[0] < 0x10 && p[1] < 0x10 && p[2] < 0x10))
+}
+
+/// A box's solid border drawn at 1.5 pixels an epx: each of its four sides
+/// 2 pixels thick, each pixel all black (`gogo_ui::draw::stroke_px`).
+///
+/// Red when the renderer hands the shader a border a fraction of a pixel
+/// thick: each side a black pixel and a half-strength gray one, soft.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_bordered_box_is_one_sharp_thickness_on_all_four_sides() {
+    let compiled: Compiled = compile(BORDERED_BOX, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let px_per_epx: PxPerEpx = PxPerEpx(1.5);
+    let runtime: Runtime = Runtime::new(&page);
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.w as f32 / 1.5, TILE.h as f32 / 1.5);
+    let measure = EpxMeasure { engine: &text, px_per_epx, font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, px_per_epx, PointEpx::ZERO, TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    // In pixels the box is 17..65 across and 26..47 down; its middle is
+    // (41, 36).
+    let sides = [touched(&pixels, TILE.w, false, 41, 20, 36), touched(&pixels, TILE.w, true, 36, 41, 75), touched(&pixels, TILE.w, false, 41, 36, 55), touched(&pixels, TILE.w, true, 36, 10, 41)];
+    assert_eq!(sides, [(2, true); 4], "each side's pixels and whether all are black: top, right, bottom, left");
+}
+
 /// Two pictures side by side, each in a rect of 40 x 40 epx. An Image
 /// letterboxes its picture unless it says otherwise.
 const ALBUM: &str = r#"
@@ -1440,3 +1490,4 @@ fn a_swung_picture_shows_its_pixels_through_the_swing() {
         assert!(shown > 10_000, "at {angle} degrees the picture shows: {shown} of its pixels");
     }
 }
+

@@ -633,6 +633,10 @@ pub enum Kind {
     /// middle of its height. The keyboard takes it as one stop of Tab, and
     /// Left, Right, Home and End go from tool to tool inside it.
     Toolbar,
+    /// `Divider`: a thin line between the boxes of a Row, a Column or a
+    /// Toolbar (`crate::divider`), down in a Row, across in a Column. Holds
+    /// nothing.
+    Divider,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -860,6 +864,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
     ("Splitter", Kind::Splitter),
+    ("Divider", Kind::Divider),
     ("Dock", Kind::Dock),
     ("Pane", Kind::Pane),
     ("Toolbar", Kind::Toolbar),
@@ -1880,6 +1885,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A plate behind the ad, and padding around it. `height=` is
         // refused where the line is read: the ad says it.
         Kind::AdBanner => SHARED,
+        // A line: its stack says which way it runs and how long it is (or
+        // its `width=` or `height=` along it), `thickness=` how thick.
+        Kind::Divider => &[BOX, &[PropKey::Color, PropKey::Thickness]],
         // A line: its stack says how long it is, `thickness=` how thick.
         Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
         // The child page has the look: the box says where it goes.

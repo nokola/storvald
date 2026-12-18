@@ -1603,6 +1603,7 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
 | `Surface` | `draw`, `fit`, `window`, `sampling`, `clip_contents`, `depth`, `capture_mouse` |
 | `Popup` | `side`, `align` |
 | `Splitter` | `color`, `thickness` |
+| `Divider` | `color`, `thickness` |
 | `Dock` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
 | `Pane` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
 | `Toolbar` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `spacing`, `overflow` |
@@ -1682,6 +1683,34 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   `Other`, and `PropKey::word` is never folded into its callers: a word
   in the middle, and that function folded into the check of a list's
   rows, each cost 0.2 to 0.4 % of a list's open in instructions.
+
+### Added 2026-12-18 (user): `Divider`, and one rule from epx to pixels for each kind of thing drawn
+
+- **Three rules, in `gogo_ui::draw`**, which both renderers (gogo-wgpu's
+  and TurboDot's CPU first frame) call:
+  - an **area** (a plate, a picture, a box) snaps each of its edges to
+    its nearest pixel (`area_px_box`), so two boxes that share an edge
+    in epx share it in pixels and nothing shows between them; its size
+    may be a pixel more or less by where it sits;
+  - a **stroke** (a line, a border) has its thickness rounded once to
+    whole pixels, a pixel at least (`stroke_px`), and a line sits on
+    one snapped edge (`line_px_box`), so every stroke of the same epx
+    has the same weight wherever it is, with no half-strength pixel;
+  - a **curve** (a circle, an arc, a rounded corner, a letter) keeps
+    its fractions and is smoothed.
+  Strokes today: a box's solid border, a dash, a Markdown table's lines,
+  a rule, a quote's bar, the line where a dragged tab lands, a
+  Splitter's line, a Divider. A rounded box's border is a stroke on its
+  straight sides and a curve at its corners.
+- **`Divider`**, a kind of its own and not a thin `Rectangle`: gogo
+  cannot tell a line from a box 1 epx wide, and the two need different
+  rules. Its stack says which way it runs, so it takes no `orientation=`;
+  a size across it is refused (G7030): its thickness is `thickness=`, as
+  a Splitter's is.
+- Why: at 150 % a 1-epx line drawn as an area was 1 pixel or 2 by where
+  it sat, and a 1-epx border a black pixel and a half-strength one.
+  Still the user's call: whether a stroke's thickness rounds (1 epx is 2
+  pixels at 150 %) or rounds down, a hairline (1 pixel up to 199 %).
 
 ## Checks for G1's successors
 

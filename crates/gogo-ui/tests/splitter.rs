@@ -3,7 +3,7 @@
 //! back.
 
 use gogo_ui::compile;
-use gogo_ui::draw::{Draw, SPLITTER_LINE};
+use gogo_ui::draw::{Draw, SPLITTER_LINE, Side, line_px_box};
 use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Tool, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page, PropKey, Value};
@@ -98,7 +98,7 @@ impl Fx {
 
     fn line_color(&self) -> Option<gogo_ui::Color_Straight_Srgb_4xU8_RGBA> {
         let bar: RectEpx = self.rect("bar");
-        self.draws.iter().find_map(|draw| if let Draw::Quad { rect, color, .. } = draw && *rect == bar { Some(*color) } else { None })
+        self.draws.iter().find_map(|draw| if let Draw::Line { rect, color, .. } = draw && *rect == bar { Some(*color) } else { None })
     }
 }
 
@@ -283,6 +283,24 @@ fn the_line_lights_when_the_mouse_rests_on_it() {
     assert!(!fx.rt.has(fx.id("bar"), HOVERED));
     fx.touch(Phase::Down, 200.0, 100.0);
     assert_eq!(fx.line_color(), accent);
+}
+
+/// The bar's line is a stroke (`Draw::Line`, measured from its left in a
+/// Row): 2 pixels thick at 1.5 pixels an epx wherever it is dragged to.
+///
+/// Red when the line is drawn as a plain quad: its two edges snap on their
+/// own, 2 pixels at 200 epx and 1 at 201.
+#[test]
+fn the_line_is_one_thickness_in_pixels_wherever_it_is_dragged() {
+    let mut fx = Fx::new(FILES);
+    for to in [200.0, 201.0, 202.0] {
+        let from: f32 = fx.rect("bar").x.0;
+        fx.drag(from, to);
+        let bar: RectEpx = fx.rect("bar");
+        let side: Option<Side> = fx.draws.iter().find_map(|draw| if let Draw::Line { rect, side, .. } = draw && *rect == bar { Some(*side) } else { None });
+        assert_eq!(side, Some(Side::Left), "a line at {bar:?}");
+        assert_eq!(line_px_box(&bar, Side::Left, 1.5)[2], 2.0, "at {bar:?}");
+    }
 }
 
 /// A line's own words, a style's and the theme's accent change its looks.

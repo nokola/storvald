@@ -370,6 +370,9 @@ pub const SCROLL_GRABBER: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4x
 /// page and on a light one.
 pub const SPLITTER_LINE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x79, 0x79, 0x79, 0x66]);
 
+/// A Divider's line with no `color=`: a Splitter's.
+pub const DIVIDER_LINE: Color_Straight_Srgb_4xU8_RGBA = SPLITTER_LINE;
+
 /// The page's draw list for one frame (`f`: the look and its rects, see
 /// `Frame`). Every command's rect is a shown rect: moved by the anim
 /// motion, clipped by its ancestors.
@@ -517,34 +520,73 @@ fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Stra
     }
 }
 
+// From epx to pixels, one rule for each kind of thing drawn:
+// - an area (a plate, a picture): each edge snaps to its nearest pixel
+//   (`area_px_box`);
+// - a stroke (a line, a border): its thickness is rounded once
+//   (`stroke_px`), and a line sits on one snapped edge (`line_px_box`);
+// - a curve (a circle, an arc, a letter): its place keeps its fractions
+//   and its edge is smoothed, in the renderer.
+// Both renderers, gogo-wgpu's and TurboDot's CPU first frame, call these
+// same functions, so they draw a page alike.
+
+/// One edge of an area: from `near`, `size` long, `[start, length]` in
+/// pixels, each end snapped to its nearest pixel. A size above 0 keeps a
+/// pixel at least: it must not vanish.
+fn snapped(near: Epx, size: Epx, px_per_epx: f32) -> (f32, f32) {
+    let start: f32 = (near.0 * px_per_epx).round();
+    (start, if size > Epx::ZERO { (((near + size).0 * px_per_epx).round() - start).max(1.0) } else { 0.0 })
+}
+
+/// Where an area (a plate, a picture, a box of a page) lands at
+/// `px_per_epx`, in pixels, `[x, y, w, h]`: each of its edges snaps to its
+/// nearest pixel, from its own place in epx.
+///
+/// Needed so two boxes that share an edge in epx share it in pixels: a far
+/// edge left inside a pixel is drawn as part cover, the next box starts at
+/// the next whole pixel, and what lies under shows between them as a
+/// hairline.
+///
+/// Gotcha: an area's size in pixels depends on where it sits, a pixel
+/// more or less; a thin one is a stroke (`line_px_box`).
+pub fn area_px_box(rect: &RectEpx, px_per_epx: f32) -> [f32; 4] {
+    let (x, w): (f32, f32) = snapped(rect.x, rect.w, px_per_epx);
+    let (y, h): (f32, f32) = snapped(rect.y, rect.h, px_per_epx);
+    [x, y, w, h]
+}
+
+/// How thick a stroke of `thickness` is at `px_per_epx`, in whole
+/// pixels: a pixel at least, 0 for none.
+///
+/// Needed so a stroke has one weight wherever it sits, a border's sides
+/// and a line alike: a fraction of a pixel is drawn as a sharp pixel and
+/// a half-strength one, a soft edge.
+pub fn stroke_px(thickness: Epx, px_per_epx: f32) -> f32 {
+    if thickness > Epx::ZERO { (thickness.0 * px_per_epx).round().max(1.0) } else { 0.0 }
+}
+
 /// Where a thin line (`Draw::Line`) lands at `px_per_epx`, in pixels,
-/// `[x, y, w, h]`: along its side, both ends snap to whole pixels as a
-/// box's edges do; across, its thickness is rounded once (a pixel at
-/// least) and measured in from the box's snapped edge on `side`.
+/// `[x, y, w, h]`: along its side, both ends snap to whole pixels as an
+/// area's edges do; across, its thickness is a stroke's (`stroke_px`),
+/// measured in from the line's snapped edge on `side`.
 ///
 /// Needed so every line is the same number of pixels thick wherever it
 /// sits: a 1.5-pixel line whose two edges snap on their own is 1 pixel or
-/// 2 by where it starts. Both renderers, gogo-wgpu's and TurboDot's CPU
-/// first frame, call this one function, so they draw a line alike.
+/// 2 by where it starts.
 pub fn line_px_box(rect: &RectEpx, side: Side, px_per_epx: f32) -> [f32; 4] {
-    let to_px = |length: Epx| -> f32 { length.0 * px_per_epx };
-    let along = |near: Epx, size: Epx| -> (f32, f32) {
-        let start: f32 = to_px(near).round();
-        (start, if size > Epx::ZERO { (to_px(near + size).round() - start).max(1.0) } else { 0.0 })
-    };
     let across = |near: Epx, size: Epx, is_far_side: bool| -> (f32, f32) {
-        let thickness: f32 = to_px(size).round().max(1.0);
-        if is_far_side { (to_px(near + size).round() - thickness, thickness) } else { (to_px(near).round(), thickness) }
+        let thickness: f32 = stroke_px(size, px_per_epx);
+        if is_far_side { (((near + size).0 * px_per_epx).round() - thickness, thickness) } else { ((near.0 * px_per_epx).round(), thickness) }
     };
     match side {
         Side::Top | Side::Bottom => {
-            let (x, w): (f32, f32) = along(rect.x, rect.w);
+            let (x, w): (f32, f32) = snapped(rect.x, rect.w, px_per_epx);
             let (y, h): (f32, f32) = across(rect.y, rect.h, side == Side::Bottom);
             [x, y, w, h]
         }
         Side::Left | Side::Right => {
             let (x, w): (f32, f32) = across(rect.x, rect.w, side == Side::Right);
-            let (y, h): (f32, f32) = along(rect.y, rect.h);
+            let (y, h): (f32, f32) = snapped(rect.y, rect.h, px_per_epx);
             [x, y, w, h]
         }
     }
@@ -1099,9 +1141,16 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             plate_quad(out, rect, c, border, border_color);
         }
         // Lit by the `when`s the build gives it (`splitter_whens`).
+        // A line, one thickness in pixels wherever it sits.
+        Kind::Divider => {
+            let line = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(DIVIDER_LINE, opacity));
+            push_shown(out, Draw::Line { rect, color: line, side: crate::divider::line_side(page, res, id) });
+        }
+        // A line, one thickness in pixels wherever the bar is dragged to.
         Kind::Splitter => {
             let line = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(SPLITTER_LINE, opacity));
-            push_shown(out, Draw::Quad { rect, color: line, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+            let side: Side = if crate::splitter::is_sideways(page, res, id) { Side::Left } else { Side::Top };
+            push_shown(out, Draw::Line { rect, color: line, side });
         }
         Kind::Circle => {
             let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
@@ -2773,6 +2822,21 @@ mod tests {
     use crate::compile::compile;
     use crate::layout::FixedAdvance;
     use crate::runtime::{HELD, Runtime, resolve};
+
+    /// A stroke is a whole number of pixels thick, a pixel at least, and
+    /// none when it has no thickness; an area's edges snap each from its
+    /// own place, so two boxes that share an edge in epx share it in
+    /// pixels.
+    ///
+    /// Red when a stroke keeps a fraction (1.5 pixels at 1.5 pixels an
+    /// epx), a thin one vanishes, or an area's far edge is worked out from
+    /// its near one.
+    #[test]
+    fn a_stroke_is_whole_pixels_and_areas_share_their_edges() {
+        assert_eq!([stroke_px(Epx(1.0), 1.5), stroke_px(Epx(1.0), 1.25), stroke_px(Epx(1.0), 2.625), stroke_px(Epx(0.2), 1.5), stroke_px(Epx::ZERO, 1.5)], [2.0, 1.0, 3.0, 1.0, 0.0]);
+        let (left, right): ([f32; 4], [f32; 4]) = (area_px_box(&RectEpx::new(11.0, 0.0, 21.0, 4.0), 1.5), area_px_box(&RectEpx::new(32.0, 0.0, 9.0, 4.0), 1.5));
+        assert_eq!(left[0] + left[2], right[0], "the left box ends where the right one starts: {left:?} {right:?}");
+    }
 
     /// A path too long for its box drops folders from its middle, as few
     /// as its room needs, then its first folder, then the `…`; its file

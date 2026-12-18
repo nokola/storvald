@@ -23,10 +23,10 @@
 //! frame.
 
 use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
-use gogo_ui::draw::{ClipText, Draw, TextAlign, cut_path, line_px_box};
+use gogo_ui::draw::{ClipText, Draw, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
-use gogo_ui::{Epx, Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
+use gogo_ui::{Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
 use gogo_wgpu::DrawLists;
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{BezPath, Circle, Rect, RoundedRect, RoundedRectRadii, Shape, Stroke};
@@ -127,18 +127,6 @@ pub(crate) struct CpuRenderer {
 /// writes red.
 fn vello_color(color: [u8; 4]) -> AlphaColor<Srgb> {
     AlphaColor::from_rgba8(color[2], color[1], color[0], color[3])
-}
-
-/// The GPU renderer's `px_box`: both edges of a box snap to whole pixels.
-fn px_box(r: &RectEpx, scale: f32) -> [f32; 4] {
-    let whole = |near: Epx, size: Epx| -> (f32, f32) {
-        let start: f32 = (near.0 * scale).round();
-        let end: f32 = ((near.0 + size.0) * scale).round();
-        (start, if size.0 > 0.0 { (end - start).max(1.0) } else { 0.0 })
-    };
-    let (x, w): (f32, f32) = whole(r.x, r.w);
-    let (y, h): (f32, f32) = whole(r.y, r.h);
-    [x, y, w, h]
 }
 
 /// The GPU renderer's `px`: the near corner snaps, the size stays.
@@ -242,10 +230,10 @@ impl CpuRenderer {
             match d {
                 Draw::Quad { rect, color, corner, border, border_color } => {
                     let radius: f32 = corner.0 * scale;
-                    self.fill_box(px_box(rect, scale), [radius; 4], color.0, border.0 * scale, border_color.0, text);
+                    self.fill_box(area_px_box(rect, scale), [radius; 4], color.0, stroke_px(*border, scale), border_color.0, text);
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
-                    self.fill_box(px_box(rect, scale), corners.map(|corner| corner.0 * scale), color.0, border.0 * scale, border_color.0, text);
+                    self.fill_box(area_px_box(rect, scale), corners.map(|corner| corner.0 * scale), color.0, stroke_px(*border, scale), border_color.0, text);
                 }
                 Draw::Line { rect, color, side } => {
                     self.fill_box(line_px_box(rect, *side, scale), [0.0; 4], color.0, 0.0, [0; 4], text);
@@ -273,7 +261,7 @@ impl CpuRenderer {
                     }
                 }
                 Draw::ClipPush(rect) => {
-                    let r: [f32; 4] = px_box(rect, scale);
+                    let r: [f32; 4] = area_px_box(rect, scale);
                     let outer: [i32; 4] = self.clip();
                     let inner: [i32; 4] = [(r[0].floor() as i32).max(outer[0]), (r[1].floor() as i32).max(outer[1]), ((r[0] + r[2]).ceil() as i32).min(outer[2]), ((r[1] + r[3]).ceil() as i32).min(outer[3])];
                     self.push_clip(inner);
@@ -389,7 +377,7 @@ impl CpuRenderer {
                 Draw::Image { rect, image, tint, fit, .. } if text.has_outlines(*image) => {
                     // As the GPU renderer draws it: the whole picture's
                     // pixels at the size shown, the part its fit shows.
-                    let r: [f32; 4] = px_box(rect, scale);
+                    let r: [f32; 4] = area_px_box(rect, scale);
                     let Some(size) = text.outlines_size(*image) else { continue };
                     let (whole, shown) = fit.place(r, size);
                     let Some(glyph) = text.outline_quad(*image, whole) else { continue };
