@@ -2,6 +2,24 @@
 //! order (a forward walk of the arena: parents before children, siblings
 //! in file order, so later = on top). Opacity multiplies down the walk.
 //! `gogo` never sees a device pixel; rects are epx.
+//!
+//! From epx to pixels, a renderer places each thing drawn by one of three
+//! rules, all here, so both renderers (gogo-wgpu's, TurboDot's CPU first
+//! frame) draw a page alike:
+//! - an area (a plate, a picture, a box) snaps each edge to its nearest
+//!   pixel (`area_px_box`), so boxes that share an edge leave no gap;
+//! - a stroke (a line, a border) has its thickness rounded once to whole
+//!   pixels (`stroke_px`), and a line sits on one snapped edge
+//!   (`line_px_box`), so it has one weight wherever it sits;
+//! - a curve (a circle, an arc, a rounded corner, a letter) keeps its
+//!   fractions and is smoothed.
+//!
+//! A new thing drawn takes one of the three: a thin one is a `Draw::Line`,
+//! never a thin `Draw::Quad`.
+//!
+//! WARNING: a renderer never rounds by itself: a rule written twice
+//! drifts, and the window's first frame (the CPU's) and the frames after
+//! it (the GPU's) then differ by a pixel.
 
 use crate::anim::Motion;
 use crate::frame::Frame;
@@ -86,15 +104,23 @@ pub enum GradientKind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Draw {
+    /// A plate: a box's fill, its corner radius and its solid border. A
+    /// renderer places its rect as an area (`area_px_box`) and its border
+    /// as a stroke (`stroke_px`).
+    ///
+    /// WARNING: not for a thin line: a 1-epx Quad is 1 pixel or 2 by where
+    /// it sits. Push a `Draw::Line`.
     Quad { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corner: Epx, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A plate whose corners differ (`corner_radius_top_left=` …): radii
-    /// clockwise from top-left. The uniform case stays `Quad`.
+    /// clockwise from top-left. The uniform case stays `Quad`. Placed and
+    /// bordered as a `Quad` is.
     QuadCorners { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, corners: [Epx; 4], border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
     /// A thin straight line: a border's dash (`border_dash=`), a Markdown
     /// table's line, a rule, a quote's bar, the line where a dragged tab
-    /// lands. `rect` is the line; its thickness is measured in from its
-    /// edge on `side`, which for a line of a box lies on the box's edge. A
-    /// renderer draws it where `line_px_box` says.
+    /// lands, a Splitter's, a Divider. `rect` is the line; its thickness
+    /// is measured in from its edge on `side`, which for a line of a box
+    /// lies on the box's edge. A renderer draws it where `line_px_box`
+    /// says. A new thin thing is one of these, not a thin `Quad`.
     ///
     /// Needed so a line is the same number of pixels thick wherever it
     /// sits: a line drawn as a plain `Quad` has both its edges snapped on
@@ -520,16 +546,6 @@ fn dash_quads(out: &mut Vec<Draw>, rect: RectEpx, border: Epx, color: Color_Stra
     }
 }
 
-// From epx to pixels, one rule for each kind of thing drawn:
-// - an area (a plate, a picture): each edge snaps to its nearest pixel
-//   (`area_px_box`);
-// - a stroke (a line, a border): its thickness is rounded once
-//   (`stroke_px`), and a line sits on one snapped edge (`line_px_box`);
-// - a curve (a circle, an arc, a letter): its place keeps its fractions
-//   and its edge is smoothed, in the renderer.
-// Both renderers, gogo-wgpu's and TurboDot's CPU first frame, call these
-// same functions, so they draw a page alike.
-
 /// One edge of an area: from `near`, `size` long, `[start, length]` in
 /// pixels, each end snapped to its nearest pixel. A size above 0 keeps a
 /// pixel at least: it must not vanish.
@@ -540,7 +556,8 @@ fn snapped(near: Epx, size: Epx, px_per_epx: f32) -> (f32, f32) {
 
 /// Where an area (a plate, a picture, a box of a page) lands at
 /// `px_per_epx`, in pixels, `[x, y, w, h]`: each of its edges snaps to its
-/// nearest pixel, from its own place in epx.
+/// nearest pixel, from its own place in epx. Both renderers place every
+/// `Draw::Quad` with it.
 ///
 /// Needed so two boxes that share an edge in epx share it in pixels: a far
 /// edge left inside a pixel is drawn as part cover, the next box starts at
@@ -548,7 +565,11 @@ fn snapped(near: Epx, size: Epx, px_per_epx: f32) -> (f32, f32) {
 /// hairline.
 ///
 /// Gotcha: an area's size in pixels depends on where it sits, a pixel
-/// more or less; a thin one is a stroke (`line_px_box`).
+/// more or less: unseen on a plate, a different weight on a line.
+///
+/// WARNING: never for a line, nor for a border's thickness: a 1-epx line
+/// placed with it is 1 pixel or 2 by where it sits. A line is a
+/// `Draw::Line` (`line_px_box`); a thickness goes through `stroke_px`.
 pub fn area_px_box(rect: &RectEpx, px_per_epx: f32) -> [f32; 4] {
     let (x, w): (f32, f32) = snapped(rect.x, rect.w, px_per_epx);
     let (y, h): (f32, f32) = snapped(rect.y, rect.h, px_per_epx);
@@ -556,11 +577,20 @@ pub fn area_px_box(rect: &RectEpx, px_per_epx: f32) -> [f32; 4] {
 }
 
 /// How thick a stroke of `thickness` is at `px_per_epx`, in whole
-/// pixels: a pixel at least, 0 for none.
+/// pixels: a pixel at least, 0 for none. Both renderers take a box's
+/// border from it, and `line_px_box` a line's thickness.
 ///
-/// Needed so a stroke has one weight wherever it sits, a border's sides
-/// and a line alike: a fraction of a pixel is drawn as a sharp pixel and
-/// a half-strength one, a soft edge.
+/// Needed so a stroke has one weight wherever it sits, a border's four
+/// sides and a line alike: a fraction of a pixel is drawn as a sharp pixel
+/// and a half-strength one, a soft edge; and a thickness worked out from
+/// two snapped edges is 1 pixel or 2 by where it sits.
+///
+/// Gotcha: a curve's stroke (a Circle's ring, an Arc) keeps its fraction:
+/// its edge is smoothed anyway.
+///
+/// WARNING: a straight stroke's thickness that a renderer hands to a
+/// shader or a painter goes through here, never `thickness * px_per_epx`
+/// alone.
 pub fn stroke_px(thickness: Epx, px_per_epx: f32) -> f32 {
     if thickness > Epx::ZERO { (thickness.0 * px_per_epx).round().max(1.0) } else { 0.0 }
 }
@@ -568,11 +598,17 @@ pub fn stroke_px(thickness: Epx, px_per_epx: f32) -> f32 {
 /// Where a thin line (`Draw::Line`) lands at `px_per_epx`, in pixels,
 /// `[x, y, w, h]`: along its side, both ends snap to whole pixels as an
 /// area's edges do; across, its thickness is a stroke's (`stroke_px`),
-/// measured in from the line's snapped edge on `side`.
+/// measured in from the line's snapped edge on `side`. Both renderers draw
+/// every `Draw::Line` with it.
 ///
 /// Needed so every line is the same number of pixels thick wherever it
 /// sits: a 1.5-pixel line whose two edges snap on their own is 1 pixel or
-/// 2 by where it starts.
+/// 2 by where it starts. Measured from one edge, a box's line ends on the
+/// box's edge: a table's right line on the table's right edge.
+///
+/// WARNING: a new thin thing (a separator, a bar, a mark) gets here by
+/// being pushed as a `Draw::Line`. Pushed as a `Draw::Quad` it is placed as
+/// an area, and its weight changes with where it sits.
 pub fn line_px_box(rect: &RectEpx, side: Side, px_per_epx: f32) -> [f32; 4] {
     let across = |near: Epx, size: Epx, is_far_side: bool| -> (f32, f32) {
         let thickness: f32 = stroke_px(size, px_per_epx);

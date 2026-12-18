@@ -490,8 +490,12 @@ fn a_disabled_bar_stands_still() {
     assert_eq!(fx.widths(["files"]), [200.0]);
 }
 
-/// What cannot work is refused, with the Splitter's code; a pane that
-/// cannot be saved is warned of.
+/// What cannot work is refused, with the Splitter's code, a Splitter in a
+/// Toolbar too (its tools are no panes); a pane that cannot be saved is
+/// warned of.
+///
+/// Red when a Splitter that cannot work builds: in a Toolbar it would lie
+/// across, as in a Column.
 #[test]
 fn a_splitter_that_cannot_work_is_refused() {
     let row = |body: &str| format!("View v {{\n Row work width=fill, height=fill {{\n{body}\n }}\n}}\n");
@@ -510,6 +514,7 @@ fn a_splitter_that_cannot_work_is_refused() {
         assert!(codes(&row(body)).iter().any(|found| found == code), "{body}: {:?}", codes(&row(body)));
     }
     assert_eq!(codes("View v {\n Layers l { Panel a width=200 { }\n Splitter\n Panel b width=fill { } }\n}\n"), ["G7026"]);
+    assert_eq!(codes("View v {\n Toolbar t width=fill, overflow=wrap { Panel a width=200 { }\n Splitter\n Panel b width=fill { } }\n}\n"), ["G7026"]);
     assert!(codes(FILES).is_empty(), "{:?}", codes(FILES));
     // A floor beside an exact size is a pane's alone.
     assert_eq!(codes(&row("Panel a width=200, min_width=100 { }\n Panel b width=fill { }")), ["G1019"]);

@@ -228,6 +228,10 @@ impl CpuRenderer {
                 continue;
             }
             match d {
+                // Placed by gogo's rules from epx to pixels, as the GPU
+                // places them (`gogo_ui::draw`): a box as an area, its
+                // border as a stroke, a line by `line_px_box`. WARNING: a
+                // new draw uses them too, never rounding of its own.
                 Draw::Quad { rect, color, corner, border, border_color } => {
                     let radius: f32 = corner.0 * scale;
                     self.fill_box(area_px_box(rect, scale), [radius; 4], color.0, stroke_px(*border, scale), border_color.0, text);

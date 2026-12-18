@@ -803,9 +803,10 @@ fn parent_name(parent: Option<Kind>) -> &'static str {
 
 /// The side a `Splitter` sizes of `child`, a node written in `children` of
 /// a `kind`: 0 the width, 1 the height. `None` for a node with no Splitter
-/// right beside it.
+/// right beside it, and out of a Row and a Column, the stacks a Splitter
+/// stands in (`list_splitters`).
 fn pane_side_of(kind: Kind, children: &[AstItem], child: &AstNode) -> Option<usize> {
-    if !kind.is_stack() || child.type_word == "Splitter" {
+    if !matches!(kind, Kind::Row | Kind::Column) || child.type_word == "Splitter" {
         return None;
     }
     let boxes = || children.iter().filter_map(|item| if let AstItem::Node(node) = item { Some(node) } else { None }).filter(|node| !matches!(node.type_word.as_str(), "when" | "transition" | "theme" | "Popup"));
@@ -8818,7 +8819,9 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G7026", line, "a Splitter holds nothing — it is the line between two panes; write what goes in a pane inside that pane");
             }
             let stack: Option<Kind> = (parent != NO_NODE).then(|| self.page.nodes[parent].kind);
-            if !stack.is_some_and(Kind::is_stack) {
+            // Not in a Toolbar: its tools are no panes. It puts each in its
+            // middle and sends those that do not fit to its "…" list.
+            if !matches!(stack, Some(Kind::Row | Kind::Column)) {
                 self.error_at(i, "G7026", line, format!("a Splitter sits between two panes of a Row or a Column — here it is in {}; write `Row {{ Panel files width=260 {{ … }}  Splitter  Panel preview width=fill {{ … }} }}`", stack.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
                 continue;
             }

@@ -1386,7 +1386,13 @@ impl UiRenderer {
         let px = |r: &RectEpx| [(to_px(r.x)).round(), (to_px(r.y)).round(), to_px(r.w), to_px(r.h)];
         // `px_box` snaps a box's far edges too, each from its true
         // place (`gogo_ui::draw::area_px_box`); a border's thickness is a
-        // stroke's, whole pixels (`stroke_px`).
+        // stroke's, whole pixels (`stroke_px`); a `Draw::Line` goes where
+        // `line_px_box` says. TurboDot's CPU first frame calls the same
+        // three.
+        //
+        // WARNING: a new draw places itself with one of them, never with
+        // rounding of its own, or this renderer and the CPU's draw it a
+        // pixel apart.
         let px_box = |r: &RectEpx| -> [f32; 4] { area_px_box(r, px_per_epx.0) };
         let stroke = |thickness: Epx| -> f32 { stroke_px(thickness, px_per_epx.0) };
         // The scratch stacks step out of self for the pass (push_quad and

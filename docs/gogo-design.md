@@ -1702,6 +1702,11 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   a rule, a quote's bar, the line where a dragged tab lands, a
   Splitter's line, a Divider. A rounded box's border is a stroke on its
   straight sides and a curve at its corners.
+- **A new thing drawn takes one of the three.** A thin one is a
+  `Draw::Line`, never a thin `Draw::Quad`; a straight stroke's thickness
+  goes through `stroke_px`. A renderer never rounds by itself: a rule
+  written twice drifts, and the window's first frame (the CPU's) and the
+  frames after it (the GPU's) then differ by a pixel.
 - **`Divider`**, a kind of its own and not a thin `Rectangle`: gogo
   cannot tell a line from a box 1 epx wide, and the two need different
   rules. Its stack says which way it runs, so it takes no `orientation=`;
@@ -1709,8 +1714,9 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   a Splitter's is.
 - Why: at 150 % a 1-epx line drawn as an area was 1 pixel or 2 by where
   it sat, and a 1-epx border a black pixel and a half-strength one.
-  Still the user's call: whether a stroke's thickness rounds (1 epx is 2
-  pixels at 150 %) or rounds down, a hairline (1 pixel up to 199 %).
+  A stroke's thickness rounds (the user's pick, of a picture of both, the
+  same day): 1 epx is 1, 2, 2 and 3 pixels at 125, 150, 175 and 262.5 %,
+  not rounded down to a hairline (1 pixel up to 199 %).
 
 ## Checks for G1's successors
 
