@@ -670,6 +670,26 @@ user's PC:
     and whether subfolders of `~/.claude/rules/` load.
   DECIDED 2026-12-18 (the user): "yes", with the names `human/` and
   `ai/` (the user's words in CL9: "some set by human some by AI").
+  - CHECKED 2026-12-18 in this repository, three real `claude -p` runs
+    (step 1 of CL26, commits e55d7d2, undone, then 113bbb7):
+    - The deny rule `Edit(/.claude/rules/human/**)` refuses an edit:
+      "File is in a directory that is denied by your permission settings".
+    - A rule in `~/.claude/rules/human/` (a subfolder) loads: Claude
+      quoted it with no tool.
+    - `autoMemoryDirectory` in `.claude/settings.local.json` moves Claude
+      Code's memory into `.claude/memory/ai/`; Claude writes there with no
+      allow rule.
+    - Claude Code guards `.claude/rules/`: a write to `rules/ai/` "counts
+      as a sensitive file and needs approval". The allow rules in
+      `.claude/settings.json` (`Edit(/.claude/rules/ai/**)`,
+      `Edit(/.claude/memory/ai/**)`) apply only in a trusted folder: `-p`
+      said "Ignoring 2 permissions.allow entries from .claude/settings.json:
+      this workspace has not been trusted". The folder is trusted, stored as
+      `d:/Repos/GitHub/storvald`; the run looked up
+      `D:/repos/GitHub/storvald`: the lookup minds capital letters.
+    So Storvald starts `claude` in the folder's path as the disk spells
+    it, and passes the allow rule for `rules/ai/` itself, so its sessions
+    never depend on the trust lookup.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL32: The system set is saved, restored, and offered to a pool that each Storvald version carries.**
   The user, 2026-12-18: "I also need the system ones to be able to be

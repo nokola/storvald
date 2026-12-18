@@ -1,5 +1,9 @@
 {
   "permissions": {
+    "allow": [
+      "Edit(/.claude/rules/ai/**)",
+      "Edit(/.claude/memory/ai/**)"
+    ],
     "deny": [
       "Edit(/.claude/rules/human/**)",
       "Edit(/.claude/memory/human/**)",
