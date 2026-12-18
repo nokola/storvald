@@ -9,30 +9,30 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-18T05:33:46Z, commit [991715a](https://github.com/nokola/storvald/commit/991715a3ff11e495dc9563c5039f410696d66fcd), rustc 1.100.1, machine `github-ubuntu26`. 304 runs so far.
+2026-12-18T06:07:56Z, commit [b45e42a](https://github.com/nokola/storvald/commit/b45e42abbb3cf23a474a9bd3ecc6df611b112147), rustc 1.100.1, machine `github-ubuntu26`. 305 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,144,272 | +0.0 % | 3,293 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 783,990 | -0.0 % | 248 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,144,229 | -0.0 % | 3,293 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 783,990 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 177,764 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,086,201 | +0.0 % | 386 | 115 | 192 |
 | `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,790,466 | +0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 16,940,132 | +0.0 % | 1,009 | 413 | 710 |
 | `open_list_page_again` | same tap, at page's second open | 1,779,827 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,145,819 | +0.0 % | 599 | 413 | 710 |
-| `draw_list_of_list_page` | draw list of the list page, walked whole | 2,680,103 | -0.0 % | 7 | 0 | 0 |
-| `still_frame` | frame of the controls page while nothing changes | 2,204 | +2.9 % | 0 | 0 | 0 |
+| `draw_list_of_list_page` | draw list of the list page, walked whole | 2,680,103 | +0.0 % | 7 | 0 | 0 |
+| `still_frame` | frame of the controls page while nothing changes | 2,204 | +0.0 % | 0 | 0 | 0 |
 | `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 116,549 | +0.0 % | 0 | 0 | 0 |
 | `scroll_step` | finger pans the list one step, and the frame after | 3,324,684 | +0.0 % | 0 | 0 | 0 |
-| `slider_drag_step` | finger drags a slider one step, and the frame after | 62,134 | +0.1 % | 0 | 0 | 0 |
-| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,079 | -0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,164 | -0.0 % | 2 | 436 | 718 |
+| `slider_drag_step` | finger drags a slider one step, and the frame after | 62,134 | +0.0 % | 0 | 0 | 0 |
+| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,562,079 | +0.0 % | 2 | 413 | 708 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,411,164 | +0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,249 | +0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,205,014 | +0.0 % | 7 | 454 | 40 |
-| `text_change` | code writes a new text to one label, and the frame after | 67,493 | +0.1 % | 3 | 0 | 2 |
-| `slide_frame` | frame while the controls page slides in | 2,843 | +2.2 % | 0 | 0 | 0 |
-| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 109,083 | +0.9 % | 0 | 0 | 0 |
+| `text_change` | code writes a new text to one label, and the frame after | 67,493 | +0.0 % | 3 | 0 | 2 |
+| `slide_frame` | frame while the controls page slides in | 2,843 | +0.0 % | 0 | 0 | 0 |
+| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 109,083 | +0.0 % | 0 | 0 | 0 |
 
 ## Numbers that moved
 
