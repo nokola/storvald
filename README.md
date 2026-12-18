@@ -9,17 +9,17 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-18T22:06:35Z, commit [7e7ab26](https://github.com/nokola/storvald/commit/7e7ab26bc1e7e16952ee84541f63fc719f56a3cc), rustc 1.100.1, machine `github-ubuntu26`. 329 runs so far.
+2026-12-18T22:18:59Z, commit [ab2bf9b](https://github.com/nokola/storvald/commit/ab2bf9b6f241434700e850eedbec2ac1104002c9), rustc 1.100.1, machine `github-ubuntu26`. 330 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,149,784 | +0.0 % | 3,293 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 784,492 | -0.0 % | 248 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,149,753 | -0.0 % | 3,293 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 784,492 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 178,675 | +0.0 % | 69 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,096,279 | -0.0 % | 386 | 115 | 192 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,096,279 | +0.0 % | 386 | 115 | 192 |
 | `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,793,337 | +0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 16,968,134 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,784,817 | -0.0 % | 2,557 | 0 | 0 |
+| `open_list_page_again` | same tap, at page's second open | 1,784,817 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,151,546 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,680,513 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,254 | +0.0 % | 0 | 0 | 0 |
@@ -27,7 +27,7 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `scroll_step` | finger pans the list one step, and the frame after | 3,326,199 | +0.0 % | 0 | 0 | 0 |
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 62,226 | +0.0 % | 0 | 0 | 0 |
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,640,121 | +0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,503,304 | -0.0 % | 2 | 436 | 718 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,503,304 | +0.0 % | 2 | 436 | 718 |
 | `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 535,383 | +0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,218,643 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,554 | +0.0 % | 3 | 0 | 2 |
