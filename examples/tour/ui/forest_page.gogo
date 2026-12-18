@@ -1,0 +1,15 @@
+// Recipe "How do I load a level's art behind a loading screen?": the
+// level, its pictures from `assets/levels/forest/`, which load with the
+// group `forest` (`src/lib.rs`, `forest`). Recipe "How do I show an SVG?":
+// the star, sharp at any size. Recipe "How do I name a picture in Rust?":
+// the badge, whose picture the code names.
+uses "look.gogo"
+
+View forestPage background=$back, padding=16 {
+    Column spacing=8 {
+        Image sky source="res://assets/levels/forest/sky.png", width=160, height=80
+        Image tree source="res://assets/levels/forest/tree.png", width=40, height=60
+        Image star source="res://assets/icons/star.svg", width=48, height=48
+        Image badge width=24, height=24
+    }
+}

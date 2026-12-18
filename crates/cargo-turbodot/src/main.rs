@@ -285,7 +285,8 @@ fn assets_why(file: &std::path::Path) -> Result<(), String> {
         None => Err(format!("{} is in no program's assets/ folder: an `assets.toml` at the top of a crate's `assets/` makes one", file.display())),
         Some(Err(errors)) => Err(errors.iter().map(|e| e.to_text("")).collect::<Vec<_>>().join("\n")),
         Some(Ok(settings)) => {
-            print!("{}", settings.why());
+            let here: PathBuf = std::env::current_dir().unwrap_or_default();
+            print!("{}", settings.why(&here));
             Ok(())
         }
     }

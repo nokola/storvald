@@ -42,20 +42,21 @@ View filePage background=$back {
             ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
                 on:picked=BoxPicked
         }
-        // A picture, whole: made smaller to the pane, never larger than
-        // it is. The code writes its size into the two `max_` words. An
-        // SVG shows drawn, as a program draws it. Under a picture of a
-        // program's `assets/`: how it is imported, each setting with the
-        // line of `assets.toml` it comes from.
-        Column pictureSide width=fill, height=fill, visibility=gone {
-            Layers pictureRoom width=fill, height=fill {
-                Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, margin=16,
-                    halign=center, valign=center
+        // A picture, or what a file is that shows as no text and no
+        // picture. Over it, just under the file's tab, for a file of a
+        // program's `assets/`: how it is imported, each setting with its
+        // value and the `assets.toml` line it comes from.
+        Column assetSide width=fill, height=fill, padding=16, spacing=12, visibility=gone {
+            Document importSettings width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
+                text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+            Label note text="", width=fill, wrap=true, font_size=14, font_color=$dim, visibility=gone
+            // A picture, whole: made smaller to the pane, never larger
+            // than it is. The code writes its size into the two `max_`
+            // words. An SVG shows drawn, as a program draws it.
+            Layers pictureRoom width=fill, height=fill, visibility=gone {
+                Surface picture draw=picture, width=fill, height=fill, max_width=1, max_height=1, halign=left,
+                    valign=top
             }
-            Document importSettings width=fill, padding=16, font_size=13, font_color=$ink, text_theme=FileText,
-                visibility=gone, on:run_activate=LinkPressed
         }
-        // What a file is that shows in none of them.
-        Label note text="", width=fill, padding=32, wrap=true, font_size=14, font_color=$dim, visibility=gone
     }
 }

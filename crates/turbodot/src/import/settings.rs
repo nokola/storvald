@@ -11,15 +11,18 @@
 //! `[file."name"]` entries for one file:
 //!
 //! ```toml
-//! load = "start"
+//! loading = "lazy"
 //!
 //! [[rule]]
 //! files = "levels/forest/**"
-//! load = "forest"
+//! load_group = "forest"
 //!
 //! [file."hero.svg"]
 //! svg = "picture"
 //! ```
+//!
+//! The whole list of settings, and what each does: `docs/assets.md` in
+//! TurboDot's repository.
 //!
 //! Each setting of a file is decided on its own, the first of: the
 //! file's own entry; the last rule that matches it and sets it; the
@@ -31,6 +34,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gogo_ui::Diagnostic;
+use gogo_ui::prop::Loading;
 use toml::de::{DeTable, DeValue};
 
 /// The settings file's name, in `assets/` and any folder in it.
@@ -50,19 +54,6 @@ pub enum SvgAs {
     /// As pixels drawn at the build by resvg, at `picture_scales` times
     /// its own size: for an SVG with what outlines can't hold (a filter).
     Picture,
-}
-
-/// When a file's pixels (or sound) are loaded.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Load {
-    /// Before the program's first frame shows what needs it. The default.
-    Start,
-    /// At the first frame that shows it, on a thread: it shows a frame or
-    /// more later.
-    Lazy,
-    /// With the other files of the group of this name, when the program
-    /// asks for the group (`load_group`): a level's art.
-    Group(String),
 }
 
 /// One setting's value and where it was decided.
@@ -95,29 +86,50 @@ impl std::fmt::Display for From {
 pub struct AssetSettings {
     pub svg: Setting<SvgAs>,
     pub picture_scales: Setting<Vec<f32>>,
-    pub load: Setting<Load>,
+    /// When a page that shows the picture before it is loaded gets its
+    /// pixels, gogo's own words: `eager` (decoded in that frame) or
+    /// `lazy` (on a thread, a frame or more late).
+    pub loading: Setting<Loading>,
+    /// The load group the file loads with, when a page asks for the
+    /// group: a level's art. `None`: in no group.
+    pub load_group: Setting<Option<String>>,
 }
 
 impl AssetSettings {
     /// Each setting as a line: its name, its value as `assets.toml`
-    /// writes it, and where it was decided.
-    pub fn lines(&self) -> Vec<(&'static str, String, &From)> {
+    /// writes it (`None` for a setting with no value: in no load group),
+    /// and where it was decided.
+    pub fn lines(&self) -> Vec<(&'static str, Option<String>, &From)> {
         let svg: String = match self.svg.value {
             SvgAs::Outlines => "\"outlines\"".to_string(),
             SvgAs::Picture => "\"picture\"".to_string(),
         };
         let scales: String = format!("[{}]", self.picture_scales.value.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", "));
-        let load: String = match &self.load.value {
-            Load::Start => "\"start\"".to_string(),
-            Load::Lazy => "\"lazy\"".to_string(),
-            Load::Group(name) => format!("\"{name}\""),
+        let loading: String = match self.loading.value {
+            Loading::Eager => "\"eager\"".to_string(),
+            Loading::Lazy => "\"lazy\"".to_string(),
         };
-        vec![("svg", svg, &self.svg.from), ("picture_scales", scales, &self.picture_scales.from), ("load", load, &self.load.from)]
+        let group: Option<String> = self.load_group.value.as_ref().map(|name| format!("\"{name}\""));
+        vec![("svg", Some(svg), &self.svg.from), ("picture_scales", Some(scales), &self.picture_scales.from), ("loading", Some(loading), &self.loading.from), ("load_group", group, &self.load_group.from)]
     }
 
-    /// `lines`, as `cargo turbodot assets why` prints them.
-    pub fn why(&self) -> String {
-        self.lines().into_iter().map(|(name, value, from)| format!("{name} = {value}    ({from})\n")).collect()
+    /// `lines`, as `cargo turbodot assets why` prints them: each
+    /// `assets.toml` by its path from `folder` (the folder the command
+    /// runs in) when it is inside it, else by its whole path.
+    pub fn why(&self, folder: &Path) -> String {
+        self.lines()
+            .into_iter()
+            .map(|(name, value, from)| {
+                let from: String = match from {
+                    From::Line { file, line } => format!("{}:{line}", file.strip_prefix(folder).unwrap_or(file).display().to_string().replace('\\', "/")),
+                    From::Default => from.to_string(),
+                };
+                match value {
+                    Some(value) => format!("{name} = {value}    ({from})\n"),
+                    None => format!("{name} is not set    ({from})\n"),
+                }
+            })
+            .collect()
     }
 }
 
@@ -126,7 +138,9 @@ impl AssetSettings {
 struct Written {
     svg: Option<(SvgAs, u32)>,
     picture_scales: Option<(Vec<f32>, u32)>,
-    load: Option<(Load, u32)>,
+    loading: Option<(Loading, u32)>,
+    /// `Some(None)`: `load_group = ""`, in no group.
+    load_group: Option<(Option<String>, u32)>,
 }
 
 /// A `[[rule]]`: its pattern, its line and what it sets.
@@ -225,7 +239,8 @@ impl AssetFolder {
         AssetSettings {
             svg: self.decide(inside, |w| w.svg, SvgAs::Outlines),
             picture_scales: self.decide(inside, |w| w.picture_scales.clone(), vec![1.0, 2.0]),
-            load: self.decide(inside, |w| w.load.clone(), Load::Start),
+            loading: self.decide(inside, |w| w.loading, Loading::Eager),
+            load_group: self.decide(inside, |w| w.load_group.clone(), None),
         }
     }
 
@@ -474,24 +489,32 @@ fn write_setting(written: &mut Written, key: &str, value: &DeValue, line: u32) -
                 _ => return Err(Diagnostic::error("A0103", line, "`picture_scales` is a list of numbers above 0 and up to 16: `[1, 2]` draws the SVG at its own size and twice it")),
             }
         }
-        "load" => {
-            let load: Load = match value.as_str() {
-                Some("start") => Load::Start,
-                Some("lazy") => Load::Lazy,
-                Some(group) if is_group_name(group) => Load::Group(group.to_string()),
-                _ => return Err(Diagnostic::error("A0103", line, "`load` is `\"start\"` (before the first frame, the default), `\"lazy\"` (at its first show, on a thread) or a group's name in lowercase letters, digits and `_` (`\"forest\"`), loaded when the program asks for the group")),
+        "loading" => {
+            let loading: Loading = match value.as_str() {
+                Some("eager") => Loading::Eager,
+                Some("lazy") => Loading::Lazy,
+                _ => return Err(Diagnostic::error("A0103", line, "`loading` is `\"eager\"` (decoded in the first frame that shows it, the default) or `\"lazy\"` (on a thread from its first show, a frame or more late), as an Image's `loading=`")),
             };
-            written.load = Some((load, line));
+            written.loading = Some((loading, line));
         }
-        other => return Err(Diagnostic::error("A0102", line, format!("`{other}` is no setting: the settings are `svg`, `picture_scales` and `load`, and `[[rule]]` and `[file.\"name\"]` hold them"))),
+        "load_group" => match value.as_str() {
+            Some("") => written.load_group = Some((None, line)),
+            Some(group) if is_group_name(group) => written.load_group = Some((Some(group.to_string()), line)),
+            _ => return Err(Diagnostic::error("A0103", line, "`load_group` is a group's name in lowercase letters, digits and `_`, a letter first (`\"forest\"`): the file loads with the group when a page asks for it. `\"\"` puts it in no group")),
+        },
+        other => return Err(Diagnostic::error("A0102", line, format!("`{other}` is no setting: the settings are `svg`, `picture_scales`, `loading` and `load_group`, and `[[rule]]` and `[file.\"name\"]` hold them"))),
     }
     Ok(())
 }
 
 /// Whether `name` is a load group's name: lowercase letters, digits and
-/// `_`, a letter first, and none of the two words `load` has.
+/// `_`, a letter first.
+///
+/// Needed because the build names each group in Rust, in capitals
+/// (`load_groups::FOREST`): two names that differ by case alone would be
+/// one constant.
 fn is_group_name(name: &str) -> bool {
-    name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') && name != "start" && name != "lazy"
+    name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 #[cfg(test)]
@@ -512,10 +535,10 @@ mod tests {
     #[test]
     fn a_setting_comes_from_the_nearest_place_that_writes_it() {
         let root: PathBuf = folder(&[
-            ("assets.toml", "load = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nload = \"start\"\n"),
+            ("assets.toml", "loading = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nloading = \"eager\"\n"),
             ("icons/save.svg", "<svg/>"),
             ("icons/big/sky.svg", "<svg/>"),
-            ("levels/forest/assets.toml", "load = \"forest\"\n\n[file.\"tree.png\"]\nsvg = \"picture\"\nload = \"start\"\n"),
+            ("levels/forest/assets.toml", "load_group = \"forest\"\n\n[file.\"tree.png\"]\nsvg = \"picture\"\nload_group = \"\"\n"),
             ("levels/forest/tree.png", ""),
             ("levels/forest/bush.png", ""),
             ("README.md", ""),
@@ -524,11 +547,15 @@ mod tests {
         assert_eq!(assets.files(), ["icons/big/sky.svg", "icons/save.svg", "levels/forest/bush.png", "levels/forest/tree.png"]);
         let top: PathBuf = root.join("assets.toml");
         let forest: PathBuf = root.join("levels/forest/assets.toml");
-        assert_eq!(assets.settings_of("icons/save.svg").load, Setting { value: Load::Start, from: From::Line { file: top.clone(), line: 5 } }, "the rule");
-        assert_eq!(assets.settings_of("icons/big/sky.svg").load, Setting { value: Load::Lazy, from: From::Line { file: top.clone(), line: 1 } }, "`*` stays in its folder: the folder's own setting");
-        assert_eq!(assets.settings_of("levels/forest/bush.png").load.value, Load::Group("forest".to_string()), "the nearer file's");
+        assert_eq!(assets.settings_of("icons/save.svg").loading, Setting { value: Loading::Eager, from: From::Line { file: top.clone(), line: 5 } }, "the rule");
+        assert_eq!(assets.settings_of("icons/big/sky.svg").loading, Setting { value: Loading::Lazy, from: From::Line { file: top.clone(), line: 1 } }, "`*` stays in its folder: the folder's own setting");
+        let bush: AssetSettings = assets.settings_of("levels/forest/bush.png");
+        assert_eq!(bush.load_group.value.as_deref(), Some("forest"), "the nearer file's");
+        assert_eq!(bush.loading, Setting { value: Loading::Lazy, from: From::Line { file: top.clone(), line: 1 } }, "each setting on its own: from the folder up");
         let tree: AssetSettings = assets.settings_of("levels/forest/tree.png");
-        assert_eq!((tree.load.value, tree.svg.from.clone()), (Load::Start, From::Line { file: forest, line: 4 }), "the file's own entry");
+        assert_eq!(tree.load_group, Setting { value: None, from: From::Line { file: forest.clone(), line: 5 } }, "the file's own entry: `\"\"` is in no group");
+        assert_eq!(tree.svg.from, From::Line { file: forest, line: 4 });
+        assert!(tree.why(&root).contains("load_group is not set    (levels/forest/assets.toml:5)\n"), "from the folder the command runs in: {}", tree.why(&root));
         assert_eq!(tree.picture_scales.from, From::Default);
         assert!(assets.warnings().is_empty(), "{:?}", assets.warnings());
     }
@@ -537,20 +564,20 @@ mod tests {
     /// names its line.
     #[test]
     fn of_two_rules_that_match_a_file_the_later_one_wins() {
-        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nload = \"lazy\"\n\n[[rule]]\nfiles = \"sky*\"\nload = \"forest\"\n"), ("sky.png", ""), ("sea.png", "")]);
+        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n\n[[rule]]\nfiles = \"sky*\"\nloading = \"eager\"\n"), ("sky.png", ""), ("sea.png", "")]);
         let assets: AssetFolder = AssetFolder::read(&root).expect("reads");
         let top: PathBuf = root.join("assets.toml");
-        assert_eq!(assets.settings_of("sky.png").load, Setting { value: Load::Group("forest".to_string()), from: From::Line { file: top.clone(), line: 7 } }, "both match: the later");
-        assert_eq!(assets.settings_of("sea.png").load, Setting { value: Load::Lazy, from: From::Line { file: top, line: 3 } }, "the first alone matches");
+        assert_eq!(assets.settings_of("sky.png").loading, Setting { value: Loading::Eager, from: From::Line { file: top.clone(), line: 7 } }, "both match: the later");
+        assert_eq!(assets.settings_of("sea.png").loading, Setting { value: Loading::Lazy, from: From::Line { file: top, line: 3 } }, "the first alone matches");
     }
 
     #[test]
     fn a_wrong_setting_is_an_error_with_its_line_and_a_rule_for_nothing_a_warning() {
-        let root: PathBuf = folder(&[("assets.toml", "load = \"start\"\nsvgg = \"picture\"\n\n[[rule]]\nfiles = \"*.png\"\nload = \"Forest\"\n")]);
+        let root: PathBuf = folder(&[("assets.toml", "loading = \"eager\"\nsvgg = \"picture\"\n\n[[rule]]\nfiles = \"*.png\"\nload_group = \"Forest\"\n")]);
         let errors: Vec<Diagnostic> = AssetFolder::read(&root).expect_err("refused");
         let found: Vec<(&str, u32)> = errors.iter().map(|e| (e.code.as_str(), e.line)).collect();
         assert_eq!(found, [("A0102", 2), ("A0103", 6)], "{errors:?}");
-        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nload = \"lazy\"\n"), ("a.svg", "")]);
+        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n"), ("a.svg", "")]);
         let warnings: Vec<Diagnostic> = AssetFolder::read(&root).expect("reads").warnings();
         assert_eq!(warnings.iter().map(|w| (w.code.as_str(), w.line)).collect::<Vec<_>>(), [("A0105", 2)]);
     }

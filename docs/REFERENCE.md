@@ -2017,16 +2017,16 @@ The rules, per axis:
   front (`TextMeasure::image_size`; `gogo_ui::atlas::picture_size` reads
   it from a PNG or JPEG header). Code that must see settled pixels
   (screenshots, reveal gates) asks the host whether a decode is still out.
-  TurboDot also takes it from an `assets.toml`: `load = "lazy"` makes
-  every line that names the file lazy, and a load group's picture loads
-  with its group.
+  TurboDot also takes it from an `assets.toml`: `loading = "lazy"` makes
+  every line that names the file lazy, and a picture of a `load_group`
+  loads ahead with its group ([assets.md](assets.md)).
 - An `.svg` is drawn as outlines at the size the Image shows it, sharp at
   any size and on any screen: TurboDot's build imports it (cargo feature
   `import`). Its own size, for `size=hug` and `aspect=natural`, is its
   `width` and `height`, or its `viewBox` without them. An SVG with a
   filter, text or a picture inside is refused with an `A` code
   (`docs/asset-errors.md`); `svg = "picture"` in an `assets.toml` keeps
-  it as pixels made at the build instead.
+  it as pixels made at the build instead ([assets.md](assets.md)).
 - `source=` also takes an **atlas slice** — `animals[12]`, `toolbar.play`,
   `bubble` (see Directives → Atlases). A slice lays out, fits and
   `loading=lazy`-decodes as its own picture would; the file behind it

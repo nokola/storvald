@@ -3,5 +3,5 @@
 # (`ui::assets::icons::FOLDER` is `icons/folder.svg`). No setting is
 # written, so each file takes TurboDot's defaults: the icons are drawn as
 # outlines (`svg = "outlines"`), sharp at any size, in the first frame
-# that shows them (`load = "start"`). The settings and their order are in
-# TurboDot's crate docs, "Your app's assets" (`crates/turbodot/src/lib.rs`).
+# that shows them (`loading = "eager"`). Every setting, and the order a
+# setting is decided in: `docs/assets.md` in TurboDot's repository.

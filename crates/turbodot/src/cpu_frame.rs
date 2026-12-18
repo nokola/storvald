@@ -23,7 +23,7 @@
 //! frame.
 
 use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
-use gogo_ui::draw::{ClipText, Draw, TextAlign, cut_path};
+use gogo_ui::draw::{ClipText, Draw, TextAlign, border_dash_px_box, cut_path};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
 use gogo_ui::{Epx, Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
@@ -246,6 +246,9 @@ impl CpuRenderer {
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
                     self.fill_box(px_box(rect, scale), corners.map(|corner| corner.0 * scale), color.0, border.0 * scale, border_color.0, text);
+                }
+                Draw::BorderDash { rect, color, outer } => {
+                    self.fill_box(border_dash_px_box(rect, *outer, scale), [0.0; 4], color.0, 0.0, [0; 4], text);
                 }
                 Draw::Circle { rect, color, border, border_color } => {
                     let r: [f32; 4] = px(rect, scale);

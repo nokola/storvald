@@ -1,8 +1,8 @@
 //! Load groups: pictures a program loads together when a page asks for
 //! them, and frees together, as a game does a level's art.
 //!
-//! - `assets.toml` puts a picture in a group (`load = "forest"`), and the
-//!   build names each group in Rust (`ui::load_groups::FOREST`).
+//! - `assets.toml` puts a picture in a group (`load_group = "forest"`),
+//!   and the build names each group in Rust (`ui::load_groups::FOREST`).
 //! - A page asks with `host.assets.load_group(load_groups::FOREST)`: the
 //!   group's pictures are decoded on a thread, and each frame uploads
 //!   them for a few ms, one at least, so art that lands holds no frame.
@@ -11,8 +11,8 @@
 //! - `host.assets.unload_group` frees each of the group's pictures no
 //!   live page shows; the others when the page that shows them is freed.
 //! - A page that shows a picture of a group no page asked for gets it as
-//!   a `loading=lazy` one: on a thread, a frame or more late. The log
-//!   says so once.
+//!   its `loading` says: decoded in that frame (`eager`), or on a thread,
+//!   a frame or more late (`lazy`). The log says so.
 //!
 //! A picture made of outlines (an SVG) is ready at once: its pixels are
 //! made at the size a page shows it.
@@ -26,7 +26,7 @@ use gogo_ui::{ImageKey, Images};
 use crate::pages::{ImageTable, PageId};
 
 /// One load group of a program's pictures: the ones whose `assets.toml`
-/// setting `load` names it. The build names each in `load_groups`, its
+/// setting `load_group` names it. The build names each in `load_groups`, its
 /// name in capitals (`load_groups::FOREST`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LoadGroup(u16);
@@ -43,24 +43,24 @@ impl LoadGroup {
     }
 }
 
-/// When a picture of `assets/` loads, for one whose `assets.toml` setting
-/// `load` is not `"start"`. A `"start"` picture is decoded in the first
-/// frame that shows it, at the latest.
+/// How a picture of `assets/` loads, for one whose `assets.toml` says
+/// `loading = "lazy"` or names a `load_group`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PictureLoad {
-    /// At its first show, on a thread: it shows a frame or more later, as
-    /// one that every Image line marks `loading=lazy`.
-    Lazy,
-    /// With its group, when a page asks for the group.
-    Group(LoadGroup),
+pub struct PictureLoad {
+    /// When a page that shows it before it is loaded gets its pixels:
+    /// `Eager`, decoded in that frame; `Lazy`, on a thread, a frame or
+    /// more late, as one every Image line marks `loading=lazy`.
+    pub loading: gogo_ui::prop::Loading,
+    /// The group it also loads with, when a page asks for the group.
+    pub load_group: Option<LoadGroup>,
 }
 
 /// What a build's `assets.toml` files say of when pictures load (the
 /// build's `PICTURE_LOADS`): `Built::loads`.
 #[derive(Clone, Copy, Debug)]
 pub struct PictureLoads {
-    /// `res://` path and load of each picture whose `load` is not
-    /// `"start"`.
+    /// `res://` path and load of each picture that is lazy or in a
+    /// group.
     pub pictures: &'static [(&'static str, PictureLoad)],
     /// Each group's name as `assets.toml` writes it, by `LoadGroup`.
     pub groups: &'static [&'static str],
@@ -96,8 +96,8 @@ impl GroupProgress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GroupState {
     /// No page asked for it since the program started or since it was
-    /// unloaded: its pictures load late, at their first show, and are
-    /// freed with the last page that shows them.
+    /// unloaded: its pictures load as their `loading` says at their first
+    /// show, and are freed with the last page that shows them.
     NotAsked,
     /// Asked for, and a picture of it is not on the GPU yet.
     Loading,
@@ -143,7 +143,7 @@ pub(crate) struct Groups {
 #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
 impl Groups {
     /// The groups `loads` names, over the table's `keys`. Marks in
-    /// `is_lazy`, by key index, each picture whose load is `Lazy`.
+    /// `is_lazy`, by key index, each picture whose `loading` is `Lazy`.
     ///
     /// A path of `loads` that is no key of `keys` is left out: no page
     /// and no Rust name shows that picture.
@@ -154,21 +154,18 @@ impl Groups {
         let mut groups: Groups = Groups { groups: loads.groups.iter().map(|name| Group { name, members: Vec::new(), state: GroupState::NotAsked, waiting: Vec::new() }).collect(), ..Groups::default() };
         for (path, load) in loads.pictures {
             let Some(key) = keys.get(path) else { continue };
-            match load {
-                PictureLoad::Lazy => {
-                    if let Some(lazy) = is_lazy.get_mut(key.index()) {
-                        *lazy = true;
-                    }
-                }
-                PictureLoad::Group(group) => {
-                    let Some(of) = groups.groups.get_mut(group.index()) else { continue };
-                    of.members.push(key);
-                    if groups.group_of.len() <= key.index() {
-                        groups.group_of.resize(key.index() + 1, None);
-                    }
-                    groups.group_of[key.index()] = Some(*group);
-                }
+            if load.loading == gogo_ui::prop::Loading::Lazy
+                && let Some(lazy) = is_lazy.get_mut(key.index())
+            {
+                *lazy = true;
             }
+            let Some(group) = load.load_group else { continue };
+            let Some(of) = groups.groups.get_mut(group.index()) else { continue };
+            of.members.push(key);
+            if groups.group_of.len() <= key.index() {
+                groups.group_of.resize(key.index() + 1, None);
+            }
+            groups.group_of[key.index()] = Some(group);
         }
         groups
     }
@@ -177,8 +174,8 @@ impl Groups {
         self.group_of.get(key.index()).copied().flatten()
     }
 
-    /// True for a picture of a group no page asked for: it loads late,
-    /// and is freed with the last page that shows it.
+    /// True for a picture of a group no page asked for: it is freed with
+    /// the last page that shows it, and the log says when one shows.
     pub(crate) fn is_of_group_not_asked(&self, key: ImageKey) -> bool {
         self.group_of(key).is_some_and(|group| self.groups[group.index()].state == GroupState::NotAsked)
     }
@@ -372,8 +369,7 @@ impl Assets<'_> {
 
     /// Frees each picture of `group` no live page shows, at the next
     /// frame, and the others with the last page that shows them. A page
-    /// that shows one later gets it a frame or more late, as a
-    /// `loading=lazy` picture.
+    /// that shows one later gets it as its `loading` says.
     pub fn unload_group(&mut self, group: LoadGroup) {
         self.asks.to_take.push(GroupAsk::Unload(group));
     }
@@ -389,8 +385,15 @@ mod tests {
     use super::*;
     use crate::pages::PictureFile;
 
+    use gogo_ui::prop::Loading;
+
     const LOADS: PictureLoads = PictureLoads {
-        pictures: &[("res://assets/sky.png", PictureLoad::Lazy), ("res://assets/forest/tree.png", PictureLoad::Group(LoadGroup(0))), ("res://assets/forest/bush.png", PictureLoad::Group(LoadGroup(0))), ("res://assets/gone.png", PictureLoad::Lazy)],
+        pictures: &[
+            ("res://assets/sky.png", PictureLoad { loading: Loading::Lazy, load_group: None }),
+            ("res://assets/forest/tree.png", PictureLoad { loading: Loading::Eager, load_group: Some(LoadGroup(0)) }),
+            ("res://assets/forest/bush.png", PictureLoad { loading: Loading::Lazy, load_group: Some(LoadGroup(0)) }),
+            ("res://assets/gone.png", PictureLoad { loading: Loading::Lazy, load_group: None }),
+        ],
         groups: &["forest"],
     };
 
@@ -404,17 +407,19 @@ mod tests {
         (table, at)
     }
 
-    /// `assets.toml`'s `lazy` makes a picture load late; a group's
-    /// picture loads late until a page asks for its group; the others
-    /// load at their first show.
+    /// `assets.toml`'s `loading = "lazy"` makes a picture load late, in a
+    /// group or not; a group's picture is in its group's list; asking for
+    /// the group changes no picture's `loading`.
     #[test]
     fn a_picture_loads_as_its_assets_toml_says() {
-        let (mut table, [start, sky, tree, bush]) = table();
-        assert_eq!([start, sky, tree, bush].map(|key| table.is_lazy(key)), [false, true, true, true]);
+        let (mut table, [eager, sky, tree, bush]) = table();
+        assert_eq!([eager, sky, tree, bush].map(|key| table.is_lazy(key)), [false, true, false, true]);
         assert_eq!(table.groups.group_of(tree), Some(LoadGroup(0)));
-        assert_eq!(table.groups.group_of(start), None);
+        assert_eq!(table.groups.group_of(eager), None);
+        assert!(table.groups.is_of_group_not_asked(tree));
         table.load_group(LoadGroup(0), None);
-        assert_eq!([tree, bush].map(|key| table.is_lazy(key)), [false, false], "asked for: on time when a page shows it");
+        assert_eq!([tree, bush].map(|key| table.is_lazy(key)), [false, true], "its own `loading`, asked for or not");
+        assert!(!table.groups.is_of_group_not_asked(tree));
         let mut wanted: Vec<ImageKey> = Vec::new();
         table.groups.loading_pictures(&mut wanted);
         assert_eq!(wanted, [tree, bush]);
@@ -446,7 +451,7 @@ mod tests {
         assert_eq!(table.groups.take_to_tell(), [(other, forest)], "already loaded: told at the next frame");
 
         table.unload_group(forest);
-        assert!(table.groups.take_release_due() && table.is_lazy(tree), "freed with the last page that shows it");
+        assert!(table.groups.take_release_due() && table.can_release(tree), "freed with the last page that shows it");
     }
 
     /// A build with no `assets.toml` has no group: nothing is allocated.

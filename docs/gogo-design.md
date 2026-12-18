@@ -1197,7 +1197,10 @@ emulator-verified):
   antialiased line ends, which feather into a 1-epx gap and erase it
   (D257). The stroke sits inside the box like the solid border; a dashed
   plate draws its fill and no solid border; corners stay square while
-  dashed. Bad spellings are G2009.
+  dashed. Bad spellings are G2009. Every dash of a box is the same whole
+  number of pixels thick on all four sides, measured in from the box's
+  edge in pixels: a 1-epx stroke at 1.5 pixels an epx is 2 pixels on
+  each side (2026-12-17, `gogo_ui::draw::border_dash_px_box`).
   Why: the crop UI's aspect glyphs were pixel-rendered code images because
   the word did not exist — a declaration is the gogo way.
   - **On a Circle** (added 2026-09-06, user): the ring dashes, the lengths

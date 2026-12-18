@@ -17,6 +17,7 @@ turbodot = { path = "../../crates/turbodot", features = ["hot-reload"] }
 serde = { version = "1.0.230", features = ["derive"] }
 
 # The build script compiles the pages in `ui/`. With no feature on,
-# TurboDot builds gogo's language alone.
+# TurboDot builds gogo's language alone; `import` adds what reads
+# `assets/`: its `assets.toml`, its SVGs, and the Rust names of its files.
 [build-dependencies]
-turbodot = { path = "../../crates/turbodot", default-features = false }
+turbodot = { path = "../../crates/turbodot", default-features = false, features = ["import"] }

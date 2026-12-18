@@ -1,0 +1,9 @@
+# The tour's assets. With this file at the top of `assets/`, every picture
+# and sound in it goes into the tour, each with a Rust name:
+# `icons/star.svg` is `ui::assets::icons::STAR`. Every setting, and the
+# order a setting is decided in: docs/assets.md.
+
+# The forest's art loads with the forest, when a page asks for it.
+[[rule]]
+files = "levels/forest/**"
+load_group = "forest"

@@ -2710,6 +2710,144 @@ this build plays.
 
 ---
 
+## How do I show an SVG?
+
+Name it in an Image, as a PNG:
+
+```gogo
+Image star source="res://assets/icons/star.svg", width=48, height=48
+```
+
+- **Sharp at any size.** The build turns the SVG into outlines, and the
+  program draws them at the size the box shows them, on every screen.
+  Many icons cost about what as many letters do.
+- **Its own size** is the SVG's `width` and `height` (or its `viewBox`),
+  for `size=hug` and `aspect=natural`.
+- **The build needs TurboDot's `import` feature** on the build script's
+  line: `turbodot = { …, default-features = false, features = ["import"] }`.
+- **What outlines don't draw is refused** with a code that names the
+  element and its line: a blur or any other filter, text, a picture
+  inside. Flatten it in your editor, or keep that SVG as pixels with
+  `svg = "picture"` in an `assets.toml`.
+
+More: [SVGs are drawn as outlines](assets.md#svgs-are-drawn-as-outlines).
+
+---
+
+## How do I name a picture or a sound in Rust?
+
+Put a file named `assets.toml` at the top of the crate's `assets/`
+folder. It can be empty. Every picture and sound in `assets/` then goes
+into the program with a Rust name: `assets/icons/star.svg` is
+`ui::assets::icons::STAR`, an `ImageKey`.
+
+```rust
+fn loaded(&mut self, host: &mut Host<AppState>) {
+    host.ui.runtime.set_prop(ui::forest_page::NAMES.badge, prop::SOURCE, ui::assets::icons::STAR);
+}
+```
+
+- **A renamed or deleted file stops the build** where code names it,
+  instead of an empty place on the screen.
+- **A sound's name is its bytes** (`&'static [u8]`), for
+  `Music::new("Theme", ui::assets::music::MAIN_THEME)`.
+- **Each folder is a module, each file a constant in capitals**; spaces
+  and dashes become `_` (`Main Theme.mp3` is `MAIN_THEME`).
+
+More: [Every asset has a Rust name](assets.md#every-asset-has-a-rust-name).
+
+---
+
+## How do I change how a file is imported?
+
+Write the setting in an `assets.toml`: at its top for a whole folder, in
+a `[[rule]]` for the files a pattern matches, or in one file's own
+entry.
+
+```toml
+# assets/assets.toml
+loading = "lazy"
+
+[[rule]]
+files = "icons/*.svg"
+loading = "eager"
+
+[file."icons/sky.svg"]
+svg = "picture"
+```
+
+- **The settings**: `svg` (`"outlines"` or `"picture"`),
+  `picture_scales`, `loading` (`"eager"` or `"lazy"`, as an Image's
+  `loading=`), `load_group`.
+- **The nearest place wins, one setting at a time**: the file's own
+  entry, then the last rule that matches it, then the top of that
+  `assets.toml`, then the folders up, then TurboDot's default.
+- **See where each one came from**: `cargo turbodot assets why
+  assets/icons/sky.svg` prints each setting with its `file:line`.
+  Storvald shows the same lines above a file you open, each one TOML
+  you can copy into an `assets.toml`.
+
+More: [The settings](assets.md#the-settings) and [Which setting
+wins](assets.md#which-setting-wins).
+
+---
+
+## How do I load a level's art behind a loading screen?
+
+Put the level's pictures in a load group, in an `assets.toml` of their
+folder:
+
+```toml
+# assets/levels/forest/assets.toml
+load_group = "forest"
+```
+
+The build names the group `ui::load_groups::FOREST`. A loading page asks
+for it, shows how far it is, and opens the level once it is loaded:
+
+```rust
+#[derive(Default)]
+pub struct ForestLoadingPage {
+    shown: Option<GroupProgress>,
+}
+
+impl Page<AppState> for ForestLoadingPage {
+    const PAGE: &'static BuiltPage = &ui::forest_loading_page::PAGE;
+    type Handler = ui::forest_loading_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.assets.load_group(FOREST);
+    }
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        let progress: GroupProgress = host.assets.group_progress(FOREST);
+        if self.shown != Some(progress) {
+            self.shown = Some(progress);
+            host.ui.set_text(ui::forest_loading_page::NAMES.progress, &format!("{} of {} pictures", progress.loaded, progress.total));
+        }
+    }
+
+    fn group_loaded(&mut self, host: &mut Host<AppState>, _group: LoadGroup) {
+        host.nav.go(ForestPage);
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+}
+```
+
+- **No frame holds.** The pictures are decoded on a thread, and each
+  frame puts them on the GPU for a few milliseconds, one at least.
+- **`group_loaded` comes once**, to the page that asked, at the start
+  of the frame after the last picture is on the GPU.
+- **`host.assets.unload_group(FOREST)`** frees the forest's pictures
+  when the level ends, each once no page shows it.
+- **A picture shown before its group was asked for still shows**, as
+  its `loading` says, and the log names the group.
+
+More: [Load groups](assets.md#load-groups-load-a-levels-art-together).
+
+---
+
 ## How does a page read today's date, or the device's language?
 
 From its host, where it uses the fact:

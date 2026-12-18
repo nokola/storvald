@@ -2665,18 +2665,27 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
 
 /// An `.svg` opened from a project shows drawn, as a program draws it, its
 /// longer side 256 at least (an icon of 16 shows 16 times larger). One in
-/// a program's `assets/` shows under it how it is imported: each setting
-/// with the `assets.toml` line it comes from, a link to that file. One the
-/// import refuses shows why, with its line and code.
+/// a program's `assets/` shows over it, just under its tab, how it is
+/// imported: a line for each setting that applies, as `assets.toml`
+/// writes it, what it does, and its source, the `assets.toml` line (a
+/// path from the project's folder, a link to that file) or TurboDot's
+/// default. One drawn as outlines has no `loading` or `load_group`: no
+/// picture loader decodes it. A sound shows that no setting is used for
+/// it yet. One the import refuses shows why, with its line and code.
 ///
-/// Red when an SVG shows as its text, or its settings show without where
-/// they come from.
+/// Red when an SVG shows as its text, its settings show without where
+/// they come from or under the picture, one drawn as outlines lists
+/// settings it doesn't use, or a sound shows none.
 #[test]
 fn an_opened_svg_shows_drawn_with_its_import_settings() {
     let folder: PathBuf = project("open_svg");
     std::fs::create_dir_all(folder.join("assets/icons")).expect("the folder can be made");
-    std::fs::write(folder.join("assets/assets.toml"), "load = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nload = \"start\"\n").expect("written");
+    std::fs::create_dir_all(folder.join("assets/sounds")).expect("the folder can be made");
+    std::fs::write(folder.join("assets/assets.toml"), "loading = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nloading = \"eager\"\n\n[file.\"icons/kept.svg\"]\nsvg = \"picture\"\n").expect("written");
     std::fs::write(folder.join("assets/icons/dot.svg"), RED_SQUARE_SVG).expect("written");
+    std::fs::write(folder.join("assets/icons/kept.svg"), RED_SQUARE_SVG).expect("written");
+    // Not UTF-8: no text.
+    std::fs::write(folder.join("assets/sounds/coin.mp3"), [0xFF, 0xFB, 0x90, 0x64, 0x00]).expect("written");
     std::fs::write(folder.join("blurred.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">\n<defs><filter id=\"b\"><feGaussianBlur stdDeviation=\"1\"/></filter></defs>\n<rect width=\"8\" height=\"8\" filter=\"url(#b)\"/>\n</svg>\n").expect("written");
     let mut program: Program<AppState> = opened(&folder);
     tap_file(&mut program, "assets", 2.0);
@@ -2685,11 +2694,30 @@ fn an_opened_svg_shows_drawn_with_its_import_settings() {
     read_to_the_end(&mut program);
     tap_file(&mut program, "assets/icons/dot.svg", 4.0);
     assert_eq!(file_shows(&mut program, "assets/icons/dot.svg").0, "picture");
-    let (picture, settings): (RectEpx, Option<String>) = in_file(&mut program, "assets/icons/dot.svg", |_, host| (rect(host.ui, FILE.picture), host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string)));
+    let (side, picture, shown, settings): (RectEpx, RectEpx, RectEpx, Option<String>) = in_file(&mut program, "assets/icons/dot.svg", |_, host| (rect(host.ui, FILE.asset_side), rect(host.ui, FILE.picture), rect(host.ui, FILE.import_settings), host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string)));
     assert_eq!((picture.w, picture.h), (Epx(256.0), Epx(256.0)), "16 times its own 16");
+    assert!(shown.y + shown.h <= picture.y && shown.y - side.y <= Epx(16.5), "the settings over the picture, at the pane's top: pane {side:?}, settings {shown:?}, picture {picture:?}");
     let settings: String = settings.expect("its import settings show");
-    assert!(settings.contains("| `svg` | `\"outlines\"` | TurboDot's default |"), "{settings}");
-    assert!(settings.contains("| `load` | `\"start\"` | [assets.toml:5](../assets.toml) |"), "the rule's line, a link to the file: {settings}");
+    assert_eq!(settings, "**Import settings**\n\n`svg = \"outlines\"` # drawn from its shapes in the frame that shows it, sharp at any size; `loading` and `load_group` don't apply. Source: TurboDot's default\n\n", "drawn as outlines: no scales, nothing a picture loader uses");
+    tap_file(&mut program, "assets/icons/kept.svg", 4.2);
+    assert_eq!(file_shows(&mut program, "assets/icons/kept.svg").0, "picture");
+    let kept: Option<String> = in_file(&mut program, "assets/icons/kept.svg", |_, host| host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string));
+    let kept: String = kept.expect("its import settings show");
+    for line in [
+        "`svg = \"picture\"` # drawn into pixels by the build, at each size of `picture_scales`. Source: [/assets/assets.toml:8](/assets/assets.toml)\n",
+        "`picture_scales = [1, 2]` # the sizes the build draws it at, times the SVG's own size. Source: TurboDot's default\n",
+        "`loading = \"eager\"` # ready in the first frame that shows it, never late. Source: [/assets/assets.toml:5](/assets/assets.toml)\n",
+        "`load_group = \"\"` # in no load group. Source: TurboDot's default\n",
+    ] {
+        assert!(kept.contains(line), "each source a path from the project's folder, a link to the file; `\"\"` as `assets.toml` writes no group: {line} in {kept}");
+    }
+    tap_file(&mut program, "assets/sounds", 4.5);
+    read_to_the_end(&mut program);
+    tap_file(&mut program, "assets/sounds/coin.mp3", 4.7);
+    let (kind, words) = file_shows(&mut program, "assets/sounds/coin.mp3");
+    assert!(kind == "note" && words.starts_with("MP3 file"), "{kind}: {words}");
+    let sound: Option<String> = in_file(&mut program, "assets/sounds/coin.mp3", |_, host| host.ui.source_of(FILE.import_settings).filter(|_| rect(host.ui, FILE.import_settings).h > Epx::ZERO).map(str::to_string));
+    assert!(sound.as_deref().is_some_and(|words| words.contains("No setting is used for a sound yet")), "{sound:?}");
     tap_file(&mut program, "blurred.svg", 5.0);
     let (kind, words) = file_shows(&mut program, "blurred.svg");
     assert!(kind == "note" && words.contains("Cannot be shown: blurred.svg:3: error A0002:"), "{words}");

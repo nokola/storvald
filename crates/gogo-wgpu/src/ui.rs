@@ -20,7 +20,7 @@ use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, cut_path};
+use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, border_dash_px_box, cut_path};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
@@ -1470,6 +1470,9 @@ impl UiRenderer {
                 }
                 Draw::QuadCorners { rect, color, corners, border, border_color } => {
                     self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_RECT4, 0.0], uv: [to_px(corners[0]), to_px(corners[1]), to_px(corners[2]), to_px(corners[3])], rot, wedge, swing, eye });
+                }
+                Draw::BorderDash { rect, color, outer } => {
+                    self.push_quad(current, Quad { rect: border_dash_px_box(rect, *outer, px_per_epx.0), color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::Arc { rect, color, from, sweep, thickness, dash } => {
                     // uv: the dash mask (offset, dash, period) in radians —

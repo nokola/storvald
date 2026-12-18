@@ -3816,12 +3816,13 @@ pub(crate) mod tests {
     const LEVEL: crate::LoadGroup = crate::LoadGroup::from_index(0);
 
     /// The loop's test page's build, with its lazy picture in the load
-    /// group `level`, as an `assets.toml` with `load = "level"` makes it.
+    /// group `level`, as an `assets.toml` with `load_group = "level"`
+    /// makes it.
     static GROUPED: crate::Built = crate::Built {
         fonts: ui::FONTS,
         tables: &ui::BUILD,
         release_unused: ui::RELEASE_UNUSED,
-        loads: crate::PictureLoads { pictures: &[("res://tests/loop_page/lazy.png", crate::PictureLoad::Group(LEVEL))], groups: &["level"] },
+        loads: crate::PictureLoads { pictures: &[("res://tests/loop_page/lazy.png", crate::PictureLoad { loading: gogo_ui::prop::Loading::Eager, load_group: Some(LEVEL) })], groups: &["level"] },
         folder: "",
         has_depth_surface: ui::HAS_DEPTH_SURFACE,
         edit_bar: crate::EditBarPage { page: &ui::gogo_edit_bar::PAGE, bar: ui::gogo_edit_bar::NAMES.bar, cut: ui::gogo_edit_bar::NAMES.cut, copy: ui::gogo_edit_bar::NAMES.copy, paste: ui::gogo_edit_bar::NAMES.paste, all: ui::gogo_edit_bar::NAMES.all },

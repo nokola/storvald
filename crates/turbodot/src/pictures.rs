@@ -273,9 +273,8 @@ mod loader {
                 if lazy == LazyPictures::OnThread && images.is_lazy(key) {
                     // Sent once; uploaded above, once it is decoded.
                     let is_sent_now: bool = self.lazy_decoder.request(key, file);
-                    if is_sent_now && images.groups.is_of_group_not_asked(key) {
-                        let group: &str = images.groups.group_of(key).map_or("?", |group| images.groups.name(group));
-                        log::warn!("TURBODOT_PICTURE {} shows before a page asked for its load group `{group}`: it loads late, as a `loading=lazy` picture", images.name(key));
+                    if is_sent_now {
+                        warn_if_group_not_asked(images, key);
                     }
                     continue;
                 }
@@ -286,6 +285,7 @@ mod loader {
                     continue;
                 }
                 images.take_pending(key);
+                warn_if_group_not_asked(images, key);
                 let start: Instant = Instant::now();
                 let Some((width, height, rgba)) = decode(images.name(key), &file) else { continue };
                 images.upload_image(renderer, device, queue, key, &rgba, WholeSizePx::new(width, height));
@@ -349,6 +349,16 @@ mod loader {
                 }
             }
             uploaded
+        }
+
+        /// Lets every picture go to the decode thread again.
+        ///
+        /// Needed for a renderer that was made new
+        /// (`ImageTable::forget_uploads`): a picture sent before is to
+        /// upload again, and one still marked as sent would never be sent,
+        /// so a load group that waits for it would never be loaded.
+        pub fn forget_requests(&mut self) {
+            self.lazy_decoder.is_requested.clear();
         }
 
         /// True while a decoded picture waits for `upload_decoded`.
@@ -419,6 +429,20 @@ mod loader {
         /// the next touch.
         pub fn is_loading(&self) -> bool {
             self.lazy_decoder.is_decoding() || self.is_drawn_picture_left
+        }
+    }
+
+    /// Says in the log that `key` shows before a page asked for its load
+    /// group: it loads as its `loading` says, in the frame or late.
+    ///
+    /// Needed because a level's art shown before its group was asked for
+    /// works, a frame slower or a picture late: only the log tells the
+    /// game's maker that a `load_group` call is missing.
+    fn warn_if_group_not_asked(images: &ImageTable, key: ImageKey) {
+        if images.groups.is_of_group_not_asked(key) {
+            let group: &str = images.groups.group_of(key).map_or("?", |group| images.groups.name(group));
+            let how: &str = if images.is_lazy(key) { "late, on a thread" } else { "in this frame" };
+            log::warn!("TURBODOT_PICTURE {} shows before a page asked for its load group `{group}`: it loads {how}", images.name(key));
         }
     }
 
@@ -703,8 +727,9 @@ mod loader {
         /// A load group a page asks for: its pictures go to the decode
         /// thread, and frames upload them, one at least when the time for
         /// late pictures is over, though no frame draws them. The page
-        /// hears the group loaded after the last one. Unloaded, the
-        /// group's pictures no page shows leave the GPU.
+        /// hears the group loaded after the last one. A renderer made new
+        /// loads it again. Unloaded, the group's pictures no page shows
+        /// leave the GPU.
         ///
         /// Ignored unless asked for: needs a GPU adapter.
         #[test]
@@ -717,7 +742,8 @@ mod loader {
             let [a, b, c]: [ImageKey; 3] = names.map(|name| keys.get(name).expect("the key"));
             let mut images: ImageTable = ImageTable::new(keys, vec![Some(PictureFile::Built(png_bytes())); 3], vec![false; 3], vec![Some(WholeSizePx::new(2, 2)); 3]);
             let forest: crate::LoadGroup = crate::LoadGroup::from_index(0);
-            const LOADS: crate::PictureLoads = crate::PictureLoads { pictures: &[("res://assets/a.png", crate::PictureLoad::Group(crate::LoadGroup::from_index(0))), ("res://assets/b.png", crate::PictureLoad::Group(crate::LoadGroup::from_index(0)))], groups: &["forest"] };
+            const IN_FOREST: crate::PictureLoad = crate::PictureLoad { loading: gogo_ui::prop::Loading::Eager, load_group: Some(crate::LoadGroup::from_index(0)) };
+            const LOADS: crate::PictureLoads = crate::PictureLoads { pictures: &[("res://assets/a.png", IN_FOREST), ("res://assets/b.png", IN_FOREST)], groups: &["forest"] };
             images.set_loads(&LOADS);
             let mut loader: PictureLoader = PictureLoader::default();
             let past: Instant = Instant::now();
@@ -742,11 +768,24 @@ mod loader {
             assert_eq!(images.groups.take_to_tell(), [(page, forest)]);
             assert!(images.pending_bytes(a).is_none() && images.pending_bytes(b).is_none());
 
+            // A renderer made new: the group loads again, its pictures
+            // sent to the thread anew.
+            images.forget_uploads();
+            loader.forget_requests();
+            assert!(images.groups.is_loading() && images.group_progress(forest).loaded == 0);
+            loader.request_load_groups(&mut images);
+            let deadline: Instant = Instant::now() + Duration::from_secs(5);
+            while images.group_progress(forest).loaded < 2 {
+                assert!(Instant::now() < deadline, "the group never loaded again");
+                let _ = loader.upload_for_draws_until(&mut images, &mut renderer, &gpu.device, &gpu.queue, LazyPictures::OnThread, None, |wanted| wanted.push(c));
+                std::thread::yield_now();
+            }
+
             images.unload_group(forest);
             assert!(images.groups.take_release_due());
             assert_eq!(loader.release_unshown(&mut images, &mut renderer, &gpu.device, |live| live[a.index()] = true), 1, "b: a live page shows a");
             assert!(images.pending_bytes(b).is_some() && images.pending_bytes(c).is_none(), "c is in no group: it stays");
-            assert!(images.is_lazy(b), "shown again, it loads late");
+            assert!(images.can_release(b) && !images.is_lazy(b), "freed again with the last page that shows it; shown again, decoded in that frame, as its `loading` says");
         }
 
         /// A piece of warming whose time is over uploads one of two

@@ -1,0 +1,4 @@
+# The sky is shown first, behind the trees: when a page shows it before
+# the forest is loaded, it may come a frame late.
+[file."sky.png"]
+loading = "lazy"

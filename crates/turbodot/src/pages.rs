@@ -225,11 +225,10 @@ impl ImageTable {
     }
 
     /// Whether the picture loads late, on a thread, at its first show:
-    /// every Image line that names it says `loading=lazy`, its
-    /// `assets.toml` says `load = "lazy"`, or it is of a load group no page
-    /// asked for.
+    /// every Image line that names it says `loading=lazy`, or its
+    /// `assets.toml` says `loading = "lazy"`.
     pub fn is_lazy(&self, key: ImageKey) -> bool {
-        self.is_lazy.get(key.index()).copied().unwrap_or(false) || self.groups.is_of_group_not_asked(key)
+        self.is_lazy.get(key.index()).copied().unwrap_or(false)
     }
 
     /// Whether the picture can show now: its pixels are on the GPU, or it

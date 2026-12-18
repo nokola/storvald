@@ -100,7 +100,8 @@ sub-line.
 | AS9 | **Blur and drop shadow** in the outline format, applied when pixels are made | <span style='color:red'>TODO</span> (soon, small) |
 | AS10 | **Pictures ready to load**: raw or GPU formats (BC7 on a PC, ASTC or ETC2 on a phone) instead of PNG decoding; pictures packed into atlas pages at the build, for sprites | <span style='color:red'>TODO</span> |
 | AS11 | A fast pass for large art (shown first without its filter, or at a low resolution); GPU vectors for huge scenes that zoom each frame (`lyon`, `vello_hybrid`); sound import; text in an SVG | <span style='color:orange'>LATER</span> |
-| AS12 | Pack files of their own, one per load group (a download in parts, art changed without a new program); `load` for sounds | <span style='color:orange'>LATER</span> |
+| AS12 | Pack files of their own, one per load group (a download in parts, art changed without a new program); `load` for sounds | <span style='color:orange'>LATER</span> (2026-12-17: `load` is now `loading` and `load_group`, AS-R13) |
+| AS13 | After the user's look: `assets.toml` documented whole (`docs/assets.md`), its recipes in `docs/COOKBOOK.md`, Storvald's import table over each asset | <span style='color:lightgreen'>DONE</span> 2026-12-17: `docs/assets.md`, every example held by the docs test; four recipes (an SVG, a Rust name, a file's settings, a loading page), their Rust cut from the tour's new `forest` module and its `assets/`; Storvald's table, Setting, Value, Source, a source a path from the project's folder with its line, over the picture or a sound's note, just under the file's tab (CHANGED 2026-12-17 to TOML lines with what each does, AS-R14); `cargo turbodot assets why` names each `assets.toml` from the folder it runs in; a load group loads again after a renderer is made new (`PictureLoader::forget_requests`) |
 
 The first build is AS1 to AS5: Storvald's icons end to end, with its time
 to first paint measured. AS6 to AS8 come next, then AS9 and AS10.
@@ -121,6 +122,9 @@ look.
   not "decoded when the program starts". Why: decoding every picture at
   the start would make the first paint wait for pictures no page shows
   yet.
+  - CHANGED 2026-12-17 (the user: "loading = \"eager\""): the setting is
+    `loading = "eager" | "lazy"`, gogo's own words for an Image's
+    `loading=`, same meanings (AS-R13).
 - <span style='color:deepskyblue'>DECIDED</span> · **AS-R3: one pack,
   the program's file.** Pictures stay inside the program, as before; the
   system reads a picture's bytes when it is decoded, so a start reads
@@ -129,9 +133,14 @@ look.
   a group no page asked for loads late**, as `loading=lazy`, with a line
   in the log, instead of an empty box or a held frame. An unloaded
   group's pictures leave the GPU once no live page shows them.
+  - CHANGED 2026-12-17 (the user picked the separate setting, Claude's
+    pick, which said so): such a picture loads as its own `loading`
+    says, in the frame or late, still with the line in the log. A group
+    no longer makes a picture late on its own.
 - <span style='color:deepskyblue'>DECIDED</span> · **AS-R5: `load =
   "lazy"` and gogo's `loading=lazy` add up**: either makes a picture
   load late.
+  - 2026-12-17: now `loading = "lazy"` in `assets.toml` (AS-R13).
 - <span style='color:deepskyblue'>DECIDED</span> · **AS-R6: the page
   that asks hears `Page::group_loaded`**, at the start of the frame
   after the last upload, also when the group was loaded already. The
@@ -159,3 +168,40 @@ look.
   icon**, drawn in the set's gray (`#8E98A8`, 1.5 wide, round ends):
   `arrow-closed.svg` points right, `arrow-open.svg` down. AS4 said to
   show it to the user first; it was built, and is shown in the summary.
+  - APPROVED 2026-12-17 (the user: "GT46 - looks good").
+- <span style='color:deepskyblue'>DECIDED</span> · **AS-R13: `loading`
+  and `load_group` in place of `load`** (the user, 2026-12-17, asked
+  "load = \"when_frame_needs_it\" instead of \"start\"? also is there ergo
+  issue between the special group names and user-defined load group
+  names?"; picked `loading = "eager"`, and wrote "load_group = \"forest\"?
+  thoughts?"). `load = "forest"` shared one value between two words and
+  every group's name: a typo (`"lasy"`) made a group, `start` and `lazy`
+  could name no group, and a word added later would break a group of
+  that name. `loading = "eager" | "lazy"` takes an Image's own words;
+  `load_group = "forest"` is the code's word (`LoadGroup`,
+  `load_groups::FOREST`, `host.assets.load_group`), where a bare `group`
+  would clash with the atlas groups of AS10. `load_group = ""` puts a
+  file in no group.
+- <span style='color:deepskyblue'>DECIDED</span> · **AS-R14: the import
+  table sits over the asset, just under its tab** (the user: "for each
+  imported asset e.g. svg, have a small section on top, just under the
+  asset with its import settings and souce (/x/y/z/assets.toml) as a
+  table setting | value | source"). Read as: at the pane's top, under the
+  file's tab; a picture shrunk to the pane can't have a box tight under
+  it in gogo (a cap on a Column's stacking axis is G1002). Each kind
+  shows only the settings that apply to it (`picture_scales` only for an
+  SVG kept as a picture); a sound says no setting is used for it yet.
+  For the user's look.
+  - CHANGED 2026-12-17 (the user: "for the import settings table, let's
+    change it to be text instead e.g. svg = "outlines" // <explanation
+    what it does>. source: Turbodot default"; picked "Lines, `#`,
+    links"): a line for each setting, `` `loading = "eager"` # ready in
+    the first frame that shows it, never late. Source:
+    /assets/assets.toml:5 ``, the source a link to its file. `#`, not
+    `//`: `assets.toml` is TOML, so a copied line works pasted into one;
+    no load group shows as `load_group = ""`, as `assets.toml` writes
+    it. Found while writing the words (Claude): an SVG drawn as outlines
+    never goes through the picture loader (the text engine draws it in
+    the frame that shows it), so `loading` and `load_group` change
+    nothing for it; it now shows `svg` alone, its line saying so, and
+    `docs/assets.md` says so too.

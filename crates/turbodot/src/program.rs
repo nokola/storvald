@@ -3122,6 +3122,7 @@ impl<A: App> Program<A> {
     #[cfg(feature = "gpu")]
     pub(crate) fn forget_uploads(&mut self) {
         self.assets.images.forget_uploads();
+        self.pictures.forget_requests();
         self.assets.text_pictures.forget_uploads();
         for (_, page_ui) in self.stack.iter_mut() {
             for picture in page_ui.code_pictures.iter_mut() {

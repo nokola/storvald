@@ -49,8 +49,9 @@ pub enum FileContent {
     /// Its size, then four bytes a pixel, then how it is imported when it
     /// is in a program's `assets/` (`import_settings_text`).
     Picture(WholeSizePx, Vec<u8>, Option<ReadText>),
-    /// A file that does not show: what it is, in words.
-    Note(String),
+    /// A file that does not show: what it is, in words, then how it is
+    /// imported when it is in a program's `assets/` (a sound).
+    Note(String, Option<ReadText>),
 }
 
 /// `1.2 MB`, `340 KB`, `12 bytes`.
@@ -94,14 +95,16 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
     Some(text.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(text))
 }
 
-/// Reads the file at `path` and says what it holds: a Markdown text read
-/// into blocks by `markdown`, the reader of the Document that shows
-/// Markdown, any other text by `code`'s, a `.gogo` file's in gogo's colors.
+/// Reads the file at `path`, in the project's folder `project`, and says
+/// what it holds: a Markdown text read into blocks by `markdown`, the
+/// reader of the Document that shows Markdown, any other text by `code`'s,
+/// a `.gogo` file's in gogo's colors.
 ///
 /// WARNING: reads the disk, decodes pictures and reads texts into blocks:
 /// call it on a thread.
-pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileContent {
-    let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return FileContent::Note(GONE_NOTE.to_string()) };
+pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &TextReader) -> FileContent {
+    let note = |words: String| FileContent::Note(words, None);
+    let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return note(GONE_NOTE.to_string()) };
     let ending: String = ending_of(path);
     let size: String = size_in_words(length);
     let is: String = if ending.is_empty() { size.clone() } else { format!("{} file, {size}", ending.to_uppercase()) };
@@ -109,33 +112,34 @@ pub fn read_file(path: &Path, markdown: &TextReader, code: &TextReader) -> FileC
     let is_svg: bool = ending == "svg";
     let most: u64 = if is_picture { MAX_PICTURE_BYTES } else { MAX_TEXT_BYTES };
     if length > most {
-        return FileContent::Note(format!("{is}\nToo large to show: {} at most.", size_in_words(most)));
+        return note(format!("{is}\nToo large to show: {} at most.", size_in_words(most)));
     }
     let bytes: Vec<u8> = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(why) => return FileContent::Note(format!("{is}\nCan't read file: {why}")),
+        Err(why) => return note(format!("{is}\nCan't read file: {why}")),
     };
-    let settings = || import_settings_text(path, is_svg).map(|text| markdown.read_markdown(text));
+    let settings = || import_settings_text(project, path).map(|text| markdown.read_markdown(text));
     if is_picture {
         return match turbodot::pictures::decode_picture(&bytes) {
             Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
-            Err(why) => FileContent::Note(format!("{is}\nCannot be shown: {why}")),
+            Err(why) => note(format!("{is}\nCannot be shown: {why}")),
         };
     }
     if is_svg {
         return match svg_drawn(path, &bytes) {
             Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
-            Err(why) => FileContent::Note(format!("{is}\nCannot be shown: {}", why.to_text(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))),
+            Err(why) => note(format!("{is}\nCannot be shown: {}", why.to_text(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))),
         };
     }
     match text_of(bytes) {
-        Some(text) if text.is_empty() => FileContent::Note("This file is empty.".to_string()),
+        Some(text) if text.is_empty() => note("This file is empty.".to_string()),
         Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(markdown.read_markdown(text)),
         // A `.gogo` file's words in their colors: kinds, properties,
         // values, comments.
         Some(text) if ending == "gogo" => FileContent::Text(code.read_code(text, Syntax::Gogo)),
         Some(text) => FileContent::Text(code.read_plain(text)),
-        None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file.")),
+        // A sound of a program's `assets/` has its import settings.
+        None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file."), settings()),
     }
 }
 
@@ -171,32 +175,64 @@ fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<(WholeSizePx, Vec<u8>), turbod
     Ok((size, rgba))
 }
 
-/// How the picture at `path` is imported, as Markdown: each setting, its
-/// value and the line of `assets.toml` it comes from, a link that opens
-/// that file. `None` for a picture in no program's `assets/` (no
-/// `assets.toml` at its top). An SVG's settings all; another picture's,
-/// how it loads.
-fn import_settings_text(path: &Path, is_svg: bool) -> Option<String> {
-    use turbodot::import::settings::{From, SettingsOfFiles};
+/// How the asset at `path` is imported, as Markdown: a line for each
+/// setting that applies to it, written as `assets.toml` writes it, with
+/// what it does and its source, the `assets.toml` line it comes from
+/// (`/assets/assets.toml:5`, a path from the project's folder `project`,
+/// a link that opens it) or TurboDot's default:
+/// `` `loading = "lazy"` # decoded on a thread, … Source: … ``. An SVG has
+/// `svg`, and `picture_scales` when it is kept as a picture; a picture
+/// the program decodes has `loading` and `load_group` (not an SVG drawn
+/// as outlines: the text engine draws it in the frame that shows it); a
+/// sound has none yet.
+///
+/// Needed so a person sees why a file loads late or is drawn as pixels,
+/// and where to change it, without reading every `assets.toml` above it.
+/// Each line is TOML, `#` starting its comment, so a copied line works
+/// pasted into an `assets.toml`.
+///
+/// Returns `None` for a file in no program's `assets/` (no `assets.toml`
+/// at its top), or of no kind an asset folder holds (a README).
+fn import_settings_text(project: &Path, path: &Path) -> Option<String> {
+    use turbodot::import::settings::{AssetKind, From, SettingsOfFiles, SvgAs, kind_of};
+    let name: String = path.file_name()?.to_string_lossy().into_owned();
+    let kind: AssetKind = kind_of(&name)?;
     let settings = match SettingsOfFiles::default().settings_of(path)? {
         Ok(settings) => settings,
         Err(errors) => return Some(format!("**Import settings**\n\n{}", errors.iter().map(|e| format!("`{}`", e.to_text(""))).collect::<Vec<_>>().join("\n\n"))),
     };
-    let folder: &Path = path.parent().unwrap_or(path);
-    let mut text: String = String::from("**Import settings**\n\n| Setting | Value | From |\n|---|---|---|\n");
-    for (name, value, from) in settings.lines() {
-        if !is_svg && name != "load" {
-            continue;
-        }
-        let from: String = match from {
+    if kind == AssetKind::Sound {
+        return Some("**Import settings**\n\nNo setting is used for a sound yet: the program plays it from its own file.\n".to_string());
+    }
+    let is_svg: bool = name.to_ascii_lowercase().ends_with(".svg");
+    let is_kept_as_picture: bool = settings.svg.value == SvgAs::Picture;
+    let is_decoded: bool = !is_svg || is_kept_as_picture;
+    let mut text: String = String::from("**Import settings**\n\n");
+    for (setting, value, from) in settings.lines() {
+        let what_it_does: &str = match setting {
+            "svg" if !is_svg => continue,
+            "svg" if is_kept_as_picture => "drawn into pixels by the build, at each size of `picture_scales`",
+            "svg" => "drawn from its shapes in the frame that shows it, sharp at any size; `loading` and `load_group` don't apply",
+            "picture_scales" if is_kept_as_picture => "the sizes the build draws it at, times the SVG's own size",
+            "picture_scales" => continue,
+            "loading" | "load_group" if !is_decoded => continue,
+            "loading" if settings.loading.value == prop::Loading::Lazy => "decoded on a thread, so it shows a frame or more late",
+            "loading" => "ready in the first frame that shows it, never late",
+            "load_group" if settings.load_group.value.is_some() => "loaded ahead and freed together with its group's pictures, when a page asks for the group",
+            "load_group" => "in no load group",
+            _ => "what it does is in TurboDot's docs/assets.md",
+        };
+        // Written `""`, as `assets.toml` writes "in no group", so a copied
+        // line works pasted into one.
+        let value: String = value.unwrap_or_else(|| "\"\"".to_string());
+        let source: String = match from {
             From::Line { file, line } => {
-                let up: usize = folder.strip_prefix(file.parent().unwrap_or(file)).map_or(0, |inside| inside.components().count());
-                let link: String = format!("{}{}", "../".repeat(up), file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-                format!("[{}:{line}]({link})", file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                let inside: String = file.strip_prefix(project).unwrap_or(file).to_string_lossy().replace('\\', "/");
+                format!("[/{inside}:{line}](/{inside})")
             }
             From::Default => "TurboDot's default".to_string(),
         };
-        text.push_str(&format!("| `{name}` | `{value}` | {from} |\n"));
+        text.push_str(&format!("`{setting} = {value}` # {what_it_does}. Source: {source}\n\n"));
     }
     Some(text)
 }
@@ -362,13 +398,13 @@ impl FilePage {
 
     fn start_reading(&mut self, host: &mut Host<AppState>) {
         let (to_page, of_thread) = mpsc::channel();
-        let file: PathBuf = self.folder.join(&self.path);
+        let (project, file): (PathBuf, PathBuf) = (self.folder.clone(), self.folder.join(&self.path));
         let (markdown, code): (TextReader, TextReader) = (host.ui.text_reader(NAMES.markdown), host.ui.text_reader(NAMES.code));
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(read_file(&file, &markdown, &code));
+            let _ = to_page.send(read_file(&project, &file, &markdown, &code));
         });
         self.reading = Some(of_thread);
     }
@@ -385,7 +421,7 @@ impl FilePage {
         let content: FileContent = match reading.recv_timeout(wait) {
             Ok(content) => content,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => FileContent::Note("This file cannot be read now.".to_string()),
+            Err(RecvTimeoutError::Disconnected) => FileContent::Note("This file cannot be read now.".to_string(), None),
         };
         self.reading = None;
         self.show_content(host, content);
@@ -468,6 +504,15 @@ impl FilePage {
         host.ui.set_text(NAMES.find_count, "");
     }
 
+    /// Shows how the file is imported, under the file, when it is in a
+    /// program's `assets/` (`import_settings_text`).
+    fn show_import_settings(&self, host: &mut Host<AppState>, settings: Option<ReadText>) {
+        if let Some(settings) = settings {
+            let folder: PathBuf = self.folder.join(folder_of(&self.path));
+            host.ui.set_read_text_in(NAMES.import_settings, settings, &folder);
+        }
+    }
+
     /// Shows `content` in its box and hides the others. A `.gogo` file's
     /// text has its page beside it, made at its first show.
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
@@ -488,8 +533,10 @@ impl FilePage {
             self.close_find(host);
         }
         host.ui.set_visible(NAMES.text, self.shows_text);
-        host.ui.set_visible(NAMES.picture_side, matches!(content, FileContent::Picture(..)));
-        host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(_)));
+        host.ui.set_visible(NAMES.asset_side, matches!(content, FileContent::Picture(..) | FileContent::Note(..)));
+        host.ui.set_visible(NAMES.picture_room, matches!(content, FileContent::Picture(..)));
+        host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(..)));
+        host.ui.set_visible(NAMES.import_settings, matches!(content, FileContent::Picture(_, _, Some(_)) | FileContent::Note(_, Some(_))));
         match content {
             FileContent::Markdown(read) => {
                 // Its pictures lie beside it.
@@ -506,13 +553,12 @@ impl FilePage {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
                 host.ui.set_picture(NAMES.picture, size, rgba);
-                host.ui.set_visible(NAMES.import_settings, settings.is_some());
-                if let Some(settings) = settings {
-                    let folder: PathBuf = self.folder.join(folder_of(&self.path));
-                    host.ui.set_read_text_in(NAMES.import_settings, settings, &folder);
-                }
+                self.show_import_settings(host, settings);
             }
-            FileContent::Note(words) => host.ui.set_text(NAMES.note, &words),
+            FileContent::Note(words, settings) => {
+                host.ui.set_text(NAMES.note, &words);
+                self.show_import_settings(host, settings);
+            }
         }
         // A save: the words are looked for in the text as it is now.
         if let Some(words) = self.find.as_ref().map(|find| find.words.clone()) {

@@ -534,6 +534,62 @@ pub mod music {
     }
 }
 
+/// Recipes "How do I load a level's art behind a loading screen?" and
+/// "How do I name a picture in Rust?": a page that loads the forest's
+/// pictures (`assets/levels/forest/`, the load group `forest`) and opens
+/// the forest once they are there (`ui/forest_loading_page.gogo`,
+/// `ui/forest_page.gogo`).
+pub mod forest {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui;
+    use crate::ui::load_groups::FOREST;
+
+    /// The forest's loading page: how many of its pictures are loaded.
+    #[derive(Default)]
+    pub struct ForestLoadingPage {
+        shown: Option<GroupProgress>,
+    }
+
+    impl Page<AppState> for ForestLoadingPage {
+        const PAGE: &'static BuiltPage = &ui::forest_loading_page::PAGE;
+        type Handler = ui::forest_loading_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.assets.load_group(FOREST);
+        }
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            let progress: GroupProgress = host.assets.group_progress(FOREST);
+            if self.shown != Some(progress) {
+                self.shown = Some(progress);
+                host.ui.set_text(ui::forest_loading_page::NAMES.progress, &format!("{} of {} pictures", progress.loaded, progress.total));
+            }
+        }
+
+        fn group_loaded(&mut self, host: &mut Host<AppState>, _group: LoadGroup) {
+            host.nav.go(ForestPage);
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+    }
+
+    /// The forest: its pictures, loaded.
+    pub struct ForestPage;
+
+    impl Page<AppState> for ForestPage {
+        const PAGE: &'static BuiltPage = &ui::forest_page::PAGE;
+        type Handler = ui::forest_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.runtime.set_prop(ui::forest_page::NAMES.badge, prop::SOURCE, ui::assets::icons::STAR);
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+    }
+}
+
 /// Recipe "How do I open a page with no slow first frame?": a cached
 /// page the home page makes ahead (`ui/help_page.gogo`).
 pub mod help {
@@ -3313,6 +3369,52 @@ mod tests {
         assert_eq!(program.take_sound_ask(), Some(turbodot::SoundAsk::PlayMusic(MENU_MUSIC)));
         assert_eq!(program.take_sound_ask(), Some(turbodot::SoundAsk::StopMusic));
         assert_eq!(MENU_MUSIC.check_playable(), Ok(()), "a file this build plays");
+    }
+
+    /// Recipe "How do I load a level's art behind a loading screen?": the
+    /// loading page asks for the forest, whose two pictures are on no GPU
+    /// yet: frames keep coming, and the page says none is loaded. The
+    /// build names the group, and each of its pictures loads as its
+    /// `assets.toml` says.
+    #[test]
+    fn the_loading_page_asks_for_the_forest() {
+        use crate::forest::ForestLoadingPage;
+        const LOADING: ui::forest_loading_page::Names = ui::forest_loading_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(ForestLoadingPage::default());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().text_of(LOADING.progress), Some("0 of 2 pictures"));
+        assert!(program.is_loading_pictures(), "frames come while the forest loads");
+        assert_eq!(ui::PICTURE_LOADS.groups, ["forest"]);
+        let lazy: Vec<&str> = ui::PICTURE_LOADS.pictures.iter().filter(|(_, load)| load.loading == turbodot::gogo::prop::Loading::Lazy).map(|(path, _)| *path).collect();
+        assert_eq!(lazy, ["res://assets/levels/forest/sky.png"], "the folder's own `assets.toml`");
+    }
+
+    /// Recipes "How do I load a level's art behind a loading screen?" and
+    /// "How do I name a picture in Rust?": once a GPU has the forest's
+    /// pictures, the loading page opens the forest, whose badge shows the
+    /// star its code names.
+    ///
+    /// Ignored unless asked for: needs a GPU adapter.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn the_forest_opens_once_its_pictures_are_loaded() {
+        use crate::forest::{ForestLoadingPage, ForestPage};
+        const FOREST: ui::forest_page::Names = ui::forest_page::NAMES;
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = started();
+        program.go(ForestLoadingPage::default());
+        let deadline: std::time::Instant = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while program.page::<ForestPage>().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the forest never opened");
+            frame(&mut program, 0.016);
+            let _ = gpu.draw_program(&mut program);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let_the_slides_end(&mut program);
+        let forest = program.ui();
+        let badge: Option<turbodot::gogo::ImageKey> = forest.kept.look().get(&forest.page, FOREST.badge, prop::SOURCE);
+        assert_eq!(badge, Some(ui::assets::icons::STAR));
     }
 
     #[test]

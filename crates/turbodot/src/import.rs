@@ -125,42 +125,45 @@ pub fn asset_names(assets: &settings::AssetFolder) -> Result<Vec<(String, gogo_u
     if errors.is_empty() { Ok(names) } else { Err(errors) }
 }
 
-/// The Rust code of when a program's pictures load, as a build writes it
+/// The Rust code of how a program's pictures load, as a build writes it
 /// beside its pages: `PICTURE_LOADS` (`turbodot::PictureLoads`), with
-/// each picture of `assets/` whose `load` is not `"start"`, and a module
-/// `load_groups` with each group's Rust name, its name in capitals
-/// (`load_groups::FOREST` for `load = "forest"`).
+/// each picture of `assets/` that is `loading = "lazy"` or in a
+/// `load_group`, and a module `load_groups` with each group's Rust name,
+/// its name in capitals (`load_groups::FOREST` for `load_group =
+/// "forest"`).
 ///
 /// Needed so code names a group in Rust: a group renamed in
 /// `assets.toml` is a build error where code asks for it.
 ///
-/// Gotcha: `load` is for pictures. A sound's is read, shown by `why`,
-/// and not used: a sound is read from the program's file when it plays.
+/// Gotcha: `loading` and `load_group` are for pictures. A sound's are
+/// read, shown by `why`, and not used: a sound is read from the
+/// program's file when it plays.
 pub fn picture_loads_code(assets: &settings::AssetFolder) -> String {
-    let mut loads: Vec<(&str, settings::Load)> = Vec::new();
+    let mut loads: Vec<(&str, gogo_ui::prop::Loading, Option<String>)> = Vec::new();
     for inside in assets.files() {
         let file: &str = inside.rsplit_once('/').map_or(inside.as_str(), |(_, file)| file);
         if settings::kind_of(file) != Some(settings::AssetKind::Picture) {
             continue;
         }
-        let load: settings::Load = assets.settings_of(inside).load.value;
-        if load != settings::Load::Start {
-            loads.push((inside, load));
+        let settings: settings::AssetSettings = assets.settings_of(inside);
+        if settings.loading.value == gogo_ui::prop::Loading::Lazy || settings.load_group.value.is_some() {
+            loads.push((inside, settings.loading.value, settings.load_group.value));
         }
     }
-    let mut groups: Vec<&str> = loads.iter().filter_map(|(_, load)| match load {
-        settings::Load::Group(name) => Some(name.as_str()),
-        _ => None,
-    }).collect();
+    let mut groups: Vec<&str> = loads.iter().filter_map(|(_, _, group)| group.as_deref()).collect();
     groups.sort_unstable();
     groups.dedup();
-    let mut code: String = String::from("/// When the pictures of `assets/` load, as their `assets.toml` says: each one whose `load` is not `\"start\"`, and the load groups.\npub static PICTURE_LOADS: turbodot::PictureLoads = turbodot::PictureLoads { pictures: &[");
-    for (inside, load) in &loads {
-        let how: String = match load {
-            settings::Load::Group(name) => format!("turbodot::PictureLoad::Group(turbodot::LoadGroup::from_index({}))", groups.iter().position(|group| group == name).unwrap_or(0)),
-            _ => "turbodot::PictureLoad::Lazy".to_string(),
+    let mut code: String = String::from("/// How the pictures of `assets/` load, as their `assets.toml` says: each one that is `loading = \"lazy\"` or in a `load_group`, and the load groups.\npub static PICTURE_LOADS: turbodot::PictureLoads = turbodot::PictureLoads { pictures: &[");
+    for (inside, loading, group) in &loads {
+        let loading: &str = match loading {
+            gogo_ui::prop::Loading::Lazy => "Lazy",
+            gogo_ui::prop::Loading::Eager => "Eager",
         };
-        code.push_str(&format!("({:?}, {how}), ", format!("res://assets/{inside}")));
+        let group: String = match group {
+            Some(name) => format!("Some(turbodot::LoadGroup::from_index({}))", groups.iter().position(|group| group == name).unwrap_or(0)),
+            None => "None".to_string(),
+        };
+        code.push_str(&format!("({:?}, turbodot::PictureLoad {{ loading: turbodot::gogo::prop::Loading::{loading}, load_group: {group} }}), ", format!("res://assets/{inside}")));
     }
     code.push_str("], groups: &[");
     for group in &groups {
@@ -168,9 +171,9 @@ pub fn picture_loads_code(assets: &settings::AssetFolder) -> String {
     }
     code.push_str("] };\n\n");
     if !groups.is_empty() {
-        code.push_str("/// The program's load groups by name (`assets.toml`'s `load = \"forest\"` is `FOREST`): what `host.assets.load_group` takes.\n#[allow(dead_code)]\npub mod load_groups {\n");
+        code.push_str("/// The program's load groups by name (`assets.toml`'s `load_group = \"forest\"` is `FOREST`): what `host.assets.load_group` takes.\n#[allow(dead_code)]\npub mod load_groups {\n");
         for (index, group) in groups.iter().enumerate() {
-            code.push_str(&format!("    /// `load = {group:?}`\n    pub const {}: turbodot::LoadGroup = turbodot::LoadGroup::from_index({index});\n", group.to_ascii_uppercase()));
+            code.push_str(&format!("    /// `load_group = {group:?}`\n    pub const {}: turbodot::LoadGroup = turbodot::LoadGroup::from_index({index});\n", group.to_ascii_uppercase()));
         }
         code.push_str("}\n\n");
     }
@@ -562,20 +565,20 @@ mod tests {
         assert!(errors[0].message.contains("`icons/save.png` and `icons/save.svg` would both be `assets::icons::SAVE`"), "{}", errors[0].message);
     }
 
-    /// A picture of `assets/` whose `load` is not `"start"` is in the
-    /// build's `PICTURE_LOADS`, and each group gets a Rust name; a sound's
-    /// `load` is left out.
+    /// A picture of `assets/` that is `loading = "lazy"` or in a
+    /// `load_group` is in the build's `PICTURE_LOADS`, with both, and each
+    /// group gets a Rust name; a sound's settings are left out.
     #[test]
     fn the_build_names_each_load_group_and_each_picture_that_loads_late() {
         let root: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_picture_loads_{}", std::process::id())).join("assets");
         let _ = std::fs::remove_dir_all(&root);
         for (name, text) in [
-            ("assets.toml", "[[rule]]\nfiles = \"sky.png\"\nload = \"lazy\"\n"),
+            ("assets.toml", "[[rule]]\nfiles = \"sky.png\"\nloading = \"lazy\"\n"),
             ("sky.png", ""),
             ("icon.svg", ""),
-            ("levels/cave/assets.toml", "load = \"cave\"\n"),
+            ("levels/cave/assets.toml", "load_group = \"cave\"\nloading = \"lazy\"\n"),
             ("levels/cave/rock.png", ""),
-            ("levels/forest/assets.toml", "load = \"forest\"\n"),
+            ("levels/forest/assets.toml", "load_group = \"forest\"\n"),
             ("levels/forest/tree.png", ""),
             ("levels/forest/wind.ogg", ""),
         ] {
@@ -586,9 +589,9 @@ mod tests {
         let assets: settings::AssetFolder = settings::AssetFolder::read(&root).expect("reads");
         let code: String = picture_loads_code(&assets);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(code.contains(r#"pictures: &[("res://assets/levels/cave/rock.png", turbodot::PictureLoad::Group(turbodot::LoadGroup::from_index(0))), ("res://assets/levels/forest/tree.png", turbodot::PictureLoad::Group(turbodot::LoadGroup::from_index(1))), ("res://assets/sky.png", turbodot::PictureLoad::Lazy), ], groups: &["cave", "forest", ] }"#), "{code}");
+        assert!(code.contains(r#"pictures: &[("res://assets/levels/cave/rock.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: Some(turbodot::LoadGroup::from_index(0)) }), ("res://assets/levels/forest/tree.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Eager, load_group: Some(turbodot::LoadGroup::from_index(1)) }), ("res://assets/sky.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: None }), ], groups: &["cave", "forest", ] }"#), "{code}");
         assert!(code.contains("pub const CAVE: turbodot::LoadGroup = turbodot::LoadGroup::from_index(0);") && code.contains("pub const FOREST: turbodot::LoadGroup = turbodot::LoadGroup::from_index(1);"), "{code}");
-        assert!(!code.contains("wind"), "a sound's `load` is not used: {code}");
+        assert!(!code.contains("wind") && !code.contains("icon.svg"), "a sound's settings are not used, and an eager picture in no group needs no line: {code}");
     }
 
     #[test]

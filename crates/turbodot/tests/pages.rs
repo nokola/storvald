@@ -684,6 +684,42 @@ View page background=#F0F0F0 {
     assert_eq!(at(10.0, 14.0), ACCENT, "accent around the check mark");
 }
 
+/// The CPU draws a dashed box at 1.5 pixels an epx as the GPU does: each
+/// of its four sides 2 pixels thick (`gogo_ui::draw::border_dash_px_box`).
+///
+/// Red when the CPU snaps a dash's two edges on their own, as it does a
+/// plate's: the box's left and top sides come out 1 pixel thick, its
+/// right and bottom 2.
+#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[test]
+fn the_cpu_draws_a_dashed_box_one_thickness_on_all_four_sides() {
+    let px_per_epx: PxPerEpx = PxPerEpx(1.5);
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    // A box 32 by 14 epx at an odd place, (11, 17), its border one long
+    // dash all the way round.
+    stack.add(PageUi::new(page(r#"
+View page background=#FFFFFF {
+    Rectangle r 32x14, margin_left=11, margin_top=17, halign=left, valign=top,
+        border_thickness=1, border_color=#000000FF, border_dash=[100]
+}
+"#)));
+    stack.frame(0.0, SIZE, px_per_epx, &platform(), &assets);
+    let lists: Vec<(&[gogo_ui::Draw], &Page)> = stack.draws().into_iter().map(|(draws, page, _)| (draws, page)).collect();
+    let picture: turbodot::Picture = turbodot::debug_cpu_picture_of_lists(&lists, &mut assets.text.borrow_mut(), None, px_per_epx, SIZE);
+    let is_dark = |x: u32, y: u32| -> bool {
+        let pixel: [u8; 4] = picture.at(x, y);
+        pixel[0] < 0x80 && pixel[1] < 0x80 && pixel[2] < 0x80
+    };
+    // In pixels the box is 17..65 across and 26..47 down; its middle is
+    // (41, 36).
+    let top: usize = (20..36).filter(|&y| is_dark(41, y)).count();
+    let bottom: usize = (36..55).filter(|&y| is_dark(41, y)).count();
+    let left: usize = (10..41).filter(|&x| is_dark(x, 36)).count();
+    let right: usize = (41..75).filter(|&x| is_dark(x, 36)).count();
+    assert_eq!([top, right, bottom, left], [2, 2, 2, 2], "each side's thickness in pixels: top, right, bottom, left");
+}
+
 /// The CPU draws a line through struck words (`~~words~~`), as the GPU
 /// does: a row of their red across most of the word, between its letters'
 /// top and bottom.

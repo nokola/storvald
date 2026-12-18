@@ -104,25 +104,27 @@ A program you ship does not need it: its build imports its pages' SVGs.
 
 The file can't be read as TOML: a quote not closed, a table named twice,
 a value with no key. The message gives the reader's words and the line.
-An `assets.toml` holds settings (`load = "lazy"`), `[[rule]]` tables and
-`[file."name"]` tables, as in this one:
+An `assets.toml` holds settings (`loading = "lazy"`), `[[rule]]` tables
+and `[file."name"]` tables, as in this one:
 
 ```toml
-load = "start"
+loading = "lazy"
 
 [[rule]]
 files = "levels/forest/**"
-load = "forest"
+load_group = "forest"
 
 [file."hero.svg"]
 svg = "picture"
 ```
 
+Every setting, and where each is written: [assets.md](assets.md).
+
 ## A0102 — a name in `assets.toml` that is no setting
 
-A key is not one of the settings: `svg`, `picture_scales` and `load`
-(and `files` in a `[[rule]]`). Usually a typo (`laod`); the message names
-the key and lists the settings. A name the import does not know would do
+A key is not one of the settings: `svg`, `picture_scales`, `loading` and
+`load_group` (and `files` in a `[[rule]]`). Usually a typo (`laoding`);
+the message names the key and lists the settings. A name the import does not know would do
 nothing, so it is refused instead.
 
 ## A0103 — a setting's value it does not take
@@ -132,10 +134,13 @@ nothing, so it is refused instead.
 - `picture_scales` is a list of numbers above 0 and up to 16: the sizes
   an SVG kept as a picture is drawn at, times its own (`[1, 2]`, the
   default).
-- `load` is `"start"` (before the first frame that shows it, the
-  default), `"lazy"` (at its first show, on a thread: it shows a frame or
-  more later) or a group's name in lowercase letters, digits and `_`
-  (`"forest"`): loaded when the program asks for the group.
+- `loading` is `"eager"` (decoded in the first frame that shows it, the
+  default) or `"lazy"` (on a thread from its first show: it shows a frame
+  or more later), the words of an Image's `loading=`.
+- `load_group` is a group's name in lowercase letters, digits and `_`, a
+  letter first (`"forest"`): the file loads with the group when a page
+  asks for it. `""` puts it in no group. The build names each group in
+  Rust in capitals, so two names that differ by case alone are one.
 
 ## A0104 — a `[[rule]]` or a `[file."…"]` written wrong
 

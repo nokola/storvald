@@ -7,7 +7,8 @@
 //!
 //! What counts as a gogo example: a fenced block tagged `gogo` in the
 //! README, `docs/gogo-spec.md`, `docs/REFERENCE.md`, `docs/COOKBOOK.md`,
-//! `docs/gogo-errors.md` and `docs/cards/`. A block tagged `text` (or
+//! `docs/gogo-errors.md`, `docs/asset-errors.md`, `docs/assets.md` and
+//! `docs/cards/`. A block tagged `text` (or
 //! another language) is not an example. Every block in those files says
 //! its language: one tagged `kdl` or with no tag fails, so each gogo
 //! example shows gogo's colors where Markdown is read (Storvald, the
@@ -284,7 +285,7 @@ fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn checked_files() -> Vec<(PathBuf, String)> {
     let root: PathBuf = repo_root();
     let mut out: Vec<(PathBuf, String)> = Vec::new();
-    for name in ["README.md", "docs/gogo-spec.md", "docs/REFERENCE.md", "docs/COOKBOOK.md", "docs/gogo-errors.md", "docs/asset-errors.md"] {
+    for name in ["README.md", "docs/gogo-spec.md", "docs/REFERENCE.md", "docs/COOKBOOK.md", "docs/gogo-errors.md", "docs/asset-errors.md", "docs/assets.md"] {
         out.push((root.join(name), name.to_string()));
     }
     let cards_dir: PathBuf = root.join("docs/cards");

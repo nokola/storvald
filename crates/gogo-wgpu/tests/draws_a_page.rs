@@ -152,6 +152,51 @@ fn a_page_drawn_to_a_texture_shows_its_plate_and_its_text() {
     assert_eq!(log.lock().expect("the log").as_slice(), ["begin Pass", "text", "end Pass", "begin Atlas", "end Atlas", "begin Upload", "end Upload"]);
 }
 
+/// A box 32 by 14 epx at an odd place, (11, 17), its border one long
+/// dash all the way round, on white.
+const DASHED_BOX: &str = r#"
+View v background=#FFFFFF {
+    Rectangle r 32x14, margin_left=11, margin_top=17, halign=left, valign=top,
+        border_thickness=1, border_color=#000000FF, border_dash=[100]
+}
+"#;
+
+/// A dashed box drawn at 1.5 pixels an epx: each of its four sides is 2
+/// pixels thick (`gogo_ui::draw::border_dash_px_box`).
+///
+/// Red when the renderer snaps a dash's two edges on their own, as it
+/// does a plate's: the box's left and top sides come out 1 pixel thick,
+/// its right and bottom 2.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_dashed_box_is_one_thickness_on_all_four_sides() {
+    let compiled: Compiled = compile(DASHED_BOX, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let text: RefCell<TextEngine> = engine();
+    let px_per_epx: PxPerEpx = PxPerEpx(1.5);
+    let runtime: Runtime = Runtime::new(&page);
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, TILE.w as f32 / 1.5, TILE.h as f32 / 1.5);
+    let measure = EpxMeasure { engine: &text, px_per_epx, font: None, images: &[] };
+    let kept: KeptFrame = KeptFrame::fresh(&page, resolve(&page, &runtime), screen, &measure);
+    let draws: Vec<Draw> = draw(&page, kept.frame());
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, px_per_epx, PointEpx::ZERO, TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    let is_dark = |x: u32, y: u32| -> bool {
+        let i: usize = ((y * TILE.w + x) * 4) as usize;
+        pixels[i] < 0x80 && pixels[i + 1] < 0x80 && pixels[i + 2] < 0x80
+    };
+    // In pixels the box is 17..65 across and 26..47 down; its middle is
+    // (41, 36).
+    let top: usize = (20..36).filter(|&y| is_dark(41, y)).count();
+    let bottom: usize = (36..55).filter(|&y| is_dark(41, y)).count();
+    let left: usize = (10..41).filter(|&x| is_dark(x, 36)).count();
+    let right: usize = (41..75).filter(|&x| is_dark(x, 36)).count();
+    assert_eq!([top, right, bottom, left], [2, 2, 2, 2], "each side's thickness in pixels: top, right, bottom, left");
+}
+
 /// Two pictures side by side, each in a rect of 40 x 40 epx. An Image
 /// letterboxes its picture unless it says otherwise.
 const ALBUM: &str = r#"
