@@ -82,7 +82,10 @@ sub-line.
 | CL27 | The chat shows a conversation in one growing `Document` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL28 | Storvald's copy of a chat: what it keeps, and how it opens fast | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
 | CL29 | Nothing of this slows Storvald's start | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
-| CL30 | A session's folder: date and time, then Claude's name | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL30 | A session's folder: date and time, then Claude's name | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): a name asked at the start, may stay empty; never renamed |
+| CL31 | Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user); changes CL24 |
+| CL32 | The system set is saved, restored, and offered to a pool that each Storvald version carries | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user) |
+| CL33 | Storvald writes `.claude/settings.local.json` once per project | <span style='color:deepskyblue'>DECIDED</span> 2026-12-18 (the user): asked once for a project that exists, at once for a new one |
 
 ## How Storvald runs Claude Code
 
@@ -493,6 +496,9 @@ user's PC:
   - A session folder lists several conversations: one piece of work
     spans several (TODO-main.md: "Task as the unit, not session").
   - DECIDED 2026-12-18 (the user, Q7): "layout works".
+  - CHANGED 2026-12-18 by CL31: rules, memory and skills move into
+    `.claude/`, in folders by author; the system level moves to
+    `~/.claude/`. Sessions stay in `.storvald/sessions/`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **CL25: The chat's first cut: auto mode decides, nothing is asked.**
   PROPOSED: the chat of CL1 starts `claude -p` with `--permission-mode
@@ -604,6 +610,116 @@ user's PC:
   Why only once it ended (Claude's detail, to be checked by the user):
   while it runs, Claude writes its session notes, and the
   `SessionStart` hook reads them, by the folder's path.
+  - DECIDED 2026-12-18 (the user), in place of the above: "let's keep
+    the folder name. and have a session name when we create new
+    session, empty will mean claude auto-names and folder is just
+    date+time." So "+ New session" asks for a name, which may stay
+    empty. A folder is named once and never renamed: date and time,
+    then the name typed (`2026-12-18-2214-boss-fight`), or date and
+    time alone when none was typed (`2026-12-18-2214`), when Claude
+    Code names the session itself. Set aside: renaming the folder once
+    the session ends, at its first pause, or at once.
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL31: Rules, memory and skills live in `.claude/`, one topic a file, in a folder by author.**
+  The user, 2026-12-18, after step 1 put every rule in one file of 438
+  lines: "I think rules/project/... is better now that I saw the git
+  diff, otherwise we get huge files", and "goal is easy to
+  use/read/write/maintain ... what happens if user runs claude outside
+  of storvald?"
+  Facts read 2026-12-18 in Claude Code's docs (memory, permissions,
+  plugins and hooks pages):
+  - Every `.md` under `.claude/rules/` loads at the start, "discovered
+    recursively". A file with `paths:` at its top loads only when
+    Claude reads or edits a matching file. `~/.claude/rules/` "apply to
+    every project".
+  - An `@` import names one file; no folder, no pattern.
+  - A plugin cannot carry text that always loads: "put them in a
+    skill".
+  - `autoMemoryDirectory` is read from any settings file and must be
+    absolute or start with `~/`.
+  - A deny rule always beats an allow rule; `/x` in a project's
+    settings is from the project's folder.
+  So rules outside `.claude/` would need an `@` line kept for every
+  file, and a `claude` started outside Storvald misses a file without
+  one. Other AIs cannot take folders either: Storvald writes their file
+  (`AGENTS.md`) from these folders, wherever they are.
+  The shape, the same at the project and the system level:
+
+  ```text
+  rules/human/<topic>.md    the person's; Claude cannot edit them
+  rules/ai/<topic>.md       Claude's; each line dated, with the person's words
+  memory/human/             MEMORY.md and a file a fact, the person's
+  memory/ai/                Claude Code's own memory: MEMORY.md and a file a fact
+  skills/<name>/SKILL.md
+  ```
+
+  - The project level is the project's `.claude/`, with `CLAUDE.md`
+    (who writes where, `@memory/human/MEMORY.md`), `settings.json` (deny
+    `Edit` on `rules/human/**` and `memory/human/**`) and
+    `settings.local.json` (this PC's `autoMemoryDirectory`, CL33).
+    `.storvald/` keeps only `sessions/` (CL30), with `notes-human.md`
+    and `notes-ai.md`.
+  - The system level is `~/.claude/` (S1): every `claude` on the PC
+    loads it, in Storvald or not. Set aside: `%APPDATA%\Storvald\`
+    joined into each start by Storvald (S2), which `claude` outside
+    Storvald never sees.
+  - Folders by author, not `code.md` beside `code-ai.md`: a deny rule
+    cannot say "all but `*-ai.md`".
+  - To check in a real run: whether Claude Code guards writes inside
+    `.claude/` (then `rules/ai/` and `memory/ai/` need an allow rule),
+    and whether subfolders of `~/.claude/rules/` load.
+  DECIDED 2026-12-18 (the user): "yes", with the names `human/` and
+  `ai/` (the user's words in CL9: "some set by human some by AI").
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL32: The system set is saved, restored, and offered to a pool that each Storvald version carries.**
+  The user, 2026-12-18: "I also need the system ones to be able to be
+  somehow saved/restored/contributed to a pool for inclusion for
+  futuer storvald versions (each version will carry a set)".
+  PROPOSED (Claude):
+  - The pool is a folder of the Storvald repository,
+    `crates/storvald/system/`, with `rules/` and `skills/`; today's
+    `crates/storvald/skills/` moves into it. Every build carries the
+    folder, so each version has its set; Git keeps the pool's history.
+  - Storvald keeps each version's set it ran in
+    `%LOCALAPPDATA%\Storvald\shipped\<version>\`. The current set's
+    rules go into `~/.claude/rules/storvald/`, which Claude cannot
+    edit, so they load in every `claude`; its skills stay the plugin
+    `storvald` (`/storvald:doc`). "One step back" (TODO-main.md) picks
+    the previous version's set.
+  - Save: when the person's system folders changed
+    (`~/.claude/rules/human`, `rules/ai`, `memory/`, `skills/`), Storvald
+    saves a copy at its start and after each session, in
+    `%LOCALAPPDATA%\Storvald\saves\<date>-<time>\`, the last 30 kept.
+    Not Git in `~/.claude`: it also holds Claude Code's sign-in and
+    history.
+  - Restore: a save picked on the System list; the current state is
+    saved first. Export and import: one zip file, for another PC.
+  - Offer: each rules file, skill and fact of the person's gets "Offer
+    to Storvald". Today Storvald copies it into the pool folder of the
+    person's Storvald clone, a change they review and commit; they see
+    the text first (the repository is public, and AI rules quote the
+    person). For other people: a pull request, LATER, its own design.
+    When a version ships something offered, Storvald offers to remove
+    the person's copy of the same name, so nothing loads twice.
+  Concern: `~/.claude/rules/storvald/` loads in every Claude Code
+  session on the PC, work outside Storvald included.
+  - DECIDED 2026-12-18 (the user): "yes".
+
+- <span style='color:deepskyblue'>DECIDED</span> **CL33: Storvald writes `.claude/settings.local.json` once per project.**
+  PROPOSED (Claude): it holds `autoMemoryDirectory`, which must be an
+  absolute path, so it cannot be checked in. Storvald's own sessions
+  get the path when Storvald starts them; the file matters only for
+  `claude` run outside Storvald, whose memory otherwise goes to Claude
+  Code's own folder (`~/.claude/projects/<project>/memory/`). The user
+  asked 2026-12-18: "why do we need thsi again?"; waits for the user.
+  - DECIDED 2026-12-18 (the user): "I propose write it first time when
+    opening existing, unless already the case. for new projects, do it
+    automatically". So a project that exists: the first time Storvald
+    opens it, unless the file already holds `autoMemoryDirectory`, one
+    question: "Keep Claude's memory for this project inside the
+    project?". A project Storvald makes: written at once. Storvald
+    adds the file to the project's `.gitignore` if Git does not ignore
+    it yet.
 
 ## Questions for the user
 
