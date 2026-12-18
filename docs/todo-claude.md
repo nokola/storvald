@@ -73,6 +73,12 @@ sub-line.
 | CL18 | Memory checked into a public repository | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); open (Q5) |
 | CL19 | A first trial in the Storvald repository, before any screen exists | <span style='color:red'>TODO</span> PROPOSED 2026-12-15 (Claude); the user has not answered (Q2) |
 | CL20 | Other AIs read the same files | <span style='color:orange'>LATER</span> not designed |
+| CL21 | The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files | <span style='color:red'>TODO</span> the user's idea 2026-12-18; names and order PROPOSED (Claude) |
+| CL22 | The Agents list comes from `claude agents --json --cwd <project>` | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL23 | "New session" and "New terminal" first open a terminal window outside Storvald | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL24 | Where each level's files lie on disk | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude), an example for review |
+| CL25 | The chat's first cut: auto mode decides, nothing is asked | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
+| CL26 | The order of building | <span style='color:red'>TODO</span> PROPOSED 2026-12-18 (Claude) |
 
 ## How Storvald runs Claude Code
 
@@ -323,6 +329,145 @@ The user has not said (Q1).
   `CLAUDE.md` exists (since 2.1.277); Codex reads `AGENTS.md`; Gemini
   CLI reads `GEMINI.md` unless told another name. Not designed.
 
+## The side pane and the order of building (2026-12-18)
+
+Facts read 2026-12-18 in `claude --help` of version 2.1.348 on the
+user's PC:
+
+- `claude agents --json` does "Print active sessions (interactive and
+  background) as a JSON array and exit (for scripts; works without a
+  terminal)". `--cwd <path>` keeps the ones started under a folder.
+  Each has `pid`, `cwd`, `kind`, `startedAt`, `sessionId`, `name` and
+  `status` (`idle` and `busy` seen). A session open in VS Code is in it.
+  One call took 0.17 s.
+- `--permission-prompts none` with `-p`: "anything that would prompt is
+  denied automatically; the permission mode still decides everything
+  else".
+- `-n, --name <name>` names a session, as `/resume` and `claude agents`
+  show it.
+
+- <span style='color:red'>TODO</span> **CL21: The project page's side pane lists five things: Agents, Terminals, Todos, Skills & rules, Files.**
+  The user, 2026-12-18: "for the File pane I propose to have multiple
+  roots - Intelligence - will track open sessions with claude code (and
+  maybe other AIs in the future. Will also have option for "new
+  session" - Skills/memory/system - showing the various skills etc. -
+  TODO-s - a file view filtered down to todo*.md only - Terminals - for
+  starting new terminal window - Files - the current files tree".
+  PROPOSED (Claude):
+  - One Tree; each list is a row at level 0 that opens like a folder.
+    The order: Agents, Terminals, Todos, Skills & rules, Files. Files is
+    last because it is the longest: opened deep, it would push the
+    others out of view.
+  - "Agents" for the user's "Intelligence": it says what the rows are,
+    and matches `claude agents`. "Skills & rules" holds System and
+    Project, each with Rules, Memory and Skills.
+  - Todos lists every `todo*.md` with its progress; closed trackers
+    (`todo-DONE-*.md`) sit in a "Done" row at its end.
+  - "+ New session" and "+ New terminal" are rows, so the keyboard
+    reaches them.
+  - A row's key carries its list (`files/src/main.rs`,
+    `agents/<session id>`): a todo file is in two lists.
+  - The pane's tab title "Files" no longer fits; its new name and its
+    icon (GT52 in todo-gogo-tools.md) are settled with this.
+  Concern: an Agents row can still scroll out of view under a tall open
+  Files list. If that bites, the Tree keeps an open list's own row at
+  its top while its rows scroll (a gogo design, to the user first).
+  Mock-up: `side-pane.txt` in the example of CL24.
+
+- <span style='color:red'>TODO</span> **CL22: The Agents list comes from `claude agents --json --cwd <project>`.**
+  PROPOSED: a thread runs it every 2 seconds while the project's page
+  shows, and wakes the window only when the list changed. It lists
+  sessions started anywhere: Storvald, a terminal, VS Code. A session
+  running elsewhere shows read-only ("in VS Code, idle"): two programs
+  typing into one conversation would mix it up. Past sessions sit in an
+  "Earlier" row: those Storvald started, from its session folders
+  (CL24). Claude Code keeps past sessions only in its own transcript
+  files, whose format is not documented.
+
+- <span style='color:red'>TODO</span> **CL23: "New session" and "New terminal" first open a terminal window outside Storvald.**
+  PROPOSED: "New session" starts the interactive `claude` with `--name`,
+  `--session-id` and the level files of CL16, in a new terminal window
+  in the project's folder; it shows in Agents at once (CL22). "New
+  terminal" starts `pwsh` there. Why first: every Claude Code screen
+  works on day one, it is plain interactive use of the plan (CL1's
+  concern about a meter for `-p`), and the Agents and Terminals lists
+  are tried before the chat exists.
+  Gotcha: once Windows Terminal hosts such a window, Storvald may fail
+  to bring it to the front; a press on its row then shows nothing.
+  Later: the chat in Storvald (CL1) takes over "New session"; a terminal
+  inside Storvald (CL3) takes over "New terminal".
+
+- <span style='color:red'>TODO</span> **CL24: Where each level's files lie on disk.**
+  PROPOSED, an example for review (made 2026-12-18 in Claude's
+  scratchpad, not kept in this repository):
+
+  ```text
+  %LOCALAPPDATA%\Storvald\shipped\<version>\   storvald.exe writes it; read-only
+      .claude-plugin\plugin.json               a plugin named "storvald" (Q4)
+      rules-storvald.md                        where the AI writes what it learns
+      skills\<name>\SKILL.md                   /storvald:doc and the others
+  %APPDATA%\Storvald\                          the person's system level; no Git
+      rules-system.md, rules-system-ai.md
+      memory-system.md
+      memory-system-ai\MEMORY.md               and one file a fact
+      .claude\skills\<name>\SKILL.md           the person's own; plain names
+  <project>\                                   in the project's Git
+      CLAUDE.md                                @ lines to the three .storvald files
+      .claude\settings.json                    Edit deny rules on the person's files
+      .claude\skills\<name>\SKILL.md           project skills
+      .storvald\rules-project.md, rules-project-ai.md
+      .storvald\memory-project.md
+      .storvald\memory-project-ai\MEMORY.md    and one file a fact; *.private.md ignored
+      .storvald\sessions\<date>-<name>\        ignored by Git
+          session.toml                         its Claude conversation ids
+          memory-session.md, memory-session-ai.md
+          chat.jsonl                           Storvald's copy of the stream
+  %LOCALAPPDATA%\Storvald\run\<session id>\    made at each start of claude
+      system.md                                --append-system-prompt-file
+      settings.json                            --settings: memory folder, hook, denies
+  ```
+
+  Choices in it:
+  - Q3: Claude Code's own memory, moved into the project by
+    `autoMemoryDirectory`, so Claude Code keeps writing memory by itself.
+  - Q4: a plugin, so `/storvald:doc`.
+  - Rules and memory in `.storvald/`, a folder of no one AI (CL20).
+    Skills in `.claude/skills/`, where Claude Code finds them in any
+    terminal.
+  - A session folder lists several conversations: one piece of work
+    spans several (TODO-main.md: "Task as the unit, not session").
+
+- <span style='color:red'>TODO</span> **CL25: The chat's first cut: auto mode decides, nothing is asked.**
+  PROPOSED: the chat of CL1 starts `claude -p` with `--permission-mode
+  auto --permission-prompts none`. Auto mode lets most work through;
+  what it refuses is denied, and Claude says so in its reply. No
+  internal format is used (CL1's concern). Asks with Buttons and an
+  interrupt come next, through the control format, behind CL2's trait.
+  Also PROPOSED for the chat:
+  - A thread reads `claude`'s lines and wakes the window through
+    TurboDot's `Waker` (`crates/turbodot/src/hooks.rs`), so a waiting
+    chat draws no frames.
+  - Storvald keeps every line in the session's `chat.jsonl` (CL24), so a
+    resumed chat redraws without reading Claude Code's transcripts.
+  - A Windows job object ends every `claude` Storvald started when
+    Storvald ends, a crash included.
+  - Tests replay a recorded stream through the same reader: no network,
+    no use of the plan.
+  - A code fence marked `diff` colors its lines in a `Document`: an
+    edit shows before a diff view exists (CL4).
+
+- <span style='color:red'>TODO</span> **CL26: The order of building.**
+  PROPOSED, each step usable on its own:
+  1. The trial of CL19 in this repository: the project half of CL24.
+  2. The side pane's lists that need no AI: Todos, Skills & rules, Files
+     (CL21).
+  3. Agents and Terminals with outside windows (CL22, CL23), and the
+     level files reaching Claude (CL16).
+  4. The chat in Storvald (CL1, CL2, CL25). It needs a multi-line
+     `Input` (CL4): a gogo design, to the user first.
+  5. Asks with Buttons, interrupt and resume (CL25).
+  6. A terminal inside Storvald (CL3).
+
 ## Questions for the user
 
 - Q1 (CL1, CL3): the chat in gogo over `claude -p` first, a terminal
@@ -336,3 +481,7 @@ The user has not said (Q1).
 - Q4 (CL16): system skills named `/storvald:doc` (a plugin folder) or
   plain `/doc` (an added folder)?
 - Q5 (CL18): which facts stay out of a public repository?
+- Q6 (CL21): the names Agents, Terminals, Todos, Skills & rules, Files,
+  with "Agents" in place of "Intelligence"?
+- Q7 (CL24): the layout of the example?
+- Q8 (CL26): this order, with outside terminal windows first?
