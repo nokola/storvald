@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 0fdb1464b7245f6b7cd6c07885d2b05aea5a08a4: instructions by function, 2837161897 in all.
+# `many_carets_down` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 2837162831 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -23,7 +23,7 @@
 41966112 <fontique::charmap::Charmap>::map::<char>
 37509488 __memset_avx2_unaligned_erms
 33930048 <parley::layout::run::Run<u16>>::line_slice
-30634001 __memcpy_avx_unaligned_erms
+30634935 __memcpy_avx_unaligned_erms
 28572672 <harfrust::buffer::Buffer>::push
 27398152 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 27202103 <gogo_ui::document::edit::DocumentRows>::nearest
@@ -225,7 +225,7 @@
 2064 __rustc::__rust_alloc
 1978 <gogo_ui::runtime::Resolved>::override_of_by_id
 1920 <gogo_ui::runtime::Resolved>::prop_by_id
-1918 0x00000000051b9680
+1918 0x00000000051b8680
 1784 <parley::resolve::ResolveContext>::variations
 1375 <alloc::vec::Vec<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#2}>, <gogo_ui::document::DocumentView>::show_carets::{closure#3}>>>::from_iter
 1352 <gogo_ui::runtime::Runtime>::frame_retained
