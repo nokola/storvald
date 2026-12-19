@@ -65,6 +65,9 @@ letter_typed nodes_measured 2
 line_typed allocations 50
 line_typed nodes_placed 0
 line_typed nodes_measured 2
+long_line_letter_typed allocations 109
+long_line_letter_typed nodes_placed 0
+long_line_letter_typed nodes_measured 2
 field_letter_typed allocations 117
 field_letter_typed nodes_placed 0
 field_letter_typed nodes_measured 2

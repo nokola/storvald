@@ -17,8 +17,15 @@
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::parser::KEYWORDS;
 use crate::rich::TextFormat;
-use gogo_edit::Language;
+use gogo_edit::{Language, OtherLanguage};
 pub use gogo_edit::{CodeWord, LineState};
+
+/// The languages read here, for the blocks of them in a Markdown text as it
+/// is written (`Language::words_beside`).
+const READ_HERE: [OtherLanguage; 2] = [OtherLanguage { tags: &["gogo"], words: |line, state, each| gogo_words(line, state, each) }, OtherLanguage { tags: DIFF_TAGS, words: |line, _, each| diff_words(line, each) }];
+
+/// What a Markdown block of a change is tagged.
+const DIFF_TAGS: &[&str] = &["diff", "patch"];
 
 /// The language a Document colors its plain text as
 /// (`TextReader::read_code`).
@@ -52,7 +59,7 @@ impl Syntax {
     pub fn of_tag(tag: &str) -> Syntax {
         match tag {
             "gogo" => Syntax::Gogo,
-            "diff" | "patch" => Syntax::Diff,
+            _ if DIFF_TAGS.contains(&tag) => Syntax::Diff,
             _ => Language::of_tag(tag).map_or(Syntax::None, Syntax::Language),
         }
     }
@@ -79,7 +86,7 @@ impl Syntax {
             Syntax::None => {}
             Syntax::Gogo => gogo_words(line, state, each),
             Syntax::Diff => diff_words(line, each),
-            Syntax::Language(language) => language.words(line, state, each),
+            Syntax::Language(language) => language.words_beside(line, state, &READ_HERE, each),
         }
     }
 }
@@ -337,6 +344,23 @@ mod tests {
             gogo_words(line, &mut state, |start, end, word| out.push((line[start..end].to_string(), word)));
         }
         out
+    }
+
+    /// Red when a Markdown text as it is written shows a block of gogo or of
+    /// a change with no colors, a long string in one ends at its line, or the
+    /// block's colors go on after it.
+    #[test]
+    fn a_markdown_texts_blocks_of_gogo_have_their_words() {
+        let lines: [&str; 10] = ["```gogo", "View a {", "    Label b text=\"\"\"one", "two\"\"\"", "```", "a View", "~~~diff", "+new", "~~~", "# View"];
+        let mut state: LineState = LineState::default();
+        let mut out: Vec<(String, CodeWord)> = Vec::new();
+        for line in lines {
+            Syntax::of_file("notes.md").words(line, &mut state, |start, end, word| out.push((line[start..end].to_string(), word)));
+        }
+        let inside: Vec<(String, CodeWord)> = words_of(&lines[1..4]);
+        assert_eq!(out[1..=inside.len()], inside);
+        let after: Vec<(&str, CodeWord)> = out[1 + inside.len()..].iter().map(|(word, is)| (word.as_str(), *is)).collect();
+        assert_eq!(after, [("```", CodeWord::Symbol), ("~~~diff", CodeWord::Symbol), ("+new", CodeWord::Added), ("~~~", CodeWord::Symbol), ("# View", CodeWord::Keyword)]);
     }
 
     /// A `.gogo` file's words come out as what they are, by the part they

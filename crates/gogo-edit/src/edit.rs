@@ -386,21 +386,27 @@ impl TextEdit {
         let version_before: u64 = std::mem::replace(&mut self.version, self.last_version);
         let carets_before: Carets = std::mem::replace(&mut self.carets, carets);
         self.redo.clear();
-        match self.undo.last_mut().filter(|_| kind.joins(self.run)) {
+        self.run = match self.undo.last_mut().filter(|_| kind.joins(self.run)) {
             Some(step) => {
                 step.changes = step.changes.then(&changes);
                 step.carets_after = self.carets.clone();
                 step.version_after = self.version;
                 // Typed and taken back within the step: the text is the one
-                // before it, and there is nothing to undo.
+                // before it, and there is nothing to undo. What comes next must
+                // not join the step before.
                 if step.changes.is_empty() {
                     self.version = step.version_before;
                     self.undo.pop();
+                    None
+                } else {
+                    Some(kind)
                 }
             }
-            None => self.undo.push(Step { changes, carets_before, carets_after: self.carets.clone(), version_before, version_after: self.version }),
-        }
-        self.run = (kind != EditKind::Alone).then_some(kind);
+            None => {
+                self.undo.push(Step { changes, carets_before, carets_after: self.carets.clone(), version_before, version_after: self.version });
+                (kind != EditKind::Alone).then_some(kind)
+            }
+        };
         self.same_words = None;
         self.forget_left_pairs();
     }

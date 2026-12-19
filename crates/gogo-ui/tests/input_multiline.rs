@@ -491,3 +491,24 @@ fn a_caret_from_the_line_above_stands_beside_an_emoji() {
         assert!([format!("abcde\nx{family}"), format!("abcde\n{family}x")].contains(&fx.text()), "from letter {at}: {:?}", fx.text());
     }
 }
+
+/// Letters an input method has not decided on have a line under them, on each
+/// line of the field they fold to; once they are decided it is gone.
+///
+/// Red when the line is missing, is elsewhere or stays.
+#[test]
+fn composed_letters_have_a_line_under_them() {
+    let mut fx: Fx = Fx::new(FOLDS_AT_10, "ab\ncd ef gh ");
+    let lines = |fx: &Fx| -> Vec<RectEpx> { fx.draws.iter().filter_map(|draw| if let Draw::Quad { rect, .. } = draw { Some(*rect) } else { None }).filter(|rect| rect.h == Epx(1.0)).collect() };
+    fx.input.compose(&mut fx.page, &mut fx.rt, "k").expect("typed in");
+    fx.frame();
+    let field: RectEpx = fx.kept.rects()[fx.page.find("prompt").expect("the field")];
+    let of_k: RectEpx = RectEpx::new(field.x.0 + 8.0 + 9.0 * LETTER, field.y.0 + PAD + 2.0 * LINE - 1.0, LETTER, 1.0);
+    let is_near = |a: RectEpx, b: RectEpx| [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].iter().all(|apart| apart.0.abs() < 0.01);
+    assert!(matches!(lines(&fx)[..], [line] if is_near(line, of_k)), "{:?}", lines(&fx));
+    let caret: RectEpx = fx.input.caret_box(&fx.page, &fx.rt, fx.kept.frame(), &fx.text).expect("in view");
+    assert!((caret.x - of_k.right()).0.abs() < 0.01 && caret.y == Epx(field.y.0 + PAD + LINE), "{caret:?}");
+    fx.input.end_compose(&mut fx.page, &mut fx.rt, "ok").expect("typed in");
+    fx.frame();
+    assert_eq!((fx.rt.text_of(&fx.page, fx.page.find("prompt").unwrap()), lines(&fx)), (Some("ab\ncd ef gh ok"), vec![]));
+}

@@ -197,8 +197,10 @@ pub enum Draw {
     Caret { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, index: u32, color: Color_Straight_Srgb_4xU8_RGBA },
     /// The focused Input's selected span: the renderer measures the two
     /// prefixes (`lo`, `hi` in chars) and fills between them — pushed
-    /// BEFORE the text so the glyphs draw over the highlight.
-    Selection { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, lo: u32, hi: u32, color: Color_Straight_Srgb_4xU8_RGBA },
+    /// BEFORE the text so the glyphs draw over the highlight. With `is_line`
+    /// a thin line under those letters in its place: an input method has not
+    /// decided on them yet (`Input::compose`).
+    Selection { rect: RectEpx, text: StrId, key: KeyId, font_size: Epx, font: StrId, lo: u32, hi: u32, is_line: bool, color: Color_Straight_Srgb_4xU8_RGBA },
     /// The two drag circles below a touch-born selection (`lo`/`hi`
     /// char indices — the renderer measures the prefixes, glyph
     /// positions live there). The input machine grab-checks the same
@@ -263,7 +265,7 @@ impl Draw {
             Draw::RichText { rect, rich, font_size, scale, color, halign, valign, wrap, font } => Draw::RichText { rect: mv(rect), rich: *rich, font_size: *font_size, scale: *scale, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font },
             Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: mv(rect), text: *text, key: *key, color: fade(color), font: *font, flip: *flip },
             Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, index: *index, color: fade(color) },
-            Draw::Selection { rect, text, key, font_size, font, lo, hi, color } => Draw::Selection { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, lo: *lo, hi: *hi, color: fade(color) },
+            Draw::Selection { rect, text, key, font_size, font, lo, hi, is_line, color } => Draw::Selection { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, lo: *lo, hi: *hi, is_line: *is_line, color: fade(color) },
             Draw::SelHandles { rect, text, key, font_size, font, lo, hi, color } => Draw::SelHandles { rect: mv(rect), text: *text, key: *key, font_size: *font_size, font: *font, lo: *lo, hi: *hi, color: fade(color) },
             Draw::ClipPush(rect) => Draw::ClipPush(mv(rect)),
             Draw::ClipPop => Draw::ClipPop,
@@ -305,7 +307,7 @@ impl Draw {
             Draw::RichText { rect, rich, font_size, scale: own, color, halign, valign, wrap, font } => Draw::RichText { rect: r(rect), rich: *rich, font_size: *font_size * scale, scale: own * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font },
             Draw::TextStretch { rect, text, key, color, font, flip } => Draw::TextStretch { rect: r(rect), text: *text, key: *key, color: *color, font: *font, flip: *flip },
             Draw::Caret { rect, text, key, font_size, font, index, color } => Draw::Caret { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, index: *index, color: *color },
-            Draw::Selection { rect, text, key, font_size, font, lo, hi, color } => Draw::Selection { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, lo: *lo, hi: *hi, color: *color },
+            Draw::Selection { rect, text, key, font_size, font, lo, hi, is_line, color } => Draw::Selection { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, lo: *lo, hi: *hi, is_line: *is_line, color: *color },
             Draw::SelHandles { rect, text, key, font_size, font, lo, hi, color } => Draw::SelHandles { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, font: *font, lo: *lo, hi: *hi, color: *color },
             Draw::ClipPush(rect) => Draw::ClipPush(r(rect)),
             Draw::ClipPop => Draw::ClipPop,
@@ -1491,7 +1493,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     _ => (NO_STR, NO_KEY),
                 };
                 let sel_color = input_selection(page, res, id, opacity);
-                out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: sel_color });
+                out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: false, color: sel_color });
                 // Touch-born selections get drag circles, in the
                 // highlight's color made opaque (a faint wash works
                 // under glyphs, not as a grabbable dot).
@@ -1520,6 +1522,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     Some(Value::VText { text, key }) => (text, key),
                     _ => (NO_STR, NO_KEY),
                 };
+                if let Some((_, lo, hi)) = res.composed.filter(|(field, _, _)| *field == id) {
+                    out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: true, color: text_color() });
+                }
                 out.push(Draw::Caret { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
             }
         }

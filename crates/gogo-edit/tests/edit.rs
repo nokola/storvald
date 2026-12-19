@@ -186,6 +186,59 @@ fn an_edit_from_code_that_cannot_be_says_why_and_changes_nothing() {
     assert_eq!(shown(&edit), "añb|");
 }
 
+/// Red when a line that moves into a block or out of it keeps the depth of the
+/// place it came from, a caret loses its letter, or lines that only pass others
+/// of their block change.
+#[test]
+fn lines_that_move_take_the_depth_of_their_new_place() {
+    let (down, up) = (EditCommand::MoveLinesDown, EditCommand::MoveLinesUp);
+    for (above, under) in [
+        ("a();|\nif b {\n    c();\n}", "if b {\n    a();|\n    c();\n}"),
+        ("if b {\n    c();|\n}\nd();", "if b {\n}\nc();|\nd();"),
+        ("f(x => {|\n    y();\n});", "    y();\nf(x => {|\n});"),
+        ("a|\nb(\n    c,\n)", "b(\n    a|\n    c,\n)"),
+        ("  a();|\nif b {\n}", "if b {\n      a();|\n}"),
+        ("a();|\nb(c, d[0]);", "b(c, d[0]);\na();|"),
+        ("a();|\n// if b {\nc", "// if b {\na();|\nc"),
+        ("if a {\n    b();|\n} else {\n    c();\n}", "if a {\n} else {\n    b();|\n    c();\n}"),
+        ("a|;\n{\n}\nb|;\n{\n}", "{\n    a|;\n}\n{\n    b|;\n}"),
+    ] {
+        check(above, down, under);
+        check(under, up, above);
+    }
+    let mut selected = edit("a();\n\n\tb();\n{\n}");
+    selected.set_indent(Indent { width: 4, is_tabs: true });
+    selected.set_carets([Caret::selecting(SourceByte(0), SourceByte(8))]);
+    selected.run(down, &mut MonospaceRows::default());
+    assert_eq!(shown(&selected), "{\n«\ta();\n\n\t\tb»|();\n}");
+    selected.run(EditCommand::Undo, &mut MonospaceRows::default());
+    assert_eq!(shown(&selected), "«a();\n\n\tb»|();\n{\n}", "one step");
+    // Prose is no code.
+    let mut plain = TextEdit::new("a\n(\n)".to_string());
+    plain.run(down, &mut MonospaceRows::default());
+    assert_eq!(plain.text(), "(\na\n)");
+}
+
+/// Red when the caret at a bracket has no pair to mark, a bracket in a string is
+/// one, or the pair is another than the one Ctrl+Shift+\\ goes to.
+#[test]
+fn the_caret_at_a_bracket_has_its_pair() {
+    let pair = |text: &str| {
+        let edit = edit(text);
+        edit.brackets_at(edit.carets()[0].head()).map(|[open, close]| (open.0, close.0))
+    };
+    assert_eq!(pair("a|(b(c)\n)"), Some((1, 7)));
+    assert_eq!(pair("a(|b(c)\n)"), Some((1, 7)));
+    assert_eq!(pair("a(b(c)\n|)"), Some((1, 7)));
+    assert_eq!(pair("a(b(c)\n)|"), Some((1, 7)));
+    assert_eq!(pair("a(b)|[c]"), Some((4, 6)), "the one after the caret first");
+    assert_eq!(pair("a(b |c)"), None, "inside is not at");
+    assert_eq!(pair("\"|(\")"), None);
+    assert_eq!(pair("(|"), None);
+    assert_eq!(pair("|"), None);
+    assert_eq!(pair(&format!("|({})", " ".repeat(200_000))), None, "too far to read at each key");
+}
+
 #[test]
 fn lines_keep_their_own_line_ends_when_they_move() {
     check("one|\r\ntwo\nthree", EditCommand::MoveLinesDown, "two\r\none|\nthree");
@@ -224,4 +277,23 @@ fn the_same_word_is_never_a_part_of_a_letter() {
     };
     assert_eq!(select_all("e e\u{301} e", 0, 1), 2, "not the `e` under an accent");
     assert_eq!(select_all("a\nb\r\nc\n", 1, 2), 2, "not the second half of a Windows line end");
+}
+
+/// Red when letters that were composed over a selection and given up leave a
+/// step of undo behind that takes more than them.
+#[test]
+fn composing_again_after_giving_up_is_one_step() {
+    let mut edit = TextEdit::new(String::new());
+    edit.paste("ab cd", None);
+    edit.set_carets([Caret::selecting(SourceByte(5), SourceByte(3))]);
+    for text in ["k", "ka"] {
+        edit.compose(text);
+    }
+    edit.end_compose("");
+    assert_eq!(shown(&edit), "ab |«cd»");
+    edit.compose("x");
+    edit.end_compose("y");
+    assert_eq!(shown(&edit), "ab y|");
+    edit.run(EditCommand::Undo, &mut MonospaceRows::default());
+    assert_eq!(shown(&edit), "ab |«cd»");
 }

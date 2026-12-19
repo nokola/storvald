@@ -2617,6 +2617,47 @@ For goal 5, PROPOSED by Claude, not agreed:
     - Left as it is: lines that both changed are compared again when the bar
       shows them and when they are answered (0.2 s each at most), as the text
       may have been typed in between.
+  - ASKED 2026-12-19 (the user): "Do the features, also keep unsaved files
+    buffer like VS code. Build [long] line fix. Cleanup docs re: editing. […]
+    Time app startup time with multiple tabs open with various features
+    together like markdown gogo big one line file etc etc on screen all at
+    once". The plan (Claude, the same day):
+
+    **RT8.6 A very long line is cut into pieces.** The view lays out the pieces
+    near it and no more; the text, the carets and a copy know nothing of it.
+    Check: a letter typed in a line of 1 MB lays out one piece.
+
+    **RT8.7 The bracket that matches.** With the caret at a bracket, it and its
+    partner get a frame, in an editable Document.
+
+    **RT8.8 Lines that move take the depth of their new place** (Alt+Up,
+    Alt+Down), as VS Code's: into a block one deeper, out of it one less. Not
+    in a language whose depth is its meaning.
+
+    **RT8.9 gogo blocks colored in typed Markdown.**
+
+    **RT8.10 Letters being composed show in an `Input`** too (an accent typed
+    before its letter, Japanese), with the list of choices beside them.
+
+    **RT8.11 Files are made, renamed and deleted in the side pane.**
+    - "…" on a row of Files, shown under the mouse and on the picked row, opens
+      a menu: "New file", "New folder", "Rename", "Delete". On the row "Files"
+      itself: the first two. Keys: F2 renames, Delete deletes.
+    - A name may have folders in it (`docs/new/plan.md`): they are made. A name
+      that is taken, or that the PC does not allow, is said under the field.
+    - Deleted means in the PC's recycle bin, after one question. An open file
+      that is renamed stays open in its place; a deleted one closes.
+    - The mouse's right button is not heard by a row: gogo has no event for it.
+      PROPOSED to the user, not built: `on:menu=`, raised by the right button, a
+      long press and the keyboard's menu key.
+
+    **RT8.12 What is typed and not saved outlives Storvald**, as VS Code's "hot
+    exit". A second after a letter it lies in Storvald's own folder; it is
+    deleted once the file is saved. At the next start the file shows it, not
+    saved yet, merged with what another program wrote meanwhile. So the window
+    closes with no question about a file that could not be saved.
+
+    **RT8.13 The start with many files on screen at once**, timed.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

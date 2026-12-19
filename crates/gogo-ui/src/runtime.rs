@@ -1222,6 +1222,9 @@ pub struct Runtime {
     /// The focused Input's selected span (node, lo, hi in chars) — the
     /// drawer paints the highlight under the glyphs from it.
     pub selection: Option<(NodeId, u32, u32)>,
+    /// The letters of a field that an input method has not decided on yet, as
+    /// `selection` has what is selected: a line shows under them.
+    pub(crate) composed: Option<(NodeId, u32, u32)>,
     /// The selection was born of TOUCH (long-press, the bar's All):
     /// the drawer hangs the two drag circles below it. A mouse or
     /// keyboard selection shows none — those have drag-select and
@@ -1617,6 +1620,7 @@ impl Runtime {
             vis_seen: Vec::new(),
             caret: None,
             selection: None,
+            composed: None,
             sel_handles: false,
             edit_bar: None,
             motion: vec![Motion::IDENTITY; page.nodes.len()],
@@ -1900,6 +1904,7 @@ impl Runtime {
             // caret, selection and edit bar.
             caret: _,
             selection: _,
+            composed: _,
             sel_handles: _,
             edit_bar: _,
         } = self;
@@ -9533,6 +9538,9 @@ pub struct Resolved {
     pub caret: Option<(NodeId, u32)>,
     /// The focused Input's selected span (copied from the Runtime).
     pub selection: Option<(NodeId, u32, u32)>,
+    /// The letters of a field that an input method has not decided on yet, as
+    /// `selection` has what is selected: a line shows under them.
+    pub(crate) composed: Option<(NodeId, u32, u32)>,
     /// The selection is touch-born and shows drag handles (copied).
     pub sel_handles: bool,
     /// The language keyed text shows (copied from the Runtime; one Arc
@@ -9874,6 +9882,7 @@ impl Clone for Resolved {
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
         self.selection = from.selection;
+        self.composed = from.composed;
         self.sel_handles = from.sel_handles;
         self.locale.clone_from(&from.locale);
         self.tap_places.clone_from(&from.tap_places);
@@ -9947,6 +9956,7 @@ impl Resolved {
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
         self.selection = from.selection;
+        self.composed = from.composed;
         self.sel_handles = from.sel_handles;
         self.tap_places.clone_from(&from.tap_places);
         let same_locale: bool = match (&self.locale, &from.locale) {
@@ -10710,7 +10720,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -11493,6 +11503,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     r.locale.clone_from(&rt.locale);
     r.caret = rt.caret;
     r.selection = rt.selection;
+    r.composed = rt.composed;
     r.sel_handles = rt.sel_handles;
     rt.show_windows(r);
     let mut rows_changed: bool = r.repeat_rows.len() != rt.pools.len();

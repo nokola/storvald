@@ -1950,9 +1950,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
-    /// What an input method says: letters being composed show in a Document
-    /// that is typed in (`Program::compose`), and decided ones are typed. A
-    /// field gets the decided ones alone, as keys.
+    /// What an input method says: letters being composed show in the field or
+    /// the Document that is typed in (`Program::compose`), and decided ones are
+    /// typed. A page of the host's own stack gets the decided ones alone, as
+    /// keys.
     fn input_method(&mut self, ime: winit::event::Ime) {
         use winit::event::Ime;
         let is_taken: bool = self.ui.stack.focused().is_none()
@@ -3848,6 +3849,19 @@ pub(crate) mod tests {
             !bar.kept.look().gone(&bar.page, button)
         };
         assert_eq!([names.cut, names.copy, names.paste, names.all].map(|button| shown(&app, button)), [false, false, true, true], "nothing selected: a paste goes to the caret");
+        // A field too: the letters at once, its list of choices beside them.
+        let field = ui::loop_test_page::NAMES.field;
+        let rect: RectEpx = app.ui.program.ui().kept.rects()[field];
+        click(&mut app, rect.center(), 9.0);
+        frame(&mut app);
+        app.input_method(Ime::Preedit("か".into(), None));
+        frame(&mut app);
+        assert_eq!(app.ui.program.ui().text_of(field), Some("か"));
+        let caret: RectEpx = app.ui.program.caret_box().expect("the caret shows");
+        assert!(caret.x > rect.x && caret.y > rect.y && caret.bottom() < rect.bottom(), "{caret:?} in {rect:?}");
+        app.input_method(Ime::Preedit(String::new(), None));
+        app.input_method(Ime::Commit("蚊".into()));
+        assert_eq!(app.ui.program.ui().text_of(field), Some("蚊"));
     }
 
     /// The loop's test page with code that notes what it hears: its Surface's

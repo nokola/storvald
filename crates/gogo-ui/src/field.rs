@@ -26,6 +26,8 @@ pub(crate) const FIELD_SIDE: Epx = Epx(8.0);
 const FIELD_PAD_LEAST: Epx = Epx(6.0);
 /// How wide the caret is.
 pub(crate) const CARET_WIDTH: Epx = Epx(1.5);
+/// How thick the line is under letters that an input method has not decided on.
+pub(crate) const COMPOSED_LINE: Epx = Epx(1.0);
 /// How wide a selected line break shows on a line with no letter: this
 /// much of the line's height.
 pub(crate) const EMPTY_LINE_MARK: f32 = 0.3;
@@ -348,6 +350,10 @@ pub(crate) fn push_draws(page: &Page, res: &Resolved, view: &FieldView, rect: Re
     }
     push_shown(out, Draw::Text { rect: words, text, key, font_size: view.font_size, color, halign: TextAlign::Start, valign: TextAlign::Start, wrap: true, font: view.font, clip: ClipText::NoClip });
     if let Some((_, index)) = res.caret.filter(|(field, _)| *field == node) {
+        // Under the letters being composed, as in a Document.
+        if let Some((_, lo, hi)) = res.composed.filter(|(field, _, _)| *field == node) {
+            view.marks(lo as usize, hi as usize, |mark| push_shown(out, Draw::Quad { rect: on_page(RectEpx { y: mark.bottom() - COMPOSED_LINE, h: COMPOSED_LINE, ..mark }), color: ink, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border }));
+        }
         push_shown(out, Draw::Quad { rect: on_page(view.caret_rect(index as usize)), color: ink, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
     }
     out.push(Draw::ClipPop);

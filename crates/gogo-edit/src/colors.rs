@@ -85,8 +85,8 @@ const STYLES: u16 = 128;
 const HERE_TEXT: u16 = 1 << 15;
 
 /// In a block of code of a Markdown text: the place of its language among
-/// `languages::ALL` (0 for none, from 1), six bits further the state of its
-/// code, then its fence.
+/// `languages::ALL` and the `OtherLanguage`s after them (0 for none, from 1),
+/// six bits further the state of its code, then its fence.
 const FENCED: u16 = 1 << 15;
 const FENCE_IS_TILDES: u16 = 1 << 14;
 const FENCE_LENGTH_AT: u16 = 11;
@@ -137,8 +137,19 @@ impl Language {
     /// color, in order, by byte. `line` has no line end. `state`: what it
     /// starts inside of, the default at a text's first line; left as the next
     /// line starts.
-    pub fn words(&self, line: &str, state: &mut LineState, mut each: impl FnMut(usize, usize, CodeWord)) {
-        self.words_in(line, 0, &mut state.0, &mut each);
+    pub fn words(&self, line: &str, state: &mut LineState, each: impl FnMut(usize, usize, CodeWord)) {
+        self.words_beside(line, state, &[], each);
+    }
+
+    /// `words` of a program that tells the words of `others` apart itself: a
+    /// Markdown text's blocks of them have their colors too. The same `others`
+    /// at each line of a text: `state` holds a place among them. Those after
+    /// the 31st language in all have no colors.
+    pub fn words_beside(&self, line: &str, state: &mut LineState, others: &[OtherLanguage], mut each: impl FnMut(usize, usize, CodeWord)) {
+        match self.scan {
+            Scan::Markdown => markdown_words(line, &mut state.0, others, &mut each),
+            _ => self.words_in(line, 0, &mut state.0, &mut each),
+        }
     }
 
     /// `words` of `line` from byte `from` on.
@@ -149,7 +160,7 @@ impl Language {
             Scan::Yaml => self.yaml_words(line, state, each),
             Scan::Styles => self.style_words(line, from, line.len(), state, each),
             Scan::Page => page_words(line, state, each),
-            Scan::Markdown => markdown_words(line, state, each),
+            Scan::Markdown => markdown_words(line, state, &[], each),
         }
     }
 
@@ -717,10 +728,25 @@ fn fence_of(line: &str) -> Option<(u8, usize, usize)> {
     (matches!(mark, b'`' | b'~') && end - start >= 3).then_some((mark, end - start, end))
 }
 
+/// What is called for each word of a line: where it starts and ends, and what
+/// it is.
+pub type EachWord<'a> = dyn FnMut(usize, usize, CodeWord) + 'a;
+
+/// A language whose words another crate tells apart (`Language::words_beside`):
+/// gogo's, whose words its own parser knows.
+pub struct OtherLanguage {
+    /// What a Markdown block of it is tagged.
+    pub tags: &'static [&'static str],
+    /// `Language::words` of it. A state over 47 does not fit a block's line:
+    /// the next one starts in code.
+    pub words: fn(&str, &mut LineState, &mut EachWord<'_>),
+}
+
 /// The words of a line of Markdown as it is written: its headings, the marks
 /// of its lists and quotes, strong words, code, links; and the lines of a
-/// block of code in their own language.
-fn markdown_words(line: &str, state: &mut u16, each: &mut impl FnMut(usize, usize, CodeWord)) {
+/// block of code in their own language, one of `languages::ALL` or of
+/// `others`.
+fn markdown_words(line: &str, state: &mut u16, others: &[OtherLanguage], each: &mut impl FnMut(usize, usize, CodeWord)) {
     let bytes: &[u8] = line.as_bytes();
     if *state & FENCED != 0 {
         let (mark, least): (u8, usize) = (if *state & FENCE_IS_TILDES != 0 { b'~' } else { b'`' }, usize::from(*state >> FENCE_LENGTH_AT & 0b111) + 3);
@@ -730,18 +756,24 @@ fn markdown_words(line: &str, state: &mut u16, each: &mut impl FnMut(usize, usiz
             return;
         }
         let place: usize = usize::from(*state >> FENCE_LANGUAGE_AT & 0b11111);
-        if let Some(language) = place.checked_sub(1).and_then(|place| languages::ALL.get(place)) {
-            let mut code: u16 = *state & 0b111111;
+        let Some(place) = place.checked_sub(1) else { return };
+        let mut code: u16 = *state & 0b111111;
+        if let Some(language) = languages::ALL.get(place) {
             language.words_in(line, 0, &mut code, each);
-            *state = *state & !0b111111 | if code < CODE_STATES { code } else { CODE };
+        } else if let Some(other) = others.get(place - languages::ALL.len()) {
+            let mut inner: LineState = LineState(code);
+            (other.words)(line, &mut inner, &mut *each);
+            code = inner.0;
         }
+        *state = *state & !0b111111 | if code < CODE_STATES { code } else { CODE };
         return;
     }
     if let Some((mark, length, end)) = fence_of(line).filter(|(mark, _, end)| *mark == b'~' || !line[*end..].contains('`')) {
         let tag: &str = line[end..].trim().split([' ', ',', '{']).next().unwrap_or_default();
         // Code whose lines need more than six bits to say where they start
         // has no colors here: a page, a Markdown text in a Markdown text.
-        let place: usize = languages::ALL.iter().position(|language| language.has_tag(tag) && !matches!(language.scan, Scan::Page | Scan::Markdown)).map_or(0, |place| place + 1);
+        let own = languages::ALL.iter().map(|language| language.has_tag(tag) && !matches!(language.scan, Scan::Page | Scan::Markdown));
+        let place: usize = own.chain(others.iter().map(|other| other.tags.contains(&tag))).take(0b11111).position(|is_it| is_it).map_or(0, |place| place + 1);
         *state = FENCED | if mark == b'~' { FENCE_IS_TILDES } else { 0 } | ((length - 3).min(7) as u16) << FENCE_LENGTH_AT | (place as u16) << FENCE_LANGUAGE_AT;
         each(0, bytes.len(), CodeWord::Symbol);
         return;

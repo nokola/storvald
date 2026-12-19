@@ -18,7 +18,7 @@ mod typing;
 
 pub use caret::Caret;
 pub use changes::{ChangedPlace, Changes, SourceByte};
-pub use colors::{CodeWord, LineState};
+pub use colors::{CodeWord, EachWord, LineState, OtherLanguage};
 pub use commands::EditCommand;
 pub use edit::{EditError, TextEdit};
 pub use indent::Indent;

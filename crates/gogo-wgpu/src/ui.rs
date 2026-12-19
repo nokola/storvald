@@ -1676,7 +1676,7 @@ impl UiRenderer {
                         self.push_quad(current, Quad { rect: r, color: tint, border_color: [0.0; 4], params: [0.0, 0.0, kind, 0.0], uv: [u0, v0, u1, v1], rot, wedge, swing, eye });
                     }
                 }
-                Draw::Selection { rect, text: text_id, key, font_size, font, lo, hi, color } => {
+                Draw::Selection { rect, text: text_id, key, font_size, font, lo, hi, is_line, color } => {
                     // The highlight between the two shaped prefixes —
                     // measured here because glyph positions live here.
                     let s = gogo_ui::locale::display(page, locale, *text_id, *key);
@@ -1688,6 +1688,8 @@ impl UiRenderer {
                     let xhi: f32 = text.measure(&s[..byte(*hi)], size, None, font_key).w.0;
                     let h: f32 = size.font_size.0 * 1.2;
                     let y = r[1] + (r[3] - h) / 2.0;
+                    let thin: f32 = to_px(Epx(1.0)).round().max(1.0);
+                    let (y, h): (f32, f32) = if *is_line { ((y + h - thin).round(), thin) } else { (y, h) };
                     self.push_quad(current, Quad { rect: [r[0] + xlo, y, (xhi - xlo).max(0.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
                 Draw::SelHandles { rect, text: text_id, key, font_size, font, lo, hi, color } => {

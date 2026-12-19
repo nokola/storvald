@@ -1075,7 +1075,7 @@ impl PageUi {
     }
 
     /// Device pixels per view epx at the last layout; 1 before the first.
-    fn laid_out_px_per_epx(&self) -> PxPerEpx {
+    pub(crate) fn laid_out_px_per_epx(&self) -> PxPerEpx {
         if self.laid_out_for.1.0 > 0.0 { self.laid_out_for.1 } else { PxPerEpx(1.0) }
     }
 

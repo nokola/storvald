@@ -1,9 +1,11 @@
 //! Whole lines: in and out, up and down, twice, gone, commented.
 
+use crate::brackets::Pairs;
 use crate::caret::{Caret, Carets};
 use crate::changes::SourceByte;
 use crate::edit::{EditKind, Editing, Replace, TextEdit};
 use crate::indent::Indent;
+use crate::language::{BRACKETS, Scan};
 use crate::letters;
 use crate::typing::AroundCarets;
 use std::ops::Range;
@@ -11,6 +13,26 @@ use std::ops::Range;
 /// The line end after a line that ends at `end`; nothing after the last one.
 fn line_break_at(text: &str, end: usize) -> &str {
     &text[end..letters::next_line(text, end).unwrap_or(end)]
+}
+
+/// Other spaces before a line.
+struct Shift {
+    /// Where the line starts, and where its spaces end.
+    line: usize,
+    end: usize,
+    new: String,
+}
+
+impl Shift {
+    fn grows(&self) -> isize {
+        self.new.len() as isize - (self.end - self.line) as isize
+    }
+
+    /// How far a caret at `at`, in this line or after it, goes with its
+    /// letter. One at the line's start stays there.
+    fn at(&self, at: usize) -> isize {
+        if at == self.line { 0 } else { self.grows().max(self.line as isize - at as isize) }
+    }
 }
 
 /// The run of `runs`, in the order of the text, that starts last at `at` or
@@ -137,8 +159,38 @@ impl TextEdit {
         );
     }
 
+    /// How much deeper each of `runs` gets, in columns, once it stands on the
+    /// other side of its line in `lines`: into a pair of brackets a level, out
+    /// of one a level back. Lines that stand deeper or less deep than their
+    /// brackets say stay so.
+    ///
+    /// Empty when no line has a bracket: nothing changes its depth, and the
+    /// text is not read for it.
+    fn depth_changes(&self, runs: &[Range<usize>], lines: &[Range<usize>], is_down: bool) -> Vec<isize> {
+        let text: &str = &self.text;
+        let is_code: bool = !matches!(self.language.scan, Scan::Markdown) && !self.language.closing_pairs.is_empty();
+        let has_bracket = |line: &Range<usize>| text[line.clone()].contains(|letter: char| BRACKETS.iter().any(|(open, close)| letter == *open || letter == *close));
+        if !is_code || !lines.iter().any(has_bracket) {
+            return Vec::new();
+        }
+        let width: usize = self.indent.width;
+        let pairs: Pairs = Pairs::of(text, self.language);
+        let depth_in = |around: Option<usize>| -> isize {
+            let Some(around) = around else { return 0 };
+            let start: usize = letters::line_start(text, around);
+            (letters::column_at(text, start, letters::indent_end(text, start), width) + width) as isize
+        };
+        runs.iter()
+            .zip(lines)
+            .map(|(run, line)| {
+                let then: Option<usize> = if is_down { pairs.around_after(run.start, line) } else { pairs.around(line.start) };
+                depth_in(then) - depth_in(pairs.around(run.start))
+            })
+            .collect()
+    }
+
     /// The lines the carets touch change places with the line above, or with
-    /// `is_down` the one below.
+    /// `is_down` the one below, and take the depth of their new place.
     pub(crate) fn move_lines(&mut self, is_down: bool) {
         let text: &str = &self.text;
         // Each run that moves, and the line it changes places with.
@@ -165,17 +217,33 @@ impl TextEdit {
             };
             if at > run.end { end + after.len() } else { end - (run.end - at) }
         };
-        let carets: Carets = self.carets.each(|_, caret| if caret.is_empty() { Caret::at(SourceByte(moved(caret.head().0))) } else { Caret::selecting(SourceByte(moved(caret.anchor().0)), SourceByte(moved(caret.head().0))) });
+        let deeper: Vec<isize> = self.depth_changes(&runs, &lines, is_down);
+        let shifts: Vec<Vec<Shift>> = runs.iter().zip(&deeper).map(|(run, columns)| self.shifts_of(run, *columns)).collect();
+        let before: Vec<isize> = shifts.iter().flatten().scan(0, |sum, shift| Some(std::mem::replace(sum, *sum + shift.grows()))).collect();
+        let all: Vec<&Shift> = shifts.iter().flatten().collect();
+        // Where a place goes, with the spaces that come and go before it.
+        let place = |at: SourceByte| -> SourceByte {
+            let shifted: isize = all.partition_point(|shift| shift.line <= at.0).checked_sub(1).map_or(0, |index| before[index] + all[index].at(at.0));
+            SourceByte(moved(at.0).saturating_add_signed(shifted))
+        };
+        let carets: Carets = self.carets.each(|_, caret| if caret.is_empty() { Caret::at(place(caret.head())) } else { Caret::selecting(place(caret.anchor()), place(caret.head())) });
         let mut editing = Editing::new(text, Vec::new());
-        for (run, line) in runs.iter().zip(&lines) {
+        for (index, (run, line)) in runs.iter().zip(&lines).enumerate() {
+            let put_spaces = |editing: &mut Editing<'_>| {
+                for shift in shifts.get(index).into_iter().flatten() {
+                    editing.put(shift.line..shift.end, &shift.new);
+                }
+            };
             // The line and the line end between the two go to the other side
             // of the run.
             let moving: &str = &text[line.clone()];
             if is_down {
                 editing.put(run.start..run.start, &[moving, line_break_at(text, run.end)].concat());
+                put_spaces(&mut editing);
                 editing.put(run.end..line.end, "");
             } else {
                 editing.put(line.start..run.start, "");
+                put_spaces(&mut editing);
                 editing.put(run.end..run.end, &[line_break_at(text, line.end), moving].concat());
             }
         }
@@ -183,6 +251,23 @@ impl TextEdit {
         if !changes.is_empty() {
             self.change(changes, EditKind::Alone, carets);
         }
+    }
+
+    /// The new spaces before each line of `run` that goes `columns` deeper, or
+    /// back when they are less than 0. A blank line has none.
+    fn shifts_of(&self, run: &Range<usize>, columns: isize) -> Vec<Shift> {
+        let text: &str = &self.text;
+        if columns == 0 {
+            return Vec::new();
+        }
+        let lines = letters::lines_of(text, run).into_iter().filter(|line| !letters::is_blank_line(text, *line));
+        lines
+            .map(|line| {
+                let end: usize = letters::indent_end(text, line);
+                let is: usize = letters::column_at(text, line, end, self.indent.width);
+                Shift { line, end, new: self.indent.written(is.saturating_add_signed(columns)) }
+            })
+            .collect()
     }
 
     /// The lines the carets touch are there twice; the carets stay in the

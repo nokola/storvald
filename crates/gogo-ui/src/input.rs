@@ -3121,33 +3121,72 @@ impl Input {
         self.focus.filter(|f| rt.is_editable(page, *f) && hears_keys(page, rt, *f))
     }
 
-    /// Shows `text` at the caret of the Document that has the keyboard, with
-    /// a line under it: letters an input method has not decided on yet
-    /// (Japanese, an accent typed before its letter). The next call replaces
-    /// them, and `end_compose` puts the decided ones.
+    /// Shows `text` at the caret of the field or the Document that has the
+    /// keyboard, with a line under it: letters an input method has not decided
+    /// on yet (Japanese, an accent typed before its letter). The next call
+    /// replaces them, and `end_compose` puts the decided ones.
     ///
-    /// Returns `None` when no Document that is typed in has the keyboard: a
-    /// host then waits for the decided letters and hands them to `key`.
-    pub fn compose(&mut self, page: &Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
-        let document: NodeId = self.document_typed_in(page, rt)?;
-        let mut events: EventList = EventList::new();
-        if rt.change_document(document, |edit| edit.compose(text)) {
-            self.push_event_of_text(page, rt, document, false, &mut events);
-        }
-        Some(events)
+    /// Gotcha: they are letters of the text meanwhile, and raise `edit`.
+    ///
+    /// Returns `None` when nothing that is typed in has the keyboard: a host
+    /// then waits for the decided letters and hands them to `key`.
+    pub fn compose(&mut self, page: &mut Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
+        self.change_by_input_method(page, rt, text, TextEdit::compose)
     }
 
     /// Types `text` in place of the letters `compose` showed; empty when the
     /// person gave them up.
     ///
-    /// Returns `None` when no Document that is typed in has the keyboard.
-    pub fn end_compose(&mut self, page: &Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
-        let document: NodeId = self.document_typed_in(page, rt)?;
+    /// Returns `None` when nothing that is typed in has the keyboard.
+    pub fn end_compose(&mut self, page: &mut Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
+        self.change_by_input_method(page, rt, text, TextEdit::end_compose)
+    }
+
+    /// What `compose` and `end_compose` do: `change` with `text`, of which a
+    /// field takes as much as its `max_length=` has room for.
+    fn change_by_input_method(&mut self, page: &mut Page, rt: &mut Runtime, text: &str, change: fn(&mut TextEdit, &str)) -> Option<EventList> {
         let mut events: EventList = EventList::new();
-        if rt.change_document(document, |edit| edit.end_compose(text)) {
-            self.push_event_of_text(page, rt, document, false, &mut events);
+        if let Some(document) = self.document_typed_in(page, rt) {
+            if rt.change_document(document, |edit| change(edit, text)) {
+                self.push_event_of_text(page, rt, document, false, &mut events);
+            }
+            return Some(events);
         }
+        let f: NodeId = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input && hears_keys(page, rt, *f))?;
+        let cap: usize = max_length(page, rt, f);
+        self.edit_field(page, rt, f, &mut events, |edit| {
+            let replaced: Range<SourceByte> = edit.composed().unwrap_or(edit.main_caret().range());
+            let kept: usize = edit.text().chars().count() - edit.text()[replaced.start.0..replaced.end.0].chars().count();
+            let room: String = text.chars().filter(|letter| !letter.is_control()).take(cap.saturating_sub(kept)).collect();
+            change(edit, &room);
+        });
         Some(events)
+    }
+
+    /// Where the caret shows, in the page's space, of the field or the Document
+    /// that is typed in and has the keyboard. `None`: it is out of view, or
+    /// nothing typed in has the keyboard.
+    ///
+    /// Needed by a host whose OS shows a list of choices while letters are
+    /// composed: it goes beside the caret.
+    pub fn caret_box(&self, page: &Page, rt: &Runtime, f: Frame<'_>, measure: &dyn TextMeasure) -> Option<RectEpx> {
+        let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+        let node: NodeId = self.focus?;
+        if page.nodes[node].kind != Kind::Input {
+            return page.caret_box(node, rects);
+        }
+        let rect: RectEpx = *rects.get(node.index())?;
+        let caret: RectEpx = match crate::field::view_of(page, node) {
+            Some(view) => {
+                let caret: RectEpx = view.caret_rect(self.caret);
+                RectEpx { x: rect.x + caret.x, y: rect.y + caret.y, ..caret }
+            }
+            None => {
+                let h: Epx = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE) * 1.2;
+                RectEpx { x: x_from_index(page, rt, res, rects, measure, node, self.caret), y: rect.y + (rect.h - h) / 2.0, w: crate::field::CARET_WIDTH, h }
+            }
+        };
+        (caret.bottom() > rect.y && caret.y < rect.bottom()).then_some(caret)
     }
 
     /// Moves the caret of the field of many lines `f` as `how` says, `k`
@@ -3839,6 +3878,12 @@ impl Input {
         rt.caret = Some((f, self.caret as u32));
         rt.selection = self.selection().map(|(lo, hi)| (f, lo as u32, hi as u32));
         rt.sel_handles = self.touch_sel && rt.selection.is_some();
+        rt.composed = self.field.as_ref().filter(|(node, _)| *node == f).and_then(|(_, edit)| {
+            let composed: Range<SourceByte> = edit.composed()?;
+            let (lo, hi): (usize, usize) = (letters_before(edit.text(), composed.start), letters_before(edit.text(), composed.end));
+            // The caret that left them by a press leaves them as letters.
+            (hi == self.caret).then_some((f, lo as u32, hi as u32))
+        });
     }
 
     /// Code hands the keyboard to `node` (the shipped `GrabFocus` — the

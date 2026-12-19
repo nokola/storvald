@@ -47,6 +47,7 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "open_code_page", what: "page opens a megabyte of code to type in: it is read and colored, and its first frame", run: open_code_page },
     Scenario { name: "letter_typed", what: "letter is typed into the middle of that code, and the frame after", run: letter_typed },
     Scenario { name: "line_typed", what: "Enter is pressed there, and the frame after", run: line_typed },
+    Scenario { name: "long_line_letter_typed", what: "letter is typed into the middle of a megabyte of JSON that is one line, and the frame after", run: long_line_letter_typed },
     Scenario { name: "field_letter_typed", what: "letter is typed into a field of 2 KB in many lines, and the frame after", run: field_letter_typed },
     Scenario { name: "color_code", what: "a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown", run: color_code },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
@@ -405,12 +406,12 @@ fn open_code_page() -> Counts {
     counts
 }
 
-/// The code page with the caret in the middle of its code, after some
-/// letters and lines: the first ones make what a text that is typed in has.
-/// With it how long the code is.
-fn typing_program() -> (Program<AppState>, usize) {
+/// The code page with the caret in the middle of `code`, after `keys`: the
+/// first ones make what a text that is typed in has. With it how long the code
+/// is.
+fn typing_program(code: String, keys: [Key; 5]) -> (Program<AppState>, usize) {
     let mut program: Program<AppState> = started();
-    program.go(CodePage { code: megabyte_of_code() });
+    program.go(CodePage { code });
     let_the_slides_end(&mut program);
     let at: PointEpx = program.ui().layout().expect("laid out").rect(CODE.file).center();
     program.touch(Phase::Down, at, 3.0);
@@ -419,7 +420,7 @@ fn typing_program() -> (Program<AppState>, usize) {
     let middle: SourceByte = SourceByte(code_len(&program) / 2);
     program.ui_mut().runtime.select_places(CODE.file, middle..middle);
     frame(&mut program);
-    for key in [Key::Char('a'), Key::Enter, Key::Char('b'), Key::Enter, Key::Char('c')] {
+    for key in keys {
         program.key(key, Mods::NONE);
         frame(&mut program);
     }
@@ -428,8 +429,23 @@ fn typing_program() -> (Program<AppState>, usize) {
     (program, len)
 }
 
+/// Letters and lines.
+const LETTERS_AND_LINES: [Key; 5] = [Key::Char('a'), Key::Enter, Key::Char('b'), Key::Enter, Key::Char('c')];
+
 fn letter_typed() -> Counts {
-    let (mut program, len): (Program<AppState>, usize) = typing_program();
+    typed_letter(typing_program(megabyte_of_code(), LETTERS_AND_LINES))
+}
+
+fn long_line_letter_typed() -> Counts {
+    let mut json: String = "[".to_string();
+    for index in 0..28_000 {
+        json.push_str(&format!("{{\"total\":{index},\"of\":[1,22,\"x\"]}},"));
+    }
+    typed_letter(typing_program(json, ['a', 'b', 'c', 'e', 'f'].map(Key::Char)))
+}
+
+/// One letter more in `program`, whose code is `len` long.
+fn typed_letter((mut program, len): (Program<AppState>, usize)) -> Counts {
     let counts: Counts = counted(|| {
         program.key(Key::Char('d'), Mods::NONE);
         frame(&mut program);
@@ -439,7 +455,7 @@ fn letter_typed() -> Counts {
 }
 
 fn line_typed() -> Counts {
-    let (mut program, len): (Program<AppState>, usize) = typing_program();
+    let (mut program, len): (Program<AppState>, usize) = typing_program(megabyte_of_code(), LETTERS_AND_LINES);
     let counts: Counts = counted(|| {
         program.key(Key::Enter, Mods::NONE);
         frame(&mut program);

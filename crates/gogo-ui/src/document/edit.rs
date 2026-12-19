@@ -12,9 +12,10 @@ use std::ops::Range;
 
 use gogo_edit::{Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
 
-use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line};
+use super::pieces::{MOST_WHOLE, piece_end};
+use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line, read_plain_line};
 use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
-use crate::field::{CARET_WIDTH, CaretPlace, CaretPlaces};
+use crate::field::{CARET_WIDTH, COMPOSED_LINE, CaretPlace, CaretPlaces};
 use crate::input::{Key, Mods};
 use crate::layout::TextMeasure;
 use crate::page::RichId;
@@ -29,8 +30,9 @@ use crate::units::{Epx, PointEpx, RectEpx};
 /// thousands of carets would move them thousands of times.
 const MOST_SPLICES: usize = 64;
 
-/// How thick the line under the letters being composed is.
-const COMPOSED_LINE: Epx = Epx(1.0);
+/// The most carets in view whose brackets are marked: each one may have the
+/// text around it read for its pair.
+const MOST_WITH_BRACKETS: usize = 64;
 
 /// The row a caret stands in, for a lay-out that brings it into view: its
 /// block, and where the row is below the block's top.
@@ -215,32 +217,84 @@ pub(crate) struct DocumentRows<'a> {
     /// The width the text folds at.
     width: Epx,
     view_height: Epx,
-    /// The line that `places` is of, as bytes of the text, with no line end.
+    /// The line that `places` is of, as bytes of the text, with no line end:
+    /// of a very long one the piece, as the view cuts it (`pieces`).
     line: Option<(usize, usize)>,
     places: CaretPlaces,
     /// The byte of the text each of `places` is before.
     bytes: Vec<usize>,
+    /// The line of the text it is a part of, and where its pieces end; none
+    /// when it is not cut.
+    whole: (usize, usize),
+    ends: Vec<usize>,
+    /// The piece of that line read before, as `line`, `places` and `bytes` have
+    /// this one.
+    ///
+    /// Needed for Down at many places of one line: where a piece ends, they
+    /// ask for it and the next one by turns.
+    before: (Option<(usize, usize)>, CaretPlaces, Vec<usize>),
 }
 
 impl<'a> DocumentRows<'a> {
     pub(crate) fn new(measure: &'a dyn TextMeasure, font: Option<&'a str>, font_size: Epx, width: Epx, view_height: Epx) -> DocumentRows<'a> {
-        DocumentRows { measure, font, font_size, width, view_height, line: None, places: CaretPlaces::default(), bytes: Vec::new() }
+        DocumentRows { measure, font, font_size, width, view_height, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
     }
 
-    /// Reads the line of byte `at` into `places`, when they are another's.
+    /// Whether the line read is a piece that another one follows, and one that
+    /// follows another.
+    fn is_cut_after(&self) -> bool {
+        self.line.is_some_and(|(_, end)| end < self.whole.1)
+    }
+
+    fn is_cut_before(&self) -> bool {
+        self.line.is_some_and(|(start, _)| start > self.whole.0)
+    }
+
+    /// Reads the line of `place` into `places`, when they are another's. Where
+    /// two pieces of a line meet, a place at a row's end is in the first.
     ///
     /// Asked about the line read, it looks for no line end: a line of a
     /// megabyte may have a caret at each of its words. So `text` is the same
     /// one at every question.
-    fn read_line(&mut self, text: &str, at: usize) {
-        if self.line.is_some_and(|(start, end)| (start..=end).contains(&at)) {
+    fn read_line(&mut self, text: &str, place: RowPlace) {
+        let at: usize = place.at.0;
+        let is_in_next: bool = !place.is_row_end && self.is_cut_after();
+        let is_in_before: bool = place.is_row_end && self.is_cut_before();
+        if self.line.is_some_and(|(start, end)| (start..=end).contains(&at) && !(at == end && is_in_next) && !(at == start && is_in_before)) {
             return;
         }
-        let start: usize = text[..at].rfind('\n').map_or(0, |end| end + 1);
-        let end: usize = text[at..].find('\n').map_or(text.len(), |len| at + len);
+        if self.line.is_none() || self.ends.is_empty() || !(self.whole.0..=self.whole.1).contains(&at) {
+            let start: usize = text[..at].rfind('\n').map_or(0, |end| end + 1);
+            let end: usize = text[at..].find('\n').map_or(text.len(), |len| at + len);
+            let line: &str = &text[start..end];
+            let line: &str = line.strip_suffix('\r').unwrap_or(line);
+            self.whole = (start, start + line.len());
+            self.before.0 = None;
+            self.ends.clear();
+            if line.len() > MOST_WHOLE {
+                let mut to: usize = 0;
+                while to < line.len() {
+                    to = piece_end(line, to);
+                    self.ends.push(start + to);
+                }
+            }
+        }
+        let (start, end): (usize, usize) = if self.ends.is_empty() {
+            self.whole
+        } else {
+            let piece: usize = self.ends.partition_point(|end| *end < at || (*end == at && !place.is_row_end)).min(self.ends.len() - 1);
+            (piece.checked_sub(1).map_or(self.whole.0, |before| self.ends[before]), self.ends[piece])
+        };
+        if !self.ends.is_empty() && self.line.is_some_and(|(_, end)| end <= self.whole.1) {
+            std::mem::swap(&mut self.line, &mut self.before.0);
+            std::mem::swap(&mut self.places, &mut self.before.1);
+            std::mem::swap(&mut self.bytes, &mut self.before.2);
+            if self.line == Some((start, end)) {
+                return;
+            }
+        }
         let line: &str = &text[start..end];
-        let line: &str = line.strip_suffix('\r').unwrap_or(line);
-        self.line = Some((start, start + line.len()));
+        self.line = Some((start, end));
         self.places.clear();
         self.measure.caret_places(line, self.font_size, self.width, self.font, &mut self.places);
         self.bytes.clear();
@@ -272,8 +326,13 @@ impl<'a> DocumentRows<'a> {
         let next: usize = self.places.places.partition_point(|place| place.line <= row);
         match self.bytes.get(next) {
             Some(byte) => RowPlace { at: SourceByte(*byte), is_row_end: true },
-            None => RowPlace::new(SourceByte(self.bytes[self.bytes.len() - 1])),
+            None => self.last_place(),
         }
+    }
+
+    /// The place after the last letter of the line read.
+    fn last_place(&self) -> RowPlace {
+        RowPlace { at: SourceByte(self.bytes[self.bytes.len() - 1]), is_row_end: self.is_cut_after() }
     }
 
     /// The place in row `row` of the line read that is nearest to `x`.
@@ -285,6 +344,9 @@ impl<'a> DocumentRows<'a> {
             if far < best.0 {
                 best = (far, RowPlace::new(SourceByte(*byte)));
             }
+        }
+        if best.1.at == self.last_place().at {
+            return self.last_place();
         }
         let end: RowPlace = self.row_end(row);
         if end.is_row_end && (self.places.line_widths[row as usize] - x).abs().0 < best.0 {
@@ -301,7 +363,7 @@ impl<'a> DocumentRows<'a> {
     /// The place at `at`, from the top-left of the words of the line that
     /// starts at `line`.
     fn place_at(&mut self, text: &str, line: SourceByte, at: PointEpx) -> RowPlace {
-        self.read_line(text, line.0);
+        self.read_line(text, RowPlace::new(line));
         let row: u32 = ((at.y / self.pitch()).floor().max(0.0) as u32).min(self.row_count() - 1);
         self.nearest(row, at.x)
     }
@@ -324,7 +386,7 @@ impl<'a> DocumentRows<'a> {
     /// How tall `rows` rows are; below 0 for rows up.
     pub(crate) fn rows_height(&mut self, text: &str, rows: isize) -> Epx {
         if self.line.is_none() {
-            self.read_line(text, 0);
+            self.read_line(text, RowPlace::new(SourceByte(0)));
         }
         self.pitch() * rows as f32
     }
@@ -332,32 +394,33 @@ impl<'a> DocumentRows<'a> {
 
 impl TextRows for DocumentRows<'_> {
     fn x_of(&mut self, text: &str, place: RowPlace) -> f32 {
-        self.read_line(text, place.at.0);
+        self.read_line(text, place);
         let (row, at): (u32, CaretPlace) = (self.row(place), self.places.places[self.index(place.at.0)]);
         if at.line == row { at.x.0 } else { self.places.line_widths[row as usize].0 }
     }
 
     fn row_of(&mut self, text: &str, place: RowPlace) -> (RowPlace, RowPlace) {
-        self.read_line(text, place.at.0);
+        self.read_line(text, place);
         let row: u32 = self.row(place);
         let first: usize = self.places.places.partition_point(|place| place.line < row).min(self.bytes.len() - 1);
         (RowPlace::new(SourceByte(self.bytes[first])), self.row_end(row))
     }
 
     fn place_in_row(&mut self, text: &str, place: RowPlace, rows: isize, x: f32) -> Option<RowPlace> {
-        self.read_line(text, place.at.0);
+        self.read_line(text, place);
         let mut row: isize = self.row(place) as isize + rows;
         while row < 0 {
             // The line before: its rows count from its last one up.
             let (start, _): (usize, usize) = self.line?;
-            self.read_line(text, start.checked_sub(1)?);
+            let before: RowPlace = if self.is_cut_before() { RowPlace { at: SourceByte(start), is_row_end: true } } else { RowPlace::new(SourceByte(start.checked_sub(1)?)) };
+            self.read_line(text, before);
             row += self.row_count() as isize;
         }
         while row >= self.row_count() as isize {
             row -= self.row_count() as isize;
             let (_, end): (usize, usize) = self.line?;
-            let next: usize = text[end..].find('\n').map(|len| end + len + 1)?;
-            self.read_line(text, next);
+            let next: usize = if self.is_cut_after() { end } else { text[end..].find('\n').map(|len| end + len + 1)? };
+            self.read_line(text, RowPlace::new(SourceByte(next)));
         }
         Some(self.nearest(row as u32, Epx(x)))
     }
@@ -376,6 +439,9 @@ struct ChangedLines {
     bytes: Range<usize>,
     /// How many lines came.
     count: usize,
+    /// Where the line after them was, the pieces of a very long line that stay
+    /// as they were among them.
+    old_end: usize,
     /// What the line after them starts inside of.
     leaves: LineState,
 }
@@ -402,12 +468,15 @@ impl DocumentView {
     pub(crate) fn splice(&mut self, source: &str, changes: &Changes, look: LineLook<'_>, rich_texts: &mut [RichText]) -> bool {
         let mut lines: Vec<ChangedLines> = Vec::new();
         for place in changes.places() {
-            let (first, last): (usize, usize) = (self.sources.line_of(place.old.start), self.sources.line_of(place.old.end));
+            // Of a very long line, every piece: where it is cut may change.
+            let first: usize = self.sources.whole_line(self.sources.line_of(place.old.start)).start;
+            let last: usize = self.sources.whole_line(self.sources.line_of(place.old.end)).end - 1;
             let end: usize = place.new.end.0 + (self.sources.line_start(last + 1).0 - place.old.end.0);
             match lines.last_mut() {
                 // Two changes in one line.
                 Some(before) if first < before.old.end => {
                     before.old.end = last + 1;
+                    before.old_end = last + 1;
                     before.bytes.end = end;
                 }
                 _ => {
@@ -415,7 +484,7 @@ impl DocumentView {
                         return false;
                     }
                     let start: usize = place.new.start.0 - (place.old.start.0 - self.sources.line_start(first).0);
-                    lines.push(ChangedLines { old: first..last + 1, bytes: start..end, count: 0, leaves: LineState::default() });
+                    lines.push(ChangedLines { old: first..last + 1, bytes: start..end, count: 0, old_end: last + 1, leaves: LineState::default() });
                 }
             }
         }
@@ -427,15 +496,16 @@ impl DocumentView {
             let words: &str = &source[changed.bytes.clone()];
             let words: &str = if is_last { words } else { words.strip_suffix('\n').unwrap_or(words) };
             changed.leaves = read_lines(words, changed.bytes.len(), starts_in, look, &mut self.before, &mut self.fresh_sources);
-            changed.count = self.before.len();
-            self.put_lines(changed.old.clone(), true, rich_texts);
+            let new: Range<usize> = self.leave_same_pieces(&mut changed.old);
+            changed.count = new.len();
+            self.put_lines(changed.old.clone(), new, true, rich_texts);
         }
         self.moved = top.and_then(|(line, was_at)| line_now(&lines, line).map(|line| (line, was_at)));
         // Then, from the first one, the colors of the lines after.
         let (mut by, mut colored_to): (isize, usize) = (0, 0);
         for changed in &lines {
-            let after: usize = (changed.old.start as isize + by) as usize + changed.count;
             by += changed.count as isize - changed.old.len() as isize;
+            let after: usize = (changed.old_end as isize + by) as usize;
             // Lines that were colored again on the way from the change before
             // are right to their end, and so is the one after them.
             if after > colored_to {
@@ -443,6 +513,29 @@ impl DocumentView {
             }
         }
         true
+    }
+
+    /// Takes out of `old`, the lines an edit touched, the pieces of a very long
+    /// line at its start and its end that the lines just read (`before`) have
+    /// as they were.
+    ///
+    /// Needed so a letter typed into a file that is one line lays out the piece
+    /// it went into.
+    ///
+    /// Returns the lines of `before` that come in the place of those left.
+    fn leave_same_pieces(&self, old: &mut Range<usize>) -> Range<usize> {
+        let count: usize = self.before.len();
+        if old.len() == 1 || count == 1 {
+            return 0..count;
+        }
+        // As long in the text too: a `\r` before its end shows nowhere.
+        let len = |map: &SourceMap, line: usize| map.line_start(line + 1).0 - map.line_start(line).0;
+        let is_same = |was: usize, new: usize| len(&self.sources, was) == len(&self.fresh_sources, new) && self.sources.goes_on(was) == self.fresh_sources.goes_on(new) && self.sources.starts_in(was) == self.fresh_sources.starts_in(new) && self.blocks.is_same_block(was, &self.before, new);
+        let most: usize = old.len().min(count);
+        let at_start: usize = (0..most).take_while(|index| is_same(old.start + index, *index)).count();
+        let at_end: usize = (0..most - at_start).take_while(|back| is_same(old.end - 1 - back, count - 1 - back)).count();
+        *old = old.start + at_start..old.end - at_end;
+        at_start..count - at_end
     }
 
     /// Colors the lines from `line` on again, which start inside of `leaves`
@@ -460,15 +553,15 @@ impl DocumentView {
                 self.fresh_sources.clear();
             }
             let at: usize = self.sources.line_start(end).0;
-            let words: &str = &source[at..self.sources.line_start(end + 1).0];
+            let next: usize = self.sources.whole_line(end).end;
+            let words: &str = &source[at..self.sources.line_start(next).0];
             let words: &str = words.strip_suffix('\n').unwrap_or(words);
-            self.fresh_sources.note_line(self.before.letters().len(), at - start, leaves);
-            read_code_line(words.strip_suffix('\r').unwrap_or(words), look.syntax, &mut formats, &mut leaves, &mut self.before);
-            end += 1;
+            read_code_line(words.strip_suffix('\r').unwrap_or(words), at - start, look.syntax, &mut formats, &mut leaves, &mut self.before, &mut self.fresh_sources);
+            end = next;
         }
         if end > line {
             self.fresh_sources.end(self.before.letters().len(), self.sources.line_start(end).0 - start);
-            self.put_lines(line..end, false, rich_texts);
+            self.put_lines(line..end, 0..end - line, false, rich_texts);
         }
         end
     }
@@ -484,13 +577,13 @@ impl DocumentView {
         Some((top, self.tops[top]))
     }
 
-    /// Puts the lines read into `before` and `fresh_sources` in the place of
-    /// the lines `old`. `are_words_new`: their words changed, and so may
-    /// their heights; else their colors alone did.
-    fn put_lines(&mut self, old: Range<usize>, are_words_new: bool, rich_texts: &mut [RichText]) {
-        let count: usize = self.before.len();
-        self.blocks.splice_lines(old.clone(), &self.before);
-        self.sources.splice_lines(old.clone(), &self.fresh_sources);
+    /// Puts the lines `new` of those read into `before` and `fresh_sources` in
+    /// the place of the lines `old`. `are_words_new`: their words changed, and
+    /// so may their heights; else their colors alone did.
+    fn put_lines(&mut self, old: Range<usize>, new: Range<usize>, are_words_new: bool, rich_texts: &mut [RichText]) {
+        let count: usize = new.len();
+        self.blocks.splice_lines(old.clone(), &self.before, new.clone());
+        self.sources.splice_lines(old.clone(), &self.fresh_sources, new);
         self.is_spliced = true;
         if are_words_new {
             // A line is as tall as the one in its place was, until it is laid
@@ -513,7 +606,7 @@ impl DocumentView {
         }
         // The lines shown: theirs are written again, and those after them
         // keep their words under another number.
-        let free: &mut Vec<RichId> = &mut self.free;
+        let (free, sources): (&mut Vec<RichId>, &SourceMap) = (&mut self.free, &self.sources);
         self.shown.retain_mut(|shown| {
             let line: usize = shown.index as usize;
             if old.contains(&line) {
@@ -522,10 +615,12 @@ impl DocumentView {
             }
             if line >= old.end && count != old.len() {
                 shown.index = (line - old.len() + count) as u32;
-                if shown.marker != NO_RICH {
+                if shown.marker != NO_RICH
+                    && let Some(number) = sources.number_of(shown.index as usize)
+                {
                     let out: &mut RichText = &mut rich_texts[shown.marker.index()];
                     out.clear();
-                    out.push(number_text(u64::from(shown.index) + 1, &mut [0; 24]));
+                    out.push(number_text(number as u64, &mut [0; 24]));
                 }
             }
             true
@@ -599,12 +694,19 @@ impl DocumentView {
         (rows.place_at(text, self.sources.line_start(line), PointEpx { x: point.x, y: y - self.tops[line] }), point.x.0)
     }
 
+    /// The block that `place` is in. Where two pieces of a very long line meet,
+    /// a place at a row's end is in the first.
+    fn block_of(&self, place: RowPlace) -> usize {
+        let line: usize = self.sources.line_of(place.at);
+        if place.is_row_end && self.sources.goes_on(line) && self.sources.line_start(line) == place.at { line - 1 } else { line }
+    }
+
     /// The row of the caret of `edit` added last, for the next lay-out to
     /// bring into view.
     pub(crate) fn caret_row(&self, edit: &TextEdit, rows: &mut DocumentRows<'_>) -> CaretRow {
         let caret: Caret = edit.newest_caret();
         let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), caret.row_place());
-        CaretRow { block: self.sources.line_of(caret.head()), y, h }
+        CaretRow { block: self.block_of(caret.row_place()), y, h }
     }
 
     /// Marks what the carets of `editing` select in the lines shown, and
@@ -617,6 +719,7 @@ impl DocumentView {
         editing.is_stale = false;
         editing.are_carets_shown = are_carets_shown;
         self.carets.clear();
+        self.brackets.clear();
         self.composed.clear();
         self.newest_caret = None;
         let edit: &TextEdit = &editing.text;
@@ -636,7 +739,7 @@ impl DocumentView {
             let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height);
             let newest: Caret = edit.newest_caret();
             for caret in carets {
-                let line: usize = self.sources.line_of(caret.head());
+                let line: usize = self.block_of(caret.row_place());
                 let Some(shown) = line.checked_sub(lines.start).and_then(|place| self.shown.get(place)) else { continue };
                 let rect: RectEpx = rows.caret_rect(edit.text(), caret.row_place());
                 let rect: RectEpx = RectEpx { x: shown.words.x + rect.x, y: shown.words.y + rect.y, ..rect };
@@ -646,16 +749,41 @@ impl DocumentView {
                 }
             }
         }
-        if let Some(composed) = edit.composed()
-            && let Some(shown) = self.sources.line_of(composed.start).checked_sub(lines.start).and_then(|place| self.shown.get(place)).copied()
-        {
-            let start: usize = self.blocks.letters_start(shown.index as usize);
+        if are_carets_shown && carets.len() <= MOST_WITH_BRACKETS {
+            let mut brackets: Vec<RectEpx> = std::mem::take(&mut self.brackets);
+            let mut places: Vec<SourceByte> = carets.iter().filter(|caret| caret.is_empty()).filter_map(|caret| edit.brackets_at(caret.head())).flatten().collect();
+            // Two carets may be at one pair.
+            places.sort_unstable();
+            places.dedup();
+            for place in places {
+                self.letter_rects(place..SourceByte(place.0 + 1), at, rich_texts, text, &mut brackets);
+            }
+            self.brackets = brackets;
+        }
+        if let Some(composed) = edit.composed() {
             let mut rects: Vec<RectEpx> = std::mem::take(&mut self.composed);
-            self.range_rects(&shown, iter::once((self.sources.words_at(composed.start) - start, self.sources.words_at(composed.end) - start)), at, rich_texts, text, &mut rects);
+            self.letter_rects(composed, at, rich_texts, text, &mut rects);
             for rect in &mut rects {
-                *rect = RectEpx { x: shown.words.x + rect.x, y: shown.words.y + rect.bottom() - COMPOSED_LINE, w: rect.w, h: COMPOSED_LINE };
+                *rect = RectEpx { y: rect.bottom() - COMPOSED_LINE, h: COMPOSED_LINE, ..*rect };
             }
             self.composed = rects;
+        }
+    }
+
+    /// Adds the rectangles of the letters `range`, all of one line, from the
+    /// text's top-left, to `out`: one for each row they are in, none when their
+    /// line does not show.
+    fn letter_rects(&self, range: Range<SourceByte>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
+        let (from, to): (usize, usize) = (self.sources.words_at(range.start), self.sources.words_at(range.end));
+        let first: usize = self.shown.partition_point(|shown| self.blocks.letters_end(shown.index as usize) <= from);
+        // More than one where the line is cut in the middle of them.
+        for shown in self.shown[first..].iter().take_while(|shown| self.blocks.letters_start(shown.index as usize) < to) {
+            let (start, end): (usize, usize) = (self.blocks.letters_start(shown.index as usize), self.blocks.letters_end(shown.index as usize));
+            let before: usize = out.len();
+            self.range_rects(shown, iter::once((from.max(start) - start, to.min(end) - start)), at, rich_texts, text, out);
+            for rect in &mut out[before..] {
+                *rect = RectEpx { x: shown.words.x + rect.x, y: shown.words.y + rect.y, ..*rect };
+            }
         }
     }
 }
@@ -675,7 +803,7 @@ fn line_now(lines: &[ChangedLines], line: usize) -> Option<usize> {
 }
 
 /// Reads `words`, whole lines with no line end after the last one, into
-/// `out`, a block a line, and where they came from into `sources`: places
+/// `out`, a block a line (or a piece of one), and where they came from into `sources`: places
 /// from 0, `len` in all with that last line end. Both are emptied first.
 ///
 /// Returns what the line after them starts inside of.
@@ -685,14 +813,10 @@ fn read_lines(words: &str, len: usize, mut starts_in: LineState, look: LineLook<
     let mut at: usize = 0;
     let mut formats: Option<CodeFormats<'_>> = look.colors.map(CodeFormats::new);
     for raw in words.split('\n') {
-        sources.note_line(out.letters().len(), at, starts_in);
         let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
         match &mut formats {
-            Some(formats) => read_code_line(line, look.syntax, formats, &mut starts_in, out),
-            None => {
-                out.push_block(BlockKind::Line);
-                out.push(line);
-            }
+            Some(formats) => read_code_line(line, at, look.syntax, formats, &mut starts_in, out, sources),
+            None => read_plain_line(line, at, out, sources),
         }
         at += raw.len() + 1;
     }
@@ -798,7 +922,11 @@ mod tests {
         for seed in 0..300 {
             let mut numbers: Numbers = Numbers(seed);
             let syntax: Syntax = SYNTAXES[seed as usize % SYNTAXES.len()];
-            let start: String = (0..numbers.below(30)).map(|_| PIECES[numbers.below(PIECES.len())]).collect();
+            let mut start: String = (0..numbers.below(30)).map(|_| PIECES[numbers.below(PIECES.len())]).collect();
+            // A line so long that the view cuts it.
+            if seed % 10 == 0 {
+                start.insert_str(0, &"{\"a\":[1,22,333],\"b\":\"c d\"},".repeat(300 + numbers.below(500)));
+            }
             let mut edit: TextEdit = TextEdit::new(start);
             let mut laid: Laid = Laid::new(edit.text(), syntax);
             for step in 0..12 {
@@ -825,7 +953,10 @@ mod tests {
                     whole
                 };
                 let about: String = format!("seed {seed}, step {step}, text {:?}", edit.text());
-                assert_eq!(laid.lines(), whole.lines(), "{about}");
+                for (line, (mine, right)) in laid.lines().iter().zip(&whole.lines()).enumerate() {
+                    assert_eq!(mine, right, "line {line}, {about}");
+                }
+                assert_eq!(laid.lines().len(), whole.lines().len(), "{about}");
                 assert_eq!(laid.view.sources.source_len(), edit.text().len(), "{about}");
                 assert_eq!((laid.view.heights.len(), laid.view.is_laid_out.len(), laid.view.tops.len()), (whole.view.heights.len(), whole.view.is_laid_out.len(), whole.view.tops.len()), "{about}");
                 let words = |laid: &Laid| laid.shown().into_iter().map(|(number, words, _)| (number, words)).collect::<Vec<_>>();
@@ -837,9 +968,11 @@ mod tests {
                     let count: usize = mine.len().min(others.len() - common);
                     assert_eq!(mine[..count], others[common..common + count], "{about}");
                 }
-                for (number, words) in &mine {
-                    let line: usize = number.parse::<usize>().expect("a line's number") - 1;
-                    assert_eq!(*words, whole.lines()[line].0, "{about}");
+                for (shown, (number, words)) in laid.view.shown.iter().zip(&mine) {
+                    let (index, sources): (usize, &SourceMap) = (shown.index as usize, &whole.view.sources);
+                    let is_right: bool = if sources.goes_on(index) { number.is_empty() } else { number.parse::<usize>().expect("a line's number") == 1 + edit.text()[..sources.line_start(index).0].matches('\n').count() };
+                    assert!(is_right, "{number:?}: {about}");
+                    assert_eq!(*words, whole.view.blocks.block(index).1.text(), "{about}");
                 }
             }
         }
@@ -871,6 +1004,30 @@ mod tests {
         assert_eq!(laid.shown()[1].1, "Label xl1 x=1", "{:?}", laid.shown());
     }
 
+    /// A letter typed into a line of 200,000 letters lays out the piece it went
+    /// into, and the other pieces stay.
+    ///
+    /// Red when an edit of a file that is one line lays out all of it.
+    #[test]
+    fn a_letter_typed_into_a_very_long_line_keeps_its_other_pieces() {
+        let text: String = (0..20_000).map(|word| format!("{},", word * 7919 % 100_003)).collect();
+        let mut edit: TextEdit = TextEdit::new(text);
+        let mut laid: Laid = Laid::new(edit.text(), Syntax::None);
+        let pieces: usize = laid.view.blocks.len();
+        assert!(pieces > 20, "{pieces}");
+        laid.view.is_laid_out.fill(true);
+        let mut owed: usize = 0;
+        for at in (1000..101_000).step_by(1000) {
+            edit.set_carets([Caret::at(SourceByte(at))]);
+            edit.type_text("x");
+            let changes: Changes = edit.take_changes();
+            assert!(laid.view.splice(edit.text(), &changes, LineLook { syntax: Syntax::None, colors: None }, &mut laid.rich_texts));
+            owed += laid.view.is_laid_out.iter().filter(|is_laid_out| !**is_laid_out).count();
+            laid.view.is_laid_out.fill(true);
+        }
+        assert!(owed < 100 * 8, "{owed} pieces laid out for 100 letters");
+    }
+
     /// Rows of a folded line: a caret at the fold is at the end of the upper
     /// row or at the start of the lower one, and goes up and down over folds
     /// and line ends alike.
@@ -898,5 +1055,48 @@ mod tests {
         let up: Vec<Option<usize>> = (0..6).map(|count| rows.place_in_row(text, RowPlace::new(SourceByte(38)), -count, x).map(|place| place.at.0)).collect();
         assert_eq!(up, [Some(38), Some(35), Some(31), Some(fold + 2), Some(2), None]);
         assert_eq!(rows.rows_in_view(), 3, "four rows show, and one stays");
+    }
+
+    /// The rows of a very long line go on over where the view cuts it, and each
+    /// stands where the view shows it.
+    ///
+    /// Red when Down or Up stops at a cut, skips a row or sees one twice, or
+    /// the end of the row before a cut is the start of the one after it.
+    #[test]
+    fn rows_go_over_the_cuts_of_a_very_long_line() {
+        let line: String = (0..4000).map(|word| format!("{}, ", word * 7919 % 100_003)).collect();
+        let text: String = format!("a\n{line}\r\nb");
+        let mut rows: DocumentRows<'_> = DocumentRows::new(&FixedAdvance, None, Epx(20.0), Epx(200.0), Epx(100.0));
+        let laid: Laid = Laid::new(&text, Syntax::None);
+        let cuts: Vec<usize> = (0..laid.view.blocks.len()).filter(|block| laid.view.sources.goes_on(*block)).map(|block| laid.view.sources.line_start(block).0).collect();
+        assert!(cuts.len() > 4, "{cuts:?}");
+        let mut starts: Vec<usize> = Vec::new();
+        let mut place: Option<RowPlace> = Some(RowPlace::new(SourceByte(0)));
+        while let Some(at) = place {
+            let (start, end): (RowPlace, RowPlace) = rows.row_of(&text, at);
+            assert_eq!(rows.row_of(&text, end), (start, end), "its own end is in it");
+            if let Some(before) = starts.last() {
+                let up: RowPlace = rows.place_in_row(&text, at, -1, 0.0).expect("a row above");
+                assert_eq!(up.at.0, *before);
+            }
+            starts.push(start.at.0);
+            place = rows.place_in_row(&text, at, 1, 0.0);
+            // The next row starts where this one ends, but for a line end.
+            if let Some(next) = place {
+                assert_eq!(text[end.at.0..next.at.0].trim_matches(['\r', '\n']), "", "a row between {end:?} and {next:?}");
+                assert_eq!(end.is_row_end, next.at == end.at);
+            }
+        }
+        assert_eq!(starts.last(), Some(&(text.len() - 1)), "the last line");
+        assert!(cuts.iter().all(|cut| starts.contains(cut)), "a piece starts a row");
+        for cut in &cuts {
+            let (after, before): (RowPlace, RowPlace) = (RowPlace::new(SourceByte(*cut)), RowPlace { at: SourceByte(*cut), is_row_end: true });
+            let block: usize = laid.view.block_of(after);
+            assert_eq!(laid.view.block_of(before), block - 1);
+            assert_eq!(rows.caret_rect(&text, after).y, Epx::ZERO);
+            assert!(rows.caret_rect(&text, before).y > Epx::ZERO && rows.x_of(&text, before) > 0.0);
+            // Asked again, with the other piece read last.
+            assert_eq!(rows.row_of(&text, after).0, after);
+        }
     }
 }

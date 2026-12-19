@@ -18,6 +18,7 @@
 //! resolve`) and marks the selected words (`DocumentView::mark`).
 
 pub(crate) mod edit;
+mod pieces;
 
 use std::cell::Cell;
 use std::path::Path;
@@ -47,6 +48,10 @@ const LINE_NUMBER_GAP_EM: f32 = 1.2;
 /// How much of the text's color a line's number takes, out of 255: dim
 /// beside the words, on a light page and a dark one.
 const LINE_NUMBER_SHARE: u32 = 115;
+
+/// How thick the frame is around a bracket the caret is at and the one it
+/// belongs to.
+const BRACKET_FRAME: Epx = Epx(1.0);
 
 /// How far a quote's words move in for each quote they are in, in ems.
 const QUOTE_INDENT_EM: f32 = 1.0;
@@ -547,6 +552,9 @@ pub(crate) struct DocumentView {
     /// The carets in view of a text that is typed in, from the text's
     /// top-left.
     carets: Vec<RectEpx>,
+    /// The brackets in view that the carets stand at, and those they belong
+    /// to, from the text's top-left.
+    brackets: Vec<RectEpx>,
     /// The line under the letters being composed, from the text's top-left:
     /// one rectangle for each row they are in.
     composed: Vec<RectEpx>,
@@ -611,6 +619,7 @@ impl DocumentView {
             columns_before: Vec::new(),
             column_places_before: Vec::new(),
             carets: Vec::new(),
+            brackets: Vec::new(),
             composed: Vec::new(),
             newest_caret: None,
             fresh_sources: SourceMap::default(),
@@ -740,6 +749,7 @@ impl DocumentView {
     pub(crate) fn drop_carets(&mut self) -> bool {
         let had_carets: bool = self.has_carets();
         self.carets.clear();
+        self.brackets.clear();
         self.composed.clear();
         self.newest_caret = None;
         had_carets
@@ -1028,14 +1038,17 @@ impl DocumentView {
                             write_marker(number, at.bullet, &mut rich_texts[marker.index()]);
                             marker
                         }
-                        BlockKind::Line if at.is_numbered => {
-                            let marker: RichId = self.take_rich(rich_texts);
-                            let out: &mut RichText = &mut rich_texts[marker.index()];
-                            out.clear();
-                            let mut digits: [u8; 24] = [0; 24];
-                            out.push(number_text(index as u64 + 1, &mut digits));
-                            marker
-                        }
+                        BlockKind::Line if at.is_numbered => match self.sources.number_of(index) {
+                            Some(number) => {
+                                let marker: RichId = self.take_rich(rich_texts);
+                                let out: &mut RichText = &mut rich_texts[marker.index()];
+                                out.clear();
+                                let mut digits: [u8; 24] = [0; 24];
+                                out.push(number_text(number as u64, &mut digits));
+                                marker
+                            }
+                            None => NO_RICH,
+                        },
                         _ => NO_RICH,
                     };
                     is_changed = true;
@@ -1631,6 +1644,10 @@ impl DocumentView {
         }
         let shown: &ShownBlock = self.shown.get(place)?;
         let (start, end): (usize, usize) = self.letters_of(shown);
+        if unit == SelectUnit::Block && shown.kind == BlockKind::Line {
+            let line: std::ops::Range<usize> = self.sources.whole_line(shown.index as usize);
+            return Some((self.blocks.letters_start(line.start), self.blocks.letters_end(line.end - 1)));
+        }
         if unit == SelectUnit::Block || start == end {
             return Some((if unit == SelectUnit::Block { start } else { end }, end));
         }
@@ -1813,7 +1830,9 @@ impl DocumentView {
             }
             if let Some(before) = before {
                 let is_tight: bool = matches!((before, kind), (BlockKind::Line, BlockKind::Line) | (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::TableRow { .. }, BlockKind::TableRow { is_head: false }));
-                out.push_str(if is_tight { "\n" } else { "\n\n" });
+                if kind != BlockKind::Line || !self.sources.goes_on(index) {
+                    out.push_str(if is_tight { "\n" } else { "\n\n" });
+                }
             }
             out.push_str(&letters[from.max(start)..to.min(end).max(from.max(start))]);
             before = Some(kind);
@@ -2093,16 +2112,15 @@ impl ReadBlocks {
 }
 
 /// Reads `source`, plain text, into `out`, emptied first: a block a line
-/// (`BlockKind::Line`), its letters as written, a `\r` before a line's end
-/// dropped. Where each line came from goes into `sources`, emptied first.
+/// (`BlockKind::Line`), or one for each piece of a very long one (`pieces`),
+/// its letters as written, a `\r` before a line's end dropped. Where each line
+/// came from goes into `sources`, emptied first.
 pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap) {
     out.clear();
     sources.clear();
     let mut at: usize = 0;
     for line in source.split('\n') {
-        out.push_block(BlockKind::Line);
-        sources.note_line(out.letters().len(), at, LineState::default());
-        out.push(line.strip_suffix('\r').unwrap_or(line));
+        read_plain_line(line.strip_suffix('\r').unwrap_or(line), at, out, sources);
         at += line.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
@@ -2121,16 +2139,85 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
     let mut state: LineState = LineState::default();
     let mut formats: CodeFormats<'_> = CodeFormats::new(colors);
     for raw in source.split('\n') {
-        sources.note_line(out.letters().len(), at, state);
-        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), syntax, &mut formats, &mut state, out);
+        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), at, syntax, &mut formats, &mut state, out, sources);
         at += raw.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
 }
 
+/// Adds `line`, a line of plain text with no line end, to `out` as a block;
+/// one at byte `at` of the text, for `sources`.
+fn read_plain_line(line: &str, at: usize, out: &mut Blocks, sources: &mut SourceMap) {
+    if line.len() > pieces::MOST_WHOLE {
+        PiecesOut::new(line, at, LineState::default(), out, sources).push(0, line.len(), None);
+        return;
+    }
+    out.push_block(BlockKind::Line);
+    sources.note_line(out.letters().len(), at, LineState::default(), false);
+    out.push(line);
+}
+
+/// A very long line on its way into blocks, a block for each piece.
+struct PiecesOut<'a> {
+    line: &'a str,
+    /// Where the line starts in the text, and what it starts inside of.
+    at: usize,
+    starts_in: LineState,
+    /// Where the piece being written ends in the line.
+    end: usize,
+    out: &'a mut Blocks,
+    sources: &'a mut SourceMap,
+}
+
+impl<'a> PiecesOut<'a> {
+    fn new(line: &'a str, at: usize, starts_in: LineState, out: &'a mut Blocks, sources: &'a mut SourceMap) -> PiecesOut<'a> {
+        out.push_block(BlockKind::Line);
+        sources.note_line(out.letters().len(), at, starts_in, false);
+        PiecesOut { line, at, starts_in, end: pieces::piece_end(line, 0), out, sources }
+    }
+
+    /// Writes the bytes `from` to `to` of the line, right after those written
+    /// before, in `format`.
+    fn push(&mut self, mut from: usize, to: usize, format: Option<FormatId>) {
+        let line: &str = self.line;
+        let write = |out: &mut Blocks, from: usize, to: usize| match format {
+            _ if from == to => {}
+            Some(format) => out.push_in(&line[from..to], format),
+            None => out.push(&line[from..to]),
+        };
+        while to > self.end {
+            write(self.out, from, self.end);
+            from = self.end;
+            self.sources.note_line(self.out.letters().len(), self.at + from, self.starts_in, true);
+            self.out.push_block(BlockKind::Line);
+            self.end = pieces::piece_end(line, from);
+        }
+        write(self.out, from, to);
+    }
+}
+
 /// Adds `line`, a line of code with no line end, to `out` as a block, its
 /// words in their colors. `state`: as `Syntax::words` takes and leaves it.
-fn read_code_line(line: &str, syntax: crate::syntax::Syntax, formats: &mut CodeFormats<'_>, state: &mut LineState, out: &mut Blocks) {
+/// `at`: the byte of the text it starts at, for `sources`.
+#[allow(clippy::too_many_arguments)]
+fn read_code_line(line: &str, at: usize, syntax: crate::syntax::Syntax, formats: &mut CodeFormats<'_>, state: &mut LineState, out: &mut Blocks, sources: &mut SourceMap) {
+    if line.len() > pieces::MOST_WHOLE {
+        // Read whole, and cut after: a piece may start in the middle of a
+        // string or of a word.
+        let mut cut: PiecesOut<'_> = PiecesOut::new(line, at, *state, out, sources);
+        let mut written: usize = 0;
+        syntax.words(line, state, |start, end, word| {
+            let plain: FormatId = formats.plain(cut.out);
+            cut.push(written, start, Some(plain));
+            let colored: FormatId = formats.of(word, cut.out);
+            cut.push(start, end, Some(colored));
+            written = end;
+        });
+        let plain: FormatId = formats.plain(cut.out);
+        cut.push(written, line.len(), Some(plain));
+        return;
+    }
+    sources.note_line(out.letters().len(), at, *state, false);
     out.push_block(BlockKind::Line);
     let mut written: usize = 0;
     syntax.words(line, state, |start, end, word| {
@@ -2270,8 +2357,12 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
         }
         crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
     }
-    // Over the words: the line under the letters being composed, and the
-    // carets.
+    // Over the words: a frame around each bracket of a pair a caret is at,
+    // the line under the letters being composed, and the carets.
+    for bracket in &view.brackets {
+        let frame: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
+        crate::draw::push_shown(out, Draw::Quad { rect: moved(*bracket), color: no_border, corner: Epx::ZERO, border: BRACKET_FRAME, border_color: frame });
+    }
     for bar in view.composed.iter().chain(&view.carets) {
         crate::draw::push_shown(out, Draw::Quad { rect: moved(*bar), color: look.color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
     }

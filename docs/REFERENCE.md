@@ -1976,6 +1976,11 @@ its accent. Each field has its own steps. A text that code writes
 a phone's keyboard sends. A page that has a key of its own for one of these is
 asked first (TurboDot's `Page::shortcut`).
 
+Letters that are being composed (Japanese, an accent typed before its letter)
+show in the field at once, with a line under them, and the system's list of
+choices shows beside them. They are letters of the text meanwhile, so each
+raises `edit`.
+
 ### An Input of many lines
 
 `multiline=true` makes an `Input` a box for many lines: a prompt, a note, a
@@ -5783,6 +5788,16 @@ View filePage {
 - **Brackets and quotes** of the text's language close by themselves, are
   typed over, go together, and go around what is selected. Plain text has
   none.
+- **The bracket at the caret** and the one it belongs to have a frame around
+  them, in plain text too.
+- **Lines that move** (Alt+Up, Alt+Down) into a pair of brackets go a level
+  deeper, and out of one a level back. Plain text and Markdown keep their
+  spaces.
+- **A very long line** (6,000 letters or more: a file made small) is laid out
+  a piece at a time, so a file that is one line opens and is typed in like any
+  other. Each piece starts on a row of its own, where a word ends; only the
+  first has the line's number. The text, the carets and a copy know nothing of
+  it.
 - **Tab stays in the text.** The keyboard leaves by the mouse or by code
   (`Input::focus_on`). A page's own shortcut comes first
   (`Page::shortcut` in TurboDot): Ctrl+F is the page's to take.

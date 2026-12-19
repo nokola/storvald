@@ -211,6 +211,9 @@ const TASK_SIDE_EM: f32 = 0.8;
 pub(crate) struct SourceMap {
     /// The pieces in the order of the words, and so of the text.
     pieces: Vec<SourcePiece>,
+    /// How many of them go on the one before (`SourcePiece::goes_on`): none,
+    /// and a line's number is its place.
+    going_on: usize,
     /// The words' length when the map was ended (`end`).
     words_len: usize,
     /// The text's length when the map was ended.
@@ -233,11 +236,15 @@ struct SourcePiece {
     /// Needed so an edit colors its line alone: the lines before it are not
     /// read to learn whether a string is open there.
     starts_in: LineState,
+    /// It goes on the line of the piece before: a very long line is cut
+    /// (`document::pieces`). Its `starts_in` is then its whole line's.
+    goes_on: bool,
 }
 
 impl SourceMap {
     pub(crate) fn clear(&mut self) {
         self.pieces.clear();
+        self.going_on = 0;
         self.words_len = 0;
         self.source_len = 0;
     }
@@ -260,19 +267,21 @@ impl SourceMap {
         {
             return;
         }
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: LineState::default() });
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: LineState::default(), goes_on: false });
     }
 
     /// Notes a line of the text: its words from `words_at` on come from
     /// `source_at` of the text, as its own letters. Always a piece of its
     /// own, so line `i` is piece `i` (`line_of`). `starts_in`: what a line of
-    /// code starts inside of.
+    /// code starts inside of. `goes_on`: it is the next part of a line that is
+    /// cut, and counts as a line in every other way.
     ///
     /// WARNING: stops the program past 4 GB of words or of text.
-    pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: LineState) {
+    pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: LineState, goes_on: bool) {
         let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
         let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in });
+        self.going_on += usize::from(goes_on);
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in, goes_on });
     }
 
     /// Ends the map: the words are `words_len` bytes long, the text
@@ -352,28 +361,56 @@ impl SourceMap {
         self.pieces[line].starts_in
     }
 
-    /// Puts the lines `new` was made of in the place of the lines `old`:
-    /// `new`'s places count from the first of them, with `new.source_len`
-    /// the length of them all, the line end after the last one in it.
+    /// Whether line `line` is the next part of the one before it
+    /// (`note_line`).
+    pub(crate) fn goes_on(&self, line: usize) -> bool {
+        self.pieces.get(line).is_some_and(|piece| piece.goes_on)
+    }
+
+    /// The parts of the line of the text that `line` is a part of: itself
+    /// alone, when that line is not cut.
+    pub(crate) fn whole_line(&self, line: usize) -> std::ops::Range<usize> {
+        let first: usize = (0..line + 1).rev().find(|line| !self.goes_on(*line)).unwrap_or(0);
+        first..(line + 1..self.pieces.len()).find(|line| !self.goes_on(*line)).unwrap_or(self.pieces.len())
+    }
+
+    /// The number of line `line` in the text, from 1; `None` for a part that
+    /// goes on the one before.
+    pub(crate) fn number_of(&self, line: usize) -> Option<usize> {
+        if self.going_on == 0 {
+            return Some(line + 1);
+        }
+        (!self.goes_on(line)).then(|| self.pieces[..=line].iter().filter(|piece| !piece.goes_on).count())
+    }
+
+    /// Puts the lines `lines` of `new` in the place of the lines `old`:
+    /// `new`'s places count from its first line, with `new.source_len` the
+    /// length of all of them, the line end after the last one in it.
     ///
     /// Needed so an edit maps the lines it touched again, and not a whole
     /// file.
-    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &SourceMap) {
+    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &SourceMap, lines: std::ops::Range<usize>) {
         let words_end = |map: &SourceMap, line: usize| map.pieces.get(line).map_or(map.words_len, |piece| piece.words_at as usize);
         let (words_from, words_to): (usize, usize) = (words_end(self, old.start), words_end(self, old.end));
         let (from, to): (usize, usize) = (self.line_start(old.start).0, self.line_start(old.end).0);
-        let count: usize = new.pieces.len();
+        let (new_words, new_from): (usize, usize) = (words_end(new, lines.start), new.line_start(lines.start).0);
+        let (new_words_len, new_len): (usize, usize) = (words_end(new, lines.end) - new_words, new.line_start(lines.end).0 - new_from);
+        let count: usize = lines.len();
         let first: usize = old.start;
-        self.pieces.splice(old, new.pieces.iter().map(|piece| SourcePiece { words_at: piece.words_at + words_from as u32, source_at: piece.source_at + from as u32, ..*piece }));
-        let words_by: u32 = (new.words_len as u32).wrapping_sub((words_to - words_from) as u32);
-        let source_by: u32 = (new.source_len as u32).wrapping_sub((to - from) as u32);
+        if self.going_on + new.going_on > 0 {
+            let count_in = |pieces: &[SourcePiece]| pieces.iter().filter(|piece| piece.goes_on).count();
+            self.going_on = self.going_on - count_in(&self.pieces[old.clone()]) + count_in(&new.pieces[lines.clone()]);
+        }
+        self.pieces.splice(old, new.pieces[lines].iter().map(|piece| SourcePiece { words_at: piece.words_at - new_words as u32 + words_from as u32, source_at: piece.source_at - new_from as u32 + from as u32, ..*piece }));
+        let words_by: u32 = (new_words_len as u32).wrapping_sub((words_to - words_from) as u32);
+        let source_by: u32 = (new_len as u32).wrapping_sub((to - from) as u32);
         for piece in &mut self.pieces[first + count..] {
             piece.words_at = piece.words_at.wrapping_add(words_by);
             piece.source_at = piece.source_at.wrapping_add(source_by);
         }
         let grown = |len: usize, new: usize, old: usize| u32::try_from(len - old + new).expect("a text of 4 GB or less") as usize;
-        self.words_len = grown(self.words_len, new.words_len, words_to - words_from);
-        self.source_len = grown(self.source_len, new.source_len, to - from);
+        self.words_len = grown(self.words_len, new_words_len, words_to - words_from);
+        self.source_len = grown(self.source_len, new_len, to - from);
     }
 }
 
@@ -1130,7 +1167,7 @@ impl Blocks {
         self.text.push_str(text);
     }
 
-    /// Puts the blocks of `new` in the place of the blocks `old`: lines of
+    /// Puts the blocks `lines` of `new` in the place of the blocks `old`: lines of
     /// plain text or of code (`BlockKind::Line`), with no link, no box, no
     /// picture and no table in either.
     ///
@@ -1139,20 +1176,21 @@ impl Blocks {
     /// microseconds.
     ///
     /// WARNING: stops the program past 4 GB of letters or of runs.
-    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks) {
+    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks, lines: std::ops::Range<usize>) {
         debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty()), "only lines are put in another's place");
         let start = |blocks: &Blocks, index: usize| blocks.blocks.get(index).map_or((blocks.text.len(), blocks.runs.len()), |block| (block.text_start as usize, block.runs_start as usize));
         let ((text_from, runs_from), (text_to, runs_to)): ((usize, usize), (usize, usize)) = (start(self, old.start), start(self, old.end));
+        let ((new_text, new_runs), (new_text_end, new_runs_end)): ((usize, usize), (usize, usize)) = (start(new, lines.start), start(new, lines.end));
         // A run names its format by its place in its own blocks' list.
         let formats: Vec<FormatId> = new.formats.iter().map(|format| self.format_id(format)).collect();
-        self.text.replace_range(text_from..text_to, &new.text);
-        self.runs.splice(runs_from..runs_to, new.runs.iter().map(|run| TextRun { len: run.len, format: formats[run.format.index()] }));
-        let (count, first): (usize, usize) = (new.blocks.len(), old.start);
-        self.blocks.splice(old, new.blocks.iter().map(|block| Block { kind: block.kind, text_start: block.text_start + text_from as u32, runs_start: block.runs_start + runs_from as u32 }));
+        self.text.replace_range(text_from..text_to, &new.text[new_text..new_text_end]);
+        self.runs.splice(runs_from..runs_to, new.runs[new_runs..new_runs_end].iter().map(|run| TextRun { len: run.len, format: formats[run.format.index()] }));
+        let (count, first): (usize, usize) = (lines.len(), old.start);
+        self.blocks.splice(old, new.blocks[lines].iter().map(|block| Block { kind: block.kind, text_start: block.text_start - new_text as u32 + text_from as u32, runs_start: block.runs_start - new_runs as u32 + runs_from as u32 }));
         u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
         u32::try_from(self.runs.len()).expect("blocks of 4 G runs or less");
-        let text_by: u32 = (new.text.len() as u32).wrapping_sub((text_to - text_from) as u32);
-        let runs_by: u32 = (new.runs.len() as u32).wrapping_sub((runs_to - runs_from) as u32);
+        let text_by: u32 = ((new_text_end - new_text) as u32).wrapping_sub((text_to - text_from) as u32);
+        let runs_by: u32 = ((new_runs_end - new_runs) as u32).wrapping_sub((runs_to - runs_from) as u32);
         for block in &mut self.blocks[first + count..] {
             block.text_start = block.text_start.wrapping_add(text_by);
             block.runs_start = block.runs_start.wrapping_add(runs_by);

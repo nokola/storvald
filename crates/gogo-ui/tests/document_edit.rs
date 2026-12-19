@@ -192,6 +192,15 @@ impl Fx {
         self.carets().iter().map(|caret| ((caret.y.0 / 25.0).round() as i32, (caret.x.0 / 11.0).round() as i32)).collect()
     }
 
+    /// Row and letter of each bracket with a frame, in the order drawn.
+    fn framed(&self) -> Vec<(i32, i32)> {
+        let framed = self.draws.iter().filter_map(|draw| match draw {
+            Draw::Quad { rect, border, .. } if *border == Epx(1.0) && rect.w == Epx(11.0) => Some(*rect),
+            _ => None,
+        });
+        framed.map(|rect| ((rect.y.0 / 25.0).round() as i32, (rect.x.0 / 11.0).round() as i32)).collect()
+    }
+
     /// The marks under what is selected: the text's color at a quarter.
     fn marks(&self) -> Vec<RectEpx> {
         self.draws
@@ -258,6 +267,31 @@ fn letters_go_where_the_click_was() {
     assert_eq!((caret.x, caret.y), (Epx(33.0), Epx(25.0)), "where a list of choices goes");
 }
 
+/// The caret at a bracket shows which one belongs to it.
+///
+/// Red when one of the two has no frame, a frame stays after the caret left or
+/// the text lost the keyboard, what is selected has one, or one out of view is
+/// drawn somewhere.
+#[test]
+fn the_caret_at_a_bracket_frames_the_pair() {
+    let mut fx: Fx = Fx::at("f(a, [b\ncdc])\n(\n\n\n\n)", 0);
+    assert_eq!(fx.framed(), []);
+    fx.key(Key::Right, Mods::NONE);
+    assert_eq!(fx.framed(), [(0, 1), (1, 4)]);
+    fx.key(Key::Right, Mods::NONE);
+    assert_eq!(fx.framed(), [(0, 1), (1, 4)], "after it too");
+    fx.key(Key::Right, Mods { shift: true, ..Mods::NONE });
+    assert_eq!(fx.framed(), []);
+    fx.click(1, 4, Mods::NONE);
+    assert_eq!(fx.framed(), [(0, 1), (1, 4)], "the one after the caret first");
+    fx.click(0, 2, ALT);
+    assert_eq!(fx.framed(), [(0, 1), (1, 4)], "two carets at one pair");
+    fx.click(2, 0, Mods::NONE);
+    assert_eq!(fx.framed(), [(2, 0)], "its pair is under the view");
+    fx.mouse(Phase::Down, PointEpx::new(20.0, 110.0), 1.0, Mods::NONE);
+    assert_eq!((fx.framed(), fx.caret_cells()), (vec![], vec![]), "the field has the keyboard");
+}
+
 /// A key lays out the line it changed and nothing else, however long the
 /// text: one line, and the caret's places.
 ///
@@ -276,6 +310,47 @@ fn a_key_lays_out_its_own_line() {
     fx.key(Key::Enter, Mods::NONE);
     assert_eq!(fx.lines()[..3], ["line 0", "line 1x", ""]);
     assert!(fx.text.asks.get() <= 4, "{} texts laid out for a line more", fx.text.asks.get());
+}
+
+/// A line of a megabyte is typed in as a short one is: each key lays out the
+/// piece of it that shows the caret, the caret goes from row to row over every
+/// cut, and what is copied has no line end at one.
+///
+/// Red when a file that is one line is laid out whole at a key, a row is
+/// skipped or the caret shows elsewhere than its letter.
+#[test]
+fn a_very_long_line_is_typed_in_by_pieces() {
+    let text: String = (0..150_000).map(|word| format!("{:05} ", word * 7919 % 100_003)).collect();
+    let mut fx: Fx = Fx::at(&text, 13);
+    fx.text.asks.set(0);
+    fx.key(Key::Char('x'), Mods::NONE);
+    assert!(fx.text.asks.get() <= 6, "{} texts laid out for one letter", fx.text.asks.get());
+    assert_eq!(fx.caret_cells(), [(0, 14)]);
+    fx.key(Key::Backspace, Mods::NONE);
+    let doc: NodeId = fx.doc();
+    let caret = |fx: &Fx| fx.rt.selection_start(doc).expect("a caret").0;
+    // 36 letters a row, so six words.
+    for row in 1..400 {
+        let before: usize = caret(&fx);
+        fx.key(Key::Down, Mods::NONE);
+        let now: usize = caret(&fx);
+        assert!(now > before && now - before <= 36 && (now - 13) % 6 == 0, "row {row}: {before} to {now}");
+        let [cell] = fx.caret_cells()[..] else { panic!("no caret shows at row {row}") };
+        assert_eq!(cell.1, 13, "row {row}");
+    }
+    assert!(caret(&fx) > 13_000, "three cuts lie behind");
+    fx.key(Key::End, CTRL_SHIFT);
+    assert_eq!(fx.copy().expect("selected").lines().count(), 1);
+    fx.key(Key::Home, CTRL_SHIFT);
+    for _ in 0..3 {
+        fx.key(Key::Up, Mods::NONE);
+    }
+    fx.key(Key::End, Mods::CTRL);
+    fx.key(Key::Enter, Mods::NONE);
+    fx.key(Key::Char('y'), Mods::NONE);
+    assert!(fx.source().ends_with(" \ny"));
+    let y: &RectEpx = &fx.carets()[0];
+    assert_eq!(y.x, Epx(11.0));
 }
 
 /// Lines that go or come move the numbers of the lines under them, and the
@@ -811,7 +886,7 @@ fn a_new_text_starts_over() {
 fn composed_letters_show_at_the_caret() {
     let mut fx: Fx = Fx::at("a b", 1);
     let compose = |fx: &mut Fx, text: &str| {
-        let events: Option<EventList> = fx.input.compose(&fx.page, &mut fx.rt, text);
+        let events: Option<EventList> = fx.input.compose(&mut fx.page, &mut fx.rt, text);
         fx.frame();
         events.is_some()
     };
@@ -819,16 +894,15 @@ fn composed_letters_show_at_the_caret() {
     assert!(compose(&mut fx, "か"));
     assert!(compose(&mut fx, "かん"));
     assert_eq!((fx.lines(), line(&fx)), (vec!["aかん b".to_string()], 1));
-    fx.input.end_compose(&fx.page, &mut fx.rt, "").expect("typed in");
+    fx.input.end_compose(&mut fx.page, &mut fx.rt, "").expect("typed in");
     fx.frame();
     assert_eq!((fx.source(), line(&fx)), ("a b", 0), "given up");
     compose(&mut fx, "´");
-    fx.input.end_compose(&fx.page, &mut fx.rt, "é").expect("typed in");
+    fx.input.end_compose(&mut fx.page, &mut fx.rt, "é").expect("typed in");
     fx.frame();
     assert_eq!((fx.source(), line(&fx)), ("aé b", 0));
-    let field: NodeId = fx.id("field");
-    fx.input.focus_on(&fx.page, &mut fx.rt, fx.kept.frame(), Some(field));
-    assert!(!compose(&mut fx, "か"), "a field waits for the decided letters");
+    fx.input.focus_on(&fx.page, &mut fx.rt, fx.kept.frame(), None);
+    assert!(!compose(&mut fx, "か"), "nothing has the keyboard");
 }
 
 /// The places a search lit move with their words while the text is typed in.

@@ -4,7 +4,7 @@
 
 use gogo_ui::layout::FixedAdvance;
 use gogo_ui::runtime::{Runtime, resolve};
-use gogo_ui::{EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, RectEpx, Touch, compile, has_errors};
+use gogo_ui::{Draw, EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, RectEpx, Touch, compile, has_errors};
 
 const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, ..Mods::NONE };
@@ -202,4 +202,51 @@ fn a_paste_fills_the_room_that_is_left() {
     fx.key(Key::Left, SHIFT);
     fx.input.paste(&mut fx.page, &mut fx.rt, "1234");
     assert_eq!(fx.shown(), "abc12|");
+}
+
+/// The letters with the line of an input method under them: `(first, after the
+/// last)`, from the draws.
+fn underlined(fx: &Fx) -> Option<(u32, u32)> {
+    let kept: KeptFrame = fx.kept();
+    let draws: Vec<Draw> = gogo_ui::draw(&fx.page, kept.frame());
+    draws.iter().find_map(|draw| match draw {
+        Draw::Selection { lo, hi, is_line: true, .. } => Some((*lo, *hi)),
+        _ => None,
+    })
+}
+
+/// Letters an input method has not decided on show in a field at once, with a
+/// line under them, over what was selected; the decided ones take their place,
+/// and giving up brings back what was selected. Undo takes all of it back as
+/// one, and a full field takes no more.
+///
+/// Red when a field waits for the decided letters, keeps the undecided ones
+/// beside them, goes over its `max_length=`, or keeps the line.
+#[test]
+fn composed_letters_show_in_a_field() {
+    let mut fx: Fx = Fx::new("max_length=6", "ab cd");
+    fx.key(Key::Left, CTRL_SHIFT);
+    let compose = |fx: &mut Fx, text: &str| fx.input.compose(&mut fx.page, &mut fx.rt, text).expect("a field is typed in");
+    let events: EventList = compose(&mut fx, "k");
+    assert!(matches!(events.iter().next().expect("an edit").kind, EventKind::Edit(_)));
+    assert_eq!((fx.shown(), underlined(&fx)), ("ab k|".to_string(), Some((3, 4))));
+    compose(&mut fx, "\u{304B}\u{306A}");
+    assert_eq!((fx.shown(), underlined(&fx)), ("ab \u{304B}\u{306A}|".to_string(), Some((3, 5))));
+    let caret: RectEpx = fx.input.caret_box(&fx.page, &fx.rt, fx.kept().frame(), &FixedAdvance).expect("in view");
+    let field: RectEpx = fx.kept().rects()[fx.field.index()];
+    assert!((caret.x.0 - (field.x.0 + 8.0 + 5.0 * 8.8)).abs() < 0.01 && caret.y > field.y && caret.bottom() < field.bottom(), "{caret:?} in {field:?}");
+    // Given up, then begun again and decided.
+    fx.input.end_compose(&mut fx.page, &mut fx.rt, "");
+    assert_eq!((fx.shown(), underlined(&fx)), ("ab |cd".to_string(), None));
+    compose(&mut fx, "\u{304B}");
+    fx.input.end_compose(&mut fx.page, &mut fx.rt, "\u{868A}");
+    assert_eq!((fx.shown(), underlined(&fx)), ("ab \u{868A}|".to_string(), None));
+    fx.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!(fx.shown(), "ab |cd");
+    fx.key(Key::Right, Mods::NONE);
+    compose(&mut fx, "xyz");
+    assert_eq!(fx.shown(), "ab cdx|", "six letters at most");
+    // A press leaves them as letters.
+    fx.press(fx.field, 9.0);
+    assert_eq!((fx.shown(), underlined(&fx)), ("|ab cdx".to_string(), None));
 }
