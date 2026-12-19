@@ -5,7 +5,7 @@ use crate::caret::{Caret, Carets};
 use crate::changes::SourceByte;
 use crate::edit::{ClosedPair, EditKind, Replace, TextEdit};
 use crate::indent::Indent;
-use crate::language::{BRACKETS, Inside, LineScan, Pair};
+use crate::language::{BRACKETS, Inside, Language, LineScan, Pair};
 use crate::letters::{self, LetterKind};
 use crate::moves::Move;
 use std::ops::Range;
@@ -189,6 +189,11 @@ impl TextEdit {
     /// the indentation of the line its opening one is in.
     fn close_line(&mut self, letter: &str) -> bool {
         let [caret] = self.carets() else { return false };
+        // A bracket in a text of no language is a letter: a smiley's, a
+        // list's `1)`.
+        if *self.language == Language::PLAIN {
+            return false;
+        }
         let Some((open, _)) = BRACKETS.iter().find(|(_, close)| letter.len() == 1 && letter.starts_with(*close)) else { return false };
         let at: usize = caret.head().0;
         let start: usize = letters::line_start(&self.text, at);

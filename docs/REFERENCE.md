@@ -1959,6 +1959,23 @@ Rectangle shield interactive=true, color=#00000000         // the catcher idiom
   hears a mouse that moves over the box with no button down, and
   `on:wheel=<name>` its wheel; both need `interactive=true` too.
 
+### The keys in an Input
+
+| what | keys |
+|---|---|
+| a letter, a word, the text's ends | the arrows; with Ctrl; Home and End |
+| the same, and select | with Shift |
+| delete a letter, a word | Backspace, Delete; with Ctrl |
+| undo, redo | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z |
+| the whole text | Ctrl+A |
+
+Undo takes back a word at a time, with the caret where it was, and each step
+raises `edit`. An emoji of many parts is one letter, and so is a letter with
+its accent. Each field has its own steps. A text that code writes
+(`set_text`) starts new ones: there is nothing to undo in it. So does the text
+a phone's keyboard sends. A page that has a key of its own for one of these is
+asked first (TurboDot's `Page::shortcut`).
+
 ### An Input of many lines
 
 `multiline=true` makes an `Input` a box for many lines: a prompt, a note, a

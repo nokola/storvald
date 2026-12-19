@@ -5,6 +5,7 @@
 //! a short one.
 
 use std::ops::Range;
+use crate::changes::SourceByte;
 use unicode_segmentation::GraphemeCursor;
 
 /// The end of the letter that starts at `at`. Letters that belong together
@@ -33,8 +34,17 @@ pub(crate) fn letter_before(text: &str, at: usize) -> usize {
     }
 }
 
-/// The nearest place at or before `at` where a caret can stand: the end of
-/// the text at most, never inside a letter.
+/// The nearest place at or before `at` where a caret can stand in `text`:
+/// its end at most, never inside a letter. An emoji of many parts is one
+/// letter, and so is a letter with its accent.
+///
+/// Needed by whoever finds a place by its looks, under a press: the engine
+/// that drew the text tells of each part of an emoji.
+pub fn letter_start(text: &str, at: SourceByte) -> SourceByte {
+    SourceByte(snap(text, at.0))
+}
+
+/// `letter_start`, by byte.
 pub(crate) fn snap(text: &str, at: usize) -> usize {
     if at >= text.len() {
         return text.len();
@@ -253,7 +263,7 @@ pub(crate) struct Word {
 pub(crate) fn word_before(text: &str, at: usize) -> Option<Word> {
     let letters: &str = text[..at].trim_end_matches([' ', '\t', '\r']);
     let last: char = letters.chars().next_back().filter(|last| *last != '\n')?;
-    Some(word_around(text, letters.len() - last.len_utf8(), kind_of(last)))
+    Some(run_around(text, letters.len() - last.len_utf8(), kind_of(last)))
 }
 
 /// The word on the line of `at` that starts at `at`, or the first one after
@@ -263,14 +273,21 @@ pub(crate) fn word_after(text: &str, at: usize) -> Option<Word> {
     if is_line_end(text, first) {
         return None;
     }
-    Some(word_around(text, first, kind_of(text[first..].chars().next()?)))
+    Some(run_around(text, first, kind_of(text[first..].chars().next()?)))
 }
 
 /// The word that holds the letter at `at`, all of it of `kind`.
-fn word_around(text: &str, at: usize, kind: LetterKind) -> Word {
+fn run_around(text: &str, at: usize, kind: LetterKind) -> Word {
     let start: usize = text[..at].char_indices().rev().take_while(|(_, c)| kind_of(*c) == kind).last().map_or(at, |(first, _)| first);
     let end: usize = text[at..].char_indices().find(|(_, c)| kind_of(*c) != kind).map_or(text.len(), |(after, _)| at + after);
     Word { range: start..end, kind }
+}
+
+/// The word of `text` that a double click at `at` selects, as `TextEdit::press`
+/// does: for a text that is shown with no editor of its own.
+pub fn word_around(text: &str, at: SourceByte) -> Range<SourceByte> {
+    let word: Range<usize> = word_at(text, snap(text, at.0));
+    SourceByte(word.start)..SourceByte(word.end)
 }
 
 /// The word a double click at `at` selects: the letters of a word, the marks
@@ -282,13 +299,13 @@ pub(crate) fn word_at(text: &str, at: usize) -> Range<usize> {
     let after: Option<LetterKind> = text[at..end].chars().next().map(kind_of);
     match (before, after) {
         (None, None) => at..at,
-        (Some(LetterKind::Word), after) if after != Some(LetterKind::Word) => word_around(text, at - text[..at].chars().next_back().map_or(0, char::len_utf8), LetterKind::Word).range,
+        (Some(LetterKind::Word), after) if after != Some(LetterKind::Word) => run_around(text, at - text[..at].chars().next_back().map_or(0, char::len_utf8), LetterKind::Word).range,
         (_, Some(LetterKind::Space)) | (Some(LetterKind::Space), None) => {
             let from: usize = start + text[start..at].trim_end_matches([' ', '\t']).len();
             let to: usize = end - text[at..end].trim_start_matches([' ', '\t']).len();
             from..to
         }
-        (_, Some(kind)) => word_around(text, at, kind).range,
+        (_, Some(kind)) => run_around(text, at, kind).range,
         // Past the marks that end a line.
         (Some(_), None) => at..at,
     }

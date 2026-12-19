@@ -28,7 +28,9 @@ use crate::draw::{DrawnShift, hit};
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
-use crate::document::edit::{EditKey, edit_key};
+use crate::document::edit::{EditKey, caret_of, edit_key};
+use gogo_edit::{Caret, EditCommand, Indent, MonospaceRows, Move, SourceByte, TextEdit, letter_start, word_around};
+use std::ops::Range;
 use crate::document::{PressCarets, SelectAsk, SelectUnit};
 use crate::field::LineMove;
 use crate::prop::{Bars, PropValue};
@@ -1181,7 +1183,6 @@ enum RowPick {
     Range { is_added: bool },
 }
 
-/// The field's text as shown: the last code write, else the file's word.
 /// The caret index a press at `x` means: the nearer character boundary
 /// of the field's text, measured through the same `TextMeasure` the
 /// layout used (the drawn text starts 8 epx into the plate — draw.rs's
@@ -1191,17 +1192,22 @@ fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], me
     let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
-    let chars: Vec<char> = input_text(page, rt, node).chars().collect();
-    let mut prev: Epx = Epx::ZERO;
-    for i in 0..chars.len() {
-        let s: String = chars[..i + 1].iter().collect();
-        let w: Epx = measure.measure(&s, font_size, None, font).w;
-        if local < (prev + w) / 2.0 {
-            return i;
+    let text: &str = input_text(page, rt, node);
+    let ends: Vec<usize> = text.char_indices().map(|(at, letter)| at + letter.len_utf8()).collect();
+    let width = |end: usize| if end == 0 { Epx::ZERO } else { measure.measure(&text[..end], font_size, None, font).w };
+    // The first letter whose middle is right of the press, by halves: a long
+    // text is not measured up to each letter before it.
+    let (mut low, mut high): (usize, usize) = (0, ends.len());
+    while low < high {
+        let at: usize = (low + high) / 2;
+        let start: usize = at.checked_sub(1).map_or(0, |before| ends[before]);
+        if local < (width(start) + width(ends[at])) / 2.0 {
+            high = at;
+        } else {
+            low = at + 1;
         }
-        prev = w;
     }
-    chars.len()
+    whole_letter(text, low)
 }
 
 /// The caret x for a char index — the inverse of `index_from_x`,
@@ -1211,9 +1217,8 @@ fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], me
     let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
-    let chars: Vec<char> = input_text(page, rt, node).chars().collect();
-    let s: String = chars[..index.min(chars.len())].iter().collect();
-    let w: Epx = measure.measure(&s, font_size, None, font).w;
+    let text: &str = input_text(page, rt, node);
+    let w: Epx = measure.measure(&text[..byte_of(text, index)], font_size, None, font).w;
     rects[node].x + Epx(8.0) + w
 }
 
@@ -1223,7 +1228,7 @@ fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], me
 #[allow(clippy::too_many_arguments)]
 fn index_under(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, at: PointEpx) -> usize {
     match crate::field::view_of(page, node) {
-        Some(view) => view.index_at(at - rects[node].origin()),
+        Some(view) => whole_letter(input_text(page, rt, node), view.index_at(at - rects[node].origin())),
         None => index_from_x(page, rt, res, rects, measure, node, at.x),
     }
 }
@@ -1259,39 +1264,75 @@ fn line_move(k: Key, mods: Mods) -> Option<LineMove> {
     })
 }
 
-/// The word span at `i`: an alphanumeric/underscore run, else the run of
-/// whatever else sits under the press (a double click on a gap selects
-/// the gap — the everywhere behavior). A line break is in no word and no
-/// gap: a double click at a line's end takes what is before it.
-fn word_at(text: &[char], i: usize) -> (usize, usize) {
-    if text.is_empty() {
-        return (0, 0);
-    }
-    let i = i.min(text.len() - 1);
-    let i = if text[i] == '\n' && i > 0 { i - 1 } else { i };
-    if text[i] == '\n' {
-        return (i, i);
-    }
-    let first: usize = text[..i].iter().rposition(|c| *c == '\n').map_or(0, |at| at + 1);
-    let end: usize = text[i..].iter().position(|c| *c == '\n').map_or(text.len(), |at| i + at);
-    let wordy = |c: char| c.is_alphanumeric() || c == '_';
-    let class = wordy(text[i]);
-    let mut lo = i;
-    while lo > first && wordy(text[lo - 1]) == class {
-        lo -= 1;
-    }
-    let mut hi = i + 1;
-    while hi < end && wordy(text[hi]) == class {
-        hi += 1;
-    }
-    (lo, hi)
+/// The letters (`char`) of `text` that a double click at place `index`
+/// selects: a word, marks or spaces side by side, as in a Document.
+fn word_at(text: &str, index: usize) -> (usize, usize) {
+    let word: Range<SourceByte> = word_around(text, SourceByte(byte_of(text, index)));
+    (letters_before(text, word.start), letters_before(text, word.end))
 }
 
-fn input_text(page: &Page, rt: &Runtime, node: NodeId) -> String {
+/// The field's text as shown: the last code write, else the file's word.
+fn input_text<'a>(page: &'a Page, rt: &Runtime, node: NodeId) -> &'a str {
     match text_value(page, rt, node) {
-        Value::VText { text, .. } => page.str(text).to_string(),
-        _ => String::new(),
+        Value::VText { text, .. } => page.str(text),
+        _ => "",
     }
+}
+
+/// The byte of `text` that letter (`char`) `index` starts at; its length for
+/// one past the end.
+fn byte_of(text: &str, index: usize) -> usize {
+    text.char_indices().nth(index).map_or(text.len(), |(byte, _)| byte)
+}
+
+/// How many letters (`char`) of `text` are before `at`: `byte_of`, the other
+/// way.
+fn letters_before(text: &str, at: SourceByte) -> usize {
+    text[..at.0].chars().count()
+}
+
+/// The place at or before letter (`char`) `index` of `text` where a caret can
+/// stand: never inside an emoji of many parts.
+fn whole_letter(text: &str, index: usize) -> usize {
+    letters_before(text, letter_start(text, SourceByte(byte_of(text, index))))
+}
+
+/// The place after the letter at place `index` of `text`, with all an emoji is
+/// made of.
+fn letter_after(text: &str, index: usize) -> usize {
+    (index + 1..text.chars().count()).find(|at| whole_letter(text, *at) == *at).unwrap_or(text.chars().count())
+}
+
+/// What key `k` with `mods` held does in a field, as in a Document that is
+/// typed in (`document::edit::edit_key`), but for what is about code and for
+/// more carets than one. `None` for a key it has no use for.
+fn field_key(k: Key, mods: Mods) -> Option<EditKey> {
+    if let Key::Char(letter) = k && !mods.ctrl {
+        return (!letter.is_control()).then_some(EditKey::Type(letter));
+    }
+    let EditKey::Run(command) = edit_key(k, mods)? else { return None };
+    // A field of one line has one row; one of many lines had its turn
+    // (`move_between_lines`).
+    let in_one_row = |to: Move| match to {
+        Move::RowStart => Move::TextStart,
+        Move::RowEnd => Move::TextEnd,
+        to => to,
+    };
+    let command: EditCommand = match command {
+        EditCommand::Move(to) => EditCommand::Move(in_one_row(to)),
+        EditCommand::Select(to) => EditCommand::Select(in_one_row(to)),
+        command => command,
+    };
+    let is_used: bool = matches!(
+        command,
+        EditCommand::Move(Move::Left | Move::Right | Move::WordLeft | Move::WordRight | Move::TextStart | Move::TextEnd)
+            | EditCommand::Select(Move::Left | Move::Right | Move::WordLeft | Move::WordRight | Move::TextStart | Move::TextEnd)
+            | EditCommand::Delete(Move::Left | Move::Right | Move::WordLeft | Move::WordRight)
+            | EditCommand::Undo
+            | EditCommand::Redo
+            | EditCommand::SelectAll
+    );
+    is_used.then_some(EditKey::Run(command))
 }
 
 /// The most characters `field` takes: its `max_length=` as code wrote it
@@ -1358,6 +1399,9 @@ pub struct Input {
     mouse_cursor: MouseCursor,
     /// Device pixels per epx (`set_px_per_epx`).
     px_per_epx: PxPerEpx,
+    /// The editor of the field a person typed in last, with its undo, and
+    /// which field that is (`edit_of`). Made at the first key that needs it.
+    field: Option<(NodeId, Box<TextEdit>)>,
     /// The caret, in CHARS into the field's text.
     caret: usize,
     /// The selection's FIXED end, in chars — `None` = nothing selected.
@@ -2681,6 +2725,7 @@ impl Input {
         rt.edit_bar = None;
         self.anchor = None;
         self.caret = 0;
+        self.field = None;
         self.committed.clear();
     }
 
@@ -2963,121 +3008,84 @@ impl Input {
             return events;
         }
         let Some(f) = self.focus.filter(|f| in_field && hears_keys(page, rt, *f)) else { return events };
-        let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
-        self.caret = self.caret.min(text.len());
-        self.anchor = self.anchor.map(|a| a.min(text.len())).filter(|a| *a != self.caret);
-        let sel = self.selection();
         // In a field of many lines one Enter starts a line and another
         // commits: `commit_on_enter=` says which.
         let is_multiline: bool = crate::field::view_of(page, f).is_some();
         let starts_a_line: bool = is_multiline && k == Key::Enter && !mods.ctrl && (mods.shift || !res.bool(page, f, PropKey::CommitOnEnter).unwrap_or(false));
-        let k: Key = if starts_a_line { Key::Char('\n') } else { k };
-        match k {
-            Key::Char('a' | 'A') if mods.ctrl => {
-                // Ctrl+A: everything selected, the caret at the end.
-                self.anchor = Some(0);
-                self.caret = text.len();
+        if k == Key::Enter && !starts_a_line {
+            if input_text(page, rt, f) != self.committed {
+                self.committed.clear();
+                self.committed.push_str(input_text(page, rt, f));
+                self.push_event(page, rt, &mut events, f, EventKind::Change(text_value(page, rt, f)), event_action(page, f, "change"));
             }
-            // Other Ctrl+letters are the shell's shortcuts (copy/paste);
-            // they must never insert.
-            Key::Char(_) if mods.ctrl => return events,
-            Key::Char(c) if !c.is_control() || starts_a_line => {
-                if let Some((lo, hi)) = sel {
-                    // Typing REPLACES the selection — one edit; the
-                    // result is shorter, so `max_length=` cannot grow.
-                    text.splice(lo..hi, [c]);
-                    self.caret = lo + 1;
-                    self.anchor = None;
-                } else {
-                    // `max_length=` caps typing at that many characters
-                    // (Godot's LineEdit word; GPAR112). Absent or 0 = no cap.
-                    let cap: usize = max_length(page, rt, f);
-                    if text.len() < cap {
-                        text.insert(self.caret, c);
-                        self.caret += 1;
-                    }
-                }
+            // `key` comes at EVERY Enter, after `change`, with Shift
+            // told apart. Needed so Enter can act again on the same
+            // text (find the next match), which `change` never does.
+            if let Some(action) = event_action(page, f, "key") {
+                self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, Some(action));
             }
-            // With a selection both erasers erase JUST the selection.
-            Key::Backspace | Key::Delete if sel.is_some() => {
-                let (lo, hi) = sel.unwrap();
-                text.drain(lo..hi);
-                self.caret = lo;
-                self.anchor = None;
-            }
-            Key::Backspace if self.caret > 0 => {
-                self.caret -= 1;
-                text.remove(self.caret);
-            }
-            Key::Delete if self.caret < text.len() => {
-                text.remove(self.caret);
-            }
-            Key::Left | Key::Right | Key::Home | Key::End if mods.shift => {
-                // Shift extends: the anchor plants where the caret stood
-                // and only the caret moves — Shift+Left on a rightward
-                // selection SHRINKS it (one anchor, one moving end).
-                if self.anchor.is_none() {
-                    self.anchor = Some(self.caret);
-                }
-                self.caret = match k {
-                    Key::Left => self.caret.saturating_sub(1),
-                    Key::Right => (self.caret + 1).min(text.len()),
-                    Key::Home => 0,
-                    _ => text.len(),
-                };
-                if self.anchor == Some(self.caret) {
-                    self.anchor = None;
-                }
-            }
-            // A plain arrow COLLAPSES a selection to its side — no move
-            // (the everywhere behavior).
-            Key::Left if sel.is_some() => {
-                self.caret = sel.unwrap().0;
-                self.anchor = None;
-            }
-            Key::Right if sel.is_some() => {
-                self.caret = sel.unwrap().1;
-                self.anchor = None;
-            }
-            Key::Left => self.caret = self.caret.saturating_sub(1),
-            Key::Right => self.caret = (self.caret + 1).min(text.len()),
-            Key::Home => {
-                self.caret = 0;
-                self.anchor = None;
-            }
-            Key::End => {
-                self.caret = text.len();
-                self.anchor = None;
-            }
-            Key::Enter => {
-                let now: String = text.iter().collect();
-                if now != self.committed {
-                    self.committed = now;
-                    self.push_event(page, rt, &mut events, f, EventKind::Change(text_value(page, rt, f)), event_action(page, f, "change"));
-                }
-                // `key` comes at EVERY Enter, after `change`, with Shift
-                // told apart. Needed so Enter can act again on the same
-                // text (find the next match), which `change` never does.
-                if let Some(action) = event_action(page, f, "key") {
-                    self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, Some(action));
-                }
-                return events;
-            }
-            _ => return events,
-        }
-        self.publish(rt, f);
-        rt.dirty = true;
-        if matches!(k, Key::Left | Key::Right | Key::Home | Key::End) || mods.ctrl {
             return events;
         }
-        // A key that left the text as it was (a letter typed into a full
-        // field, Backspace at the start) is no edit.
-        let now: String = text.iter().collect();
-        if now != input_text(page, rt, f) {
-            rt.set_text(page, f, &now);
-            self.push_event(page, rt, &mut events, f, EventKind::Edit(text_value(page, rt, f)), event_action(page, f, "edit"));
-        }
+        let Some(key) = (if starts_a_line { Some(EditKey::Type('\n')) } else { field_key(k, mods) }) else { return events };
+        let cap: usize = max_length(page, rt, f);
+        self.edit_field(page, rt, f, &mut events, |edit| match key {
+            // `max_length=` caps typing at that many characters (Godot's
+            // LineEdit word; GPAR112). A letter over a selection makes the
+            // text no longer.
+            EditKey::Type(_) if edit.main_caret().is_empty() && edit.text().chars().count() >= cap => {}
+            // A new line here starts at the field's side: no indentation, as
+            // in code.
+            EditKey::Type('\n') => edit.paste("\n", None),
+            EditKey::Type(letter) => edit.type_text(letter.encode_utf8(&mut [0; 4])),
+            EditKey::Run(command) => edit.run(command, &mut MonospaceRows::default()),
+        });
         events
+    }
+
+    /// The editor of the field `f`, its text the one the field shows, its
+    /// caret at `caret`, what is selected too.
+    ///
+    /// Needed so every field undoes and goes by words as a Document does,
+    /// and an emoji stays whole. A text that code wrote, or a phone's
+    /// keyboard, gets a new editor: there is nothing to undo in it.
+    fn edit_of(&mut self, page: &Page, rt: &Runtime, f: NodeId) -> &mut TextEdit {
+        let text: &str = input_text(page, rt, f);
+        let caret: Caret = {
+            let (head, anchor): (usize, usize) = (byte_of(text, self.caret), byte_of(text, self.anchor.unwrap_or(self.caret)));
+            caret_of(SourceByte(anchor), SourceByte(head))
+        };
+        if !self.field.as_ref().is_some_and(|(node, edit)| *node == f && edit.text() == text) {
+            let mut edit: TextEdit = TextEdit::new(text.to_string());
+            // One space a level: Backspace takes one letter, also of the
+            // spaces a line starts with.
+            edit.set_indent(Indent { width: 1, is_tabs: false });
+            self.field = Some((f, Box::new(edit)));
+        }
+        let (_, edit) = self.field.as_mut().expect("made above");
+        edit.set_carets([caret]);
+        edit
+    }
+
+    /// Edits the text of the field `f` with `work`, and shows what came of it:
+    /// the caret, what is selected, the text. One that changed raises `edit`;
+    /// a key that left the text as it was (a letter typed into a full field,
+    /// Backspace at the start) is no edit.
+    fn edit_field(&mut self, page: &mut Page, rt: &mut Runtime, f: NodeId, events: &mut EventList, work: impl FnOnce(&mut TextEdit)) {
+        let edit: &mut TextEdit = self.edit_of(page, rt, f);
+        let version: u64 = edit.version();
+        work(edit);
+        let is_changed: bool = edit.version() != version && edit.text() != input_text(page, rt, f);
+        let caret: Caret = edit.main_caret();
+        let (head, anchor): (usize, usize) = (letters_before(edit.text(), caret.head()), letters_before(edit.text(), caret.anchor()));
+        if is_changed {
+            rt.set_text(page, f, edit.text());
+        }
+        (self.caret, self.anchor) = (head, (anchor != head).then_some(anchor));
+        self.publish(rt, f);
+        rt.dirty = true;
+        if is_changed {
+            self.push_event(page, rt, events, f, EventKind::Edit(text_value(page, rt, f)), event_action(page, f, "edit"));
+        }
     }
 
     /// A key pressed in the Document `document`, which is typed in: a letter
@@ -3151,21 +3159,22 @@ impl Input {
     /// caret goes to the text's start or its end.
     #[allow(clippy::too_many_arguments)]
     fn move_between_lines(&mut self, page: &Page, rt: &mut Runtime, f: NodeId, how: LineMove, k: Key, mods: Mods, events: &mut EventList) {
-        let text: Vec<char> = input_text(page, rt, f).chars().collect();
-        let caret: usize = self.caret.min(text.len());
+        let text: &str = input_text(page, rt, f);
+        let len: usize = text.chars().count();
+        let caret: usize = self.caret.min(len);
         let Some(view) = crate::field::view_of(page, f) else { return };
         let mut goal: Option<Epx> = self.goal_x.take();
-        let to: usize = match crate::field::moved_caret(view, &text, caret, how, &mut goal) {
-            Some(to) => to,
+        let to: usize = match crate::field::moved_caret(view, text, caret, how, &mut goal) {
+            Some(to) => whole_letter(text, to),
             None if !mods.shift && let Some(action) = event_action(page, f, "key") => {
                 self.push_event(page, rt, events, f, EventKind::Key { key: k, mods }, Some(action));
                 return;
             }
             None if matches!(how, LineMove::Up | LineMove::PageUp) => 0,
-            None => text.len(),
+            None => len,
         };
         self.goal_x = goal;
-        self.anchor = if mods.shift { self.anchor.map(|anchor| anchor.min(text.len())).or(Some(caret)).filter(|anchor| *anchor != to) } else { None };
+        self.anchor = if mods.shift { self.anchor.map(|anchor| anchor.min(len)).or(Some(caret)).filter(|anchor| *anchor != to) } else { None };
         self.caret = to;
         self.publish(rt, f);
         rt.dirty = true;
@@ -3185,8 +3194,7 @@ impl Input {
         rt.edit_bar = None;
         self.anchor = None;
         if page.nodes[f].kind == Kind::Input {
-            let now = input_text(page, rt, f);
-            if now != self.committed {
+            if input_text(page, rt, f) != self.committed {
                 self.push_event(page, rt, events, f, EventKind::Change(text_value(page, rt, f)), event_action(page, f, "change"));
             }
         } else if page.nodes[f].kind == Kind::Document && rt.keyboard_left(f) {
@@ -3230,7 +3238,8 @@ impl Input {
         let in_field = page.nodes[n].kind == Kind::Input;
         if in_field {
             if moved {
-                self.committed = input_text(page, rt, n);
+                self.committed.clear();
+                self.committed.push_str(input_text(page, rt, n));
             }
             self.caret = input_text(page, rt, n).chars().count();
             self.anchor = None;
@@ -3786,28 +3795,19 @@ impl Input {
             return events;
         }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return events };
-        let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
-        self.caret = self.caret.min(text.len());
-        self.anchor = self.anchor.map(|a| a.min(text.len())).filter(|a| *a != self.caret);
-        let (lo, hi) = self.selection().unwrap_or((self.caret, self.caret));
+        let is_multiline: bool = crate::field::view_of(page, f).is_some();
         let cap: usize = max_length(page, rt, f);
-        let room = cap.saturating_sub(text.len() - (hi - lo));
-        let ins: Vec<char> = if crate::field::view_of(page, f).is_some() {
-            paste.replace("\r\n", "\n").chars().map(|c| if c == '\r' { '\n' } else { c }).filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(room).collect()
-        } else {
-            paste.chars().filter(|c| !c.is_control()).take(room).collect()
-        };
-        let n = ins.len();
-        text.splice(lo..hi, ins);
-        self.caret = lo + n;
-        self.anchor = None;
-        self.publish(rt, f);
-        rt.dirty = true;
-        let now: String = text.iter().collect();
-        if now != input_text(page, rt, f) {
-            rt.set_text(page, f, &now);
-            self.push_event(page, rt, &mut events, f, EventKind::Edit(text_value(page, rt, f)), event_action(page, f, "edit"));
-        }
+        self.edit_field(page, rt, f, &mut events, |edit| {
+            let selected: Range<SourceByte> = edit.main_caret().range();
+            let kept: usize = edit.text().chars().count() - edit.text()[selected.start.0..selected.end.0].chars().count();
+            let room: usize = cap.saturating_sub(kept);
+            let words: String = if is_multiline {
+                paste.replace("\r\n", "\n").chars().map(|c| if c == '\r' { '\n' } else { c }).filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(room).collect()
+            } else {
+                paste.chars().filter(|c| !c.is_control()).take(room).collect()
+            };
+            edit.paste(&words, None);
+        });
         events
     }
 
@@ -3827,18 +3827,9 @@ impl Input {
             return events;
         }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return events };
-        let Some((lo, hi)) = self.selection() else { return events };
-        let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
-        let hi = hi.min(text.len());
-        let lo = lo.min(hi);
-        text.drain(lo..hi);
-        self.caret = lo;
-        self.anchor = None;
-        self.publish(rt, f);
-        rt.dirty = true;
-        let now: String = text.iter().collect();
-        rt.set_text(page, f, &now);
-        self.push_event(page, rt, &mut events, f, EventKind::Edit(text_value(page, rt, f)), event_action(page, f, "edit"));
+        if self.selection().is_some() {
+            self.edit_field(page, rt, f, &mut events, |edit| edit.run(EditCommand::Delete(Move::Left), &mut MonospaceRows::default()));
+        }
         events
     }
 
@@ -3874,7 +3865,7 @@ impl Input {
     pub fn ime_seed(&self, page: &Page, rt: &Runtime) -> Option<(String, usize, usize)> {
         let f = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input)?;
         let (lo, hi) = self.selection().unwrap_or((self.caret, self.caret));
-        Some((input_text(page, rt, f), lo, hi))
+        Some((input_text(page, rt, f).to_string(), lo, hi))
     }
 
     /// One whole-text update FROM an IME (GPAR112, the GameActivity
@@ -4752,8 +4743,7 @@ impl Input {
                     let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && t.t - pt < DOUBLE_CLICK_S);
                     self.last_field_press = Some((t.t, node));
                     if dbl {
-                        let chars: Vec<char> = input_text(page, rt, node).chars().collect();
-                        let (lo, hi) = word_at(&chars, idx);
+                        let (lo, hi) = word_at(input_text(page, rt, node), idx);
                         self.anchor = (lo != hi).then_some(lo);
                         self.caret = hi;
                         self.touch_sel = t.id != MOUSE_ID;
@@ -4959,7 +4949,8 @@ impl Input {
                     if let Some((lo, hi)) = self.selection() {
                         let idx = index_under(page, rt, res, rects, measure, p.node, t.at);
                         let hi_end = self.drag_handle == Some(true);
-                        let (fixed, moved) = if hi_end { (lo, idx.max(lo + 1)) } else { (hi, idx.min(hi - 1)) };
+                        let text: &str = input_text(page, rt, p.node);
+                        let (fixed, moved) = if hi_end { (lo, idx.max(letter_after(text, lo))) } else { (hi, idx.min(whole_letter(text, hi - 1))) };
                         self.anchor = Some(fixed);
                         self.caret = moved;
                         self.publish(rt, p.node);
@@ -5364,8 +5355,7 @@ impl Input {
             let before = self.hold;
             self.hold += dt;
             if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
-                let chars: Vec<char> = input_text(page, rt, p.node).chars().collect();
-                let (lo, hi) = word_at(&chars, self.press_index);
+                let (lo, hi) = word_at(input_text(page, rt, p.node), self.press_index);
                 self.anchor = (lo != hi).then_some(lo);
                 self.caret = hi;
                 self.touch_sel = true;

@@ -5,7 +5,7 @@ use turbodot::gogo::Syntax;
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::ui::{code_page, controls_page, dock_page, first_page, list_page, panes_page};
+use crate::ui::{code_page, controls_page, dock_page, field_page, first_page, list_page, panes_page};
 
 /// Count of rows the list page writes each time it comes into view.
 pub const LIST_ROW_COUNT: usize = 100;
@@ -101,6 +101,22 @@ impl Page<AppState> for CodePage {
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<code_page::Handler>) {
         match event.handler {
             code_page::Handler::Edited => host.app.edit_count += 1,
+        }
+    }
+}
+
+/// Page of one field that is typed in.
+pub struct FieldPage;
+
+impl Page<AppState> for FieldPage {
+    const PAGE: &'static BuiltPage = &field_page::PAGE;
+    type Handler = field_page::Handler;
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<field_page::Handler>) {
+        match event.handler {
+            field_page::Handler::Edited => host.app.edit_count += 1,
+            // The field's `change`.
+            field_page::Handler::Prompt => {}
         }
     }
 }

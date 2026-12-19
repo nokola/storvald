@@ -10,8 +10,8 @@ use turbodot::gogo::{self, Key, Mods, NodeId, Phase, RectEpx, SourceByte, Syntax
 
 use crate::AppState;
 use crate::counts::{Counts, counted};
-use crate::pages::{CodePage, ControlsPage, DockPage, FirstPage, ListPage, PanesPage, megabyte_of_code, quarters_of_code};
-use crate::ui::{self, code_page, controls_page, dock_page, first_page, list_page, panes_page};
+use crate::pages::{CodePage, ControlsPage, DockPage, FieldPage, FirstPage, ListPage, PanesPage, megabyte_of_code, quarters_of_code};
+use crate::ui::{self, code_page, controls_page, dock_page, field_page, first_page, list_page, panes_page};
 use turbodot::gogo::{Epx, PointEpx, SizeEpx};
 
 /// One measured step of the program.
@@ -47,6 +47,7 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "open_code_page", what: "page opens a megabyte of code to type in: it is read and colored, and its first frame", run: open_code_page },
     Scenario { name: "letter_typed", what: "letter is typed into the middle of that code, and the frame after", run: letter_typed },
     Scenario { name: "line_typed", what: "Enter is pressed there, and the frame after", run: line_typed },
+    Scenario { name: "field_letter_typed", what: "letter is typed into a field of 2 KB in many lines, and the frame after", run: field_letter_typed },
     Scenario { name: "color_code", what: "a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown", run: color_code },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
     Scenario { name: "leave_and_come_back", what: "controls page leaves and first page comes back, to the end of both anims", run: leave_and_come_back },
@@ -67,6 +68,7 @@ const LIST: list_page::Names = list_page::NAMES;
 const PANES: panes_page::Names = panes_page::NAMES;
 const DOCK: dock_page::Names = dock_page::NAMES;
 const CODE: code_page::Names = code_page::NAMES;
+const FIELD: field_page::Names = field_page::NAMES;
 
 /// One frame, 16 ms after the last.
 fn frame(program: &mut Program<AppState>) {
@@ -443,6 +445,28 @@ fn line_typed() -> Counts {
         frame(&mut program);
     });
     assert!(code_len(&program) > len, "a line end, and the spaces before the caret");
+    counts
+}
+
+fn field_letter_typed() -> Counts {
+    let mut program: Program<AppState> = started();
+    program.go(FieldPage);
+    let_the_slides_end(&mut program);
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(FIELD.prompt).center();
+    program.touch(Phase::Down, at, 3.0);
+    program.touch(Phase::Up, at, 3.1);
+    program.paste(&"A line of words, as one writes to ask for something.\n".repeat(40));
+    frame(&mut program);
+    // The first keys make what a field that is typed in has.
+    for letter in "some words".chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+        frame(&mut program);
+    }
+    let counts: Counts = counted(|| {
+        program.key(Key::Char('d'), Mods::NONE);
+        frame(&mut program);
+    });
+    assert_eq!(program.app().edit_count, 12, "the page heard the paste and each letter");
     counts
 }
 

@@ -8,6 +8,8 @@ a full field changes nothing and fires nothing); Enter or focus loss commits and
 plate takes the box words of a Panel: `background=`, a border,
 `border_dash=`, `corner_radius=` and the four corner radii.
 
+Ctrl+Z undoes what was typed a word at a time and Ctrl+Y brings it again; Ctrl with an arrow, Backspace or Delete goes by words.
+
 With `multiline=true` the text has many lines and folds at the field's width. The field is as tall as its text (`height=hug`, the default) up to its `max_height=`, or has a height of its own (`height=fill`, a number); text taller than the field scrolls inside it. Enter starts a line and Ctrl+Enter commits; with `commit_on_enter=true` Enter commits and Shift+Enter starts a line. Up, Down, Home, End and the page keys go from line to line; with `on:key=` the field raises `key` for Up on the first line and Down on the last.
 
 ```gogo

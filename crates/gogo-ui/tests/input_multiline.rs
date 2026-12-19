@@ -442,3 +442,52 @@ fn words_that_do_not_fit_do_not_build() {
     assert_eq!(codes("Input a multiline=true, unused_keys_to=files"), ["G2040"]);
     assert_eq!(codes("Label a text=\"x\", multiline=true"), ["G2002"]);
 }
+
+/// What a code editor does with brackets, quotes, lines and more carets is not
+/// for a field: a typed bracket is one letter, a new line starts at the side,
+/// Backspace in spaces takes one, and the keys of those commands do nothing.
+///
+/// Red when a smiley closes its bracket, a message's lines are indented, or
+/// Alt+Down moves one.
+#[test]
+fn a_field_is_no_code_editor() {
+    const ALT: Mods = Mods { alt: true, ..Mods::NONE };
+    let mut fx: Fx = Fx::new("width=300, font_size=16, multiline=true", "");
+    for line in [":( \"a", "    )", "    1)", "x"] {
+        for letter in line.chars() {
+            fx.key(Key::Char(letter), Mods::NONE);
+        }
+        fx.key(Key::Enter, SHIFT);
+    }
+    fx.key(Key::Char(' '), Mods::NONE);
+    fx.key(Key::Char(' '), Mods::NONE);
+    fx.key(Key::Backspace, Mods::NONE);
+    let typed: &str = ":( \"a\n    )\n    1)\nx\n ";
+    assert_eq!(fx.text(), typed);
+    fx.key(Key::Up, Mods::NONE);
+    for (key, mods) in [(Key::Down, ALT), (Key::Up, ALT), (Key::Char('d'), Mods::CTRL), (Key::Char('/'), Mods::CTRL), (Key::Char(']'), Mods::CTRL), (Key::Char('l'), Mods::CTRL), (Key::Char('k'), Mods { ctrl: true, ..SHIFT })] {
+        fx.key(key, mods);
+        assert_eq!(fx.text(), typed, "{key:?} {mods:?}");
+    }
+}
+
+/// Down and Up come to a whole letter: never inside an emoji of many parts
+/// that stands under the caret.
+///
+/// Red when the caret is drawn inside the emoji, or a letter typed there takes
+/// it apart.
+#[test]
+fn a_caret_from_the_line_above_stands_beside_an_emoji() {
+    let family: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    for at in 0..=5 {
+        let mut fx: Fx = Fx::new("width=300, font_size=16, multiline=true", &format!("abcde\n{family}"));
+        fx.key(Key::Home, CTRL);
+        for _ in 0..at {
+            fx.key(Key::Right, Mods::NONE);
+        }
+        fx.key(Key::Down, Mods::NONE);
+        assert!([6, 6 + family.chars().count() as u32].contains(&fx.caret()), "from letter {at}: {}", fx.caret());
+        fx.key(Key::Char('x'), Mods::NONE);
+        assert!([format!("abcde\nx{family}"), format!("abcde\n{family}x")].contains(&fx.text()), "from letter {at}: {:?}", fx.text());
+    }
+}

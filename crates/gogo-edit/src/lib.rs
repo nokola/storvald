@@ -22,6 +22,7 @@ pub use colors::{CodeWord, LineState};
 pub use commands::EditCommand;
 pub use edit::{EditError, TextEdit};
 pub use indent::Indent;
+pub use letters::{letter_start, word_around};
 pub use language::{Annotation, Language, Pair, Quote, Scan};
 pub use moves::{Move, SelectBy};
 pub use rows::{MonospaceRows, RowPlace, TextRows};

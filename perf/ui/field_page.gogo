@@ -1,0 +1,6 @@
+// Page of one field of many lines a person types in, as a chat's.
+uses "look.gogo"
+
+View fieldPage background=$back, padding=16 {
+    Input prompt width=fill, max_height=200, font_size=14, font_color=$ink, multiline=true, on:edit=Edited
+}

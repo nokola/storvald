@@ -272,9 +272,10 @@ pub(crate) enum LineMove {
 ///
 /// Returns `None` when there is no line that way: the caret is on the first
 /// line and goes up, or on the last one and goes down.
-pub(crate) fn moved_caret(view: &FieldView, text: &[char], caret: usize, how: LineMove, goal: &mut Option<Epx>) -> Option<usize> {
+pub(crate) fn moved_caret(view: &FieldView, text: &str, caret: usize, how: LineMove, goal: &mut Option<Epx>) -> Option<usize> {
     let own: Vec<CaretPlace>;
-    let places: &[CaretPlace] = if view.laid.places.len() == text.len() + 1 && view.text.chars().eq(text.iter().copied()) {
+    let len: usize = text.chars().count();
+    let places: &[CaretPlace] = if view.laid.places.len() == len + 1 && view.text == text {
         &view.laid.places
     } else {
         own = places_by_breaks(text);
@@ -282,11 +283,11 @@ pub(crate) fn moved_caret(view: &FieldView, text: &[char], caret: usize, how: Li
         *goal = None;
         &own
     };
-    let at: CaretPlace = places[caret.min(text.len())];
-    let last: u32 = places[text.len()].line;
+    let at: CaretPlace = places[caret.min(len)];
+    let last: u32 = places[len].line;
     let lines: u32 = match how {
         LineMove::TextStart => return Some(0),
-        LineMove::TextEnd => return Some(text.len()),
+        LineMove::TextEnd => return Some(len),
         LineMove::LineStart => return Some(places_on_line(places, at.line).start),
         LineMove::LineEnd => return Some(places_on_line(places, at.line).end.saturating_sub(1)),
         LineMove::Up | LineMove::Down => 1,
@@ -302,12 +303,12 @@ pub(crate) fn moved_caret(view: &FieldView, text: &[char], caret: usize, how: Li
 
 /// The places of `text` by its line breaks alone, each letter as wide as
 /// the next.
-fn places_by_breaks(text: &[char]) -> Vec<CaretPlace> {
+fn places_by_breaks(text: &str) -> Vec<CaretPlace> {
     let mut places: Vec<CaretPlace> = Vec::with_capacity(text.len() + 1);
     let mut at: CaretPlace = CaretPlace { line: 0, x: Epx::ZERO };
     places.push(at);
-    for letter in text {
-        at = if *letter == '\n' { CaretPlace { line: at.line + 1, x: Epx::ZERO } } else { CaretPlace { x: at.x + Epx(1.0), ..at } };
+    for letter in text.chars() {
+        at = if letter == '\n' { CaretPlace { line: at.line + 1, x: Epx::ZERO } } else { CaretPlace { x: at.x + Epx(1.0), ..at } };
         places.push(at);
     }
     places

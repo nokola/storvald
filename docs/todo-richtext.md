@@ -78,7 +78,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); tables and a line through words built 2026-12-13 (P8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
-| RT8: Editing | P2 | <span style='color:orange'>PENDING</span> 2026-12-19, designed; the user's "go" for steps RT8.1 to RT8.5 | DESIGN | an Input is one line of plain text |
+| RT8: Editing | P2 | <span style='color:orange'>PENDING</span> - the user's review of the names and the choices; steps RT8.1 to RT8.5 built 2026-12-19 (Claude) after the user's "go" | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), built 2026-12-13 with the `Document` (RT7 step 3), the web client `ureq` with `aws-lc-rs` (the user); the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
@@ -2222,7 +2222,7 @@ For goal 5, PROPOSED by Claude, not agreed:
           write it); `TextPart` gains `Table` (`TextPart::ALL` has 16);
           `PropKey` gains `HeaderBackground`. New: `Blocks::table_columns`.
 
-- P2 · <span style='color:orange'>PENDING</span> the user's "go" for steps RT8.1 to RT8.5 · **RT8: Editing.**
+- P2 · <span style='color:orange'>PENDING</span> - the user's review of the names and the choices · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
   7 times (the field's text is copied to a list of letters at every
   key).
@@ -2569,6 +2569,21 @@ For goal 5, PROPOSED by Claude, not agreed:
       another thread. The lines in view first was planned for files that take
       longer than a frame, and is left out: it would win 10 ms on a megabyte,
       85 ms on 8 MB, the most Storvald opens.
+  - RT8.5 SHIPPED 2026-12-19 by Claude: every `Input` edits with a `TextEdit`.
+    - New in a field: Ctrl+Z and Ctrl+Y a word at a time, Ctrl with an arrow,
+      Backspace or Delete by words, an emoji or a letter with its accent as one
+      letter for the arrows, a press and a handle. A double click selects what it
+      does in a Document.
+    - As before: Enter, Up, Down, `max_length=`, a paste, the phone's keyboard,
+      what `edit`, `change` and `key` say. Nothing of a code editor: no bracket
+      that closes itself, no indentation, no second caret.
+    - A text that code writes or a phone's keyboard sends starts anew: nothing
+      to undo in it.
+    - A letter typed allocates 11 times more than before (a step of undo) and
+      takes as long: 6 µs in a short field, 0.3 ms with 100 KB in it. A press
+      finds its letter by halves and not letter by letter.
+    - Not in it: letters being composed (an accent typed before its letter,
+      Japanese) still show in a Document alone.
   - ASKED 2026-12-19 (the user): "also for gogo preview - I'l like it to happen
     instantly, without having to save"; "check all code for editing for
     inefficiencies e.g. O(N^2) or exponential complexity, duplicate code, etc.."
