@@ -78,7 +78,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); tables and a line through words built 2026-12-13 (P8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
-| RT8: Editing | P2 | <span style='color:orange'>PENDING</span> 2026-12-19, the user's word on the design | DESIGN | an Input is one line of plain text |
+| RT8: Editing | P2 | <span style='color:orange'>PENDING</span> 2026-12-19, designed; the user's "go" for steps RT8.1 to RT8.5 | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), built 2026-12-13 with the `Document` (RT7 step 3), the web client `ureq` with `aws-lc-rs` (the user); the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
@@ -2222,7 +2222,7 @@ For goal 5, PROPOSED by Claude, not agreed:
           write it); `TextPart` gains `Table` (`TextPart::ALL` has 16);
           `PropKey` gains `HeaderBackground`. New: `Blocks::table_columns`.
 
-- P2 · <span style='color:orange'>PENDING</span> the user's word on the design of 2026-12-19 · **RT8: Editing.**
+- P2 · <span style='color:orange'>PENDING</span> the user's "go" for steps RT8.1 to RT8.5 · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
   7 times (the field's text is copied to a list of letters at every
   key).
@@ -2361,6 +2361,125 @@ For goal 5, PROPOSED by Claude, not agreed:
       than a frame, and for `syntect` it would be a must. An edit colors its
       line again, and those after it until a line starts as it did before.
     - The steps of 2026-12-19 above change: several carets move into step 1.
+  - DECIDED 2026-12-19 (the user): the name `gogo-edit`, yes; saving by itself
+    when the person leaves a file or sends Claude a message, yes; Markdown opens
+    as it reads, with "Edit", yes. "no need to reuse scrive-core since it may have
+    serious bugs. Let's use VS code's mit tests". Then: "let's discuss what
+    you're planning to implement, ideally overnight and then compact and wait for
+    my go".
+  - THE PLAN (Claude, 2026-12-19). NOT STARTED: it waits for the user's "go".
+    Each step ends with its tests, red checks, docs, the performance counts, a
+    commit and a push. Steps in order; a later one waits for the next night
+    rather than be done in part.
+
+    **RT8.1 `crates/gogo-edit`: the text, the carets, the commands.**
+    - `TextEdit` holds the text (one `String`, its line ends as they are in the
+      file), the carets, the undo list and the language's table. No window, no
+      font, no gogo. One dependency, `unicode-segmentation` (which letters
+      belong together: an emoji, a flag, a letter with its accent), added with
+      `cargo add`.
+    - One way in for every change: a list of (place, what goes, what comes),
+      checked for overlap, applied as one, its undo made from the same list. It
+      hands back what changed, so `Document` reads those lines alone.
+    - Undo goes back a word at a time while typing, as VS Code's
+      `shouldPushStackElementBetween`; a caret that moved ends a run. It brings
+      back the carets too. A save point says whether the text is as saved.
+    - Commands, with VS Code's keys on Windows:
+
+      | What | Keys |
+      |---|---|
+      | letters, words, lines, the text's ends; with Shift they select | arrows, Ctrl+arrows, Home (first letter, then the line's start), End, Ctrl+Home, Ctrl+End, Page Up, Page Down |
+      | delete a letter, a word, a line | Backspace, Delete, Ctrl with each, Ctrl+Shift+K |
+      | a new line that keeps the indent, and opens a pair of brackets; one under, one over | Enter, Ctrl+Enter, Ctrl+Shift+Enter |
+      | indent and back, the selected lines too; the file's own tabs or spaces | Tab, Shift+Tab, Ctrl+], Ctrl+[ |
+      | undo, redo | Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z |
+      | cut, copy, paste; with nothing selected the whole line; several carets each get their part | Ctrl+X, Ctrl+C, Ctrl+V |
+      | move or copy lines | Alt+Up, Alt+Down, Shift+Alt+Up, Shift+Alt+Down |
+      | a caret more: where clicked, above, below, at the next same word, at every one | Alt+click, Ctrl+Alt+Up, Ctrl+Alt+Down, Ctrl+D, Ctrl+Shift+L |
+      | a box of carets | Shift+Alt and a drag |
+      | back to one caret | Esc |
+      | the whole line, the whole text | Ctrl+L, Ctrl+A |
+      | comment lines in and out; go to the matching bracket | Ctrl+/, Ctrl+Shift+\\ |
+      | brackets and quotes close by themselves, are typed over, go together, and go around a selection | the bracket or the quote |
+
+    - What depends on the lay-out (Up, Down, Page Up, Page Down, Home and End of a
+      folded line, a box) asks a small trait, which `Document` answers and a test
+      answers with letters of one width.
+    - Checks: VS Code's cases, written again in Rust with Microsoft's notice in
+      the file: `cursor`, `cursorMoveCommand`, `wordOperations`, `multicursor`,
+      `linesOperations`, `moveLinesCommand`, `copyLinesCommand`,
+      `lineCommentCommand`, `shiftCommand`, `bracketMatching`, `cursorUndo`,
+      `editableTextModel`: about 600. A list says which do not apply and why
+      (another keyboard, a language's own rules, word wrap of VS Code's). Beside
+      them random edits and random keys against a plain `String`, undone to the
+      start and redone to the end.
+
+    **RT8.2 `Document editable=true`.**
+    - Typing, a press, a drag, a double and a triple click, the edit bar's Cut
+      and Paste; several carets and selections drawn; the caret's line kept in
+      view. `on:edit=` hears each change. Code reads and writes by
+      `source_of`, `edit_text` (one step of undo), `undo`, `redo`, `is_changed`.
+    - Nothing of it is made before the first key: a file opens as it does today.
+    - A key reads and lays out the lines it touches; every other line keeps its
+      lay-out, its height and its color. Today a new text is read whole.
+    - Composed input (Japanese, an accent typed with two keys) shows at the
+      caret while it is composed, with the list of choices beside it: today
+      TurboDot hears the finished text alone.
+    - The caret does not blink: a still window draws no frames.
+    - Checks: the perf suite gets "a letter typed in 1 MB": allocations, lines
+      laid out, instructions. The start's counts may not rise.
+    - Docs: REFERENCE, COOKBOOK, the Document card, the error numbers.
+
+    **RT8.3 Storvald edits files.**
+    - Code files are ready to type in. Markdown shows "Edit" over it and
+      Ctrl+Shift+V goes there and back, the same lines in view. An empty file
+      opens, where it says "This file is empty." today.
+    - Saving: Ctrl+S, and by itself when another tab, another page or another
+      program is picked, the file is closed, a message goes to Claude, Claude
+      starts, or the window closes. A dot stands in the place of the tab's cross
+      while a change is not saved. A file that cannot be written says why, stays
+      open, and the window asks before it closes.
+    - Saved as it was: line ends, the mark before the first letter, UTF-16.
+      Written beside the old file, then put in its place. A text that is not UTF-8
+      opens to read alone and says so: saving it would spoil its letters.
+    - The file changes on the disk (Claude's edit): with nothing unsaved the new
+      text comes in as one step of undo, so Ctrl+Z brings back what Claude took.
+      With unsaved changes the two are merged (`similar`, `cargo add`); the same
+      lines changed in both: a bar shows both and asks "Keep mine", "Take
+      theirs".
+    - Find gets Replace (Ctrl+H), Ctrl+G goes to a line, the preview of a
+      `.gogo` file follows the typing.
+    - The person's own rules and skills: "Change it" opens the copy ready to
+      type in.
+    - Checks: a project of a test's own, with no window; pictures for the eye.
+
+    **RT8.4 Colors of other languages.**
+    - The scanner and its tables in `gogo-edit`: Rust, C#, C, C++, Java, Kotlin,
+      JavaScript, TypeScript, Go, Swift, Python, GDScript, PowerShell, shell,
+      TOML, YAML, JSON, XML and HTML, CSS, WGSL, HLSL, Godot's and Unity's
+      shaders, Markdown's source. gogo and diff move there as they are. The
+      colors are those a `.gogo` file has now.
+    - A file is colored whole while it is read; one where that takes longer than
+      a frame shows the lines in view first. An edit colors its line, and those
+      after it until a line starts as it did.
+    - Markdown's blocks of code get the same colors, in a chat too.
+    - Checks: a table of words per language; the time of 1 MB in the perf suite.
+
+    **RT8.5 Every `Input` on `gogo-edit`.**
+    - Undo, redo, Ctrl+Left and Ctrl+Right, emoji taken whole, in a field of one
+      line and of many. A key no longer copies the field's text to a list of
+      letters. Enter, Up, Down and the phone's keyboard stay as they are.
+    - Last, and alone in its commit: FanRust has many fields. Then the pin, checked
+      both ways.
+
+    Not in it, each for later: typing in Markdown as it reads; a language
+    server; folding; lines that do not fold at the pane's edge (a Document folds
+    them today); a phone's soft keyboard in a Document; text not yet saved kept
+    over a crash.
+    Names to review at the end: `gogo-edit`, `TextEdit`, `editable=`,
+    `edit_text`, `is_changed`, "Edit", "Keep mine", "Take theirs".
+    The user's part: `gogo-edit` is published before `gogo-ui` at the next
+    `cargo publish`. Storvald must be closed for its release to be built.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's
