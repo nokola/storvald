@@ -624,7 +624,7 @@ fn a_list_left_open_is_there_in_the_first_frame() {
 }
 
 /// "Skills & rules" has what an AI agent reads: the project's, then the
-/// person's own. A press opens a file, one of the person's own too, which
+/// person's own, then Storvald's. A press opens a file, one of the person's own too, which
 /// lies in no project. A file that comes or goes is followed, and an open
 /// one shows what it says now.
 ///
@@ -650,8 +650,8 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     }
     rest(&mut program);
     let listed = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip_while(|line| line != "Skills & rules").take_while(|line| line != "Files").collect() };
-    let rows: [&str; 16] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 1", "      Claude's | 1", "        words.md", ""];
-    assert_eq!(listed(&program), rows[..15]);
+    let rows: [&str; 16] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 1", "      Claude's | 1", "        words.md", "  Storvald"];
+    assert_eq!(listed(&program), rows);
 
     // A skill's row says its name and opens its file.
     tap_row(&mut program, &RowKey::AiFile(".claude/skills/land/SKILL.md".to_string()), 20.0);
@@ -665,7 +665,7 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     assert!(program.files_changed(&[home.join("rules/ai/words.md"), home.join("rules/ai/more.md")]), "the page asked to hear of the person's own rules");
     rest(&mut program);
     assert_eq!(file_shows(&mut program, &words).1, "# Short words");
-    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md"]);
+    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md", "  Storvald"]);
 
     // Another file, then this one's tab again: the side pane picks its row.
     tap_row(&mut program, &RowKey::AiFile("CLAUDE.md".to_string()), 23.0);
@@ -685,6 +685,60 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     rest(&mut program);
     assert!(content(&program).selected_keys(PROJECT.lists).is_empty());
     assert!(!content(&program).is_opened(PROJECT.lists, &ItemKey::from(&list)));
+}
+
+/// What Storvald carries is in a part of its own, with nothing of the person's
+/// on the disk: each file opens, says in the place of a path what it is, and has
+/// no path to copy. It is there again after a restart, its row picked.
+///
+/// Red when the part waits for a first session of Claude, when a file of it
+/// says "Missing file", or when Files is searched for it.
+#[test]
+fn storvalds_own_rules_and_skills_can_be_read() {
+    let folder: PathBuf = project("carried");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    let start = || Start { data_folder: Some(data.clone()), ..Start::default() };
+    let mut program: Program<AppState> = opened_with(&folder, start());
+    let group = |name: &str| RowKey::Group(name.to_string());
+    // The part is alone in this project's list, so it opens with it.
+    for (at, key) in [RowKey::List(List::SkillsAndRules), group("storvald/rules"), group("storvald/skills")].iter().enumerate() {
+        tap_row(&mut program, key, 2.0 + at as f64);
+    }
+    rest(&mut program);
+    let rows: Vec<String> = side_pane(&program);
+    for expected in ["  Storvald", "      ui-text.md", "      doc"] {
+        assert!(rows.iter().any(|row| row == expected), "`{expected}` in {rows:?}");
+    }
+    let (rule, skill): (&str, &str) = ("storvald:/rules/ui-text.md", "storvald:/skills/doc/SKILL.md");
+    let line = |program: &Program<AppState>, path: &str| -> (String, bool) {
+        let ui: &PageUi = content(program);
+        let pane: NodeId = ui.row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("its pane");
+        let file = PROJECT.open_files.at(pane);
+        (ui.text_of(file.file_path).unwrap_or_default().to_string(), rect(ui, file.copy_path).w > Epx::ZERO)
+    };
+    double_tap_row(&mut program, &RowKey::AiFile(rule.to_string()), 20.0);
+    assert_eq!(file_shows(&mut program, rule), ("markdown", storvald::system_set::carried_text(rule).expect("Storvald carries it")));
+    assert_eq!(line(&program, rule), ("Part of Storvald, read-only".to_string(), false));
+    double_tap_row(&mut program, &RowKey::AiFile(skill.to_string()), 22.0);
+    let (shown_as, text) = file_shows(&mut program, skill);
+    assert!(shown_as == "markdown" && text.starts_with("> ") && text.contains("\n\n# "), "{text}");
+    assert_eq!(line(&program, skill).0, "Part of Storvald, read-only. Type /storvald:doc to use it in a session.");
+    double_tap_file(&mut program, "readme.md", 24.0);
+    assert_eq!(line(&program, "readme.md"), ("readme.md".to_string(), true));
+    let at: PointEpx = tab_of(&program, "ui-text.md");
+    tap_at(&mut program, at, 26.0);
+    rest(&mut program);
+    let picked = |program: &Program<AppState>| content(program).selected_keys(PROJECT.lists);
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::AiFile(rule.to_string()))]);
+
+    program.focus_lost();
+    let mut program: Program<AppState> = storvald::program(start()).expect("the pages can be shown");
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").open_files(), [rule, skill, "readme.md"]);
+    assert_eq!(file_shows(&mut program, rule).0, "markdown");
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::AiFile(rule.to_string()))]);
 }
 
 /// Two presses in a row on the side pane's row `key`.
@@ -1114,18 +1168,20 @@ fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {
 /// A file's tab shows its cross while it is picked or under the mouse; the
 /// side pane's tab never has one. With "Folder names in tabs" on it says small
 /// beside its name the folder the file lies in, a file at the project's top
-/// none: on the open tabs too, once the project's tab is picked again.
+/// none: on the open tabs too, once the project's tab is picked again. With it
+/// off, two files of one name say theirs all the same.
 ///
 /// Red when every tab shows its cross, when a tab says its folder though
-/// nobody asked, or when the setting waits for the next start.
+/// nobody asked, when the setting waits for the next start, or when two tabs
+/// look the same.
 #[test]
 fn a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked() {
     let folder: PathBuf = project("tab_words");
     write(&folder, "docs/old/plan.md", "# Old");
     let mut program: Program<AppState> = opened(&folder);
-    for (at, path) in ["docs", "docs/old", "docs/plan.md", "docs/old/plan.md", "readme.md"].iter().enumerate() {
+    for (at, path) in ["docs", "src", "docs/plan.md", "src/main.rs", "readme.md"].iter().enumerate() {
         double_tap_file(&mut program, path, 2.0 + 2.0 * at as f64);
-        if !path.ends_with(".md") {
+        if !path.contains('.') {
             // The second press closed the folder.
             tap_file(&mut program, path, 3.0 + 2.0 * at as f64);
         }
@@ -1149,13 +1205,13 @@ fn a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked() {
         tabs.into_iter().map(|(_, tab)| tab).collect()
     };
     let tab = |name: &str, folder: Option<&str>, has_cross: bool| (name.to_string(), folder.map(str::to_string), has_cross);
-    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, false), tab("plan.md", None, false), tab("readme.md", None, true)]);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, false), tab("main.rs", None, false), tab("readme.md", None, true)]);
     let at: PointEpx = tab_of(&program, "plan.md");
     program.hover(at);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, true), tab("plan.md", None, false), tab("readme.md", None, true)]);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, true), tab("main.rs", None, false), tab("readme.md", None, true)]);
     program.hover(PointEpx { x: at.x, y: at.y + Epx(300.0) });
-    for (shows, folders) in [(true, [Some("docs"), Some("old")]), (false, [None, None])] {
+    for (shows, folders) in [(true, [Some("docs"), Some("src")]), (false, [None, None])] {
         program.tap(SHELL.home, 40.0);
         frame(&mut program, 1.0 / 60.0);
         program.app_mut().set_folder_names_in_tabs(shows).expect("kept nowhere");
@@ -1163,8 +1219,17 @@ fn a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked() {
         let at: RectEpx = program.ui().layout().expect("laid out").rect(project);
         tap_at(&mut program, PointEpx { x: at.x + Epx(12.0), y: at.center().y }, 41.0);
         rest(&mut program);
-        assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", folders[0], false), tab("plan.md", folders[1], false), tab("readme.md", None, true)], "the setting is {shows}");
+        assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", folders[0], false), tab("main.rs", folders[1], false), tab("readme.md", None, true)], "the setting is {shows}");
     }
+    // A second file of one name: both say their folders, and only they. With
+    // it closed, the name is enough again.
+    tap_file(&mut program, "docs/old", 60.0);
+    double_tap_file(&mut program, "docs/old/plan.md", 61.0);
+    rest(&mut program);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", Some("docs"), false), tab("main.rs", None, false), tab("readme.md", None, false), tab("plan.md", Some("old"), true)]);
+    program.key(Key::Char('w'), Mods::CTRL);
+    rest(&mut program);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, false), tab("main.rs", None, false), tab("readme.md", None, true)]);
 }
 
 /// Each skill Storvald carries, opened as a file of a project, shows its text

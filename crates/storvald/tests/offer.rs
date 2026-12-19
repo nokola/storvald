@@ -71,7 +71,9 @@ fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     write(&place.claude, "rules/human/treat-repos-as-public.md", rule);
     write(&place.claude, "rules/storvald/treat-repos-as-public.md", "# Storvald's");
     let mut program: Program<AppState> = place.start();
-    for key in [RowKey::List(List::SkillsAndRules), RowKey::Group("system/rules".to_string()), RowKey::Group("system/rules/human".to_string()), RowKey::Group("system/memory".to_string())] {
+    // The folder `human` opens with "Rules": the copy of Storvald's own rule
+    // beside it is not listed here.
+    for key in [RowKey::List(List::SkillsAndRules), RowKey::Group("system/rules".to_string()), RowKey::Group("system/memory".to_string())] {
         tap(&mut program, &key);
     }
     (place, program)
@@ -131,6 +133,7 @@ fn a_rule_storvald_carries_can_go() {
     let (place, mut program) = with_own_files("offer_twice", "# My own words");
     let rule: String = own(&place, "rules/human/treat-repos-as-public.md");
     let rows = |program: &Program<AppState>| -> Vec<String> { page(program).side_rows().iter().filter(|row| row.title == "treat-repos-as-public.md").map(|row| row.status.clone()).collect() };
+    // The person's, and Storvald's own in its part.
     assert_eq!(rows(&program), ["twice", ""]);
     let ui: &PageUi = content(&program);
     let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::AiFile(rule.clone())))).expect("its row");
@@ -153,10 +156,12 @@ fn a_rule_storvald_carries_can_go() {
     assert!(words(&program, &rule).contains("word for word: Claude reads it twice"), "{}", words(&program, &rule));
     assert_eq!(buttons(&program, &rule), ["Remove mine"]);
 
-    let storvalds: String = own(&place, "rules/storvald/treat-repos-as-public.md");
-    tap(&mut program, &RowKey::Group("system/rules/storvald".to_string()));
-    open(&mut program, &storvalds);
-    assert_eq!(place_of(&program, &storvalds, FILE.offer_bar).h, Epx::ZERO);
+    let storvalds: &str = "storvald:/rules/treat-repos-as-public.md";
+    for key in ["storvald", "storvald/rules"] {
+        tap(&mut program, &RowKey::Group(key.to_string()));
+    }
+    open(&mut program, storvalds);
+    assert_eq!(place_of(&program, storvalds, FILE.offer_bar).h, Epx::ZERO);
 }
 
 /// Draws the bar as it asks, for a person to look at

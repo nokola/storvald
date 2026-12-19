@@ -211,13 +211,15 @@ View projectPage background=$back {
                         Column width=fill, height=fill {
                             // Over a file, not over a chat.
                             Row width=fill, padding=6, padding_left=16, padding_right=16, spacing=4, visibility=$item.path_line {
-                                // Where it lies: two files may have one name.
+                                // Where it lies: two files may have one name. One
+                                // that Storvald carries says that, and has no path
+                                // to copy.
                                 // As wide as the path; in a narrow pane it
                                 // loses folders from its middle, so its file
                                 // name and "Copy" stay in view.
-                                Label filePath text=$item.path, clip_text=path, font_size=11, font_color=$dim, valign=baseline
+                                Label filePath text=$item.place, clip_text=path, font_size=11, font_color=$dim, valign=baseline
                                 // Puts the path on the clipboard.
-                                Button copyPath .QuietButton, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=baseline, on:activate=PathCopied
+                                Button copyPath .QuietButton, visibility=$item.copy_shows, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=baseline, on:activate=PathCopied
                                 gap fill
                                 // What a tracker's items say, every status
                                 // of them.

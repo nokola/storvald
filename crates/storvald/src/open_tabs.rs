@@ -13,6 +13,25 @@ use turbodot::gogo::SavedLayout;
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
 
+/// The folder the tab of the file at `path` says beside its name: the last
+/// one it lies in, or as many of them as tell it from the other files of one
+/// name in `open`. "": it says none, as a file at the project's top.
+///
+/// `always`: the person wants it on every tab ("Folder names in tabs"). Else
+/// only a file that shares its name with another open one says it, where the
+/// name alone would not tell the two apart.
+pub fn folder_beside<'a>(path: &'a str, open: &[&str], always: bool) -> &'a str {
+    let parts = |path: &'a str| path.rsplit_once('/').unwrap_or(("", path));
+    let (folder, name): (&str, &str) = parts(path);
+    let others: Vec<&str> = open.iter().filter(|other| **other != path).map(|other| other.rsplit_once('/').unwrap_or(("", other))).filter(|(_, other)| *other == name).map(|(folder, _)| folder).collect();
+    if others.is_empty() && !always {
+        return "";
+    }
+    let is_anothers = |last: &str| others.iter().any(|other| other.strip_suffix(last).is_some_and(|before| before.is_empty() || before.ends_with('/')));
+    let starts = folder.rmatch_indices('/').map(|(at, _)| at + 1).chain([0]);
+    starts.map(|at| &folder[at..]).find(|last| !is_anothers(last)).unwrap_or(folder)
+}
+
 /// The window's tabs beside Home.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -109,6 +128,21 @@ impl OpenTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name alone is enough until two open files share it; then each says as
+    /// many of its folders as tell them apart.
+    #[test]
+    fn a_tab_says_its_folder_when_the_name_is_not_enough() {
+        let beside = |open: &[&str], always: bool| -> Vec<String> { open.iter().map(|path| folder_beside(path, open, always).to_string()).collect() };
+        assert_eq!(beside(&["docs/plan.md", "src/main.rs", "readme.md"], false), ["", "", ""]);
+        assert_eq!(beside(&["docs/plan.md", "src/main.rs", "readme.md"], true), ["docs", "src", ""]);
+        assert_eq!(beside(&["docs/plan.md", "web/plan.md", "src/main.rs", "plan.md"], false), ["docs", "web", "", ""]);
+        for always in [false, true] {
+            assert_eq!(beside(&["a/docs/plan.md", "b/docs/plan.md", "docs/plan.md", "x/old/plan.md"], always), ["a/docs", "b/docs", "docs", "old"]);
+            assert_eq!(beside(&["adocs/plan.md", "x/docs/plan.md"], always), ["adocs", "docs"], "`docs` is no part of `adocs`");
+        }
+        assert_eq!(beside(&["storvald:/skills/doc/SKILL.md", ".claude/skills/doc/SKILL.md"], false), ["storvald:/skills/doc", ".claude/skills/doc"]);
+    }
 
     /// The panes a person arranged are short words in the file, and nothing
     /// is written for a page nobody changed.

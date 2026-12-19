@@ -23,6 +23,7 @@ use crate::ai_files::path_text;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::sessions::stamp_now;
+use crate::system_set::carried_text;
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 
 /// How long a page that is made waits for its file: most are read in
@@ -483,11 +484,16 @@ impl FilePage {
         let (to_page, of_thread) = mpsc::channel();
         let (project, file): (PathBuf, PathBuf) = (self.folder.clone(), self.folder.join(&self.path));
         let (markdown, code): (TextReader, TextReader) = (host.ui.text_reader(NAMES.markdown), host.ui.text_reader(NAMES.code));
+        // One of Storvald's own lies in the program, not on the disk.
+        let carried: Option<String> = carried_text(&self.path);
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page.send(read_file(&project, &file, &markdown, &code));
+            let _ = to_page.send(match carried {
+                Some(text) => FileContent::Markdown(markdown.read_markdown(text)),
+                None => read_file(&project, &file, &markdown, &code),
+            });
         });
         self.reading = Some(of_thread);
     }

@@ -5,12 +5,14 @@
 //! project's `.claude` folder, and in the person's own (`~/.claude`), which
 //! every project on the PC gets. A folder in them says whose it is:
 //! `rules/human`, `rules/ai`, `memory/ai/public`
-//! (docs/todo-claude.md/CL31).
+//! (docs/todo-claude.md/CL31). A third part is what Storvald carries
+//! (`system_set`).
 
 use std::path::{Path, PathBuf};
 
 use crate::offer::OwnFile;
 use crate::project_files::is_in;
+use crate::system_set::{RULES, carried_files};
 
 /// The project's own folder of them, from the project's folder.
 const PROJECT_FOLDER: &str = ".claude";
@@ -118,6 +120,8 @@ pub struct AiFiles {
     /// The person's own, for every project on the PC. `None`: not looked
     /// at.
     pub system: Option<AiLevel>,
+    /// What Storvald carries itself (`system_set`), to read and not to change.
+    pub storvald: AiLevel,
     /// The project's files that stay on this PC, by their paths: its private
     /// memory and `CLAUDE.local.md`. Empty for a project in no Git
     /// repository: nothing of it is committed, so nothing is kept from it.
@@ -142,10 +146,13 @@ impl AiFiles {
         } else {
             Vec::new()
         };
-        let system: Option<AiLevel> = folders.system.as_deref().map(|system| read_level(system, &path_text(system)));
+        let mut system: Option<AiLevel> = folders.system.as_deref().map(|system| read_level(system, &path_text(system)));
+        if let Some(system) = &mut system {
+            leave_out_copies(&mut system.rules);
+        }
         let is_twice = |file: &&AiFile| folders.system.as_deref().and_then(|system| OwnFile::of(system, &file.path)).is_some_and(|own| own.carried().is_some());
         let twice: Vec<String> = system.iter().flat_map(AiLevel::files).filter(is_twice).map(|file| file.path.clone()).collect();
-        AiFiles { system, project, private, twice }
+        AiFiles { system, project, storvald: carried_files(), private, twice }
     }
 
     /// Whether a change of `key`, a path from the project's folder, can
@@ -157,6 +164,16 @@ impl AiFiles {
     pub fn is_one(key: &str) -> bool {
         [".claude", ".claude/CLAUDE.md", "CLAUDE.md", LOCAL_RULES, ".git"].contains(&key) || [".claude/rules", ".claude/memory", ".claude/skills"].iter().any(|part| is_in(key, part))
     }
+}
+
+/// Takes out of the person's own rules those Storvald wrote there
+/// (`system_set::write_rules`): they are in its own part of the list. A file
+/// of another name in that folder stays.
+fn leave_out_copies(rules: &mut AiPart) {
+    for group in rules.groups.iter_mut().filter(|group| group.folder == "rules/storvald") {
+        group.files.retain(|file| !RULES.iter().any(|(name, _)| *name == file.name));
+    }
+    rules.groups.retain(|group| group.count() > 0);
 }
 
 /// `path` as a row and a pane name it: with `/` between its parts.
@@ -310,6 +327,7 @@ mod tests {
             "game/.claude/skills/not-a-skill/readme.md",
             "home/CLAUDE.md",
             "home/rules/storvald/treat.md",
+            "home/rules/storvald/ui-text.md",
         ]);
         let home: PathBuf = folder.join("home");
         let files: AiFiles = AiFiles::read(&AiFolders { project: folder.join("game"), system: Some(home.clone()) });
@@ -319,7 +337,8 @@ mod tests {
         assert_eq!(files.project.skills, [AiFile { path: ".claude/skills/level-design/SKILL.md".to_string(), name: "level-design".to_string() }]);
         assert_eq!(files.project.rules.groups[0].files[0].path, ".claude/rules/human/code.md");
         let system: AiLevel = files.system.expect("the person's own was looked at");
-        assert_eq!(says(&system.rules), ["Storvald's: treat.md", "CLAUDE.md"]);
+        assert_eq!(says(&system.rules), ["Storvald's: treat.md", "CLAUDE.md"], "a copy of a rule Storvald carries is in its own part");
+        assert!(files.storvald.rules.files.iter().any(|file| file.name == "ui-text.md") && files.storvald.skills.iter().any(|skill| skill.name == "doc"));
         assert_eq!(system.rules.files[0].path, format!("{}/CLAUDE.md", path_text(&home)), "a whole path: it lies in no project");
         assert!(AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: None }).project.is_empty());
         let _ = std::fs::remove_dir_all(&folder);

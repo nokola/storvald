@@ -42,13 +42,14 @@ use crate::conversations::{Kept, file_of};
 use crate::file_icons::icon_of;
 use crate::file_page::FilePage;
 use crate::home_page::project_name;
-use crate::open_tabs::{OpenProject, TopRow};
+use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::programs::shell_in;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
-use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, storvalds_part, terminal_rows, todo_rows, work_rows};
+use crate::system_set::{carried_words, is_carried};
 use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
@@ -200,11 +201,18 @@ fn percent_text(progress: Option<&Progress>) -> String {
 /// The key of the row that is alone in the one with the key `key` and holds
 /// others itself. `None`: there are more rows in it or none, or the one is a
 /// leaf.
+///
+/// Gotcha: what Storvald carries is no second row of "Skills & rules". It is
+/// there in every project, so a list with the project's part alone would never
+/// open it.
 fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
     let at: usize = rows.iter().position(|row| row.key == *key)?;
     let level: u16 = rows[at].level;
     let mut inside = rows[at + 1..].iter().take_while(|row| row.level > level).filter(|row| row.level == level + 1);
-    inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
+    let first: &SideRow = inside.next()?;
+    let storvalds: RowKey = storvalds_part();
+    let has_more: bool = inside.any(|row| row.key != storvalds);
+    (!first.is_leaf && !has_more).then_some(&first.key)
 }
 
 /// The place of the left top corner of the box for a new session's name, as
@@ -425,7 +433,7 @@ impl ProjectPage {
     /// in the tree does, and closes the box.
     fn go_to_file(&mut self, host: &mut Host<AppState>, path: String) {
         self.close_go_to(host);
-        if self.folder.join(&path).is_file() {
+        if self.can_open(&path) {
             self.open_file(host, path.clone());
             self.show_in_tree(host, &path);
         }
@@ -1011,6 +1019,9 @@ impl ProjectPage {
 
     /// Hands the Dock a pane for each open file.
     fn show_open_files(&self, host: &mut Host<AppState>) {
+        // A chat and a terminal are called by their session: no name of theirs
+        // is a file's.
+        let files: Vec<&str> = self.open_files.iter().map(String::as_str).filter(|path| session_of_chat(path).is_none() && terminal_of_path(path).is_none()).collect();
         let items: Vec<Item> = self
             .open_files
             .iter()
@@ -1025,12 +1036,13 @@ impl ProjectPage {
                 let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
                 let title: Option<String> = session.map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title)).or_else(|| Some(terminal?.title.clone()));
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
-                // Beside the name on the tab, when the person asks for it: the
-                // folder the file lies in. A file at the project's top has none
-                // to say.
-                let folder: &str = path.rsplit('/').nth(1).filter(|_| self.shows_folder_names && title.is_none()).unwrap_or_default();
+                // Small beside the name on the tab.
+                let folder: &str = if title.is_some() { "" } else { folder_beside(path, &files, self.shows_folder_names) };
                 let folder_shows: &str = if folder.is_empty() { "gone" } else { "visible" };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                // A file Storvald carries lies nowhere the person could go.
+                let carried: Option<String> = carried_words(path);
+                let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1144,6 +1156,12 @@ impl ProjectPage {
         }
     }
 
+    /// Whether there is a file at `path` to show: one on the disk, or one that
+    /// Storvald carries itself.
+    fn can_open(&self, path: &str) -> bool {
+        is_carried(path) || self.folder.join(path).is_file()
+    }
+
     /// Opens the file at `path` in a pane, or picks the pane it has. A new
     /// one is temporary: it takes the place of the one that was, and the
     /// next file takes its place, unless it is kept (`keep_file`).
@@ -1191,7 +1209,7 @@ impl ProjectPage {
     /// Opens the file at `path` that a link in an open one leads to, when
     /// the project has it.
     pub fn open_link(&mut self, host: &mut Host<AppState>, path: String) {
-        if self.folder.join(&path).is_file() {
+        if self.can_open(&path) {
             self.open_file(host, path);
         }
     }
@@ -1222,7 +1240,7 @@ impl ProjectPage {
         keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::AiFile(path.to_string())]);
         let shown: Option<RowKey> = keys.into_iter().find(|key| match key {
             // Its row may not be there yet: it lies in a closed folder.
-            RowKey::File(_) => ProjectPage::is_open(host, &RowKey::List(List::Files)) && !Path::new(path).is_absolute(),
+            RowKey::File(_) => ProjectPage::is_open(host, &RowKey::List(List::Files)) && !Path::new(path).is_absolute() && !is_carried(path),
             RowKey::Todo(_) => ProjectPage::is_open(host, &RowKey::List(List::Todos)) && self.has_row(key),
             _ => ProjectPage::is_open(host, &RowKey::List(List::SkillsAndRules)) && self.has_row(key),
         });
@@ -1421,7 +1439,7 @@ impl Page<AppState> for ProjectPage {
             let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
             host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
-            self.open_files = left.open_files.iter().filter(|path| self.folder.join(path).is_file()).cloned().collect();
+            self.open_files = left.open_files.iter().filter(|path| self.can_open(path)).cloned().collect();
             self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.

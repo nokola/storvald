@@ -105,7 +105,7 @@ sub-line.
 | CL50 | Two open files of one name have tabs that look the same, and a tab's close button is a small "x" | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL51 | The window's strip shows a project as picked that is not | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL52 | Nothing in Storvald can be set by the person | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
-| CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:red'>TODO</span> |
+| CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 
 ## How Storvald runs Claude Code
 
@@ -1372,13 +1372,32 @@ user's PC:
     `every_skill_storvald_carries_is_read_to_its_end` (was the old page's).
   - PROPOSED (Claude): with it off, two open files of one name still say
     their folders, as VS Code does: only there the name is not enough.
+  - DECIDED 2026-12-18 (the user): yes. SHIPPED the same day
+    (`open_tabs::folder_beside`): each says as many of its folders as tell
+    the two apart, `a/docs` beside `b/docs`, also with the setting on. A chat
+    or a terminal is no file. Checks: the check of CL50,
+    `a_tab_says_its_folder_when_the_name_is_not_enough`.
 
-- <span style='color:red'>TODO</span> **CL53: The skills Storvald carries can be read nowhere in it.**
+- <span style='color:lightgreen'>DONE</span> **CL53: The skills Storvald carries can be read nowhere in it.**
   Since CL52: the System Skills page was the one place that showed them.
   "Skills & rules" lists the project's and the person's own. USER SEES:
   Claude uses `/storvald:doc`, and nothing in Storvald says what that is.
   PROPOSED (Claude): a third part of "Skills & rules", "Storvald", with the
   rules and skills it carries, to read and not to change.
+  - DECIDED 2026-12-18 (the user): "yes add storvald part".
+  - SHIPPED 2026-12-18 (`system_set::carried_files`; Claude's choices, for
+    review): the files come out of the program, so they show before the first
+    session, and nobody can change them. Over one it says "Part of Storvald,
+    read-only", and for a skill how to use it ("Type /storvald:doc to use it
+    in a session."); a skill starts with what it is for and not with its
+    head. The copies Storvald writes into `rules/storvald` of the person's own
+    folder are no longer listed under "System": they were the same two rules
+    a second time. "No rules, memory or skills yet." is gone: the list is
+    never empty. A list with the project's part beside Storvald's alone still
+    opens it at once (CL39). Checks:
+    `storvalds_own_rules_and_skills_can_be_read`,
+    `every_carried_file_has_a_text_to_read`,
+    `files_are_listed_by_whose_they_are`.
 
 ## Questions for the user
 
