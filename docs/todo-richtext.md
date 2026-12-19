@@ -2367,7 +2367,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     serious bugs. Let's use VS code's mit tests". Then: "let's discuss what
     you're planning to implement, ideally overnight and then compact and wait for
     my go".
-  - THE PLAN (Claude, 2026-12-19). NOT STARTED: it waits for the user's "go".
+  - THE PLAN (Claude, 2026-12-19). The user, the same day: "go".
     Each step ends with its tests, red checks, docs, the performance counts, a
     commit and a push. Steps in order; a later one waits for the next night
     rather than be done in part.
@@ -2480,6 +2480,29 @@ For goal 5, PROPOSED by Claude, not agreed:
     `edit_text`, `is_changed`, "Edit", "Keep mine", "Take theirs".
     The user's part: `gogo-edit` is published before `gogo-ui` at the next
     `cargo publish`. Storvald must be closed for its release to be built.
+  - RT8.1 built 2026-12-19 by Claude: `crates/gogo-edit` (`TextEdit`,
+    `EditCommand`, `Move`, `Caret`, `Changes`, `Language`, `Indent`,
+    `TextRows`, `MonospaceRows`, `Copied`). Every command of the table, undo a
+    word at a time with the carets, composed letters, a save point, the file's
+    own indentation and line ends.
+    - VS Code's cases: 310 run, from 13 of its files, and pass; not the 600
+      planned. The others are about settings, a language's own regular
+      expressions, commands with no key on Windows and extensions;
+      `tests/vscode/README.md` names them and the five places where gogo is
+      different on purpose (an emoji goes whole; spaces after the caret do not
+      start a new line; a bracket before a string gets no closing one; no
+      quotes closed in a comment; a folded line's rows start at the edge).
+    - Random keys: 400,000 runs of 30 presses once, 3,000 in each test run.
+      They found seven faults no written case has: a file with both kinds of
+      line ends whose lines moved, the same word found inside a letter, a blank
+      line noted twice, places kept over an edit, a caret asked inside a
+      letter, a composed letter after a blank line.
+    - 13 rules broken one at a time, each red. Time in a release build: a
+      letter typed into 1 MB 18 µs, into 8 MB 0.1 ms; Ctrl+Shift+L for 4,872
+      places 1 ms, a letter typed at all of them 0.9 ms.
+    - More than planned: Ctrl+U puts the carets back; Tab on a blank line goes
+      to the depth of the lines before it at once. Not built: lines that change
+      their depth when they move into a block.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

@@ -1,0 +1,13 @@
+[package]
+name = "gogo-edit"
+description = "The text a person edits, with no window: carets, undo, the commands of a code editor and their rules per language."
+keywords = ["editor", "text", "undo", "ui", "gogo"]
+categories = ["text-editors", "text-processing"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+unicode-segmentation = "1.14.0"

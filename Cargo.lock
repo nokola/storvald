@@ -1056,6 +1056,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gogo-edit"
+version = "0.6.0"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "gogo-example-window"
 version = "0.6.0"
 dependencies = [
