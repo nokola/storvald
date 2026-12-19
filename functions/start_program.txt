@@ -1,4 +1,4 @@
-# `start_program` at commit 75ec0a9b6af6c97bb7917eee04b912ddb049b6c6: instructions by function, 785600 in all.
+# `start_program` at commit b1f9372c418578dbc4fbe5f67e6228bfd86a540b: instructions by function, 785600 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 86293 __memcpy_avx_unaligned_erms

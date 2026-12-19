@@ -1,4 +1,4 @@
-# `letter_typed` at commit 75ec0a9b6af6c97bb7917eee04b912ddb049b6c6: instructions by function, 821123 in all.
+# `letter_typed` at commit b1f9372c418578dbc4fbe5f67e6228bfd86a540b: instructions by function, 821123 in all.
 # A function's own code only: what it calls is counted at the called function.
 107707 __memcpy_avx_unaligned_erms
 64521 <gogo_ui::blocks::Blocks>::splice_lines
