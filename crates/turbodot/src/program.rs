@@ -2594,7 +2594,7 @@ impl<A: App> Program<A> {
         if taken.is_none() && !is_the_surfaces && self.shortcut(key, mods) {
             return;
         }
-        let Some((id, events)) = taken.or_else(|| self.stack.key(key, mods)) else { return };
+        let Some((id, events)) = taken.or_else(|| self.stack.key(key, mods, &self.assets)) else { return };
         // One at a time: what a page asked for at an event is carried
         // out before it hears the next.
         for event in &events {
@@ -3073,6 +3073,7 @@ impl<A: App> Program<A> {
     /// Returns the deleted text, for the clipboard. `None`: nothing was
     /// selected, nothing changed.
     pub fn cut_selected_text(&mut self) -> Option<String> {
+        self.settle_presses();
         let text: String = self.stack.selected_text()?;
         let id: PageId = self.stack.focused()?;
         let page: &mut PageUi = self.stack.get_mut(id);
@@ -3086,10 +3087,62 @@ impl<A: App> Program<A> {
     /// when no field has the keyboard.
     pub fn paste(&mut self, text: &str) {
         self.facts.last_input_secs = self.facts.now_secs;
+        self.settle_presses();
         let Some(id) = self.stack.focused() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.paste(&mut page.page, &mut page.runtime, text);
         self.hand_events(id, &events);
+    }
+
+    /// Puts the carets of a Document that is typed in where the last clicks
+    /// were, when no frame did yet.
+    ///
+    /// Needed by a host before it reads `selected_text`: a click and a copy
+    /// can come in one frame.
+    pub fn settle_presses(&mut self) {
+        self.stack.settle_presses(&self.assets);
+    }
+
+    /// Shows `text`, letters an input method has not decided on yet, at the
+    /// caret of the Document that is typed in, and hands its page the change
+    /// (`gogo_ui::Input::compose`).
+    ///
+    /// Returns false when no such Document has the keyboard: the host waits
+    /// for the decided letters and hands them to `key`.
+    pub fn compose(&mut self, text: &str) -> bool {
+        self.change_by_input_method(text, gogo_ui::Input::compose)
+    }
+
+    /// Types `text` in place of the letters `compose` showed; empty when the
+    /// person gave them up (`gogo_ui::Input::end_compose`).
+    ///
+    /// Returns false when no Document that is typed in has the keyboard.
+    pub fn end_compose(&mut self, text: &str) -> bool {
+        self.change_by_input_method(text, gogo_ui::Input::end_compose)
+    }
+
+    /// What `compose` and `end_compose` do.
+    fn change_by_input_method(&mut self, text: &str, change: fn(&mut gogo_ui::Input, &gogo_ui::Page, &mut gogo_ui::Runtime, &str) -> Option<EventList>) -> bool {
+        self.facts.last_input_secs = self.facts.now_secs;
+        self.settle_presses();
+        let Some(id) = self.stack.focused() else { return false };
+        let page: &mut PageUi = self.stack.get_mut(id);
+        let Some(events) = change(&mut page.input, &page.page, &mut page.runtime, text) else { return false };
+        self.hand_events(id, &events);
+        true
+    }
+
+    /// Where the caret of the Document that is typed in shows in the window,
+    /// in epx; `None` when it is out of view, or no such Document has the
+    /// keyboard.
+    ///
+    /// Needed by a host whose OS shows a list of choices while letters are
+    /// composed: it goes beside the caret.
+    pub fn caret_box(&self) -> Option<RectEpx> {
+        let page: &PageUi = self.stack.get(self.stack.focused()?);
+        let caret: RectEpx = page.page.caret_box(page.input.focused()?, page.kept.rects())?;
+        let (from, to): (PointEpx, PointEpx) = (page.to_window(PointEpx { x: caret.x, y: caret.y }), page.to_window(PointEpx { x: caret.right(), y: caret.bottom() }));
+        Some(RectEpx { x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y })
     }
 
     /// Selects all text of field that has the keyboard.

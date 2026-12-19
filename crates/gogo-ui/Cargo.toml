@@ -1,6 +1,6 @@
 [package]
 name = "gogo-ui"
-description = "gogo: a declarative UI language for apps and games. Compiles .gogo pages to static data; takes touches, returns a draw list. Pure Rust; its one dependency by default, pulldown-cmark, reads Markdown and can be turned off."
+description = "gogo: a declarative UI language for apps and games. Compiles .gogo pages to static data; takes touches, returns a draw list. Pure Rust; its one outside dependency by default, pulldown-cmark, reads Markdown and can be turned off."
 keywords = ["ui", "gui", "declarative", "layout", "game"]
 categories = ["gui", "game-development", "parser-implementations"]
 readme = "../../README.md"
@@ -21,9 +21,9 @@ default = ["markdown"]
 # Off by default: without it the reload calls are empty and an app does not
 # link the compiler. Turn it on for development builds only.
 hot-reload = []
-# Markdown read into blocks (`gogo_ui::markdown`), through pulldown-cmark,
-# gogo-ui's one dependency by default. On by default, so Markdown just works; a program
-# that wants no dependency sets `default-features = false`.
+# Markdown read into blocks (`gogo_ui::markdown`), through pulldown-cmark.
+# On by default, so Markdown just works; a program that shows none sets
+# `default-features = false` and builds no pulldown-cmark.
 markdown = ["dep:pulldown-cmark"]
 # The layout a person made (`SavedLayout`) is written and read by serde, in
 # any format it has. Off by default: gogo writes no file itself. TurboDot
@@ -93,5 +93,6 @@ name = "static_mask_equivalence"
 path = "tests/static_mask_equivalence.rs"
 
 [dependencies]
+gogo-edit = { version = "0.6.0", path = "../gogo-edit" }
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }
 serde = { version = "1.0.230", features = ["derive"], optional = true }

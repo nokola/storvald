@@ -169,7 +169,7 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, Mods::NONE);
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, Mods::NONE);
         self.frame();
         events
     }
@@ -571,7 +571,7 @@ fn thirty() -> Vec<Item> {
 
 impl Fx {
     fn key_with(&mut self, key: Key, mods: Mods) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, mods);
         self.frame();
         events
     }

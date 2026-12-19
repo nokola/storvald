@@ -88,7 +88,7 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key) -> EventList {
-        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, Mods::default())
+        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, Mods::default())
     }
 
     fn hover(&mut self, x: f32, y: f32) -> MouseCursor {

@@ -178,7 +178,7 @@ impl Field {
         for c in text.chars() {
             let look = resolve_animated(&self.page, &mut self.rt);
             let kept = KeptFrame::fresh(&self.page, look, VIEW, &FixedAdvance);
-            self.input.key(&mut self.page, &mut self.rt, kept.frame(), Key::Char(c), Mods::NONE);
+            self.input.key(&mut self.page, &mut self.rt, kept.frame(), &FixedAdvance, Key::Char(c), Mods::NONE);
         }
     }
 

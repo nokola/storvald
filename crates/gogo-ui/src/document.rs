@@ -17,6 +17,8 @@
 //! finds the letter under it in the blocks it shows (`DocumentView::
 //! resolve`) and marks the selected words (`DocumentView::mark`).
 
+pub(crate) mod edit;
+
 use std::cell::Cell;
 use std::path::Path;
 
@@ -127,7 +129,8 @@ pub(crate) enum SelectAsk {
     /// A press at `at`: selects what `unit` selects there, or, when
     /// `is_extending` (a shift click), moves the selection's end there.
     /// `has_handles`: a finger's selection, with two handles to drag.
-    Press { at: PointEpx, unit: SelectUnit, is_extending: bool, has_handles: bool },
+    /// `carets`: what an editable Document's carets do.
+    Press { at: PointEpx, unit: SelectUnit, is_extending: bool, has_handles: bool, carets: PressCarets },
     /// A drag to `at`: the selection's end follows it, by its unit.
     Drag { at: PointEpx },
     /// A handle taken: its end moves with the drags that follow, a letter
@@ -139,6 +142,20 @@ pub(crate) enum SelectAsk {
     Drop,
     /// The text between two places, as code asked (`Runtime::select_places`).
     Places { start: SourceByte, end: SourceByte },
+}
+
+/// What a press does with the carets of a Document that is typed in
+/// (`editable=true`); any other Document has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PressCarets {
+    /// One caret, where the press is.
+    #[default]
+    One,
+    /// A caret more there, or one less on one there is (Alt).
+    Another,
+    /// A box of carets, a row each, from the caret there is to the press
+    /// and to wherever its drag goes (Shift and Alt).
+    Box,
 }
 
 /// A Document's selection: places in the text code wrote.
@@ -316,6 +333,12 @@ pub(crate) struct ViewPlace<'a> {
     /// The letters before an item of a list with no number
     /// (`BlockLooks::bullet`).
     pub(crate) bullet: &'a str,
+    /// The row of the caret that this lay-out brings into view, for a text
+    /// that is typed in; `None` when nothing moved it.
+    pub(crate) caret: Option<edit::CaretRow>,
+    /// How far down the view moves first: Page Down moves it with the
+    /// caret. Below 0 for up.
+    pub(crate) moves_by: Epx,
     /// The folder its pictures' relative paths are read against
     /// (`Runtime::set_markdown_in`).
     pub(crate) folder: Option<&'a Path>,
@@ -404,15 +427,23 @@ pub(crate) struct DocumentView {
     /// The blocks were read again since the last lay-out: every shown
     /// block's words are written again.
     is_read: bool,
+    /// Lines were read again in their places (`edit::splice`) since the last
+    /// lay-out: the shown blocks' words are written already, but for theirs.
+    is_spliced: bool,
     /// The block at the top of the view when the text was read again, where
     /// it is among the new blocks, and its top among the old ones; `None`
     /// when the read moved it nowhere, or it is gone.
     moved: Option<(usize, Epx)>,
     /// `ViewPlace::text_top` of the last lay-out.
     text_top: Epx,
+    /// `ViewPlace::view_height` of the last lay-out.
+    view_height: Epx,
     /// A letter the next lay-out brings into view, a third down from the
     /// view's top when it is not in view already (`Runtime::select_places`).
     pub(crate) reveal: Option<usize>,
+    /// The block the next lay-out puts at the view's top, and how much of it
+    /// is over that edge, 0 to 1 (`Runtime::set_place_at_top`).
+    pub(crate) top_block: Option<(usize, f32)>,
     /// The looks of its blocks this frame (`Runtime::read_documents`).
     pub(crate) looks: BlockLooks,
     pub(crate) shown: Vec<ShownBlock>,
@@ -471,8 +502,10 @@ pub(crate) struct DocumentView {
     /// `marks` of the frame before, kept so a block that stays in view
     /// keeps its marks without asking the text engine again.
     marks_before: Vec<RectEpx>,
-    /// The bytes of the blocks' letters the marks were made for.
-    pub(crate) marked_for: Option<(usize, usize)>,
+    /// The bytes of the blocks' letters the marks were made for: the
+    /// selection's, or every selection's of a text that is typed in, in
+    /// order.
+    pub(crate) marked_for: Vec<(usize, usize)>,
     /// The marks were made for another width or font: each is made again.
     are_marks_stale: bool,
     /// The places code highlighted (`Runtime::highlight_places`): bytes
@@ -510,6 +543,18 @@ pub(crate) struct DocumentView {
     /// allocates nothing (`keep_same_tables`).
     columns_before: Vec<(u32, u32)>,
     column_places_before: Vec<(Epx, Epx)>,
+    /// The carets in view of a text that is typed in, from the text's
+    /// top-left.
+    carets: Vec<RectEpx>,
+    /// The line under the letters being composed, from the text's top-left:
+    /// one rectangle for each row they are in.
+    composed: Vec<RectEpx>,
+    /// The caret added last, when it is in view: where a window shows the
+    /// list of choices for the letters being composed.
+    newest_caret: Option<RectEpx>,
+    /// Where an edit's lines came from, beside `before`, which holds their
+    /// words meanwhile (`edit::splice`).
+    fresh_sources: SourceMap,
 }
 
 impl DocumentView {
@@ -525,9 +570,12 @@ impl DocumentView {
             measure: Measure::NONE,
             is_guess_owed: true,
             is_read: true,
+            is_spliced: false,
             moved: None,
             text_top: Epx::ZERO,
+            view_height: Epx::ZERO,
             reveal: None,
+            top_block: None,
             looks: BlockLooks::GOGO,
             shown: Vec::new(),
             shown_before: Vec::new(),
@@ -548,7 +596,7 @@ impl DocumentView {
             sources: SourceMap::default(),
             marks: Vec::new(),
             marks_before: Vec::new(),
-            marked_for: None,
+            marked_for: Vec::new(),
             are_marks_stale: false,
             highlights: Vec::new(),
             lit: Vec::new(),
@@ -561,6 +609,10 @@ impl DocumentView {
             column_places: Vec::new(),
             columns_before: Vec::new(),
             column_places_before: Vec::new(),
+            carets: Vec::new(),
+            composed: Vec::new(),
+            newest_caret: None,
+            fresh_sources: SourceMap::default(),
         }
     }
 
@@ -669,6 +721,29 @@ impl DocumentView {
         }
     }
 
+    /// The font, its size, the width a line folds at and the height of the
+    /// view, as last laid out: where a text's rows are (`edit::DocumentRows`).
+    pub(crate) fn rows_look(&self) -> (StrId, Epx, Epx, Epx) {
+        // Before the first lay-out nothing folds.
+        if self.measure == Measure::NONE { (NO_STR, crate::layout::DEFAULT_FONT_SIZE, Epx(1.0e7), Epx(1.0e7)) } else { (self.measure.font, self.measure.font_size, self.measure.words_width(BlockKind::Line), self.view_height) }
+    }
+
+    /// Whether carets are placed, or letters composed.
+    pub(crate) fn has_carets(&self) -> bool {
+        !self.carets.is_empty() || !self.composed.is_empty()
+    }
+
+    /// Takes the carets away: the text is typed in no more.
+    ///
+    /// Returns whether there were any.
+    pub(crate) fn drop_carets(&mut self) -> bool {
+        let had_carets: bool = self.has_carets();
+        self.carets.clear();
+        self.composed.clear();
+        self.newest_caret = None;
+        had_carets
+    }
+
     /// Takes `looks` for its blocks.
     ///
     /// Needed every frame, before the lay-out: a theme that turns dark or
@@ -745,7 +820,8 @@ impl DocumentView {
     /// of a block's runs, as the text engine hands them out.
     pub(crate) fn lay_out(&mut self, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, scratch: &mut RichText, found: &mut Vec<(FormatId, RectEpx)>) -> LaidOut {
         let n: usize = self.blocks.len();
-        let mut is_changed: bool = self.is_read;
+        let mut is_changed: bool = self.is_read | std::mem::take(&mut self.is_spliced);
+        self.view_height = at.view_height;
         if at.measure != self.measure {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
@@ -770,10 +846,16 @@ impl DocumentView {
         let is_at_end: bool = n > 0 && range_before > Epx::ZERO && at.scroll >= range_before - END_SLACK;
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
-        // it that is corrected moves nothing the reader sees.
-        let moved: Epx = self.moved.take().map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
+        // it that is corrected moves nothing the reader sees. A text that
+        // fit its view keeps its start in view here too: an empty file that
+        // gets its first lines shows them, not the blank line at its end.
+        let moved: Epx = self.moved.take().filter(|_| range_before > Epx::ZERO).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
         self.text_top = at.text_top;
         let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        let is_at_end: bool = is_at_end && at.caret.is_none();
+        if at.moves_by != Epx::ZERO {
+            view_top = (view_top + at.moves_by).min(self.tops[n] - at.view_height).max(Epx::ZERO);
+        }
         // A part code selected: its block in view, where it shows now if
         // it shows whole, else a third down from the view's top.
         let is_at_end: bool = match self.reveal.take().filter(|_| n > 0) {
@@ -787,7 +869,38 @@ impl DocumentView {
             }
             None => is_at_end,
         };
-        let anchor: Option<(usize, Epx)> = if !is_at_end && n > 0 && view_top > Epx::ZERO {
+        // A place code put at the view's top.
+        let top_block: Option<usize> = self.top_block.take().filter(|(block, _)| *block < n).map(|(block, over)| {
+            view_top = if (block, over) == (0, 0.0) { -at.text_top } else { (self.tops[block] + self.heights[block] * over).min(self.tops[n] - at.view_height).max(Epx::ZERO) };
+            block
+        });
+        let is_at_end: bool = is_at_end && top_block.is_none();
+        // A caret that moved out of view: as little as shows its row, or to
+        // the middle of the view when it is far.
+        let caret: Option<edit::CaretRow> = at.caret.filter(|caret| caret.block < n);
+        if let Some(row) = caret {
+            let (top, bottom): (Epx, Epx) = (self.tops[row.block] + row.y, self.tops[row.block] + row.y + row.h);
+            let wanted: Epx = if top < view_top {
+                top
+            } else if bottom > view_top + at.view_height {
+                bottom - at.view_height
+            } else {
+                view_top
+            };
+            if wanted != view_top {
+                let is_far: bool = (wanted - view_top).abs() > at.view_height;
+                view_top = if is_far { (top - (at.view_height - row.h) / 2.0).min(self.tops[n] - at.view_height).max(Epx::ZERO) } else { wanted };
+            }
+        }
+        let anchor: Option<(usize, Epx)> = if let Some(row) = caret
+            && view_top > Epx::ZERO
+        {
+            // The caret's line stays where it is now, whatever is corrected
+            // above it.
+            Some((row.block, self.tops[row.block]))
+        } else if let Some(block) = top_block.filter(|_| view_top > Epx::ZERO) {
+            Some((block, self.tops[block]))
+        } else if !is_at_end && n > 0 && view_top > Epx::ZERO {
             let first: usize = self.block_at(view_top);
             let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
             let anchor: usize = laid_out.unwrap_or(first);
@@ -810,9 +923,13 @@ impl DocumentView {
             while index < n && self.tops[index] < to {
                 if !self.is_laid_out[index] {
                     let height: Epx = self.measure_block(index, at, text, scratch);
-                    self.heights[index] = height;
                     self.is_laid_out[index] = true;
-                    self.tops_from = self.tops_from.min(index + 1);
+                    // A line typed in is as tall as before, and nothing under
+                    // it moves.
+                    if self.heights[index] != height {
+                        self.heights[index] = height;
+                        self.tops_from = self.tops_from.min(index + 1);
+                    }
                     has_laid_out = true;
                 }
                 index += 1;
@@ -1044,6 +1161,49 @@ impl DocumentView {
     fn block_at(&self, y: Epx) -> usize {
         let n: usize = self.blocks.len();
         self.tops[..n].partition_point(|top| *top <= y).saturating_sub(1)
+    }
+
+    /// Where block `index`'s letters start and end in `blocks`.
+    fn block_letters(&self, index: usize) -> (usize, usize) {
+        let end: usize = if index + 1 < self.blocks.len() { self.blocks.letters_start(index + 1) } else { self.blocks.letters().len() };
+        (self.blocks.letters_start(index), end)
+    }
+
+    /// The place in the text of what shows at the view's top, by the last
+    /// lay-out: in a paragraph of many rows, as far into its letters as the
+    /// view is into its rows.
+    ///
+    /// May be in the middle of a letter of many bytes.
+    pub(crate) fn place_at_top(&self) -> SourceByte {
+        let view_top: Epx = self.scroll - self.text_top;
+        if self.blocks.is_empty() || view_top <= Epx::ZERO {
+            return SourceByte(0);
+        }
+        let block: usize = self.block_at(view_top);
+        let over: f32 = ((view_top - self.tops[block]) / self.heights[block].max(Epx(1.0))).clamp(0.0, 1.0);
+        let (start, end): (usize, usize) = self.block_letters(block);
+        let into: usize = ((end - start) as f32 * over) as usize;
+        if self.blocks.kind(block) == BlockKind::Line { SourceByte(self.sources.line_start(block).0 + into) } else { self.sources.source_at(start + into, false) }
+    }
+
+    /// The block that shows `place` of the text, or what comes first after it,
+    /// and how far into the block's letters that is, 0 to 1: what `top_block`
+    /// takes. The way back from `place_at_top`.
+    pub(crate) fn block_with(&self, place: SourceByte) -> (usize, f32) {
+        if self.blocks.is_empty() {
+            return (0, 0.0);
+        }
+        let (block, letter): (usize, usize) = if self.blocks.kind(0) == BlockKind::Line {
+            let line: usize = self.sources.line_of(place);
+            (line, self.blocks.letters_start(line) + (place.0 - self.sources.line_start(line).0))
+        } else {
+            // For the signs before a heading, the end of the words before:
+            // the heading's start, as blocks' letters follow each other.
+            let letter: usize = self.sources.words_at(place);
+            (self.blocks.block_of_letter(letter), letter)
+        };
+        let (start, end): (usize, usize) = self.block_letters(block);
+        (block, if end == start { 0.0 } else { ((letter - start) as f32 / (end - start) as f32).min(1.0) })
     }
 
     /// Brings `tops` up to date from `tops_from` on.
@@ -1408,7 +1568,7 @@ impl DocumentView {
     pub(crate) fn resolve(&self, asks: &[SelectAsk], selection: &mut Option<Selection>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
         for ask in asks {
             match *ask {
-                SelectAsk::Press { at: point, unit, is_extending, has_handles } => {
+                SelectAsk::Press { at: point, unit, is_extending, has_handles, carets: _ } => {
                     let Some(found) = self.unit_at(self.text_point(point), unit, at, rich_texts, text) else { continue };
                     let places: (SourceByte, SourceByte) = (self.sources.source_at(found.0, false), self.sources.source_at(found.1, true));
                     match selection {
@@ -1482,36 +1642,52 @@ impl DocumentView {
     }
 
     /// Makes the rectangles of the selected words of the shown blocks
-    /// (`marks`), `selected` bytes of the blocks' letters, and the places
-    /// of the selection's handles when it has them.
+    /// (`marks`), `selected` bytes of the blocks' letters in their order,
+    /// one selection or many, and the places of the selection's handles when
+    /// it has them.
+    ///
+    /// `breaks`: for a text that is typed in, the places in the text that are
+    /// selected, so a blank line whose end is selected shows a mark.
     ///
     /// Needed after each lay-out that changed the shown blocks or the
     /// selection: a block that stays in view keeps its marks, so a scroll
     /// asks the text engine nothing.
-    pub(crate) fn mark(&mut self, selected: Option<(usize, usize)>, has_handles: bool, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mark(&mut self, selected: &[(usize, usize)], breaks: &[(SourceByte, SourceByte)], has_handles: bool, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure) {
         std::mem::swap(&mut self.marks, &mut self.marks_before);
         self.marks.clear();
         self.handles = [None, None];
         for place in 0..self.shown.len() {
             let shown: ShownBlock = self.shown[place];
             let (start, end): (usize, usize) = self.letters_of(&shown);
-            let wanted: (u32, u32) = match selected {
-                Some((from, to)) if from < end && to > start => ((from.max(start) - start) as u32, (to.min(end) - start) as u32),
+            // The selections in this block: one, as a rule.
+            let here: usize = selected.partition_point(|(_, to)| *to <= start);
+            let here: &[(usize, usize)] = &selected[here..];
+            let here: &[(usize, usize)] = &here[..here.partition_point(|(from, _)| *from < end)];
+            let part = |(from, to): (usize, usize)| ((from.max(start) - start) as u32, (to.min(end) - start) as u32);
+            let wanted: (u32, u32) = match here {
+                [one] => part(*one),
                 _ => NOT_MARKED,
             };
             let first: usize = self.marks.len();
-            if wanted != NOT_MARKED {
-                if shown.marked == wanted && !self.are_marks_stale {
-                    self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
-                } else {
-                    let written: &RichText = &rich_texts[shown.rich.index()];
-                    let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
-                    let bytes: std::ops::Range<usize> = self.written_at(&shown, wanted.0 as usize, written)..self.written_at(&shown, wanted.1 as usize, written);
-                    text.rich_range_rects(rich, bytes, &mut self.marks);
+            // A blank line has no words to keep the marks of.
+            if start < end && wanted != NOT_MARKED && shown.marked == wanted && !self.are_marks_stale {
+                self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
+            } else {
+                let mut marks: Vec<RectEpx> = std::mem::take(&mut self.marks);
+                for (from, to) in here.iter().map(|one| part(*one)) {
+                    self.range_rects(&shown, from as usize, to as usize, at, rich_texts, text, &mut marks);
+                }
+                self.marks = marks;
+            }
+            if start == end && !breaks.is_empty() {
+                let line: SourceByte = self.sources.line_start(shown.index as usize);
+                if breaks.get(breaks.partition_point(|(_, to)| *to <= line)).is_some_and(|(from, _)| *from <= line) {
+                    self.marks.push(RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: shown.words.h * crate::field::EMPTY_LINE_MARK, h: shown.words.h });
                 }
             }
             let marks: &[RectEpx] = &self.marks[first..];
-            if has_handles && let Some((from, to)) = selected {
+            if has_handles && let Some(&(from, to)) = selected.first() {
                 let origin: PointEpx = PointEpx { x: shown.words.x, y: shown.words.y };
                 // A selection from the tab before a cell starts in the cell.
                 let tab: usize = usize::from(shown.letters.0 > 0);
@@ -1531,7 +1707,8 @@ impl DocumentView {
             self.shown[place].marked = wanted;
         }
         self.are_marks_stale = false;
-        self.marked_for = selected;
+        self.marked_for.clear();
+        self.marked_for.extend_from_slice(selected);
     }
 
     /// Highlights `places` of the text code wrote, as `sources` maps them
@@ -1641,6 +1818,19 @@ impl DocumentView {
 }
 
 impl crate::page::Page {
+    /// Where the caret added last to the Document `node`, which is typed in,
+    /// shows in the page's space (`rects`, the page's last layout). `None`
+    /// when it is out of view, or the Document has not the keyboard.
+    ///
+    /// Needed by a host whose OS shows a list of choices while letters are
+    /// composed: it goes beside the caret.
+    pub fn caret_box(&self, node: NodeId, rects: &[RectEpx]) -> Option<RectEpx> {
+        let view: &DocumentView = self.documents.iter().find(|view| view.node == node)?;
+        let (rect, caret): (RectEpx, RectEpx) = (*rects.get(node.index())?, view.newest_caret?);
+        let shown: RectEpx = RectEpx { x: rect.x + view.text_origin.x + caret.x, y: rect.y + view.text_origin.y - view.scroll + caret.y, ..caret };
+        (shown.bottom() > rect.y && shown.y < rect.bottom()).then_some(shown)
+    }
+
     /// Where the selected words of the Document `node` show, in the
     /// page's space: the box around their marks in view, inside the
     /// Document's rectangle (`rects`, the page's last layout). `None`
@@ -1767,6 +1957,8 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
         task_checks: &[],
         font,
         bullet: if view.looks.bullet == NO_STR { BULLET } else { &page.strings[view.looks.bullet] },
+        caret: None,
+        moves_by: Epx::ZERO,
         folder: None,
         view_height: cap,
         scroll: Epx::ZERO,
@@ -1904,7 +2096,7 @@ pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap
     let mut at: usize = 0;
     for line in source.split('\n') {
         out.push_block(BlockKind::Line);
-        sources.note(out.letters().len(), at, true);
+        sources.note_line(out.letters().len(), at, 0);
         out.push(line.strip_suffix('\r').unwrap_or(line));
         at += line.len() + 1;
     }
@@ -1923,19 +2115,24 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
     let mut at: usize = 0;
     let mut quotes: u8 = 0;
     for raw in source.split('\n') {
-        out.push_block(BlockKind::Line);
-        sources.note(out.letters().len(), at, true);
-        let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
-        let mut written: usize = 0;
-        syntax.words(line, &mut quotes, |start, end, word| {
-            out.push(&line[written..start]);
-            out.push_with(&line[start..end], colors.of(word));
-            written = end;
-        });
-        out.push(&line[written..]);
+        sources.note_line(out.letters().len(), at, quotes);
+        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), syntax, colors, &mut quotes, out);
         at += raw.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
+}
+
+/// Adds `line`, a line of code with no line end, to `out` as a block, its
+/// words in their colors. `quotes`: as `Syntax::words` takes and leaves it.
+fn read_code_line(line: &str, syntax: crate::syntax::Syntax, colors: &crate::syntax::CodeColors, quotes: &mut u8, out: &mut Blocks) {
+    out.push_block(BlockKind::Line);
+    let mut written: usize = 0;
+    syntax.words(line, quotes, |start, end, word| {
+        out.push(&line[written..start]);
+        out.push_with(&line[start..end], colors.of(word));
+        written = end;
+    });
+    out.push(&line[written..]);
 }
 
 /// How a Document draws its blocks: its own text's words, and the colors
@@ -2032,6 +2229,11 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
         }
         crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
     }
+    // Over the words: the line under the letters being composed, and the
+    // carets.
+    for bar in view.composed.iter().chain(&view.carets) {
+        crate::draw::push_shown(out, Draw::Quad { rect: moved(*bar), color: look.color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+    }
     // A finger's selection: a handle hangs under each end, in the
     // highlight's color made solid, as an Input's.
     let mut handle_color: Color_Straight_Srgb_4xU8_RGBA = look.selection;
@@ -2087,6 +2289,8 @@ mod tests {
             measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
             font: None,
             bullet: BULLET,
+            caret: None,
+            moves_by: Epx::ZERO,
             folder: None,
             view_height: Epx(300.0),
             scroll: Epx::ZERO,
@@ -2130,6 +2334,8 @@ mod tests {
                 measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
                 font: None,
                 bullet: BULLET,
+                caret: None,
+                moves_by: Epx::ZERO,
                 folder: None,
                 view_height: Epx(600.0),
                 scroll: Epx::ZERO,
@@ -2343,7 +2549,7 @@ mod tests {
         assert_eq!(laid.view.unit_at(PointEpx { x: Epx(30.0), y: Epx(55.0) }, SelectUnit::Word, &at, &laid.rich_texts, text), Some(gamma));
         assert_eq!(laid.view.unit_at(PointEpx { x: Epx(2.0), y: Epx(55.0) }, SelectUnit::Letter, &at, &laid.rich_texts, text), Some((gamma.0, gamma.0)));
         assert_eq!(laid.view.unit_at(PointEpx { x: Epx(90.0), y: Epx(55.0) }, SelectUnit::Block, &at, &laid.rich_texts, text), Some(delta), "a cell is its own block");
-        laid.view.mark(Some((gamma.0, delta.1)), true, &at, &laid.rich_texts, text);
+        laid.view.mark(&[(gamma.0, delta.1)], &[], true, &at, &laid.rich_texts, text);
         let marks_of = |place: usize| -> Vec<RectEpx> {
             let shown: ShownBlock = laid.view.shown[place];
             laid.view.marks[shown.marks.0 as usize..shown.marks.1 as usize].to_vec()
@@ -2352,7 +2558,7 @@ mod tests {
         assert_eq!(marks_of(3), vec![RectEpx::new(0.0, 0.0, 55.0, 25.0)], "delta");
         assert!(marks_of(0).is_empty() && marks_of(1).is_empty(), "the head row is not selected");
         assert_eq!(laid.view.handles, [Some(PointEpx { x: Epx(8.0), y: Epx(73.0) }), Some(PointEpx { x: Epx(133.0), y: Epx(73.0) })]);
-        laid.view.mark(Some((gamma.1, delta.1)), true, &at, &laid.rich_texts, text);
+        laid.view.mark(&[(gamma.1, delta.1)], &[], true, &at, &laid.rich_texts, text);
         assert_eq!(laid.view.handles[0], Some(PointEpx { x: Epx(78.0), y: Epx(73.0) }), "from the tab before delta");
         // In the source too: past the bar before delta's cell.
         let bar: usize = "| alpha | beta |\n|---|---|\n| gamma | delta |".rfind("| delta").unwrap_or(0);

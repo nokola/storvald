@@ -80,7 +80,7 @@ pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName,
 pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
 pub use anim::{Easing, Finish, Motion};
 pub use saved_layout::{SavedBox, SavedLayout, SavedPart};
-pub use runtime::{ItemKey, Resolved, RowAtTop, Runtime, resolve, resolve_animated};
+pub use runtime::{EditError, ItemKey, Resolved, RowAtTop, Runtime, resolve, resolve_animated};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use tabs::{TabName, TabsName};

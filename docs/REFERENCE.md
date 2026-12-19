@@ -4665,7 +4665,7 @@ View settings {
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
 | `double_click` | a second tap or click in a row on the same node, within 0.35 seconds: right after its `activate`. The first one's `activate` is not held back, so the page hears `activate`, `activate`, `double_click`: let the first do what is right for both (show a file), and the double click the rest (keep its tab). On whatever raises `activate` (G0072 on another kind): for a `List` or a `Tree` two clicks on one row, for a `Tabs` or a `Dock` on one tab. A click with Ctrl or Shift that only picks a row counts for none. No key raises it: give the keyboard another way to the same thing | as `activate`: the row's key, the tab |
 | `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change`, `activate` and `double_click`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
-| `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
+| `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, a Document that is typed in nothing (the keyboard left it and its text is another: `source_of` has it), `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
 | `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
@@ -5412,8 +5412,8 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
 - All other HTML, and math, show their source. A long file shows on a
   `Document` (below), which lays out only the blocks in its view.
 - Behind the `markdown` feature, on by default: a program with
-  `default-features = false` builds no `pulldown-cmark`, gogo-ui's one
-  dependency.
+  `default-features = false` builds no `pulldown-cmark`, the crate that
+  reads it.
 
 **Markdown on a Label.** Code writes Markdown on any Label. The Label's
 text theme gives each part its look:
@@ -5671,7 +5671,7 @@ Code reads the selection (in TurboDot, `host.ui.selected_source(NAMES.readme)`):
 
 ```rust
 host.tap(readme, 1.0);
-host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), Key::Char('a'), Mods::CTRL);
+host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
 host.frame(0.0);
 let places: std::ops::Range<SourceByte> = host.rt.selected_places(readme).expect("the whole text");
 assert_eq!(places, SourceByte(0)..SourceByte(54));
@@ -5700,12 +5700,100 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   code and brings it into view: where it shows, when it shows whole,
   else a third down from the Document's top. Storvald shows the line
   that wrote a box picked in a page with it.
+- **`place_at_top(&page, node)`** says which place in the text shows at the
+  top of the view, and **`set_place_at_top(node, place)`** scrolls there at
+  the next frame: the same part of a file as it reads and as it is written,
+  or where a program's last run left it. In TurboDot:
+  `host.ui.place_at_top(NAMES.readme)`.
 - **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002
   (code writes a Document's text; a short text a file writes is a
   Label's); `on:hover=`, `on:wheel=` and `on:pointer=` are G0072, as on a
   Scroll.
-- **Not built yet**: a text its file writes, editing, and a file of
-  gigabytes (docs/todo-richtext.md, RT7).
+- **Not built yet**: a text its file writes, and a file of gigabytes
+  (docs/todo-richtext.md, RT7).
+
+### A text to type in (`editable=true`)
+
+A `Document` with `editable=true` is a code editor: a press puts a caret
+in its text, and the keys are VS Code's on Windows.
+
+```gogo
+View filePage {
+    Document file width=fill, height=fill, padding=12, line_numbers=true,
+        editable=true, on:edit=edited
+}
+```
+
+- **It types in plain text and in code** (`set_text`,
+  `TextReader::read_plain`, `TextReader::read_code`), and a Document
+  nobody wrote a text on is an empty one. One that shows Markdown is
+  read, whatever the word says: its stars do not show.
+- **A key changes one line.** The line it was typed in is read, colored
+  and laid out again, and no other: a letter takes 0.2 ms in a file of
+  1 MB on a desktop PC, its frame with it, and 2.4 ms in one of 8 MB.
+  Until the first press nothing is made for it: a file opens as fast as
+  one to read.
+- **Its keys**:
+
+| What | Keys |
+|---|---|
+| move by letters, words, rows; to the row's ends, the text's ends | arrows, Ctrl+Left and Ctrl+Right, Home (the first letter, then the line's start), End, Ctrl+Home, Ctrl+End, Page Up, Page Down; with Shift each selects |
+| delete a letter, a word, a line | Backspace, Delete; with Ctrl a word; Ctrl+Shift+K |
+| a new line that keeps the indentation; one under, one over | Enter; Ctrl+Enter; Ctrl+Shift+Enter |
+| indent, and back | Tab, Shift+Tab, Ctrl+], Ctrl+[: the file's own tabs or spaces |
+| undo, redo; the carets where they were | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z; Ctrl+U |
+| copy, cut, paste | Ctrl+C, Ctrl+X, Ctrl+V; with nothing selected the whole line |
+| move lines, copy lines | Alt+Up, Alt+Down; Shift+Alt+Up, Shift+Alt+Down |
+| more carets: where you click, above or below, at the next same word, at all of them | Alt and a click; Ctrl+Alt+Up, Ctrl+Alt+Down; Ctrl+D; Ctrl+Shift+L |
+| a box of carets | Shift+Alt and a click or a drag, from the caret there is |
+| one caret again, then nothing selected | Esc |
+| the whole line, the whole text | Ctrl+L, Ctrl+A |
+| comment lines in and out; the matching bracket | Ctrl+/; Ctrl+Shift+\\ |
+
+- **Brackets and quotes** of the text's language close by themselves, are
+  typed over, go together, and go around what is selected. Plain text has
+  none.
+- **Tab stays in the text.** The keyboard leaves by the mouse or by code
+  (`Input::focus_on`). A page's own shortcut comes first
+  (`Page::shortcut` in TurboDot): Ctrl+F is the page's to take.
+- **`on:edit=`** hears each change a person makes, at the key. The event
+  holds no text, as an `Input`'s does: a file of megabytes would be copied
+  at each letter. `source_of` has it, with the letter just typed in.
+- **`on:change=`** says that the typing is over: the keyboard left the
+  Document, by a press elsewhere, a key of a Tabs or code, and its text is
+  another than when the keyboard came. A program saves the file there.
+- **The carets** are drawn in the text's color while the Document has the
+  keyboard, and do not blink: a still page draws no frame. A key brings
+  the caret added last into view.
+- **A finger** puts the caret with a tap and selects a word when it is held;
+  the edit bar then has Cut and Paste too.
+- **Letters that are composed** (Japanese, an accent typed before its
+  letter) show at the caret with a line under them, and the system's list
+  of choices shows beside it.
+
+Code changes the text beside the person:
+
+```rust
+host.rt.mark_saved(readme);
+host.rt.edit_text(&host.page, readme, [(SourceByte(5)..SourceByte(8), "1"), (SourceByte(14)..SourceByte(17), "2")]).expect("places of the text");
+assert_eq!(host.rt.source_of(readme), Some("line 1\nline 2!"));
+assert!(host.rt.is_changed(readme), "since it was saved");
+host.rt.undo(readme);
+assert!(!host.rt.is_changed(readme));
+```
+
+- **`edit_text`** changes places of the text, in any order, as one step of
+  undo: the carets stay at their letters, what is in view stays still, and
+  no `on:edit=` is raised. Two places that overlap are an `EditError`, and
+  change nothing. In TurboDot: `host.ui.edit_text(NAMES.file, edits)`.
+- **`undo` and `redo`** go through the person's changes and code's alike.
+- **`is_changed`** says whether the text is another than when code wrote
+  it or at the last **`mark_saved`**: typed and taken back, it is not.
+- **`set_text` and `set_read_text` start over**: another text, one caret
+  at its start, no undo.
+- **Not built yet**: typing in Markdown as it reads, lines that go on past
+  the edge and do not fold, folding away a part of a file, and a phone's
+  on-screen keyboard (a keyboard with keys types).
 
 The tour's text page (`examples/tour/ui/text_page.gogo`, opened from the
 list of `cargo run -p turbodot-example-tour`) shows all of this at work:

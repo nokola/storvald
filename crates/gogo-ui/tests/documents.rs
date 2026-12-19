@@ -804,7 +804,7 @@ fn ctrl_a_selects_a_document_and_a_copy_has_its_words() {
     fx.rt.set_markdown(&mut fx.page, doc, source);
     fx.frame();
     fx.click(fx.letter("one", 1), 1.0, Mods::NONE);
-    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
     fx.frame();
     assert_eq!(fx.selected().as_deref(), Some(source));
     assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("one\ntwo\n\nFish & chips."));
@@ -940,7 +940,7 @@ fn a_selection_marks_a_block_once_while_it_scrolls() {
     fx.rt.set_markdown(&mut fx.page, doc, &paragraphs(50));
     fx.frame();
     fx.click(fx.letter("Paragraph 0 ", 1), 1.0, Mods::NONE);
-    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
     fx.frame();
     assert!(!fx.highlights().is_empty(), "marked");
     fx.text.range_asks.set(0);

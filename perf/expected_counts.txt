@@ -56,6 +56,15 @@ dock_drop nodes_measured 40
 text_change allocations 3
 text_change nodes_placed 0
 text_change nodes_measured 2
+open_code_page allocations 842
+open_code_page nodes_placed 2
+open_code_page nodes_measured 4
+letter_typed allocations 53
+letter_typed nodes_placed 0
+letter_typed nodes_measured 2
+line_typed allocations 50
+line_typed nodes_placed 0
+line_typed nodes_measured 2
 slide_frame allocations 0
 slide_frame nodes_placed 0
 slide_frame nodes_measured 0

@@ -29,6 +29,15 @@ pub enum Syntax {
 }
 
 impl Syntax {
+    /// What typing in this language asks of the editor: its comments, its
+    /// brackets.
+    pub(crate) fn language(self) -> &'static gogo_edit::Language {
+        match self {
+            Syntax::Gogo => &gogo_edit::Language::GOGO,
+            Syntax::None | Syntax::Diff => &gogo_edit::Language::PLAIN,
+        }
+    }
+
     /// The language a Markdown block of code tagged `tag` is colored as.
     pub fn of_tag(tag: &str) -> Syntax {
         match tag {

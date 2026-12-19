@@ -16,7 +16,7 @@ use gogo_text::TextEngine;
 use gogo_ui::{Buttons, Color_Straight_Srgb_4xU8_RGBA, CommandSurface, Draw, Event, EventKind, EventList, ImageKey, Images, MOUSE_ID, NO_KEY, NO_STR, NodeId, Orientation, Phase, PictureSurface, RectEpx, ScreenClass, StrId, TextAlign, Touch, compile, has_errors};
 use turbodot::alloc_count::{self, CountingAlloc};
 use turbodot::pages::{PageUi, ImageTable, PageId, PagePlatform, PageStack, UiAssets};
-use gogo_ui::{EdgesEpx, Epx, PointEpx, PxPerEpx, SizeEpx, WholeSizePx};
+use gogo_ui::{EdgesEpx, Epx, FixedAdvance, PointEpx, PxPerEpx, SizeEpx, WholeSizePx};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -283,7 +283,7 @@ fn shown_with_typed_field() -> Shown {
     drop(shown.touch(Phase::Up, field.x + Epx(20.0), field.y + field.h / 2.0, 2.1));
     shown.frame();
     for letter in "one two three".chars() {
-        drop(shown.stack.key(Key::Char(letter), Mods::NONE));
+        drop(shown.stack.key(Key::Char(letter), Mods::NONE, &shown.assets));
     }
     shown.frame();
     shown
@@ -307,20 +307,20 @@ fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     let slider: RectEpx = shown.page().layout().expect("laid out").rect(shown.page().node("volume"));
 
     // No page has the keyboard: Tab goes into the page, then on.
-    assert!(shown.stack.key(Key::Tab, Mods::NONE).is_some(), "the page takes the first Tab");
-    drop(shown.stack.key(Key::Tab, Mods::NONE));
+    assert!(shown.stack.key(Key::Tab, Mods::NONE, &shown.assets).is_some(), "the page takes the first Tab");
+    drop(shown.stack.key(Key::Tab, Mods::NONE, &shown.assets));
     shown.frame();
-    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::TabBack, Mods::NONE))), 0, "a Tab from one button to the other");
+    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::TabBack, Mods::NONE, &shown.assets))), 0, "a Tab from one button to the other");
     shown.frame();
 
     // The slider has the keyboard: an arrow steps it and it says so.
     drop(shown.touch(Phase::Down, slider.x + Epx(20.0), slider.y + slider.h / 2.0, 1.0));
     drop(shown.touch(Phase::Up, slider.x + Epx(20.0), slider.y + slider.h / 2.0, 1.1));
     shown.frame();
-    let stepped: Option<(PageId, EventList)> = shown.stack.key(Key::Right, Mods::NONE);
+    let stepped: Option<(PageId, EventList)> = shown.stack.key(Key::Right, Mods::NONE, &shown.assets);
     assert!(stepped.is_some_and(|(id, events)| id == shown.id && !events.is_empty()), "the slider's page hears the step");
     shown.frame();
-    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::Right, Mods::NONE))), 0, "an arrow that steps the slider");
+    assert_eq!(allocations_of(|| drop(shown.stack.key(Key::Right, Mods::NONE, &shown.assets))), 0, "an arrow that steps the slider");
 
     // The field has the keyboard. Two pages in the same state: one gets
     // each call through the stack, the other through gogo's own input.
@@ -329,11 +329,11 @@ fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     let id: PageId = through_gogo.id;
     let gogo_key = |shown: &mut Shown, key: Key| -> EventList {
         let ui: &mut PageUi = shown.stack.get_mut(id);
-        ui.input.key(&mut ui.page, &mut ui.runtime, ui.kept.frame(), key, Mods::NONE)
+        ui.input.key(&mut ui.page, &mut ui.runtime, ui.kept.frame(), &FixedAdvance, key, Mods::NONE)
     };
     for (key, what) in [(Key::Left, "an arrow that moves the field's caret"), (Key::Char('s'), "a letter typed into the field"), (Key::Backspace, "a letter deleted")] {
         let in_gogo: u64 = allocations_of(|| drop(gogo_key(&mut through_gogo, key)));
-        assert_eq!(allocations_of(|| drop(through_stack.stack.key(key, Mods::NONE))), in_gogo, "{what}: the stack adds nothing to gogo's own");
+        assert_eq!(allocations_of(|| drop(through_stack.stack.key(key, Mods::NONE, &through_stack.assets))), in_gogo, "{what}: the stack adds nothing to gogo's own");
     }
     through_stack.stack.select_all_focused();
     through_gogo.stack.select_all_focused();

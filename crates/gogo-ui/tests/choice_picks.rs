@@ -110,7 +110,7 @@ fn space_on_a_focused_radio_reports_its_place() {
     let large: NodeId = page.find("large").unwrap();
     let mut key = |page: &mut Page, rt: &mut Runtime, k: Key| -> Vec<gogo_ui::Event> {
         let frame: KeptFrame = KeptFrame::fresh(page, resolve(page, rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        input.key(page, rt, frame.frame(), k, Mods::NONE).into_iter().collect()
+        input.key(page, rt, frame.frame(), &FixedAdvance, k, Mods::NONE).into_iter().collect()
     };
     for _ in 0..4 {
         if rt.has(large, FOCUSED) {

@@ -54,7 +54,7 @@ impl Fx {
     }
     fn key(&mut self, k: Key) -> EventList {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.key(&mut self.page, &mut self.rt, f.frame(), k, self.mods)
+        self.input.key(&mut self.page, &mut self.rt, f.frame(), &FixedAdvance, k, self.mods)
     }
     fn text(&self, node: NodeId) -> String {
         let res = resolve(&self.page, &self.rt);
@@ -135,7 +135,7 @@ fn placeholder_shows_while_empty_and_max_length_caps_typing() {
     }
     for ch in ['a', 'b', 'c', 'd'] {
         let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        input.key(&mut page, &mut rt, f.frame(), Key::Char(ch), Mods::NONE);
+        input.key(&mut page, &mut rt, f.frame(), &FixedAdvance, Key::Char(ch), Mods::NONE);
     }
     let res = resolve(&page, &rt);
     let text = match res.prop(&page, field, PropKey::Text) {
@@ -360,10 +360,10 @@ fn paste_replaces_the_selection_and_max_length_caps_the_result() {
     assert_eq!(text(&page, &rt), "hello", "max_length trims the paste to fit");
     // Select "hel" (Home, three shifted Rights) and paste "xy": the
     // selection is replaced and the cap holds against the RESULT.
-    input.key(&mut page, &mut rt, f.frame(), Key::Home, Mods::NONE);
-    input.key(&mut page, &mut rt, f.frame(), Key::Right, Mods::SHIFT);
-    input.key(&mut page, &mut rt, f.frame(), Key::Right, Mods::SHIFT);
-    input.key(&mut page, &mut rt, f.frame(), Key::Right, Mods::SHIFT);
+    input.key(&mut page, &mut rt, f.frame(), &FixedAdvance, Key::Home, Mods::NONE);
+    input.key(&mut page, &mut rt, f.frame(), &FixedAdvance, Key::Right, Mods::SHIFT);
+    input.key(&mut page, &mut rt, f.frame(), &FixedAdvance, Key::Right, Mods::SHIFT);
+    input.key(&mut page, &mut rt, f.frame(), &FixedAdvance, Key::Right, Mods::SHIFT);
     let ev = input.paste(&mut page, &mut rt, "xy");
     assert_eq!(ev.len(), 1, "{ev:?}");
     assert_eq!(text(&page, &rt), "xylo", "the selection is replaced, the tail stays");

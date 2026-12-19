@@ -179,7 +179,7 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key, mods: Mods) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, mods);
         self.frame();
         events
     }

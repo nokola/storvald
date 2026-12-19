@@ -47,7 +47,7 @@ impl Fx {
 
     fn key(&mut self, k: Key) -> EventList {
         self.kept = KeptFrame::fresh(&self.page, self.res(), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), k, Mods::NONE)
+        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, k, Mods::NONE)
     }
 
     fn value(&self, node: NodeId) -> f32 {

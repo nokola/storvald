@@ -1091,6 +1091,7 @@ dependencies = [
 name = "gogo-ui"
 version = "0.6.0"
 dependencies = [
+ "gogo-edit",
  "pulldown-cmark",
  "serde",
 ]

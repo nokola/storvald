@@ -25,10 +25,10 @@ pub(crate) const FIELD_SIDE: Epx = Epx(8.0);
 /// The least room above and below the words of an Input of many lines.
 const FIELD_PAD_LEAST: Epx = Epx(6.0);
 /// How wide the caret is.
-const CARET_WIDTH: Epx = Epx(1.5);
+pub(crate) const CARET_WIDTH: Epx = Epx(1.5);
 /// How wide a selected line break shows on a line with no letter: this
 /// much of the line's height.
-const EMPTY_LINE_MARK: f32 = 0.3;
+pub(crate) const EMPTY_LINE_MARK: f32 = 0.3;
 
 /// A place a caret can stand at in a text of many lines: the line, counted
 /// from 0, and how far right of the line's start.

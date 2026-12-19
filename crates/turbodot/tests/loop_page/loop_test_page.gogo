@@ -1,7 +1,8 @@
 // The loop's own tests (`src/start.rs`) show this page: a field the edit
 // bar docks above, a picture decoded on a thread, an arrangement a
-// shot's `--go` flips, a second field for Tab to move the caret to, and a
-// Surface that hears every key, as a terminal does.
+// shot's `--go` flips, a second field for Tab to move the caret to, a
+// Surface that hears every key, as a terminal does, and a Document that is
+// typed in.
 
 // Google's Roboto, beside this page so the crate's package carries it: a
 // field lays its text out with it.
@@ -27,5 +28,6 @@ View loopTestPage {
         // Below everything else: no place above it changes.
         Input secondField width=320, height=40
         Surface grid draw=commands, width=320, height=40, interactive=true, on:pointer=GridPressed, on:key=GridKey
+        Document notes width=320, height=100, editable=true
     }
 }

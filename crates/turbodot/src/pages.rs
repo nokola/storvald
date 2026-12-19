@@ -1074,6 +1074,11 @@ impl PageUi {
         mark_page_pictures(&self.page, &self.runtime, live);
     }
 
+    /// Device pixels per view epx at the last layout; 1 before the first.
+    fn laid_out_px_per_epx(&self) -> PxPerEpx {
+        if self.laid_out_for.1.0 > 0.0 { self.laid_out_for.1 } else { PxPerEpx(1.0) }
+    }
+
     /// Lays the page out and fills `draws`, when something changed since
     /// the last time. `size` is in device pixels.
     pub fn relayout(&mut self, size: WholeSizePx, px_per_epx: PxPerEpx, assets: &UiAssets) {
@@ -2023,11 +2028,13 @@ impl PageStack {
     /// Allocates nothing of its own: the events come as the page's
     /// input made them.
     ///
+    /// `assets`: the fonts, for Up and Down in a Document that is typed in.
+    ///
     /// Returns the page that took the key and its events, or `None` when
     /// no page took it.
-    pub fn key(&mut self, key: Key, mods: Mods) -> Option<(PageId, EventList)> {
+    pub fn key(&mut self, key: Key, mods: Mods, assets: &UiAssets) -> Option<(PageId, EventList)> {
         if let Some(id) = self.focused() {
-            return Some((id, self.key_to(id, key, mods)));
+            return Some((id, self.key_to(id, key, mods, assets)));
         }
         if !matches!(key, Key::Tab | Key::TabBack) {
             return None;
@@ -2036,7 +2043,7 @@ impl PageStack {
         // page writes to the stack.
         for place in (0..self.order.len()).rev() {
             let id: PageId = self.order[place];
-            let events: EventList = self.key_to(id, key, mods);
+            let events: EventList = self.key_to(id, key, mods, assets);
             if self.get(id).input.focused().is_some() || !events.is_empty() {
                 return Some((id, events));
             }
@@ -2047,9 +2054,22 @@ impl PageStack {
     /// Hands a key to the page `id`.
     ///
     /// Returns the events the key caused on that page.
-    fn key_to(&mut self, id: PageId, key: Key, mods: Mods) -> EventList {
+    fn key_to(&mut self, id: PageId, key: Key, mods: Mods, assets: &UiAssets) -> EventList {
         let page: &mut PageUi = self.get_mut(id);
-        page.input.key(&mut page.page, &mut page.runtime, page.kept.frame(), key, mods)
+        let measure: PageMeasure<'_> = assets.page_measure(page.laid_out_px_per_epx());
+        page.input.key(&mut page.page, &mut page.runtime, page.kept.frame(), &measure, key, mods)
+    }
+
+    /// Puts the carets of the page that has the keyboard where its last
+    /// presses were (`gogo_ui::Runtime::settle_presses`), before a copy, a
+    /// cut, a paste or composed letters.
+    pub(crate) fn settle_presses(&mut self, assets: &UiAssets) {
+        let Some(id) = self.focused() else { return };
+        let page: &mut PageUi = self.get_mut(id);
+        if page.runtime.has_presses_to_settle() {
+            let measure: PageMeasure<'_> = assets.page_measure(page.laid_out_px_per_epx());
+            page.runtime.settle_presses(&mut page.page, &measure);
+        }
     }
 
     /// The mouse moved with no button held: the page `top` shows the node

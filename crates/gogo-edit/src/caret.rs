@@ -114,7 +114,7 @@ impl Caret {
 
     /// Whether both carets stand in the same places, whatever `wanted_x` they
     /// keep.
-    pub(crate) fn is_same_place(&self, other: &Caret) -> bool {
+    pub fn is_same_place(&self, other: &Caret) -> bool {
         self.head == other.head && self.anchor_byte() == other.anchor_byte() && self.first() == other.first() && self.is_row_end == other.is_row_end
     }
 }

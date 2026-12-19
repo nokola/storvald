@@ -40,7 +40,7 @@ impl Fx {
     }
     fn key(&mut self, k: Key) -> EventList {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.key(&mut self.page, &mut self.rt, f.frame(), k, Mods::NONE)
+        self.input.key(&mut self.page, &mut self.rt, f.frame(), &FixedAdvance, k, Mods::NONE)
     }
     fn tap(&mut self, node: &str) -> EventList {
         let id = self.page.find(node).unwrap();

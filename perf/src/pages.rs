@@ -4,7 +4,7 @@
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::ui::{controls_page, dock_page, first_page, list_page, panes_page};
+use crate::ui::{code_page, controls_page, dock_page, first_page, list_page, panes_page};
 
 /// Count of rows the list page writes each time it comes into view.
 pub const LIST_ROW_COUNT: usize = 100;
@@ -63,6 +63,34 @@ fn rows() -> Vec<Item> {
     (0..LIST_ROW_COUNT)
         .map(|row| Item::Record(vec![("key".to_string(), ItemValue::Str(row.to_string())), ("name".to_string(), ItemValue::Str(format!("Row {row}"))), ("hint".to_string(), ItemValue::Str(format!("hint of row {row}")))]))
         .collect()
+}
+
+/// A megabyte of gogo code, 21,000 lines of 49 letters.
+pub fn megabyte_of_code() -> String {
+    const LINE: &str = "    Label name text=\"A row\", font_size=14 // one\n";
+    LINE.repeat((1 << 20) / LINE.len() + 1)
+}
+
+/// Page of one file of code that is typed in.
+pub struct CodePage {
+    pub code: String,
+}
+
+impl Page<AppState> for CodePage {
+    const PAGE: &'static BuiltPage = &code_page::PAGE;
+    type Handler = code_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let file = code_page::NAMES.file;
+        let read = host.ui.text_reader(file).read_code(std::mem::take(&mut self.code), turbodot::gogo::Syntax::Gogo);
+        host.ui.set_read_text(file, read);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<code_page::Handler>) {
+        match event.handler {
+            code_page::Handler::Edited => host.app.edit_count += 1,
+        }
+    }
 }
 
 /// Page of two panes with a `Splitter` between them.

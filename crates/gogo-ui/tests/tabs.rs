@@ -147,7 +147,7 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key, mods: Mods) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, mods);
         self.frame();
         events
     }
@@ -358,7 +358,7 @@ fn the_start_tab_is_the_one_that_says_so() {
     assert_eq!(rows.iter().map(|row| rt.has(*row, SELECTED)).collect::<Vec<bool>>(), vec![false, true, false]);
     assert!(kept.rects()[rows[1].index()].y > kept.rects()[rows[0].index()].y, "a column of tabs");
     let mut input = Input::default();
-    input.key(&mut page, &mut rt, kept.frame(), Key::Tab, Mods::CTRL);
+    input.key(&mut page, &mut rt, kept.frame(), &FixedAdvance, Key::Tab, Mods::CTRL);
     assert_eq!(rt.picked_tab_row(&page, tabs), Some(rows[2]));
 }
 

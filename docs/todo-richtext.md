@@ -2503,6 +2503,34 @@ For goal 5, PROPOSED by Claude, not agreed:
     - More than planned: Ctrl+U puts the carets back; Tab on a blank line goes
       to the depth of the lines before it at once. Not built: lines that change
       their depth when they move into a block.
+  - RT8.2 built 2026-12-19 by Claude: a `Document` with `editable=true` is a
+    code editor (REFERENCE.md, "A text to type in"). Code beside it:
+    `edit_text`, `undo`, `redo`, `is_changed`, `mark_saved`, `on:edit=`.
+    - A key reads, colors and lays out its own line. In a release build with
+      its real font: 1 MB, a letter 0.03 ms and its frame 0.17 ms, Enter's
+      frame 0.3 ms; 8 MB, a letter 0.7 ms and its frame 1.6 ms. A string opened
+      at the top of 1 MB colors the rest again in 0.8 ms; of 8 MB, taken back,
+      0.12 s at worst: the slowest key there is.
+    - The performance suite counts a letter and Enter in 1 MB of code
+      (`letter_typed`, `line_typed`), and no count of the start moved.
+    - Letters an input method composes show at the caret, its list of choices
+      beside them, in a Document; an `Input` still gets the finished letters
+      alone (RT8.5).
+    - More than planned: `on:change=` when the keyboard leaves a text that
+      changed, as an `Input` has it, so a program knows when to save; and
+      `place_at_top` with `set_place_at_top`, for a Markdown file that is read
+      and typed in by turns.
+    - Two faults found on the way, the first there before: a short text that
+      got lines above an unchanged end (an empty file that Claude fills) showed
+      its end alone; a blank line's mark was drawn twice as a selection grew.
+    - Differences from VS Code: the caret does not blink; long lines fold;
+      Ctrl+Up and Ctrl+Down do nothing (they scroll there); the bracket that
+      matches the one at the caret has no mark; an accent typed before its
+      letter shows only with the letter on Windows.
+    - `gogo-ui` now always builds `gogo-edit` and `unicode-segmentation`, with
+      no feature on too. `Input::key` and TurboDot's `PageStack::key` take what
+      measures text.
+    - 28 rules broken one at a time, each red.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

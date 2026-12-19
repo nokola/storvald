@@ -5,12 +5,12 @@
 //! scenario left warm would change the next one's counts.
 
 use turbodot::Program;
-use turbodot::gogo::{self, NodeId, Phase, RectEpx};
+use turbodot::gogo::{self, Key, Mods, NodeId, Phase, RectEpx, SourceByte};
 
 use crate::AppState;
 use crate::counts::{Counts, counted};
-use crate::pages::{ControlsPage, DockPage, FirstPage, ListPage, PanesPage};
-use crate::ui::{self, controls_page, dock_page, first_page, list_page, panes_page};
+use crate::pages::{CodePage, ControlsPage, DockPage, FirstPage, ListPage, PanesPage, megabyte_of_code};
+use crate::ui::{self, code_page, controls_page, dock_page, first_page, list_page, panes_page};
 use turbodot::gogo::{Epx, PointEpx, SizeEpx};
 
 /// One measured step of the program.
@@ -43,6 +43,9 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "dock_drag_step", what: "mouse drags a pane's tab one step over another group: the tint moves, and the frame after", run: dock_drag_step },
     Scenario { name: "dock_drop", what: "pane is dropped in another group of a Dock, and the frame after", run: dock_drop },
     Scenario { name: "text_change", what: "code writes a new text to one label, and the frame after", run: text_change },
+    Scenario { name: "open_code_page", what: "page opens a megabyte of code to type in: it is read and colored, and its first frame", run: open_code_page },
+    Scenario { name: "letter_typed", what: "letter is typed into the middle of that code, and the frame after", run: letter_typed },
+    Scenario { name: "line_typed", what: "Enter is pressed there, and the frame after", run: line_typed },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
     Scenario { name: "leave_and_come_back", what: "controls page leaves and first page comes back, to the end of both anims", run: leave_and_come_back },
 ];
@@ -61,6 +64,7 @@ const CONTROLS: controls_page::Names = controls_page::NAMES;
 const LIST: list_page::Names = list_page::NAMES;
 const PANES: panes_page::Names = panes_page::NAMES;
 const DOCK: dock_page::Names = dock_page::NAMES;
+const CODE: code_page::Names = code_page::NAMES;
 
 /// One frame, 16 ms after the last.
 fn frame(program: &mut Program<AppState>) {
@@ -377,6 +381,66 @@ fn text_change() -> Counts {
         frame(&mut program);
     });
     assert_eq!(program.ui().text_of(CONTROLS.first_value), Some("42"));
+    counts
+}
+
+/// How long the code page's file is now.
+fn code_len(program: &Program<AppState>) -> usize {
+    program.ui().source_of(CODE.file).expect("the page's code").len()
+}
+
+fn open_code_page() -> Counts {
+    let code: String = megabyte_of_code();
+    let len: usize = code.len();
+    let mut program: Program<AppState> = started();
+    let counts: Counts = counted(|| {
+        program.go(CodePage { code });
+        frame(&mut program);
+    });
+    assert_eq!(code_len(&program), len);
+    counts
+}
+
+/// The code page with the caret in the middle of its code, after some
+/// letters and lines: the first ones make what a text that is typed in has.
+/// With it how long the code is.
+fn typing_program() -> (Program<AppState>, usize) {
+    let mut program: Program<AppState> = started();
+    program.go(CodePage { code: megabyte_of_code() });
+    let_the_slides_end(&mut program);
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(CODE.file).center();
+    program.touch(Phase::Down, at, 3.0);
+    program.touch(Phase::Up, at, 3.1);
+    frame(&mut program);
+    let middle: SourceByte = SourceByte(code_len(&program) / 2);
+    program.ui_mut().runtime.select_places(CODE.file, middle..middle);
+    frame(&mut program);
+    for key in [Key::Char('a'), Key::Enter, Key::Char('b'), Key::Enter, Key::Char('c')] {
+        program.key(key, Mods::NONE);
+        frame(&mut program);
+    }
+    assert_eq!(program.app().edit_count, 5, "the page heard each key");
+    let len: usize = code_len(&program);
+    (program, len)
+}
+
+fn letter_typed() -> Counts {
+    let (mut program, len): (Program<AppState>, usize) = typing_program();
+    let counts: Counts = counted(|| {
+        program.key(Key::Char('d'), Mods::NONE);
+        frame(&mut program);
+    });
+    assert_eq!(code_len(&program), len + 1);
+    counts
+}
+
+fn line_typed() -> Counts {
+    let (mut program, len): (Program<AppState>, usize) = typing_program();
+    let counts: Counts = counted(|| {
+        program.key(Key::Enter, Mods::NONE);
+        frame(&mut program);
+    });
+    assert!(code_len(&program) > len, "a line end, and the spaces before the caret");
     counts
 }
 

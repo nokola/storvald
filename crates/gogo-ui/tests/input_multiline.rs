@@ -84,7 +84,7 @@ impl Fx {
 
     /// One key and a frame after it.
     fn key(&mut self, key: Key, mods: Mods) -> EventList {
-        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, mods);
+        let events: EventList = self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, mods);
         self.frame();
         events
     }
@@ -268,7 +268,7 @@ fn past_the_first_and_the_last_line() {
 fn a_key_before_the_next_frame_sees_the_letters_typed() {
     let mut fx: Fx = Fx::new(FOLDS_AT_10, "");
     for key in [Key::Char('a'), Key::Char('b'), Key::Enter, Key::Char('c'), Key::Up, Key::Char('x')] {
-        fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), key, Mods::NONE);
+        fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, key, Mods::NONE);
     }
     fx.frame();
     assert_eq!(fx.text(), "axb\nc");
@@ -277,7 +277,7 @@ fn a_key_before_the_next_frame_sees_the_letters_typed() {
     let mut fx: Fx = Fx::new(FOLDS_AT_10, "ab\ncd");
     fx.key(Key::Home, Mods::NONE);
     for key in [Key::Enter, Key::Up, Key::Char('x')] {
-        fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), key, Mods::NONE);
+        fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, key, Mods::NONE);
     }
     assert_eq!(fx.text(), "ab\nx\ncd");
 }

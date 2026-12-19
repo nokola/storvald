@@ -327,7 +327,7 @@ fn a_picture_copies_as_its_words() {
     fx.click(alone, 1.0);
     fx.click(alone, 0.1);
     assert_eq!(fx.rt.selected_source(doc), Some("![Map](res://maps/north.png)"));
-    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Char('a'), Mods::CTRL);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
     fx.frame();
     assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("Intro\n\nOur A big map here.\n\nMap\n\nEnd."));
 }

@@ -257,7 +257,7 @@ impl Field {
     /// Presses one key on the focused field; returns the events it raised.
     fn key(&mut self, k: Key) -> EventList {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), VIEW, &FixedAdvance);
-        self.input.key(&mut self.page, &mut self.rt, f.frame(), k, Mods::NONE)
+        self.input.key(&mut self.page, &mut self.rt, f.frame(), &FixedAdvance, k, Mods::NONE)
     }
 
     fn text(&self) -> String {

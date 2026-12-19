@@ -145,6 +145,13 @@ impl PageUi {
         self.runtime.source_of(node)
     }
 
+    /// As `Runtime::edit_text`: changes places of the text of the Document
+    /// `node`, in one step of undo. The places are of `source_of`, in any
+    /// order.
+    pub fn edit_text<'t>(&mut self, node: impl NodeName, edits: impl IntoIterator<Item = (std::ops::Range<gogo_ui::SourceByte>, &'t str)>) -> Result<(), gogo_ui::EditError> {
+        self.runtime.edit_text(&self.page, node, edits)
+    }
+
     /// As `Runtime::link_url`: the address of the link `link` on a Label or
     /// a Document, `None` for a link with none.
     ///
@@ -718,6 +725,13 @@ impl PageUi {
     /// laid out.
     pub fn row_at_top(&self, list: impl NodeName) -> Option<RowAtTop> {
         self.runtime.row_at_top(&self.page, list, &self.layout()?.rects)
+    }
+
+    /// As `Runtime::place_at_top`: the place in the text of the Document
+    /// `node` that shows at the top of its view. `Runtime::set_place_at_top`
+    /// scrolls back there.
+    pub fn place_at_top(&self, node: impl NodeName) -> Option<gogo_ui::SourceByte> {
+        self.runtime.place_at_top(&self.page, node)
     }
 
     /// Scrolls `list` in the next frame to where it was when `row_at_top`

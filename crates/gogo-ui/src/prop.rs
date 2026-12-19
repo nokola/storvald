@@ -627,6 +627,7 @@ keys! {
     CAPTURE_MOUSE: bool = CaptureMouse;
     DEPTH: bool = Depth;
     LINE_NUMBERS: bool = LineNumbers;
+    EDITABLE: bool = Editable;
     MULTILINE: bool = Multiline;
     COMMIT_ON_ENTER: bool = CommitOnEnter;
     // Colors.

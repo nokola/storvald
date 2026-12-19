@@ -58,6 +58,17 @@ pub(crate) const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}
 impl Language {
     /// Text of no language: nothing closes by itself.
     pub const PLAIN: Language = Language { name: "Plain text", line_comments: &[], block_comment: None, quotes: &[], closing_pairs: &[], surrounding_pairs: &[], deeper_after: "" };
+
+    /// A `.gogo` file, the language of this repository's pages.
+    pub const GOGO: Language = Language {
+        name: "gogo",
+        line_comments: &["//"],
+        block_comment: None,
+        quotes: &[Quote { open: "\"\"\"", close: "\"\"\"", escape: None }, Quote { open: "\"", close: "\"", escape: Some('\\') }],
+        closing_pairs: &[Pair::new("{", "}"), Pair::new("[", "]"), Pair::new("(", ")"), Pair::in_code("\"", "\"")],
+        surrounding_pairs: &[Pair::new("{", "}"), Pair::new("[", "]"), Pair::new("(", ")"), Pair::new("\"", "\"")],
+        deeper_after: "",
+    };
 }
 
 /// What a place in a line is part of.

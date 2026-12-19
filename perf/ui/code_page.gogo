@@ -1,0 +1,7 @@
+// Page of one file of code a person types in, as a code editor's: its
+// code writes a megabyte of it.
+uses "look.gogo"
+
+View codePage background=$back, padding=16 {
+    Document file width=fill, height=fill, font_size=14, font_color=$ink, line_numbers=true, editable=true, on:edit=Edited
+}

@@ -33,6 +33,9 @@ pub struct AppState {
     /// Count of value changes the controls page's first slider told its
     /// page. A scenario reads it: its counted step moved the slider.
     pub slider_change_count: u32,
+    /// Count of changes a person made to the code page's file, as its
+    /// `on:edit=` told.
+    pub edit_count: u32,
 }
 
 /// Program's state has no calls of its own: its pages do all the work.

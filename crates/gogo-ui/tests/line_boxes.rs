@@ -381,10 +381,10 @@ View v {
     fx.frame();
     events.extend(fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Touch { phase: Phase::Up, at, t: 1.05, id: 1, ..Touch::PLAIN }));
     assert!(!events.iter().any(|event| event.node == retry), "{events:?}");
-    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Tab, Mods::NONE);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Key::Tab, Mods::NONE);
     assert_eq!(fx.input.focused(), Some(other), "Tab passes the Button no box places");
     fx.write_with_box("status", "Saving failed ", "retry");
-    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), Key::Tab, Mods::NONE);
+    fx.input.key(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, Key::Tab, Mods::NONE);
     assert_eq!(fx.input.focused(), Some(retry), "placed, the Button is reached");
 }
 

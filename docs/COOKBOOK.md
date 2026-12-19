@@ -4679,6 +4679,39 @@ fn quote_selection(&mut self, host: &mut Host<AppState>) {
 
 ---
 
+## How do I let a person edit a file?
+
+Write `editable=true` on the `Document` that shows it:
+
+```gogo
+View filePage {
+    Document file width=fill, height=fill, padding=12, line_numbers=true,
+        editable=true, on:edit=fileChanged, on:change=saveFile
+}
+```
+
+That is a code editor: carets, undo, lines that move with Alt and an arrow
+(REFERENCE.md, "A text to type in", lists the keys). Code writes the file's
+text once, and then reads and changes it beside the person:
+
+```rust partial
+// The text of the file, when it opens.
+host.ui.set_text(NAMES.file, &text);
+// Saving, at Ctrl+S and at `on:change=` (the keyboard left a text that
+// changed): the text as it is now, and from here on it counts as saved.
+std::fs::write(&path, host.ui.source_of(NAMES.file).unwrap_or_default())?;
+host.ui.runtime.mark_saved(NAMES.file);
+// `on:edit=`: a dot on the tab while something is not saved.
+let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
+```
+
+- **Change the text with `edit_text`, not with `set_text`**, while someone
+  may be typing: it is one step of undo, and the caret stays at its letter.
+  `set_text` is another text: its undo is gone.
+- **Your page's shortcuts come first.** A `Page::shortcut` that takes Ctrl+S
+  gets it while the text has the keyboard.
+- Ctrl+Tab still goes to the next tab; Tab indents.
+
 ## How do I show pictures and tables in Markdown?
 
 Write them as Markdown writes them. The tour's sample

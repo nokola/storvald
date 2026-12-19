@@ -28,7 +28,8 @@ use crate::draw::{DrawnShift, hit};
 use crate::frame::Frame;
 use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
-use crate::document::{SelectAsk, SelectUnit};
+use crate::document::edit::{EditKey, edit_key};
+use crate::document::{PressCarets, SelectAsk, SelectUnit};
 use crate::field::LineMove;
 use crate::prop::{Bars, PropValue};
 use crate::scroll_bar::{Bar, BarUnderMouse, ScrollBars, bars_of, is_by_an_edge};
@@ -2694,7 +2695,14 @@ impl Input {
     /// with `on:key=` also hears every Enter and the keys it does not
     /// use (Up, Down, PageUp, PageDown). A Surface with it hears every key
     /// (`takes_every_key`).
-    pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> EventList {
+    ///
+    /// A Document that is typed in (`editable=true`) uses every key but the
+    /// ones of a Tabs, Tab too, which indents: the keyboard leaves it by the
+    /// mouse, or by code (`focus_on`).
+    ///
+    /// `measure`: as `touch` takes it. Up and Down in such a Document go by
+    /// the rows its lines are folded into.
+    pub fn key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, k: Key, mods: Mods) -> EventList {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
         self.follow_runtime(page, rt);
@@ -2720,6 +2728,12 @@ impl Input {
             return events;
         }
         let focus_kind = self.focus.map(|f| page.nodes[f].kind);
+        if focus_kind == Some(Kind::Document)
+            && let Some(document) = self.focus.filter(|document| rt.is_editable(page, *document) && hears_keys(page, rt, *document))
+        {
+            self.key_in_document(page, rt, measure, document, k, mods, &mut events);
+            return events;
+        }
         let in_field = focus_kind == Some(Kind::Input);
         // GP52/GP53: a focused `behavior` instance's behavior answers the
         // key groups its spec owns (the compile fence keeps a `keys`
@@ -3066,6 +3080,68 @@ impl Input {
         events
     }
 
+    /// A key pressed in the Document `document`, which is typed in: a letter
+    /// or a command of the editor (`document::edit::edit_key`). One that
+    /// changed the text raises `edit`.
+    #[allow(clippy::too_many_arguments)]
+    fn key_in_document(&mut self, page: &mut Page, rt: &mut Runtime, measure: &dyn TextMeasure, document: NodeId, k: Key, mods: Mods, events: &mut EventList) {
+        let Some(key) = edit_key(k, mods) else { return };
+        let is_changed: bool = rt.edit_document(page, document, measure, |editing, rows| match key {
+            EditKey::Type(letter) => editing.text.type_text(letter.encode_utf8(&mut [0; 4])),
+            EditKey::Run(command) => editing.run(command, rows),
+        });
+        if is_changed {
+            self.push_event_of_text(page, rt, document, false, events);
+        }
+    }
+
+    /// Raises `edit` on the Document `document`, whose text a person changed,
+    /// or `change` (`is_over`) when the keyboard left it, if its line names
+    /// who hears it.
+    /// The event carries no text, as an Input's does: a file of megabytes
+    /// would be copied at each letter. Code reads it (`Runtime::source_of`).
+    fn push_event_of_text(&self, page: &Page, rt: &mut Runtime, document: NodeId, is_over: bool, events: &mut EventList) {
+        let nothing: Value = Value::VText { text: crate::page::NO_STR, key: crate::page::NO_KEY };
+        let (kind, name): (EventKind, &str) = if is_over { (EventKind::Change(nothing), "change") } else { (EventKind::Edit(nothing), "edit") };
+        if let Some(action) = event_action(page, document, name) {
+            self.push_event(page, rt, events, document, kind, Some(action));
+        }
+    }
+
+    /// The Document that is typed in and has the keyboard.
+    fn document_typed_in(&self, page: &Page, rt: &Runtime) -> Option<NodeId> {
+        self.focus.filter(|f| rt.is_editable(page, *f) && hears_keys(page, rt, *f))
+    }
+
+    /// Shows `text` at the caret of the Document that has the keyboard, with
+    /// a line under it: letters an input method has not decided on yet
+    /// (Japanese, an accent typed before its letter). The next call replaces
+    /// them, and `end_compose` puts the decided ones.
+    ///
+    /// Returns `None` when no Document that is typed in has the keyboard: a
+    /// host then waits for the decided letters and hands them to `key`.
+    pub fn compose(&mut self, page: &Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
+        let document: NodeId = self.document_typed_in(page, rt)?;
+        let mut events: EventList = EventList::new();
+        if rt.change_document(document, |edit| edit.compose(text)) {
+            self.push_event_of_text(page, rt, document, false, &mut events);
+        }
+        Some(events)
+    }
+
+    /// Types `text` in place of the letters `compose` showed; empty when the
+    /// person gave them up.
+    ///
+    /// Returns `None` when no Document that is typed in has the keyboard.
+    pub fn end_compose(&mut self, page: &Page, rt: &mut Runtime, text: &str) -> Option<EventList> {
+        let document: NodeId = self.document_typed_in(page, rt)?;
+        let mut events: EventList = EventList::new();
+        if rt.change_document(document, |edit| edit.end_compose(text)) {
+            self.push_event_of_text(page, rt, document, false, &mut events);
+        }
+        Some(events)
+    }
+
     /// Moves the caret of the field of many lines `f` as `how` says, `k`
     /// the key that asks; with Shift held the selection follows it.
     ///
@@ -3096,7 +3172,8 @@ impl Input {
     }
 
     /// Focus leaves: the ring and caret go away; an Input commits once
-    /// when its text CHANGED since focus (the focus-loss commit door).
+    /// when its text CHANGED since focus (the focus-loss commit door), and so
+    /// does a Document that is typed in.
     fn blur(&mut self, page: &Page, rt: &mut Runtime, events: &mut EventList) {
         let Some(f) = self.focus.take() else { return };
         self.focus_visible = false;
@@ -3112,6 +3189,8 @@ impl Input {
             if now != self.committed {
                 self.push_event(page, rt, events, f, EventKind::Change(text_value(page, rt, f)), event_action(page, f, "change"));
             }
+        } else if page.nodes[f].kind == Kind::Document && rt.keyboard_left(f) {
+            self.push_event_of_text(page, rt, f, true, events);
         }
         self.committed.clear();
     }
@@ -3157,7 +3236,14 @@ impl Input {
             self.anchor = None;
             self.publish(rt, n);
         }
-        let warranted = self.focus_visible || in_field;
+        let is_typed_in: bool = rt.is_editable(page, n);
+        if is_typed_in {
+            rt.start_editing(n);
+            if moved {
+                rt.keyboard_came(n);
+            }
+        }
+        let warranted = self.focus_visible || in_field || is_typed_in;
         rt.set_state(n, FOCUSED, warranted);
         set_chain(page, rt, n, FOCUS_WITHIN, warranted);
         // follow_focus (GPAR113): a KEY grant scrolls its box into view
@@ -3659,14 +3745,16 @@ impl Input {
                 let (lo, hi) = self.selection()?;
                 Some(input_text(page, rt, f).chars().skip(lo).take(hi - lo).collect())
             }
-            // A Document's words as they show (`Runtime::selected_words`).
-            Kind::Document => rt.selected_words(page, f),
+            // A Document's words as they show (`Runtime::selected_words`);
+            // in one that is typed in, with nothing selected, the line.
+            Kind::Document => rt.copied_words(page, f),
             _ => None,
         }
     }
 
     /// Drops the selection of the Document that has the keyboard: the
-    /// back key, or Escape, takes it away before it goes back.
+    /// back key, or Escape, takes it away before it goes back. In one that
+    /// is typed in with many carets, all but the first one put.
     ///
     /// Returns whether there was one to drop.
     pub fn drop_selection(&mut self, page: &Page, rt: &mut Runtime) -> bool {
@@ -3685,8 +3773,18 @@ impl Input {
     /// the line breaks and the tabs of a field of many lines; every line
     /// break is one `\n` there. The clipboard itself is the shell's — gogo
     /// only takes text in.
+    ///
+    /// Into a Document that is typed in, at each caret, its line breaks made
+    /// the file's own. A line `selected_text` gave with nothing selected goes
+    /// over the caret's line.
     pub fn paste(&mut self, page: &mut Page, rt: &mut Runtime, paste: &str) -> EventList {
         let mut events: EventList = EventList::new();
+        if let Some(document) = self.document_typed_in(page, rt) {
+            if rt.change_document(document, |edit| crate::document::edit::paste(edit, paste)) {
+                self.push_event_of_text(page, rt, document, false, &mut events);
+            }
+            return events;
+        }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return events };
         let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
         self.caret = self.caret.min(text.len());
@@ -3715,9 +3813,19 @@ impl Input {
 
     /// Removes the selected span (the cut's second half — the shell
     /// copies first, then calls this). One `edit`; nothing selected =
-    /// nothing happens.
+    /// nothing happens, but in a Document that is typed in: there the
+    /// carets' lines go, as `selected_text` gave them.
     pub fn delete_selection(&mut self, page: &mut Page, rt: &mut Runtime) -> EventList {
         let mut events: EventList = EventList::new();
+        if let Some(document) = self.document_typed_in(page, rt) {
+            let is_changed: bool = rt.change_document(document, |edit| {
+                crate::document::edit::keep_copied(edit.cut());
+            });
+            if is_changed {
+                self.push_event_of_text(page, rt, document, false, &mut events);
+            }
+            return events;
+        }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return events };
         let Some((lo, hi)) = self.selection() else { return events };
         let mut text: Vec<char> = input_text(page, rt, f).chars().collect();
@@ -5084,8 +5192,13 @@ impl Input {
                         // as a mouse's click does (`press_document`): a
                         // finger that stayed put and selected nothing.
                         let is_tap: bool = !was_selecting && (p.last - p.start).length() <= rt.dead_zone(DeadZone::Pan, t.tool);
-                        if p.kind == Kind::Document && p.id != MOUSE_ID && is_tap && rt.has_document_selection(p.node) {
-                            rt.ask_select(p.node, SelectAsk::Drop);
+                        if p.kind == Kind::Document && p.id != MOUSE_ID && is_tap {
+                            // In one that is typed in it puts the caret there.
+                            if rt.is_editable(page, p.node) {
+                                rt.ask_select(p.node, SelectAsk::Press { at: p.start - rects[p.node].origin(), unit: SelectUnit::Letter, is_extending: false, has_handles: false, carets: PressCarets::One });
+                            } else if rt.has_document_selection(p.node) {
+                                rt.ask_select(p.node, SelectAsk::Drop);
+                            }
                         }
                         if let Some(tap) = p.tap && crate::draw::words_tap_at(page, f, p.node, t.at, crate::draw::TAP_REACH_EPX) == Some(tap) && !(rt.disabled(page, p.node) || is_out_of_sight(page, res, p.node)) {
                             match tap {
@@ -5336,7 +5449,8 @@ impl Input {
     /// A press on the Document `node`: the mouse's (`is_selecting`) asks
     /// for a letter's place, a word or a block by how many presses came
     /// in a row, and a shift click moves the selection's end; a finger's
-    /// starts the count to a long press (`tick_document_press`).
+    /// starts the count to a long press (`tick_document_press`). In one that
+    /// is typed in, Alt adds a caret, and Shift and Alt make a box of them.
     fn press_document(&mut self, rt: &mut Runtime, rects: &[RectEpx], node: NodeId, t: &Touch, is_selecting: bool) {
         self.hold = 0.0;
         // A press this pointer started before and lost (a cancel that
@@ -5356,7 +5470,12 @@ impl Input {
             2 => SelectUnit::Word,
             _ => SelectUnit::Block,
         };
-        rt.ask_select(node, SelectAsk::Press { at: t.at - rects[node].origin(), unit, is_extending: t.mods.shift && self.clicks == 1, has_handles: false });
+        let carets: PressCarets = match (t.mods.alt, t.mods.shift) {
+            (true, true) => PressCarets::Box,
+            (true, false) => PressCarets::Another,
+            (false, _) => PressCarets::One,
+        };
+        rt.ask_select(node, SelectAsk::Press { at: t.at - rects[node].origin(), unit, is_extending: t.mods.shift && self.clicks == 1, has_handles: false, carets });
     }
 
     /// A press on a Document as time goes by: a finger held still for
@@ -5378,7 +5497,7 @@ impl Input {
             let before: f32 = self.hold;
             self.hold += dt;
             if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
-                rt.ask_select(node, SelectAsk::Press { at: p.start - rects[node].origin(), unit: SelectUnit::Word, is_extending: false, has_handles: true });
+                rt.ask_select(node, SelectAsk::Press { at: p.start - rects[node].origin(), unit: SelectUnit::Word, is_extending: false, has_handles: true, carets: PressCarets::One });
                 rt.edit_bar = Some(node);
                 // The finger now selects: its drag moves the selection's
                 // end, and its lift opens no link.

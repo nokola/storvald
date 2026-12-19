@@ -306,7 +306,7 @@ fn document_tour(host: &mut Hosted) {
     // starts and ends in the text it wrote, that text as written, and
     // the words as they show (what a copy puts on the clipboard).
     host.tap(readme, 1.0);
-    host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), Key::Char('a'), Mods::CTRL);
+    host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
     host.frame(0.0);
     let places: std::ops::Range<SourceByte> = host.rt.selected_places(readme).expect("the whole text");
     assert_eq!(places, SourceByte(0)..SourceByte(54));
@@ -316,6 +316,22 @@ fn document_tour(host: &mut Hosted) {
     host.rt.set_text(&mut host.page, readme, "line one\nline two");
     host.frame(0.0);
     assert!(shows(host, "line two"));
+    // A text to type in: `editable=true` in the file, or from code.
+    host.rt.set_prop(readme, prop::EDITABLE, true);
+    host.frame(0.0);
+    host.tap(readme, 2.0);
+    host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Key::End, Mods::CTRL);
+    host.input.key(&mut host.page, &mut host.rt, host.kept.frame(), &FixedAdvance, Key::Char('!'), Mods::NONE);
+    assert_eq!(host.rt.source_of(readme), Some("line one\nline two!"));
+    // Code changes it beside the person: one step of undo, and the caret
+    // stays at its letter.
+    host.rt.mark_saved(readme);
+    host.rt.edit_text(&host.page, readme, [(SourceByte(5)..SourceByte(8), "1"), (SourceByte(14)..SourceByte(17), "2")]).expect("places of the text");
+    assert_eq!(host.rt.source_of(readme), Some("line 1\nline 2!"));
+    assert!(host.rt.is_changed(readme), "since it was saved");
+    host.rt.undo(readme);
+    assert!(!host.rt.is_changed(readme));
+    host.frame(0.0);
 }
 
 fn theme_tour(host: &mut Hosted) {

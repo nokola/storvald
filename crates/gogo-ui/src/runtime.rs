@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
 use crate::blocks::SourceByte;
+use crate::document::edit::{DocumentRows, Editing};
 use crate::document::{SelectAsk, Selection};
 use crate::choice::{Choice, PickName};
 use crate::draw::{Draw, DrawCache, DrawStats};
@@ -25,6 +26,8 @@ use crate::scroll_bar::{BarLook, ScrollBars};
 use crate::rich::{FormatId, LinkId, NO_RICH, RichStr, RichText, Tap, TextFormat};
 use crate::tree::{Children, PlacedTree, TextPlaced};
 use crate::units::*;
+pub use gogo_edit::EditError;
+use gogo_edit::TextEdit;
 
 /// What the last resolve tells the retained layout, the retained draw
 /// list and a host's copy of the look (B36-DES stage 3;
@@ -5787,6 +5790,7 @@ impl Runtime {
         }
         if page.nodes[node].kind == Kind::Document {
             let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return self.set_document_source(node, more, true, None) };
+            kept.stop_editing();
             kept.source.push_str(more);
             kept.is_markdown = true;
             kept.is_owed = true;
@@ -5808,12 +5812,15 @@ impl Runtime {
     /// Needed to read back what a Document shows: its text is kept apart
     /// from the page's texts, so `text_of` does not see it.
     ///
+    /// What was typed into a Document that is typed in (`editable=true`) is
+    /// in it, from the key that typed it.
+    ///
     /// Returns `None` when code wrote neither, and for a Label whose
     /// Markdown a later `set_text` or `set_rich` replaced.
     pub fn source_of(&self, node: impl NodeName) -> Option<&str> {
         let node: NodeId = node.node();
         if let Some(kept) = self.document_sources.iter().find(|kept| kept.node == node) {
-            return Some(&kept.source);
+            return Some(kept.text());
         }
         #[cfg(feature = "markdown")]
         return self.markdown_sources.iter().find(|kept| kept.label == node).map(|kept| kept.source.as_str());
@@ -5828,12 +5835,13 @@ impl Runtime {
     ///
     /// Needed by code that acts on what the reader selected: quotes it,
     /// looks it up, asks about it. The places stay right while a reply
-    /// grows; a new text drops the selection.
+    /// grows; a new text drops the selection. With many carets in a
+    /// Document that is typed in: what the first one put selects.
     pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<SourceByte>> {
         let node: NodeId = node.node();
         let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
-        let (start, end): (SourceByte, SourceByte) = kept.selection?.range();
-        let len: usize = kept.source.len();
+        let (start, end): (SourceByte, SourceByte) = kept.selected()?;
+        let len: usize = kept.text().len();
         let (start, end): (SourceByte, SourceByte) = (SourceByte(start.0.min(len)), SourceByte(end.0.min(len)));
         (start < end).then_some(start..end)
     }
@@ -5845,7 +5853,7 @@ impl Runtime {
         let node: NodeId = node.node();
         let places: std::ops::Range<SourceByte> = self.selected_places(node)?;
         let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
-        kept.source.get(places.start.0..places.end.0)
+        kept.text().get(places.start.0..places.end.0)
     }
 
     /// Where the selection of the Document `node` starts in the text code
@@ -5857,7 +5865,7 @@ impl Runtime {
     pub fn selection_start(&self, node: impl NodeName) -> Option<SourceByte> {
         let node: NodeId = node.node();
         let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
-        Some(SourceByte(kept.selection?.range().0.0.min(kept.source.len())))
+        Some(SourceByte(kept.selected()?.0.0.min(kept.text().len())))
     }
 
     /// Selects the text between `places` in the Document `node` and
@@ -5872,10 +5880,47 @@ impl Runtime {
     pub fn select_places(&mut self, node: impl NodeName, places: std::ops::Range<SourceByte>) {
         let node: NodeId = node.node();
         let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
-        let len: usize = kept.source.len();
+        let len: usize = kept.text().len();
         let (start, end): (SourceByte, SourceByte) = (SourceByte(places.start.0.min(len)), SourceByte(places.end.0.min(len)));
         kept.reveal = Some(start);
+        kept.top = None;
         self.ask_select(node, SelectAsk::Places { start, end: end.max(start) });
+    }
+
+    /// The place in the text code wrote on the Document `node` of what shows
+    /// at the top of its view, by the last frame: 0 for one not scrolled.
+    /// After `set_place_at_top`, the place asked for until the next frame has
+    /// scrolled there.
+    ///
+    /// Needed to show the same part of a text another way, or at a program's
+    /// next start: a Markdown file as it reads and as it is written. A
+    /// distance (`scroll_of`) shows other lines there.
+    ///
+    /// Returns `None` for a node with no text from code.
+    pub fn place_at_top(&self, page: &Page, node: impl NodeName) -> Option<SourceByte> {
+        let node: NodeId = node.node();
+        let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
+        let place: usize = kept.top.unwrap_or_else(|| page.documents.iter().find(|view| view.node == node).map_or(SourceByte(0), |view| view.place_at_top())).0;
+        let text: &str = kept.text();
+        Some(SourceByte((0..=place.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)))
+    }
+
+    /// Scrolls the Document `node` at the next frame so that what `place` in
+    /// its text shows is at the top of its view, what `place_at_top` said. A
+    /// new text written before that frame (`set_text`, `set_read_text`) is
+    /// the one it is a place of. The selection stays.
+    ///
+    /// Gotcha: near the text's end the view stops there, so more shows above
+    /// it. A Document that does not show (`visibility=gone`) scrolls once it
+    /// does.
+    ///
+    /// Does nothing on a node that has no text from code.
+    pub fn set_place_at_top(&mut self, node: impl NodeName, place: SourceByte) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        kept.top = Some(place);
+        kept.reveal = None;
+        self.dirty = true;
     }
 
     /// Highlights `places` in the text code wrote on the Document `node`,
@@ -5893,7 +5938,7 @@ impl Runtime {
         if kept.highlights.is_empty() && places.is_empty() {
             return;
         }
-        let len: usize = kept.source.len();
+        let len: usize = kept.text().len();
         kept.highlights.clear();
         kept.highlights.extend(places.iter().map(|place| (SourceByte(place.start.0.min(len)), SourceByte(place.end.0.min(len)))));
         kept.highlights.sort_unstable_by_key(|(start, _)| *start);
@@ -5937,6 +5982,10 @@ impl Runtime {
     pub fn selected_words(&self, page: &Page, node: impl NodeName) -> Option<String> {
         let node: NodeId = node.node();
         let places: std::ops::Range<SourceByte> = self.selected_places(node)?;
+        if self.document_sources.iter().any(|kept| kept.node == node && kept.edit.is_some()) {
+            // A text that is typed in shows as it is written.
+            return self.selected_source(node).map(str::to_string);
+        }
         let view: &crate::document::DocumentView = page.documents.iter().find(|view| view.node == node)?;
         let words: String = view.selected_words(view.sources.words_at(places.start), view.sources.words_at(places.end));
         (!words.is_empty()).then_some(words)
@@ -5958,7 +6007,207 @@ impl Runtime {
     /// Whether the Document `node` has a selection, or a press asked for
     /// one: what a tap on it or the back key drops.
     pub(crate) fn has_document_selection(&self, node: NodeId) -> bool {
-        self.document_sources.iter().any(|kept| kept.node == node && (kept.selection.is_some_and(|selection| selection.range().0 < selection.range().1) || !kept.asks.is_empty()))
+        self.document_sources.iter().any(|kept| {
+            let is_selected: bool = match &kept.edit {
+                Some(editing) => editing.has_selection(),
+                None => kept.selection.is_some_and(|selection| selection.range().0 < selection.range().1),
+            };
+            kept.node == node && (is_selected || !kept.asks.is_empty())
+        })
+    }
+
+    /// Whether the Document `node` is typed in: it says `editable=true`, and
+    /// its text is plain or code. One that shows Markdown is read: its marks
+    /// do not show.
+    pub fn is_editable(&self, page: &Page, node: impl NodeName) -> bool {
+        let node: NodeId = node.node();
+        page.nodes[node].kind == Kind::Document && self.resolved.bool(page, node, PropKey::Editable).unwrap_or(false) && !self.document_sources.iter().any(|kept| kept.node == node && kept.is_markdown)
+    }
+
+    /// Makes the text of the Document `node` one that is typed in: with a
+    /// caret and undo (`Editing`). A Document with no text yet gets an empty
+    /// one. Done already: nothing happens.
+    ///
+    /// Needed at the first press, key or edit, and not when the text comes: a
+    /// file that is only read keeps none of it.
+    ///
+    /// Returns `None` for a text that shows as Markdown.
+    pub(crate) fn start_editing(&mut self, node: NodeId) -> Option<&mut Editing> {
+        let at: usize = match self.document_sources.iter().position(|kept| kept.node == node) {
+            Some(at) => at,
+            None => {
+                self.document_sources.push(DocumentSource::new(node, String::new(), false, crate::syntax::Syntax::None, None, None));
+                self.dirty = true;
+                self.document_sources.len() - 1
+            }
+        };
+        let kept: &mut DocumentSource = &mut self.document_sources[at];
+        if kept.is_markdown {
+            return None;
+        }
+        if kept.edit.is_none() {
+            let mut editing: Editing = Editing::new(std::mem::take(&mut kept.source), kept.selection.take().map(|selection| selection.range()));
+            editing.text.set_language(kept.syntax.language());
+            kept.edit = Some(Box::new(editing));
+        }
+        kept.edit.as_deref_mut()
+    }
+
+    /// The Document `node` took the keyboard: what is typed from now on is
+    /// heard when it leaves (`keyboard_left`).
+    pub(crate) fn keyboard_came(&mut self, node: NodeId) {
+        if let Some(editing) = self.start_editing(node) {
+            editing.version_at_focus = editing.text.version();
+        }
+    }
+
+    /// The keyboard leaves the Document `node`. Returns whether its text is
+    /// another than when it came.
+    pub(crate) fn keyboard_left(&self, node: NodeId) -> bool {
+        self.document_sources.iter().find(|kept| kept.node == node).and_then(|kept| kept.edit.as_deref()).is_some_and(|editing| editing.text.version() != editing.version_at_focus)
+    }
+
+    /// Runs `run` on the text of the Document `node` and its carets, as a key
+    /// does: the next frame shows the change and brings the caret added last
+    /// into view (`Editing::run` says for which commands it does not). What
+    /// presses asked before comes first.
+    ///
+    /// Returns whether the text changed.
+    pub(crate) fn edit_document(&mut self, page: &mut Page, node: NodeId, measure: &dyn TextMeasure, run: impl FnOnce(&mut Editing, &mut DocumentRows<'_>)) -> bool {
+        self.settle_presses(page, measure);
+        let Some(editing) = self.start_editing(node) else { return false };
+        let version: u64 = editing.text.version();
+        let mut rows: DocumentRows<'_> = document_rows(page, node, measure);
+        editing.is_reveal_owed = true;
+        run(editing, &mut rows);
+        editing.is_stale = true;
+        editing.has_handles = false;
+        let is_changed: bool = editing.text.version() != version;
+        self.dirty = true;
+        is_changed
+    }
+
+    /// `edit_document` for a change that asks no rows: a paste, letters
+    /// composed.
+    pub(crate) fn change_document(&mut self, node: NodeId, run: impl FnOnce(&mut TextEdit)) -> bool {
+        let Some(editing) = self.start_editing(node) else { return false };
+        let version: u64 = editing.text.version();
+        run(&mut editing.text);
+        editing.is_stale = true;
+        editing.is_reveal_owed = true;
+        editing.has_handles = false;
+        let is_changed: bool = editing.text.version() != version;
+        self.dirty = true;
+        is_changed
+    }
+
+    /// Whether a press in a Document that is typed in waits for the next
+    /// frame to say where its caret goes (`settle_presses`).
+    pub fn has_presses_to_settle(&self) -> bool {
+        self.document_sources.iter().any(|kept| !kept.asks.is_empty() && kept.edit.is_some())
+    }
+
+    /// Puts the carets of each Document that is typed in where the presses
+    /// since the last frame were, as the next frame would.
+    ///
+    /// Needed before a paste, a cut or a copy that comes in the same frame as
+    /// a click (the program was busy): it goes where the click was.
+    /// `Input::key` does it by itself.
+    pub fn settle_presses(&mut self, page: &mut Page, measure: &dyn TextMeasure) {
+        for kept in self.document_sources.iter_mut().filter(|kept| !kept.asks.is_empty() && kept.edit.is_some()) {
+            let Some(at) = page.documents.iter().position(|view| view.node == kept.node) else { continue };
+            read_edits(kept, &mut page.documents[at], &mut page.rich_texts);
+            if kept.is_owed {
+                // The whole text is read by the frame, and the presses after.
+                continue;
+            }
+            let mut view: crate::document::DocumentView = page.documents.swap_remove(at);
+            let mut rows: DocumentRows<'_> = rows_of(page, &view, measure);
+            if let Some(editing) = kept.edit.as_deref_mut() {
+                view.press_carets(&kept.asks, editing, &mut rows);
+            }
+            kept.asks.clear();
+            page.documents.push(view);
+            self.dirty = true;
+        }
+    }
+
+    /// Changes the text of the Document `node` from code, in one step of
+    /// undo: the letters of each place become the new ones. The places are of
+    /// the text as it is now (`source_of`), in any order; the carets and the
+    /// selections stay at the letters they were at. Every line that did not
+    /// change keeps its lay-out, and no `on:edit=` is raised.
+    ///
+    /// Needed to change a text someone may be typing in: `set_text` is
+    /// another text, with no undo.
+    ///
+    /// `Err` for two places that overlap, and for one that is not in the text
+    /// or starts inside a letter: nothing changes then.
+    ///
+    /// WARNING: stops the program for a node that is not a Document, or one
+    /// that shows Markdown.
+    pub fn edit_text<'t>(&mut self, page: &Page, node: impl NodeName, edits: impl IntoIterator<Item = (std::ops::Range<SourceByte>, &'t str)>) -> Result<(), EditError> {
+        let node: NodeId = node.node();
+        assert!(page.nodes[node].kind == Kind::Document, "`edit_text` changes a Document's text, and node {node:?} is a {:?}", page.nodes[node].kind);
+        let Some(editing) = self.start_editing(node) else { panic!("`edit_text` changes a text with undo, and Document {node:?} shows Markdown: write it with `set_markdown`") };
+        editing.text.edit(edits)?;
+        editing.is_stale = true;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Takes the last change of the Document `node`'s text back, as Ctrl+Z
+    /// does, and shows the place. No `on:edit=` is raised.
+    ///
+    /// Returns false when there is none.
+    pub fn undo(&mut self, node: impl NodeName) -> bool {
+        self.undo_or_redo(node.node(), TextEdit::undo)
+    }
+
+    /// Makes the change `undo` took back again, as Ctrl+Y does.
+    ///
+    /// Returns false when there is none.
+    pub fn redo(&mut self, node: impl NodeName) -> bool {
+        self.undo_or_redo(node.node(), TextEdit::redo)
+    }
+
+    /// What `undo` and `redo` do.
+    fn undo_or_redo(&mut self, node: NodeId, run: fn(&mut TextEdit) -> bool) -> bool {
+        let Some(editing) = self.document_sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.as_deref_mut()) else { return false };
+        let is_changed: bool = run(&mut editing.text);
+        editing.is_stale |= is_changed;
+        editing.is_reveal_owed |= is_changed;
+        self.dirty |= is_changed;
+        is_changed
+    }
+
+    /// Whether the text of the Document `node` is another than code wrote, or
+    /// than at the last `mark_saved`. Typed and taken back, it is not.
+    ///
+    /// Needed to show that a file has changes nobody saved.
+    pub fn is_changed(&self, node: impl NodeName) -> bool {
+        let node: NodeId = node.node();
+        self.document_sources.iter().find(|kept| kept.node == node).and_then(|kept| kept.edit.as_deref()).is_some_and(|editing| editing.text.is_changed())
+    }
+
+    /// Says that the text of the Document `node` is saved as it is now
+    /// (`is_changed`). Ctrl+Z still goes back past it.
+    pub fn mark_saved(&mut self, node: impl NodeName) {
+        let node: NodeId = node.node();
+        if let Some(editing) = self.document_sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.as_deref_mut()) {
+            editing.text.mark_saved();
+        }
+    }
+
+    /// The text a copy from the Document `node` puts on the clipboard: what
+    /// is selected, as it shows; in one that is typed in what its carets
+    /// select, or with nothing selected their whole lines. `None` when there
+    /// is nothing to copy.
+    pub(crate) fn copied_words(&self, page: &Page, node: NodeId) -> Option<String> {
+        let editing: Option<&Editing> = self.document_sources.iter().find(|kept| kept.node == node).and_then(|kept| kept.edit.as_deref());
+        let Some(editing) = editing.filter(|editing| editing.has_selection() || self.is_editable(page, node)) else { return self.selected_words(page, node) };
+        let text: String = crate::document::edit::keep_copied(editing.text.copied());
+        (!text.is_empty()).then_some(text)
     }
 
     /// Keeps `source` as the text the Document `node` shows, Markdown or
@@ -6025,6 +6274,9 @@ impl Runtime {
             if view.set_looks(looks) {
                 self.resolve_changes.rewritten.push(kept.node);
             }
+            if read_edits(kept, view, &mut page.rich_texts) {
+                self.resolve_changes.rewritten.push(kept.node);
+            }
             if !kept.is_owed {
                 continue;
             }
@@ -6040,18 +6292,19 @@ impl Runtime {
             match read {
                 Some(read) => view.start_read_from(read.blocks, read.sources),
                 None => {
+                    let source: &str = kept.text();
                     let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
                     let code: Option<&crate::syntax::CodeColors> = kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
                     #[cfg(feature = "markdown")]
                     match (kept.formats.as_ref().filter(|_| kept.is_markdown), code) {
-                        (Some(formats), _) => crate::markdown::read_markdown_mapped(&kept.source, formats, blocks, sources),
-                        (None, Some(code)) => crate::document::read_code(&kept.source, kept.syntax, code, blocks, sources),
-                        (None, None) => crate::document::read_plain(&kept.source, blocks, sources),
+                        (Some(formats), _) => crate::markdown::read_markdown_mapped(source, formats, blocks, sources),
+                        (None, Some(code)) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                        (None, None) => crate::document::read_plain(source, blocks, sources),
                     }
                     #[cfg(not(feature = "markdown"))]
                     match code {
-                        Some(code) => crate::document::read_code(&kept.source, kept.syntax, code, blocks, sources),
-                        None => crate::document::read_plain(&kept.source, blocks, sources),
+                        Some(code) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                        None => crate::document::read_plain(source, blocks, sources),
                     }
                 }
             }
@@ -6226,8 +6479,9 @@ impl Runtime {
             // Moved out while the view lays out, and back after: the view
             // reads it, and the selection below writes its source.
             let folder: Option<PathBuf> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.folder.take());
-            if let Some(place) = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.reveal.take()) {
-                view.reveal = Some(view.sources.words_at(place));
+            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
+                view.reveal = kept.reveal.take().map(|place| view.sources.words_at(place));
+                view.top_block = kept.top.take().map(|place| view.block_with(place));
             }
             // The Checks of its tasks, by its text theme's template: Check
             // `i` for task `i`.
@@ -6240,9 +6494,20 @@ impl Runtime {
             let gutter: Epx = if is_numbered { crate::document::line_number_room(view, view.blocks.len(), font_size, font_name, text) } else { Epx::ZERO };
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
+            // Out while the view lays out, as the folder is.
+            let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
+            let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
+            if let Some(editing) = editing.as_deref_mut().filter(|editing| editing.is_reveal_owed) {
+                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                caret = Some(view.caret_row(&editing.text, &mut rows));
+                moves_by = rows.rows_height(editing.text.text(), std::mem::take(&mut editing.rows_to_move));
+                editing.is_reveal_owed = false;
+            }
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
                 measure: crate::document::Measure::of(page, res, node, &looks, inner.w),
-                font: (font != NO_STR).then(|| &*page.strings[font]),
+                font: font_name,
+                caret,
+                moves_by,
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
                 folder: folder.as_deref(),
                 view_height: inner.h,
@@ -6266,8 +6531,23 @@ impl Runtime {
             let mut is_changed: bool = laid.is_changed;
             // The selection: what presses asked since the last frame, in
             // the blocks shown now, then the marks of its words.
-            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node)
-                && (kept.selection.is_some() || !kept.asks.is_empty() || view.marked_for.is_some())
+            if let Some(editing) = editing.as_deref_mut() {
+                if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && !kept.asks.is_empty()) {
+                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                    view.press_carets(&kept.asks, editing, &mut rows);
+                    kept.asks.clear();
+                }
+                let are_carets_shown: bool = self.has(node, FOCUSED) && res.bool(page, node, PropKey::Editable).unwrap_or(false);
+                if editing.is_stale || laid.is_changed || editing.are_carets_shown != are_carets_shown {
+                    view.show_carets(editing, are_carets_shown, &at, &page.rich_texts, text);
+                    is_changed = true;
+                }
+                let selected: (SourceByte, SourceByte) = editing.selected();
+                if std::mem::replace(&mut editing.was_selected, selected) != selected && !self.selects_owed.contains(&node) && crate::input::event_action(page, node, "select").is_some() {
+                    self.selects_owed.push(node);
+                }
+            } else if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node)
+                && (kept.selection.is_some() || !kept.asks.is_empty() || !view.marked_for.is_empty() || view.has_carets())
             {
                 let was: Option<Selection> = kept.selection;
                 if !kept.asks.is_empty() {
@@ -6275,12 +6555,13 @@ impl Runtime {
                     kept.asks.clear();
                 }
                 let selected: Option<(usize, usize)> = kept.selection.map(|selection| selection.range()).map(|(start, end)| (view.sources.words_at(start), view.sources.words_at(end))).filter(|(from, to)| from < to);
+                let are_carets_gone: bool = view.drop_carets();
                 if was != kept.selection && !self.selects_owed.contains(&node) && crate::input::event_action(page, node, "select").is_some() {
                     self.selects_owed.push(node);
                 }
-                if selected != view.marked_for || laid.is_changed || was != kept.selection {
+                if selected.as_slice() != view.marked_for || laid.is_changed || was != kept.selection || are_carets_gone {
                     let has_handles: bool = kept.selection.is_some_and(|selection| selection.has_handles);
-                    view.mark(selected, has_handles, &at, &page.rich_texts, text);
+                    view.mark(selected.as_slice(), &[], has_handles, &at, &page.rich_texts, text);
                     is_changed = true;
                 }
             }
@@ -6310,6 +6591,7 @@ impl Runtime {
             }
             if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
                 kept.folder = folder;
+                kept.edit = editing;
             }
             if self.text_placed.iter().any(|group| group.host == node) {
                 self.show_text_placed(node, template, view.task_range);
@@ -9334,9 +9616,50 @@ struct MarkdownSource {
     theme: StrId,
 }
 
+/// Reads the lines that edits of `kept` changed since the last call into
+/// `view`, where the others stay as they are (`DocumentView::splice`); with
+/// very many changes, owes a read of the whole text. The highlights move with
+/// their words.
+///
+/// Returns whether the lines shown may have changed.
+fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentView, rich_texts: &mut [RichText]) -> bool {
+    let Some(editing) = kept.edit.as_deref_mut() else { return false };
+    let changes: gogo_edit::Changes = editing.text.take_changes();
+    if changes.is_empty() {
+        return false;
+    }
+    if !kept.highlights.is_empty() {
+        for (start, end) in &mut kept.highlights {
+            (*start, *end) = (changes.map(*start, true), changes.map(*end, false));
+        }
+        kept.are_highlights_owed = true;
+    }
+    if !kept.is_owed {
+        let look: crate::document::edit::LineLook<'_> = crate::document::edit::LineLook { syntax: kept.syntax, colors: kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None) };
+        kept.is_owed = !view.splice(editing.text.text(), &changes, look, rich_texts);
+    }
+    true
+}
+
+/// Where the rows of the text of the Document that shows `view` are, as its
+/// last lay-out folded it.
+fn rows_of<'a>(page: &'a Page, view: &crate::document::DocumentView, measure: &'a dyn TextMeasure) -> DocumentRows<'a> {
+    let (font, font_size, width, height): (StrId, Epx, Epx, Epx) = view.rows_look();
+    DocumentRows::new(measure, (font != NO_STR).then(|| &*page.strings[font]), font_size, width, height)
+}
+
+/// `rows_of` the Document `node`; with a width that folds nothing before its
+/// first lay-out.
+fn document_rows<'a>(page: &'a Page, node: NodeId, measure: &'a dyn TextMeasure) -> DocumentRows<'a> {
+    match page.documents.iter().find(|view| view.node == node) {
+        Some(view) => rows_of(page, view, measure),
+        None => DocumentRows::new(measure, None, crate::layout::DEFAULT_FONT_SIZE, Epx(1.0e7), Epx(1.0e7)),
+    }
+}
+
 /// The text code wrote on a Document (`Runtime::set_markdown`,
 /// `Runtime::set_text`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct DocumentSource {
     node: NodeId,
     source: String,
@@ -9356,11 +9679,18 @@ struct DocumentSource {
     formats: Option<crate::markdown::MarkdownFormats>,
     /// What the reader selected: places in `source`.
     selection: Option<Selection>,
+    /// The text with its carets and its undo, from the first press, key or
+    /// edit on (`Runtime::start_editing`): `source` and `selection` are empty
+    /// from then on.
+    edit: Option<Box<Editing>>,
     /// What presses, drags and keys asked of the selection since the last
     /// frame (`Runtime::ask_select`).
     asks: Vec<SelectAsk>,
     /// A place the next frame brings into view (`Runtime::select_places`).
     reveal: Option<SourceByte>,
+    /// A place the next frame puts at the view's top
+    /// (`Runtime::set_place_at_top`).
+    top: Option<SourceByte>,
     /// The places code highlighted (`Runtime::highlight_places`), in
     /// `source`, in order.
     highlights: Vec<(SourceByte, SourceByte)>,
@@ -9373,6 +9703,28 @@ struct DocumentSource {
 }
 
 impl DocumentSource {
+    /// The text as it is now: what code wrote, or what was typed since.
+    fn text(&self) -> &str {
+        self.edit.as_ref().map_or(&self.source, |editing| editing.text.text())
+    }
+
+    /// Where the selection, or what the main caret selects, starts and ends.
+    fn selected(&self) -> Option<(SourceByte, SourceByte)> {
+        match &self.edit {
+            Some(editing) => Some(editing.selected()),
+            None => self.selection.map(|selection| selection.range()),
+        }
+    }
+
+    /// Makes a text that was typed in plain again, with no carets and no
+    /// undo: it goes on as another kind of text.
+    #[cfg(feature = "markdown")]
+    fn stop_editing(&mut self) {
+        if let Some(editing) = self.edit.take() {
+            self.source = editing.text.into_text();
+        }
+    }
+
     fn new(node: NodeId, source: String, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>, read: Option<crate::document::ReadBlocks>) -> DocumentSource {
         DocumentSource {
             node,
@@ -9385,8 +9737,10 @@ impl DocumentSource {
             #[cfg(feature = "markdown")]
             formats: None,
             selection: None,
+            edit: None,
             asks: Vec::new(),
             reveal: None,
+            top: None,
             highlights: Vec::new(),
             are_highlights_owed: false,
             read,
@@ -9396,7 +9750,7 @@ impl DocumentSource {
     /// Whether `source`, read as `is_markdown` and `syntax` say, with
     /// pictures in `folder`, is what it already shows.
     fn is_same(&self, source: &str, is_markdown: bool, syntax: crate::syntax::Syntax, folder: Option<&Path>) -> bool {
-        self.source == source && self.is_markdown == is_markdown && self.syntax == syntax && self.folder.as_deref() == folder
+        self.text() == source && self.is_markdown == is_markdown && self.syntax == syntax && self.folder.as_deref() == folder
     }
 
     /// After a new `source` was written: it is read at the next frame,
@@ -9412,7 +9766,8 @@ impl DocumentSource {
         }
         self.is_owed = true;
         self.read = read;
-        // Its places were places of the text before.
+        // Its places were places of the text before, and so was its undo.
+        self.edit = None;
         self.selection = None;
         self.asks.clear();
         self.are_highlights_owed |= !self.highlights.is_empty();

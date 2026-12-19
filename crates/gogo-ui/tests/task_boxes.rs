@@ -99,7 +99,7 @@ View v {
             frame(&mut page, &mut rt, &mut input, &mut kept, &mut draws);
         }
     }
-    input.key(&mut page, &mut rt, kept.frame(), Key::Char('a'), Mods::CTRL);
+    input.key(&mut page, &mut rt, kept.frame(), &FixedAdvance, Key::Char('a'), Mods::CTRL);
     frame(&mut page, &mut rt, &mut input, &mut kept, &mut draws);
     assert_eq!(input.selected_text(&page, &rt).as_deref(), Some("Tasks:\n\n☑ a task done\n☐ a task to do\na note"));
 }

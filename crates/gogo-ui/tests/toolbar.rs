@@ -105,7 +105,7 @@ impl Fx {
     }
 
     fn key(&mut self, key: Key, shift: bool) {
-        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), key, Mods { shift, ..Mods::default() });
+        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, Mods { shift, ..Mods::default() });
         self.frame();
     }
 

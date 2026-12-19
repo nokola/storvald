@@ -444,6 +444,15 @@ impl TextEdit {
         !self.redo.is_empty()
     }
 
+    /// A number this state of the text has for itself: an edit gives it
+    /// another, and undone the text has the number it had.
+    ///
+    /// Used to know whether a call changed the text, and which state of it a
+    /// file was written from while the typing went on.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     /// Whether the text is another than at the last `mark_saved`, or than the
     /// one given. Undone back to that one, it is not.
     pub fn is_changed(&self) -> bool {

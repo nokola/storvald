@@ -15,6 +15,7 @@ use crate::layout::FoundPicture;
 use crate::page::{ImageKey, NodeId, NodeName};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TaskMark, TextFormat, TextRun};
 use crate::units::{Epx, SizeEpx};
+pub use gogo_edit::SourceByte;
 
 /// What a block is: how a view lays it out, and what it draws beside its
 /// words (a bullet, a number, a quote's bar).
@@ -195,16 +196,6 @@ impl TaskLook {
 /// height, so it reads at a glance beside the words.
 const TASK_SIDE_EM: f32 = 0.8;
 
-/// A byte of the text code wrote on a Document (`Runtime::set_markdown`,
-/// `Runtime::set_text`): where its selection starts or ends
-/// (`Runtime::selected_places`).
-///
-/// Needed apart from a byte of the words shown: a Markdown text's stars
-/// and pound signs are not shown, so its words' bytes are not its own,
-/// and code finds a place in the text it wrote, not in the words.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SourceByte(pub usize);
-
 /// Where each piece of a `Blocks`' words came from in the text they were
 /// read from (`markdown::read_markdown_mapped`, `document::read_plain`).
 ///
@@ -234,6 +225,13 @@ struct SourcePiece {
     source_at: u32,
     /// Its words are the text's own letters there.
     is_exact: bool,
+    /// A line of code: what it starts inside of, as the line before left
+    /// it (`Syntax::words`' `quotes`); 0 for nothing, and for any other
+    /// piece.
+    ///
+    /// Needed so an edit colors its line alone: the lines before it are not
+    /// read to learn whether a string is open there.
+    starts_in: u8,
 }
 
 impl SourceMap {
@@ -261,7 +259,19 @@ impl SourceMap {
         {
             return;
         }
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact });
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: 0 });
+    }
+
+    /// Notes a line of the text: its words from `words_at` on come from
+    /// `source_at` of the text, as its own letters. Always a piece of its
+    /// own, so line `i` is piece `i` (`line_of`). `starts_in`: what a line of
+    /// code starts inside of.
+    ///
+    /// WARNING: stops the program past 4 GB of words or of text.
+    pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: u8) {
+        let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
+        let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in });
     }
 
     /// Ends the map: the words are `words_len` bytes long, the text
@@ -317,6 +327,52 @@ impl SourceMap {
     /// last letter.
     pub(crate) fn source_len(&self) -> usize {
         self.source_len
+    }
+
+    /// The line of the text that `place` is in, from 0. Only for a text
+    /// read a block a line (`note_line`).
+    pub(crate) fn line_of(&self, place: SourceByte) -> usize {
+        self.pieces.partition_point(|piece| piece.source_at as usize <= place.0).saturating_sub(1)
+    }
+
+    /// Where line `line` starts in the text, as `line_of` counts; past the
+    /// last line, the text's length.
+    pub(crate) fn line_start(&self, line: usize) -> SourceByte {
+        SourceByte(self.pieces.get(line).map_or(self.source_len, |piece| piece.source_at as usize))
+    }
+
+    /// How many lines the text has, as `line_of` counts.
+    pub(crate) fn line_count(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// What line `line` of code starts inside of (`note_line`).
+    pub(crate) fn starts_in(&self, line: usize) -> u8 {
+        self.pieces[line].starts_in
+    }
+
+    /// Puts the lines `new` was made of in the place of the lines `old`:
+    /// `new`'s places count from the first of them, with `new.source_len`
+    /// the length of them all, the line end after the last one in it.
+    ///
+    /// Needed so an edit maps the lines it touched again, and not a whole
+    /// file.
+    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &SourceMap) {
+        let words_end = |map: &SourceMap, line: usize| map.pieces.get(line).map_or(map.words_len, |piece| piece.words_at as usize);
+        let (words_from, words_to): (usize, usize) = (words_end(self, old.start), words_end(self, old.end));
+        let (from, to): (usize, usize) = (self.line_start(old.start).0, self.line_start(old.end).0);
+        let count: usize = new.pieces.len();
+        let first: usize = old.start;
+        self.pieces.splice(old, new.pieces.iter().map(|piece| SourcePiece { words_at: piece.words_at + words_from as u32, source_at: piece.source_at + from as u32, ..*piece }));
+        let words_by: u32 = (new.words_len as u32).wrapping_sub((words_to - words_from) as u32);
+        let source_by: u32 = (new.source_len as u32).wrapping_sub((to - from) as u32);
+        for piece in &mut self.pieces[first + count..] {
+            piece.words_at = piece.words_at.wrapping_add(words_by);
+            piece.source_at = piece.source_at.wrapping_add(source_by);
+        }
+        let grown = |len: usize, new: usize, old: usize| u32::try_from(len - old + new).expect("a text of 4 GB or less") as usize;
+        self.words_len = grown(self.words_len, new.words_len, words_to - words_from);
+        self.source_len = grown(self.source_len, new.source_len, to - from);
     }
 }
 
@@ -1060,6 +1116,35 @@ impl Blocks {
             _ => self.runs.push(TextRun { len, format }),
         }
         self.text.push_str(text);
+    }
+
+    /// Puts the blocks of `new` in the place of the blocks `old`: lines of
+    /// plain text or of code (`BlockKind::Line`), with no link, no box, no
+    /// picture and no table in either.
+    ///
+    /// Needed so a letter typed into a long file reads its line again, and
+    /// not the file: the letters and the places after it move, which takes
+    /// microseconds.
+    ///
+    /// WARNING: stops the program past 4 GB of letters or of runs.
+    pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks) {
+        debug_assert!([&*self, new].iter().all(|blocks| blocks.link_runs.is_empty() && blocks.boxes.is_empty() && blocks.pictures.is_empty() && blocks.tables.is_empty()), "only lines are put in another's place");
+        let start = |blocks: &Blocks, index: usize| blocks.blocks.get(index).map_or((blocks.text.len(), blocks.runs.len()), |block| (block.text_start as usize, block.runs_start as usize));
+        let ((text_from, runs_from), (text_to, runs_to)): ((usize, usize), (usize, usize)) = (start(self, old.start), start(self, old.end));
+        // A run names its format by its place in its own blocks' list.
+        let formats: Vec<FormatId> = new.formats.iter().map(|format| self.format_id(format)).collect();
+        self.text.replace_range(text_from..text_to, &new.text);
+        self.runs.splice(runs_from..runs_to, new.runs.iter().map(|run| TextRun { len: run.len, format: formats[run.format.index()] }));
+        let (count, first): (usize, usize) = (new.blocks.len(), old.start);
+        self.blocks.splice(old, new.blocks.iter().map(|block| Block { kind: block.kind, text_start: block.text_start + text_from as u32, runs_start: block.runs_start + runs_from as u32 }));
+        u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
+        u32::try_from(self.runs.len()).expect("blocks of 4 G runs or less");
+        let text_by: u32 = (new.text.len() as u32).wrapping_sub((text_to - text_from) as u32);
+        let runs_by: u32 = (new.runs.len() as u32).wrapping_sub((runs_to - runs_from) as u32);
+        for block in &mut self.blocks[first + count..] {
+            block.text_start = block.text_start.wrapping_add(text_by);
+            block.runs_start = block.runs_start.wrapping_add(runs_by);
+        }
     }
 }
 

@@ -580,20 +580,21 @@ impl<A: App> Ui<A> {
             b.relayout(size, px_per_epx, self.program.assets());
             return;
         };
-        // A Document's text is read only: Copy and All, no Cut and no
-        // Paste, the bar docked at the selection, not at the whole text.
-        let (has_sel, has_text, field_rect, is_document) = {
+        // A Document's text is read only, unless it is typed in
+        // (`editable=true`): Copy and All, no Cut and no Paste, the bar
+        // docked at the selection, not at the whole text.
+        let (has_sel, has_text, field_rect, is_read_only) = {
             let is_document: bool = p.page.nodes[field].kind == gogo_ui::page::Kind::Document;
             let has_sel = if is_document { p.runtime.selected_places(field).is_some() } else { p.runtime.selection.is_some_and(|(n, _, _)| n == field) };
             let has_text = is_document || matches!(p.kept.look().prop(&p.page, field, PropKey::Text), Some(Value::VText { text, key }) if !(p.page.str(text).is_empty() && key == gogo_ui::page::NO_KEY));
             let field_rect: RectEpx = if is_document { p.page.selection_box(field, p.kept.rects()).unwrap_or(p.kept.rects()[field.index()]) } else { p.kept.rects()[field.index()] };
-            (has_sel, has_text, field_rect, is_document)
+            (has_sel, has_text, field_rect, is_document && !p.runtime.is_editable(&p.page, field))
         };
         let b = self.stack.get_mut(bi);
         b.runtime.set_visible(&mut b.page, gogo_ui::NodeId::new(0), true);
-        b.runtime.set_visible(&mut b.page, names.cut, has_sel && !is_document);
+        b.runtime.set_visible(&mut b.page, names.cut, has_sel && !is_read_only);
         b.runtime.set_visible(&mut b.page, names.copy, has_sel);
-        b.runtime.set_visible(&mut b.page, names.paste, !is_document);
+        b.runtime.set_visible(&mut b.page, names.paste, !is_read_only);
         b.runtime.set_visible(&mut b.page, names.all, has_text);
         b.relayout(size, px_per_epx, self.program.assets());
         let bar = b.kept.rects()[names.bar.index()];
@@ -653,7 +654,7 @@ impl<A: App> Ui<A> {
     /// Tab enters the topmost page that has a reachable box and other
     /// keys land on no one.
     fn key(&mut self, k: gogo_ui::Key, mods: Mods) -> Option<(PageId, EventList)> {
-        self.stack.key(k, mods)
+        self.stack.key(k, mods, self.program.assets())
     }
 
     /// Mouse motion: the topmost page under the cursor hovers, every
@@ -775,6 +776,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     is_cursor_held: bool,
     /// The cursor the window shows now (`show_the_mouse_cursor`).
     cursor_shown: gogo_ui::MouseCursor,
+    /// The caret the window was told of last
+    /// (`tell_where_letters_are_composed`).
+    caret_told: Option<RectEpx>,
     /// Whether the soft keyboard is up, as last asked or as the OS
     /// reported (`ImeVisibility` keeps it honest after a Back dismiss).
     keyboard_shown: bool,
@@ -920,6 +924,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             mods: Mods::NONE,
             is_cursor_held: false,
             cursor_shown: gogo_ui::MouseCursor::Arrow,
+            caret_told: None,
             keyboard_shown: false,
             screen_service,
             last_readings: None,
@@ -1841,6 +1846,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn clipboard(&mut self, ch: char) {
         let Some(owner) = self.focused_owner() else { return };
         let device = self.device.clone();
+        self.ui.program.settle_presses();
         let Some(stack) = self.stack_of(owner) else {
             // A field of a page of the program: the program writes the
             // field and hands its page the change.
@@ -1944,6 +1950,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// What an input method says: letters being composed show in a Document
+    /// that is typed in (`Program::compose`), and decided ones are typed. A
+    /// field gets the decided ones alone, as keys.
+    fn input_method(&mut self, ime: winit::event::Ime) {
+        use winit::event::Ime;
+        let is_taken: bool = self.ui.stack.focused().is_none()
+            && match &ime {
+                // Given up, or decided: then the commit comes next.
+                Ime::Preedit(composing, _) if composing.is_empty() => self.ui.program.end_compose(""),
+                Ime::Preedit(composing, _) => self.ui.program.compose(composing),
+                Ime::Commit(decided) => self.ui.program.end_compose(decided),
+                Ime::Enabled | Ime::Disabled => return,
+            };
+        if is_taken {
+            self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+            self.after_program_input();
+        } else if let Ime::Commit(decided) = ime {
+            for ch in decided.chars() {
+                self.key(gogo_ui::Key::Char(ch), Mods::NONE);
+            }
+        }
+    }
+
     /// A pointer sample. The four-finger switch reads it first
     /// (`four_finger.rs`): while the hooks say the gesture is on
     /// (`Hooks::is_four_finger_tap_on`), the fourth finger down flips the
@@ -2037,6 +2066,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             gogo_ui::MouseCursor::Text => winit::window::CursorIcon::Text,
         });
         self.cursor_shown = wanted;
+    }
+
+    /// Tells the window where the caret of a Document that is typed in is
+    /// (`Program::caret_box`), when it moved.
+    ///
+    /// Needed by an input method: its list of choices shows beside the
+    /// letters being composed, and not in a corner of the window.
+    fn tell_where_letters_are_composed(&mut self) {
+        let caret: Option<RectEpx> = self.ui.program.caret_box();
+        if caret == self.caret_told || caret.is_none() {
+            return;
+        }
+        let (Some(window), Some(caret)) = (self.window.as_ref(), caret) else { return };
+        let px_per_epx: PxPerEpx = self.screen_service.screen().px_per_epx;
+        let corner: PointPx = PointEpx { x: caret.x, y: caret.y } * px_per_epx;
+        window.set_ime_cursor_area(winit::dpi::PhysicalPosition::new(corner.x.0, corner.y.0), PhysicalSize::new((caret.w * px_per_epx).0.max(1.0), (caret.h * px_per_epx).0));
+        self.caret_told = Some(caret);
     }
 
     /// Holds the cursor or frees it, as the program says after a frame:
@@ -3339,6 +3385,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 self.redraw();
                 self.hold_or_free_the_cursor();
                 self.show_the_mouse_cursor();
+                self.tell_where_letters_are_composed();
                 if self.exit_requested {
                     self.keep_window_place();
                     event_loop.exit();
@@ -3351,11 +3398,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             WindowEvent::ModifiersChanged(m) => {
                 self.mods = Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() };
             }
-            WindowEvent::Ime(winit::event::Ime::Commit(commit)) => {
-                for ch in commit.chars() {
-                    self.key(gogo_ui::Key::Char(ch), Mods::NONE);
-                }
-            }
+            WindowEvent::Ime(ime) => self.input_method(ime),
             // On Android the device's log has every sample of this
             // event and more (`hand_device_touch_samples`): winit's one
             // place per event is not read, or a page would get it twice.
@@ -3728,6 +3771,83 @@ pub(crate) mod tests {
         app.key_raw(WinitKey::Character("x".into()));
         assert_eq!(field_text(&app), "", "Ctrl+X: the field is empty");
         assert_eq!(clipboard(&device).as_deref(), Some("hellohello"), "and its text is on the clipboard");
+    }
+
+    /// A Document that is typed in gets from the window what a code editor
+    /// does: letters, composed ones with the place of their list of choices,
+    /// the clipboard's line copied with nothing selected, and Esc. With the
+    /// text engine's own letters, Up and Down go by the rows a line folds
+    /// into. Over a word a finger selected, the edit bar shows all four
+    /// buttons.
+    ///
+    /// Red when the loop hands a Document's keys, composed letters or
+    /// clipboard to nobody, or the bar has no Cut and no Paste for it.
+    #[test]
+    fn a_document_is_typed_in_from_the_window() {
+        use winit::event::Ime;
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        let device: Arc<KeepsClipboard> = Arc::new(KeepsClipboard::default());
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, test_program(), NoHooks);
+        let screen: Screen = test_screen(SIZE_PX);
+        let frame = |app: &mut Loop<(), NoHooks>| app.ui.frame(0.016, SIZE_PX, &screen, EdgesEpx::default());
+        frame(&mut app);
+        let notes = ui::loop_test_page::NAMES.notes;
+        let line: &str = "a line that is far too long for the box it is in, so it folds into rows";
+        app.ui.program.ui_mut().set_text(notes, &format!("{line}\nend"));
+        frame(&mut app);
+        let rect: RectEpx = app.ui.program.ui().kept.rects()[notes];
+        let click = |app: &mut Loop<(), NoHooks>, at: PointEpx, t: f64| {
+            app.ui.program.pointer(Touch::mouse(Phase::Down, at, t, Buttons::PRIMARY));
+            app.ui.program.pointer(Touch::mouse(Phase::Up, at, t + 0.1, Buttons::NONE));
+        };
+        click(&mut app, PointEpx { x: rect.x + Epx(1.0), y: rect.y + Epx(5.0) }, 1.0);
+        let source = |app: &Loop<(), NoHooks>| app.ui.program.ui().source_of(notes).unwrap().to_string();
+        // Before a frame: the key comes after the click.
+        app.key_raw(WinitKey::Character("x".into()));
+        assert_eq!(source(&app), format!("x{line}\nend"));
+        frame(&mut app);
+        let caret: RectEpx = app.ui.program.caret_box().expect("the caret shows");
+        app.input_method(Ime::Preedit("か".into(), None));
+        frame(&mut app);
+        assert_eq!(source(&app), format!("xか{line}\nend"), "composed letters show");
+        assert!(app.ui.program.caret_box().expect("the caret shows").x > caret.x, "and the caret goes after them");
+        app.input_method(Ime::Preedit(String::new(), None));
+        app.input_method(Ime::Commit("蚊".into()));
+        assert_eq!(source(&app), format!("x蚊{line}\nend"));
+        frame(&mut app);
+        // Down by a row, in the same line.
+        app.key_raw(WinitKey::Named(NamedKey::ArrowDown));
+        app.key_raw(WinitKey::Character("!".into()));
+        let typed: String = source(&app);
+        let at: usize = typed.find('!').expect("typed");
+        assert!(at > 10 && at < typed.find('\n').unwrap(), "in the line's second row: {typed:?}");
+        app.mods = Mods::CTRL;
+        app.key_raw(WinitKey::Named(NamedKey::End));
+        app.key_raw(WinitKey::Character("\u{3}".into()));
+        assert_eq!(device.text.lock().unwrap().as_deref(), Some("end\n"), "nothing selected: the line");
+        app.key_raw(WinitKey::Character("\u{16}".into()));
+        assert!(source(&app).ends_with("\nend\nend"), "over the caret's line");
+        app.key_raw(WinitKey::Character("\u{18}".into()));
+        app.key_raw(WinitKey::Character("z".into()));
+        assert!(source(&app).ends_with("\nend\nend"), "cut, and undone");
+        // A word selected, dropped by Esc.
+        app.key_raw(WinitKey::Character("\u{4}".into()));
+        frame(&mut app);
+        assert_eq!(app.ui.program.selected_text().as_deref(), Some("end"));
+        app.key_raw(WinitKey::Named(NamedKey::Escape));
+        frame(&mut app);
+        assert_eq!(app.ui.program.ui().selected_places(notes), None);
+        app.mods = Mods::NONE;
+        // A finger held still on a word.
+        app.ui.program.ui_mut().runtime.edit_bar = Some(notes);
+        app.ui.sync_edit_bar(SIZE_PX, PxPerEpx(1.0));
+        let names: EditBarPage = app.ui.edit_bar_page;
+        let shown = |app: &Loop<(), NoHooks>, button: gogo_ui::NodeId| {
+            let bar: &PageUi = app.ui.stack.get(app.ui.edit_bar);
+            !bar.kept.look().gone(&bar.page, button)
+        };
+        assert_eq!([names.cut, names.copy, names.paste, names.all].map(|button| shown(&app, button)), [false, false, true, true], "nothing selected: a paste goes to the caret");
     }
 
     /// The loop's test page with code that notes what it hears: its Surface's
