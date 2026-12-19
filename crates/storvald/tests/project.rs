@@ -1154,6 +1154,38 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
 }
 
+/// Files left side by side are read at the same time, and the first frame
+/// waits for them: all show in it.
+///
+/// Red when the program waits for one file before it reads the next. A first
+/// frame that does not wait is red only where the files take longer to read
+/// than the frame takes to make.
+#[test]
+fn files_side_by_side_are_read_together_and_are_there_in_the_first_frame() {
+    let folder: PathBuf = project("together");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("together_data");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let files: [&str; 3] = ["one.md", "two.rs", "three.json"];
+    for file in files {
+        std::fs::write(folder.join(file), "a line of some words\n".repeat(1_500)).expect("the file can be written");
+    }
+    let group = |file: &str, name: &str| format!(r#"{{"fill":1{name},"tabs":["file:{file}"]}}"#);
+    let groups: String = [group(files[0], r#","name":"editors""#), group(files[1], ""), group(files[2], "")].join(",");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["one.md","two.rs","three.json"],"layout":{{"panes":{{"row":[{{"width":300,"tabs":["sidePane"]}},{groups}]}}}}}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    let are_read = |program: &mut Program<AppState>| files.map(|file| !in_file(program, file, |file, _| file.is_reading()));
+    // Several starts: a machine busy with other tests reads for longer than the
+    // frame waits.
+    let is_whole_at_once = |_: i32| {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+        assert_eq!(are_read(&mut program), [false; 3], "nobody waited for one of them");
+        frame(&mut program, 0.0);
+        are_read(&mut program) == [true; 3]
+    };
+    assert!((0..20).any(is_whole_at_once), "in the first frame");
+}
+
 /// The middle of the tab named `name`, as it shows above an open file's
 /// pane: right of the tree, whose rows have titles too.
 fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {

@@ -2501,8 +2501,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       letter typed into 1 MB 18 µs, into 8 MB 0.1 ms; Ctrl+Shift+L for 4,872
       places 1 ms, a letter typed at all of them 0.9 ms.
     - More than planned: Ctrl+U puts the carets back; Tab on a blank line goes
-      to the depth of the lines before it at once. Not built: lines that change
-      their depth when they move into a block.
+      to the depth of the lines before it at once. Lines that change their
+      depth when they move into a block: RT8.8.
   - RT8.2 built 2026-12-19 by Claude: a `Document` with `editable=true` is a
     code editor (REFERENCE.md, "A text to type in"). Code beside it:
     `edit_text`, `undo`, `redo`, `is_changed`, `mark_saved`, `on:edit=`.
@@ -2514,8 +2514,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     - The performance suite counts a letter and Enter in 1 MB of code
       (`letter_typed`, `line_typed`), and no count of the start moved.
     - Letters an input method composes show at the caret, its list of choices
-      beside them, in a Document; an `Input` still gets the finished letters
-      alone (RT8.5).
+      beside them, in a Document; in an `Input` too since RT8.10.
     - More than planned: `on:change=` when the keyboard leaves a text that
       changed, as an `Input` has it, so a program knows when to save; and
       `place_at_top` with `set_place_at_top`, for a Markdown file that is read
@@ -2524,9 +2523,9 @@ For goal 5, PROPOSED by Claude, not agreed:
       got lines above an unchanged end (an empty file that Claude fills) showed
       its end alone; a blank line's mark was drawn twice as a selection grew.
     - Differences from VS Code: the caret does not blink; long lines fold;
-      Ctrl+Up and Ctrl+Down do nothing (they scroll there); the bracket that
-      matches the one at the caret has no mark; an accent typed before its
-      letter shows only with the letter on Windows.
+      Ctrl+Up and Ctrl+Down do nothing (they scroll there); an accent typed
+      before its letter shows only with the letter on Windows. The bracket that
+      matches the one at the caret has a frame since RT8.7.
     - `gogo-ui` now always builds `gogo-edit` and `unicode-segmentation`, with
       no feature on too. `Input::key` and TurboDot's `PageStack::key` take what
       measures text.
@@ -2557,14 +2556,15 @@ For goal 5, PROPOSED by Claude, not agreed:
       test run. Pictures: `target/pictures/typing_*.png`.
     - Found by the pictures: the places Ctrl+F lights were as many letters off
       as were typed, as the Document moved them twice.
-    - Not built: a new file, a file renamed or deleted from the tree; what was
-      typed and not saved when Storvald itself is ended by force is lost.
+    - Not built: a new file, a file renamed or deleted from the tree (RT8.11).
+      What was typed and not saved outlives a Storvald that is ended by force
+      since RT8.12.
   - RT8.4 SHIPPED 2026-12-19 by Claude: 24 languages, each a
     table (`crates/gogo-edit/src/languages.rs`), read by one scanner
     (`colors.rs`); a file's language by its name, a Markdown block's by its tag.
     - gogo's and a change's scanners stay in `gogo-ui`: the first reads the
-      parser's keywords. So a `gogo` block in a Markdown file that is typed in
-      has no colors; the Markdown as it reads has them.
+      parser's keywords. A `gogo` block in a Markdown file that is typed in has
+      its colors since RT8.9.
     - A megabyte of Rust is read in 12 ms with its colors, 2 ms without, on
       another thread. The lines in view first was planned for files that take
       longer than a frame, and is left out: it would win 10 ms on a megabyte,
@@ -2582,8 +2582,8 @@ For goal 5, PROPOSED by Claude, not agreed:
     - A letter typed allocates 11 times more than before (a step of undo) and
       takes as long: 6 µs in a short field, 0.3 ms with 100 KB in it. A press
       finds its letter by halves and not letter by letter.
-    - Not in it: letters being composed (an accent typed before its letter,
-      Japanese) still show in a Document alone.
+    - Letters being composed (an accent typed before its letter, Japanese) show
+      in it since RT8.10.
   - ASKED 2026-12-19 (the user): "also for gogo preview - I'l like it to happen
     instantly, without having to save"; "check all code for editing for
     inefficiencies e.g. O(N^2) or exponential complexity, duplicate code, etc.."
@@ -2611,9 +2611,8 @@ For goal 5, PROPOSED by Claude, not agreed:
       along each line.
     - Found by the way and fixed: a Hebrew word selected at the end of a folded
       line had no highlight (`parley`'s `Selection::geometry` finds none).
-    - PENDING the user - a line of 1 MB still takes 0.5 to 0.7 s a letter, with
-      one caret too, as a line is laid out whole, three times a frame. The way
-      out: the view cuts a very long line into pieces.
+    - A line of 1 MB took 0.5 to 0.7 s a letter, with one caret too, as a line
+      was laid out whole, three times a frame: cut into pieces since RT8.6.
     - Left as it is: lines that both changed are compared again when the bar
       shows them and when they are answered (0.2 s each at most), as the text
       may have been typed in between.
@@ -2626,18 +2625,33 @@ For goal 5, PROPOSED by Claude, not agreed:
     **RT8.6 A very long line is cut into pieces.** The view lays out the pieces
     near it and no more; the text, the carets and a copy know nothing of it.
     Check: a letter typed in a line of 1 MB lays out one piece.
+    - SHIPPED 2026-12-19 (Claude): a line of more than 6,000 bytes is cut into
+      blocks of 4,000 where a word ends (`crates/gogo-ui/src/document/pieces.rs`).
+      A letter in a line of 1 MB 13 to 24 ms (was 500 to 700), most of it the
+      colors of the whole line; Down, End and a click 1 to 2 ms.
 
     **RT8.7 The bracket that matches.** With the caret at a bracket, it and its
     partner get a frame, in an editable Document.
+    - SHIPPED 2026-12-19 (Claude): `TextEdit::brackets_at`, at 64 carets in view
+      at most, up to 100,000 letters away. A bracket in a string or a comment
+      belongs to one in the same.
 
     **RT8.8 Lines that move take the depth of their new place** (Alt+Up,
     Alt+Down), as VS Code's: into a block one deeper, out of it one less. Not
     in a language whose depth is its meaning.
+    - SHIPPED 2026-12-19 (Claude), by brackets: the depth changes by as much as
+      the brackets around the two places differ, in every language but plain
+      text and Markdown. A Python line that moves into an `if` keeps its own,
+      and goes one deeper inside of a `(`.
 
     **RT8.9 gogo blocks colored in typed Markdown.**
+    - SHIPPED 2026-12-19 (Claude): gogo and changes (`diff`), through
+      `Language::words_beside`.
 
     **RT8.10 Letters being composed show in an `Input`** too (an accent typed
     before its letter, Japanese), with the list of choices beside them.
+    - SHIPPED 2026-12-19 (Claude): with a line under them, as in a Document. Not
+      tried with a real Japanese keyboard.
 
     **RT8.11 Files are made, renamed and deleted in the side pane.**
     - "…" on a row of Files, shown under the mouse and on the picked row, opens
@@ -2650,14 +2664,78 @@ For goal 5, PROPOSED by Claude, not agreed:
     - The mouse's right button is not heard by a row: gogo has no event for it.
       PROPOSED to the user, not built: `on:menu=`, raised by the right button, a
       long press and the keyboard's menu key.
+    - DECIDED 2026-12-19 (the user): "Don't build ... menu. Have right click
+      instead. Lets design". The "…" is CUT. What the disk is asked (make,
+      rename, the recycle bin) is written and waits for the design.
+    - DESIGN, with the user: a right click on a row opens a menu at the mouse
+      ("New file", "New folder", "Rename", "Delete", "Copy path"), with an
+      outline on its row; Esc, a press beside it and another program close it;
+      Up, Down and Enter; the menu key, Shift+F10 and a long press open it. F2
+      and Delete work on the row without it. The name is typed in the row
+      itself, as in VS Code.
+      In gogo, two ways: A, an event `on:menu=` and a `Popup` the page's code
+      places and closes; B (Claude's recommendation), a control `Menu` with
+      `MenuItem`s (`keys=F2`), written inside what it belongs to, which gogo
+      opens, places and closes, with `on:open=` for the row's key.
+      Open: A or B; the name in the row or in a box; whether a delete asks
+      first; tabs and the text in the same round or later.
+    - DECIDED 2026-12-19 (the user): the name is typed in the row; "ask for all.
+      If no recycle bin, mention permanent delete"; tabs and the text "not yet".
+    - The user, on A or B: "what if we have different context menus based on
+      item?" Claude's answer, waiting for their word: B, the `Menu` written
+      inside the row's template (`template TreeItem for_type=file { … Menu {
+      MenuItem … } }`), so each kind of row has its own. The innermost one under
+      the mouse opens; a handler gets the row's key; `visibility=$can_rename`
+      for small differences; one `widget` for a menu of two templates; a
+      `repeat` in it for items known at run time, filled in `on:open=`. gogo
+      makes it once, not once a row.
+    - DECIDED 2026-12-19 (the user): "Go b".
 
     **RT8.12 What is typed and not saved outlives Storvald**, as VS Code's "hot
     exit". A second after a letter it lies in Storvald's own folder; it is
     deleted once the file is saved. At the next start the file shows it, not
     saved yet, merged with what another program wrote meanwhile. So the window
     closes with no question about a file that could not be saved.
+    - SHIPPED 2026-12-19 (Claude): `crates/storvald/src/kept_typing.rs`, a file
+      each in `unsaved/` beside Storvald's settings. A project opens with every
+      file that has such typing, with a dot, also when it was not among the
+      open ones; Ctrl+Z takes the typing out at once. A file nobody looks at is
+      saved when the next file is opened, unless another program wrote it.
+      Where nothing can be kept (a full disk) the window asks, as before.
+    - Not in it: a text that has no file yet ("Untitled").
+    - Found by its test, there before: a text read on a thread that code changed
+      before its first frame (`set_read_text`, then `edit_text`) showed without
+      the change, and the next edit stopped the program.
 
     **RT8.13 The start with many files on screen at once**, timed.
+    - SHIPPED 2026-12-19 (Claude): from the start of the program to the window
+      on screen, release, 1600 x 1000, the middle of 10 runs
+      (`scripts/start-times.ps1 -AsLeft <folders>`: Storvald as it was left
+      there, with the tabs and layout of that folder):
+      - one small file: 58 ms.
+      - five files side by side (Markdown of 154 KB, a `.gogo` file beside its
+        preview, 1 MB of JSON in one line, 605 KB of Rust, a picture of
+        4.2 MB): 107 ms, was 145.
+      - the same with 20 more tabs behind them: 117 ms, was 151.
+    - What it took: the files were read one after another, each waited for. Now
+      they are read at the same time, and the first frame waits for all of them
+      together, 10 ms at most. The picture shows about 40 ms after the window.
+    - What is left is the side pane's rows (17 ms) and the five texts' own
+      lines.
+
+    **RT8.14 Many thousand carets at once** (ASKED 2026-12-19, the user: "Fix
+    the 28000 carpets perf too"): Ctrl+Shift+L in one line of 1 MB puts
+    28,000 carets into it, and one press of Down then takes 954 ms.
+    - SHIPPED 2026-12-19 (Claude): 25 to 30 ms, End the same (was 198). Each
+      caret took the piece it left and the piece it came to out of the one that
+      was kept (two are now: 205 ms); the rest was shaping every letter of the
+      line. In a font whose letters are all as wide their places are counted
+      (`crates/gogo-text/src/fixed_pitch.rs`): the same for 400,000 texts of
+      chance, 3.3 million rows, as `parley` gives. 10,000 carets in 0.7 MB of
+      code: 4.5 ms (was 132); 100,000 in 7 MB: 70 ms (was 1.3 s). One caret in
+      that line: 0.17 ms (was 0.9).
+    - Left as it is: a letter typed at 100,000 carets in 7 MB reads the whole
+      file again, 0.1 s.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

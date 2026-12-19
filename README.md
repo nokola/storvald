@@ -19,7 +19,7 @@ Unlike previous-era editors optimized for 90% human involvement, Storvald embrac
 
 Traditional game engines assume a person working in a visual editor. They present multiple ways of achieving the same result, and while easy to understand for humans, can lead to AI confusion and AI slop.
 
-Because of these choices, Storvald can forego UIs such as code editor or git diff - use any of your preference - and focus on UIs and workflow for improving outcomes when using AI.
+Because of these choices, Storvald does not try to be another IDE. You can read and edit every text file in it, with the keys you know from VS Code, and see a `.gogo` page change as you type. For git diff, debugging or refactoring, use any tool of your preference. Storvald focuses on UIs and workflow for improving outcomes when using AI.
 
 
 # TurboDot

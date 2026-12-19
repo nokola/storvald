@@ -6,11 +6,13 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::{Deserialize, Serialize};
+
 /// How much of a file is looked at to tell text from anything else.
 const LOOKED_AT_BYTES: usize = 8 * 1024;
 
 /// How a file writes its letters.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encoding {
     #[default]
     Utf8,

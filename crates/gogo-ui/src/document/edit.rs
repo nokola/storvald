@@ -410,10 +410,10 @@ impl TextRows for DocumentRows<'_> {
         self.read_line(text, place);
         let mut row: isize = self.row(place) as isize + rows;
         while row < 0 {
-            // The line before: its rows count from its last one up.
+            // The line before, or the piece before of this one: its rows count
+            // from its last one up.
             let (start, _): (usize, usize) = self.line?;
-            let before: RowPlace = if self.is_cut_before() { RowPlace { at: SourceByte(start), is_row_end: true } } else { RowPlace::new(SourceByte(start.checked_sub(1)?)) };
-            self.read_line(text, before);
+            self.read_line(text, RowPlace::new(SourceByte(start.checked_sub(1)?)));
             row += self.row_count() as isize;
         }
         while row >= self.row_count() as isize {
@@ -803,8 +803,9 @@ fn line_now(lines: &[ChangedLines], line: usize) -> Option<usize> {
 }
 
 /// Reads `words`, whole lines with no line end after the last one, into
-/// `out`, a block a line (or a piece of one), and where they came from into `sources`: places
-/// from 0, `len` in all with that last line end. Both are emptied first.
+/// `out`, a block a line (or a piece of one), and where they came from into
+/// `sources`: places from 0, `len` in all with that last line end. Both are
+/// emptied first.
 ///
 /// Returns what the line after them starts inside of.
 fn read_lines(words: &str, len: usize, mut starts_in: LineState, look: LineLook<'_>, out: &mut Blocks, sources: &mut SourceMap) -> LineState {
@@ -1064,7 +1065,15 @@ mod tests {
     /// the end of the row before a cut is the start of the one after it.
     #[test]
     fn rows_go_over_the_cuts_of_a_very_long_line() {
-        let line: String = (0..4000).map(|word| format!("{}, ", word * 7919 % 100_003)).collect();
+        let words: String = (0..4000).map(|word| format!("{}, ", word * 7919 % 100_003)).collect();
+        // No word of the second ends where it is cut: a piece ends with a letter
+        // of two bytes.
+        for line in [words, format!("{} ", "é".repeat(500)).repeat(24)] {
+            rows_go_over_the_cuts_of(&line);
+        }
+    }
+
+    fn rows_go_over_the_cuts_of(line: &str) {
         let text: String = format!("a\n{line}\r\nb");
         let mut rows: DocumentRows<'_> = DocumentRows::new(&FixedAdvance, None, Epx(20.0), Epx(200.0), Epx(100.0));
         let laid: Laid = Laid::new(&text, Syntax::None);

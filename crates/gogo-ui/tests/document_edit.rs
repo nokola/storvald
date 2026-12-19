@@ -280,8 +280,9 @@ fn the_caret_at_a_bracket_frames_the_pair() {
     assert_eq!(fx.framed(), [(0, 1), (1, 4)]);
     fx.key(Key::Right, Mods::NONE);
     assert_eq!(fx.framed(), [(0, 1), (1, 4)], "after it too");
+    fx.key(Key::Left, Mods::NONE);
     fx.key(Key::Right, Mods { shift: true, ..Mods::NONE });
-    assert_eq!(fx.framed(), []);
+    assert_eq!(fx.framed(), [], "the bracket is selected");
     fx.click(1, 4, Mods::NONE);
     assert_eq!(fx.framed(), [(0, 1), (1, 4)], "the one after the caret first");
     fx.click(0, 2, ALT);
@@ -290,6 +291,19 @@ fn the_caret_at_a_bracket_frames_the_pair() {
     assert_eq!(fx.framed(), [(2, 0)], "its pair is under the view");
     fx.mouse(Phase::Down, PointEpx::new(20.0, 110.0), 1.0, Mods::NONE);
     assert_eq!((fx.framed(), fx.caret_cells()), (vec![], vec![]), "the field has the keyboard");
+    fx.mouse(Phase::Up, PointEpx::new(20.0, 110.0), 0.1, Mods::NONE);
+    fx.click(0, 1, Mods::NONE);
+    assert_eq!(fx.framed().len(), 2);
+    let doc: NodeId = fx.doc();
+    fx.rt.set_prop(doc, prop::EDITABLE, false);
+    fx.frame();
+    assert_eq!(fx.framed(), [], "nobody types in it now");
+    fx.rt.set_prop(doc, prop::EDITABLE, true);
+    fx.frame();
+    assert_eq!(fx.framed().len(), 2);
+    fx.rt.set_text(&mut fx.page, doc, "plain words");
+    fx.frame();
+    assert_eq!(fx.framed(), [], "another text");
 }
 
 /// A key lays out the line it changed and nothing else, however long the
@@ -334,7 +348,7 @@ fn a_very_long_line_is_typed_in_by_pieces() {
         let before: usize = caret(&fx);
         fx.key(Key::Down, Mods::NONE);
         let now: usize = caret(&fx);
-        assert!(now > before && now - before <= 36 && (now - 13) % 6 == 0, "row {row}: {before} to {now}");
+        assert!(now > before && now - before <= 36 && (now - 13).is_multiple_of(6), "row {row}: {before} to {now}");
         let [cell] = fx.caret_cells()[..] else { panic!("no caret shows at row {row}") };
         assert_eq!(cell.1, 13, "row {row}");
     }
@@ -351,6 +365,36 @@ fn a_very_long_line_is_typed_in_by_pieces() {
     assert!(fx.source().ends_with(" \ny"));
     let y: &RectEpx = &fx.carets()[0];
     assert_eq!(y.x, Epx(11.0));
+}
+
+/// A very long line has one number, pasted or there from the start, and is one
+/// line to who reads it: three clicks select all of it, and what is copied has
+/// no line end where the view cuts it.
+#[test]
+fn a_very_long_line_is_one_line_to_who_reads_it() {
+    let long: String = "some words, ".repeat(1500);
+    let mut fx: Fx = Fx::at("a\n\nb", 2);
+    let doc: NodeId = fx.doc();
+    fx.rt.set_prop(doc, prop::LINE_NUMBERS, true);
+    fx.frame();
+    fx.paste(&long);
+    fx.key(Key::End, Mods::CTRL);
+    let last = |fx: &Fx| fx.lines().into_iter().rev().take(2).collect::<Vec<String>>();
+    assert_eq!(last(&fx), ["b", "3"]);
+    let text: String = format!("a\n{long}\nb");
+    let mut fx: Fx = Fx::at(&text, text.len());
+    fx.rt.set_prop(doc, prop::LINE_NUMBERS, true);
+    fx.frame();
+    fx.key(Key::End, Mods::CTRL);
+    assert_eq!(last(&fx), ["b", "3"]);
+
+    let mut fx: Fx = Fx::new(&text);
+    fx.rt.set_prop(doc, prop::EDITABLE, false);
+    fx.frame();
+    fx.clicks(2, 3, Mods::NONE, 3);
+    assert_eq!(fx.copy().map(|copied| copied.trim_end_matches('\n').len()), Some(long.len()));
+    fx.key(Key::Char('a'), Mods::CTRL);
+    assert_eq!(fx.copy().as_deref(), Some(text.as_str()));
 }
 
 /// Lines that go or come move the numbers of the lines under them, and the
@@ -734,6 +778,27 @@ fn code_is_colored_while_it_is_typed() {
     assert_ne!(quoted, kind, "inside the string now");
     fx.key(Key::Char('z'), Mods::CTRL);
     assert_eq!(color_of(&fx, "Label two"), kind);
+}
+
+/// A text read on a thread that is changed before it showed once, as a file
+/// with typing that was kept, shows with the change, and Ctrl+Z takes it back.
+///
+/// Red when the text shows as the thread read it.
+#[test]
+fn an_edit_before_the_first_frame_shows() {
+    let mut fx: Fx = Fx::new("");
+    let doc: NodeId = fx.doc();
+    let read: gogo_ui::ReadText = fx.rt.text_reader(&fx.page, doc).read_code("one\ntwo\n".to_string(), gogo_ui::Syntax::None);
+    fx.rt.set_read_text(&mut fx.page, doc, read);
+    fx.rt.edit_text(&fx.page, doc, [(SourceByte(0)..SourceByte(4), "one\nand a half\n")]).expect("a place of the text");
+    fx.frame();
+    assert_eq!(fx.lines(), ["one", "and a half", "two", ""]);
+    fx.click(1, 10, Mods::NONE);
+    fx.type_text("!");
+    assert_eq!((fx.source(), fx.lines()[1].as_str()), ("one\nand a half!\ntwo\n", "and a half!"));
+    fx.key(Key::Char('z'), Mods::CTRL);
+    fx.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((fx.source(), fx.lines()), ("one\ntwo\n", ["one", "two", ""].map(String::from).to_vec()));
 }
 
 /// Tab stays in a Document that is typed in, and its carets go when the

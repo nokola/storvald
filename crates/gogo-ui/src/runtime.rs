@@ -6287,13 +6287,6 @@ impl Runtime {
             if view.set_looks(looks) {
                 self.resolve_changes.rewritten.push(kept.node);
             }
-            if read_edits(kept, view, &mut page.rich_texts) {
-                self.resolve_changes.rewritten.push(kept.node);
-            }
-            if !kept.is_owed {
-                continue;
-            }
-            kept.is_owed = false;
             // Blocks read on another thread (`set_read_text`) show as they
             // are, unless they were read in other formats than this
             // frame's: then the text is read again here.
@@ -6302,24 +6295,33 @@ impl Runtime {
             let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(|read| read.formats.as_ref() == kept.formats.as_ref().filter(|_| kept.is_markdown) && is_code_read_as_now(read));
             #[cfg(not(feature = "markdown"))]
             let read: Option<crate::document::ReadBlocks> = kept.read.take().filter(is_code_read_as_now);
-            match read {
-                Some(read) => view.start_read_from(read.blocks, read.sources),
-                None => {
-                    let source: &str = kept.text();
-                    let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
-                    let code: Option<&crate::syntax::CodeColors> = kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
-                    #[cfg(feature = "markdown")]
-                    match (kept.formats.as_ref().filter(|_| kept.is_markdown), code) {
-                        (Some(formats), _) => crate::markdown::read_markdown_mapped(source, formats, blocks, sources),
-                        (None, Some(code)) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
-                        (None, None) => crate::document::read_plain(source, blocks, sources),
-                    }
-                    #[cfg(not(feature = "markdown"))]
-                    match code {
-                        Some(code) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
-                        None => crate::document::read_plain(source, blocks, sources),
-                    }
-                }
+            if let Some(read) = read {
+                view.start_read_from(read.blocks, read.sources);
+                view.end_read();
+                kept.is_owed = false;
+                self.resolve_changes.rewritten.push(kept.node);
+            }
+            // After those blocks: they are of the text before its first edit.
+            if read_edits(kept, view, &mut page.rich_texts) {
+                self.resolve_changes.rewritten.push(kept.node);
+            }
+            if !kept.is_owed {
+                continue;
+            }
+            kept.is_owed = false;
+            let source: &str = kept.text();
+            let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
+            let code: Option<&crate::syntax::CodeColors> = kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
+            #[cfg(feature = "markdown")]
+            match (kept.formats.as_ref().filter(|_| kept.is_markdown), code) {
+                (Some(formats), _) => crate::markdown::read_markdown_mapped(source, formats, blocks, sources),
+                (None, Some(code)) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                (None, None) => crate::document::read_plain(source, blocks, sources),
+            }
+            #[cfg(not(feature = "markdown"))]
+            match code {
+                Some(code) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                None => crate::document::read_plain(source, blocks, sources),
             }
             view.end_read();
             self.resolve_changes.rewritten.push(kept.node);

@@ -2393,6 +2393,7 @@ impl TextEngine {
         }
         TextEngine {
             parley,
+            fixed_pitches: crate::fixed_pitch::FixedPitches::default(),
             faces,
             default_face,
             letters: Atlas::new(ATLAS_PAGE_SIDE, 1),
@@ -3144,7 +3145,8 @@ impl TextEngine {
     /// Needed by an Input of many lines
     /// (`gogo_ui::layout::TextMeasure::caret_places`). Each paragraph is
     /// laid out by itself, as a long text's are (`cut_into_groups`), so an
-    /// empty line is a line with one place.
+    /// empty line is a line with one place. One of code in a code font is
+    /// not laid out: its places are counted (`fixed_pitch`).
     ///
     /// A letter that shares its glyphs with the ones before it (an accent
     /// written apart, the parts of an emoji) has the place of the first.
@@ -3152,16 +3154,25 @@ impl TextEngine {
         let font: Option<&str> = laid_key(&self.faces, &self.default_face, font);
         let metrics: FaceMetrics = face_in(&self.faces, &self.default_face, font).map_or(FaceMetrics::FALLBACK, |face| face.metrics);
         (out.pitch, out.line_height) = (metrics.line_height(size) / px_per_epx, metrics.font_height(size.font_size) / px_per_epx);
-        let direction: BaseDirection = text_direction(text);
+        // No letter of ASCII reads from the right.
+        let direction: BaseDirection = if text.is_ascii() { BaseDirection::Ltr } else { text_direction(text) };
+        let pitch: Option<f32> = if direction == BaseDirection::Ltr { self.fixed_pitch(size, font) } else { None };
         // Each letter run of a paragraph: its first byte, its line, and how
         // far right its start is.
         let mut starts: Vec<(usize, u32, f32)> = Vec::new();
         for paragraph in text.split('\n') {
+            if let Some(pitch) = pitch.filter(|_| crate::fixed_pitch::is_counted(paragraph)) {
+                crate::fixed_pitch::add_places(paragraph, pitch, max_width, px_per_epx, out);
+                continue;
+            }
             let first_line: u32 = out.line_widths.len() as u32;
             starts.clear();
             let mut end: (u32, f32) = (first_line, 0.0);
             if !paragraph.is_empty() {
+                let started: Instant = Instant::now();
                 self.lay_out(paragraph, size, Some(max_width), font, direction, None);
+                self.work.texts_laid_out += 1;
+                self.work.seconds_laying_out += started.elapsed().as_secs_f32();
                 let layout = &self.parley.layout;
                 let is_rtl: bool = layout.is_rtl();
                 for (line, number) in layout.lines().zip(first_line..) {
@@ -3203,6 +3214,27 @@ impl TextEngine {
             // Before the line break, or after the text's last letter.
             out.places.push(CaretPlace { line: end.0, x: Px(end.1) / px_per_epx });
         }
+    }
+
+    /// How wide each letter of ASCII is in the face `font` (`laid_key`) at
+    /// `size`, in pixels, when all are as wide (`fixed_pitch`).
+    fn fixed_pitch(&mut self, size: TextPx, font: Option<&str>) -> Option<f32> {
+        if let Some(kept) = self.fixed_pitches.get(font, size.font_size) {
+            return kept;
+        }
+        // Not settled: a letter waits for a font that is still read.
+        let is_settled: bool = self.lay_out(crate::fixed_pitch::SAMPLE, size, None, font, BaseDirection::Ltr, None);
+        let mut pitch: Option<f32> = None;
+        let mut count: usize = 0;
+        let is_fixed: bool = self.parley.layout.lines().flat_map(|line| line.runs().flat_map(|run| run.clusters().map(|cluster| cluster.advance()).collect::<Vec<f32>>()).collect::<Vec<f32>>()).all(|wide| {
+            count += 1;
+            *pitch.get_or_insert(wide) == wide
+        });
+        pitch = pitch.filter(|pitch| is_settled && is_fixed && count == crate::fixed_pitch::SAMPLE.len() && *pitch > 0.0);
+        if is_settled {
+            self.fixed_pitches.keep(font, size.font_size, pitch);
+        }
+        pitch
     }
 
     /// The bytes of the word of a rich text at (`x`, `y`), the text drawn

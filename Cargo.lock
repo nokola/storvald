@@ -1081,6 +1081,7 @@ dependencies = [
  "fontique",
  "gogo-ui",
  "icu_properties",
+ "icu_segmenter",
  "memmap2",
  "parley",
  "swash",

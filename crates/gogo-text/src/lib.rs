@@ -73,6 +73,7 @@ use gogo_ui::layout::{RectEpx, ShownRich, TextMeasure};
 use gogo_ui::TextAlign;
 use gogo_ui::{Epx, FontKey, FormatId, ImageKey, PointEpx, Px, PxPerEpx, RichStr, SizeEpx, SizePx, TextFormat, WholeSizePx};
 
+mod fixed_pitch;
 mod outline_pictures;
 mod parley_parts;
 use parley_parts::{face_in, face_of, laid_key, layout_key, rich_keys, Face, KeptCut, KeptLayout, Lines, TakenText, TextPlaces};
@@ -1150,6 +1151,8 @@ pub struct TextWork {
 pub struct TextEngine {
     /// The fonts, the line layout and the letter drawing on `parley`.
     parley: parley_parts::ParleyParts,
+    /// The faces whose letters are all as wide, for `caret_places`.
+    fixed_pitches: fixed_pitch::FixedPitches,
     /// (glyph, faux bold) → its coverage-atlas slot; a bold glyph is its
     /// own raster.
     slots: HashMap<(parley_parts::GlyphKey, bool), Option<Slot>>,

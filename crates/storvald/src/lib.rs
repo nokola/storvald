@@ -20,6 +20,8 @@
 //!   sides of the switches.
 //! - [`open_tabs`]: the tabs and how each project's page was left, kept
 //!   between runs too.
+//! - [`kept_typing`]: what was typed into files and is not saved, kept for
+//!   the next start.
 //! - [`project_files`]: what lies in a project's folder, read on a
 //!   thread.
 //! - [`ai_files`]: the rules, the memory and the skills an AI agent reads
@@ -67,6 +69,7 @@ pub mod claude_code;
 pub mod conversations;
 pub mod file_page;
 pub mod home_page;
+pub mod kept_typing;
 pub mod merge;
 pub mod offer;
 pub mod open_tabs;
@@ -97,6 +100,7 @@ turbodot::built_pages!();
 
 use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
+use kept_typing::KeptTyping;
 use open_tabs::{OpenProject, OpenTabs};
 use programs::Programs;
 use session_watch::Wake;
@@ -177,9 +181,12 @@ pub struct AppState {
     /// The open files with changes that are not on the disk, of every project.
     /// Each file's page puts its own here and takes it out.
     ///
-    /// Needed here for the tabs' dots, and for the window, which asks before
-    /// it closes over one that cannot be saved.
+    /// Needed here for the tabs' dots, and for a project's tab and the window,
+    /// which stay open over one that cannot be saved or kept.
     pub unsaved_files: Vec<UnsavedFile>,
+    /// What was typed in them, and in files of an earlier run whose pages were
+    /// not made yet.
+    pub kept_typing: KeptTyping,
     /// What those of them say that are `.gogo` files, for the pages made from
     /// them. Each file's page tells it.
     pub typed_gogo: TypedGogo,
@@ -198,10 +205,20 @@ impl turbodot::App for AppState {
 
     fn quitting(host: &mut AppHost<'_, AppState>) {
         host.app.write_tabs();
+        // The pages handed over what is not saved.
+        host.app.kept_typing.settle();
     }
 }
 
 impl AppState {
+    /// The files of the project in `folder` with changes that are not on the
+    /// disk: the open ones, then those of an earlier run whose pages were not
+    /// made yet.
+    pub fn unsaved_in<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a str> {
+        let waiting = self.kept_typing.files().iter().filter(|file| !self.unsaved_files.contains(file));
+        self.unsaved_files.iter().chain(waiting).filter(move |file| file.project == folder).map(|file| file.path.as_str())
+    }
+
     /// Line with this version and count of skills carried.
     pub fn carried_line(&self) -> String {
         let count: usize = self.skills.len();
@@ -461,7 +478,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

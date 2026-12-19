@@ -68,6 +68,9 @@ line_typed nodes_measured 2
 long_line_letter_typed allocations 109
 long_line_letter_typed nodes_placed 0
 long_line_letter_typed nodes_measured 2
+many_carets_down allocations 3020
+many_carets_down nodes_placed 0
+many_carets_down nodes_measured 0
 field_letter_typed allocations 117
 field_letter_typed nodes_placed 0
 field_letter_typed nodes_measured 2

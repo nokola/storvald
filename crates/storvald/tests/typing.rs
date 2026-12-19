@@ -4,12 +4,14 @@
 
 mod place;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use place::*;
 use storvald::file_page::FilePage;
+use storvald::kept_typing::{Kept, KeptTyping};
 use storvald::preview_page::PreviewPage;
 use storvald::side_rows::RowKey;
+use storvald::text_file::Encoding;
 use storvald::ui::{file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
@@ -31,6 +33,13 @@ fn frames_asked_for(program: &mut Program<AppState>) {
         assert!(started.elapsed() < std::time::Duration::from_secs(20), "the program comes to rest");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+}
+
+fn set_read_only(path: &Path, is: bool) {
+    let mut may: std::fs::Permissions = std::fs::metadata(path).expect("the file is there").permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    may.set_readonly(is);
+    std::fs::set_permissions(path, may).expect("it can be set");
 }
 
 /// A project with `files` in it, open in Storvald.
@@ -188,6 +197,30 @@ impl Open {
     /// The files that are not saved, as the window knows them.
     fn unsaved(&self) -> Vec<String> {
         self.program.app().unsaved_files.iter().map(|file: &UnsavedFile| file.path.clone()).collect()
+    }
+
+    /// Storvald was ended by force, and starts again.
+    fn start_again(&mut self) {
+        self.program = self.place.start();
+        frame(&mut self.program);
+    }
+
+    /// What is kept for the next start: the files and what was typed.
+    fn kept(&self) -> Vec<(String, String)> {
+        let places = std::fs::read_dir(self.place.data.join("unsaved")).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|place| place.extension().is_some_and(|ending| ending == "json"));
+        let mut kept: Vec<(String, String)> = places.filter_map(|place| Kept::read(&place)).map(|kept| (kept.path, kept.typed)).collect();
+        kept.sort();
+        kept
+    }
+
+    /// Waits until that is `wanted`: a thread writes it.
+    #[track_caller]
+    fn until_kept(&self, wanted: &[(&str, &str)]) {
+        let started: std::time::Instant = std::time::Instant::now();
+        while !self.kept().iter().map(|(path, typed)| (path.as_str(), typed.as_str())).eq(wanted.iter().copied()) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}, not {wanted:?}", self.kept());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 
     /// What the bar over the text of `path` says; "" while it does not show.
@@ -364,8 +397,8 @@ fn what_claude_writes_comes_in_beside_what_was_typed() {
 }
 
 /// Lines that both changed wait for the person: a bar shows both sides, no
-/// save writes over Claude's, and the pane and the window stay open. "Keep
-/// mine" and "Take theirs" do what they say, and the file is then saved.
+/// save writes over Claude's, and the pane stays open. "Keep mine" and "Take
+/// theirs" do what they say, and the file is then saved.
 ///
 /// Red when one side is written over the other with no question.
 #[test]
@@ -380,11 +413,7 @@ fn lines_that_both_changed_are_asked_about() {
         assert!(says.contains("Line 1, yours:\n\n```\nmy one\n```") && says.contains("Theirs:\n\n```\ntheir one\n```"), "{says}");
         open.key(Key::Char('s'), Mods::CTRL);
         open.key(Key::Char('w'), Mods::CTRL);
-        assert!(!open.program.may_close(), "the window asks");
-        frame(&mut open.program);
-        assert_eq!(open.program.ui().text_of(SHELL.closing_work), Some("Your changes in a.txt are not saved."));
-        assert!(open.program.back(), "Esc keeps it open");
-        frame(&mut open.program);
+        assert!(open.program.may_close(), "what was typed is kept for the next start");
         assert!(open.pane("a.txt").is_some(), "its pane stays");
         assert_eq!(open.on_disk("a.txt"), b"their one\ntwo\nthree!\n", "nothing is written");
         open.press("a.txt", if takes_theirs { FILE.take_theirs } else { FILE.keep_mine });
@@ -400,18 +429,13 @@ fn lines_that_both_changed_are_asked_about() {
 }
 
 /// A file that cannot be written stays open and says why, and the project's
-/// tab and the window stay for it. "Try again" saves it once it can be, "Drop
-/// my changes" takes them out, and Ctrl+Z brings them back.
+/// tab stays for it. "Try again" saves it once it can be, "Drop my changes"
+/// takes them out, and Ctrl+Z brings them back.
 #[test]
 fn a_file_that_cannot_be_saved_says_why() {
     let mut open: Open = Open::with("typing_refused", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
     let path: PathBuf = open.place.folder.join("a.txt");
-    let set_read_only = |is: bool| {
-        let mut may: std::fs::Permissions = std::fs::metadata(&path).expect("the file is there").permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        may.set_readonly(is);
-        std::fs::set_permissions(&path, may).expect("it can be set");
-    };
+    let set_read_only = |is: bool| set_read_only(&path, is);
     open.show("a.txt");
     open.type_at_start("a.txt", "x");
     set_read_only(true);
@@ -426,10 +450,6 @@ fn a_file_that_cannot_be_saved_says_why() {
     frame(&mut open.program);
     assert_eq!(content(&open.program).picked_tab(PROJECT.panes), Some(project_page::Pane::File(ItemKey::from("a.txt"))), "and shows the file");
     assert_eq!(open.bar("a.txt"), "Storvald can't save this file: The file is read-only. What you typed is only here.");
-    assert!(!open.program.may_close());
-    frame(&mut open.program);
-    assert!(open.program.back());
-    frame(&mut open.program);
     open.press("a.txt", FILE.save_again);
     assert_ne!(open.bar("a.txt"), "");
     set_read_only(false);
@@ -449,6 +469,202 @@ fn a_file_that_cannot_be_saved_says_why() {
     set_read_only(false);
     open.key(Key::Char('s'), Mods::CTRL);
     assert_eq!(open.on_disk("a.txt").len(), 6);
+}
+
+/// What is typed and not saved is there at the next start of Storvald, however
+/// this one ended: a second after the last letter it lies in Storvald's own
+/// folder. The file is open again, with a dot, and Ctrl+Z takes all that was
+/// typed back at once. Once the file is saved nothing is kept.
+///
+/// Red when typing is lost with the program, when it is written at each
+/// letter, or when the next start has typing that was saved.
+#[test]
+fn typing_outlives_a_storvald_that_is_ended() {
+    for path in ["a.txt", "b.md"] {
+        let mut open: Open = Open::with(&format!("typing_ended_{}", path.len()), &[("a.txt", "one\n"), ("b.md", "# Two\n")]);
+        let before: String = String::from_utf8(open.on_disk(path)).expect("a text");
+        open.show(path);
+        if path == "b.md" {
+            open.press(path, FILE.edit_toggle);
+        }
+        open.type_at_start(path, "my ");
+        for _ in 0..40 {
+            frame(&mut open.program);
+        }
+        assert!(open.program.app().kept_typing.files().is_empty(), "not at each letter");
+        frames_asked_for(&mut open.program);
+        let typed: String = format!("my {before}");
+        open.until_kept(&[(path, &typed)]);
+        open.type_words("and ");
+        frames_asked_for(&mut open.program);
+        let typed: String = format!("my and {before}");
+        open.until_kept(&[(path, &typed)]);
+
+        open.start_again();
+        assert_eq!(page(&open.program).open_files(), [path], "no tab was written down, and the file is open");
+        open.read(path);
+        assert_eq!((open.text(path), open.on_disk(path), open.dots_and_crosses().0, open.unsaved()), (typed.clone(), before.clone().into_bytes(), vec![path.to_string()], vec![path.to_string()]));
+        assert!(open.rect(path, FILE.code).h > Epx::ZERO, "as it is written: there it was typed");
+        assert_eq!(open.bar(path), "");
+        open.press(path, FILE.code);
+        open.key(Key::Char('z'), Mods::CTRL);
+        assert_eq!((open.text(path), open.unsaved().len()), (before.clone(), 0), "one step");
+        open.until_kept(&[]);
+        open.key(Key::Char('y'), Mods::CTRL);
+        assert_eq!((open.text(path), open.unsaved().len()), (typed.clone(), 1));
+        open.program.focus_lost();
+        assert_eq!(open.on_disk(path), typed.as_bytes(), "saved as any typing is");
+        open.until_kept(&[]);
+
+        open.start_again();
+        open.show(path);
+        assert_eq!((open.dots_and_crosses().0.len(), open.unsaved().len(), open.on_disk(path)), (0, 0, typed.into_bytes()));
+    }
+}
+
+/// Typing that was kept comes together with what another program wrote while
+/// Storvald did not run, as it does while it runs.
+///
+/// Red when the next start writes over the other program's lines, or loses
+/// the typing of a file that is gone.
+#[test]
+fn kept_typing_meets_what_another_program_wrote_meanwhile() {
+    const GONE: &str = " What you typed is only here.";
+    /// A name, what the other program wrote (`None`: it deleted the file),
+    /// the text that shows, what the bar starts with, and whether it waits to
+    /// be saved.
+    type Wrote<'a> = (&'a str, Option<&'a [u8]>, &'a str, String, bool);
+    let wrote: [Wrote; 6] = [
+        ("other_lines", Some(b"one\ntwo\nthree!\n"), "my one\ntwo\nthree!\n", String::new(), true),
+        ("the_same", Some(b"my one\ntwo\nthree\n"), "my one\ntwo\nthree\n", String::new(), false),
+        ("same_lines", Some(b"their one\ntwo\nthree\n"), "my one\ntwo\nthree\n", "Another program changed the same lines as you.".to_string(), true),
+        ("deleted", None, "my one\ntwo\nthree\n", format!("Another program deleted this file.{GONE}"), true),
+        ("no_text", Some(b"\0\x01"), "my one\ntwo\nthree\n", format!("Another program wrote something else than text into this file.{GONE}"), true),
+        ("old_page", Some(b"caf\xE9\n"), "my one\ntwo\nthree\n", format!("Another program wrote this file anew, and not in UTF-8.{GONE}"), true),
+    ];
+    for (name, bytes, text, bar, is_unsaved) in wrote {
+        let mut open: Open = Open::with(&format!("typing_meets_{name}"), &[("a.txt", "one\ntwo\nthree\n")]);
+        open.show("a.txt");
+        open.type_at_start("a.txt", "my ");
+        frames_asked_for(&mut open.program);
+        open.until_kept(&[("a.txt", "my one\ntwo\nthree\n")]);
+        let path: PathBuf = open.place.folder.join("a.txt");
+        match bytes {
+            Some(bytes) => std::fs::write(&path, bytes).expect("the file can be written"),
+            None => std::fs::remove_file(&path).expect("the file can be deleted"),
+        }
+        open.start_again();
+        open.read("a.txt");
+        let says: String = open.bar("a.txt");
+        assert!(if bar.is_empty() { says.is_empty() } else { says.starts_with(&bar) }, "{name}: {says}");
+        assert_eq!((open.text("a.txt").as_str(), open.unsaved().len()), (text, usize::from(is_unsaved)), "{name}");
+        if !is_unsaved {
+            open.until_kept(&[]);
+        }
+        open.program.focus_lost();
+        let saved: Option<Vec<u8>> = if name == "other_lines" { Some(text.as_bytes().to_vec()) } else { bytes.map(<[u8]>::to_vec) };
+        assert_eq!(std::fs::read(&path).ok(), saved, "{name}");
+    }
+
+    // Kept, and the same as on the disk: nothing waits to be saved.
+    let mut open: Open = Open::with("typing_meets_nothing", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    open.show("b.txt");
+    open.show("a.txt");
+    open.program.quitting();
+    let one = || "one\n".to_string();
+    let mut typing: KeptTyping = KeptTyping::read(Some(&open.place.data));
+    typing.keep(Kept { project: open.place.folder.clone(), path: "a.txt".to_string(), encoding: Encoding::Utf8, on_disk: one(), typed: one() });
+    assert!(typing.settle());
+    open.start_again();
+    open.read("a.txt");
+    frame(&mut open.program);
+    assert_eq!((open.text("a.txt").as_str(), open.dots_and_crosses().0.len()), ("one\n", 0));
+    open.until_kept(&[]);
+
+    // One that was among the open files, and is gone.
+    open.press("a.txt", FILE.code);
+    open.type_words("x");
+    frames_asked_for(&mut open.program);
+    let path: PathBuf = open.place.folder.join("a.txt");
+    set_read_only(&path, true);
+    open.program.quitting();
+    set_read_only(&path, false);
+    std::fs::remove_file(&path).expect("the file can be deleted");
+    open.start_again();
+    open.read("a.txt");
+    assert_eq!((open.text("a.txt").matches('x').count(), open.dots_and_crosses().0), (1, vec!["a.txt".to_string()]));
+}
+
+/// The window closes over a file that cannot be saved, with no question: the
+/// next start has it. Its tab shows a dot before its page is made, and it is
+/// saved once it can be, whether the person looked at it or not.
+///
+/// Red when the window asks about typing it keeps, or when a file nobody
+/// looked at since the start stays as it was.
+#[test]
+fn the_window_closes_over_changes_it_keeps() {
+    let mut open: Open = Open::with("typing_kept", &[("a.txt", "one\n"), ("b.txt", "two\n"), ("c.txt", "three\n")]);
+    let path: PathBuf = open.place.folder.join("a.txt");
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    set_read_only(&path, true);
+    open.show("b.txt");
+    assert!(open.program.may_close());
+    open.until_kept(&[("a.txt", "xone\n")]);
+    open.program.quitting();
+
+    open.start_again();
+    assert_eq!((page(&open.program).open_files(), page(&open.program).temporary_file()), (&["a.txt".to_string(), "b.txt".to_string()][..], Some("b.txt")));
+    assert_eq!((open.dots_and_crosses().0, open.unsaved().len()), (vec!["a.txt".to_string()], 0), "a dot, and no page yet");
+    open.show("c.txt");
+    assert_eq!(open.on_disk("a.txt"), b"one\n", "it is read-only still");
+    open.show("a.txt");
+    assert_eq!((open.text("a.txt").as_str(), open.unsaved()), ("xone\n", vec!["a.txt".to_string()]));
+
+    open.show("b.txt");
+    open.program.quitting();
+    set_read_only(&path, false);
+    open.start_again();
+    assert_eq!(open.dots_and_crosses().0, ["a.txt"]);
+    open.show("c.txt");
+    assert_eq!((open.on_disk("a.txt").as_slice(), open.dots_and_crosses().0.len()), (&b"xone\n"[..], 0), "saved with no page");
+    open.until_kept(&[]);
+}
+
+/// The program ends once what was typed is kept, however long that takes.
+///
+/// Red when the last letters of a large file are lost with the window.
+#[test]
+fn the_last_letters_are_kept_before_the_program_ends() {
+    let text: String = "a line of a large file\n".repeat(100_000);
+    let mut open: Open = Open::with("typing_last", &[("a.txt", &text)]);
+    open.show("a.txt");
+    set_read_only(&open.place.folder.join("a.txt"), true);
+    open.type_at_start("a.txt", "x");
+    open.program.quitting();
+    let kept: Vec<(String, String)> = open.kept();
+    assert_eq!(kept.iter().map(|(path, typed)| (path.as_str(), typed.len())).collect::<Vec<_>>(), [("a.txt", text.len() + 1)]);
+    set_read_only(&open.place.folder.join("a.txt"), false);
+}
+
+/// Where what was typed cannot be kept either, the window asks before it
+/// closes over it.
+#[test]
+fn the_window_asks_where_typing_cannot_be_kept() {
+    let mut open: Open = Open::with("typing_not_kept", &[("a.txt", "one\n")]);
+    // A file where its folder would be.
+    std::fs::write(open.place.data.join("unsaved"), "").expect("the file can be written");
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    set_read_only(&open.place.folder.join("a.txt"), true);
+    assert!(!open.program.may_close(), "the window asks");
+    frame(&mut open.program);
+    assert_eq!(open.program.ui().text_of(SHELL.closing_work), Some("Your changes in a.txt are not saved."));
+    assert!(open.program.back(), "Esc keeps it open");
+    frame(&mut open.program);
+    set_read_only(&open.place.folder.join("a.txt"), false);
+    assert!(open.program.may_close(), "saved by now");
+    assert_eq!(open.on_disk("a.txt"), b"xone\n");
 }
 
 /// A file deleted while it was typed in is not made again by itself: the bar

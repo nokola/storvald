@@ -14,6 +14,12 @@
 # Usage:
 #   pwsh scripts\start-times.ps1
 #   pwsh scripts\start-times.ps1 -Runs 20 -Compare C:\Windows\System32\notepad.exe -CompareClass Notepad
+#   pwsh scripts\start-times.ps1 -AsLeft D:\trial\one,D:\trial\many
+#
+# -AsLeft: folders to start in, each as `%LOCALAPPDATA%` of a PC of its own:
+# `<folder>\Storvald\tabs.json` says which project opens, with which files
+# side by side. Then start_lines.exe alone is timed, once for each. Each run
+# writes how its window was left there, as a start by hand does.
 #
 # Each program's window opens and is closed -Runs times. A run's first
 # start is printed and left out of the medians: it reads the program
@@ -26,7 +32,8 @@ param(
     [int]$Runs = 10,
     [string]$Compare = "",
     [string]$CompareClass = "Notepad",
-    [string]$Log = ""
+    [string]$Log = "",
+    [string[]]$AsLeft = @()
 )
 $src = @"
 using System;
@@ -55,10 +62,11 @@ public static class StartClock {
 
     // Every time is read from the system's clock and set against the
     // process's creation time as the kernel recorded it.
-    public static Result Run(string exe, string windowClass, string lastLine, int timeoutMs) {
+    public static Result Run(string exe, string windowClass, string lastLine, int timeoutMs, string asLeft = "") {
         SetThreadDpiAwarenessContext(new IntPtr(-4));
         var r = new Result();
         var psi = new ProcessStartInfo(exe); psi.UseShellExecute = false; psi.RedirectStandardError = true;
+        if (asLeft != "") { psi.Arguments = "--as-left"; psi.EnvironmentVariables["LOCALAPPDATA"] = asLeft; }
         var p = new Process(); p.StartInfo = psi;
         var arrived = new List<KeyValuePair<DateTime, string>>();
         object gate = new object();
@@ -122,6 +130,9 @@ $programs = @()
 if ($Compare) { $programs += @{ Name = (Split-Path $Compare -Leaf); Exe = $Compare; Class = $CompareClass; Last = '' } }
 $programs += @{ Name = 'storvald.exe'; Exe = "$release\storvald.exe"; Class = 'Window Class'; Last = 'none' }
 $programs += @{ Name = 'start_lines.exe (storvald.exe with its start lines)'; Exe = "$release\examples\start_lines.exe"; Class = 'Window Class'; Last = 'first gpu frame' }
+if ($AsLeft) {
+    $programs = foreach ($folder in $AsLeft) { @{ Name = "start_lines.exe --as-left, in $folder"; Exe = "$release\examples\start_lines.exe"; Class = 'Window Class'; Last = 'first gpu frame'; AsLeft = (Resolve-Path $folder).Path } }
+}
 foreach ($program in $programs) { if (-not (Test-Path $program.Exe)) { throw "not built: $($program.Exe) (see this script's first lines)" } }
 
 if ($Log) { Set-Content -Path $Log -Value "== START TIMES $(Get-Date -Format s), $Runs runs each, times in ms from the process's making" }
@@ -135,7 +146,7 @@ foreach ($program in $programs) {
     for ($run = 1; $run -le $Runs; $run++) {
         # storvald.exe prints no line and gives no wait mark: 1.5 s covers its start.
         $timeout = if ($program.Last -eq 'none') { 1500 } else { 6000 }
-        $result = [StartClock]::Run($program.Exe, $program.Class, $program.Last, $timeout)
+        $result = [StartClock]::Run($program.Exe, $program.Class, $program.Last, $timeout, [string]$program.AsLeft)
         $row = 'run {0,2}: window shown {1,6:F1}' -f $run, $result.Shown
         if ($result.Idle -ge 0) { $row += '  first wait for input {0,6:F1}' -f $result.Idle }
         # TurboDot writes `on screen` after the fact, right before its

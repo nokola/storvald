@@ -28,9 +28,9 @@ What it does:
 
 - **Many carets.** Each command is for all of them: typing, deleting, copying (each caret gets its own part back), moving by words.
 - **Undo a word at a time**, the carets too. `mark_saved` and `is_changed` say whether the text is as it was saved.
-- **The commands of VS Code**, by the same keys (`EditCommand` names the key beside each): lines moved and copied, comments in and out, the next same word, matching brackets, brackets and quotes that close by themselves.
+- **The commands of VS Code**, by the same keys (`EditCommand` names the key beside each): lines moved (to the depth of their new place) and copied, comments in and out, the next same word, matching brackets, brackets and quotes that close by themselves. `brackets_at` says which bracket belongs to the one at a place, for a mark around both.
 - **Any text as it is.** Windows and Unix line ends stay as the file has them, in one file too. An emoji of many parts is one letter. Letters being composed (Japanese, an accent typed before its letter) show in the text.
-- **What each word of code is**, for its color: 24 languages, each a table (`languages`), read a line at a time.
+- **What each word of code is**, for its color: 24 languages, each a table (`languages`), read a line at a time. A block in Markdown has the words of its own language; whoever shows the text may add languages of its own there (`words_beside`).
 - **Indentation as the file has it** (`Indent::of`): tabs, or two, three, four spaces.
 
 What it does not: draw, read keys, read files. It knows no font, so what depends on where letters stand (Up, Down, Home in a folded line) asks a `TextRows`, which whoever draws the text answers. One dependency, `unicode-segmentation`, says which letters belong together.

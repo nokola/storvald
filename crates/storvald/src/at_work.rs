@@ -1,7 +1,7 @@
 //! What ends when Storvald's window closes now: Claude in the middle of its
 //! turn, commands that run in terminals, and what was typed in a file that
-//! cannot be saved. The window asks before it closes over them (`shell_page`,
-//! docs/todo-claude.md/CL42).
+//! can neither be saved nor kept (`kept_typing`). The window asks before it
+//! closes over them (`shell_page`, docs/todo-claude.md/CL42).
 //!
 //! What waits for the person counts as nothing: a `claude` between two
 //! messages goes on from "Earlier" at the next start, and a shell with no

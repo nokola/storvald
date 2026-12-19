@@ -25,7 +25,8 @@
 //! sizes them.
 //!
 //! The page opens as it was left (`open_tabs`): its open folders, its open
-//! files, where each pane is, and where the tree was scrolled to.
+//! files, where each pane is, and where the tree was scrolled to. A file with
+//! typing that an earlier run could not save is open too (`kept_typing`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
-use crate::{AppState, ShownIn};
+use crate::{AppState, ShownIn, UnsavedFile};
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -1057,7 +1058,9 @@ impl ProjectPage {
     /// a page is made when its pane first shows, so a start with twenty
     /// files open makes one. A pane comes to show in many ways: its tab is
     /// picked, the one before it is closed or dragged away.
-    fn show_file_pages(&mut self, host: &mut Host<AppState>) {
+    ///
+    /// `is_start`: before the page's first frame (`FilePage::with_others`).
+    fn show_file_pages(&mut self, host: &mut Host<AppState>, is_start: bool) {
         for path in &self.open_files {
             if self.files_with_page.contains(path) {
                 continue;
@@ -1074,7 +1077,7 @@ impl ProjectPage {
                 } else if let Some(session) = session_of_chat(path).map(str::to_string) {
                     host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                 } else {
-                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due).to_type_in(is_typing_due));
+                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
                 }
                 self.files_with_page.insert(path.clone());
             }
@@ -1107,31 +1110,31 @@ impl ProjectPage {
     /// Returns whether all of it is now. The page of a file that cannot be
     /// saved says why.
     pub fn save_files(&mut self, host: &mut Host<AppState>) -> bool {
-        let unsaved: Vec<String> = ProjectPage::unsaved_in(host.app, &self.folder).map(str::to_string).collect();
+        let unsaved: Vec<String> = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
         for path in unsaved {
             self.save_file(host, &path);
         }
-        ProjectPage::unsaved_in(host.app, &self.folder).next().is_none()
+        host.app.unsaved_in(&self.folder).next().is_none()
     }
 
     /// `save_files` for the open file at `path`. True for one with no text.
+    ///
+    /// A file whose pane did not show yet has no page: what an earlier run kept
+    /// of it is saved with none.
     fn save_file(&self, host: &mut Host<AppState>, path: &str) -> bool {
-        let mut is_saved: bool = true;
+        let mut is_saved: Option<bool> = None;
         if let Some((_, content)) = ProjectPage::box_of(host, path) {
-            host.with_child_page(content, |file: &mut FilePage, host| is_saved = file.save(host));
+            host.with_child_page(content, |file: &mut FilePage, host| is_saved = Some(file.save(host)));
         }
-        is_saved
-    }
-
-    /// The open files of the project in `folder` with changes that are not on
-    /// the disk.
-    fn unsaved_in<'a>(app: &'a AppState, folder: &'a Path) -> impl Iterator<Item = &'a str> {
-        app.unsaved_files.iter().filter(move |file| file.project == folder).map(|file| file.path.as_str())
+        is_saved.unwrap_or_else(|| {
+            let file: UnsavedFile = UnsavedFile { project: self.folder.clone(), path: path.to_string() };
+            !host.app.kept_typing.files().contains(&file) || host.app.kept_typing.save(&file)
+        })
     }
 
     /// Picks the tab of a file that could not be saved: its page says why.
     pub fn show_unsaved(&mut self, host: &mut Host<AppState>) {
-        if let Some(path) = ProjectPage::unsaved_in(host.app, &self.folder).next().map(str::to_string) {
+        if let Some(path) = host.app.unsaved_in(&self.folder).next().map(str::to_string) {
             host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
         }
     }
@@ -1139,7 +1142,7 @@ impl ProjectPage {
     /// Whether a tab says something else of its file than is true now: that it
     /// is saved, or that it is not.
     fn are_dots_stale(&self, app: &AppState) -> bool {
-        !ProjectPage::unsaved_in(app, &self.folder).eq(self.unsaved_shown.iter())
+        !app.unsaved_in(&self.folder).eq(self.unsaved_shown.iter())
     }
 
     /// Shows a dot on the tab of each file that is not saved. One that was
@@ -1149,7 +1152,7 @@ impl ProjectPage {
         if !self.are_dots_stale(host.app) {
             return;
         }
-        self.unsaved_shown = ProjectPage::unsaved_in(host.app, &self.folder).map(str::to_string).collect();
+        self.unsaved_shown = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
         self.temporary_file = self.temporary_file.take().filter(|path| !self.unsaved_shown.contains(path));
         self.show_open_files(host);
     }
@@ -1263,7 +1266,7 @@ impl ProjectPage {
             }
             None => self.line_due = Some((path, line)),
         }
-        self.show_file_pages(host);
+        self.show_file_pages(host, false);
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when
@@ -1510,7 +1513,7 @@ impl Page<AppState> for ProjectPage {
     /// Writes the project's name and its folder's path, opens the lists, the
     /// folders and the files that were open, each pane where it was left, and
     /// starts to read what the folders hold. An open file that is gone is
-    /// left out.
+    /// left out, unless typing in it was kept.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
@@ -1524,12 +1527,19 @@ impl Page<AppState> for ProjectPage {
             host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
             self.open_files = left.open_files.iter().filter(|path| self.can_open(path)).cloned().collect();
-            self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path));
+            // One that is gone too: what was typed in it is all there is.
+            let unsaved: Vec<String> = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
+            for path in &unsaved {
+                if !self.open_files.contains(path) {
+                    self.open_files.push(path.clone());
+                }
+            }
+            self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path) && !unsaved.contains(path));
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.
             self.file_in_use = left.selected.as_deref().map(left_key).and_then(|key| key.path().map(str::to_string));
             self.show_open_files(host);
-            self.show_file_pages(host);
+            self.show_file_pages(host, true);
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| left_key(&left.top_row.as_ref()?.key).path().map(str::to_string));
         self.reading = Some((Reading::shown(self.ai_folders.clone(), ProjectPage::open_folders(host), top, self.todos_before.clone()), self.reads_of_rows));
@@ -1557,7 +1567,7 @@ impl Page<AppState> for ProjectPage {
     /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         self.follow_unsaved(host);
-        self.show_file_pages(host);
+        self.show_file_pages(host, false);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let is_first_wait: bool = !self.has_waited;
             self.has_waited = true;

@@ -32,6 +32,10 @@ fontique = { version = "0.14.0", default-features = false, features = ["fontconf
 # Version and switches: the ones parley's engine uses, so no new
 # crate is built.
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# Where a line of code may end, for the places of a caret in it
+# (`fixed_pitch`). Version and switches: the ones parley's engine uses, so
+# no new crate is built, and a line ends where parley ends it.
+icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Draws the pictures made of outlines (an SVG at the build) into the color
 # atlas, at the size a box shows them (`outline_pictures`). The version
 # TurboDot draws its CPU first frame with, so one copy is built.

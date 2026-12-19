@@ -119,17 +119,19 @@ impl Page<AppState> for ShellPage {
         }
     }
 
-    /// Asks before the window closes over Claude or a command at work, or over
-    /// changes that cannot be saved. A second close, with the question in view,
-    /// is a yes.
+    /// Asks before the window closes over Claude or a command at work. Changes
+    /// that cannot be saved are kept for the next start (`kept_typing`); it asks
+    /// over them where they cannot be kept either. A second close, with the
+    /// question in view, is a yes.
     fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
         ShellPage::save_shown_project(host);
         let at_work: AtWork = AtWork::of(host.app);
-        if self.question.is_some() || (at_work.is_nothing() && host.app.unsaved_files.is_empty()) {
+        let is_kept: bool = host.app.unsaved_files.is_empty() || host.app.kept_typing.settle();
+        if self.question.is_some() || (at_work.is_nothing() && is_kept) {
             return true;
         }
         self.question = Some(Question { is_focus_due: true });
-        let names: Vec<&str> = host.app.unsaved_files.iter().map(|file| file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path)).collect();
+        let names: Vec<&str> = host.app.unsaved_files.iter().filter(|_| !is_kept).map(|file| file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path)).collect();
         let work: Vec<String> = [at_work.in_words(), unsaved_in_words(&names)].into_iter().filter(|words| !words.is_empty()).collect();
         host.ui.set_text(NAMES.closing_work, &work.join(" "));
         host.ui.set_text(NAMES.closing_ask, if at_work.claudes > 0 { "Close Storvald anyway? You can continue the conversation later." } else { "Close Storvald anyway?" });
@@ -168,7 +170,7 @@ impl Page<AppState> for ShellPage {
                 if host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone()))) {
                     ShellPage::save_shown_project(host);
                 }
-                if host.app.unsaved_files.iter().any(|file| file.project == Path::new(&path)) {
+                if host.app.unsaved_in(Path::new(&path)).next().is_some() {
                     self.show_project(host, Path::new(&path));
                     host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
                     return;

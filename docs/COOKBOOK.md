@@ -4710,6 +4710,10 @@ let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
   `set_text` is another text: its undo is gone.
 - **Your page's shortcuts come first.** A `Page::shortcut` that takes Ctrl+S
   gets it while the text has the keyboard.
+- **Keep what is not saved** a moment after it was typed, in your program's own
+  folder: a program that is ended by force loses nothing then. At the next
+  start show the file as it was with `set_text`, and put the typing back with
+  `edit_text`: Ctrl+Z still takes it out.
 - Ctrl+Tab still goes to the next tab; Tab indents.
 
 ## How do I show pictures and tables in Markdown?

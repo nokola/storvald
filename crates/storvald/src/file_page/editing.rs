@@ -5,6 +5,10 @@
 //! another file, another page or another program. What another program
 //! writes into the file meanwhile comes in as one step of undo; lines that
 //! both changed wait for an answer, and until then nothing is saved.
+//!
+//! What is not saved is kept for the next start of Storvald (`kept_typing`), a
+//! second after it was typed: a file that comes back then has it as one step
+//! of undo, over what the disk holds by now.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +17,7 @@ use turbodot::gogo::SourceByte;
 use turbodot::prelude::*;
 
 use super::{FilePage, MAX_TEXT_BYTES, NAMES};
+use crate::kept_typing::Kept;
 use crate::merge::{Clash, Keep, Merged, merge};
 use crate::preview_page::is_gogo;
 use crate::text_file::{Encoding, Stamp, TextFile, write_text};
@@ -22,6 +27,10 @@ use crate::{AppState, UnsavedFile};
 /// each side of one.
 const MOST_CLASHES: usize = 4;
 const MOST_LINES: usize = 12;
+
+/// How long after a letter the text is kept for the next start of Storvald.
+/// Each time writes all of the text, so it is not done at each letter.
+const KEEP_AFTER_SECS: f32 = 1.0;
 
 /// What a file that shows as text holds on the disk, as far as its page
 /// knows.
@@ -71,6 +80,11 @@ pub(super) enum Trouble {
 
 /// What the bar says over a file that shows and cannot be typed in.
 const READ_ONLY_NOTE: &str = "This file is not written in UTF-8, so you can only read it here: a save would spoil its letters.";
+
+/// The changes of `merged`, as a Document takes them.
+fn edits_of(merged: &Merged) -> impl Iterator<Item = (std::ops::Range<SourceByte>, &str)> {
+    merged.edits.iter().map(|(range, new)| (SourceByte(range.start)..SourceByte(range.end), new.as_str()))
+}
 
 /// The places that both changed, as Markdown: each with the two sides.
 fn clash_text(clashes: &[Clash]) -> String {
@@ -126,6 +140,54 @@ impl FilePage {
             find.are_places_stale = true;
         }
         self.tell_unsaved(host);
+        if self.is_listed_unsaved {
+            self.keep_in_secs.get_or_insert(KEEP_AFTER_SECS);
+        }
+    }
+
+    /// The file, as Storvald lists those that are not saved.
+    pub(super) fn unsaved_file(&self) -> UnsavedFile {
+        UnsavedFile { project: self.folder.clone(), path: self.path.clone() }
+    }
+
+    /// Keeps the typing once its time has come (`KEEP_AFTER_SECS`).
+    pub(super) fn keep_in_time(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        if let Some(secs) = &mut self.keep_in_secs {
+            *secs -= dt_sec;
+            if *secs <= 0.0 {
+                self.keep_typing(host);
+            }
+        }
+    }
+
+    /// Keeps what was typed for the next start of Storvald, when it changed
+    /// since that was done last.
+    fn keep_typing(&mut self, host: &mut Host<AppState>) {
+        if self.keep_in_secs.take().is_none() || !self.is_unsaved(host) {
+            return;
+        }
+        let Some(disk) = &self.disk else { return };
+        let kept: Kept = Kept { project: self.folder.clone(), path: self.path.clone(), encoding: disk.encoding, on_disk: disk.text.to_string(), typed: self.text(host).to_string() };
+        host.app.kept_typing.keep(kept);
+    }
+
+    /// Puts `typed`, what an earlier run of Storvald kept of this file, back
+    /// into its text as one step of undo. Then comes what the disk holds `now`:
+    /// another program may have written the file since, or deleted it.
+    pub(super) fn bring_back(&mut self, host: &mut Host<AppState>, typed: &str, now: Option<OnDisk>) {
+        // A Markdown file comes back as it is written: there it was typed in.
+        let is_focus_due: bool = self.is_text_focus_due;
+        self.show_source(host, true);
+        self.is_text_focus_due = is_focus_due;
+        let back: Merged = merge(self.text(host), self.text(host), typed, None);
+        host.ui.edit_text(NAMES.code, edits_of(&back)).expect("whole lines of the text, none over another");
+        self.text_changed(host);
+        // It is kept as it is.
+        self.keep_in_secs = None;
+        self.take_again(host, now);
+        if !self.is_unsaved(host) {
+            host.app.kept_typing.forget(&self.unsaved_file());
+        }
     }
 
     /// Lists the file among those that are not saved, or takes it out: its
@@ -144,10 +206,12 @@ impl FilePage {
         if std::mem::replace(&mut self.is_listed_unsaved, is_unsaved) == is_unsaved {
             return;
         }
-        let file: UnsavedFile = UnsavedFile { project: self.folder.clone(), path: self.path.clone() };
+        let file: UnsavedFile = self.unsaved_file();
         if is_unsaved {
             host.app.unsaved_files.push(file);
         } else {
+            self.keep_in_secs = None;
+            host.app.kept_typing.forget(&file);
             host.app.unsaved_files.retain(|unsaved| *unsaved != file);
         }
     }
@@ -155,8 +219,20 @@ impl FilePage {
     /// Saves what was typed, with what another program wrote meanwhile.
     ///
     /// Returns whether all of it is on the disk now. When not, the bar over
-    /// the text says why.
+    /// the text says why, and it is kept for the next start.
     pub fn save(&mut self, host: &mut Host<AppState>) -> bool {
+        // The typing of an earlier run does not show yet.
+        if self.waits_for_typing {
+            return false;
+        }
+        let is_saved: bool = self.save_now(host);
+        if !is_saved {
+            self.keep_typing(host);
+        }
+        is_saved
+    }
+
+    fn save_now(&mut self, host: &mut Host<AppState>) -> bool {
         if !self.is_unsaved(host) {
             return true;
         }
@@ -217,7 +293,13 @@ impl FilePage {
     /// answer.
     fn bring_in(&mut self, host: &mut Host<AppState>, theirs: OnDisk) {
         let Some(disk) = &self.disk else { return };
-        let merged: Merged = if disk.text == theirs.text { Merged::default() } else { merge(&disk.text, self.text(host), &theirs.text, None) };
+        if disk.text == theirs.text {
+            // Written anew as it was, or never.
+            self.disk = Some(theirs);
+            self.trouble = None;
+            return;
+        }
+        let merged: Merged = merge(&disk.text, self.text(host), &theirs.text, None);
         self.put(host, &merged, &theirs);
         if merged.clashes.is_empty() {
             self.disk = Some(theirs);
@@ -237,8 +319,7 @@ impl FilePage {
     /// Changes the text as `merged` says. It is saved when it then says what
     /// `on_disk` does.
     fn put(&mut self, host: &mut Host<AppState>, merged: &Merged, on_disk: &OnDisk) {
-        let edits = merged.edits.iter().map(|(range, new)| (SourceByte(range.start)..SourceByte(range.end), new.as_str()));
-        host.ui.edit_text(NAMES.code, edits).expect("whole lines of the text, none over another");
+        host.ui.edit_text(NAMES.code, edits_of(merged)).expect("whole lines of the text, none over another");
         self.must_save = *self.text(host) != *on_disk.text;
         if !self.must_save {
             host.ui.runtime.mark_saved(NAMES.code);

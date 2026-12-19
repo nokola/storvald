@@ -48,6 +48,7 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "letter_typed", what: "letter is typed into the middle of that code, and the frame after", run: letter_typed },
     Scenario { name: "line_typed", what: "Enter is pressed there, and the frame after", run: line_typed },
     Scenario { name: "long_line_letter_typed", what: "letter is typed into the middle of a megabyte of JSON that is one line, and the frame after", run: long_line_letter_typed },
+    Scenario { name: "many_carets_down", what: "Down with a caret at each of 28,000 places of that line, and the frame after", run: many_carets_down },
     Scenario { name: "field_letter_typed", what: "letter is typed into a field of 2 KB in many lines, and the frame after", run: field_letter_typed },
     Scenario { name: "color_code", what: "a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown", run: color_code },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
@@ -437,11 +438,33 @@ fn letter_typed() -> Counts {
 }
 
 fn long_line_letter_typed() -> Counts {
+    typed_letter(long_line_program())
+}
+
+/// The code page with a megabyte of JSON that is one line, typed in.
+fn long_line_program() -> (Program<AppState>, usize) {
     let mut json: String = "[".to_string();
     for index in 0..28_000 {
         json.push_str(&format!("{{\"total\":{index},\"of\":[1,22,\"x\"]}},"));
     }
-    typed_letter(typing_program(json, ['a', 'b', 'c', 'e', 'f'].map(Key::Char)))
+    typing_program(json, ['a', 'b', 'c', 'e', 'f'].map(Key::Char))
+}
+
+fn many_carets_down() -> Counts {
+    let (mut program, _) = long_line_program();
+    let word: usize = program.ui().source_of(CODE.file).and_then(|code| code.find("total")).expect("a word of the line");
+    program.ui_mut().runtime.select_places(CODE.file, SourceByte(word)..SourceByte(word + "total".len()));
+    frame(&mut program);
+    program.key(Key::Char('l'), Mods { ctrl: true, shift: true, ..Mods::NONE });
+    frame(&mut program);
+    let carets = |program: &Program<AppState>| program.ui().runtime.selection_start(CODE.file);
+    let before: Option<SourceByte> = carets(&program);
+    let counts: Counts = counted(|| {
+        program.key(Key::Down, Mods::NONE);
+        frame(&mut program);
+    });
+    assert_ne!(carets(&program), before, "they moved");
+    counts
 }
 
 /// One letter more in `program`, whose code is `len` long.

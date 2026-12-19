@@ -15,17 +15,19 @@ mod editing;
 mod replace;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
 use turbodot::prelude::*;
 
-use crate::AppState;
+use crate::{AppState, UnsavedFile};
 use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
 use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
 use crate::ai_files::path_text;
+use crate::kept_typing::Kept;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::sessions::stamp_now;
@@ -166,15 +168,19 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
         };
     }
     match TextFile::of(bytes) {
-        Some(file) => {
-            let on_disk: OnDisk = OnDisk::of(&file, stamp);
-            match ending.as_str() {
-                "md" | "markdown" => FileContent::Markdown(markdown.read_markdown(file.text), Some(on_disk)),
-                _ => FileContent::Text(code.read_code(file.text, syntax_of(path)), on_disk),
-            }
-        }
+        Some(file) => text_content(path, OnDisk::of(&file, stamp), markdown, code),
         // A sound of a program's `assets/` has its import settings.
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file."), settings()),
+    }
+}
+
+/// The text of the file at `path`, which the disk holds as `on_disk` says:
+/// Markdown as it reads, any other text in the colors of its language.
+fn text_content(path: &Path, on_disk: OnDisk, markdown: &TextReader, code: &TextReader) -> FileContent {
+    let text: String = on_disk.text.to_string();
+    match ending_of(path).as_str() {
+        "md" | "markdown" => FileContent::Markdown(markdown.read_markdown(text), Some(on_disk)),
+        _ => FileContent::Text(code.read_code(text, syntax_of(path)), on_disk),
     }
 }
 
@@ -354,6 +360,9 @@ struct Find {
 enum Answer {
     /// The file, to show in full.
     Content(Box<FileContent>),
+    /// What an earlier run of Storvald kept of it: the text the typing began
+    /// with, that with what was typed, and what the disk holds now.
+    Typed(Box<FileContent>, String, Option<OnDisk>),
     /// What it holds now, for a text that shows already
     /// (`FilePage::take_again`).
     Again(Option<OnDisk>),
@@ -418,18 +427,38 @@ pub struct FilePage {
     own: Option<OwnFile>,
     /// What "Copy it there" writes, while the bar asks for it.
     offer: Option<Offer>,
+    /// When the typing is kept for the next start. `None` while it is, or there
+    /// is none.
+    keep_in_secs: Option<f32>,
+    /// What an earlier run kept of this file is read, and does not show yet.
+    waits_for_typing: bool,
+    /// It opens with other files (`with_others`).
+    is_with_others: bool,
+    /// Until when the first frame waits for the file, then.
+    waits_until: Option<Instant>,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None }
     }
 
     /// The page of the file, open to type in once its text shows
     /// (`start_typing`).
     pub fn to_type_in(mut self, is_due: bool) -> FilePage {
         self.is_typing_due = is_due;
+        self
+    }
+
+    /// The page of a file that opens with others, before the next frame: it
+    /// waits for its file in that frame, not when it is made.
+    ///
+    /// Needed at the start with five files side by side: the five are read at
+    /// once then, and the window waits for the slowest. One after another took
+    /// 50 ms.
+    pub fn with_others(mut self, is_with_others: bool) -> FilePage {
+        self.is_with_others = is_with_others;
         self
     }
 
@@ -534,6 +563,8 @@ impl FilePage {
         // One of Storvald's own lies in the program, not on the disk.
         let carried: Option<String> = carried_text(&self.path);
         let has_source: bool = self.has_source;
+        let kept: Option<PathBuf> = if has_source { None } else { host.app.kept_typing.place_of(&self.unsaved_file()) };
+        self.waits_for_typing = kept.is_some();
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
@@ -541,7 +572,13 @@ impl FilePage {
             let _ = to_page.send(match carried {
                 Some(text) => Answer::Content(Box::new(FileContent::Markdown(markdown.read_markdown(text), None))),
                 None if has_source => Answer::Again(OnDisk::read(&file)),
-                None => Answer::Content(Box::new(read_file(&project, &file, &markdown, &code))),
+                None => match kept.and_then(|place| Kept::read(&place)) {
+                    Some(kept) => {
+                        let began_with: OnDisk = OnDisk { text: Arc::from(kept.on_disk), encoding: kept.encoding, stamp: None, is_exact: true };
+                        Answer::Typed(Box::new(text_content(&file, began_with, &markdown, &code)), kept.typed, OnDisk::read(&file))
+                    }
+                    None => Answer::Content(Box::new(read_file(&project, &file, &markdown, &code))),
+                },
             });
         });
         self.reading = Some(of_thread);
@@ -562,7 +599,12 @@ impl FilePage {
             Err(RecvTimeoutError::Disconnected) => Answer::Content(Box::new(FileContent::Note("Storvald can't read this file now.".to_string(), None))),
         };
         self.reading = None;
+        self.waits_for_typing = false;
         match answer {
+            Answer::Typed(content, typed, now) => {
+                self.show_content(host, *content);
+                self.bring_back(host, &typed, now);
+            }
             Answer::Again(now) => self.take_again(host, now),
             // Its text came to be typed in while it was read ("Edit"): what it
             // holds now is asked for that.
@@ -911,14 +953,19 @@ impl Page<AppState> for FilePage {
         if self.own.is_some() || is_carried(&self.path) {
             self.show_offer_bar(host);
         }
-        self.follow_file(host, WAIT_FOR_FILE);
+        if self.is_with_others {
+            self.waits_until = Some(Instant::now() + WAIT_FOR_FILE);
+        }
+        self.follow_file(host, if self.is_with_others { Duration::ZERO } else { WAIT_FOR_FILE });
     }
 
     /// Takes what a read brought, and finds the words of the find bar again in
-    /// a text that changed.
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.follow_file(host, Duration::ZERO);
+    /// a text that changed. Keeps what was typed a moment ago.
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        let wait: Duration = self.waits_until.take().map_or(Duration::ZERO, |until| until.saturating_duration_since(Instant::now()));
+        self.follow_file(host, wait);
         self.find_again(host);
+        self.keep_in_time(host, dt_sec);
     }
 
     /// Another tab or another page shows in its place.
@@ -939,13 +986,15 @@ impl Page<AppState> for FilePage {
     /// Its pane is closed: nothing of it waits to be saved any more.
     fn left(&mut self, host: &mut Host<AppState>) {
         if self.is_listed_unsaved {
-            host.app.unsaved_files.retain(|file| file.project != self.folder || file.path != self.path);
+            let file: UnsavedFile = self.unsaved_file();
+            host.app.kept_typing.forget(&file);
+            host.app.unsaved_files.retain(|unsaved| *unsaved != file);
             host.app.typed_gogo.saved(&self.file());
         }
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading()
+        self.is_reading() || self.keep_in_secs.is_some()
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
