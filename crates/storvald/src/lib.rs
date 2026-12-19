@@ -67,6 +67,7 @@ pub mod chat_page;
 pub mod chat_text;
 pub mod claude_code;
 pub mod conversations;
+pub mod file_names;
 pub mod file_page;
 pub mod home_page;
 pub mod kept_typing;

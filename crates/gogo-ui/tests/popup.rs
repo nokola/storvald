@@ -477,6 +477,38 @@ fn each_row_of_a_repeat_has_its_own_popup() {
     assert_eq!(menu, RectEpx::new(60.0, 40.0, 50.0, 40.0), "right of the second row's Check");
 }
 
+/// Red when a Popup stays on the page after the box it is written in is gone:
+/// it would lie in the page's corner, and take the presses there.
+#[test]
+fn a_popup_goes_with_a_box_that_is_gone() {
+    let src: &str = "View v width=fill, height=fill {
+    Column room halign=left, valign=top {
+        Rectangle first width=60, height=40, color=#202020FF
+        Layers box width=60, height=40 {
+            Popup menu side=right, align=start {
+                Panel plate width=50, height=40, background=#FFFFFFFF, interactive=true
+            }
+        }
+    }
+}";
+    let mut fx = Fx::new(src);
+    let (room, menu): (NodeId, NodeId) = (fx.id("room"), fx.id("menu"));
+    let place = RectEpx::new(60.0, 40.0, 50.0, 40.0);
+    assert_eq!(fx.kept.rects()[menu.index()], place);
+    let draws: usize = fx.draws.len();
+    for _ in 0..2 {
+        fx.rt.set_prop(room, gogo_ui::prop::VISIBILITY, gogo_ui::prop::Visibility::Gone);
+        fx.frame();
+        assert!(fx.draws.is_empty(), "{:?}", fx.draws);
+        for corner in [PointEpx::new(5.0, 5.0), PointEpx::new(80.0, 60.0)] {
+            assert_eq!(gogo_ui::hit(&fx.page, fx.kept.frame(), corner, false), None);
+        }
+        fx.rt.set_prop(room, gogo_ui::prop::VISIBILITY, gogo_ui::prop::Visibility::Visible);
+        fx.frame();
+        assert_eq!((fx.kept.rects()[menu.index()], fx.draws.len()), (place, draws));
+    }
+}
+
 /// No node between a Popup and the page's root fades or cuts it: a
 /// half see-through bar with `clip_contents=true` shows its menu whole
 /// and solid.

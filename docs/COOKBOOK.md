@@ -1103,9 +1103,16 @@ number is:
                     self.pressed = Some(path);
                 }
                 Handler::FilePressed(_) => {}
+                // Picked in a row's menu, with the key of the row that was
+                // clicked, whichever is picked.
+                Handler::CopyPath(ItemKey::Str(path)) => host.platform.copy_text(&path),
+                Handler::CopyPath(_) => {}
+                Handler::CloseFolders(_) => host.ui.set_opened_keys(NAMES.files, &[]),
             }
 ```
 
+- **The last two** are what a right click on a row offers: see "How do I
+  open a menu with a right click?".
 - **A folder read when it is first opened** is a row with no rows after
   it yet. Opening it raises `on:open=` with `true`; the page reads the
   folder and hands the rows again. The folder is open already, and the
@@ -4197,6 +4204,58 @@ under it. That is a page (`PageKind::Overlay`), opened with
 `host.nav.go`.
 
 (`examples/notes` has this menu on its first page, under "More".)
+
+## How do I open a menu with a right click?
+
+Write a `Menu` inside what it is about. Each kind of row has its own, in
+its template:
+
+```gogo
+View page {
+    Tree files width=240, height=fill {
+        template TreeItem for_type=folder, $title="" {
+            Label text=$title, height=24
+            Menu {
+                MenuItem text="New file", on:activate=NewFile
+            }
+        }
+        template TreeItem for_type=file, $title="" {
+            Label text=$title, height=24
+            Menu {
+                MenuItem text="Rename", keys=F2, on:activate=RenameFile
+                MenuItem text="Copy path", on:activate=CopyPath
+            }
+        }
+        empty { Label text="No files" }
+        repeat rows by $item.path {
+            TreeItem type=$item.type, leaf=$item.is_file, title=$item.title
+        }
+    }
+}
+```
+
+The handler gets the key of the row that was clicked, whichever is
+picked:
+
+```rust
+                Handler::CopyPath(ItemKey::Str(path)) => host.platform.copy_text(&path),
+```
+
+- `keys=` shows at the right of the words, and works on the picked row
+  without the menu: F2 renames it.
+- An item that only some rows have reads a field of the row:
+  `visibility=$can_rename`, with `gone` or `visible` in the item.
+- Two kinds of row with the same menu: make the Menu a widget's body, and
+  place the widget in both templates.
+- Items your code knows: a `repeat` of `MenuItem`s in the Menu, filled
+  when the Menu's `on:open=` is heard.
+- The row has a line around it while its menu is open. For a look of your
+  own, write `when menu_opened background=#2C2F38` on the `TreeItem`.
+- A finger held still on the row, the keyboard's menu key and Shift+F10
+  open it too, with no word in the file.
+
+A menu that opens beside a button on a tap is a `Popup`, above. The
+tour's tree page (`examples/tour/ui/tree_page.gogo`) has a row's menu.
 
 ## How do I turn a camera with the mouse (hide the cursor, like a game)?
 

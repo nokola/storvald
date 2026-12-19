@@ -1574,6 +1574,7 @@ paste.
 Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`.
 A Grid cell adds `col_span`, `row_span`; a Tiles cell adds `span`, `full_row`.
 A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`.
+A `Menu` takes these less `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `visibility`, `overlay`, `seat`.
 A `Splitter` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `overlay`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `touch_target`, `reveal_x`, `reveal_y`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`.
 A `Pane` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `visibility`, `overlay`, `seat`.
 A `ListItem` takes these less `valign`, `aspect`, `overlay`.
@@ -1602,6 +1603,8 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
 | `Gradient` | `stops`, `fill`, `angle`, `repeat`, `from`, `to`, `corner_radius` |
 | `Surface` | `draw`, `fit`, `window`, `sampling`, `clip_contents`, `depth`, `capture_mouse` |
 | `Popup` | `side`, `align` |
+| `Menu` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `spacing` |
+| `MenuItem` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `text`, `font_size`, `font_color`, `bold`, `italic`, `tap_pulse`, `keys` |
 | `Splitter` | `color`, `thickness` |
 | `Divider` | `color`, `thickness` |
 | `Dock` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom` |
@@ -1683,6 +1686,29 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   `Other`, and `PropKey::word` is never folded into its callers: a word
   in the middle, and that function folded into the check of a list's
   rows, each cost 0.2 to 0.4 % of a list's open in instructions.
+
+### Added 2026-12-19 (user): `Menu` and `MenuItem`, what a right click opens
+
+- **A kind of its own, not a Popup with a word.** A Popup is placed
+  against its parent and shown by the file; a Menu is placed at the mouse,
+  shown by gogo, closed by a press beside it, and walked with the keys.
+  None of it is written in the file, so none of it is forgotten there.
+- **Written where it belongs.** The user: "what if we have different
+  context menus based on item?" A Menu in each `template` says it, and
+  the innermost one under the mouse opens. No word names a Menu from
+  somewhere else.
+- **One Menu for all rows.** The build lifts a row's Menu to the page's
+  root (`compile/menu.rs`) and keeps where its line is written
+  (`Page::menus`, `Page::written_in`): the names, the handlers and the
+  row's fields are those of that place. Opened, it keeps the row's key
+  (`Runtime::menu`), so a `Delete` picked after the rows changed still
+  deletes the file the menu was opened on.
+- **`keys=` on the item**, not a list of shortcuts elsewhere: what the
+  menu shows and what the key does cannot differ. They are heard by the
+  node that has the keyboard and the nodes around it, so they need no
+  scope word.
+- **A `keys=` is refused when it would be taken from typing**: a letter
+  with nothing held, and Ctrl+C, Ctrl+X, Ctrl+V.
 
 ### Added 2026-12-18 (user): `Divider`, and one rule from epx to pixels for each kind of thing drawn
 

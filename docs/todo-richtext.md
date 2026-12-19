@@ -2556,7 +2556,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       test run. Pictures: `target/pictures/typing_*.png`.
     - Found by the pictures: the places Ctrl+F lights were as many letters off
       as were typed, as the Document moved them twice.
-    - Not built: a new file, a file renamed or deleted from the tree (RT8.11).
+    - A new file, a file renamed or deleted from the tree: since RT8.11.
       What was typed and not saved outlives a Storvald that is ended by force
       since RT8.12.
   - RT8.4 SHIPPED 2026-12-19 by Claude: 24 languages, each a
@@ -2690,6 +2690,25 @@ For goal 5, PROPOSED by Claude, not agreed:
       `repeat` in it for items known at run time, filled in `on:open=`. gogo
       makes it once, not once a row.
     - DECIDED 2026-12-19 (the user): "Go b".
+    - SHIPPED 2026-12-19 (Claude): `Menu` and `MenuItem` in gogo
+      (`docs/REFERENCE.md#menu`), and in Storvald a menu on each file and
+      folder (`crates/storvald/ui/file_menu.gogo`) and on the row "Files". A
+      file in Todos or in "Skills & rules" has "Copy path" alone. A new file
+      goes into the folder that was clicked, or beside the file, and opens to
+      type in.
+    - What keeps a name from being one stands under the field while it is
+      typed. A press beside the field takes the name, as in VS Code.
+    - A renamed file that is open stays where it was, at the same line and
+      caret; its steps of undo are gone. What was typed in it is saved first.
+    - The question says "Permanently delete …" on a drive with no bin: a
+      stick, a memory card, a drive of another PC. Windows asks itself where
+      a file is too large for the bin, or the bin is turned off.
+    - Found by the pictures, and fixed in gogo: a `Popup` in a box that is gone
+      stayed on the page, in its corner; `theme { Button corner_radius=6 }`
+      drew square corners.
+    - Not built: a menu on a tab and in the text ("not yet"); a deleted file
+      brought back by Ctrl+Z in the side pane; cut, copy and paste of files, or
+      a file dragged into another folder.
 
     **RT8.12 What is typed and not saved outlives Storvald**, as VS Code's "hot
     exit". A second after a letter it lies in Storvald's own folder; it is
@@ -2722,6 +2741,7 @@ For goal 5, PROPOSED by Claude, not agreed:
       together, 10 ms at most. The picture shows about 40 ms after the window.
     - What is left is the side pane's rows (17 ms) and the five texts' own
       lines.
+      - Timed part by part the same day: `docs/todo-perf.md`, PF19.
 
     **RT8.14 Many thousand carets at once** (ASKED 2026-12-19, the user: "Fix
     the 28000 carpets perf too"): Ctrl+Shift+L in one line of 1 MB puts

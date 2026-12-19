@@ -28,7 +28,7 @@ use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
 pub use crate::prop::ClipText;
 use crate::rich::Tap;
-use crate::runtime::{DISABLED, ResolveChanges, Resolved, SELECTED};
+use crate::runtime::{DISABLED, MENU_OPENED, ResolveChanges, Resolved, SELECTED};
 use crate::scroll_bar::{BarLook, bars_of};
 use crate::tree::PlacedTree;
 use crate::units::*;
@@ -363,6 +363,11 @@ pub const DEFAULT_TEXT_COLOR: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srg
 // everywhere. A file restyles any of it with the ordinary words.
 /// A text-only Button's plate: gray 0.1 at 0.6 (Godot's default theme).
 pub const DEFAULT_BUTTON_BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]);
+/// A Menu's plate and its edge: dark under the white words of its items.
+pub const MENU_BACKGROUND: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x26, 0x27, 0x2B, 0xFF]);
+pub const MENU_EDGE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x4A, 0x4C, 0x52, 0xFF]);
+/// How solid a MenuItem's keys are beside its words.
+const MENU_KEYS_OPACITY: f32 = 0.6;
 /// The Check box / Radio ring outline.
 pub const MARK_BORDER_EPX: Epx = Epx(1.5);
 /// The Radio's inner dot when selected.
@@ -993,7 +998,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // Per-corner radii: the file-order walk decides — the uniform
     // `corner_radius=` writes all four, a per-corner key after it wins
     // that corner, a uniform after a per-corner key stomps it back.
-    let corners = corner_set(page, res, id);
+    let corners = corner_set(page, res, id, corner);
     let uniform = corners[0] == corners[1] && corners[1] == corners[2] && corners[2] == corners[3];
     // `border_dash=`: the dash/gap lengths in border_thickness units (WPF
     // StrokeDashArray; an odd list repeats to even out). A dashed plate
@@ -1072,7 +1077,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // a plain box costs no quad. The kinds listed paint their own plate
     // (a Button's default chrome, a Slider's track, an Input's dark box)
     // or ARE their fill (Rectangle, Circle, Gradient).
-    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
+    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Menu | Kind::MenuItem | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
         if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
@@ -1181,6 +1186,40 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     font: res.font(page, id).unwrap_or(NO_STR),
                     clip: ClipText::NoClip,
                 });
+            }
+        }
+        // Over the page, so it has a plate and an edge of its own.
+        Kind::Menu => {
+            let plate: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(MENU_BACKGROUND, opacity));
+            let has_edge: bool = res.prop(page, id, PropKey::BorderThickness).is_some();
+            let edge_color: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::BorderColor, opacity).unwrap_or(mul_alpha(MENU_EDGE, opacity));
+            plate_quad(out, rect, plate, if has_edge { border } else { Epx(1.0) }, edge_color);
+        }
+        Kind::MenuItem => {
+            if let Some(plate) = tinted(page, res, id, PropKey::Background, opacity) {
+                plate_quad(out, rect, plate, border, border_color);
+            } else if border > Epx(0.0) {
+                plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
+            }
+            let mut words = |text: StrId, key: KeyId, halign: TextAlign, color: Color_Straight_Srgb_4xU8_RGBA| {
+                push_shown(out, Draw::Text {
+                    rect: text_rect,
+                    text,
+                    key,
+                    font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
+                    color,
+                    halign,
+                    valign: TextAlign::Center,
+                    wrap: false,
+                    font: res.font(page, id).unwrap_or(NO_STR),
+                    clip: ClipText::NoClip,
+                });
+            };
+            if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+                words(text, key, TextAlign::Start, text_color());
+            }
+            if let Some(keys) = crate::menu::keys_text(page, res, id) {
+                words(keys, NO_KEY, TextAlign::End, mul_alpha(text_color(), MENU_KEYS_OPACITY));
             }
         }
         Kind::Rectangle => {
@@ -1529,6 +1568,15 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
         }
         _ => {}
+    }
+    // What the open Menu is about has a line around it, where the file says
+    // no look of its own for it (`when menu_opened`).
+    if state & MENU_OPENED != 0 && !page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize].iter().any(|when| when.state == State::MenuOpened) {
+        let accent: Color_Straight_Srgb_4xU8_RGBA = match page.kind_default(Kind::Menu, PropKey::Color, NO_STR) {
+            Some(Value::VColor(accent)) => accent,
+            _ => palette_color("accent").unwrap_or(DEFAULT_TEXT_COLOR),
+        };
+        plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, Epx(1.0), mul_alpha(accent, opacity));
     }
 
     // Children move with their parent: they inherit this walk's transform
@@ -2187,7 +2235,7 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
             // a `behavior slider` instance root (GP52): its WHOLE row is
             // the gesture surface, paint or no paint under the finger.
             let interactive = res.bool(page, id, PropKey::Interactive);
-            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || node.kind.is_scroller() || matches!(node.kind, Kind::Slider | Kind::Input) || page.behaviors.iter().any(|b| b.root == id)));
+            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || node.kind.is_scroller() || matches!(node.kind, Kind::Slider | Kind::Input | Kind::Menu) || page.behaviors.iter().any(|b| b.root == id)));
             if !takes_input {
                 continue;
             }
@@ -2794,9 +2842,14 @@ impl DrawCache {
 /// The four corner radii after the file-order walk (static props, then
 /// `when` overrides): the uniform key writes all four, a per-corner key
 /// writes its one, later wins. Values follow `$refs` through the theme.
-fn corner_set(page: &Page, res: &Resolved, id: NodeId) -> [Epx; 4] {
-    let mut c: [Epx; 4] = [Epx::ZERO; 4];
+///
+/// `uniform`: the node's `corner_radius=`, from wherever it has it. One from a
+/// theme's line for its kind (`theme { Button corner_radius=6 }`) comes before
+/// every word of the node's own.
+fn corner_set(page: &Page, res: &Resolved, id: NodeId, uniform: Epx) -> [Epx; 4] {
     let node = &page.nodes[id];
+    let of_kind: Epx = if uniform > Epx::ZERO { page.kind_default(node.kind, PropKey::CornerRadius, res.variant).and_then(|value| crate::runtime::shown_for_key(page, res.variant, value, PropKey::CornerRadius).as_len()).unwrap_or(Epx::ZERO) } else { Epx::ZERO };
+    let mut c: [Epx; 4] = [of_kind; 4];
     let apply = |c: &mut [Epx; 4], key: PropKey, value: Value| {
         // The key first: most of a node's properties are no corner, and
         // those are not looked up in the theme.

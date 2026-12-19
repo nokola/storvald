@@ -139,7 +139,10 @@ fn align_of(page: &Page, look: &Resolved, popup: NodeId) -> PopupAlign {
 /// same rectangles it moves nothing the second time, as each Popup is
 /// then where it belongs; called on rectangles of another look it reads
 /// the wrong parent.
-pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: RectEpx, rects: &mut [RectEpx]) {
+///
+/// `menu`: the open `Menu` and where it was opened; a Menu goes there
+/// (`crate::menu::menu_corner`), not against a node.
+pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, PointEpx)>, viewport: RectEpx, rects: &mut [RectEpx]) {
     let bounds: RectEpx = viewport.inset(look.safe);
     for at in 0..page.popups.len() {
         let popup: NodeId = page.popups[at];
@@ -148,7 +151,10 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, viewport: RectEpx, rects
             continue;
         }
         let own: RectEpx = rects[popup.index()];
-        let corner: PointEpx = popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds);
+        let corner: PointEpx = match menu.filter(|(menu, _)| *menu == popup) {
+            Some((_, at)) => crate::menu::menu_corner(at, own.size(), bounds),
+            None => popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds),
+        };
         let step: PointEpx = corner - own.origin();
         if step == PointEpx::ZERO {
             continue;

@@ -1385,6 +1385,11 @@ impl PageUi {
         })
     }
 
+    /// Whether a right click at `at` opens a `Menu` of this page.
+    pub(crate) fn opens_menu_at(&self, at: PointEpx) -> bool {
+        self.screen.is_none_or(|screen| screen.contains(at)) && gogo_ui::Input::opens_menu_at(&self.page, &self.runtime, self.kept.frame(), self.to_page(at))
+    }
+
     /// The node under `at` that takes input, if any.
     pub fn hit(&self, at: PointEpx) -> Option<NodeId> {
         if self.screen.is_some_and(|screen| !screen.contains(at)) {

@@ -28,6 +28,8 @@
 //! files, where each pane is, and where the tree was scrolled to. A file with
 //! typing that an earlier run could not save is open too (`kept_typing`).
 
+mod file_menu;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,7 +43,8 @@ use crate::chat_page::ChatPage;
 use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_session_id};
 use crate::conversations::{Kept, file_of};
 use crate::file_icons::icon_of;
-use crate::file_page::FilePage;
+use crate::file_names::Made;
+use crate::file_page::{FilePage, PlaceLeft};
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
@@ -57,6 +60,7 @@ use crate::tracker::Progress;
 use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
 use crate::{AppState, ShownIn, UnsavedFile};
+use file_menu::{DeleteQuestion, Deleting, Naming};
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -135,6 +139,7 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         ("level".to_string(), ItemValue::Int(i64::from(row.level))),
         ("is_leaf".to_string(), ItemValue::Bool(row.is_leaf)),
     ];
+    fields.extend(file_menu::menu_fields(&row.key));
     let row_type: &str = match &row.key {
         RowKey::List(list) => {
             let warning: String = if *list == List::SkillsAndRules && private > 0 { format!("{private} private") } else { String::new() };
@@ -146,7 +151,8 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
             fields.push(("count".to_string(), ItemValue::Str(row.count.map(|count| count.to_string()).unwrap_or_default())));
             "group"
         }
-        RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal => "action",
+        // The last one has no row but with a field in it (`Naming::item`).
+        RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) => {
             // What waits for the person stands out.
             let (status, warning): (&str, &str) = if row.status == "asks" { ("", &row.status) } else { (&row.status, "") };
@@ -336,6 +342,18 @@ pub struct ProjectPage {
     opened_last: Vec<String>,
     /// The Ctrl+P box while it shows; `None` while it does not.
     go_to: Option<GoTo>,
+    /// The name that is typed in a row of Files.
+    naming: Option<Naming>,
+    /// The question before a delete, while it shows.
+    delete_question: Option<DeleteQuestion>,
+    /// The deletes that run.
+    deleting: Vec<Deleting>,
+    /// The row that takes the keyboard after the next layout: the field for
+    /// its name, or the question beside it, is gone.
+    row_focus_due: Option<RowKey>,
+    /// Where the person was in the open files that were renamed, by their new
+    /// paths, until their pages are made.
+    places_due: Vec<(String, PlaceLeft)>,
 }
 
 impl ProjectPage {
@@ -380,6 +398,11 @@ impl ProjectPage {
             keyboard_due: None,
             opened_last: Vec::new(),
             go_to: None,
+            naming: None,
+            delete_question: None,
+            deleting: Vec::new(),
+            row_focus_due: None,
+            places_due: Vec::new(),
         }
     }
 
@@ -526,6 +549,9 @@ impl ProjectPage {
 
     /// The row `row` as the tree takes it.
     fn item(&self, row: &SideRow) -> Item {
+        if let Some(item) = self.naming.as_ref().and_then(|naming| naming.item(row)) {
+            return item;
+        }
         let progress: Option<&Progress> = match &row.key {
             RowKey::List(List::Todos) => self.progress(""),
             RowKey::File(path) | RowKey::Todo(path) => self.progress(path),
@@ -545,7 +571,11 @@ impl ProjectPage {
         }
         rows.append(&mut todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
         rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
-        rows.append(&mut project_file_rows(&self.rows, self.files_note));
+        let mut files: Vec<SideRow> = project_file_rows(&self.rows, self.files_note);
+        if let Some(naming) = &self.naming {
+            naming.put_row(&mut files);
+        }
+        rows.append(&mut files);
         self.side_rows = rows;
         let items: Vec<Item> = self.side_rows.iter().map(|row| self.item(row)).collect();
         keeping_its_place(host, |host| {
@@ -775,24 +805,30 @@ impl ProjectPage {
         self.new_session = Some(NewSession { shown_in, is_focus_due: true });
     }
 
-    /// Puts the box beside the row that was pressed, after each layout: the
-    /// window may have got smaller, or the tree scrolled. A row scrolled out
-    /// of view leaves the box where it is.
+    /// Puts the box beside the row that was pressed, after each layout.
     fn place_new_session(&self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         let Some(new_session) = &self.new_session else { return };
         let key: RowKey = match new_session.shown_in {
             ShownIn::Chat => RowKey::NewSession,
             ShownIn::Terminal => RowKey::NewSessionInTerminal,
         };
-        let Some(row) = host.ui.row_for_key(NAMES.lists, &ItemKey::from(&key)) else { return };
-        let (page, size, row): (RectEpx, RectEpx, RectEpx) = (layout.rect(NAMES.project_page), layout.rect(NAMES.new_session), layout.rect(row));
+        ProjectPage::place_beside_row(host, layout, NAMES.new_session, &key);
+    }
+
+    /// Puts `node`, a box over the page, beside the row with the key `key`: the
+    /// window may have got smaller, or the tree scrolled. A row scrolled out
+    /// of view leaves the box where it is.
+    fn place_beside_row(host: &mut Host<AppState>, layout: &Layout<'_>, node: impl Into<NodeId>, key: &RowKey) {
+        let node: NodeId = node.into();
+        let Some(row) = host.ui.row_for_key(NAMES.lists, &ItemKey::from(key)) else { return };
+        let (page, size, row): (RectEpx, RectEpx, RectEpx) = (layout.rect(NAMES.project_page), layout.rect(node), layout.rect(row));
         // To the window's edges, not the page's own size: where the box
         // reaches over them, the page is laid out as large as the box needs.
         let window: SizeEpx = host.device.screen().view_epx;
         let page_size: SizeEpx = SizeEpx { w: window.w - page.x, h: window.h - page.y };
         let at: PointEpx = beside_row(RectEpx { x: row.x - page.x, y: row.y - page.y, ..row }, SizeEpx { w: size.w, h: size.h }, page_size);
-        host.ui.runtime.set_prop(NAMES.new_session, prop::MARGIN_LEFT, at.x);
-        host.ui.runtime.set_prop(NAMES.new_session, prop::MARGIN_TOP, at.y);
+        host.ui.runtime.set_prop(node, prop::MARGIN_LEFT, at.x);
+        host.ui.runtime.set_prop(node, prop::MARGIN_TOP, at.y);
     }
 
     /// Hides it.
@@ -1077,7 +1113,8 @@ impl ProjectPage {
                 } else if let Some(session) = session_of_chat(path).map(str::to_string) {
                     host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                 } else {
-                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
+                    let place: Option<PlaceLeft> = self.places_due.iter().position(|(due, _)| due == path).map(|at| self.places_due.swap_remove(at).1);
+                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).at_place(place).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
                 }
                 self.files_with_page.insert(path.clone());
             }
@@ -1566,6 +1603,9 @@ impl Page<AppState> for ProjectPage {
     /// The first frame waits for the first rows, so the page opens with its
     /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.follow_naming(host);
+        self.follow_question(host);
+        self.follow_deletes(host);
         self.follow_unsaved(host);
         self.show_file_pages(host, false);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
@@ -1613,13 +1653,14 @@ impl Page<AppState> for ProjectPage {
         true
     }
 
-    /// Back (Esc) closes the Ctrl+P box, or the one for a session's name.
+    /// Back (Esc) closes the Ctrl+P box, the one for a session's name, the
+    /// question before a delete, or the field for a name.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.go_to.is_some() {
             self.close_go_to(host);
         } else if self.new_session.is_some() {
             self.close_new_session(host);
-        } else {
+        } else if !self.drop_question(host) && !self.close_name(host) {
             return Back::Leave;
         }
         Back::Stay
@@ -1629,6 +1670,8 @@ impl Page<AppState> for ProjectPage {
     /// field of a box that just showed the keyboard, once it is laid out.
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
         self.place_new_session(host, layout);
+        self.place_question(host, layout);
+        self.focus_name(host);
         if let Some(new_session) = self.new_session.as_mut().filter(|new_session| new_session.is_focus_due) {
             new_session.is_focus_due = false;
             host.focus(NAMES.session_name);
@@ -1850,6 +1893,18 @@ impl Page<AppState> for ProjectPage {
                     }
                     None => {}
                 }
+            }
+            // The menu of a row of Files, or an item's keys on the picked row.
+            Handler::NewFile(key) => self.ask_for_new(host, &key, Made::File),
+            Handler::NewFolder(key) => self.ask_for_new(host, &key, Made::Folder),
+            Handler::RenameFile(key) => self.ask_to_rename(host, &key),
+            Handler::DeleteFile(key) => self.ask_to_delete(host, &key),
+            Handler::CopyPath(key) => self.copy_path(host, &key),
+            Handler::NameTyped(_) => self.check_name(host),
+            Handler::NameKey(_) => self.name_key(host, event.kind),
+            Handler::DeleteAnswered => self.delete_asked(host),
+            Handler::DeleteDropped => {
+                self.drop_question(host);
             }
             // A key the field for a session's name does not use itself.
             Handler::SessionNamed => {

@@ -51,6 +51,13 @@ pub struct StandIn {
     /// Those that run in VS Code.
     pub in_vs_code: Mutex<Vec<u32>>,
     pub shown: Mutex<Vec<u32>>,
+    /// The drive of the project has no recycle bin.
+    pub has_no_bin: std::sync::atomic::AtomicBool,
+    /// What was put into the bin, by its name, and deleted for good. Not the
+    /// PC's own bin: each is gone from the test's folder.
+    pub deleted: Mutex<Vec<(String, bool)>>,
+    /// Why nothing can be deleted. Empty: it can.
+    pub no_delete: Mutex<String>,
 }
 
 /// The program in a terminal, as a test sees it.
@@ -176,6 +183,18 @@ fn read_record(lines: &str, folder: &Path) -> Vec<(bool, Value)> {
         .collect()
 }
 
+impl StandIn {
+    fn delete(&self, place: &Path, is_for_good: bool) -> Result<(), String> {
+        let why: String = self.no_delete.lock().unwrap().clone();
+        if !why.is_empty() {
+            return Err(why);
+        }
+        storvald::file_names::delete_for_good(place)?;
+        self.deleted.lock().unwrap().push((place.file_name().unwrap().to_string_lossy().into_owned(), is_for_good));
+        Ok(())
+    }
+}
+
 impl Programs for StandIn {
     fn claude(&self) -> Option<PathBuf> {
         self.has_claude.then(|| PathBuf::from("claude"))
@@ -231,6 +250,18 @@ impl Programs for StandIn {
             chat.end("");
         });
         to_program
+    }
+
+    fn has_bin(&self, _place: &Path) -> bool {
+        !self.has_no_bin.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn put_in_bin(&self, place: &Path) -> Result<(), String> {
+        self.delete(place, false)
+    }
+
+    fn delete_for_good(&self, place: &Path) -> Result<(), String> {
+        self.delete(place, true)
     }
 }
 

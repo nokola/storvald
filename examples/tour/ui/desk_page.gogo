@@ -21,6 +21,10 @@ View deskPage background=$back {
                     Button ideas .Plain text="Ideas", width=fill, on:activate=OpenIdeas
                     Button toggle .Plain text="Summary", width=fill, on:activate=ToggleSummary
                     Button reset .Plain text="Reset layout", width=fill, on:activate=ResetLayout
+                    Menu {
+                        MenuItem openAll text="Open all", on:activate=OpenAll
+                        MenuItem resetFromMenu text="Reset layout", on:activate=ResetLayout
+                    }
                 }
             }
             Tabs editors {

@@ -22,6 +22,8 @@
 //! hovers): the box under the cursor and EVERY ancestor light, and a
 //! press holds the hovered look until release. Coordinates are epx.
 
+mod menu;
+
 use crate::prop;
 
 use crate::draw::{DrawnShift, hit};
@@ -1158,11 +1160,15 @@ pub enum Key {
     PageDown,
     /// These three mean nothing to a control: they go to a `Surface` with
     /// `on:key=` alone (`Input::takes_every_key`). A host has its own use
-    /// for Escape otherwise (TurboDot goes back).
+    /// for Escape otherwise (TurboDot goes back, and a `Menu` that is open
+    /// closes).
     Escape,
     Insert,
-    /// F1 is `F(1)`.
+    /// F1 is `F(1)`. Heard by the items of a `Menu` too (`keys=F2`).
     F(u8),
+    /// The key between the right Alt and Ctrl that opens the `Menu` of what
+    /// has the keyboard, as Shift+F10 does.
+    Menu,
 }
 
 /// How a press picks a row of a List or a Tree with `select=many`
@@ -1451,6 +1457,8 @@ pub struct Input {
     /// The text at focus (or the last commit): `change` fires once per
     /// genuine transition — the shipped changed-means-CHANGED law.
     committed: String,
+    /// A finger that lies still where a Menu opens (`tick_menu_hold`).
+    menu_hold: Option<menu::MenuHold>,
 }
 
 /// A scroll bar the mouse holds by its grabber.
@@ -2596,6 +2604,10 @@ impl Input {
             let popup: NodeId = page.popups[at];
             match rt.popup_hold(page, popup) {
                 None | Some(crate::runtime::PopupHold::NotBacks) => {}
+                Some(crate::runtime::PopupHold::Menu) => {
+                    rt.close_menu();
+                    return Some(EventList::new());
+                }
                 Some(crate::runtime::PopupHold::Code) => {
                     if let Some(gone) = PropKey::Visibility.word_value("gone") {
                         rt.set_prop_raw(popup, PropKey::Visibility, gone);
@@ -2751,6 +2763,9 @@ impl Input {
         let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
         let mut events: EventList = EventList::new();
         self.follow_runtime(page, rt);
+        if rt.is_menu_open() {
+            return self.key_in_open_menu(page, rt, k, mods);
+        }
         // D129 modality edge: ANY key press means keyboard driving — a
         // parked (ringless) owner gets its ring and its chain lights, in
         // place, even when the key itself does nothing.
@@ -2771,6 +2786,9 @@ impl Input {
                 self.push_event(page, rt, &mut events, surface, EventKind::Key { key: k, mods }, Some(action));
             }
             return events;
+        }
+        if let Some(menu_events) = self.key_for_menus(page, rt, rects, k, mods) {
+            return menu_events;
         }
         let focus_kind = self.focus.map(|f| page.nodes[f].kind);
         if focus_kind == Some(Kind::Document)
@@ -4020,6 +4038,7 @@ impl Input {
         rt.scroll_bars.is_thin = false;
         let rects: &[RectEpx] = f.rects();
         let new: Option<NodeId> = self.hit_or_bar(page, rt, f, t.at);
+        self.light_menu_item(page, rt, new);
         let is_same_box: bool = self.hover == new;
         self.apply_hover(page, rt, new, rects, &t, &mut events);
         self.mouse_cursor = cursor_over(page, rt, f, new, t.at);
@@ -4090,7 +4109,7 @@ impl Input {
     /// Needed so the row under a bar is not lit while the mouse is on the
     /// bar: a press there takes the bar.
     fn hit_or_bar(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx) -> Option<NodeId> {
-        let over: Option<NodeId> = hit(page, f, at, false);
+        let over: Option<NodeId> = self.over_with_menu(page, rt, hit(page, f, at, false));
         let bar: Option<BarUnderMouse> = bar_at(page, rt, f, over, at).map(|(node, bar, _)| BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: false });
         if rt.scroll_bars.under_mouse != bar {
             rt.scroll_bars.under_mouse = bar;
@@ -4405,6 +4424,25 @@ impl Input {
         true
     }
 
+    /// Selects the letters `letters` of the Input that has the keyboard, the
+    /// caret after the last one.
+    ///
+    /// Needed by a field that opens with a name in it: a file's is typed over,
+    /// and its ending stays.
+    ///
+    /// Returns false when no Input has the keyboard.
+    pub fn select_letters(&mut self, page: &Page, rt: &mut Runtime, letters: std::ops::Range<usize>) -> bool {
+        let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return false };
+        let len: usize = input_text(page, rt, f).chars().count();
+        let (from, to): (usize, usize) = (letters.start.min(len), letters.end.min(len));
+        self.anchor = (from < to).then_some(from);
+        self.caret = to;
+        self.touch_sel = false;
+        self.publish(rt, f);
+        rt.dirty = true;
+        true
+    }
+
     /// The mark of the tab that is dragged follows the pointer that holds
     /// it, and the lift drops the tab there.
     ///
@@ -4507,7 +4545,14 @@ impl Input {
         if let Some(drag) = self.tab_drag.filter(|drag| drag.id == t.id) {
             return self.drag_tab(page, rt, f, drag, &t);
         }
+        self.follow_menu_hold(&t);
         if t.phase == Phase::Down {
+            if !self.presses.iter().any(|press| press.id == t.id) {
+                let mut events: EventList = EventList::new();
+                if self.press_for_menu(page, rt, f, &t, &mut events) {
+                    return events;
+                }
+            }
             if !page.toolbar_mores.is_empty() {
                 crate::toolbar::close_lists_beside(page, rt, rects, t.at);
             }
@@ -4779,7 +4824,12 @@ impl Input {
                 // D129 — only caret controls warrant a tap ring), off
                 // to nothing otherwise (GPAR112 — the focus-loss commit
                 // door: Enter, blur; once per genuine change).
-                self.grant(page, rt, res, rects, Some(node).filter(|n| rt.takes_keys(page, *n)), false, &mut events);
+                //
+                // A press in a Menu leaves it where it is: what its item does
+                // goes on from there.
+                if !matches!(kind, Kind::Menu | Kind::MenuItem) {
+                    self.grant(page, rt, res, rects, Some(node).filter(|n| rt.takes_keys(page, *n)), false, &mut events);
+                }
                 if kind == Kind::Input && self.focus == Some(node) {
                     // The press puts the caret where it LANDED (it used
                     // to jump to the end of the text); a second press
@@ -5070,7 +5120,7 @@ impl Input {
                 // A finger that lifts while the mouse hovers elsewhere
                 // moves no hover either: it is not the pointer that hovers.
                 if self.hover.is_some() && press.is_some() && (t.tool != Tool::Finger || t.id == MOUSE_ID) {
-                    let under: Option<NodeId> = hit(page, f, t.at, false);
+                    let under: Option<NodeId> = self.over_with_menu(page, rt, hit(page, f, t.at, false));
                     self.apply_hover(page, rt, under, rects, &t, &mut events);
                     self.mouse_cursor = cursor_over(page, rt, f, under, t.at);
                 }
@@ -5178,6 +5228,7 @@ impl Input {
                         self.press_row(page, rt, p.node, how, &mut events);
                     }
                     Kind::Tab if inside => self.pick_tab(page, rt, p.node, &mut events),
+                    Kind::MenuItem if inside => self.pick_menu_item(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);
                         rt.set_state(p.node, SELECTED, on);
@@ -5384,6 +5435,9 @@ impl Input {
             }
         }
         let is_repeating: bool = !self.autorepeats.is_empty() && self.tick_autorepeats(page, res, rt, dt);
+        if self.menu_hold.is_some() {
+            self.tick_menu_hold(page, rt, f, dt);
+        }
         // The long-press door — a FINGER only (the mouse has drag-select
         // and Ctrl): a field press held still for LONG_PRESS_S selects
         // the word it landed on and raises the edit bar.
@@ -5444,7 +5498,8 @@ impl Input {
         if self.flings.first.is_some() || !self.flings.more.is_empty() {
             is_moving |= self.tick_flings(page, rt, res, rects, dt);
         }
-        is_moving || is_repeating
+        // A menu comes after a wait, with nothing moving.
+        is_moving || is_repeating || self.menu_hold.is_some()
     }
 
     /// Advances each glide by `dt` seconds, after the moves a Document's

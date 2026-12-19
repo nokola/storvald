@@ -1871,6 +1871,16 @@ impl<'a> Lay<'a> {
                 }
                 (w, h)
             }
+            Kind::MenuItem => {
+                // Its words, and at the other end its keys.
+                let (w, h): (Epx, Epx) = self.text_extent(id, self.shown_text(id), None, Epx::ZERO);
+                let (keys_w, keys_h): (Epx, Epx) = match crate::menu::keys_text(self.page, self.res, id) {
+                    Some(keys) => self.text_extent(id, ShownText::Plain(self.page.str(keys)), None, Epx::ZERO),
+                    None => (Epx::ZERO, Epx::ZERO),
+                };
+                let gap: Epx = if keys_w > Epx::ZERO { crate::menu::MENU_KEYS_GAP } else { Epx::ZERO };
+                (w + gap + keys_w, h.max(keys_h))
+            }
             Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
                 // The native mark (spec "Default look"); a templated one (a
                 // body) is a blank surface sized by its body alone.
@@ -1958,7 +1968,7 @@ impl<'a> Lay<'a> {
             // All its rows, made or not. They give the List no width: the
             // ones out of view have none that is known.
             Kind::Repeat if let Some(window) = self.res.row_window(id) => (Epx::ZERO, crate::row_window::rows_length(window.heights, window.count, rows_spacing(self.page, self.res, id))),
-            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::ChildPage => {
+            Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::Menu | Kind::ChildPage => {
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
                     let (cw, ch) = self.child_extent(c, inner_w);

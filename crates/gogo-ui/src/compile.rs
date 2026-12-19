@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 mod dock;
+mod menu;
 mod toolbar;
 
 use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURVE};
@@ -190,6 +191,9 @@ struct WidgetDef {
     /// onto the body root, under its own (`for=` excluded).
     props: Vec<AstProp>,
     whens: Vec<AstNode>,
+    /// The `Menu` beside the body of a row's `template`: built into each
+    /// body, as if written in it.
+    menus: Vec<AstNode>,
     /// `transition` lines beside the body (GP32): on a `for=` widget they
     /// time the HOSTING control's flips (attached to it at lay time); on
     /// a widget that takes input they are its default feel — endpoint-less, the weakest
@@ -511,7 +515,7 @@ fn builtin_slot_prop(kind: Kind, slot: &str, prop: &str) -> Option<&'static str>
 /// The universal control states every press surface and built-in
 /// raises natively; a declared `widget` raises only what its contract
 /// opts into (`state_builtin`).
-const CONTROL_STATE_WORDS: &[&str] = &["held", "hovered", "focused", "focus_within", "selected", "disabled"];
+const CONTROL_STATE_WORDS: &[&str] = &["held", "hovered", "focused", "focus_within", "selected", "disabled", "menu_opened"];
 
 /// The condition words a `when` line names (`when held`, `when
 /// screen.compact hovered` — the name slot plus the ident args).
@@ -708,9 +712,10 @@ enum EventCarries {
 /// What `event` gives on a node of kind `kind`; `behavior`: the payload
 /// of the behavior whose root the node is, if it is one.
 fn event_carries(event: &str, kind: Kind, behavior: Option<Payload>) -> EventCarries {
-    // A Tree's row that opened or closed: its new side.
+    // A Tree's row that opened or closed: its new side. A Menu is opened by
+    // the person alone.
     if event == "open" {
-        return EventCarries::OnOff;
+        return if kind == Kind::Menu { EventCarries::Nothing } else { EventCarries::OnOff };
     }
     if !matches!(event, "change" | "edit") {
         return EventCarries::Nothing;
@@ -809,7 +814,7 @@ fn pane_side_of(kind: Kind, children: &[AstItem], child: &AstNode) -> Option<usi
     if !matches!(kind, Kind::Row | Kind::Column) || child.type_word == "Splitter" {
         return None;
     }
-    let boxes = || children.iter().filter_map(|item| if let AstItem::Node(node) = item { Some(node) } else { None }).filter(|node| !matches!(node.type_word.as_str(), "when" | "transition" | "theme" | "Popup"));
+    let boxes = || children.iter().filter_map(|item| if let AstItem::Node(node) = item { Some(node) } else { None }).filter(|node| !matches!(node.type_word.as_str(), "when" | "transition" | "theme" | "Popup" | "Menu"));
     let is_beside: bool = boxes().zip(boxes().skip(1)).any(|(first, second)| (std::ptr::eq(first, child) && second.type_word == "Splitter") || (std::ptr::eq(second, child) && first.type_word == "Splitter"));
     is_beside.then_some(if kind.is_sideways_stack() { 0 } else { 1 })
 }
@@ -1386,6 +1391,11 @@ pub struct Compiler<'a> {
     /// `as $brush`): `$<binding>.<field>` values become `Value::VItem`
     /// for `set_items` to fill per clone (GPAR108).
     repeat_binding: Option<String>,
+    /// In a `repeat`'s row: how many words of `prefix` are the level's the
+    /// `repeat` is on (`Compiler::menu_node`).
+    row_level: Option<usize>,
+    /// How many `Menu`s the line being built is in.
+    menu_depth: u32,
     /// Above 0 while a `when` response compiles: G2004 (invisible
     /// pigment) guards STATIC pigment only — a `when` endpoint keeps its
     /// alpha-0 value (fading a color out is the point).
@@ -1763,6 +1773,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         is_in_strip: false,
         stops_ctx: None,
         repeat_binding: None,
+        row_level: None,
+        menu_depth: 0,
         in_when: 0,
         declared_here: Vec::new(),
         theme_entry_kinds: Vec::new(),
@@ -4515,6 +4527,10 @@ impl<'a> Compiler<'a> {
                             self.error_in(b.origin, "G0077", b.line, "`state leaf` — `leaf` is a `TreeItem`'s own state (its row does not open); name the widget's state another word");
                             continue;
                         }
+                        if word == "menu_opened" {
+                            self.error_in(b.origin, "G0077", b.line, "`state menu_opened` — `menu_opened` is the state of a node whose `Menu` is open; name the widget's state another word");
+                            continue;
+                        }
                         let builtin: Option<&str> = match word {
                             "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" => Some(word),
                             "pressed" => Some("held"),
@@ -4648,7 +4664,7 @@ impl<'a> Compiler<'a> {
             self.error_in(n.origin, "G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
             keys_mask &= !spec.keys;
         }
-        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line });
+        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, menus: Vec::new(), transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line });
     }
 
     /// `easing=name` plus its parameter words on the same line
@@ -5484,7 +5500,7 @@ impl<'a> Compiler<'a> {
         }
         // A state word as an arrangement name would make `when held`
         // two things (GPAR93, the addon's fence).
-        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
+        if matches!(name.as_str(), "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled" | "opened" | "leaf" | "menu_opened" | "pressed" | "hover" | "focus" | "checked" | "dragging") {
             self.error_in(n.origin, "G0032", n.line, format!("`{name}` is a state word — an arrangement cannot wear it (`when {name}` must mean one thing)"));
             return None;
         }
@@ -5736,6 +5752,7 @@ impl<'a> Compiler<'a> {
             "disabled" => State::StateDisabled,
             "opened" => State::Opened,
             "leaf" => State::Leaf,
+            "menu_opened" => State::MenuOpened,
             // An arrangement of the widget whose body this line is in.
             // It comes before the page's: a name the widget declares
             // means the widget's in its own body, whatever the page
@@ -6895,6 +6912,9 @@ impl<'a> Compiler<'a> {
         if matches!(key, PropKey::UnusedKeysTo) {
             return self.unused_keys_to_prop(p);
         }
+        if matches!(key, PropKey::Keys) {
+            return self.keys_prop(p);
+        }
         // `rich"…"`: a Label's sentence, written on the Label's line.
         // Needed apart: a `when` or a style that swapped it would swap
         // the sentence's names and formats under it.
@@ -7434,6 +7454,9 @@ impl<'a> Compiler<'a> {
                 &body_baked
             };
             let mut t = self.node(body, parent_kind, Some(n));
+            for menu in &def.menus {
+                t.children.push(self.node(menu, Some(t.node.kind), None));
+            }
             if self.options.keeps_word_lines && n.origin != crate::ast::ORIGIN_UNSET {
                 self.word_lines.note_placing(&mut t.placings, n.origin, n.line);
             }
@@ -7479,7 +7502,7 @@ impl<'a> Compiler<'a> {
                     if def.has_contract() {
                         let mut bad = false;
                         for word in k.name.iter().map(String::as_str).chain(k.args.iter().filter_map(|a| a.as_ident())) {
-                            let control_word = matches!(word, "held" | "hovered" | "focused" | "focus_within" | "selected" | "disabled");
+                            let control_word = CONTROL_STATE_WORDS.contains(&word);
                             let declared = def.states.iter().any(|w| w == word) || def.state_builtins.iter().any(|w| w == word);
                             let view_word = word.starts_with("screen.") || self.page.arrangements.iter().any(|a| self.page.str(*a) == word);
                             if (control_word || !view_word) && !declared {
@@ -7655,6 +7678,12 @@ impl<'a> Compiler<'a> {
         if n.type_word == "Toolbar" && !toolbar::is_read(n) {
             let lines: AstNode = self.toolbar_lines(n);
             return self.node_inner(&lines, parent_kind, instance);
+        }
+
+        // A Menu's lines, its items in a Column.
+        if n.type_word == "Menu" && !menu::is_read(n) {
+            let lines: AstNode = self.menu_lines(n);
+            return self.menu_node(&lines, parent_kind, instance);
         }
 
         // A Dock's lines: its panes, and the pools its boxes come from.
@@ -7838,7 +7867,7 @@ impl<'a> Compiler<'a> {
         }
         // A bodied Radio/Check IS its body — the body replaces every
         // native visual, the label included.
-        if matches!(kind, Kind::Radio | Kind::Check) && n.props.iter().any(|p| p.key == "text") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme" | "Popup"))) {
+        if matches!(kind, Kind::Radio | Kind::Check) && n.props.iter().any(|p| p.key == "text") && n.children.iter().any(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "theme" | "Popup" | "Menu"))) {
             self.error_in(n.origin, "G0068", n.line, format!("`text=` is the native {}'s label — a bodied {} IS its body; put a `Label` inside instead", n.type_word, n.type_word));
         }
         let signals = n.flags.iter().any(|f| f == "signals");
@@ -7895,7 +7924,7 @@ impl<'a> Compiler<'a> {
             if n.name.is_none() {
                 self.error_in(n.origin, "G9002", n.line, "a `repeat` needs a name — `repeat <name> by $item.<field>`; the name is how code hands it its rows");
             }
-            if self.repeat_binding.is_some() {
+            if self.row_level.is_some() {
                 self.error_in(n.origin, "G9018", n.line, "a `repeat` inside another repeat's row — code fills a repeat by its one name, and every outer row would hold one; put the data into one repeat");
             }
             // One `empty { }`, written first: a second one shows beside
@@ -8731,11 +8760,13 @@ impl<'a> Compiler<'a> {
                     let by = n.clauses.iter().find(|(k, _)| k == "by").and_then(|(_, v)| if let AstValue::Ref { name, .. } = v { Some(name.clone()) } else { None });
                     let keyed = by.is_some();
                     let by_id = by.and_then(|b| b.strip_prefix(binding.as_str()).and_then(|r| r.strip_prefix('.')).map(str::to_string)).map_or(NO_STR, |f| self.intern(&f));
+                    let level: Option<usize> = self.row_level.replace(self.prefix.len());
                     self.prefix.push(format!("{repeat_name}/item"));
-                    self.repeat_binding = Some(binding.clone());
+                    let outer: Option<String> = self.repeat_binding.replace(binding.clone());
                     let child = self.node(template, Some(kind), None);
-                    self.repeat_binding = None;
+                    self.repeat_binding = outer;
                     self.prefix.pop();
+                    self.row_level = level;
                     let binding_id = self.intern(&binding);
                     self.pending_repeats.push((tmp.node.name, binding_id, by_id, capacity, keyed));
                     tmp.children.push(child);
@@ -8797,6 +8828,9 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        if matches!(kind, Kind::Menu | Kind::MenuItem) {
+            self.menu_looks(&mut tmp, padding_written);
+        }
         tmp
     }
 
@@ -8837,8 +8871,8 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G7026", line, format!("a Splitter sits between two panes of a Row or a Column — here it is in {}; write `Row {{ Panel files width=260 {{ … }}  Splitter  Panel preview width=fill {{ … }} }}`", stack.map_or("no box".to_string(), |kind| format!("a {}", kind_name(kind)))));
                 continue;
             }
-            // A Popup takes no room in the stack.
-            let siblings: Vec<NodeId> = self.page.children(parent).filter(|child| self.page.nodes[*child].kind != Kind::Popup).collect();
+            // A Popup and a Menu take no room in the stack.
+            let siblings: Vec<NodeId> = self.page.children(parent).filter(|child| !matches!(self.page.nodes[*child].kind, Kind::Popup | Kind::Menu)).collect();
             let at: usize = siblings.iter().position(|child| *child == bar).unwrap_or(0);
             let pane = |at: Option<usize>| -> Option<NodeId> { at.and_then(|at| siblings.get(at)).copied().filter(|node| !matches!(self.page.nodes[*node].kind, Kind::Splitter | Kind::Gap | Kind::Repeat)) };
             let (Some(before), Some(after)) = (pane(at.checked_sub(1)), pane(Some(at + 1))) else {
@@ -9583,7 +9617,12 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn flatten(&mut self, root: TmpNode) {
+    fn flatten(&mut self, mut root: TmpNode) {
+        if root.node.kind == Kind::Menu {
+            self.error("G7031", root.node.line, "a Menu is written inside the node a right click on opens it — as the file's root it has no such node");
+        }
+        let of_rows: Vec<TmpNode> = self.number_menus(&mut root, false);
+        root.children.extend(of_rows);
         if root.node.kind == Kind::Popup {
             self.error("G7019", root.node.line, "a Popup is written inside the node it opens beside (a Button, a Check) — as the file's root it has no such node");
         }
@@ -9626,7 +9665,7 @@ impl<'a> Compiler<'a> {
         if key_claim != 0 {
             self.page.key_claims.push((id, key_claim));
         }
-        if node.kind == Kind::Popup {
+        if matches!(node.kind, Kind::Popup | Kind::Menu) {
             self.page.popups.push(id);
         }
         for s in wearing {
@@ -9812,8 +9851,8 @@ impl<'a> Compiler<'a> {
             "reorder" if kind != Kind::Tabs => {
                 self.error("G0072", line, format!("`on:reorder` is a `Tabs`': it lets the user drag the tabs its `repeat` makes, and says where one was dropped — a {kind:?} never emits it"));
             }
-            "open" if !matches!(kind, Kind::Tree | Kind::TreeItem) => {
-                self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side — a {kind:?} never emits it"));
+            "open" if !matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu) => {
+                self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side (and a `Menu`'s: it is about to show) — a {kind:?} never emits it"));
             }
             "activate" | "double_click" if !kind.is_press_surface() && !kind.holds_rows() && kind != Kind::Dock => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
@@ -10424,9 +10463,10 @@ impl<'a> Compiler<'a> {
             }
             return None;
         }
-        let roots: usize = t.children.iter().filter(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "anim" | "style"))).count();
+        let (menus, children): (Vec<AstItem>, Vec<AstItem>) = t.children.iter().cloned().partition(|c| matches!(c, AstItem::Node(k) if self.is_menu_line(k)));
+        let roots: usize = children.iter().filter(|c| matches!(c, AstItem::Node(k) if !matches!(k.type_word.as_str(), "when" | "transition" | "anim" | "style"))).count();
         if roots != 1 {
-            self.error_in(t.origin, "G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines go beside it"));
+            self.error_in(t.origin, "G9019", t.line, format!("a `template` holds one node, the row's body, and this one holds {roots} — wrap the parts in a `Row` or a `Column`; `when` lines and the row's `Menu` go beside it"));
             return None;
         }
         // Such a line would do nothing: the row's looks are in its `when`
@@ -10444,13 +10484,11 @@ impl<'a> Compiler<'a> {
         }
         let widget: String = format!("template {row_word} {}:{}:{place}", self.origin, t.line);
         let host = AstProp { key: "for".to_string(), value: AstValue::Ident { word: row_word.to_string(), opacity: None, pos: None }, line: t.line, origin: t.origin };
-        let declared = AstNode { type_word: "widget".to_string(), name: Some(widget.clone()), props: vec![host], params: t.params.clone(), children: t.children.clone(), line: t.line, origin: t.origin, ..AstNode::default() };
+        let declared = AstNode { type_word: "widget".to_string(), name: Some(widget.clone()), props: vec![host], params: t.params.clone(), children, line: t.line, origin: t.origin, ..AstNode::default() };
         self.template_host = Some(row_kind);
         self.widget(&declared);
         self.template_host = None;
-        if !self.widgets.contains_key(&widget) {
-            return None;
-        }
+        self.widgets.get_mut(&widget)?.menus = menus.into_iter().filter_map(|item| if let AstItem::Node(menu) = item { Some(menu) } else { None }).collect();
         Some(RowTemplate { widget, for_layout, for_type, row_height, params: t.params.iter().map(|p| p.key.clone()).collect() })
     }
 
@@ -10746,7 +10784,7 @@ impl<'a> Compiler<'a> {
         // `when screen.*` (GP1's poses). An input or control state
         // styles LOOKS: a held box re-anchoring mid-press would fight
         // the finger (GPAR97, the addon's control-scope refusal).
-        if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) {
+        if matches!(state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened | State::StateDisabled | State::Custom(_)) {
             for pr in &props {
                 if pr.key.is_placement() {
                     self.error_in(w.origin, "G1014", w.line, format!("`{:?}` under `when {}` — placement answers the view's conditions (`when <arrangement>`, `when screen.*`); a state styles looks (background, opacity, translate…)", pr.key, state.word(&self.page)));
@@ -10963,9 +11001,10 @@ impl<'a> Compiler<'a> {
         let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, 0, Some(PropKey::Color));
         if Some(accent) != crate::page::palette_color("accent").map(Value::VColor) {
             // The mark of a tab that is dragged (`Runtime::drop_mark`) is
-            // the `Tabs`' or the `Dock`'s.
+            // the `Tabs`' or the `Dock`'s, and the line around what a Menu is
+            // open for is the `Menu`'s.
             let has = |kind: Kind| -> bool { self.page.nodes.iter().any(|node| node.kind == kind) };
-            let marked: Vec<Kind> = [Kind::Check, Kind::Radio, Kind::Toggle].into_iter().chain([Kind::Tabs, Kind::Dock].into_iter().filter(|kind| has(*kind))).collect();
+            let marked: Vec<Kind> = [Kind::Check, Kind::Radio, Kind::Toggle].into_iter().chain([Kind::Tabs, Kind::Dock, Kind::Menu].into_iter().filter(|kind| has(*kind))).collect();
             for kind in marked {
                 let first = self.page.props.len() as u32;
                 self.page.props.push(Prop { key: PropKey::Color, value: accent });
@@ -11066,6 +11105,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.check_row_types();
+        self.list_menus();
         // `backdrop in=<box>`: the box's node, now that every node has
         // its place and the repeats their rows.
         if let Some((name, line, written)) = self.backdrop_in.take() {
@@ -12115,7 +12155,7 @@ impl<'a> Compiler<'a> {
                     let owner = if w.of == NO_NODE { lane.node } else { w.of };
                     // A control's arrangement flips on its root, as a
                     // state does: a rule of the page is no part of it.
-                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_)) || w.state.is_widget_arrangement();
+                    let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened | State::StateDisabled | State::Custom(_)) || w.state.is_widget_arrangement();
                     let same_scope = if t.node == NO_NODE { !node_state } else { node_state && owner == t.node };
                     if !same_scope {
                         continue;
@@ -12278,7 +12318,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn transition_scope_guard(&mut self) {
-        let is_state = |st: &State| matches!(st, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled | State::Custom(_));
+        let is_state = |st: &State| matches!(st, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened | State::StateDisabled | State::Custom(_));
         // `base` (Arrangement(u32::MAX)) is exempt from the one-sided
         // fence: it doubles as the rest end of a built-in state flip
         // (GPAR9 — `transition base -> held` on a node is a decided Rust

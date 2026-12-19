@@ -21,7 +21,7 @@ pub(crate) const KEYWORDS: &[&str] = &[
     // Clause and step words.
     "as", "by", "in", "and", "then", "play", "each", "group", "delay",
     // States, and the two words that stand for one.
-    "held", "hovered", "focused", "focus_within", "disabled", "selected", "opened", "leaf", "base", "any", "screen",
+    "held", "hovered", "focused", "focus_within", "disabled", "selected", "opened", "leaf", "menu_opened", "base", "any", "screen",
     // Values and flags.
     "true", "false", "fill", "hug", "signals", "interactive",
     // Actions.

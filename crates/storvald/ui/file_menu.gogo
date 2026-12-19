@@ -1,0 +1,19 @@
+// What a right click on the row of a file or a folder opens, in the side pane
+// of a project's page. Each line's handler gets the row's key
+// (`src/project_page/file_menu.rs`).
+uses "look.gogo"
+
+// `can_change`: the row is one of the project's own files and folders, in
+// Files. A file in another list has its path alone.
+widget FileMenu $can_change=gone, $has_path=gone {
+    signal new_file, new_folder, rename, delete, copy_path
+    Menu .MenuLook {
+        MenuItem text="New file", visibility=$can_change, on:activate=emit(new_file)
+        MenuItem text="New folder", visibility=$can_change, on:activate=emit(new_folder)
+        Divider visibility=$can_change
+        MenuItem text="Rename", keys=F2, visibility=$can_change, on:activate=emit(rename)
+        MenuItem text="Delete", keys=Delete, visibility=$can_change, on:activate=emit(delete)
+        Divider visibility=$can_change
+        MenuItem text="Copy path", visibility=$has_path, on:activate=emit(copy_path)
+    }
+}

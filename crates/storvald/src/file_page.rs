@@ -368,6 +368,16 @@ enum Answer {
     Again(Option<OnDisk>),
 }
 
+/// Where a person was in an open file, for the page that shows it under
+/// another name.
+#[derive(Clone, Debug)]
+pub struct PlaceLeft {
+    /// The text showed as it is written, not as it reads (Markdown).
+    is_source: bool,
+    selected: Option<std::ops::Range<SourceByte>>,
+    top: Option<SourceByte>,
+}
+
 /// The page of one open file.
 pub struct FilePage {
     /// The project's folder.
@@ -436,12 +446,14 @@ pub struct FilePage {
     is_with_others: bool,
     /// Until when the first frame waits for the file, then.
     waits_until: Option<Instant>,
+    /// The place to show once the text does (`at_place`).
+    place_due: Option<PlaceLeft>,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -460,6 +472,39 @@ impl FilePage {
     pub fn with_others(mut self, is_with_others: bool) -> FilePage {
         self.is_with_others = is_with_others;
         self
+    }
+
+    /// The page of the file, at the place `place` of its text once it shows.
+    ///
+    /// Needed when an open file is renamed: it gets another page, and the
+    /// person was in the middle of it.
+    pub fn at_place(mut self, place: Option<PlaceLeft>) -> FilePage {
+        self.place_due = place;
+        self
+    }
+
+    /// Where the person is in the file. `None`: it shows no text.
+    pub fn place_left(&self, host: &Host<AppState>) -> Option<PlaceLeft> {
+        let doc: NodeId = self.searched();
+        let selected = host.ui.runtime.selected_places(doc).or_else(|| host.ui.runtime.selection_start(doc).map(|caret| caret..caret));
+        self.shows_text.then(|| PlaceLeft { is_source: !self.is_markdown, selected, top: host.ui.place_at_top(doc) })
+    }
+
+    /// Shows the place of `at_place`.
+    fn show_place(&mut self, host: &mut Host<AppState>) {
+        let Some(place) = self.place_due.take().filter(|_| self.shows_text) else { return };
+        let is_focus_due: bool = self.is_text_focus_due;
+        if place.is_source {
+            self.show_source(host, true);
+        }
+        self.is_text_focus_due = is_focus_due;
+        let doc: NodeId = self.searched();
+        if let Some(selected) = place.selected {
+            host.ui.runtime.select_places(doc, selected);
+        }
+        if let Some(top) = place.top {
+            host.ui.runtime.set_place_at_top(doc, top);
+        }
     }
 
     /// The page of the file, taking the keyboard once its text shows: its
@@ -929,6 +974,7 @@ impl FilePage {
                 self.show_import_settings(host, settings);
             }
         }
+        self.show_place(host);
         // The file changed: the words are looked for in the text as it is now.
         if let Some(words) = self.find.as_ref().map(|find| find.words.clone()) {
             self.find_words(host, words);

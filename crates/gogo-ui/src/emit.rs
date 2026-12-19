@@ -200,9 +200,15 @@ fn in_repeat_row(page: &Page, node: NodeId, stop: NodeId) -> bool {
         if page.repeats.iter().any(|r| r.template == at) {
             return true;
         }
-        at = page.declared_parent(at);
+        at = page.written_in(at);
     }
     false
+}
+
+/// Whether the file writes `node` somewhere in `root`: the Menu of a row too,
+/// whose node is at the page's root (`Page::written_in`).
+fn is_written_under(page: &Page, node: NodeId, root: NodeId) -> bool {
+    std::iter::successors(Some(page.written_in(node)), |at| (*at != NO_NODE).then(|| page.written_in(*at))).take_while(|at| *at != NO_NODE).any(|at| at == root)
 }
 
 /// The `Tabs` whose tab a handler on `node` under `event` carries: the
@@ -226,7 +232,7 @@ fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
         if page.nodes[at].kind == Kind::Tab {
             return tabs_above(page, at);
         }
-        at = page.declared_parent(at);
+        at = page.written_in(at);
     }
     None
 }
@@ -336,7 +342,7 @@ fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
             Kind::Pane => return page.nodes[page.declared_parent(at)].kind == Kind::Repeat,
             // A node of the List's own body, beside its rows.
             Kind::Tree | Kind::List => return false,
-            _ => at = page.declared_parent(at),
+            _ => at = page.written_in(at),
         }
     }
     false
@@ -483,9 +489,10 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         // A `TreeItem`'s name is its row's key, when its file writes the
         // row out: its press is heard by an `on:activate=`, the row's own
         // or its Tree's.
+        // A `MenuItem` writes its `on:activate=`, always.
         // A box the build made (a Toolbar's "…" button, `tools#more`) is
         // no page's to hear: its name has a `#`, which no file writes.
-        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem);
+        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem | Kind::MenuItem);
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') && !page.str(node.name).contains('#') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
             // A Radio is named for its pick (`Size::Phone`), which its
@@ -1884,6 +1891,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
     out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            menus: {},\n", slice(&page.menus)));
     out.push_str(&format!("            toolbar_mores: {},\n", slice(&page.toolbar_mores)));
     out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
@@ -2320,10 +2328,10 @@ fn inside_code(page: &Page, code: &WidgetCode<'_>) -> Vec<bool> {
                 *is_inside = true;
                 break;
             }
-            if here.parent == NO_NODE {
+            at = page.written_in(at);
+            if at == NO_NODE {
                 break;
             }
-            at = here.parent;
         }
     }
     inside
@@ -2470,7 +2478,7 @@ fn route_body(slots: &[CodeSlot], names: &str, stop: Option<&str>, arms: &dyn Fn
     for (index, slot) in slots.iter().enumerate() {
         s.push_str(&format!("{indent}    if at == {names}.{}.root {{\n{indent}        slot = {index};\n{indent}    }}\n", slot.names));
     }
-    s.push_str(&format!("{indent}    at = page.nodes[at.index()].parent;\n{indent}}}\n"));
+    s.push_str(&format!("{indent}    at = rt.written_in(page, at);\n{indent}}}\n"));
     s.push_str(&format!("{indent}match slot {{\n"));
     for (index, slot) in slots.iter().enumerate() {
         s.push_str(&slot_route_arm(index, slot, names, &arms(slot), indent));
@@ -2706,7 +2714,7 @@ fn route_body_with_rows(slots: &[CodeSlot], rows: &[CodeRows], arms: &dyn Fn(&Co
         let index: usize = slots.len() + place;
         s.push_str(&format!("{indent}    if let Some(found) = self.{}.iter().position(|one| one.names.root{} == at) {{\n{indent}        slot = {index};\n{indent}        row = found;\n{indent}    }}\n", rows_here.field, rows_here.root_suffix));
     }
-    s.push_str(&format!("{indent}    at = page.nodes[at.index()].parent;\n{indent}}}\n"));
+    s.push_str(&format!("{indent}    at = rt.written_in(page, at);\n{indent}}}\n"));
     s.push_str(&format!("{indent}match slot {{\n"));
     for (index, slot) in slots.iter().enumerate() {
         s.push_str(&slot_route_arm(index, slot, "NAMES", &arms(slot), indent));
@@ -2760,12 +2768,12 @@ fn widget_handlers(page: &Page, root: NodeId, slots: &[CodeSlot], code: &WidgetC
     let inner_roots: Vec<NodeId> = slots.iter().map(|slot| slot.root).collect();
     for (index, node) in page.nodes.iter().enumerate() {
         let id: NodeId = NodeId::from_index(index);
-        if !page.is_under(id, root) && id != root {
+        if !is_written_under(page, id, root) && id != root {
             continue;
         }
         // A node inside a widget with code inside this one is that
         // widget's; its root's wiring is this one's (below).
-        if inner_roots.iter().any(|inner| page.is_under(id, *inner) || id == *inner) {
+        if inner_roots.iter().any(|inner| is_written_under(page, id, *inner) || id == *inner) {
             continue;
         }
         for h in &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize] {

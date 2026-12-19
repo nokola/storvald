@@ -7,6 +7,7 @@
 // them as they were left (`src/project_page.rs`).
 uses "look.gogo"
 uses "progress_bar.gogo"
+uses "file_menu.gogo"
 
 View projectPage background=$back {
     Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
@@ -92,12 +93,17 @@ View projectPage background=$back {
                     Tree lists width=fill, height=fill, row_height=25, indent=14, select=one, on:activate=RowPressed, on:double_click=RowKept, on:open=RowOpened {
                         // A list's own row. At its right, how much of all the todo
                         // files is done, or how many files stay on this PC.
-                        template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="" {
+                        template TreeItem for_type=list, row_height=30, $title="", $warning="", $percent_text="", $can_make=gone {
                             Row width=fill, valign=center, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                 Label title text=$title, width=fill, padding_left=4, padding_right=4, clip_text=end, valign=baseline, font_size=13, bold=true, font_color=$ink
                                 Label warning text=$warning, valign=baseline, font_size=12, font_color=$warn
                                 Label percentText text=$percent_text, valign=baseline, font_size=12, font_color=$ink
+                            }
+                            // The project's own folder, on the row "Files".
+                            Menu {
+                                MenuItem text="New file", visibility=$can_make, on:activate=NewFile
+                                MenuItem text="New folder", visibility=$can_make, on:activate=NewFolder
                             }
                             when opened arrow.source="res://assets/icons/arrow-open.svg"
                             when hovered background=$hover
@@ -165,7 +171,7 @@ View projectPage background=$back {
                         // A todo file (`todo*.md`) with items that have a status (TODO,
                         // DONE, …), in Todos and in Files: how much of them is completed,
                         // and what is left. The page counts again as the file is saved.
-                        template TreeItem for_type=tracker, row_height=48, $title="", $icon="", $left="", $percent=0, $percent_text="" {
+                        template TreeItem for_type=tracker, row_height=48, $title="", $icon="", $left="", $percent=0, $percent_text="", $can_change=gone, $has_path=gone {
                             // 30: where a file's icon starts beside its arrow's
                             // room. Its icon is the checked box once all of it
                             // is done.
@@ -182,12 +188,28 @@ View projectPage background=$back {
                                     ProgressBar bar value=$percent, width=fill
                                 }
                             }
+                            FileMenu can_change=$can_change, has_path=$has_path, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile, on:copy_path=CopyPath
                             when hovered background=$hover
                             when selected background=$pick
                             when held background=$pick
                         }
+                        // A name that is typed: for a file or a folder to make, or
+                        // another one for what this row is of. Enter takes it, Esc
+                        // drops it. What keeps it from being a name stands under
+                        // it.
+                        template TreeItem for_type=naming, $icon="", $typed="", $trouble="", $trouble_shows=gone {
+                            Row width=fill, padding=2, padding_left=30, padding_right=14 {
+                                Image namedIcon source=$icon, width=16, height=16, valign=center
+                                Layers nameRoom width=fill, valign=center {
+                                    Input typedName text=$typed, width=fill, height=21, font_size=13, on:edit=NameTyped, on:key=NameKey
+                                    Popup nameTrouble side=bottom, align=start, visibility=$trouble_shows {
+                                        Label text=$trouble, max_width=320, wrap=true, margin_top=4, padding=6, background=$side, border_color=$warn, border_thickness=1, corner_radius=4, font_size=12, font_color=$ink
+                                    }
+                                }
+                            }
+                        }
                         // A folder, and every other file.
-                        template TreeItem $title="", $icon="", $percent_text="" {
+                        template TreeItem $title="", $icon="", $percent_text="", $can_change=gone, $has_path=gone {
                             Row width=fill, spacing=4, padding=4, padding_left=10, padding_right=14 {
                                 Image arrow source="res://assets/icons/arrow-closed.svg", width=16, height=16, valign=center
                                 Image icon source=$icon, width=16, height=16, valign=center
@@ -204,6 +226,7 @@ View projectPage background=$back {
                                 openIcon.visibility = visible
                             }
                             when leaf arrow.visibility=space_only
+                            FileMenu can_change=$can_change, has_path=$has_path, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile, on:copy_path=CopyPath
                             // The row's own looks, from edge to edge. A press
                             // looks picked at once.
                             when hovered background=$hover
@@ -212,7 +235,7 @@ View projectPage background=$back {
                         }
                         empty { }
                         repeat rows by $item.key {
-                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count, status=$item.status
+                            TreeItem type=$item.type, level=$item.level, leaf=$item.is_leaf, title=$item.title, icon=$item.icon, left=$item.left, percent=$item.percent, percent_text=$item.percent_text, warning=$item.warning, count=$item.count, status=$item.status, can_make=$item.can_make, can_change=$item.can_change, has_path=$item.has_path, typed=$item.typed, trouble=$item.trouble, trouble_shows=$item.trouble_shows
                         }
                     }
                 }
@@ -253,6 +276,15 @@ View projectPage background=$back {
     Column newSession width=320, halign=left, valign=top, padding=8, background=$side,
         border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
         Input sessionName width=fill, placeholder_text="Session name (leave empty to auto-name)", font_size=13, on:key=SessionNamed
+    }
+    // "Delete" asks first, beside the row: Enter deletes, Esc closes the box.
+    Column deleteQuestion width=320, halign=left, valign=top, padding=12, spacing=10, background=$side,
+        border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
+        Label deleteWhat text="", width=fill, wrap=true, font_size=13, font_color=$ink
+        Row spacing=8 {
+            Button deleteYes .QuietButton, text="Delete", font_size=12, padding=6, on:activate=DeleteAnswered
+            Button deleteNo .QuietButton, text="Cancel", font_size=12, padding=6, on:activate=DeleteDropped
+        }
     }
     // Ctrl+P: a file of the project by letters of its name. With none
     // typed, the files opened last; typed, the files whose path has the

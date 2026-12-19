@@ -84,6 +84,7 @@ mod locale;
 mod longer_texts;
 mod markdown;
 mod markdown_labels;
+mod menu;
 mod page_block;
 mod parity_batch1;
 mod parity_batch2;

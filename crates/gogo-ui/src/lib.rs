@@ -39,6 +39,7 @@ pub mod locale;
 mod longer_texts;
 #[cfg(feature = "markdown")]
 pub mod markdown;
+pub mod menu;
 pub mod outlines;
 pub mod page;
 pub mod parser;
@@ -81,6 +82,7 @@ pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translatio
 pub use anim::{Easing, Finish, Motion};
 pub use saved_layout::{SavedBox, SavedLayout, SavedPart};
 pub use runtime::{EditError, ItemKey, Resolved, RowAtTop, Runtime, resolve, resolve_animated};
+pub use menu::{MenuInfo, MenuKeys};
 pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use tabs::{TabName, TabsName};

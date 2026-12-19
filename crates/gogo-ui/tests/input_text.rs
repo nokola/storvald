@@ -37,15 +37,15 @@ impl Fx {
         let rects = f.rects();
         let r = rects[id.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: t0, id: 1, ..Touch::PLAIN });
-        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: t0 + 0.1, id: 1, ..Touch::PLAIN }));
+        let mut ev = self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y }, t: t0, id: 1, ..Touch::PLAIN });
+        ev.extend(self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y }, t: t0 + 0.1, id: 1, ..Touch::PLAIN }));
         ev
     }
     /// One raw pointer sample — `id` picks the pointer (`MOUSE_ID` = the
     /// mouse; anything else is a finger).
     fn point(&mut self, phase: Phase, x: Epx, y: Epx, t: f64, id: u64) -> EventList {
         let f = KeptFrame::fresh(&self.page, resolve(&self.page, &self.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
-        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y: y }, t, id, ..Touch::PLAIN })
+        self.input.touch(&self.page, &mut self.rt, f.frame(), &FixedAdvance, Touch { phase, at: PointEpx { x, y }, t, id, ..Touch::PLAIN })
     }
     /// Advances the input clock (the long-press door matures here).
     fn tick(&mut self, dt: f32) {
@@ -130,8 +130,8 @@ fn placeholder_shows_while_empty_and_max_length_caps_typing() {
         let rects = f.rects();
         let r = rects[field.index()];
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y: y }, t: 0.0, id: 1, ..Touch::PLAIN });
-        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y: y }, t: 0.1, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Down, at: PointEpx { x, y }, t: 0.0, id: 1, ..Touch::PLAIN });
+        input.touch(&page, &mut rt, f.frame(), &FixedAdvance, Touch { phase: Phase::Up, at: PointEpx { x, y }, t: 0.1, id: 1, ..Touch::PLAIN });
     }
     for ch in ['a', 'b', 'c', 'd'] {
         let f = KeptFrame::fresh(&page, resolve(&page, &rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
@@ -444,6 +444,26 @@ fn select_all_keeps_the_bar_up() {
     assert_eq!(fx.rt.selection, Some((field, 0, 11)));
     assert_eq!(fx.rt.edit_bar, Some(field), "All keeps the bar up");
     assert!(fx.rt.sel_handles, "All is a touch door — handles show");
+}
+
+/// Code selects a part of a field's text: what is typed takes its place and
+/// the rest stays.
+#[test]
+fn code_selects_letters_to_type_over() {
+    let mut fx = Fx::new();
+    let field = fx.page.find("field").unwrap();
+    assert!(!fx.input.select_letters(&fx.page, &mut fx.rt, 0..4), "nothing has the keyboard");
+    fx.tap("field", 0.0);
+    for c in "plan.md".chars() {
+        fx.key(Key::Char(c));
+    }
+    assert!(fx.input.select_letters(&fx.page, &mut fx.rt, 0..4));
+    assert_eq!(fx.rt.selection, Some((field, 0, 4)));
+    fx.key(Key::Char('a'));
+    assert!(fx.input.select_letters(&fx.page, &mut fx.rt, 0..99));
+    assert_eq!(fx.input.selected_text(&fx.page, &fx.rt).as_deref(), Some("a.md"));
+    assert!(fx.input.select_letters(&fx.page, &mut fx.rt, 2..2));
+    assert_eq!(fx.rt.selection, None, "a place alone is the caret's");
 }
 
 /// The two drag circles below a touch selection: grabbing one moves

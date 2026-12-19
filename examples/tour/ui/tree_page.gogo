@@ -18,6 +18,14 @@ View treePage background=$back {
                 // With no name before it, the word is the row's: the row
                 // is lit from the Tree's left edge to its right one.
                 when selected background=$plate
+                // What a right click on a row opens. The keys of an item work
+                // on the picked row with the menu closed.
+                Menu {
+                    MenuItem copyPath text="Copy path", keys="Ctrl+Shift+C",
+                        on:activate=CopyPath
+                    Divider
+                    MenuItem closeFolders text="Close all folders", on:activate=CloseFolders
+                }
             }
             empty { Label none text="No files", font_color=$ink }
             repeat rows by $item.path {

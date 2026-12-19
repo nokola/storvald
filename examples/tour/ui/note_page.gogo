@@ -11,4 +11,7 @@ View notePage padding=16 {
             Rectangle sheet color=$plate, width=fill, height=1200
         }
     }
+    Menu {
+        MenuItem clear text="Clear the note", on:activate=ClearNote
+    }
 }

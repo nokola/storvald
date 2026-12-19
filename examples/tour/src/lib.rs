@@ -1015,9 +1015,14 @@ pub mod tabs {
             }
         }
 
-        // Typing: the field keeps the text, also while the page's tab is
-        // hidden.
-        fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+            match event.handler {
+                // Typing: the field keeps the text, also while the page's tab
+                // is hidden.
+                crate::ui::note_page::Handler::Draft => {}
+                crate::ui::note_page::Handler::ClearNote => host.ui.set_text(NOTE.draft, ""),
+            }
+        }
     }
 
     /// What a note's page keeps when the program frees it while its tab
@@ -1215,6 +1220,11 @@ pub mod tree {
                     self.pressed = Some(path);
                 }
                 Handler::FilePressed(_) => {}
+                // Picked in a row's menu, with the key of the row that was
+                // clicked, whichever is picked.
+                Handler::CopyPath(ItemKey::Str(path)) => host.platform.copy_text(&path),
+                Handler::CopyPath(_) => {}
+                Handler::CloseFolders(_) => host.ui.set_opened_keys(NAMES.files, &[]),
             }
         }
     }
@@ -1315,6 +1325,11 @@ pub mod desk {
             match event.handler {
                 Handler::OpenTrip => self.open_note(host, "Trip"),
                 Handler::OpenIdeas => self.open_note(host, "Ideas"),
+                Handler::OpenAll => {
+                    for title in ["Ideas", "Trip"] {
+                        self.open_note(host, title);
+                    }
+                }
                 // A tab's own button, Ctrl+W. No pane closes by itself: the
                 // page takes the note out of its list.
                 Handler::PaneClosed(DeskPane::Note(key)) => {
@@ -2731,6 +2746,36 @@ mod tests {
         assert_eq!(focused(&mut program), None, "a page nobody sees holds no focus");
     }
 
+    /// A page that gives a page in one of its boxes the keyboard lets go of
+    /// it: one node has it, and it is not the caller's.
+    ///
+    /// Red when the caller keeps it: in Storvald, a press in a file's text
+    /// left the field for a name in the side pane open, with two carets.
+    #[test]
+    fn a_page_that_hands_the_keyboard_on_lets_go_of_it() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        assert!(program.with_page::<TabsPage>(|_, host| host.nav.show_child_page(TABS.content, "button", || ButtonProbe)));
+        for _ in 0..3 {
+            frame(&mut program, 0.016);
+        }
+        assert!(program.with_page::<TabsPage>(|_, host| {
+            host.focus(TABS.all);
+            // A call that takes nothing leaves it where it is.
+            assert!(host.with_child_page(TABS.content, |_: &mut ButtonProbe, _| ()));
+            assert_eq!(host.ui.input.focused(), Some(TABS.all));
+            assert!(host.with_child_page(TABS.content, |_: &mut ButtonProbe, host| {
+                host.focus(ui::help_page::NAMES.close_help);
+                assert_eq!(host.ui.input.focused(), Some(ui::help_page::NAMES.close_help));
+            }));
+            assert_eq!(host.ui.input.focused(), None);
+            // It can take it back.
+            host.focus(TABS.all);
+            assert_eq!(host.ui.input.focused(), Some(TABS.all));
+            assert!(host.with_child_page(TABS.content, |_: &mut ButtonProbe, host| assert_eq!(host.ui.input.focused(), None)));
+            assert_eq!(host.ui.input.focused(), Some(TABS.all), "it took it before the call, not in it");
+        }));
+    }
+
     /// The mouse wheel over a strip with more tabs than fit pans the
     /// strip sideways; over the body beside it, nothing of the strip
     /// moves.
@@ -3904,5 +3949,190 @@ mod tests {
         assert_eq!(heard, [("readme.md".to_string(), 1), ("readme.md".to_string(), 2), ("docs/art.md".to_string(), 1), ("docs".to_string(), 1)]);
         assert_eq!(shown, "docs: 1");
         assert_eq!(open, [ItemKey::from("docs")], "a press on the stepper's button is the button's, not the row's");
+    }
+
+    /// A right click at `at`, and a frame.
+    fn right_click(program: &mut Program<AppState>, at: PointEpx, t: f64) {
+        program.mouse_button(Buttons::SECONDARY, true, at, t, Mods::NONE);
+        program.mouse_button(Buttons::SECONDARY, false, at, t + 0.05, Mods::NONE);
+        frame(program, 0.016);
+    }
+
+    /// The middle of the tree page's row for `path`.
+    fn middle_of_file(program: &mut Program<AppState>, path: &str) -> PointEpx {
+        let mut at: Option<PointEpx> = None;
+        assert!(program.with_page::<TreePage>(|_, host| at = host.ui.row_for_key(TREE.files, &ItemKey::from(path)).map(|row| host.ui.layout().expect("a frame").rect(row).center())));
+        at.expect("the row's place")
+    }
+
+    /// A right click on a file's row opens its menu, and what is picked there
+    /// is about that file, not the picked one. The item's keys are about the
+    /// picked one.
+    #[test]
+    fn a_right_click_on_a_file_opens_its_menu() {
+        let mut program: Program<AppState> = on_the_tree_page();
+        tap_file(&mut program, "src/main.rs", 1.0);
+        let copied = |path: &str| Some(turbodot::PlatformAsk::CopyText { text: path.to_string() });
+        let file: PointEpx = middle_of_file(&mut program, "Cargo.toml");
+        right_click(&mut program, file, 2.0);
+        program.tap(TREE.copy_path, 3.0);
+        assert_eq!(program.take_platform_ask(), copied("Cargo.toml"));
+        frame(&mut program, 0.016);
+        program.key(Key::Char('C'), Mods { ctrl: true, shift: true, ..Mods::NONE });
+        assert_eq!(program.take_platform_ask(), copied("src/main.rs"));
+        assert!(shown_files(&mut program).contains(&"src/main.rs".to_string()));
+        right_click(&mut program, file, 4.0);
+        program.tap(TREE.close_folders, 5.0);
+        frame(&mut program, 0.016);
+        assert_eq!(shown_files(&mut program), ["src", "docs", "assets", "Cargo.toml"]);
+    }
+
+    /// The desk with the note "Ideas" open at the right of its list.
+    fn on_the_desk() -> Program<AppState> {
+        let mut program: Program<AppState> = started();
+        program.go(DeskPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(DESK.ideas, 1.0);
+        frame(&mut program, 0.016);
+        program
+    }
+
+    /// The box of the desk the open note's page is in.
+    fn note_box(program: &Program<AppState>) -> NodeId {
+        DESK.notes.at(program.ui().row_for_key(DESK.desk, &ItemKey::from("Ideas")).expect("a pane")).paper
+    }
+
+    /// Whether the desk's own menu is open, and the note's.
+    fn menus_open(program: &Program<AppState>) -> (bool, bool) {
+        (program.ui().runtime.is_menu_open(), program.child_page_ui(note_box(program)).expect("the note's page").runtime.is_menu_open())
+    }
+
+    /// Red when a menu of one page leaves a press, a key or the wheel to a
+    /// page drawn over it, or when two pages have one open at once.
+    #[test]
+    fn an_open_menu_is_asked_before_every_page() {
+        let mut program: Program<AppState> = on_the_desk();
+        let of_desk = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+        let note: RectEpx = of_desk(&program, note_box(&program));
+        let in_note = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.child_page_ui(note_box(program)).expect("the note's page").layout().expect("laid out").rect(node) };
+        let draft = |program: &Program<AppState>| -> String { program.child_page_ui(note_box(program)).expect("the note's page").text_of(NOTE.draft).unwrap_or("").to_string() };
+        // The keyboard is in the note's field.
+        let field: PointEpx = in_note(&program, NOTE.draft).center();
+        program.touch(Phase::Down, field, 2.0);
+        program.touch(Phase::Up, field, 2.05);
+        program.key(Key::Char('a'), Mods::NONE);
+        frame(&mut program, 0.016);
+        assert_eq!(draft(&program), "a");
+
+        // Opened at the list's right edge, over the note's page.
+        let edge: PointEpx = PointEpx { x: note.x - Epx(6.0), y: Epx(400.0) };
+        right_click(&mut program, edge, 3.0);
+        assert_eq!(menus_open(&program), (true, false));
+        let item: RectEpx = of_desk(&program, DESK.reset_from_menu);
+        assert!(item.right() > note.x + Epx(20.0), "{item:?} lies over {note:?}");
+        // Keys are the menu's, and the wheel turns nothing.
+        program.key(Key::Char('b'), Mods::NONE);
+        assert_eq!(draft(&program), "a");
+        let paper: PointEpx = in_note(&program, NOTE.paper).center();
+        assert!(program.wheel(paper, -3.0, Mods::NONE));
+        frame(&mut program, 0.016);
+        assert_eq!(program.child_page_ui(note_box(&program)).expect("the note's page").runtime.scroll_of(NOTE.paper), PointEpx::ZERO);
+        // The part of the item that lies over the note's page is the item's.
+        let over_note: PointEpx = PointEpx { x: note.x + Epx(10.0), y: of_desk(&program, DESK.open_all).center().y };
+        program.mouse_button(Buttons::PRIMARY, true, over_note, 4.0, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, over_note, 4.05, Mods::NONE);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<DeskPage>(|page, _| assert_eq!(page.open, ["Ideas", "Trip"])));
+        assert_eq!(menus_open(&program), (false, false));
+
+        // A press beside it, in the note's page: it closes the menu, and the
+        // field there does not lose or gain a thing.
+        assert!(program.with_page::<DeskPage>(|_, host| assert!(host.ui.pick_tab(DESK.desk, &crate::ui::desk_page::DeskPane::Note("Ideas".into())))));
+        frame(&mut program, 0.016);
+        right_click(&mut program, edge, 5.0);
+        assert_eq!(menus_open(&program), (true, false));
+        program.touch(Phase::Down, paper, 6.0);
+        program.touch(Phase::Move, paper - PointEpx::new(0.0, 60.0), 6.02);
+        program.touch(Phase::Up, paper - PointEpx::new(0.0, 60.0), 6.05);
+        frame(&mut program, 0.016);
+        assert_eq!(menus_open(&program), (false, false));
+        assert_eq!(program.child_page_ui(note_box(&program)).expect("the note's page").runtime.scroll_of(NOTE.paper), PointEpx::ZERO, "the drag moved nothing");
+
+        // A right click in the note opens the note's, in place of the desk's.
+        right_click(&mut program, edge, 7.0);
+        let heading: PointEpx = in_note(&program, NOTE.heading).center();
+        right_click(&mut program, heading, 8.0);
+        assert_eq!(menus_open(&program), (false, true));
+        right_click(&mut program, edge, 9.0);
+        assert_eq!(menus_open(&program), (true, false));
+
+        // Back closes it, and the page stays.
+        assert!(program.back());
+        assert_eq!(menus_open(&program), (false, false));
+        assert!(program.with_page::<DeskPage>(|_, _| ()));
+    }
+
+    /// Red when the frames stop while a finger lies still: the menu would come
+    /// at the next thing that moves.
+    #[test]
+    fn a_finger_held_still_opens_the_menu_with_no_other_input() {
+        let mut program: Program<AppState> = on_the_tree_page();
+        for _ in 0..10 {
+            frame(&mut program, 0.016);
+        }
+        let file: PointEpx = middle_of_file(&mut program, "Cargo.toml");
+        program.touch_finger(Phase::Down, file, 2.0, 7);
+        let mut frames: u32 = 0;
+        while frame(&mut program, 0.016) && !program.ui().runtime.is_menu_open() {
+            frames += 1;
+        }
+        assert!(program.ui().runtime.is_menu_open() && (25..40).contains(&frames), "half a second: {frames} frames");
+        program.touch_finger(Phase::Up, file, 2.7, 7);
+        frame(&mut program, 0.016);
+        assert!(program.ui().runtime.is_menu_open(), "the lift is no tap");
+        program.tap(TREE.copy_path, 3.0);
+        assert_eq!(program.take_platform_ask(), Some(turbodot::PlatformAsk::CopyText { text: "Cargo.toml".to_string() }));
+    }
+
+    #[test]
+    fn a_menu_closes_when_the_window_or_the_page_is_left() {
+        let mut program: Program<AppState> = on_the_desk();
+        let at: PointEpx = PointEpx::new(60.0, 400.0);
+        right_click(&mut program, at, 2.0);
+        program.set_window_focused(false);
+        assert_eq!(menus_open(&program), (false, false));
+        program.set_window_focused(true);
+        frame(&mut program, 0.016);
+        right_click(&mut program, at, 3.0);
+        let has_one = |program: &Program<AppState>| program.ui().runtime.is_menu_open();
+        assert!(has_one(&program));
+        program.go(ToastPage::default());
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert!(!has_one(&program));
+    }
+
+    /// While a menu is open the mouse lights its items, and no button of any
+    /// page.
+    #[test]
+    fn the_mouse_lights_nothing_beside_an_open_menu() {
+        let mut program: Program<AppState> = on_the_desk();
+        let trip: PointEpx = program.ui().layout().expect("laid out").rect(DESK.trip).center();
+        let is_lit = |program: &Program<AppState>| program.ui().runtime.has(DESK.trip, turbodot::gogo::runtime::HOVERED);
+        // The field of the note's page, which is drawn over the desk's.
+        let field: PointEpx = program.child_page_ui(note_box(&program)).expect("the note's page").layout().expect("laid out").rect(NOTE.draft).center();
+        let is_field_lit = |program: &Program<AppState>| program.child_page_ui(note_box(program)).expect("the note's page").runtime.has(NOTE.draft, turbodot::gogo::runtime::HOVERED);
+        program.hover(trip);
+        assert!(is_lit(&program));
+        program.hover(field);
+        assert!(is_field_lit(&program));
+        right_click(&mut program, PointEpx::new(60.0, 400.0), 2.0);
+        for at in [trip, field] {
+            program.hover(at);
+            assert!(!is_lit(&program) && !is_field_lit(&program));
+        }
+        let item: PointEpx = program.ui().layout().expect("laid out").rect(DESK.open_all).center();
+        program.hover(item);
+        assert!(program.ui().runtime.has(DESK.open_all, turbodot::gogo::runtime::FOCUSED));
     }
 }

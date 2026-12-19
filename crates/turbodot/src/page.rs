@@ -293,6 +293,8 @@ impl<'a, A: 'static> Host<'a, A> {
             }
         }
         let _ = self.ui.focus(node);
+        // The pages that called into this one are in no slot above.
+        self.nav.is_keyboard_taken = true;
     }
 
     /// Calls `call` now with child page in box `node` of this page, when
@@ -388,7 +390,13 @@ impl<'a, A: 'static> Host<'a, A> {
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let own: PageId = self.others.own;
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call)
+        let was_keyboard_taken: bool = std::mem::take(&mut self.nav.is_keyboard_taken);
+        let did_run: bool = call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call);
+        if self.nav.is_keyboard_taken && self.ui.input.focused().is_some() {
+            let _ = self.ui.input.focus_on(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), None);
+        }
+        self.nav.is_keyboard_taken |= was_keyboard_taken;
+        did_run
     }
 }
 
@@ -2380,6 +2388,14 @@ pub struct Nav<A = ()> {
     /// True from a page's call into another page (`Host::with_page`)
     /// until program has laid out what that call wrote.
     pub(crate) did_page_call_another: bool,
+    /// True once the running function, or one it called in another page, gave
+    /// a node the keyboard (`Host::focus`). Read by `Host::call_other_page`
+    /// alone.
+    ///
+    /// Needed so a page that calls into another page lets go of the keyboard
+    /// when that page takes it: a page whose function runs is in no slot
+    /// `Host::focus` can reach.
+    is_keyboard_taken: bool,
     /// True while a signal of a page waits for the page that gets it
     /// (`Host::emit`).
     pub(crate) has_signals_to_hear: bool,
@@ -2397,7 +2413,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, has_signals_to_hear: false, theme_variant: String::new() }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new() }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.

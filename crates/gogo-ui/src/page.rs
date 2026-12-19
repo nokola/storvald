@@ -637,6 +637,13 @@ pub enum Kind {
     /// Toolbar (`crate::divider`), down in a Row, across in a Column. Holds
     /// nothing.
     Divider,
+    /// `Menu`: what a right click on the node it is written in opens
+    /// (`crate::menu`), where the mouse is. Holds `MenuItem`s, and
+    /// `Divider`s between them.
+    Menu,
+    /// `MenuItem`: a line of a `Menu`, pressed as a Button is: its words, and
+    /// at the right the keys that do the same (`keys=`).
+    MenuItem,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -838,6 +845,7 @@ pub struct ValueFollow {
 
 pub use crate::dock::{DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
+pub use crate::menu::MenuInfo;
 pub use crate::toolbar::ToolbarMore;
 
 /// Every node-type word and its kind, in the order the docs list them.
@@ -863,6 +871,8 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Gradient", Kind::Gradient),
     ("Surface", Kind::Surface),
     ("Popup", Kind::Popup),
+    ("Menu", Kind::Menu),
+    ("MenuItem", Kind::MenuItem),
     ("Splitter", Kind::Splitter),
     ("Divider", Kind::Divider),
     ("Dock", Kind::Dock),
@@ -924,7 +934,7 @@ impl Kind {
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::AdBanner | Kind::Pane)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Menu | Kind::AdBanner | Kind::Pane)
     }
 
     /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
@@ -935,7 +945,7 @@ impl Kind {
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run)
+        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run | Kind::MenuItem)
     }
 
     /// A box of a List's family: it scrolls itself along its layout,
@@ -1413,6 +1423,14 @@ pub enum PropKey {
     /// and Shift+Enter starts a line. Unset, Enter starts a line and
     /// Ctrl+Enter commits. An Input of one line always commits on Enter.
     CommitOnEnter,
+    /// `keys=F2` on a MenuItem: the keys that do what the item does, with
+    /// the menu closed too (`crate::menu::MenuKeys`).
+    Keys,
+    /// The place in `Page::menus` of the Menu a node opens, and on the Menu
+    /// itself its own. The build writes it: no file can, so it has no word.
+    ///
+    /// A prop, so each row copied from a template opens its template's menu.
+    MenuOf,
     Other(StrId),
 }
 
@@ -1558,6 +1576,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("unused_keys_to", PropKey::UnusedKeysTo),
     ("multiline", PropKey::Multiline),
     ("commit_on_enter", PropKey::CommitOnEnter),
+    ("keys", PropKey::Keys),
 ];
 
 impl PropKey {
@@ -1909,6 +1928,9 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A Popup has no look of its own: what it holds has. Its size
         // words cap or fix the box its content sits in.
         Kind::Popup => &[BOX, &[PropKey::Side, PropKey::Align]],
+        // `spacing=`: the room between its items.
+        Kind::Menu => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
+        Kind::MenuItem => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Keys]],
         // A plate behind the ad, and padding around it. `height=` is
         // refused where the line is read: the ad says it.
         Kind::AdBanner => SHARED,
@@ -1935,6 +1957,10 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
     match kind {
         // A press control folds its own text (`wrap=`); it never cuts it.
         Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
+        // Its words start at the left, its keys end at the right.
+        Kind::MenuItem => matches!(key, PropKey::ClipText | PropKey::Wrap | PropKey::TextHalign | PropKey::TextValign),
+        // Where it is and whether it shows is gogo's.
+        Kind::Menu => matches!(key, PropKey::Halign | PropKey::Valign | PropKey::Overlay | PropKey::Visibility | PropKey::SeatOf | PropKey::Margin | PropKey::MarginLeft | PropKey::MarginTop | PropKey::MarginRight | PropKey::MarginBottom),
         // An Input's text starts at its left edge: one line, or many that
         // fold at its width (`multiline=true`).
         Kind::Input => matches!(key, PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign),
@@ -2202,6 +2228,8 @@ pub enum State {
     /// `when` of it that writes `visibility=gone`, so a row is shown and
     /// taken away by the road every state's look goes.
     Folded,
+    /// `when menu_opened`: the `Menu` written in the node is open for it.
+    MenuOpened,
     Arrangement(ArrangementId),
     /// `screen.<orientation>` — `portrait` or `landscape` (the word).
     ScreenOrientation(StrId),
@@ -2376,6 +2404,7 @@ impl State {
             State::Opened => "opened".to_string(),
             State::Leaf => "leaf".to_string(),
             State::Folded => "folded".to_string(),
+            State::MenuOpened => "menu_opened".to_string(),
             State::Arrangement(place) => arrangement(place).to_string(),
             State::ScreenOrientation(word) | State::ScreenClass(word) => format!("screen.{}", page.str(word)),
             State::ArrangementScreen(place, word) => format!("{} screen.{}", arrangement(place), page.str(word)),
@@ -2400,7 +2429,7 @@ impl State {
     /// own two the later line in the file (CSS-style). The compiler stores
     /// each node's `when`s in that order. Above the poses the
     /// built-in input states stack: focus_within < focused < hovered <
-    /// leaf < opened < selected < held < disabled. `Folded` is over them all:
+    /// leaf < opened < selected < menu_opened < held < disabled. `Folded` is over them all:
     /// a row its Tree folded away shows whatever else it is.
     pub fn priority(self) -> u8 {
         match self {
@@ -2412,14 +2441,15 @@ impl State {
             State::Leaf => 5,
             State::Opened => 6,
             State::Selected => 7,
-            State::Held => 8,
+            State::MenuOpened => 8,
+            State::Held => 9,
             // A control's own state implies held-plus-meaning, so it
             // beats `held` — but `disabled` beats everything, always: a
             // behavior can't out-rank the input blocker (the addon's
             // §5.3 law; declared states carry prio 100+, disabled 1000).
-            State::Custom(_) => 9,
-            State::StateDisabled => 10,
-            State::Folded => 11,
+            State::Custom(_) => 10,
+            State::StateDisabled => 11,
+            State::Folded => 12,
         }
     }
 }
@@ -3058,6 +3088,8 @@ pub struct StaticPage {
     pub key_claims: &'static [(NodeId, u8)],
     /// Every `Popup` of the file, in the file's order.
     pub popups: &'static [NodeId],
+    /// See `Page::menus`.
+    pub menus: &'static [MenuInfo],
     /// See `Page::toolbar_mores`.
     pub toolbar_mores: &'static [ToolbarMore],
     /// See `Page::box_labels`.
@@ -3166,6 +3198,9 @@ pub struct Page {
     /// where a frame seats them (`crate::popup`), and no walk of its
     /// nodes.
     pub popups: Vec<NodeId>,
+    /// Every `Menu` of the file (`crate::menu`). A Menu in a `repeat`'s row
+    /// is one Menu for all its rows.
+    pub menus: Vec<MenuInfo>,
     /// Every `Toolbar overflow=more`, in the file's order, with the boxes
     /// the build made for it (`crate::toolbar`).
     ///
@@ -3592,6 +3627,7 @@ impl Page {
             custom_states: s.custom_states.to_vec(),
             key_claims: s.key_claims.to_vec(),
             popups: s.popups.to_vec(),
+            menus: s.menus.to_vec(),
             toolbar_mores: s.toolbar_mores.to_vec(),
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
@@ -3870,6 +3906,7 @@ impl Page {
             || self.widget_arrangements.iter().any(|entry| entry.root >= first)
             || self.widget_anims.iter().any(|entry| entry.root >= first)
             || self.popups.iter().any(|node| *node >= first)
+            || self.menus.iter().any(|menu| menu.menu >= first || menu.host >= first)
             || self.toolbar_mores.iter().any(|more| more.toolbar >= first)
             || self.box_labels.iter().any(|node| *node >= first)
             || self.splitters.iter().any(|split| split.bar >= first)
@@ -4266,7 +4303,8 @@ impl Page {
         (first..first + count).map(NodeId::new)
     }
 
-    /// True when the file gives `node` a body: a child that is no Popup.
+    /// True when the file gives `node` a body: a child that is no Popup and no
+    /// Menu.
     ///
     /// Needed where a Check, a Toggle or a Radio picks its look: with a
     /// body it draws the body, without one its native mark. A Popup
@@ -4274,7 +4312,7 @@ impl Page {
     #[inline]
     pub fn has_body(&self, node: NodeId) -> bool {
         let (first, count) = self.nodes[node].children;
-        count > 0 && (self.popups.is_empty() || (first..first + count).any(|child| self.nodes[child as usize].kind != Kind::Popup))
+        count > 0 && (self.popups.is_empty() || (first..first + count).any(|child| !matches!(self.nodes[child as usize].kind, Kind::Popup | Kind::Menu)))
     }
 
     /// Every node id in arena order.
@@ -4321,6 +4359,12 @@ impl Page {
     /// What `declared_parent` does, by the id of the node.
     fn declared_parent_by_id(&self, n: NodeId) -> NodeId {
         self.nodes[n].parent
+    }
+
+    /// `node`, then each node it is written in, out to the page's root.
+    pub(crate) fn node_and_around(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let is_some = |node: NodeId| (node != NO_NODE).then_some(node);
+        std::iter::successors(is_some(node), move |at| is_some(self.declared_parent_by_id(*at)))
     }
 
     /// Whether `node` is `root` or sits anywhere under it in the DECLARED

@@ -1593,6 +1593,45 @@ impl<A: App> Program<A> {
             self.is_window_focused = is_focused;
             self.assets.note_mouse_capture_news();
         }
+        if !is_focused {
+            self.close_menu();
+        }
+    }
+
+    /// The drawn page a `Menu` is open on.
+    fn page_with_menu(&self) -> Option<PageId> {
+        self.stack.order.iter().copied().find(|id| self.stack.get(*id).runtime.is_menu_open())
+    }
+
+    /// Closes the open `Menu`, if one is, whichever page it is on.
+    ///
+    /// Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        let open_on: Option<PageId> = self.page_with_menu();
+        if let Some(id) = open_on {
+            self.stack.get_mut(id).runtime.close_menu();
+        }
+        open_on.is_some()
+    }
+
+    /// Offers a key to the pages' menus alone: an open `Menu` takes every
+    /// key; with none open, a key of an item (`keys=F2`) does what the item
+    /// does, for what has the keyboard.
+    ///
+    /// Needed by a host that has uses of its own for some keys (Ctrl+C
+    /// copies), or that hands on no key a control has no use for (F2): it
+    /// asks here first. `key` asks here too.
+    ///
+    /// Returns whether a Menu took it.
+    pub fn menu_key(&mut self, key: Key, mods: Mods) -> bool {
+        let Some(id) = self.page_with_menu().or_else(|| self.stack.focused()) else { return false };
+        let page: &mut PageUi = self.stack.get_mut(id);
+        if !page.kept.is_laid_out() {
+            return false;
+        }
+        let Some(events) = page.input.menu_key(&mut page.page, &mut page.runtime, page.kept.frame(), key, mods) else { return false };
+        self.hand_events(id, &events);
+        true
     }
 
     /// Screen's facts, from a host that knows them: what notch and
@@ -1777,7 +1816,7 @@ impl<A: App> Program<A> {
         let held_by: Option<PageId> = self.stack.touched_by(touch.id);
         // A press no page takes still goes to page whose field holds the
         // text caret, so the field ends its edit.
-        let taker: Option<PageId> = if touch.phase == Phase::Down && held_by.is_none() { self.page_that_takes(touch.at).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by };
+        let taker: Option<PageId> = if touch.phase == Phase::Down && held_by.is_none() { self.taker_of_press(&touch).or_else(|| self.caret_holder().map(|(id, _)| id)) } else { held_by };
         if touch.phase == Phase::Down && held_by.is_none() {
             self.note_dock_use(touch.at, taker);
         }
@@ -2455,13 +2494,39 @@ impl<A: App> Program<A> {
 
     /// Topmost drawn page that takes a press at `at`.
     fn page_that_takes(&self, at: PointEpx) -> Option<PageId> {
+        self.topmost_at(at, |page| page.hit(at).is_some() || page.is_modal)
+    }
+
+    /// Topmost drawn page under `at` that `takes` says yes to.
+    fn topmost_at(&self, at: PointEpx, takes: impl Fn(&PageUi) -> bool) -> Option<PageId> {
         self.stack.order.iter().rev().copied().find(|id| {
             if self.is_leaving(*id) {
                 return false;
             }
             let page: &PageUi = self.stack.get(*id);
-            page.covers(at) && (page.hit(at).is_some() || page.is_modal) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, at))
+            page.covers(at) && takes(page) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, at))
         })
+    }
+
+    /// The page the press `touch`, which no page holds yet, belongs to.
+    ///
+    /// Needed apart from `page_that_takes` for the menus: while a `Menu` is
+    /// open, a press anywhere is its page's, which closes it; and a press
+    /// that can open one belongs to the page that has it, also on plain words.
+    fn taker_of_press(&mut self, touch: &Touch) -> Option<PageId> {
+        let is_mouse: bool = touch.id == MOUSE_ID;
+        let is_primary: bool = !is_mouse || touch.buttons.has(Buttons::PRIMARY);
+        if let Some(menu_page) = self.page_with_menu() {
+            if is_primary || self.page_that_takes(touch.at) == Some(menu_page) {
+                return Some(menu_page);
+            }
+            // Another page may open its own there.
+            self.close_menu();
+        }
+        if is_mouse && !touch.buttons.has(Buttons::SECONDARY) {
+            return self.page_that_takes(touch.at);
+        }
+        self.topmost_at(touch.at, |page| page.hit(touch.at).is_some() || page.is_modal || page.opens_menu_at(touch.at))
     }
 
     /// Press and lift at middle of `node` of page on screen, 0.05 s apart;
@@ -2546,7 +2611,8 @@ impl<A: App> Program<A> {
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
         }
-        let under_mouse: Option<PageId> = self.page_that_takes(sample.at);
+        // Nothing beside an open Menu is lit, on any page.
+        let under_mouse: Option<PageId> = self.page_with_menu().or_else(|| self.page_that_takes(sample.at));
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
         self.stack.hover(under_mouse, sample, &mut heard);
         self.hand_hover_events(heard);
@@ -2586,6 +2652,9 @@ impl<A: App> Program<A> {
         self.facts.last_input_secs = self.facts.now_secs;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
+            return;
+        }
+        if self.menu_key(key, mods) {
             return;
         }
         // A Surface with `on:key=` hears it, but for the way to another tab.
@@ -2688,6 +2757,9 @@ impl<A: App> Program<A> {
         self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() {
             self.hand_to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
+            return true;
+        }
+        if self.page_with_menu().is_some() {
             return true;
         }
         for i in (0..self.stack.order.len()).rev() {
@@ -3719,7 +3791,7 @@ impl<A: App> Program<A> {
         self.facts.last_input_secs = self.facts.now_secs;
         // A tab or a bar the mouse drags goes back to its place, and the
         // page stays.
-        if self.stack.cancel_drag() {
+        if self.stack.cancel_drag() || self.close_menu() {
             return true;
         }
         // A child page that has the keyboard, and the pages that hold it,
@@ -4211,6 +4283,7 @@ impl<A: App> Program<A> {
     /// is still covered.
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
         if let Some(&under) = self.back_stack.last() {
+            self.close_menu();
             self.drop_focus_with_children(under, FocusToDrop::Caret);
             self.call_with_children(under, |page, host| page.covered(host));
         }

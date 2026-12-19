@@ -102,6 +102,8 @@ pub enum RowKey {
     PrivateNote,
     /// The words in a list that has nothing (`words/todos`).
     Words(List),
+    /// The field for the name of a file or a folder to make, in Files.
+    NewName,
 }
 
 impl RowKey {
@@ -122,6 +124,7 @@ impl RowKey {
             RowKey::Terminal(id) => format!("terminal/{id}"),
             RowKey::PrivateNote => "note/private".to_string(),
             RowKey::Words(list) => format!("words/{}", list.word()),
+            RowKey::NewName => "new/name".to_string(),
         }
     }
 
@@ -135,7 +138,7 @@ impl RowKey {
             "todos" => Some(RowKey::Todo(rest_text())),
             "rules" => Some(RowKey::AiFile(rest_text())),
             "group" => Some(RowKey::Group(rest_text())),
-            "new" => [RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal].into_iter().find(|key| key.text() == text),
+            "new" => [RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal, RowKey::NewName].into_iter().find(|key| key.text() == text),
             "session" => Some(RowKey::Session(rest_text())),
             "earlier" => Some(RowKey::EarlierSession(rest_text())),
             "conversation" => Some(RowKey::Conversation(rest_text())),
@@ -396,7 +399,7 @@ mod tests {
     #[test]
     fn a_key_comes_back_from_its_text() {
         let path = || "src/files/a.rs".to_string();
-        for key in [RowKey::List(List::Todos), RowKey::List(List::Files), RowKey::File(path()), RowKey::Todo(path()), RowKey::AiFile("C:/Users/me/.claude/CLAUDE.md".to_string()), RowKey::Group("project/rules".to_string()), RowKey::PrivateNote, RowKey::Words(List::SkillsAndRules), RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal, RowKey::Session("39c9b67a-6942".to_string()), RowKey::EarlierSession("2026-12-18-2214-boss".to_string()), RowKey::Conversation("39c9b67a-6942".to_string()), RowKey::Terminal(5120)] {
+        for key in [RowKey::List(List::Todos), RowKey::List(List::Files), RowKey::File(path()), RowKey::Todo(path()), RowKey::AiFile("C:/Users/me/.claude/CLAUDE.md".to_string()), RowKey::Group("project/rules".to_string()), RowKey::PrivateNote, RowKey::Words(List::SkillsAndRules), RowKey::NewSession, RowKey::NewSessionInTerminal, RowKey::NewTerminal, RowKey::NewName, RowKey::Session("39c9b67a-6942".to_string()), RowKey::EarlierSession("2026-12-18-2214-boss".to_string()), RowKey::Conversation("39c9b67a-6942".to_string()), RowKey::Terminal(5120)] {
             assert_eq!(RowKey::of_text(&key.text()), Some(key));
         }
         for text in ["", "src", "src/main.rs", "note/other", "words/other", "new/other", "terminal/x"] {

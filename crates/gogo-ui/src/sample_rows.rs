@@ -75,13 +75,12 @@ impl Runtime {
 /// different on each row.
 fn sample_items(page: &Page, info: &RepeatInfo, n: usize) -> Vec<Item> {
     // Each field once, with the first property that reads it.
-    let (first, count): (u32, u32) = info.sites;
     let mut fields: Vec<(StrId, NodeId, PropKey)> = Vec::new();
-    for site in &page.bind_sites[first as usize..(first + count) as usize] {
+    for (root, site) in page.sites_of(info) {
         if fields.iter().any(|(field, ..)| *field == site.field) {
             continue;
         }
-        let node: NodeId = info.template.offset(site.node_off);
+        let node: NodeId = root.offset(site.node_off);
         let key: PropKey = page.props[(page.nodes[node].props.0 + site.prop_off) as usize].key;
         fields.push((site.field, node, key));
     }

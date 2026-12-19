@@ -1713,14 +1713,30 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.screen_service.screen().px_per_epx
     }
 
+    /// Offers a key to the menus of the program's pages
+    /// (`Program::menu_key`): an open one takes every key, whatever has the
+    /// keyboard.
+    ///
+    /// Returns whether one took it.
+    fn menu_key(&mut self, k: gogo_ui::Key, mods: Mods) -> bool {
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+        // Key is user's input whoever takes it, hooks included.
+        self.ui.program.note_input();
+        let is_taken: bool = self.ui.stack.focused().is_none() && self.ui.program.menu_key(k, mods);
+        if is_taken {
+            self.after_program_input();
+        }
+        is_taken
+    }
+
     /// One keyboard event: the stack holding focus takes it (the loop's
     /// own first; typing streams `edit`, Enter or blur commit `change`);
     /// with focus nowhere the hooks get it (`Hooks::key`), and a Tab
     /// nobody took enters the topmost reachable box of the loop's own.
     fn key(&mut self, k: gogo_ui::Key, mods: Mods) {
-        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
-        // Key is user's input whoever takes it, hooks included.
-        self.ui.program.note_input();
+        if self.menu_key(k, mods) {
+            return;
+        }
         // A control of a program page has the keyboard (a tap gave it).
         if self.ui.stack.focused().is_none() && self.ui.program.has_focus() {
             self.ui.program.key(k, mods);
@@ -1934,13 +1950,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             W::Named(named) => {
                 if let Some(key) = gogo_key(named, mods) {
                     self.key(key, mods);
+                } else if let Some(key) = key_no_control_takes(named) {
+                    self.menu_key(key, mods);
                 }
             }
             W::Character(s) => {
                 for ch in s.chars() {
                     let ch: char = letter_of(ch, mods);
                     if mods.ctrl && matches!(ch, 'c' | 'x' | 'v') {
-                        self.clipboard(ch);
+                        if !self.menu_key(gogo_ui::Key::Char(ch), mods) {
+                            self.clipboard(ch);
+                        }
                     } else {
                         self.key(gogo_ui::Key::Char(ch), mods);
                     }
@@ -3519,13 +3539,15 @@ fn letter_of(ch: char, mods: Mods) -> char {
     if mods.ctrl && (1..=26).contains(&(ch as u32)) { char::from(b'a' + ch as u8 - 1) } else { ch }
 }
 
-/// A key only a Surface that hears every key has a use for.
+/// A key only a Surface that hears every key has a use for, and a `Menu`
+/// (`keys=F2`, the menu key).
 fn key_no_control_takes(key: winit::keyboard::NamedKey) -> Option<gogo_ui::Key> {
     use winit::keyboard::NamedKey as N;
     const F_KEYS: [N; 12] = [N::F1, N::F2, N::F3, N::F4, N::F5, N::F6, N::F7, N::F8, N::F9, N::F10, N::F11, N::F12];
     match key {
         N::Escape => Some(gogo_ui::Key::Escape),
         N::Insert => Some(gogo_ui::Key::Insert),
+        N::ContextMenu => Some(gogo_ui::Key::Menu),
         _ => F_KEYS.iter().position(|f| *f == key).map(|at| gogo_ui::Key::F(at as u8 + 1)),
     }
 }
@@ -4476,6 +4498,8 @@ pub(crate) mod tests {
         assert_eq!(gogo_key(NamedKey::Space, Mods::NONE), Some(gogo_ui::Key::Char(' ')));
         assert_eq!(gogo_key(NamedKey::F5, Mods::NONE), None);
         assert_eq!(gogo_key(NamedKey::Escape, Mods::NONE), None, "Escape goes back: the loop's, not a page's");
+        // What only a Surface that hears every key, and a Menu, take.
+        assert_eq!([NamedKey::F2, NamedKey::ContextMenu, NamedKey::Insert].map(key_no_control_takes), [Some(gogo_ui::Key::F(2)), Some(gogo_ui::Key::Menu), Some(gogo_ui::Key::Insert)]);
     }
 
     /// Keeps the window open once, and notes what it hears.

@@ -36,7 +36,7 @@
     },
     "builtin-type": {
       "comment": "The capitalization law: a capitalized first word is an addressable node. These are gogo's own kinds (page.rs KIND_WORDS; tests/vscode_grammar.rs keeps the list equal).",
-      "match": "(?:^|(?<=[{;]))\\s*(View|Panel|Column|Row|Flow|Layers|Scroll|Grid|Tiles|Label|Run|Document|Button|Image|Rectangle|Circle|Arc|Gradient|Surface|Popup|Splitter|Divider|Dock|Pane|Toolbar|AdBanner|ChildPage|Slider|Input|Check|Toggle|Radio|List|ListItem|Tabs|Tab|Tree|TreeItem)\\b",
+      "match": "(?:^|(?<=[{;]))\\s*(View|Panel|Column|Row|Flow|Layers|Scroll|Grid|Tiles|Label|Run|Document|Button|Image|Rectangle|Circle|Arc|Gradient|Surface|Popup|Menu|MenuItem|Splitter|Divider|Dock|Pane|Toolbar|AdBanner|ChildPage|Slider|Input|Check|Toggle|Radio|List|ListItem|Tabs|Tab|Tree|TreeItem)\\b",
       "captures": {
         "1": { "name": "support.class.gogo" }
       }
@@ -159,7 +159,7 @@
     },
     "state-word": {
       "comment": "Built-in states and the transition endpoints `base` / `any`.",
-      "match": "\\b(held|hovered|focused|focus_within|disabled|selected|opened|leaf|base|any)\\b(?!\\s*[=(:.])",
+      "match": "\\b(held|hovered|focused|focus_within|disabled|selected|opened|leaf|menu_opened|base|any)\\b(?!\\s*[=(:.])",
       "captures": {
         "1": { "name": "constant.language.state.gogo" }
       }

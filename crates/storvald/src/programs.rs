@@ -101,6 +101,24 @@ pub trait Programs: Send + Sync {
     /// a thread, which can take a tenth of a second. Dropped, the program
     /// hears that no more comes, and ends.
     fn start_piped(&self, start: ProgramStart, hear: HearProgram) -> Sender<String>;
+
+    /// Whether what is deleted at `place` goes into a recycle bin: the person
+    /// is told before they say yes.
+    fn has_bin(&self, place: &Path) -> bool;
+
+    /// Puts the file or the folder at `place` into the PC's recycle bin.
+    ///
+    /// Returns why it stays where it is, "" when the person said no to the
+    /// OS's own question.
+    ///
+    /// WARNING: waits until it is there, seconds for a large folder: call it
+    /// on a thread.
+    fn put_in_bin(&self, place: &Path) -> Result<(), String>;
+
+    /// Deletes it where there is no bin. On a thread, as `put_in_bin`.
+    ///
+    /// Returns why it is still there.
+    fn delete_for_good(&self, place: &Path) -> Result<(), String>;
 }
 
 /// The start of a terminal with the PC's own shell, in the folder `folder`.
@@ -180,6 +198,18 @@ impl Programs for OsPrograms {
             hear(FromProgram::Ended(why));
         });
         to_program
+    }
+
+    fn has_bin(&self, place: &Path) -> bool {
+        crate::file_names::has_bin(place)
+    }
+
+    fn put_in_bin(&self, place: &Path) -> Result<(), String> {
+        crate::file_names::put_in_bin(place)
+    }
+
+    fn delete_for_good(&self, place: &Path) -> Result<(), String> {
+        crate::file_names::delete_for_good(place)
     }
 }
 

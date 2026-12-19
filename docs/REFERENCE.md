@@ -2165,7 +2165,7 @@ View page {
   line, and a `when` or the code shows it. In a Check, `when selected
   menu.visibility = visible` opens it on a tap and closes it on the
   next, with no code. While it is gone it and what it holds cost
-  nothing in layout.
+  nothing in layout. A box around it that is gone takes it along.
 - **Back.** A back request hides the topmost Popup that shows, by
   ending what shows it: a Check whose `selected` shows it is unchecked
   and its `on:change=` raised; one that code showed is hidden as code
@@ -2180,8 +2180,101 @@ View page {
   Popup is written in.
 - A Popup may be written inside a Popup's content, and inside a row of
   a `repeat`. Not as the file's root (G7019).
+- What a right click opens is a [Menu](#menu).
 - Not built: a gap between it and its parent, a flip to the other side
   when there is no room, closing on a finger beside it.
+
+### Menu
+
+What a right click opens, at the mouse: the things to do with what was
+clicked.
+
+```gogo
+View page {
+    Tree files width=240, height=fill {
+        Menu {
+            MenuItem text="New file", on:activate=NewFile
+        }
+        template TreeItem for_type=file, $title="", $can_rename="visible" {
+            Label text=$title, height=24
+            Menu {
+                MenuItem text="Rename", keys=F2, visibility=$can_rename, on:activate=RenameFile
+                Divider
+                MenuItem text="Delete", keys=Delete, on:activate=DeleteFile
+            }
+        }
+        empty { Label text="No files" }
+        repeat rows by $item.path {
+            TreeItem type=$item.type, leaf=true, title=$item.title, can_rename=$item.can_rename
+        }
+    }
+}
+```
+
+- **Where it is written.** Inside the node it belongs to, a row's
+  `template` and a `repeat`'s own line included, so each kind of row has
+  its own. It is no part of that node's look or size. One node has one
+  Menu (G7031); one Menu in two templates is a `widget` whose body is
+  the Menu.
+- **Which one opens.** The innermost: the node under the mouse is asked
+  first, then each node it is written in. Here a right click on a row
+  opens the file's Menu, beside the rows the Tree's. A node with no Menu
+  around it opens none.
+- **What opens it.** The mouse's right button, as it goes down; a finger
+  held still for half a second, whose lift then taps nothing; the
+  keyboard's menu key or Shift+F10, for the node that has the keyboard,
+  under it and with the first item lit. A box with `mouse_buttons=any`
+  (`on:pointer=`) keeps the right button for itself.
+- **Where it opens.** Its corner at the mouse; to the left of it or above
+  it where the page ends before the menu does.
+- **What closes it.** An item that is picked, a press beside it, Escape,
+  Back, the menu key again, or `Runtime::close_menu` (TurboDot's
+  `host.ui.close_menu()`); in a TurboDot program also another window that
+  takes the keyboard. A press beside it does nothing else, so no button
+  under it is pressed; one of the right button opens the Menu there.
+- **In it.** Up, Down, Home, End and Tab go from item to item, Enter and
+  Space pick, and the mouse lights the item under it. While it is open
+  every key is the Menu's, nothing under it is lit, and the wheel turns
+  nothing.
+- **`MenuItem`** is one line: `text=`, and `on:activate=` for what it
+  does, both required (G7031). It holds nothing. `disabled=true` shows
+  it turned off; `visibility=gone` takes it away, and a Menu with no item
+  left to show does not open. Its look is a Button's
+  words (`background=`, `font_color=`, `padding=`), with `when focused`
+  for the lit one: the accent color when not written.
+- **`keys=`** are the keys that do the same with the Menu closed, shown
+  at the right of the words as they are written: `keys=F2`,
+  `keys=Delete`, `keys="Ctrl+Shift+N"`. They work on the node that has
+  the keyboard, so on the picked row, and on each node around it: the
+  innermost Menu that has them does it. Never while an `Input`, or a
+  `Document` that can be changed, has the keyboard: Delete takes a
+  letter there. The words a key can have are in G7032's message.
+- **`Divider`** between two items is a line.
+- **Items made from data** are a `repeat` of `MenuItem`s in the Menu,
+  filled from code; their handlers get their own key.
+- **The row's item.** In a `repeat`'s row an item reads the row's fields
+  as the rest of the row does (`text=$title`, `visibility=$can_rename`),
+  and its handler gets the row's key: `RenameFile` above is
+  `Handler::RenameFile(ItemKey)`. It is the key of the row the Menu was
+  opened on, also when the rows changed while it was open.
+- **`on:open=`** on the Menu is raised as it opens, with the row's key:
+  for code that fills a `repeat` in it. The page then shows it filled in
+  the same frame.
+- **The node it was opened on** is in the state `menu_opened`: gogo draws
+  a line in the accent color around it, or leaves the look to the file
+  where it has a `when menu_opened`. The selected row stays selected, and
+  the keyboard stays where it is.
+- **Its look**: a dark plate with a line around it. `background=`,
+  `border_color=`, `corner_radius=`, `padding=`, `spacing=` (between the
+  items) and the fonts change it. For every Menu at once, write it in the
+  theme: `theme { Menu corner_radius=6  MenuItem font_size=13 }`, each on
+  a line of its own. A Menu that is a widget's body takes its look from its
+  own line, as the body of any widget does.
+- **One Menu for all rows.** gogo builds it once, not once per row, so a
+  Tree of thousands of files costs nothing for it. The names in it are
+  the page's, not the row's: from code, `NAMES.<name>`.
+- Not built: an icon in an item, a Menu in a Menu, a Menu of a
+  `choice`'s kind (a check mark before the picked one).
 
 ### Toolbar
 
@@ -3709,6 +3802,11 @@ with every folder open, and hears each tap with the row's key:
                     self.pressed = Some(path);
                 }
                 Handler::FilePressed(_) => {}
+                // Picked in a row's menu, with the key of the row that was
+                // clicked, whichever is picked.
+                Handler::CopyPath(ItemKey::Str(path)) => host.platform.copy_text(&path),
+                Handler::CopyPath(_) => {}
+                Handler::CloseFolders(_) => host.ui.set_opened_keys(NAMES.files, &[]),
             }
 ```
 
@@ -3860,6 +3958,7 @@ scope, and dotted names descend from that scope*:
 | view | `arrangement expanded` | `Runtime::go` / `go()` / `toggle()` | props + placement — **exclusive**, one active |
 | node | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
 | a Tree's row | `opened` `leaf` | a tap or a key, the row's `leaf=` | props — they stack with the ones above |
+| what a Menu is in | `menu_opened` | its `Menu` opened and closed | props — they stack with the ones above |
 
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.
@@ -4684,14 +4783,14 @@ View settings {
 
 | event | fires | value |
 |---|---|---|
-| `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
+| `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row; MenuItem: picked, or its `keys=` pressed. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
 | `double_click` | a second tap or click in a row on the same node, within 0.35 seconds: right after its `activate`. The first one's `activate` is not held back, so the page hears `activate`, `activate`, `double_click`: let the first do what is right for both (show a file), and the double click the rest (keep its tab). On whatever raises `activate` (G0072 on another kind): for a `List` or a `Tree` two clicks on one row, for a `Tabs` or a `Dock` on one tab. A click with Ctrl or Shift that only picks a row counts for none. No key raises it: give the keyboard another way to the same thing | as `activate`: the row's key, the tab |
 | `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change`, `activate` and `double_click`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, a Document that is typed in nothing (the keyboard left it and its text is another: `source_of` has it), `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
 | `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
-| `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem` (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)` |
+| `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem`; on a `Menu`, as it opens (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)`; a Menu's has the row's key alone |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | the node was shown or hidden — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
@@ -5991,6 +6090,9 @@ glide freezes mid-flight until the next input.
 | `input.cancel_drag(&mut rt)` | Puts back what a pointer drags: a tab, or the bar of a `Splitter`. A host asks it when Escape is pressed, before it goes back a page; it answers whether something was dragged. TurboDot does. |
 | `input.note_dock_use(&page, &mut rt, node)` | Says that the person uses the pane of a `Dock` that `node` is in. A host calls it when the press went to a page shown in a box of this one, and hands the page the events it returns: the Dock's `change` when another pane is in use now. TurboDot does. |
 | `input.hide_top_popup(&page, &mut rt)` | A back request, asked before the page's code: hides the topmost `Popup` that shows, by ending what shows it (a Check is unchecked, a write from code is written back). Returns the events of what it did (the Check's `on:change=`), or `None` when it hid nothing and the request is the page's. gogo has no back key: the HOST calls this. TurboDot does, in `Program::back`, and then calls `Page::back_closed_popup` in place of `Page::back`; a page closes a menu after a pick with `host.ui.set_checked(check, false)`. |
+| `input.menu_key(&mut page, &mut rt, frame, key, mods)` | A key, offered to the page's `Menu`s alone: an open one takes every key, and with none open the `keys=` of an item do what it does, for the node that has the keyboard. `None`: no Menu took it. `input.key` asks here too; a host asks first that has uses of its own for some keys (Ctrl+C copies). `rt.is_menu_open()` says whether one shows, `rt.close_menu()` closes it: a window that loses the keyboard does. |
+| `Input::opens_menu_at(&page, &rt, frame, at)` | Whether a right click there, or a finger held still, opens a `Menu`. For a host with several pages, which hands a press to the page that has a use for it. |
+| `input.select_letters(&page, &mut rt, 0..4)` | Selects these letters of the `Input` that has the keyboard, for a field that opens with a name to type over. On TurboDot `host.ui.select_letters(0..4)`, after `host.focus(…)`. |
 | `rt.mouse_capture()`, `rt.set_capture_mouse(surface, bool)`, `input.captured_mouse(&page, &mut rt, frame, surface, at, what, buttons, t, mods)` | The Surface of a page whose `capture_mouse=` is true, as the last frame found it; the word written from code; and what a captured mouse did (`CapturedMouse::Move { dx, dy }`, `Press(phase)`, `Wheel { notches }`), handed to that Surface. gogo has no window: while `mouse_capture` names a Surface, its page is the top one and the window has the keyboard, the HOST hides the cursor and holds it, and hands the mouse's own moves on. TurboDot does: `Program::is_mouse_captured()`, `captured_mouse_moved(dx, dy, t, mods)` and `set_window_focused(bool)` for a host with its own window, and `start`'s window by itself; a page writes the word with `host.ui.set_capture_mouse(surface, bool)`. |
 | `ui::HAS_DEPTH_SURFACE`, `page.has_depth_surface()`, `page.is_depth_surface(node)` | Whether a `Surface` of the build (of one page; this node) says `depth=true`. `gogo-wgpu`: a host hands `UiRenderer::new(&device, target_format, depth_format)` its depth buffer's format when the constant is true and `None` when it is false, and gives its pass a depth buffer of that format, cleared to 1.0 when the pass starts. TurboDot does both by itself (`turbodot::DEPTH_FORMAT`, 32-bit float). |
 | `reload::Reloader` (`open`, `refresh`), `reload::Sources` | Hot reload (below). |
@@ -6220,7 +6322,7 @@ the compiler share one list of them:
   `each`, `group`, `delay`;
 - states, and the words that stand for one: `held`, `hovered`,
   `focused`, `focus_within`, `disabled`, `selected`, `opened`, `leaf`,
-  `base`, `any`, `screen`;
+  `menu_opened`, `base`, `any`, `screen`;
 - values and flags: `true`, `false`, `fill`, `hug`, `signals` (refused,
   G5010), `interactive`;
 - actions: `go`, `toggle`, `emit`.

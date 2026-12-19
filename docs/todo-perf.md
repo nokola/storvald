@@ -194,6 +194,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
 | PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-16: measured (the letters' hinting first, then the Markdown read); the read moved to the file's thread (`TextReader`, `set_read_text`); unhinted letters and letters on threads tried and CUT by the user | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
+| PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:red'>TODO</span> PENDING - the user's choice: about 70 ms, or under 60 with panes that fill in late; ASKED 2026-12-19 | DESIGN | a window with many files open shows twice as late as one with a small file |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1889,6 +1890,51 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
   at a start.
 - The window is shown at its own size once (made hidden, shown after
   it is sized).
+
+- P2 · <span style='color:red'>TODO</span> · **PF19: Five files and 20 tabs come on screen at 111 ms.**
+  The user, 2026-12-19: "What would it take to get first paint for the five
+  + tabs back to under 60ms? Answer without implementing and qait for me to
+  discuss this speciifc one."
+  MEASURED 2026-12-19, from the process's making to the window on screen,
+  release, 1600 x 1000 at 150 %, the middle of 8 starts
+  (`scripts/start-times.ps1 -AsLeft`):
+
+  | Open | On screen |
+  |---|---|
+  | one tiny file | 55 ms |
+  | five tiny files side by side | 58 ms |
+  | a picture | 57 ms |
+  | 1 MB of JSON in one line | 67 ms; 51 where its text misses the first frame |
+  | 605 KB of Rust | 67 ms |
+  | Markdown of 154 KB | 70 ms |
+  | a `.gogo` file beside its preview | 82 ms |
+  | the five files together | 92 ms |
+  | and three folders open in the side pane | 100 ms |
+  | and 20 tabs behind them | 111 ms |
+
+  - Of the 56 ms over one tiny file: laying out 25 (about 16 of them the wait
+    for the preview's compile, `WAIT_FOR_PAGE`), the CPU's drawing 17 (letters
+    drawn at first sight, see PF18), and 13 before the first frame starts
+    (about 7 for the five files, 6 for the tabs; not looked into).
+  - The text of the 1 MB line is mostly not in that first frame: its read
+    takes longer than `WAIT_FOR_FILE`.
+  USER SEES: a window with many files open shows twice as late as one with a
+  small file.
+  Check: the same timing, before and after.
+  - PROPOSED 2026-12-19 (Claude's; the user's to rule; the savings are
+    estimates, none was tried):
+    1. Keep the letters already drawn in the app's folder, and read them at
+       the next start: 10 to 15 ms. Nothing looks different. Threads for the
+       letters were tried and dropped (PF18).
+    2. No wait for the preview's compile: about 15 ms. Its pane fills a frame
+       or two later.
+    3. The 13 ms before the first frame, such as the pages of the tabs
+       behind: maybe 8 ms.
+    4. The five texts laid out on threads of their own: about 5 ms.
+    All four come to about 70 ms. Surely under 60 takes a first frame with
+    the picked pane's text alone, and the others about 50 ms later. Not
+    proposed: a picture of the window as it was left, shown first; it can be
+    old, takes no press, and keeps what was on screen on the disk.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the

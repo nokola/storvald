@@ -91,7 +91,7 @@ impl KeptFrame {
     /// lint (`frame_road_lint.rs`) keeps them off it.
     pub fn fresh(page: &Page, look: Resolved, viewport: RectEpx, text: &dyn TextMeasure) -> KeptFrame {
         let mut rects: Vec<RectEpx> = layout(page, &look, viewport, text);
-        crate::popup::seat_popups(page, &look, viewport, &mut rects);
+        crate::popup::seat_popups(page, &look, None, viewport, &mut rects);
         KeptFrame { look, rects: Arc::new(rects), seen_serial: 0 }
     }
 

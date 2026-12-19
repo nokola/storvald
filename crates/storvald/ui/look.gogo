@@ -1,6 +1,8 @@
 // What every page of Storvald shares: its font and its colors.
 theme {
     font = "res://assets/Roboto Regular.ttf"
+    Menu .MenuLook
+    MenuItem .MenuItemLook
 }
 
 $back = #17181C
@@ -17,6 +19,13 @@ $accent = #5B8CFF
 $space = #05060B
 // What is wrong: a file's mistake.
 $warn = #F2B35A
+
+// What a right click opens, as the boxes over a page look. The line that Enter
+// takes, which the mouse picks too, looks as a picked row does.
+style MenuLook for=Menu, background=$side, border_color=$rule, corner_radius=6
+style MenuItemLook for=MenuItem, font_size=13, font_color=$ink, corner_radius=4 {
+    when focused background=$pick
+}
 
 // Every Button of Storvald has three looks: as it lies, under the mouse,
 // and pressed. No look of Storvald blends into the next (no

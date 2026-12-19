@@ -148,6 +148,8 @@ pub const OPENED: u16 = 64;
 pub const FOLDED: u16 = 128;
 /// A Tree's row that does not open (`leaf=true`, `when leaf`).
 pub const LEAF: u16 = 256;
+/// The `Menu` written in the node is open for it (`when menu_opened`).
+pub const MENU_OPENED: u16 = 512;
 /// State of an `AdBanner` box while an ad is loaded in it: the word a
 /// `when ad_loaded` line in the box's block names
 /// (`Runtime::set_ad_loaded`).
@@ -868,9 +870,7 @@ fn item_refusal(page: &Page, info: &RepeatInfo, item: &Item) -> Option<String> {
         Ok(of_type) => of_type,
         Err(why) => return Some(why),
     };
-    let (s0, sc) = info.sites;
-    for si in s0..s0 + sc {
-        let site: BindSite = page.bind_sites[si as usize];
+    for (root, site) in page.sites_of(info) {
         // Another type's body: the item is not shown in it.
         if site.of_type != BindSite::ROW && site.of_type != of_type {
             continue;
@@ -886,7 +886,7 @@ fn item_refusal(page: &Page, info: &RepeatInfo, item: &Item) -> Option<String> {
         };
         // The field is of the type its property takes. Checked when the
         // items arrive, because the build cannot know an item's types.
-        let node: NodeId = info.template.offset(site.node_off);
+        let node: NodeId = root.offset(site.node_off);
         let key: PropKey = page.props[(page.nodes[node].props.0 + site.prop_off) as usize].key;
         if let Err(why) = item_fits(page.nodes[node].kind, key, fname, value) {
             return Some(why);
@@ -1184,6 +1184,8 @@ pub struct Runtime {
     /// The node with the keyboard's cursor. Written by `Input`
     /// (`Input::tell_kept`).
     pub(crate) keyboard_node: Option<NodeId>,
+    /// The Menu opened last (`crate::menu`); `None` before the first one.
+    pub(crate) menu: Option<crate::menu::OpenedMenu>,
     /// Nodes a finger pressed in a row whose item is gone. `Input` takes
     /// the press off them at its next call (`Input::follow_runtime`).
     pub(crate) lost_presses: Vec<NodeId>,
@@ -1602,6 +1604,7 @@ impl Runtime {
             has_windows: false,
             kept_nodes: Vec::new(),
             keyboard_node: None,
+            menu: None,
             lost_presses: Vec::new(),
             is_mouse_over: false,
             is_hover_owed: false,
@@ -1773,6 +1776,8 @@ impl Runtime {
             has_windows: _,
             kept_nodes: _,
             keyboard_node: _,
+            // Closed below.
+            menu,
             lost_presses: _,
             is_mouse_over: _,
             is_hover_owed: _,
@@ -1953,6 +1958,13 @@ impl Runtime {
                 }
             }
         }
+        // A row's Menu reads its item again when it opens.
+        for info in &old_page.menus {
+            for site in &old_page.bind_sites[info.sites.0 as usize..(info.sites.0 + info.sites.1) as usize] {
+                let node: NodeId = info.menu.offset(site.node_off);
+                from_items.insert((node, old_page.props[(old_page.nodes[node].props.0 + site.prop_off) as usize].key));
+            }
+        }
         // A page value code wrote: the new page's own entry is written
         // again, while it still has one.
         for (name, slot) in &self.theme_texts {
@@ -1982,6 +1994,10 @@ impl Runtime {
             }
             rt.set_prop_raw_instant(*node, prop.key, value);
         }
+        // The writes and states above hold an open Menu's: it closes.
+        rt.menu.clone_from(menu);
+        rt.close_menu();
+        rt.menu = None;
         rt.pane_sizes = pane_sizes.clone();
         rt.list_sel = list_sel.clone();
         // A Tree keeps its open rows; the next `tick` folds the rows by
@@ -2677,6 +2693,11 @@ impl Runtime {
     /// What `items` does, by the id of the repeat.
     fn items_by_id(&self, page: &Page, repeat: NodeId) -> Vec<NodeId> {
         let _ = page;
+        self.rows_shown(repeat)
+    }
+
+    /// The rows `repeat` shows, top to bottom.
+    pub(crate) fn rows_shown(&self, repeat: NodeId) -> Vec<NodeId> {
         self.pools.iter().find(|p| p.repeat == repeat).map(Pool::rows_shown).unwrap_or_default()
     }
 
@@ -2697,6 +2718,9 @@ impl Runtime {
                 if let Ok(place) = pool.slots.binary_search(&at) {
                     return Some(place);
                 }
+            }
+            if let Some((_, row)) = self.row_of_menu(at) {
+                return row;
             }
             at = page.declared_parent(at);
         }
@@ -2727,6 +2751,26 @@ impl Runtime {
             // A row a Tree's file writes out: its name is its key.
             if page.nodes[at].kind == Kind::TreeItem && let Some((.., key)) = self.tree_written.iter().find(|(row, ..)| *row == at) {
                 return Some(key);
+            }
+            if let Some((key, _)) = self.row_of_menu(at) {
+                return key;
+            }
+            at = page.declared_parent(at);
+        }
+        None
+    }
+
+    /// The item of the innermost `repeat`'s row `node` is in, if it is in one
+    /// that has items.
+    pub(crate) fn item_over(&self, page: &Page, node: NodeId) -> Option<&Item> {
+        let mut at: NodeId = node;
+        while at != NO_NODE {
+            if let Some((pool, slot)) = self.row_made_at(at) {
+                let pool: &Pool = &self.pools[pool];
+                return match &pool.window {
+                    Some(window) => window.items.get(window.rows[slot as usize].item as usize).map(|item| &item.item),
+                    None => pool.keyed[slot as usize].as_ref().map(|(_, item)| item),
+                };
             }
             at = page.declared_parent(at);
         }
@@ -4171,8 +4215,12 @@ impl Runtime {
     ///
     /// Returns `None` for a node in no tab.
     pub fn tab_of(&self, page: &Page, node: NodeId) -> Option<(u16, Option<ItemKey>)> {
+        // A menu's item is in the tab its menu was opened on, whose item is
+        // the one it was opened with.
+        let of_menu: Option<(NodeId, Option<&ItemKey>)> = page.node_and_around(node).find_map(|at| self.row_of_menu(at).map(|(key, _)| (self.written_in(page, at), key)));
+        let (node, key): (NodeId, Option<&ItemKey>) = of_menu.unwrap_or((node, None));
         let tab: NodeId = crate::input::tab_above(page, node)?;
-        Some((page.nodes[tab].choice_place, self.item_key_by_id(page, tab).cloned()))
+        Some((page.nodes[tab].choice_place, key.or_else(|| self.item_key_by_id(page, tab)).cloned()))
     }
 
     /// The picked tab of `tabs`: its `Tab` node.
@@ -4654,57 +4702,7 @@ impl Runtime {
             if site.of_type != BindSite::ROW && site.of_type != of_type {
                 continue;
             }
-            let node = root.offset(site.node_off);
-            let key = page.props[(page.nodes[node.index()].props.0 + site.prop_off) as usize].key;
-            let lv_idx = match item {
-                Item::Record(r) => {
-                    let fname = page.str(site.field);
-                    r.iter().position(|(k, _)| *k == fname)
-                }
-                Item::Value(_) => None,
-            };
-            let lv: &ItemValue = match item {
-                Item::Record(r) => &r[lv_idx.expect("validated by set_items")].1,
-                Item::Value(v) => v,
-            };
-            match lv {
-                ItemValue::Str(s) => {
-                    if key == PropKey::Text {
-                        self.set_text(page, node, s);
-                    } else {
-                        // A word key (`visibility=`, `halign=`) takes a
-                        // word of its closed set, and a size word
-                        // (`width=fill`) a bare word: neither is text.
-                        let value: Value = match key.word_value(s) {
-                            Some(word) => word,
-                            None => {
-                                let id = page.intern(s);
-                                let word: bool = key.closed_words().is_some() || key.is_placement();
-                                if word { Value::VIdent(id) } else { Value::VText { text: id, key: NO_KEY } }
-                            }
-                        };
-                        self.set_prop_raw(node, key, value);
-                    }
-                }
-                // What reads a control's `$value` is written with it, so
-                // the row's words and its bar change in one frame.
-                ItemValue::Int(v) if key == PropKey::Value => self.set_value(page, node, *v as f32),
-                ItemValue::Num(v) if key == PropKey::Value => self.set_value(page, node, *v),
-                ItemValue::Int(v) => self.set_prop_raw(node, key, Value::VNum(*v as f32)),
-                ItemValue::Num(v) => self.set_prop_raw(node, key, Value::VNum(*v)),
-                ItemValue::Len(length) => self.set_prop_raw(node, key, Value::VLen(*length)),
-                ItemValue::Bool(b) => self.set_prop_raw(node, key, Value::VBool(*b)),
-                ItemValue::Color(c) => self.set_prop_raw(node, key, Value::VColor(*c)),
-                ItemValue::Font(Some(font)) => {
-                    let text: StrId = page.intern(font.as_str());
-                    page.note_font(text);
-                    self.set_prop_raw(node, key, Value::VText { text, key: NO_KEY });
-                }
-                // A row is reused: the font an item before wrote is taken
-                // off, and the row shows the font its file says.
-                ItemValue::Font(None) => self.clear_prop_by_id(node, key),
-                ItemValue::Picture(picture) => self.set_prop_raw(node, key, Value::VImage(*picture)),
-            }
+            self.write_site(page, root, &site, item);
         }
         let lv = key_leaf(page, info.by, item);
         match &mut self.pools[pi].keyed[slot as usize] {
@@ -4713,6 +4711,62 @@ impl Runtime {
                 assign_item(d, item);
             }
             e => *e = Some((key_of_leaf(lv), item.clone())),
+        }
+    }
+
+    /// Writes the field of `item` that `site` reads: onto the node it is on,
+    /// counted from `root` (a row, or a row's Menu).
+    pub(crate) fn write_site(&mut self, page: &mut Page, root: NodeId, site: &BindSite, item: &Item) {
+        let node = root.offset(site.node_off);
+        let key = page.props[(page.nodes[node.index()].props.0 + site.prop_off) as usize].key;
+        let lv_idx = match item {
+            Item::Record(r) => {
+                let fname = page.str(site.field);
+                r.iter().position(|(k, _)| *k == fname)
+            }
+            Item::Value(_) => None,
+        };
+        let lv: &ItemValue = match item {
+            Item::Record(r) => &r[lv_idx.expect("validated by set_items")].1,
+            Item::Value(v) => v,
+        };
+        match lv {
+            ItemValue::Str(s) => {
+                if key == PropKey::Text {
+                    self.set_text(page, node, s);
+                } else {
+                    // A word key (`visibility=`, `halign=`) takes a
+                    // word of its closed set, and a size word
+                    // (`width=fill`) a bare word: neither is text.
+                    let value: Value = match key.word_value(s) {
+                        Some(word) => word,
+                        None => {
+                            let id = page.intern(s);
+                            let word: bool = key.closed_words().is_some() || key.is_placement();
+                            if word { Value::VIdent(id) } else { Value::VText { text: id, key: NO_KEY } }
+                        }
+                    };
+                    self.set_prop_raw(node, key, value);
+                }
+            }
+            // What reads a control's `$value` is written with it, so
+            // the row's words and its bar change in one frame.
+            ItemValue::Int(v) if key == PropKey::Value => self.set_value(page, node, *v as f32),
+            ItemValue::Num(v) if key == PropKey::Value => self.set_value(page, node, *v),
+            ItemValue::Int(v) => self.set_prop_raw(node, key, Value::VNum(*v as f32)),
+            ItemValue::Num(v) => self.set_prop_raw(node, key, Value::VNum(*v)),
+            ItemValue::Len(length) => self.set_prop_raw(node, key, Value::VLen(*length)),
+            ItemValue::Bool(b) => self.set_prop_raw(node, key, Value::VBool(*b)),
+            ItemValue::Color(c) => self.set_prop_raw(node, key, Value::VColor(*c)),
+            ItemValue::Font(Some(font)) => {
+                let text: StrId = page.intern(font.as_str());
+                page.note_font(text);
+                self.set_prop_raw(node, key, Value::VText { text, key: NO_KEY });
+            }
+            // A row is reused: the font an item before wrote is taken
+            // off, and the row shows the font its file says.
+            ItemValue::Font(None) => self.clear_prop_by_id(node, key),
+            ItemValue::Picture(picture) => self.set_prop_raw(node, key, Value::VImage(*picture)),
         }
     }
 
@@ -7495,6 +7549,7 @@ impl Runtime {
                 OPENED => State::Opened,
                 FOLDED => State::Folded,
                 LEAF => State::Leaf,
+                MENU_OPENED => State::MenuOpened,
                 _ => State::StateDisabled,
             };
             self.changes.push(if on { (node, None, Some(state)) } else { (node, Some(state), None) });
@@ -8621,6 +8676,9 @@ impl Runtime {
         if !self.tasks_owed.is_empty() {
             self.prepare_task_checks(page);
         }
+        if self.menu.is_some() {
+            self.fill_menu(page);
+        }
         let mut are_rows_changed: bool = !self.rows_changed.is_empty();
         if !self.docks.is_empty() {
             are_rows_changed |= self.settle_docks(page);
@@ -8693,7 +8751,7 @@ impl Runtime {
         let page: &Page = page;
         self.glide_in_place(rects);
         if !page.popups.is_empty() {
-            crate::popup::seat_popups(page, &self.resolved, viewport, rects);
+            crate::popup::seat_popups(page, &self.resolved, self.menu_place(), viewport, rects);
         }
         if has_sentences || !self.link_labels.is_empty() || !page.documents.is_empty() {
             self.place_taps(page, text, rects);
@@ -8733,6 +8791,9 @@ impl Runtime {
     pub(crate) fn popup_hold(&self, page: &Page, popup: NodeId) -> Option<PopupHold> {
         if self.resolved.gone(page, popup) || self.resolved.hidden(page, popup) {
             return None;
+        }
+        if page.nodes[popup].kind == Kind::Menu {
+            return Some(PopupHold::Menu);
         }
         // A write from code wins over every `when`.
         if self.writes.iter().any(|(node, prop)| *node == popup && prop.key == PropKey::Visibility) {
@@ -8968,6 +9029,7 @@ impl Runtime {
             State::Selected => self.has(node, SELECTED),
             State::Opened => self.has(node, OPENED),
             State::Leaf => self.has(node, LEAF),
+            State::MenuOpened => self.has(node, MENU_OPENED),
             State::Folded => self.has(node, FOLDED),
             State::StateDisabled => self.disabled(page, node),
             State::Arrangement(i) => self.arrangement == i,
@@ -9152,7 +9214,7 @@ impl Watchers {
             for w in &page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
                 let owner: NodeId = if w.of == NO_NODE { id } else { w.of };
                 match w.state {
-                    State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded => self.by_owner[owner].push(id),
+                    State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened => self.by_owner[owner].push(id),
                     State::StateDisabled => self.disabled.push(id),
                     State::Arrangement(_) | State::ArrangementScreen(..) | State::ScreenOrientation(_) | State::ScreenClass(_) | State::ScreenPair(..) => self.view.push(id),
                     // A flip of the instance's arrangement lands on its
@@ -9315,6 +9377,8 @@ pub(crate) enum PopupHold {
     Code,
     /// A `when selected` of this control writes its `visibility=`.
     Selected(NodeId),
+    /// It is a `Menu`: a right click showed it (`Runtime::close_menu`).
+    Menu,
     /// The file's own line, or a `when` of a state back does not end
     /// (`held`, a screen class, an arrangement).
     NotBacks,
@@ -10769,7 +10833,7 @@ fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
     knobs_in_flight(rt, &mut r.knob);
     rt.scroll_bars.looks(&mut r.bars);
     fold_seats_and_motion(page, rt, &mut r);
-    settle_seats(page, rt, &mut r.seat, &mut Vec::new(), &mut Vec::new());
+    settle_seats(page, rt, &mut r, &mut Vec::new(), &mut Vec::new());
     r
 }
 
@@ -10881,25 +10945,29 @@ fn seat_of(page: &Page, node: NodeId, value: Value) -> NodeId {
 /// `when` blocks on one node (`seat_claim_rank`): a code write, then the
 /// block with more conditions, then the later line.
 ///
-/// `seat` is the table of what every node asks for and leaves as the
-/// table of where every node sits; `outbid` takes each node kept at home
+/// `Resolved::seat` is the table of what every node asks for and leaves as
+/// the table of where every node sits; `outbid` takes each node kept at home
 /// with the seat it asked for. `claims` is scratch.
-fn settle_seats(page: &Page, rt: &Runtime, seat: &mut [NodeId], outbid: &mut Vec<(NodeId, NodeId)>, claims: &mut Vec<(NodeId, NodeId)>) {
-    settle_seat_claims(page, rt, seat, outbid, claims);
+fn settle_seats(page: &Page, rt: &Runtime, r: &mut Resolved, outbid: &mut Vec<(NodeId, NodeId)>, claims: &mut Vec<(NodeId, NodeId)>) {
+    settle_seat_claims(page, rt, &mut r.seat, outbid, claims);
     // Every Popup sits on the page's root, after the root's own
     // children: drawn above the page, asked first for a finger, cut by
     // no node between it and the root (`crate::popup`). Written after
     // the claims are settled: the root is no seat, and any number of
     // Popups sit on it.
+    //
+    // One in a box that is gone stays there, and is gone with it: a row has
+    // the bodies of every type, and shows one of them.
     for &popup in &page.popups {
-        if popup.index() < seat.len() {
-            seat[popup] = NodeId::new(0);
+        if popup.index() < r.seat.len() {
+            let is_gone_with_its_box: bool = !r.gone(page, popup) && page.node_and_around(page.declared_parent(popup)).any(|around| r.gone(page, around));
+            r.seat[popup] = if is_gone_with_its_box { NO_NODE } else { NodeId::new(0) };
         }
     }
     // So are a Dock's nodes, and a Toolbar's: any number sit in one box
     // of it.
     for &(host, node) in rt.host_seats() {
-        seat[node] = host;
+        r.seat[node] = host;
     }
 }
 
@@ -11275,7 +11343,7 @@ fn when_writes_key(page: &Page, node: NodeId, key: PropKey, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled) || w.state.is_widget_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| p.key == key)
     })
@@ -11300,7 +11368,7 @@ fn when_writes(page: &Page, node: NodeId, channel: Channel, who: NodeId) -> bool
     page.whens[n.whens.0 as usize..(n.whens.0 + n.whens.1) as usize].iter().any(|w| {
         let owner = if w.of == NO_NODE { node } else { w.of };
         // A control's arrangement flips on its root, as a state does.
-        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::StateDisabled) || w.state.is_widget_arrangement();
+        let node_state = matches!(w.state, State::Held | State::Hovered | State::Focused | State::FocusWithin | State::Selected | State::Opened | State::Leaf | State::Folded | State::MenuOpened | State::StateDisabled) || w.state.is_widget_arrangement();
         let flipped = if who == NO_NODE { !node_state } else { node_state && owner == who };
         flipped && page.props[w.props.0 as usize..(w.props.0 + w.props.1) as usize].iter().any(|p| Channel::of_key(p.key).contains(&channel))
     })
@@ -11578,7 +11646,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         hide_lone_bars(page, r, &mut touched);
     }
     let mut seat_claims: Vec<(NodeId, NodeId)> = std::mem::take(&mut rt.retained.seat_claims);
-    settle_seats(page, rt, &mut r.seat, &mut outbid, &mut seat_claims);
+    settle_seats(page, rt, r, &mut outbid, &mut seat_claims);
     rt.retained.seat_claims = seat_claims;
     rt.retained.outbid = outbid;
     // GP33: the driver — each control's live value maps onto its

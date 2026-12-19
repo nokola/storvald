@@ -45,6 +45,7 @@ pub fn key_bytes(key: Key, mods: Mods, asked: Asked) -> Vec<u8> {
         Key::End => letter('F'),
         Key::Home => letter('H'),
         Key::Insert => number(2),
+        Key::Menu => number(29),
         Key::Delete => number(3),
         Key::PageUp => number(5),
         Key::PageDown => number(6),

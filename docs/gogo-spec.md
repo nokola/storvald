@@ -2001,6 +2001,17 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   one first (`Input::hide_top_popup`). It is no part of its parent's
   look: a Check with only a Popup in it keeps its native mark. Not the
   file's root (G7019).
+- **`Menu`**, **`MenuItem`** — what a right click opens, at the mouse.
+  Written inside the node it belongs to, a row's `template` included, so
+  each kind of row has its own; the innermost one under the mouse opens.
+  It holds `MenuItem`s, `Divider`s and a `repeat` of `MenuItem`s
+  (G7031). A MenuItem is one line: `text=`, `on:activate=`, and `keys=`
+  (G7032), which the Menu shows and which do the same with it closed, on
+  the node that has the keyboard. In a row an item reads the row's item,
+  and its handler gets the row's key. A finger held still, the menu key
+  and Shift+F10 open it too; a press beside it closes it and does nothing
+  else. The node it is open for is in the state `menu_opened`. gogo
+  builds a row's Menu once for all the rows.
 - **`Splitter`** — the bar between two panes of a Row or a Column, which
   the person drags (design: docs/todo-splitter.md). It moves the pane
   whose size is a number; between two `fill` panes it trades their

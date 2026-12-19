@@ -682,6 +682,25 @@ impl PageUi {
         self.runtime.set_opened(&self.page, tree, key, on)
     }
 
+    /// Selects the letters `letters` of the `Input` of this page that has the
+    /// keyboard, caret after the last one (`Host::focus` gives it).
+    ///
+    /// Needed by a field that opens with a name in it: a file's is typed over,
+    /// and its ending stays.
+    ///
+    /// Returns false when no `Input` has the keyboard.
+    pub fn select_letters(&mut self, letters: std::ops::Range<usize>) -> bool {
+        self.input.select_letters(&self.page, &mut self.runtime, letters)
+    }
+
+    /// Closes the `Menu` that is open on this page, if one is.
+    ///
+    /// Needed by code whose news make what the Menu is about go away: the
+    /// file of the row was deleted.
+    pub fn close_menu(&mut self) {
+        self.runtime.close_menu();
+    }
+
     /// Makes `keys` the open rows of `tree`, and closes every other
     /// row. Raises no event.
     ///

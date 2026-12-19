@@ -3244,6 +3244,72 @@ View page {
 }
 ```
 
+## G7031 — a `Menu` that cannot work
+
+A `Menu` is what a right click opens on the node it is written in. It
+holds `MenuItem`s, `Divider`s between them, and a `repeat` of
+`MenuItem`s: anything else is a `Popup`'s. A `MenuItem` is one line of a
+Menu: words (`text=`) and what it does (`on:activate=`), with nothing
+inside. One node has one Menu, for a right click opens one; a Menu that
+is the file's root is written in no node.
+
+Wrong:
+
+```gogo error=G7031
+View page {
+    Panel card width=200, height=80 {
+        Menu {
+            MenuItem text="Rename"
+        }
+    }
+}
+```
+
+Fix: say what each item does.
+
+```gogo
+View page {
+    Panel card width=200, height=80 {
+        Menu {
+            MenuItem text="Rename", on:activate=RenameCard
+        }
+    }
+}
+```
+
+## G7032 — `keys=` that names no key, or one that is taken
+
+`keys=` on a `MenuItem` is what its Menu shows at the right of the words,
+and what does the same with the Menu closed. It names one key, with
+`Ctrl`, `Shift` and `Alt` before it: `F2`, `Delete`, `"Ctrl+Shift+N"`.
+Refused: a word that is no key, a letter with nothing held (it is typed),
+Ctrl+C, Ctrl+X and Ctrl+V (they copy and paste everywhere), the same keys
+on two items of one Menu, and `keys=` in a `when`.
+
+Wrong:
+
+```gogo error=G7032
+View page {
+    Panel card width=200, height=80 {
+        Menu {
+            MenuItem text="Delete", keys=Del, on:activate=DeleteCard
+        }
+    }
+}
+```
+
+Fix: the key's whole name.
+
+```gogo
+View page {
+    Panel card width=200, height=80 {
+        Menu {
+            MenuItem text="Delete", keys=Delete, on:activate=DeleteCard
+        }
+    }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message
