@@ -11,14 +11,17 @@ text_theme FileText {
 
 View filePage background=$back {
     Column width=fill, height=fill {
-        // Over a rule, a fact or a skill of the person's own, for every project
-        // on the PC (`src/offer.rs`): "Offer to Storvald". A press says what
-        // happens and where, then asks once more. Where this version carries a
-        // file of the same name, the person's own can go.
+        // Over a rule, a fact or a skill for every project on the PC
+        // (`src/offer.rs`). One of the person's own: "Offer to Storvald". A
+        // press says what happens and where, then asks once more. Where this
+        // version carries a file of the same name, the person's own can go.
+        // One of Storvald's: "Change it" makes a copy of the person's own.
         Column offerBar width=fill, padding=10, padding_left=16, padding_right=16, spacing=10, background=$side, visibility=gone {
             Document offerWords width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
                 text_theme=FileText, visibility=gone
             Row width=fill, spacing=8 {
+                Button changeIt .QuietButton, text="Change it", visibility=gone, on:activate=ChangePressed
+                Button openOwn .QuietButton, text="Open yours", visibility=gone, on:activate=OpenOwnPressed
                 Button copyOffer .QuietButton, text="Copy it there", background=$accent, visibility=gone, on:activate=CopyPressed
                 Button removeOwn .QuietButton, text="Remove mine", visibility=gone, on:activate=RemovePressed
                 Button offer .QuietButton, text="Offer to Storvald", on:activate=OfferPressed

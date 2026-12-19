@@ -5,14 +5,15 @@
 //! project's `.claude` folder, and in the person's own (`~/.claude`), which
 //! every project on the PC gets. A folder in them says whose it is:
 //! `rules/human`, `rules/ai`, `memory/ai/public`
-//! (docs/todo-claude.md/CL31). A third part is what Storvald carries
-//! (`system_set`).
+//! (docs/todo-claude.md/CL31). What Storvald carries itself (`system_set`)
+//! stands beside the person's own: it too is for every project
+//! (docs/todo-claude.md/CL54).
 
 use std::path::{Path, PathBuf};
 
 use crate::offer::OwnFile;
 use crate::project_files::is_in;
-use crate::system_set::{RULES, carried_files};
+use crate::system_set::{RULES, carried_rules, carried_skills};
 
 /// The project's own folder of them, from the project's folder.
 const PROJECT_FOLDER: &str = ".claude";
@@ -38,10 +39,12 @@ pub struct AiFile {
     pub name: String,
 }
 
-/// The files of one folder of rules or memory.
+/// The files of one folder of rules or memory, or the skills of one owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiGroup {
-    /// The folder, from the `.claude` folder (`memory/ai/public`).
+    /// The folder, from the `.claude` folder (`memory/ai/public`). Skills all
+    /// lie in one folder, so a group of them has a name of the same shape
+    /// (`skills/storvald`).
     pub folder: String,
     /// What its row says: whose the files are ("Yours"), or who gets them
     /// ("Public").
@@ -71,24 +74,25 @@ impl AiPart {
     }
 }
 
-/// The rules, the memory and the skills of one `.claude` folder.
+/// The rules, the memory and the skills of one project, or of every project on
+/// the PC.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiLevel {
     pub rules: AiPart,
     pub memory: AiPart,
     /// Each skill's `SKILL.md`, by the skill's name.
-    pub skills: Vec<AiFile>,
+    pub skills: AiPart,
 }
 
 impl AiLevel {
     /// Every file of it.
     pub fn files(&self) -> impl Iterator<Item = &AiFile> {
-        [&self.rules, &self.memory].into_iter().flat_map(|part| part.groups.iter().flat_map(|group| &group.files).chain(&part.files)).chain(&self.skills)
+        [&self.rules, &self.memory, &self.skills].into_iter().flat_map(|part| part.groups.iter().flat_map(|group| &group.files).chain(&part.files))
     }
 
     /// Whether it holds nothing at all.
     pub fn is_empty(&self) -> bool {
-        self.rules.count() + self.memory.count() + self.skills.len() == 0
+        self.rules.count() + self.memory.count() + self.skills.count() == 0
     }
 }
 
@@ -117,18 +121,17 @@ impl AiFolders {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiFiles {
     pub project: AiLevel,
-    /// The person's own, for every project on the PC. `None`: not looked
-    /// at.
-    pub system: Option<AiLevel>,
-    /// What Storvald carries itself (`system_set`), to read and not to change.
-    pub storvald: AiLevel,
+    /// What every project on the PC has: the person's own, and what Storvald
+    /// carries itself (`system_set`).
+    pub system: AiLevel,
     /// The project's files that stay on this PC, by their paths: its private
     /// memory and `CLAUDE.local.md`. Empty for a project in no Git
     /// repository: nothing of it is committed, so nothing is kept from it.
     pub private: Vec<String>,
-    /// The person's own files that are there twice, by their paths: this
-    /// version of Storvald carries one of the same name.
-    pub twice: Vec<String>,
+    /// What a row says beside a file's name, by the file's path, where the
+    /// person's own and one that this version of Storvald carries have one
+    /// name (`said_beside`).
+    pub beside: Vec<(String, &'static str)>,
 }
 
 impl AiFiles {
@@ -146,13 +149,10 @@ impl AiFiles {
         } else {
             Vec::new()
         };
-        let mut system: Option<AiLevel> = folders.system.as_deref().map(|system| read_level(system, &path_text(system)));
-        if let Some(system) = &mut system {
-            leave_out_copies(&mut system.rules);
-        }
-        let is_twice = |file: &&AiFile| folders.system.as_deref().and_then(|system| OwnFile::of(system, &file.path)).is_some_and(|own| own.carried().is_some());
-        let twice: Vec<String> = system.iter().flat_map(AiLevel::files).filter(is_twice).map(|file| file.path.clone()).collect();
-        AiFiles { system, project, storvald: carried_files(), private, twice }
+        let mut system: AiLevel = folders.system.as_deref().map(persons_level).unwrap_or_default();
+        let beside: Vec<(String, &'static str)> = folders.system.as_deref().map(|claude_folder| said_beside(claude_folder, &system)).unwrap_or_default();
+        add_carried(&mut system);
+        AiFiles { project, system, private, beside }
     }
 
     /// Whether a change of `key`, a path from the project's folder, can
@@ -166,14 +166,53 @@ impl AiFiles {
     }
 }
 
-/// Takes out of the person's own rules those Storvald wrote there
-/// (`system_set::write_rules`): they are in its own part of the list. A file
-/// of another name in that folder stays.
-fn leave_out_copies(rules: &mut AiPart) {
-    for group in rules.groups.iter_mut().filter(|group| group.folder == "rules/storvald") {
-        group.files.retain(|file| !RULES.iter().any(|(name, _)| *name == file.name));
+/// The person's own rules, memory and skills in their `claude_folder`
+/// (`~/.claude`).
+pub(crate) fn persons_level(claude_folder: &Path) -> AiLevel {
+    read_level(claude_folder, &path_text(claude_folder))
+}
+
+/// What the rows of files with one name say, the person's own among `own` and
+/// the one Storvald carries: which of the two Claude uses, and that they say
+/// the same, so the person's may go. A fact never takes the place of a rule
+/// (`OwnFile::in_place_of`), so Claude reads those two twice.
+///
+/// Needed because nothing else leads the person to the file, where they can
+/// take theirs away (`offer`).
+fn said_beside(claude_folder: &Path, own: &AiLevel) -> Vec<(String, &'static str)> {
+    let mut out: Vec<(String, &'static str)> = Vec::new();
+    for own in own.files().filter_map(|file| OwnFile::of(claude_folder, &file.path)).filter(|own| own.carried().is_some()) {
+        let Some(storvalds) = own.in_place_of() else {
+            out.push((own.path(), "twice"));
+            continue;
+        };
+        out.push((storvalds, "yours is used"));
+        if own.is_carried_whole() {
+            out.push((own.path(), "as Storvald's"));
+        }
     }
-    rules.groups.retain(|group| group.count() > 0);
+    out
+}
+
+/// Puts what Storvald carries beside the person's own in `system`, in a group
+/// "Storvald's" of the rules and one of the skills.
+///
+/// The files are those inside Storvald. Their copies that Claude Code reads
+/// (`system_set::write_rules`) are left out; a file of another name beside
+/// those copies stays.
+fn add_carried(system: &mut AiLevel) {
+    let mut group_of_rules: AiGroup = AiGroup { folder: "rules/storvald".to_string(), title: "Storvald's".to_string(), files: carried_rules() };
+    if let Some(at) = system.rules.groups.iter().position(|group| group.folder == group_of_rules.folder) {
+        let copies: AiGroup = system.rules.groups.remove(at);
+        group_of_rules.files.extend(copies.files.into_iter().filter(|file| !RULES.iter().any(|(name, _)| *name == file.name)));
+    }
+    system.rules.groups.push(group_of_rules);
+    sort_groups(&mut system.rules.groups);
+    let own: Vec<AiFile> = std::mem::take(&mut system.skills.files);
+    if !own.is_empty() {
+        system.skills.groups.push(AiGroup { folder: "skills/human".to_string(), title: "Yours".to_string(), files: own });
+    }
+    system.skills.groups.push(AiGroup { folder: "skills/storvald".to_string(), title: "Storvald's".to_string(), files: carried_skills() });
 }
 
 /// `path` as a row and a pane name it: with `/` between its parts.
@@ -199,7 +238,7 @@ fn read_level(folder: &Path, key: &str) -> AiLevel {
         .map(|name| AiFile { path: format!("{key}/skills/{name}/SKILL.md"), name })
         .collect();
     skills.sort_by_key(|skill| skill.name.to_lowercase());
-    AiLevel { rules, memory: grouped(&folder.join("memory"), key, "memory"), skills }
+    AiLevel { rules, memory: grouped(&folder.join("memory"), key, "memory"), skills: AiPart { files: skills, ..AiPart::default() } }
 }
 
 /// The names of what lies in `folder`; none when it cannot be read.
@@ -256,6 +295,11 @@ fn place_of(title: &str) -> usize {
     ["Yours", "Claude's", "Public", "Private", "Storvald's"].iter().position(|known| *known == title).unwrap_or(usize::MAX)
 }
 
+/// Puts the groups of one part in the order their rows have (`place_of`).
+fn sort_groups(groups: &mut [AiGroup]) {
+    groups.sort_by_cached_key(|group| (place_of(&group.title), group.title.to_lowercase()));
+}
+
 /// The Markdown files under `folder`, which is `part` of the `.claude`
 /// folder named `key`, by whose they are.
 fn grouped(folder: &Path, key: &str, part: &str) -> AiPart {
@@ -279,7 +323,7 @@ fn grouped(folder: &Path, key: &str, part: &str) -> AiPart {
     }
     // A folder with an empty index alone holds nothing yet.
     out.groups.retain(|group| group.count() > 0);
-    out.groups.sort_by_cached_key(|group| (place_of(&group.title), group.title.to_lowercase()));
+    sort_groups(&mut out.groups);
     out
 }
 
@@ -334,13 +378,33 @@ mod tests {
         assert_eq!(says(&files.project.rules), ["Yours: code.md web/forms.md", "Claude's: levels.md", "team: review.md", "CLAUDE.md", ".claude/CLAUDE.md", "loose.md"]);
         assert_eq!(says(&files.project.memory), ["Public: MEMORY.md a-fact.md"], "the person's has an index alone");
         assert_eq!((files.project.memory.count(), files.project.rules.count()), (1, 7));
-        assert_eq!(files.project.skills, [AiFile { path: ".claude/skills/level-design/SKILL.md".to_string(), name: "level-design".to_string() }]);
+        assert_eq!(files.project.skills.files, [AiFile { path: ".claude/skills/level-design/SKILL.md".to_string(), name: "level-design".to_string() }]);
         assert_eq!(files.project.rules.groups[0].files[0].path, ".claude/rules/human/code.md");
-        let system: AiLevel = files.system.expect("the person's own was looked at");
-        assert_eq!(says(&system.rules), ["Storvald's: treat.md", "CLAUDE.md"], "a copy of a rule Storvald carries is in its own part");
-        assert!(files.storvald.rules.files.iter().any(|file| file.name == "ui-text.md") && files.storvald.skills.iter().any(|skill| skill.name == "doc"));
-        assert_eq!(system.rules.files[0].path, format!("{}/CLAUDE.md", path_text(&home)), "a whole path: it lies in no project");
-        assert!(AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: None }).project.is_empty());
+        assert_eq!(says(&files.system.rules), ["Storvald's: treat-repos-as-public.md ui-text.md treat.md", "CLAUDE.md"], "a rule Storvald carries has one row, its copy in the person's folder none");
+        assert_eq!(files.system.rules.groups[0].files[1].path, "storvald:/rules/ui-text.md");
+        assert_eq!(files.system.rules.files[0].path, format!("{}/CLAUDE.md", path_text(&home)), "a whole path: it lies in no project");
+        let nowhere: AiFiles = AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: None });
+        assert!(nowhere.project.is_empty());
+        assert_eq!(says(&nowhere.system.skills), ["Storvald's: doc explain-comments make-todo noise-free-copy"]);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// The person's own rule or skill is used in place of Storvald's of the same
+    /// name, and both rows say what that means. A fact of that name changes
+    /// nothing: it is read as well.
+    #[test]
+    fn a_name_of_storvalds_is_told_beside_both() {
+        let folder: PathBuf = folder_with("beside", &["rules/human/ui-text.md", "rules/ai/mine.md", "skills/doc/SKILL.md", "skills/land/SKILL.md", "memory/ai/public/treat-repos-as-public.md"]);
+        let files = || AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: Some(folder.clone()) });
+        let home: String = path_text(&folder);
+        let beside = |path: &str, words: &'static str| (path.to_string(), words);
+        let (rule, skill, fact) = (beside("storvald:/rules/ui-text.md", "yours is used"), beside("storvald:/skills/doc/SKILL.md", "yours is used"), beside(&format!("{home}/memory/ai/public/treat-repos-as-public.md"), "twice"));
+        let read: AiFiles = files();
+        assert_eq!(read.beside, [rule.clone(), fact.clone(), skill.clone()]);
+        assert_eq!(says(&read.system.skills), ["Yours: doc land", "Storvald's: doc explain-comments make-todo noise-free-copy"]);
+        assert_eq!(says(&read.system.rules), ["Yours: ui-text.md", "Claude's: mine.md", "Storvald's: treat-repos-as-public.md ui-text.md"]);
+        std::fs::write(folder.join("rules/human/ui-text.md"), RULES.iter().find(|(name, _)| *name == "ui-text.md").expect("carried").1).expect("the file can be written");
+        assert_eq!(files().beside, [rule, beside(&format!("{home}/rules/human/ui-text.md"), "as Storvald's"), fact, skill]);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

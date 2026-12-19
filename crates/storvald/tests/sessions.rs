@@ -200,8 +200,10 @@ fn folders_alone_in_each_other_open_together() {
 
     tap(&mut program, &RowKey::List(List::Files));
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
-    let of_rules: Vec<String> = opened(&program).into_iter().filter(|key| key.starts_with("group/")).collect();
-    assert_eq!(of_rules, ["group/project", "group/project/memory", "group/project/memory/ai/public"], "a list that holds one group opens it too");
+    let of_rules = |program: &Program<AppState>| -> Vec<String> { opened(program).into_iter().filter(|key| key.starts_with("group/")).collect() };
+    assert!(of_rules(&program).is_empty(), "\u{201C}Project\u{201D} and \u{201C}System\u{201D} in it");
+    tap(&mut program, &RowKey::Group("project".to_string()));
+    assert_eq!(of_rules(&program), ["group/project", "group/project/memory", "group/project/memory/ai/public"]);
 }
 
 /// A project opened the first time gets its `.gitignore` line, and is asked
@@ -326,6 +328,7 @@ fn the_words_of_a_row_stand_on_one_line() {
     start_session(&mut program, "Level loader");
     tap(&mut program, &RowKey::List(List::Todos));
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
+    tap(&mut program, &RowKey::Group("project".to_string()));
     for scaling in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
         program.set_px_per_epx(PxPerEpx(scaling));
         frame(&mut program);

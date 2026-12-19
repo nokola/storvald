@@ -106,7 +106,8 @@ sub-line.
 | CL51 | The window's strip shows a project as picked that is not | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL52 | Nothing in Storvald can be set by the person | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
-| CL54 | What Storvald carries stands apart from the system level, and a person cannot change it and send it back | <span style='color:orange'>PENDING</span> 2026-12-18, the user's word |
+| CL54 | What Storvald carries stands apart from the system level, and a person cannot change it and send it back | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
+| CL55 | Storvald updates a rule or a skill the person has changed, and says nothing | <span style='color:orange'>LATER</span>, before the second version that changes one |
 
 ## How Storvald runs Claude Code
 
@@ -1400,7 +1401,7 @@ user's PC:
     `every_carried_file_has_a_text_to_read`,
     `files_are_listed_by_whose_they_are`.
 
-- <span style='color:orange'>PENDING</span> **CL54: What Storvald carries stands apart from the system level, and a person cannot change it and send it back.**
+- <span style='color:lightgreen'>DONE</span> **CL54: What Storvald carries stands apart from the system level, and a person cannot change it and send it back.**
   The user, 2026-12-18, of the part CL53 built: "why read only? It ships
   with storvald, but ideally can be updated and proposed "sent to storvald"
   back. What's the difference between these and system skills? Logically
@@ -1418,6 +1419,37 @@ user's PC:
   - C: when a new version changed one the person has changed, it says so and
     shows both.
   - The line over a skill says that Claude uses it by itself.
+  - The user, 2026-12-18, of A, B and the line: "yes".
+  - SHIPPED (2026-12-19): "System" holds the person's own and Storvald's: its
+    rules in "Yours", "Claude's" and "Storvald's", its skills in "Yours" and
+    "Storvald's". "Change it" copies a rule into `rules/human` and a skill into
+    `skills` of the person's `.claude` folder, and opens the copy
+    (`system_set::copy_to_own`). A rule or a skill of the person's with the
+    same name takes the place of Storvald's, also one they wrote by hand:
+    Storvald's copy for Claude Code is not written then, and an earlier one is
+    deleted, so Claude reads one of the two (`write_rules`, `write_plugin`).
+    The rows say "yours is used" and "as Storvald's". "Remove mine" goes back,
+    in the sessions of every editor at once. A fact in memory takes no rule's
+    place: those two still say "twice".
+    Checked by `one_of_storvalds_is_changed_in_a_copy`,
+    `the_persons_own_rule_is_used_and_can_go`,
+    `the_persons_own_takes_the_place_of_storvalds`; 8 red checks.
+    "System" is in every project now, so "Project" no longer opens by itself
+    with "Skills & rules" for a person with no files of their own.
+  - Not built: a skill of the PROJECT's with the name of one of Storvald's
+    (`.claude/skills/doc`) is listed beside `/storvald:doc`, and Claude gets
+    both. One plugin folder serves every project, so leaving one out for one
+    project needs a folder for each session.
+
+- <span style='color:orange'>LATER</span> **CL55: Storvald updates a rule or a skill the person has changed, and says nothing.**
+  CL54's C. The person's own goes on being used, and nobody tells them that the
+  one they started from is another now.
+  PROPOSED (Claude): "Change it" also keeps the text it copied. Once this
+  version's text differs from the kept one, the row says "Storvald's changed"
+  and the bar shows the two side by side.
+  Needs: the kept text has to be there for copies made before this is built, so
+  a copy made by "Change it" today has none: it counts as made from the version
+  that runs when this ships.
 
 ## Questions for the user
 

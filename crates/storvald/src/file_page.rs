@@ -23,7 +23,7 @@ use crate::ai_files::path_text;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::sessions::stamp_now;
-use crate::system_set::carried_text;
+use crate::system_set::{carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 
 /// How long a page that is made waits for its file: most are read in
@@ -464,6 +464,9 @@ impl FilePage {
             if self.offer.is_some() {
                 self.show_offer_bar(host);
             }
+        } else if is_carried(&self.path) && host.app.claude_folder.as_ref().is_some_and(|claude_folder| Path::new(key).starts_with(claude_folder)) {
+            // The person made one of the same name, or took theirs away.
+            self.show_offer_bar(host);
         }
         if self.has_preview {
             host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| preview.file_changed(key));
@@ -593,35 +596,71 @@ impl FilePage {
         host.ui.set_text(NAMES.find_count, "");
     }
 
-    /// Shows the bar over a file of the person's own as it is before a press:
-    /// "Offer to Storvald", or that this version carries one of the same name.
+    /// Shows the bar over a rule, a fact or a skill for every project on the PC,
+    /// as it is before a press. Over one of the person's own: "Offer to
+    /// Storvald", or which of the two Claude uses when this version carries one
+    /// of the same name. Over one of Storvald's: "Change it".
     fn show_offer_bar(&mut self, host: &mut Host<AppState>) {
         self.offer = None;
+        let claude_folder: Option<&Path> = host.app.claude_folder.as_deref().filter(|_| is_carried(&self.path));
+        if let Some(claude_folder) = claude_folder {
+            let is_replaced: bool = own_version(claude_folder, &self.path).is_some();
+            host.ui.set_visible(NAMES.offer_bar, true);
+            self.say_in_offer_bar(host, "", if is_replaced { "" } else { "Makes a copy of your own, which Claude uses in place of this one." });
+            host.ui.set_visible(NAMES.change_it, !is_replaced);
+            host.ui.set_visible(NAMES.open_own, is_replaced);
+            return;
+        }
         host.ui.set_visible(NAMES.offer_bar, self.own.is_some());
         let Some(own) = &self.own else { return };
         let kind: &str = own.kind.name();
-        let is_carried: bool = own.carried().is_some();
+        let has_carried: bool = own.carried().is_some();
         let is_whole: bool = own.is_carried_whole();
+        let says_the_same: &str = if is_whole { ", which says the same" } else { "" };
         let words: String = match own.kind {
-            _ if !is_carried => String::new(),
-            OwnKind::Skill => format!("Storvald carries a skill `{0}` too: `/storvald:{0}`, in the sessions it starts. Yours is `/{0}`, in every session.", own.name),
-            _ if is_whole => format!("Storvald carries this {kind} itself now, word for word: Claude reads it twice."),
-            _ => format!("Storvald carries a rule `{}` too, in other words than yours: Claude reads both.", own.name),
+            _ if !has_carried => String::new(),
+            OwnKind::Skill => format!("Claude uses yours, `/{0}`, in place of `/storvald:{0}`{says_the_same}.", own.name),
+            OwnKind::Rule => format!("Claude uses yours in place of Storvald's{says_the_same}."),
+            OwnKind::Fact if is_whole => "Storvald carries this fact itself now, word for word: Claude reads it twice.".to_string(),
+            OwnKind::Fact => format!("Storvald carries a rule `{}` too, in other words than yours: Claude reads both.", own.name),
         };
-        let about: String = if is_carried { "\u{201C}Remove mine\u{201D} keeps yours in Storvald's own folder.".to_string() } else { format!("A next version of Storvald can carry this {kind}, for everyone.") };
+        let about: String = match own.in_place_of() {
+            Some(_) => "\u{201C}Remove mine\u{201D} goes back to Storvald's, and keeps yours in Storvald's own folder.".to_string(),
+            None if has_carried => "\u{201C}Remove mine\u{201D} keeps yours in Storvald's own folder.".to_string(),
+            None => format!("A next version of Storvald can carry this {kind}, for everyone."),
+        };
         self.say_in_offer_bar(host, &words, &about);
         host.ui.set_visible(NAMES.offer, !is_whole);
-        host.ui.set_visible(NAMES.remove_own, is_carried);
+        host.ui.set_visible(NAMES.remove_own, has_carried);
     }
 
-    /// Shows `words` in the bar over a file of the person's own ("": none),
-    /// and `about` beside its buttons. No button shows after it.
+    /// Makes the file Storvald carries the person's own, for them to change, and
+    /// opens their copy.
+    fn change_carried(&mut self, host: &mut Host<AppState>) {
+        let Some(claude_folder) = host.app.claude_folder.clone() else { return };
+        match copy_to_own(&claude_folder, &self.path) {
+            Ok(path) => {
+                self.show_offer_bar(host);
+                host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, path));
+            }
+            Err(why) => self.say_in_offer_bar(host, &format!("It could not be copied. {why}"), ""),
+        }
+    }
+
+    /// Opens the person's own file that Claude uses in place of this one.
+    fn open_own(&mut self, host: &mut Host<AppState>) {
+        let Some(own) = host.app.claude_folder.as_deref().and_then(|claude_folder| own_version(claude_folder, &self.path)) else { return };
+        host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, own.path()));
+    }
+
+    /// Shows `words` in the bar over the file ("": none), and `about` beside its
+    /// buttons. No button shows after it.
     fn say_in_offer_bar(&self, host: &mut Host<AppState>, words: &str, about: &str) {
         host.ui.set_visible(NAMES.offer_words, !words.is_empty());
         host.ui.set_markdown(NAMES.offer_words, words);
         host.ui.set_scroll(NAMES.offer_words, PointEpx::ZERO);
         host.ui.set_text(NAMES.offer_about, about);
-        for button in [NAMES.offer, NAMES.copy_offer, NAMES.remove_own, NAMES.close_offer] {
+        for button in [NAMES.change_it, NAMES.open_own, NAMES.offer, NAMES.copy_offer, NAMES.remove_own, NAMES.close_offer] {
             host.ui.set_visible(button, false);
         }
     }
@@ -656,15 +695,22 @@ impl FilePage {
     }
 
     /// Moves the person's own file out of Claude Code's folder: this version
-    /// of Storvald carries one of the same name.
+    /// of Storvald carries one of the same name, which Claude uses again.
     fn remove_own(&mut self, host: &mut Host<AppState>) {
         let Some(own) = &self.own else { return };
         let moved: Result<PathBuf, String> = host.app.data_folder.as_deref().ok_or("Storvald has no folder of its own to keep it in.".to_string()).and_then(|data| own.remove(data, &stamp_now()));
         match moved {
             Ok(to) => {
+                let is_storvalds_back: bool = own.in_place_of().is_some();
                 self.own = None;
                 self.is_read_due = true;
-                self.say_in_offer_bar(host, &format!("Moved to `{}`.", path_text(&to)), "");
+                let again: Result<(), String> = host.app.claude_folder.as_deref().map_or(Ok(()), write_rules_again);
+                let words: String = match again {
+                    Err(why) => format!("Moved to `{}`. Storvald's could not be written. {why}", path_text(&to)),
+                    Ok(()) if is_storvalds_back => format!("Claude uses Storvald's again. Yours is now `{}`.", path_text(&to)),
+                    Ok(()) => format!("Moved to `{}`.", path_text(&to)),
+                };
+                self.say_in_offer_bar(host, &words, "");
             }
             Err(why) => self.say_in_offer_bar(host, &format!("It could not be moved. {why}"), ""),
         }
@@ -740,7 +786,7 @@ impl Page<AppState> for FilePage {
     /// Reads the file, so the pane's first frame has its words in it.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.own = host.app.claude_folder.as_deref().and_then(|claude_folder| OwnFile::of(claude_folder, &self.path));
-        if self.own.is_some() {
+        if self.own.is_some() || is_carried(&self.path) {
             self.show_offer_bar(host);
         }
         self.follow_file(host, WAIT_FOR_FILE);
@@ -815,6 +861,8 @@ impl Page<AppState> for FilePage {
             // leaving): the places were found as the words were typed.
             Handler::FindText => {}
             Handler::FindClosed => self.close_find(host),
+            Handler::ChangePressed => self.change_carried(host),
+            Handler::OpenOwnPressed => self.open_own(host),
             Handler::OfferPressed => self.ask_to_offer(host),
             Handler::CopyPressed => self.copy_offer(host),
             Handler::RemovePressed => self.remove_own(host),

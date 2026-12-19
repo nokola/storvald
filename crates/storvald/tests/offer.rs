@@ -1,5 +1,5 @@
-//! "Offer to Storvald" over a rule, a fact or a skill of the person's own,
-//! run with no window (`src/offer.rs`).
+//! "Offer to Storvald" over a rule, a fact or a skill of the person's own, and
+//! "Change it" over one of Storvald's, run with no window (`src/offer.rs`).
 
 mod place;
 
@@ -10,7 +10,7 @@ use storvald::AppState;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::file_page;
 use turbodot::Program;
-use turbodot::gogo::{NodeId, NodeName, RectEpx};
+use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of an open file's page.
@@ -40,7 +40,7 @@ fn place_of(program: &Program<AppState>, path: &str, node: impl NodeName) -> Rec
 /// The buttons that show in the bar over the file.
 fn buttons(program: &Program<AppState>, path: &str) -> Vec<String> {
     let ui: &PageUi = file_ui(program, path);
-    [FILE.copy_offer, FILE.remove_own, FILE.offer, FILE.close_offer].into_iter().filter(|button| place_of(program, path, *button).h > Epx::ZERO).map(|button| ui.text_of(button).unwrap_or_default().to_string()).collect()
+    [FILE.change_it, FILE.open_own, FILE.copy_offer, FILE.remove_own, FILE.offer, FILE.close_offer].into_iter().filter(|button| place_of(program, path, *button).h > Epx::ZERO).map(|button| ui.text_of(button).unwrap_or_default().to_string()).collect()
 }
 
 /// What the bar over the file says; "" while it says nothing.
@@ -62,7 +62,7 @@ fn open(program: &mut Program<AppState>, path: &str) {
     until(program, |program| place_of(program, path, FILE.markdown).h > Epx::ZERO);
 }
 
-/// A project with a fact and a rule of the person's own, its "System" open.
+/// A project with a fact and a rule of the person's own, their rows in view.
 /// The rule has the name of one Storvald carries, and says `rule`.
 fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     let place: Place = Place::new(name, &["main.rs"]);
@@ -71,12 +71,24 @@ fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     write(&place.claude, "rules/human/treat-repos-as-public.md", rule);
     write(&place.claude, "rules/storvald/treat-repos-as-public.md", "# Storvald's");
     let mut program: Program<AppState> = place.start();
-    // The folder `human` opens with "Rules": the copy of Storvald's own rule
-    // beside it is not listed here.
-    for key in [RowKey::List(List::SkillsAndRules), RowKey::Group("system/rules".to_string()), RowKey::Group("system/memory".to_string())] {
-        tap(&mut program, &key);
+    // The project has none, so "System" opens with the list, and "Public" with
+    // "Memory", where it is alone.
+    tap(&mut program, &RowKey::List(List::SkillsAndRules));
+    for group in ["system/rules", "system/rules/human", "system/rules/storvald", "system/memory"] {
+        tap(&mut program, &RowKey::Group(group.to_string()));
     }
     (place, program)
+}
+
+/// What the rows with the name `name` say beside it, from the first on.
+fn beside(program: &Program<AppState>, name: &str) -> Vec<String> {
+    page(program).side_rows().iter().filter(|row| row.title == name).map(|row| row.status.clone()).collect()
+}
+
+/// What the line over the open file at `path` says in the place of a path.
+fn line_over(program: &Program<AppState>, path: &str) -> String {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path)).expect("the file has a pane");
+    content(program).text_of(PROJECT.open_files.at(pane).file_path).unwrap_or_default().to_string()
 }
 
 /// A fact is offered into the Storvald repository among the person's
@@ -126,42 +138,101 @@ fn a_fact_is_offered_to_storvald() {
     assert_eq!(buttons(&program, &fuel), ["OK"]);
 }
 
-/// A rule of a name this version of Storvald carries says so, on its row and
-/// over its text, and can be moved away. Storvald's own has no bar.
+/// A rule of the person's own with the name of one Storvald carries is used in
+/// its place: both rows and both files say so. Moved away, Storvald's is used
+/// again, in the sessions of every editor too.
 #[test]
-fn a_rule_storvald_carries_can_go() {
+fn the_persons_own_rule_is_used_and_can_go() {
+    const NAME: &str = "treat-repos-as-public.md";
     let (place, mut program) = with_own_files("offer_twice", "# My own words");
     let rule: String = own(&place, "rules/human/treat-repos-as-public.md");
-    let rows = |program: &Program<AppState>| -> Vec<String> { page(program).side_rows().iter().filter(|row| row.title == "treat-repos-as-public.md").map(|row| row.status.clone()).collect() };
-    // The person's, and Storvald's own in its part.
-    assert_eq!(rows(&program), ["twice", ""]);
+    let storvalds: String = format!("storvald:/rules/{NAME}");
+    // The person's, then Storvald's.
+    assert_eq!(beside(&program, NAME), ["", "yours is used"]);
     let ui: &PageUi = content(&program);
-    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::AiFile(rule.clone())))).expect("its row");
-    assert!(ui.page.descendants(row).any(|node| ui.text_of(node) == Some("twice") && rect(&program, node).w > Epx::ZERO), "and its row shows it");
-    open(&mut program, &rule);
-    assert!(words(&program, &rule).contains("in other words than yours"), "{}", words(&program, &rule));
+    let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(&RowKey::AiFile(storvalds.clone())))).expect("its row");
+    assert!(ui.page.descendants(row).any(|node| ui.text_of(node) == Some("yours is used") && rect(&program, node).w > Epx::ZERO), "and its row shows it");
+    open(&mut program, &storvalds);
+    assert_eq!((line_over(&program, &storvalds).as_str(), buttons(&program, &storvalds)), ("Part of Storvald. Claude uses yours in its place.", vec!["Open yours".to_string()]));
+    press(&mut program, &storvalds, FILE.open_own);
+    until(&mut program, |program| content(program).row_for_key(PROJECT.panes, &ItemKey::from(rule.as_str())).is_some());
+    until(&mut program, |program| file_ui(program, &rule).source_of(FILE.markdown) == Some("# My own words"));
+    assert_eq!(words(&program, &rule), "Claude uses yours in place of Storvald's.");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::AiFile(rule.clone()))]);
     assert_eq!(buttons(&program, &rule), ["Remove mine", "Offer to Storvald"]);
     press(&mut program, &rule, FILE.remove_own);
-    assert!(words(&program, &rule).starts_with("Moved to `"), "{}", words(&program, &rule));
+    assert!(words(&program, &rule).starts_with("Claude uses Storvald's again. Yours is now `"), "{}", words(&program, &rule));
+    assert!(std::fs::read_to_string(place.claude.join("rules/storvald").join(NAME)).expect("written again").starts_with("# Treat every repository"));
     assert!(buttons(&program, &rule).is_empty() && !Path::new(&rule).exists());
     let removed: PathBuf = std::fs::read_dir(place.data.join("removed")).expect("kept").filter_map(Result::ok).next().expect("one folder").path();
     assert_eq!(std::fs::read_to_string(removed.join("rules/human/treat-repos-as-public.md")).expect("kept"), "# My own words");
     program.files_changed(&[PathBuf::from(&rule)]);
-    until(&mut program, |program| rows(program) == [""]);
+    until(&mut program, |program| beside(program, NAME) == [""]);
 
-    // The same words: there is nothing more to offer.
+    // The same words, as when a new version came with theirs: there is nothing
+    // more to offer.
     let (place, mut program) = with_own_files("offer_whole", include_str!("../system/rules/treat-repos-as-public.md"));
     let rule: String = own(&place, "rules/human/treat-repos-as-public.md");
+    assert_eq!(beside(&program, NAME), ["as Storvald's", "yours is used"]);
     open(&mut program, &rule);
-    assert!(words(&program, &rule).contains("word for word: Claude reads it twice"), "{}", words(&program, &rule));
+    assert_eq!(words(&program, &rule), "Claude uses yours in place of Storvald's, which says the same.");
     assert_eq!(buttons(&program, &rule), ["Remove mine"]);
+}
 
-    let storvalds: &str = "storvald:/rules/treat-repos-as-public.md";
-    for key in ["storvald", "storvald/rules"] {
-        tap(&mut program, &RowKey::Group(key.to_string()));
+/// "Change it" over a rule and over a skill of Storvald's makes a copy of the
+/// person's own and opens it. Claude then gets theirs alone, and Storvald's says
+/// so while it is open.
+///
+/// Red when the copy's row waits for the OS to tell of it, or when Storvald's
+/// stays in a place Claude reads.
+#[test]
+fn one_of_storvalds_is_changed_in_a_copy() {
+    let (place, mut program) = with_own_files("change_it", "# My own words");
+    let (rule, skill): (&str, &str) = ("storvald:/rules/ui-text.md", "storvald:/skills/doc/SKILL.md");
+    write(&place.claude, "rules/storvald/ui-text.md", "# Storvald's");
+    open(&mut program, rule);
+    assert_eq!((words(&program, rule), buttons(&program, rule)), (String::new(), vec!["Change it".to_string()]));
+    assert_eq!(file_ui(&program, rule).text_of(FILE.offer_about), Some("Makes a copy of your own, which Claude uses in place of this one."));
+    // Pressed twice in a row, its tab stays beside the copy's.
+    let (at, t): (PointEpx, f64) = (row_rect(&program, &RowKey::AiFile(rule.to_string())).center(), program_clock());
+    for (phase, after) in [(Phase::Down, 0.0), (Phase::Up, 0.05), (Phase::Down, 0.2), (Phase::Up, 0.25)] {
+        program.touch(phase, at, t + after);
+        frame(&mut program);
     }
-    open(&mut program, storvalds);
-    assert_eq!(place_of(&program, storvalds, FILE.offer_bar).h, Epx::ZERO);
+    press(&mut program, rule, FILE.change_it);
+    let own_rule: String = own(&place, "rules/human/ui-text.md");
+    until(&mut program, |program| content(program).row_for_key(PROJECT.panes, &ItemKey::from(own_rule.as_str())).is_some());
+    assert_eq!(beside(&program, "ui-text.md"), ["as Storvald's", "yours is used"], "with no word of the OS");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::AiFile(own_rule.clone()))], "its row is picked");
+    assert_eq!(Some(std::fs::read_to_string(&own_rule).expect("copied")), storvald::system_set::carried_text(rule));
+    assert!(!place.claude.join("rules/storvald/ui-text.md").exists(), "Claude reads one of the two");
+    until(&mut program, |program| place_of(program, &own_rule, FILE.remove_own).h > Epx::ZERO);
+    assert_eq!(words(&program, &own_rule), "Claude uses yours in place of Storvald's, which says the same.");
+    assert_eq!(line_over(&program, rule), "Part of Storvald. Claude uses yours in its place.");
+
+    // Closed, the rules leave the skills' rows room in the window.
+    for group in ["system/rules", "system/skills"] {
+        tap(&mut program, &RowKey::Group(group.to_string()));
+    }
+    open(&mut program, skill);
+    press(&mut program, skill, FILE.change_it);
+    let own_skill: String = own(&place, "skills/doc/SKILL.md");
+    until(&mut program, |program| content(program).row_for_key(PROJECT.panes, &ItemKey::from(own_skill.as_str())).is_some());
+    until(&mut program, |program| place_of(program, &own_skill, FILE.remove_own).h > Epx::ZERO);
+    assert_eq!(words(&program, &own_skill), "Claude uses yours, `/doc`, in place of `/storvald:doc`, which says the same.");
+    // Changed by them: it can go back to Storvald.
+    write(&place.claude, "skills/doc/SKILL.md", "---\nname: doc\ndescription: Mine.\n---\n\nShort.\n");
+    assert!(program.files_changed(&[PathBuf::from(&own_skill)]), "the page hears of a folder that came after it opened");
+    until(&mut program, |program| beside(program, "doc") == ["", "yours is used"]);
+
+    // Theirs deleted in another program: Storvald's, open all the while, says
+    // that it is used again.
+    std::fs::remove_file(&own_rule).expect("the file can be deleted");
+    program.files_changed(&[PathBuf::from(&own_rule)]);
+    until(&mut program, |program| line_over(program, rule) == "Part of Storvald. Claude follows it in every session.");
+    tap(&mut program, &RowKey::Group("system/rules".to_string()));
+    open(&mut program, rule);
+    until(&mut program, |program| buttons(program, rule) == ["Change it"]);
 }
 
 /// Draws the bar as it asks, for a person to look at
@@ -185,4 +256,10 @@ fn the_offer_is_drawn() {
     draw(&mut program, "offer.png");
     open(&mut program, &own(&place, "rules/human/treat-repos-as-public.md"));
     draw(&mut program, "offer_twice.png");
+    open(&mut program, "storvald:/rules/ui-text.md");
+    draw(&mut program, "change_it.png");
+    press(&mut program, "storvald:/rules/ui-text.md", FILE.change_it);
+    draw(&mut program, "changed.png");
+    open(&mut program, "storvald:/rules/ui-text.md");
+    draw(&mut program, "replaced.png");
 }

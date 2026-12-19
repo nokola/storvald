@@ -313,7 +313,7 @@ pub fn todo_rows<'a>(todos: impl Iterator<Item = &'a String>, words: &str) -> Ve
     out
 }
 
-/// The rows of `part`, a level's rules or memory, under a row that says
+/// The rows of `part`, a level's rules, memory or skills, under a row that says
 /// `title`; none when it holds no file. `key` is the level's own.
 fn part_rows(part: &AiPart, key: &str, title: &str, out: &mut Vec<SideRow>) {
     if part.count() == 0 {
@@ -337,10 +337,7 @@ fn file_rows(files: &[AiFile], level: u16, out: &mut Vec<SideRow>) {
 fn level_rows(level: &AiLevel, key: &str, out: &mut Vec<SideRow>) {
     part_rows(&level.rules, key, "Rules", out);
     part_rows(&level.memory, key, "Memory", out);
-    if !level.skills.is_empty() {
-        out.push(SideRow::holder(RowKey::Group(format!("{key}/skills")), 2, "Skills", Some(level.skills.len())));
-        file_rows(&level.skills, 3, out);
-    }
+    part_rows(&level.skills, key, "Skills", out);
 }
 
 /// The key of the project's private memory in "Skills & rules".
@@ -348,13 +345,8 @@ pub fn private_memory_group() -> RowKey {
     RowKey::Group("project/memory/ai/private".to_string())
 }
 
-/// The key of the part of "Skills & rules" with what Storvald carries.
-pub fn storvalds_part() -> RowKey {
-    RowKey::Group("storvald".to_string())
-}
-
-/// The rows of "Skills & rules": the project's, then the person's own, then
-/// those Storvald carries.
+/// The rows of "Skills & rules": the project's, then those of every project on
+/// the PC, the person's own before Storvald's.
 ///
 /// While the project has private files, a sentence says so first.
 /// `is_private_ignored`: Git leaves all of them out.
@@ -367,18 +359,14 @@ pub fn ai_rows(files: &AiFiles, is_private_ignored: bool) -> Vec<SideRow> {
         }
         level_rows(&files.project, "project", &mut out);
     }
-    if let Some(system) = files.system.as_ref().filter(|system| !system.is_empty()) {
+    if !files.system.is_empty() {
         out.push(SideRow::holder(RowKey::Group("system".to_string()), 1, "System", None));
-        level_rows(system, "system", &mut out);
+        level_rows(&files.system, "system", &mut out);
     }
-    if !files.storvald.is_empty() {
-        out.push(SideRow::holder(storvalds_part(), 1, "Storvald", None));
-        level_rows(&files.storvald, "storvald", &mut out);
-    }
-    // Said on the row: nothing else would lead the person to the file, where
-    // they can take theirs away (`offer`).
-    for row in out.iter_mut().filter(|row| row.key.path().is_some_and(|path| files.twice.iter().any(|twice| twice == path))) {
-        row.status = "twice".to_string();
+    for row in &mut out {
+        if let Some((_, words)) = row.key.path().and_then(|path| files.beside.iter().find(|(file, _)| file == path)) {
+            row.status = words.to_string();
+        }
     }
     out
 }
@@ -461,7 +449,7 @@ mod tests {
     fn private_files_are_told_of_first() {
         let file = |path: &str, name: &str| AiFile { path: path.to_string(), name: name.to_string() };
         let private = AiGroup { folder: "memory/ai/private".to_string(), title: "Private".to_string(), files: vec![file("p/MEMORY.md", "MEMORY.md"), file("p/phone.md", "phone.md")] };
-        let mut files: AiFiles = AiFiles { project: AiLevel { memory: AiPart { groups: vec![private], files: Vec::new() }, skills: vec![file("s/SKILL.md", "doc")], ..AiLevel::default() }, system: Some(AiLevel::default()), private: vec!["p/phone.md".to_string()], ..AiFiles::default() };
+        let mut files: AiFiles = AiFiles { project: AiLevel { memory: AiPart { groups: vec![private], files: Vec::new() }, skills: AiPart { files: vec![file("s/SKILL.md", "doc")], ..AiPart::default() }, ..AiLevel::default() }, private: vec!["p/phone.md".to_string()], ..AiFiles::default() };
         let rest: [&str; 7] = ["    > Memory 1", "      > Private 1", "        MEMORY.md", "        phone.md", "    > Skills 1", "      doc", ""];
         let told = |note: &str| -> Vec<String> { ["> Skills & rules", "  > Project", &format!("    {note}")].iter().copied().chain(rest[..6].iter().copied()).map(str::to_string).collect() };
         assert_eq!(lines(&ai_rows(&files, true)), told(PRIVATE_NOTE));
@@ -471,15 +459,14 @@ mod tests {
         assert!(!ai_rows(&files, true).iter().any(|row| row.key == RowKey::PrivateNote));
     }
 
-    /// A file of the person's own that Storvald carries too says so.
+    /// The person's skills and Storvald's stand under one "Skills", and two of
+    /// one name say which is used.
     #[test]
-    fn a_file_that_is_there_twice_says_so() {
-        let file = |path: &str, name: &str| AiFile { path: path.to_string(), name: name.to_string() };
-        let system: AiLevel = AiLevel { skills: vec![file("a/SKILL.md", "doc"), file("b/SKILL.md", "land")], ..AiLevel::default() };
-        let files: AiFiles = AiFiles { system: Some(system), twice: vec!["a/SKILL.md".to_string()], ..AiFiles::default() };
-        assert_eq!(lines(&ai_rows(&files, true)), ["> Skills & rules", "  > System", "    > Skills 2", "      doc [twice]", "      land"]);
-        // Storvald's own come last, and are no second ones.
-        let storvald: AiLevel = AiLevel { skills: vec![file("storvald:/skills/doc/SKILL.md", "doc")], ..AiLevel::default() };
-        assert_eq!(lines(&ai_rows(&AiFiles { storvald, ..files }, true))[5..], ["  > Storvald", "    > Skills 1", "      doc"]);
+    fn storvalds_stand_beside_the_persons_own() {
+        let group = |owner: &str, title: &str, files: &[(&str, &str)]| AiGroup { folder: format!("skills/{owner}"), title: title.to_string(), files: files.iter().map(|(path, name)| AiFile { path: path.to_string(), name: name.to_string() }).collect() };
+        let skills: AiPart = AiPart { groups: vec![group("human", "Yours", &[("a/SKILL.md", "doc"), ("b/SKILL.md", "land")]), group("storvald", "Storvald's", &[("storvald:/skills/doc/SKILL.md", "doc")])], files: Vec::new() };
+        let beside: Vec<(String, &'static str)> = vec![("storvald:/skills/doc/SKILL.md".to_string(), "yours is used")];
+        let files: AiFiles = AiFiles { system: AiLevel { skills, ..AiLevel::default() }, beside, ..AiFiles::default() };
+        assert_eq!(lines(&ai_rows(&files, true)), ["> Skills & rules", "  > System", "    > Skills 3", "      > Yours 2", "        doc", "        land", "      > Storvald's 1", "        doc [yours is used]"]);
     }
 }

@@ -268,7 +268,7 @@ impl AppState {
         if let Some(folder) = &self.claude_folder {
             write_rules(folder)?;
         }
-        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(write_plugin).transpose()?;
+        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(|data| write_plugin(data, self.claude_folder.as_deref())).transpose()?;
         let folder: PathBuf = session.path(project);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;

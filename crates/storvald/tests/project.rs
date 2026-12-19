@@ -623,10 +623,10 @@ fn a_list_left_open_is_there_in_the_first_frame() {
     assert_eq!(without_sums(&again), left);
 }
 
-/// "Skills & rules" has what an AI agent reads: the project's, then the
-/// person's own, then Storvald's. A press opens a file, one of the person's own too, which
-/// lies in no project. A file that comes or goes is followed, and an open
-/// one shows what it says now.
+/// "Skills & rules" has what an AI agent reads: the project's, then those of
+/// every project, the person's own before Storvald's. A press opens a file, one
+/// of the person's own too, which lies in no project. A file that comes or goes
+/// is followed, and an open one shows what it says now.
 ///
 /// Red when a file of either is missing, or one outside the project says
 /// "Missing file".
@@ -644,13 +644,13 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     let mut program: Program<AppState> = opened_with(&folder, Start { claude_folder: Some(home.clone()), ..Start::default() });
     let group = |name: &str| RowKey::Group(name.to_string());
     let list: RowKey = RowKey::List(List::SkillsAndRules);
-    // What lies alone in "System" and in "Memory" opens with them.
-    for (at, key) in [list.clone(), group("project"), group("system"), group("project/skills"), group("project/memory"), group("project/rules")].iter().enumerate() {
+    // What lies alone in "Memory" opens with it.
+    for (at, key) in [list.clone(), group("project"), group("system"), group("system/rules"), group("system/rules/ai"), group("project/skills"), group("project/memory"), group("project/rules")].iter().enumerate() {
         tap_row(&mut program, key, 2.0 + at as f64);
     }
     rest(&mut program);
     let listed = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip_while(|line| line != "Skills & rules").take_while(|line| line != "Files").collect() };
-    let rows: [&str; 16] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 1", "      Claude's | 1", "        words.md", "  Storvald"];
+    let rows: [&str; 17] = ["Skills & rules", "  Project", "    Rules | 2", "      Yours | 1", "      CLAUDE.md", "    Memory | 1", "      Public | 1", "        MEMORY.md", "        fuel.md", "    Skills | 1", "      land", "  System", "    Rules | 3", "      Claude's | 1", "        words.md", "      Storvald's | 2", "    Skills | 4"];
     assert_eq!(listed(&program), rows);
 
     // A skill's row says its name and opens its file.
@@ -665,7 +665,7 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     assert!(program.files_changed(&[home.join("rules/ai/words.md"), home.join("rules/ai/more.md")]), "the page asked to hear of the person's own rules");
     rest(&mut program);
     assert_eq!(file_shows(&mut program, &words).1, "# Short words");
-    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md", "  Storvald"]);
+    assert_eq!(listed(&program)[13..], ["      Claude's | 2", "        more.md", "        words.md", "      Storvald's | 2", "    Skills | 4"]);
 
     // Another file, then this one's tab again: the side pane picks its row.
     tap_row(&mut program, &RowKey::AiFile("CLAUDE.md".to_string()), 23.0);
@@ -687,12 +687,12 @@ fn skills_and_rules_lists_what_an_agent_reads() {
     assert!(!content(&program).is_opened(PROJECT.lists, &ItemKey::from(&list)));
 }
 
-/// What Storvald carries is in a part of its own, with nothing of the person's
-/// on the disk: each file opens, says in the place of a path what it is, and has
+/// What Storvald carries is listed for every project with nothing of the
+/// person's on the disk: each file opens, says in the place of a path what it is, and has
 /// no path to copy. It is there again after a restart, its row picked.
 ///
-/// Red when the part waits for a first session of Claude, when a file of it
-/// says "Missing file", or when Files is searched for it.
+/// Red when its rows wait for a first session of Claude, when a file of it says
+/// "Missing file", or when Files is searched for it.
 #[test]
 fn storvalds_own_rules_and_skills_can_be_read() {
     let folder: PathBuf = project("carried");
@@ -701,13 +701,14 @@ fn storvalds_own_rules_and_skills_can_be_read() {
     let start = || Start { data_folder: Some(data.clone()), ..Start::default() };
     let mut program: Program<AppState> = opened_with(&folder, start());
     let group = |name: &str| RowKey::Group(name.to_string());
-    // The part is alone in this project's list, so it opens with it.
-    for (at, key) in [RowKey::List(List::SkillsAndRules), group("storvald/rules"), group("storvald/skills")].iter().enumerate() {
+    // The project has none, so "System" opens with the list, and "Storvald's"
+    // with the row it is alone in.
+    for (at, key) in [RowKey::List(List::SkillsAndRules), group("system/rules"), group("system/skills")].iter().enumerate() {
         tap_row(&mut program, key, 2.0 + at as f64);
     }
     rest(&mut program);
     let rows: Vec<String> = side_pane(&program);
-    for expected in ["  Storvald", "      ui-text.md", "      doc"] {
+    for expected in ["  System", "      Storvald's | 2", "        ui-text.md", "      Storvald's | 4", "        doc"] {
         assert!(rows.iter().any(|row| row == expected), "`{expected}` in {rows:?}");
     }
     let (rule, skill): (&str, &str) = ("storvald:/rules/ui-text.md", "storvald:/skills/doc/SKILL.md");
@@ -719,11 +720,11 @@ fn storvalds_own_rules_and_skills_can_be_read() {
     };
     double_tap_row(&mut program, &RowKey::AiFile(rule.to_string()), 20.0);
     assert_eq!(file_shows(&mut program, rule), ("markdown", storvald::system_set::carried_text(rule).expect("Storvald carries it")));
-    assert_eq!(line(&program, rule), ("Part of Storvald, read-only".to_string(), false));
+    assert_eq!(line(&program, rule), ("Part of Storvald. Claude follows it in every session.".to_string(), false));
     double_tap_row(&mut program, &RowKey::AiFile(skill.to_string()), 22.0);
     let (shown_as, text) = file_shows(&mut program, skill);
     assert!(shown_as == "markdown" && text.starts_with("> ") && text.contains("\n\n# "), "{text}");
-    assert_eq!(line(&program, skill).0, "Part of Storvald, read-only. Type /storvald:doc to use it in a session.");
+    assert_eq!(line(&program, skill).0, "Part of Storvald. Claude uses it when it fits, or when you type /storvald:doc.");
     double_tap_file(&mut program, "readme.md", 24.0);
     assert_eq!(line(&program, "readme.md"), ("readme.md".to_string(), true));
     let at: PointEpx = tab_of(&program, "ui-text.md");
@@ -779,8 +780,9 @@ fn private_memory_and_rules_are_warned_of() {
     assert_eq!(says(&program), ["Skills & rules", "3 private"]);
     assert_eq!(words(&program).as_deref(), Some("This project has private memory or rules, which will not be committed."));
 
-    // "Project" is alone in the list: it opens with it.
-    tap_row(&mut program, &list, 2.0);
+    for (at, key) in [list.clone(), RowKey::Group("project".to_string())].iter().enumerate() {
+        tap_row(&mut program, key, 2.0 + at as f64);
+    }
     let (_, note): (NodeId, RectEpx) = side_row(&program, &RowKey::PrivateNote);
     assert_eq!(note.h, Epx(40.0));
     let label: RectEpx = { let ui: &PageUi = content(&program); let row: NodeId = side_row(&program, &RowKey::PrivateNote).0; ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Label).map(|node| rect(ui, node)).find(|label| label.h > Epx::ZERO).expect("its words") };

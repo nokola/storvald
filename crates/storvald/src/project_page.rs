@@ -48,7 +48,7 @@ use crate::programs::shell_in;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
-use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, storvalds_part, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{carried_words, is_carried};
 use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
@@ -201,18 +201,11 @@ fn percent_text(progress: Option<&Progress>) -> String {
 /// The key of the row that is alone in the one with the key `key` and holds
 /// others itself. `None`: there are more rows in it or none, or the one is a
 /// leaf.
-///
-/// Gotcha: what Storvald carries is no second row of "Skills & rules". It is
-/// there in every project, so a list with the project's part alone would never
-/// open it.
 fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
     let at: usize = rows.iter().position(|row| row.key == *key)?;
     let level: u16 = rows[at].level;
     let mut inside = rows[at + 1..].iter().take_while(|row| row.level > level).filter(|row| row.level == level + 1);
-    let first: &SideRow = inside.next()?;
-    let storvalds: RowKey = storvalds_part();
-    let has_more: bool = inside.any(|row| row.key != storvalds);
-    (!first.is_leaf && !has_more).then_some(&first.key)
+    inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
 }
 
 /// The place of the left top corner of the box for a new session's name, as
@@ -1040,7 +1033,7 @@ impl ProjectPage {
                 let folder: &str = if title.is_some() { "" } else { folder_beside(path, &files, self.shows_folder_names) };
                 let folder_shows: &str = if folder.is_empty() { "gone" } else { "visible" };
                 // A file Storvald carries lies nowhere the person could go.
-                let carried: Option<String> = carried_words(path);
+                let carried: Option<String> = carried_words(path, self.ai_files.beside.iter().any(|(file, _)| file == path));
                 let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
                 Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
@@ -1212,6 +1205,21 @@ impl ProjectPage {
         if self.can_open(&path) {
             self.open_file(host, path);
         }
+    }
+
+    /// Opens the person's own file at `path`, in their `.claude` folder, and
+    /// picks its row. It may have been made just now.
+    ///
+    /// Needed apart from `open_link` so the side pane has the row at once: the
+    /// OS tells of a new file a moment later, and never in a folder that was not
+    /// there when this page began to listen.
+    pub fn open_own_file(&mut self, host: &mut Host<AppState>, path: String) {
+        for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
+            host.files.watch(folder);
+        }
+        self.files_changed(host, &[PathBuf::from(&path)]);
+        self.open_file(host, path.clone());
+        self.show_in_tree(host, &path);
     }
 
     /// Selects the file at `path` in the side pane and scrolls just enough to

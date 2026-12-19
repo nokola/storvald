@@ -7,15 +7,16 @@
 //! own clone, where they look at the change and commit it. Nothing leaves
 //! the PC by itself.
 //!
-//! Once a version carries a file of the same name, the person's own is there
-//! twice: it can be moved out of Claude Code's folder.
+//! While a version carries a file of the same name, the person's own rule or
+//! skill takes its place (`OwnFile::in_place_of`), until it is moved out of
+//! Claude Code's folder.
 
 use std::path::{Path, PathBuf};
 
-use crate::ai_files::path_text;
+use crate::ai_files::{path_text, persons_level};
 use crate::project_setup::copy_missing;
 use crate::skills::Skill;
-use crate::system_set::{RULES, SKILLS};
+use crate::system_set::{RULES, SKILLS, carried_path};
 
 /// The folder of the set, from the Storvald repository's.
 const SET_FOLDER: &str = "crates/storvald/system";
@@ -134,6 +135,20 @@ impl OwnFile {
         set.iter().find(|(name, _)| *name == self.name).map(|(_, text)| *text)
     }
 
+    /// The path of the file Storvald carries that this one takes the place of:
+    /// the rule or the skill of the same name.
+    ///
+    /// `None` for a fact too: Claude reads a fact when it looks it up and a rule
+    /// in every session, so a fact cannot stand in for one.
+    pub fn in_place_of(&self) -> Option<String> {
+        self.carried().and_then(|_| carried_path(self.kind, &self.name))
+    }
+
+    /// Where the file is, as its row and its pane have it.
+    pub fn path(&self) -> String {
+        path_text(&self.file)
+    }
+
     /// Whether `carried` says what this file says.
     pub fn is_carried_whole(&self) -> bool {
         self.carried().is_some_and(|carried| self.read().is_ok_and(|text| self.in_the_set(&text) == carried.replace("\r\n", "\n")))
@@ -248,6 +263,12 @@ impl OwnFile {
         }
         Ok(())
     }
+}
+
+/// The person's own rules and skills in their `claude_folder` that take the
+/// place of one Storvald carries (`OwnFile::in_place_of`).
+pub fn own_versions(claude_folder: &Path) -> Vec<OwnFile> {
+    persons_level(claude_folder).files().filter_map(|file| OwnFile::of(claude_folder, &file.path)).filter(|own| own.in_place_of().is_some()).collect()
 }
 
 /// How many bytes of `text` its head takes: what is between two `---` lines
