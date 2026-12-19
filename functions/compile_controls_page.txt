@@ -1,11 +1,11 @@
-# `compile_controls_page` at commit 0d104a8e90d7bca4878e4ab8c2c37563277cb917: instructions by function, 3146393 in all.
+# `compile_controls_page` at commit 2661058bb7f6c574623825d8a7d5d5d14037d60b: instructions by function, 3146405 in all.
 # A function's own code only: what it calls is counted at the called function.
 274777 _int_malloc
 251147 <gogo_ui::compile::Compiler>::node_inner'2
 221245 __memcpy_avx_unaligned_erms
 207894 <gogo_ui::page::PropKey>::from_word
 176002 gogo_ui::lexer::lex
-154075 _int_free_merge_chunk
+154087 _int_free_merge_chunk
 129153 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 109491 free
