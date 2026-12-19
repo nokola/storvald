@@ -2297,6 +2297,70 @@ For goal 5, PROPOSED by Claude, not agreed:
       that matches. 4. A language server (`gen-lsp-types` 0.11, which
       rust-analyzer uses; `lsp-types` has had no change since 2024).
     - Open for the user: A; the saving; Markdown behind "Edit".
+  - DECIDED 2026-12-19 (the user): "I like way A". And, the same day: "maybe we
+    have a dedicated crate for editor core that we make and maintain"; "goals:
+    ergonomics, performance - especially startup, multi-cursor is always nice,
+    similar experience to VS code even better, easy to maintain"; of
+    `scrive-core` (MIT, "vibe coded"): "maybe we can reuse code after analyzing
+    for issues? […] vs starting fresh?", then "if it matches Zed we have to be
+    careful - better start from scratch perhaps"; of colors: "curious if we can
+    do our crate or reuse syntect. partial syntax highlighting e.g. to show
+    current screen first might be best for performance".
+  - `scrive-core` 0.3.3 read and run 2026-12-19 (Claude): 9,900 lines of code,
+    579 tests of its own, all passed; 400 random runs of edits, undo and redo
+    agreed with a plain `String`. No code of Zed's found in it: compared with
+    12 files of Zed's `rope`, `text` and `editor`, the longest run in common is
+    31 words of code, two one-line functions; not one comment is shared. The
+    names are Zed's (`sum_tree`, `fold_map`, `Bias`). Zed's `sum_tree` was not
+    compared: it is Apache-2.0. What speaks against it:
+    - `f(x, g(y))` typed gives `f(x, g(y)))`: a bracket in a bracket loses the
+      mark that lets its end be typed over.
+    - A caret stops inside an emoji, a flag and a letter with an accent of its
+      own, and Backspace takes a part of it ("a deliberate non-goal").
+    - Up and Down count cells of one width; a Document's lines fold and its
+      letters differ in width.
+    - A file with both kinds of line ends is saved with one.
+    - It knows no composed input. It brings a rope, folding, completion and
+      `syntect`, which we would not use: 2,000 of its 9,900 lines are the part
+      we need.
+  - PROPOSED by Claude 2026-12-19, not agreed:
+    - A crate of its own, written from scratch, `gogo-edit` (free on crates.io).
+      `gogo-ui` builds on it, for `Document` and `Input` both, so `turbodot-…`
+      would be the wrong way round. No dependency on gogo, on a font or on a
+      window: text in, text and carets out. What needs the lay-out (the letter
+      above a caret, the end of a folded line) it asks through a small trait.
+      For: thousands of random edits tested in a second with no window; every
+      `Input` gets undo, word jumps and several carets too; usable without
+      gogo. Against: one more crate to publish, and an API to keep.
+    - Several carets from the first day: a selection is a list that mostly has
+      one, as adding them later changes every function.
+    - VS Code's behavior is the measure. Its editor's tests are MIT: 406 cases in
+      `cursor.test.ts`, `linesOperations.test.ts`, `multicursor.test.ts` and
+      `wordOperations.test.ts`. Those that apply are written again as ours, with
+      Microsoft's notice.
+    - Start: a file opens as today, with nothing of the editor made; the first
+      key makes it.
+    - Colors: the user, 2026-12-19: "we don't have to be exact, so custom
+      highlighter for speed might work". Our own, in the same crate, as "Ctrl+/" and the closing bracket
+      need a language's comment and quote marks too. A language is a table: its
+      keywords, its comment marks, its quotes. `gogo-ui`'s `syntax.rs` (gogo,
+      diff) moves there. Measured 2026-12-19 on `compile.rs` (0.75 MB, 12,558
+      lines), release builds:
+
+      | | the whole file | 60 lines | a line's words |
+      |---|---|---|---|
+      | `syntect` 5.3 with `two-face`, pure Rust | 2.2 s | 41 ms | fine: 167,000 in the file |
+      | a trial scanner of our own, 60 lines of code | 3.5 ms | 0.2 ms | coarser: 34,000 in the file |
+
+      `syntect` adds about 3 MB to the program and 2 ms to load its languages,
+      and has none for PowerShell or HLSL in that build. Ours is coarser: a type
+      is a word with a capital, a function one before a `(`; a language inside
+      another (JavaScript in HTML) needs work of its own.
+      So a whole file is colored while it is read, on the reading thread. The
+      user's "current screen first" is for files so large that this takes longer
+      than a frame, and for `syntect` it would be a must. An edit colors its
+      line again, and those after it until a line starts as it did before.
+    - The steps of 2026-12-19 above change: several carets move into step 1.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's
