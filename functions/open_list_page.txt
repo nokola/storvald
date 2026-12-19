@@ -1,4 +1,4 @@
-# `open_list_page` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 1793271 in all.
+# `open_list_page` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 1793213 in all.
 # A function's own code only: what it calls is counted at the called function.
 247585 _int_malloc
 169395 __memcpy_avx_unaligned_erms
@@ -13,7 +13,7 @@
 42199 free
 41300 alloc::fmt::format::format_inner
 36600 <gogo_ui::runtime::Runtime>::bind_slot
-34511 __memcmp_avx2_movbe
+34453 __memcmp_avx2_movbe
 33600 core::fmt::write
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool

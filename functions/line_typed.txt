@@ -1,4 +1,4 @@
-# `line_typed` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 1459131 in all.
+# `line_typed` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 1459138 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
 228096 __memcpy_avx_unaligned_erms
@@ -66,7 +66,7 @@
 1414 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 1360 <alloc::raw_vec::RawVecInner>::finish_grow
 1220 core::slice::memchr::memchr_aligned
-1107 __memcmp_avx2_movbe
+1100 __memcmp_avx2_movbe
 1004 gogo_ui::document::read_code_line::{closure#0}
 998 gogo_ui::runtime::resolve_into
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
@@ -261,6 +261,7 @@
 100 gogo_text::parley_parts::text_direction
 99 <parley::layout::line_break::SubtreeHistory>::current
 99 <read_fonts::model::font::Font>::metrics
+98 gogo_ui::runtime::read_edits
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 <gogo_ui::runtime::Resolved>::color_by_id
 96 <harfrust::plan::ShapePlanKey>::new
@@ -283,7 +284,6 @@
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 <parley::resolve::ResolveContext>::stack
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
-84 gogo_ui::runtime::read_edits
 84 parley_engine::shape::shaper::language_to_harfrust
 82 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<u16>>, parley::shape::shape_text<u16>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<u16>>, parley::shape::shape_text<u16>::{closure#0}>>::{closure#0}>::{closure#0}>
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style

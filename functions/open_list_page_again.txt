@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 1785076 in all.
+# `open_list_page_again` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 1784968 in all.
 # A function's own code only: what it calls is counted at the called function.
 252202 _int_malloc
 158201 <gogo_ui::runtime::Watchers>::extend
@@ -13,7 +13,7 @@
 41584 __libc_malloc2
 41300 alloc::fmt::format::format_inner
 36600 <gogo_ui::runtime::Runtime>::bind_slot
-34337 __memcmp_avx2_movbe
+34229 __memcmp_avx2_movbe
 33600 core::fmt::write
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool

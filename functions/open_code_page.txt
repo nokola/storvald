@@ -1,11 +1,11 @@
-# `open_code_page` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 197281191 in all.
+# `open_code_page` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 197487713 in all.
 # A function's own code only: what it calls is counted at the called function.
 52508204 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 51980634 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_code_line::{closure#0}>
 20351400 gogo_ui::document::read_code_line::{closure#0}
 19067733 <gogo_ui::blocks::Blocks>::format_id
 18875046 <gogo_ui::blocks::Blocks>::push_run
-13560003 __memcmp_avx2_movbe
+13766524 __memcmp_avx2_movbe
 5708244 __memcpy_avx_unaligned_erms
 3239823 core::slice::memchr::memchr_aligned
 2054496 <gogo_ui::document::DocumentView>::guess
@@ -599,9 +599,9 @@
 21 <read_fonts::tables::gpos::PairPosFormat1>::pair_set_offsets_byte_range
 21 <read_fonts::tables::os2::Os2>::s_cap_height
 21 <read_fonts::tables::os2::Os2>::sx_height
+21 gogo_ui::runtime::read_edits
 21 storvald_perf::counts::counted::<storvald_perf::scenarios::open_code_page::{closure#0}>::{closure#0}
 20 <gogo_ui::runtime::Runtime>::build_sentences
-20 gogo_ui::runtime::read_edits
 19 <std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Send + core::marker::Sync>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Send + core::marker::Sync>>>::get_or_init<read_fonts::model::font::interop::_get_or_init_shaping_data<harfrust::shaper_font::layout_cache::{closure#0}>::{closure#0}>::{closure#0}, !>
 19 <std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<read_fonts::model::metrics::style::StyleMetrics>>>::get_or_init<<read_fonts::model::font::SharedFont>::style_metrics::{closure#0}>::{closure#0}, !>
 19 <std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::get_or_init<<read_fonts::model::font::SharedFont>::unicode_charmap::{closure#0}>::{closure#0}, !>

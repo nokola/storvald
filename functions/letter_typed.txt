@@ -1,4 +1,4 @@
-# `letter_typed` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 821298 in all.
+# `letter_typed` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 821305 in all.
 # A function's own code only: what it calls is counted at the called function.
 129754 <gogo_ui::document::DocumentView>::put_lines
 107745 __memcpy_avx_unaligned_erms
@@ -83,7 +83,7 @@
 1109 parley::analysis::analyze_text::<u16>
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
-1045 __memcmp_avx2_movbe
+1038 __memcmp_avx2_movbe
 998 gogo_ui::runtime::resolve_into
 984 <harfrust::buffer::Buffer>::sync
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
@@ -266,6 +266,7 @@
 102 <gogo_ui::runtime::Runtime>::edit_document::<<gogo_ui::input::Input>::key_in_document::{closure#0}>
 100 gogo_text::parley_parts::text_direction
 99 <parley::layout::line_break::SubtreeHistory>::current
+98 gogo_ui::runtime::read_edits
 97 <harfrust::ot::OtData>::glyph_class
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 <alloc::raw_vec::RawVec<u16>>::grow_one
@@ -289,7 +290,6 @@
 84 <gogo_ui::document::DocumentView>::write_words
 84 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 84 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
-84 gogo_ui::runtime::read_edits
 84 parley_engine::shape::shaper::language_to_harfrust
 82 <parley::resolve::ResolvedStyle<()>>::as_layout_style
 82 gogo_ui::runtime::settle_seats

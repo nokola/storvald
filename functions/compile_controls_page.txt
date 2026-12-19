@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit ed845f7a2e23de1a5c054667290137d5539cc427: instructions by function, 3140421 in all.
+# `compile_controls_page` at commit be324034382cbe22dca55b6d02688e77a996abe9: instructions by function, 3142526 in all.
 # A function's own code only: what it calls is counted at the called function.
 274777 _int_malloc
 251147 <gogo_ui::compile::Compiler>::node_inner'2
 221245 __memcpy_avx_unaligned_erms
 207894 <gogo_ui::page::PropKey>::from_word
 170758 gogo_ui::lexer::lex
-154087 _int_free_merge_chunk
-129771 __memcmp_avx2_movbe
+154099 _int_free_merge_chunk
+131822 __memcmp_avx2_movbe
 110374 <gogo_ui::parser::Parser>::items'2
 109491 free
 81919 <gogo_ui::page::Page>::intern
@@ -116,7 +116,7 @@
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 792 <alloc::raw_vec::RawVec<gogo_ui::compile::TmpNode>>::grow_one
 757 gogo_ui::page::palette_color
-698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+708 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 676 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
@@ -127,9 +127,9 @@
 528 <alloc::raw_vec::RawVec<gogo_ui::atlas::Frame>>::grow_one
 524 <gogo_ui::page::Page>::detach_task_tail
 510 <alloc::vec::Vec<(alloc::string::String, gogo_ui::ast::AstValue)> as core::clone::Clone>::clone
+497 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 481 <hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), std::hash::random::RandomState>::{closure#0}>
 474 <gogo_ui::compile::Compiler>::easing_spec
-465 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 460 core::ptr::drop_glue::<gogo_ui::compile::StyleDef>
 423 <gogo_ui::anim::Channel>::parse
 420 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone
