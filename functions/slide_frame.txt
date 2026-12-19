@@ -1,8 +1,8 @@
-# `slide_frame` at commit 2661058bb7f6c574623825d8a7d5d5d14037d60b: instructions by function, 2885 in all.
+# `slide_frame` at commit a1105bdaa39708822ef392adeef1a6745d542069: instructions by function, 2839 in all.
 # A function's own code only: what it calls is counted at the called function.
 383 <turbodot::program::Program<storvald_perf::AppState>>::frame
 341 <gogo_ui::runtime::Runtime>::tick
-261 <gogo_ui::input::Input>::tell_kept
+211 <gogo_ui::input::Input>::tell_kept
 194 <gogo_ui::input::Input>::tick
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 164 <turbodot::pages::PageUi>::frame
@@ -14,6 +14,7 @@
 72 <gogo_ui::input::Input>::follow_runtime
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats
+64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
@@ -26,8 +27,6 @@
 40 roundf
 36 <gogo_ui::runtime::Runtime>::is_moving
 34 gogo_ui::anim::ease_in
-30 <core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&gogo_ui::input::Fling, gogo_ui::page::NodeId, (), <gogo_ui::input::Input>::tell_kept::{closure#4}, core::iter::traits::iterator::Iterator::for_each::call<gogo_ui::page::NodeId, <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>::{closure#0}>::{closure#0}>::{closure#0}>
-30 <core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&gogo_ui::input::Press, gogo_ui::page::NodeId, (), <gogo_ui::input::Input>::tell_kept::{closure#0}, core::iter::traits::iterator::Iterator::for_each::call<gogo_ui::page::NodeId, <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>::{closure#0}>::{closure#0}>::{closure#0}>
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::pages::PageStack>::get
 9 storvald_perf::counts::counted::<storvald_perf::scenarios::slide_frame::{closure#0}>::{closure#0}

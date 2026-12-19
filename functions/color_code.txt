@@ -1,16 +1,16 @@
-# `color_code` at commit 2661058bb7f6c574623825d8a7d5d5d14037d60b: instructions by function, 92172382 in all.
+# `color_code` at commit a1105bdaa39708822ef392adeef1a6745d542069: instructions by function, 91944498 in all.
 # A function's own code only: what it calls is counted at the called function.
 35264227 <gogo_edit::language::Language>::code_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
-19918899 __memcmp_avx2_movbe
+19805296 __memcmp_avx2_movbe
 9233515 <gogo_edit::language::Language>::word_of
 7668656 <gogo_edit::language::Language>::is_in_word
 4304708 core::slice::memchr::memchr_aligned
-2918695 gogo_edit::colors::markdown_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+2947828 gogo_edit::colors::markdown_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
 2913190 <gogo_edit::language::Language>::end_of_string
 2005180 storvald_perf::counts::counted::<storvald_perf::scenarios::color_code::{closure#0}>::{closure#0}
-1344750 <gogo_ui::syntax::Syntax>::words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
-1264318 <gogo_edit::language::Language>::words_in::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+1446269 <gogo_ui::syntax::Syntax>::words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
 1014313 gogo_edit::colors::end_of_number
+987015 <gogo_edit::language::Language>::words_in::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
 984460 <gogo_edit::language::Language>::is_key_before
 671028 gogo_edit::colors::run_of::<<gogo_edit::language::Language>::code_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#14}>
 630080 <gogo_edit::language::Language>::end_of_comment
@@ -21,9 +21,9 @@
 253565 <str>::trim_start_matches::<<char>::is_whitespace>
 190983 <str>::find::<&str>
 133796 gogo_edit::colors::after_spaces
-110058 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<&str>, core::slice::iter::Iter<&str>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&&str, <gogo_edit::language::Language>::has_tag::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
+88478 core::iter::traits::iterator::Iterator::any::check::<&&str, <gogo_edit::language::Language>::has_tag::{closure#0}>::{closure#0}
 72293 <str>::trim_matches::<<char>::is_whitespace>
-31291 <gogo_edit::language::Language>::words_in::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>'2
+65819 <core::iter::adapters::chain::Chain<core::iter::adapters::map::Map<core::slice::iter::Iter<&gogo_edit::language::Language>, gogo_edit::colors::markdown_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#2}>, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_edit::colors::OtherLanguage>, gogo_edit::colors::markdown_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#3}>> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::take::Take<_> as core::iter::traits::iterator::Iterator>::try_fold::check<bool, (), core::ops::control_flow::ControlFlow<usize>, core::iter::traits::iterator::Iterator::position::check<bool, gogo_edit::colors::markdown_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#4}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<usize>>>
+37765 <gogo_edit::language::Language>::has_tag
 26976 gogo_edit::colors::run_of::<<gogo_edit::language::Language>::code_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#11}>
-18343 <gogo_edit::language::Language>::has_tag
 1 storvald_perf_measured
