@@ -1,0 +1,29 @@
+# `color_code` at commit d456725282a7b556b571c61a872e48be88d30d2e: instructions by function, 91979282 in all.
+# A function's own code only: what it calls is counted at the called function.
+35264227 <gogo_edit::language::Language>::code_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+19725799 __memcmp_avx2_movbe
+9233515 <gogo_edit::language::Language>::word_of
+7668656 <gogo_edit::language::Language>::is_in_word
+4304708 core::slice::memchr::memchr_aligned
+2918695 gogo_edit::colors::markdown_words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+2913190 <gogo_edit::language::Language>::end_of_string
+2005180 storvald_perf::counts::counted::<storvald_perf::scenarios::color_code::{closure#0}>::{closure#0}
+1344750 <gogo_ui::syntax::Syntax>::words::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+1264318 <gogo_edit::language::Language>::words_in::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>
+1014313 gogo_edit::colors::end_of_number
+984460 <gogo_edit::language::Language>::is_key_before
+671028 gogo_edit::colors::run_of::<<gogo_edit::language::Language>::code_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#14}>
+630080 <gogo_edit::language::Language>::end_of_comment
+394914 gogo_edit::colors::fence_of
+287950 gogo_edit::colors::run_of::<<gogo_edit::language::Language>::code_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#15}>
+261118 <core::str::pattern::StrSearcher>::new
+255075 gogo_edit::colors::end_of_lifetime
+253565 <str>::trim_start_matches::<<char>::is_whitespace>
+190983 <str>::find::<&str>
+133796 gogo_edit::colors::after_spaces
+110058 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<&str>, core::slice::iter::Iter<&str>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::any::check<&&str, <gogo_edit::language::Language>::has_tag::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
+72293 <str>::trim_matches::<<char>::is_whitespace>
+31291 <gogo_edit::language::Language>::words_in::<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>'2
+26976 gogo_edit::colors::run_of::<<gogo_edit::language::Language>::code_words<storvald_perf::scenarios::color_code::{closure#0}::{closure#0}>::{closure#11}>
+18343 <gogo_edit::language::Language>::has_tag
+1 storvald_perf_measured
