@@ -1679,7 +1679,7 @@ impl DocumentView {
             // A blank line has no words to keep the marks of.
             if start < end && wanted != NOT_MARKED && shown.marked == wanted && !self.are_marks_stale {
                 self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
-            } else {
+            } else if !here.is_empty() {
                 let mut marks: Vec<RectEpx> = std::mem::take(&mut self.marks);
                 self.range_rects(&shown, here.iter().map(|(from, to)| ((*from).max(start) - start, (*to).min(end) - start)), at, rich_texts, text, &mut marks);
                 self.marks = marks;

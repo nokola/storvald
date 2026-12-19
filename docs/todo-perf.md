@@ -1793,6 +1793,15 @@ ideas, and what the code says:
       on `across_row`, or its body in `place_stack` again with
       `baseline_line` calling a copy that is not inlined.
     - PENDING - that try, with the rises above.
+  - RED 2026-12-19, GitHub's run of `d4567252` (the colors of 24
+    languages, many carets), against `be324034`: a letter typed +0.40 %
+    (821,305 to 824,626), Enter +0.40 % (1,459,138 to 1,464,930), a dock
+    drop +0.14 %, where the compiler put things. A megabyte of code opens
+    38.7 % cheaper (197 to 121 million).
+    - Cause: the rectangles of what is selected are asked for with a list
+      of places, which each line in view made, with nothing selected too
+      (`DocumentView::mark` +2,894). FIXED the same day: a line with
+      nothing selected asks nothing.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
