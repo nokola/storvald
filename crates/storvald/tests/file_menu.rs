@@ -470,7 +470,7 @@ fn a_delete_asks_first() {
     open.place.programs.has_no_bin.store(true, Ordering::Relaxed);
     open.pick(&file("docs"), "Delete");
     let words: String = open.question().expect("the question");
-    assert!(words.starts_with("Permanently delete the folder \u{201C}docs\u{201D} and everything in it? This drive has no "), "{words}");
+    assert!(words.starts_with("Permanently delete the folder \u{201C}docs\u{201D} and everything in it? This drive doesn't use the "), "{words}");
     // A press elsewhere is no yes.
     open.press_row("c.md");
     assert_eq!(open.question(), None);

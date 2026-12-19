@@ -2703,6 +2703,11 @@ For goal 5, PROPOSED by Claude, not agreed:
     - The question says "Permanently delete …" on a drive with no bin: a
       stick, a memory card, a drive of another PC. Windows asks itself where
       a file is too large for the bin, or the bin is turned off.
+      - FIXED 2026-12-19 (the user: "my D drive has "delete files immediately"
+        (I think...) but Storvald says "you can get it back from Recycle
+        Bin""): a drive whose bin is turned off says "Permanently delete …"
+        too. The question looked only at what kind of drive it is; the setting
+        of each drive, and of the whole PC, is read now.
     - Found by the pictures, and fixed in gogo: a `Popup` in a box that is gone
       stayed on the page, in its corner; `theme { Button corner_radius=6 }`
       drew square corners.

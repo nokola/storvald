@@ -380,7 +380,7 @@ impl ProjectPage {
         let is_for_good: bool = !programs.has_bin(&place);
         let (name, is_folder): (&str, bool) = (name_of(&path), place.is_dir());
         let what: String = if is_folder { format!("the folder \u{201C}{name}\u{201D} and everything in it") } else { format!("\u{201C}{name}\u{201D}") };
-        let words: String = if is_for_good { format!("Permanently delete {what}? This drive has no {BIN}, so you can't get it back.") } else { format!("Delete {what}? You can get it back from the {BIN}.") };
+        let words: String = if is_for_good { format!("Permanently delete {what}? This drive doesn't use the {BIN}, so you can't get it back.") } else { format!("Delete {what}? You can get it back from the {BIN}.") };
         host.ui.set_text(NAMES.delete_what, &words);
         host.ui.set_visible(NAMES.delete_question, true);
         self.delete_question = Some(DeleteQuestion { path, is_for_good, is_focus_due: true });
