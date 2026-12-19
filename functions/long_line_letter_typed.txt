@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 196102314 in all.
+# `long_line_letter_typed` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 196102307 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 32274368 <gogo_ui::document::PiecesOut>::push
@@ -55,7 +55,7 @@
 151308 <gogo_ui::document::edit::DocumentRows>::read_line
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-124079 __memcmp_avx2_movbe
+124072 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 112554 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 112504 <parley::builder::RangedBuilder<()>>::build_into::<&str>
@@ -408,7 +408,7 @@
 42 gogo_ui::layout::diff_pairs::<bool>
 41 gogo_ui::input::scroll_range_grown
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
-38 0x00000000051b8680
+38 0x00000000051b9680
 38 <gogo_ui::runtime::Runtime>::start_editing
 38 core::ptr::drop_glue::<gogo_ui::rich::RichText>
 37 gogo_ui::document::edit::edit_key

@@ -1,9 +1,9 @@
-# `open_code_page` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 121728860 in all.
+# `open_code_page` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 121657168 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875046 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13520598 __memcmp_avx2_movbe
+13448906 __memcmp_avx2_movbe
 5709711 __memcpy_avx_unaligned_erms
 3239803 core::slice::memchr::memchr_aligned
 2439781 gogo_ui::document::read_start_of_code_line
@@ -165,7 +165,7 @@
 450 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 448 <harfrust::buffer::Buffer>::set_glyph_flags
 441 <alloc::boxed::Box<[harfrust::ot::lookup::coverage::Coverage]> as core::iter::traits::collect::FromIterator<harfrust::ot::lookup::coverage::Coverage>>::from_iter::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>
-440 0x00000000051b8680
+440 0x00000000051b9680
 426 <gogo_ui::tree::PlacedTree>::build
 423 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
 420 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>

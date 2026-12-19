@@ -1,4 +1,4 @@
-# `letter_typed` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 821154 in all.
+# `letter_typed` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 821140 in all.
 # A function's own code only: what it calls is counted at the called function.
 107719 __memcpy_avx_unaligned_erms
 64521 <gogo_ui::blocks::Blocks>::splice_lines
@@ -83,8 +83,8 @@
 1321 <gogo_ui::document::DocumentView>::put_lines::{closure#2}
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
-1080 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
+1066 __memcmp_avx2_movbe
 1056 free
 1003 gogo_ui::runtime::resolve_into
 984 <harfrust::buffer::Buffer>::sync
@@ -420,7 +420,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 26 gogo_ui::layout::scroll_axes_of
 25 gogo_edit::letters::next_letter
-24 0x00000000051b8680
+24 0x00000000051b9680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter

@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 8148893 in all.
+# `first_frame_of_list_page_again` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 8148893 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -114,7 +114,7 @@
 196 <gogo_ui::draw::DrawCache>::remember
 196 gogo_ui::runtime::compose_anim
 178 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-174 0x00000000051b8680
+174 0x00000000051b9680
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one

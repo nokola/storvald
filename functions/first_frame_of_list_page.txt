@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 16949411 in all.
+# `first_frame_of_list_page` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 16949411 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -324,7 +324,7 @@
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
 118 <gogo_ui::runtime::Runtime>::compose_motion
-116 0x00000000051b8680
+116 0x00000000051b9680
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
 112 <read_fonts::model::font::SharedFont>::unicode_charmap

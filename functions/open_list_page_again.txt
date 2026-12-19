@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 5d47c1c07f89a32eec8a5d7085274188babc465e: instructions by function, 1793071 in all.
+# `open_list_page_again` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 1792368 in all.
 # A function's own code only: what it calls is counted at the called function.
 251411 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
@@ -12,8 +12,8 @@
 42232 free
 41423 __libc_malloc2
 41300 alloc::fmt::format::format_inner
-33848 __memcmp_avx2_movbe
 33600 core::fmt::write
+33145 __memcmp_avx2_movbe
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
@@ -114,7 +114,7 @@
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 187 <turbodot::pages::PageStack>::get
 180 gogo_ui::draw::shows_a_part
-174 0x00000000051b8680
+174 0x00000000051b9680
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 161 <gogo_ui::runtime::Runtime>::play_action
 152 gogo_ui::input::is_out_of_sight
