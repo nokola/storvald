@@ -78,7 +78,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT5: Rich text from Rust | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): with RT2, looks in each rich text; built 2026-12-12 overnight (step 2): `set_rich`, `append_rich`, `rich_of`; a look by a style's name built overnight (step 3): `style_look`; GitHub's run of it red for `set_screen`, fixed in step 4; GitHub's run after the fix green (`2480e57`); `TextLook` renamed `TextFormat` (the user's idea) and a format that names its style (`TextFormat::of_style`) built 2026-12-12, GitHub's run green (`1c57e09`); was TODO | DESIGN | a reply or a file read at run time shows as plain text |
 | RT6: What the engine keeps, and what a look may cost | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-12; <span style='color:deepskyblue'>DECIDED</span> 2026-12-11 (the user: "yes, build RT6 as proposed"); built 2026-12-11: a short label laid out once for its measures and its draw, a lay-out that answers every width that breaks its lines the same, `#bold` and `#italic` out of a lay-out's key; the user 2026-12-11 picked groups of paragraphs of a few KB (open point 12), built 2026-12-11; PENDING - how long kept lay-outs live: measured 2026-12-11 (today's rule makes a scroll of a long text wait 229 ms); the user 2026-12-12: build the proposed rule (drop by use), built 2026-12-12; GitHub's run of `6f3c2fc` green; was TODO | DESIGN | a hover on a link, or one new word, lays a whole text out again |
 | RT7: A long text: megabytes, maybe gigabytes | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): the list of blocks, built with RT9 overnight (step 5); the user 2026-12-09: gigabytes are left room for, megabytes are built; the user 2026-12-13: a `Document` kind "sounds good", the other shapes asked for, then "yes per your proposal, build"; the read-only `Document` built 2026-12-13 (step 1); selecting and copying built 2026-12-13 (step 2); pictures built 2026-12-13 (step 3, P1 to P7); PENDING - other blocks (P8), editing (RT8); tables and a line through words built 2026-12-13 (P8); was TODO | DESIGN | a big file is laid out whole before its first line shows |
-| RT8: Editing | P3 | <span style='color:orange'>LATER</span> | DESIGN | an Input is one line of plain text |
+| RT8: Editing | P2 | <span style='color:orange'>PENDING</span> 2026-12-19, the user's word on the design | DESIGN | an Input is one line of plain text |
 | RT9: Markdown and other text made at run time | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed, `pulldown-cmark`; the reader in gogo, its feature on by default; the formats' defaults in gogo; the reader built 2026-12-12 (`read_markdown`, `Blocks`, `write_rich`); a Label that shows Markdown (`markdown=true`, `set_markdown`) built 2026-12-12 (`7278c91`); a press on a link built 2026-12-12 (`7bb5932`); GitHub's run of `fa57a44`: tests passed, perf red, causes in todo-perf.md PF17; the view of the blocks in view built 2026-12-13 (the `Document`, RT7); PENDING - a theme word for code's font, one mark language for a file and code built 2026-12-12 (the user's yes), GitHub's run green (`cad5f43`); the user's review 2026-12-13: `Run h2` stays (the user: A), a style that holds it PROPOSED; a picture as a part of the text DECIDED (the user: "build c"), built 2026-12-13 with the `Document` (RT7 step 3), the web client `ureq` with `aws-lc-rs` (the user); the looks' keyword `text_theme` DECIDED 2026-12-13 (the user) and built 2026-12-13, part `Run`s gone (the user: "Drop it"), code's font is a text theme's `code font=`; was TODO | DESIGN | a Markdown file and an AI's reply show their stars |
 | RT10: A tap on a part of a text | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): as proposed; the user 2026-12-09: a `Run` takes `url=` for a hyperlink; built 2026-12-12 overnight (step 4); GitHub's runs read, the list page's open accepted (the user 2026-12-12); `url=` with `on:activate=` and `event.prevent_default()` built 2026-12-12, GitHub's run green (`1c57e09`); links code writes and `on:run_activate=` built 2026-12-12 (`7bb5932`); GitHub's run of `5176b98`: tests passed, perf red, cause in todo-perf.md PF17; PENDING - Tab and Enter on a `Run`, a look for code's links, a link and its address in one call built 2026-12-12 (`7188476`); was TODO | DESIGN | a link in a sentence is a Button between two Labels |
 | RT11: Order of building | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-12 (the user): steps 2 to 5 in order, built overnight 2026-12-12; was TODO | DESIGN | — |
@@ -2222,7 +2222,7 @@ For goal 5, PROPOSED by Claude, not agreed:
           write it); `TextPart` gains `Table` (`TextPart::ALL` has 16);
           `PropKey` gains `HeaderBackground`. New: `Blocks::table_columns`.
 
-- P3 · <span style='color:orange'>LATER</span> · **RT8: Editing.**
+- P2 · <span style='color:orange'>PENDING</span> the user's word on the design of 2026-12-19 · **RT8: Editing.**
   Today an Input is one line of plain text; a key in it allocates 3 to
   7 times (the field's text is copied to a list of letters at every
   key).
@@ -2237,6 +2237,66 @@ For goal 5, PROPOSED by Claude, not agreed:
     moves, selection, composed input). It lays its whole text out, so
     it fits a field, not a long text.
   DESIGN.
+  - The user, 2026-12-18: "maybe we add file editing? if we go about file
+    editing, what are various approaches, existing crates (from what you
+    remember and web search), pros and cons of each? […] let's design the
+    editing".
+  - The ways weighed 2026-12-19 (Claude; crates read on the web, none
+    tried):
+
+    | Way | For | Against |
+    |---|---|---|
+    | **A. `Document` learns to edit** | find, selection, line numbers, colors, drawing the view alone and the `.gogo` preview are there; every gogo program gets it; no new library to start | the caret, typing, undo and composed input are ours to write |
+    | B. An editor crate under our drawing | undo, several carets, word moves are written | none is both established and published: see below |
+    | C. The `Input` of many lines, as it is | days less work | lays all its text out at each key, has no undo, no line numbers, no colors: right for a prompt, wrong for a file |
+    | D. A web view with Monaco or CodeMirror | a whole editor at once | a browser in the program: a second look, slower start, more memory, not gogo |
+    | E. Another program's editor (VS Code, or `hx` and `edit` in our terminal) | almost no work | the person leaves the page; no Markdown view, no preview beside it |
+
+    Editor crates: `cosmic-text` 0.19 brings a second text engine;
+    `helix-core` is not published (a 0.0.0 stands in its place) and needs a C
+    compiler; `floem-editor-core` 0.2.0 is of 2024 and Lapce itself uses a
+    later one from Git; `editor-core` 0.5.0 lays text out on a grid of cells;
+    `scrive-core` 0.3.3 has the right shape and began in 2026-07. Zed's
+    `rope`, `text` and `editor` are GPL-3.0. Microsoft's `edit` keeps its
+    buffer inside its program.
+  - The text's form. Measured 2026-12-19 on the PC, a letter typed in the
+    middle of one `String` with a list of where its lines start, both moved:
+    12 us in 1 MB, 117 us in 10 MB, 4.4 ms in 100 MB. The largest source file
+    here has 0.75 MB. So the form `Document` has stays, and `source_of` goes
+    on giving one `&str`, which a rope cannot. A rope (`ropey` 2.0 is a beta,
+    `crop` 0.4.3) waits for files of hundreds of megabytes (RT7). Not measured:
+    the runs and the lay-out of the line that changed.
+  - PROPOSED by Claude 2026-12-19, not agreed: A.
+    - `Document code editable=true`. Beside it `Input` stays the field of a
+      form. Refused: a new kind (`CodeEditor`), as a page would swap one node
+      for another to edit what it shows.
+    - The source text is the truth (decided 2026-12-13 for the Document's
+      growth). An edit reads and lays out the lines it touches. Undo is a list
+      of small changes (the place, what went, what came), letters typed in one
+      go undone in one go; each has the place of the caret before it.
+    - `on:edit=` hears each change, as on an `Input`.
+    - Storvald: code opens ready to type in. A Markdown file opens as it reads,
+      and "Edit" shows its source in the same place, the same lines in view.
+      Typing in the text as it reads (Typora, Obsidian) comes later, if at all.
+    - Saving: Ctrl+S, and by itself when the person leaves the file, closes
+      the window or sends Claude a message, so Claude never works from an old
+      text. A dot on the tab until then. Undo goes on past a save. The file
+      keeps its line ends, its byte order mark and its encoding; it is written
+      beside the old one and takes its place, as `settings.rs` does.
+    - Claude or another program saves the file while it has unsaved changes:
+      changes in different lines are put together (`similar` 3.3.0 merges
+      three texts, Apache-2.0, no dependency), and a bar says so; in the same
+      lines the bar shows both and asks.
+    - Steps: 1. all of the above for plain text, with tab stops (RT12), Enter
+      that keeps the indent, Tab and Shift+Tab on selected lines, composed
+      input. 2. Colors for other languages than gogo: `syntect` 5.3 with its
+      pure Rust part and `two-face` 0.5.3 for more languages, read on another
+      thread, the state kept every so many lines; tree-sitter 0.27 is exact
+      and reads a change alone, but needs a C compiler for itself and each
+      language. 3. Replace, move and copy lines, several carets, the bracket
+      that matches. 4. A language server (`gen-lsp-types` 0.11, which
+      rust-analyzer uses; `lsp-types` has had no change since 2024).
+    - Open for the user: A; the saving; Markdown behind "Edit".
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's
