@@ -1,11 +1,11 @@
 //! Letters typed, deleted, composed and pasted.
 
-use crate::brackets;
+use crate::brackets::{self, LoneCloses, Openings};
 use crate::caret::{Caret, Carets};
 use crate::changes::SourceByte;
 use crate::edit::{ClosedPair, EditKind, Replace, TextEdit};
 use crate::indent::Indent;
-use crate::language::{BRACKETS, Inside, Pair};
+use crate::language::{BRACKETS, Inside, LineScan, Pair};
 use crate::letters::{self, LetterKind};
 use crate::moves::Move;
 use std::ops::Range;
@@ -41,6 +41,14 @@ pub(crate) struct Composed {
     covered: Vec<(String, bool)>,
 }
 
+/// What the new lines of one edit ask of the text around their carets, which
+/// come in the text's order: a line and its brackets are read once, however
+/// many carets are in it.
+pub(crate) struct AroundCarets<'t> {
+    scan: LineScan<'t>,
+    openings: Openings<'t>,
+}
+
 fn is_quote(letter: &str) -> bool {
     matches!(letter, "\"" | "'" | "`")
 }
@@ -70,12 +78,13 @@ impl TextEdit {
 
     /// A closing mark typed where it came by itself: the caret goes over it.
     fn type_over(&mut self, letter: &str) -> bool {
+        let closed: Vec<usize> = self.closed_at(|pair| pair.close == letter);
         let text: &str = &self.text;
         let is_over: bool = self.carets().iter().all(|caret| {
             let at: usize = caret.head().0;
             // After a backslash a quote is a letter of the string.
             let is_escaped: bool = is_quote(letter) && text[..at].ends_with('\\');
-            caret.is_empty() && !is_escaped && self.closed.iter().any(|pair| pair.inner.end == at && pair.close == letter)
+            caret.is_empty() && !is_escaped && closed.binary_search(&at).is_ok()
         });
         if !is_over {
             return false;
@@ -141,22 +150,34 @@ impl TextEdit {
         // The longest opening mark that `letter` ends: `/**` before `*`.
         let opens_at = |pair: &&Pair| pair.open.strip_suffix(letter).is_some_and(|before| self.carets().iter().all(|caret| text[..caret.head().0].ends_with(before)));
         let pair: &'static Pair = self.language.closing_pairs.iter().filter(opens_at).max_by_key(|pair| pair.open.len())?;
+        // The carets are in order: each line is read once for all of its.
+        let mut scan: LineScan<'_> = LineScan::new(text, self.language);
         let is_closing: bool = self.carets().iter().all(|caret| {
             let at: usize = caret.head().0;
-            let (start, end) = (letters::line_start(text, at), letters::line_end(text, at));
-            let (before, after) = (&text[start..at], &text[at..end]);
-            let inside: Inside = self.language.inside(before);
+            let (before, after) = (&text[..at], &text[at..]);
+            let inside: Inside = scan.inside(at);
             // A quote after the caret ends a string, or starts the next one:
             // before that one a bracket is meant to go around it.
-            let is_allowed_after: bool = after.chars().next().is_none_or(|c| matches!(c, ' ' | '\t') || CLOSES_BEFORE.contains(c) || (inside == Inside::String && self.opens_here(after)));
+            let is_allowed_after: bool = after.chars().next().is_none_or(|c| matches!(c, ' ' | '\t' | '\r' | '\n') || CLOSES_BEFORE.contains(c) || (inside == Inside::String && self.opens_here(after)));
             // A quote after a word ends one, or is an apostrophe.
             let is_after_word: bool = is_quote && letter != "`" && before.chars().next_back().is_some_and(|c| letters::kind_of(c) == LetterKind::Word);
-            let is_missing: bool = BRACKETS.iter().any(|(open, close)| pair.open.starts_with(*open) && pair.open.len() == 1 && brackets::is_missing(text, self.language, at, *open, *close));
             // In a string the quote typed ends it.
             let is_inside: bool = pair.is_code_only && inside != Inside::Code;
-            caret.is_empty() && is_allowed_after && !is_after_word && !is_missing && !is_inside
+            caret.is_empty() && is_allowed_after && !is_after_word && !is_inside
         });
-        is_closing.then_some(pair)
+        if !is_closing {
+            return None;
+        }
+        // Typed where a closing bracket after it lacks it: that one is its.
+        if let Some((open, _)) = BRACKETS.iter().find(|(open, _)| pair.open.len() == 1 && pair.open.starts_with(*open)) {
+            let carets: &[Caret] = self.carets();
+            let (first, last): (usize, usize) = (carets[0].head().0, carets[carets.len() - 1].head().0);
+            let lone: LoneCloses = LoneCloses::near(text, self.language, first, last, *open);
+            if carets.iter().any(|caret| lone.has_one_after(caret.head().0)) {
+                return None;
+            }
+        }
+        Some(pair)
     }
 
     /// Whether `after` starts with a mark that opens a pair.
@@ -175,7 +196,7 @@ impl TextEdit {
         if !is_first {
             return false;
         }
-        let Some(opening) = brackets::open_before(&self.text, self.language, start, Some(*open)) else { return false };
+        let Some(opening) = brackets::open_before(&self.text, self.language, start, *open) else { return false };
         let line: usize = letters::line_start(&self.text, opening);
         let spaces: String = self.indent.rewritten(&self.text[line..letters::indent_end(&self.text, line)]);
         if spaces == self.text[start..at] {
@@ -189,7 +210,8 @@ impl TextEdit {
     /// opening bracket, and between two brackets the closing one on a line
     /// of its own.
     pub(crate) fn new_line(&mut self) {
-        let list: Vec<Replace> = self.carets().iter().map(|caret| self.line_after(caret.bytes())).collect();
+        let mut around: AroundCarets<'_> = self.around_carets();
+        let list: Vec<Replace> = self.carets().iter().map(|caret| self.line_after(caret.bytes(), &mut around)).collect();
         // Where the new line of each caret starts, to take its spaces out
         // again if nothing is typed there.
         self.end_run();
@@ -206,36 +228,44 @@ impl TextEdit {
         self.note_spaced_lines(lines);
     }
 
-    /// What Enter puts in place of the letters `at`.
-    pub(crate) fn line_after(&self, at: Range<usize>) -> Replace {
+    /// For `line_after`, asked for places of the text as it is now.
+    pub(crate) fn around_carets(&self) -> AroundCarets<'_> {
+        AroundCarets { scan: LineScan::new(&self.text, self.language), openings: Openings::new(&self.text, self.language, self.carets().len()) }
+    }
+
+    /// What Enter puts in place of the letters `at`. With many carets they come
+    /// in the text's order.
+    pub(crate) fn line_after(&self, at: Range<usize>, around: &mut AroundCarets<'_>) -> Replace {
         let text: &str = &self.text;
         let indent: Indent = self.indent;
-        let start: usize = letters::line_start(text, at.start);
-        let before: &str = &text[start..at.start];
+        let code: &str = around.scan.code_before(at.start);
+        let line: Range<usize> = around.scan.line(at.start);
+        let before: &str = &text[line.start..at.start];
         // Inside the spaces that start a line, the letters after them keep
         // their depth, and the caret its column.
-        let last_line: usize = letters::line_start(text, at.end);
-        let first_letter: usize = letters::indent_end(text, last_line);
-        if at.end < first_letter && letters::is_blank_line(before, 0) {
-            let columns: usize = letters::column_at(text, last_line, first_letter, indent.width);
+        let last_line: Range<usize> = if at.end <= line.end { line } else { letters::line_start(text, at.end)..letters::line_end(text, at.end) };
+        let first_letter: usize = letters::indent_end(text, last_line.start);
+        let spaces: &str = &before[..letters::indent_end(before, 0)];
+        if at.end < first_letter && spaces.len() == before.len() {
+            let columns: usize = letters::column_at(text, last_line.start, first_letter, indent.width);
             let new: String = [self.line_break, &indent.written(columns)].concat();
-            let column: usize = letters::column_at(text, last_line, at.end, indent.width);
+            let column: usize = letters::column_at(text, last_line.start, at.end, indent.width);
             let head: usize = letters::place_at_column(&new, self.line_break.len(), column, indent.width);
             return Replace { at: at.start..first_letter, new, head, stays_at: None };
         }
         // Spaces after the caret do not start the new line.
-        let end: usize = letters::line_end(text, at.end);
-        let at: Range<usize> = at.start..end - text[at.end..end].trim_start_matches([' ', '\t']).len();
-        let after: &str = &text[at.end..end];
-        let spaces: &str = &before[..letters::indent_end(before, 0)];
+        let is_empty: bool = at.is_empty();
+        let at: Range<usize> = at.start..letters::indent_end(text, at.end);
+        let after: &str = &text[at.end..last_line.end];
         let columns: usize = letters::column_at(spaces, 0, spaces.len(), indent.width);
-        let last: Option<char> = self.language.code_of(before).trim_end_matches([' ', '\t']).chars().next_back();
+        let last: Option<char> = code.trim_end_matches([' ', '\t']).chars().next_back();
         let bracket: Option<char> = last.and_then(|last| BRACKETS.iter().find(|(open, _)| *open == last)).map(|(_, close)| *close);
         let is_deeper: bool = bracket.is_some() || last.is_some_and(|last| self.language.deeper_after.contains(last));
-        let closing: Option<char> = BRACKETS.iter().find(|(_, close)| after.starts_with(*close)).map(|(open, _)| *open);
+        // One that is a letter of a string closes nothing.
+        let closing: Option<char> = BRACKETS.iter().find(|(_, close)| after.starts_with(*close) && around.scan.inside(at.end) == Inside::Code).map(|(open, _)| *open);
         let columns_here: usize = if is_deeper {
             (columns / indent.width + 1) * indent.width
-        } else if let Some(opening) = closing.and_then(|open| brackets::open_before(text, self.language, at.start, Some(open))) {
+        } else if let Some(opening) = closing.and_then(|open| if is_empty { around.openings.of(at.end) } else { brackets::open_before(text, self.language, at.start, open) }) {
             // A closing bracket goes under the line its opening one is in.
             let line: usize = letters::line_start(text, opening);
             letters::column_at(text, line, letters::indent_end(text, line), indent.width)
@@ -304,18 +334,16 @@ impl TextEdit {
     /// Whether every caret stands between two marks the second of which came
     /// by itself: both go at once.
     fn is_between_pairs(&self) -> bool {
-        self.carets().iter().all(|caret| {
-            let at: usize = caret.head().0;
-            caret.is_empty() && self.closed.iter().any(|pair| pair.inner == (at..at))
-        })
+        let closed: Vec<usize> = self.closed_at(|pair| pair.inner.is_empty());
+        self.carets().iter().all(|caret| caret.is_empty() && closed.binary_search(&caret.head().0).is_ok())
     }
 
     /// Where Backspace at `at` deletes from: in the spaces that start a line
     /// back to the level before, elsewhere one letter.
     fn backspace_from(&self, at: usize) -> usize {
         let text: &str = &self.text;
-        let start: usize = letters::line_start(text, at);
-        if at > start && at <= letters::indent_end(text, start) {
+        let start: usize = text[..at].trim_end_matches([' ', '\t']).len();
+        if at > start && letters::is_line_start(text, start) {
             let width: usize = self.indent.width;
             let column: usize = letters::column_at(text, start, at, width);
             return letters::place_at_column(text, start, (column - 1) / width * width, width).min(at);
@@ -453,28 +481,26 @@ impl TextEdit {
 /// Where Ctrl+Backspace at `at` deletes from: many spaces in a row alone, or
 /// the word with one space after it.
 fn word_start_to_delete(text: &str, at: usize) -> usize {
-    let start: usize = letters::line_start(text, at);
-    if at == start {
+    if letters::is_line_start(text, at) {
         return letters::letter_before(text, at);
     }
-    let spaces: usize = start + text[start..at].trim_end_matches([' ', '\t']).len();
+    let spaces: usize = text[..at].trim_end_matches([' ', '\t']).len();
     if at - spaces > 1 {
         return spaces;
     }
-    letters::word_before(text, at).map_or(start, |word| word.range.start)
+    letters::word_before(text, at).map_or_else(|| letters::line_start(text, at), |word| word.range.start)
 }
 
 /// Where Ctrl+Delete at `at` deletes to.
 fn word_end_to_delete(text: &str, at: usize) -> usize {
-    let end: usize = letters::line_end(text, at);
-    if at == end {
+    if letters::is_line_end(text, at) {
         // The line end, and the spaces that start the next line.
         let next: usize = letters::next_letter(text, at);
         return letters::indent_end(text, next);
     }
-    let spaces: usize = end - text[at..end].trim_start_matches([' ', '\t']).len();
+    let spaces: usize = letters::indent_end(text, at);
     if spaces > at {
         return spaces;
     }
-    letters::word_after(text, at).map_or(end, |word| word.range.end)
+    letters::word_after(text, at).map_or_else(|| letters::line_end(text, at), |word| word.range.end)
 }

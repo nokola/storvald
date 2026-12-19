@@ -30,9 +30,30 @@ What it does:
 - **Undo a word at a time**, the carets too. `mark_saved` and `is_changed` say whether the text is as it was saved.
 - **The commands of VS Code**, by the same keys (`EditCommand` names the key beside each): lines moved and copied, comments in and out, the next same word, matching brackets, brackets and quotes that close by themselves.
 - **Any text as it is.** Windows and Unix line ends stay as the file has them, in one file too. An emoji of many parts is one letter. Letters being composed (Japanese, an accent typed before its letter) show in the text.
+- **What each word of code is**, for its color: 24 languages, each a table (`languages`), read a line at a time.
 - **Indentation as the file has it** (`Indent::of`): tabs, or two, three, four spaces.
 
 What it does not: draw, read keys, read files. It knows no font, so what depends on where letters stand (Up, Down, Home in a folded line) asks a `TextRows`, which whoever draws the text answers. One dependency, `unicode-segmentation`, says which letters belong together.
+
+## The colors of code
+
+`Language::of_file` finds a language by a file's name, and `words` says what the words of a line are. It needs the lines before only for what this one starts inside of, a comment or a string (`LineState`):
+
+```rust
+use gogo_edit::{CodeWord, Language, LineState};
+
+let rust = Language::of_file("main.rs").unwrap();
+let mut state = LineState::default();
+let mut words = Vec::new();
+for line in ["fn main() { /* not", "done */ }"] {
+    rust.words(line, &mut state, |start, end, word| words.push((&line[start..end], word)));
+}
+assert_eq!(words, [("fn", CodeWord::Keyword), ("main", CodeWord::Name), ("/* not", CodeWord::Comment), ("done */", CodeWord::Comment)]);
+```
+
+After a change, read the changed lines again, and those after them until one starts as it did: the rest reads the same. A megabyte takes 3 to 9 ms. It knows words, strings and comments and not a language's grammar, so a word is sometimes taken for another kind.
+
+To add a language, write its table in `src/languages.rs` and put it in `ALL`.
 
 ## Tests
 

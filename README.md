@@ -146,7 +146,7 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 | Path | What |
 |---|---|
 | `crates/gogo-ui` | the language: lexer, parser, compiler, layout, input, draw list, hot reload, Markdown. Pure Rust; depends on `gogo-edit` and, for Markdown, on `pulldown-cmark`, which can be turned off. |
-| `crates/gogo-edit` | the text a person edits, with no window: carets, undo, the commands of a code editor. Measured by VS Code's own test cases. |
+| `crates/gogo-edit` | the text a person edits, with no window: carets, undo, the commands of a code editor, the colors of 24 languages. Measured by VS Code's own test cases. |
 | `crates/gogo-text` | text for a gogo UI: measures and shapes it and rasterizes glyphs into two atlases, each big glyph by itself (parley + swash). No GPU, no window. |
 | `crates/gogo-wgpu` | draws a gogo draw list with wgpu, into a render pass the host began. No window. |
 | `examples/window` | a page in a window, reloaded when its file is saved: the three crates together |

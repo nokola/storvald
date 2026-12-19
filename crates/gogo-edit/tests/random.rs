@@ -58,10 +58,11 @@ static CODE: Language = Language {
     name: "code",
     line_comments: &["//"],
     block_comment: Some(("/*", "*/")),
-    quotes: &[Quote { open: "\"", close: "\"", escape: Some('\\') }, Quote { open: "'", close: "'", escape: Some('\\') }],
+    quotes: &[Quote::new("\""), Quote::new("'")],
     closing_pairs: &[Pair::new("(", ")"), Pair::new("{", "}"), Pair::new("[", "]"), Pair::in_code("\"", "\""), Pair::in_code("'", "'")],
     surrounding_pairs: &[Pair::new("(", ")"), Pair::new("\"", "\"")],
     deeper_after: ":",
+    ..Language::PLAIN
 };
 
 static BLOCK: Language = Language { name: "block", block_comment: Some(("<!--", "-->")), ..Language::PLAIN };

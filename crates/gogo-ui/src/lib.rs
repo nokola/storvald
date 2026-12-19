@@ -66,7 +66,7 @@ pub mod widget;
 
 pub use choice::{Choice, PickName};
 pub use document::{ReadText, TextReader};
-pub use syntax::{CodeColors, CodeWord, Syntax};
+pub use syntax::{CodeColors, CodeWord, LineState, Syntax};
 pub use compile::{CompileOptions, Compiled, WordLine, WordLines, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use draw::{ClipText, Draw, DrawnShift, Fit, GradientKind, Sampling, Side, TextAlign, boxes_at, cut_path, draw, drawn_shift, hit};

@@ -61,9 +61,9 @@ impl TextMeasure for Counting {
     fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
         FixedAdvance.rich_word_at(shown, at)
     }
-    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+    fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
         self.range_asks.set(self.range_asks.get() + 1);
-        FixedAdvance.rich_range_rects(shown, bytes, rects);
+        FixedAdvance.rich_range_rects(shown, ranges, rects);
     }
 }
 

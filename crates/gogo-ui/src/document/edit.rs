@@ -7,11 +7,12 @@
 //! for a text nobody types in.
 
 use std::cell::RefCell;
+use std::iter;
 use std::ops::Range;
 
-use gogo_edit::{Caret, Changes, Copied, EditCommand, Move, RowPlace, SelectBy, TextEdit, TextRows};
+use gogo_edit::{Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
 
-use super::{DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line};
+use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line};
 use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
 use crate::field::{CARET_WIDTH, CaretPlace, CaretPlaces};
 use crate::input::{Key, Mods};
@@ -227,14 +228,18 @@ impl<'a> DocumentRows<'a> {
     }
 
     /// Reads the line of byte `at` into `places`, when they are another's.
+    ///
+    /// Asked about the line read, it looks for no line end: a line of a
+    /// megabyte may have a caret at each of its words. So `text` is the same
+    /// one at every question.
     fn read_line(&mut self, text: &str, at: usize) {
+        if self.line.is_some_and(|(start, end)| (start..=end).contains(&at)) {
+            return;
+        }
         let start: usize = text[..at].rfind('\n').map_or(0, |end| end + 1);
         let end: usize = text[at..].find('\n').map_or(text.len(), |len| at + len);
         let line: &str = &text[start..end];
         let line: &str = line.strip_suffix('\r').unwrap_or(line);
-        if self.line == Some((start, start + line.len())) {
-            return;
-        }
         self.line = Some((start, start + line.len()));
         self.places.clear();
         self.measure.caret_places(line, self.font_size, self.width, self.font, &mut self.places);
@@ -372,7 +377,7 @@ struct ChangedLines {
     /// How many lines came.
     count: usize,
     /// What the line after them starts inside of.
-    leaves: u8,
+    leaves: LineState,
 }
 
 /// How the lines of a text that is typed in are colored.
@@ -410,14 +415,14 @@ impl DocumentView {
                         return false;
                     }
                     let start: usize = place.new.start.0 - (place.old.start.0 - self.sources.line_start(first).0);
-                    lines.push(ChangedLines { old: first..last + 1, bytes: start..end, count: 0, leaves: 0 });
+                    lines.push(ChangedLines { old: first..last + 1, bytes: start..end, count: 0, leaves: LineState::default() });
                 }
             }
         }
         let top: Option<(usize, Epx)> = self.top_of_view();
         // From the last one, so the numbers of the lines before it stay.
         for changed in lines.iter_mut().rev() {
-            let starts_in: u8 = self.sources.starts_in(changed.old.start);
+            let starts_in: LineState = self.sources.starts_in(changed.old.start);
             let is_last: bool = changed.old.end == self.sources.line_count();
             let words: &str = &source[changed.bytes.clone()];
             let words: &str = if is_last { words } else { words.strip_suffix('\n').unwrap_or(words) };
@@ -444,8 +449,8 @@ impl DocumentView {
     /// now, up to the first that starts as it did.
     ///
     /// Returns that line.
-    fn color_on(&mut self, source: &str, line: usize, mut leaves: u8, look: LineLook<'_>, rich_texts: &mut [RichText]) -> usize {
-        let Some(colors) = look.colors else { return line };
+    fn color_on(&mut self, source: &str, line: usize, mut leaves: LineState, look: LineLook<'_>, rich_texts: &mut [RichText]) -> usize {
+        let Some(mut formats) = look.colors.map(CodeFormats::new) else { return line };
         let count: usize = self.sources.line_count();
         let start: usize = self.sources.line_start(line).0;
         let mut end: usize = line;
@@ -458,7 +463,7 @@ impl DocumentView {
             let words: &str = &source[at..self.sources.line_start(end + 1).0];
             let words: &str = words.strip_suffix('\n').unwrap_or(words);
             self.fresh_sources.note_line(self.before.letters().len(), at - start, leaves);
-            read_code_line(words.strip_suffix('\r').unwrap_or(words), look.syntax, colors, &mut leaves, &mut self.before);
+            read_code_line(words.strip_suffix('\r').unwrap_or(words), look.syntax, &mut formats, &mut leaves, &mut self.before);
             end += 1;
         }
         if end > line {
@@ -598,7 +603,7 @@ impl DocumentView {
     /// bring into view.
     pub(crate) fn caret_row(&self, edit: &TextEdit, rows: &mut DocumentRows<'_>) -> CaretRow {
         let caret: Caret = edit.newest_caret();
-        let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), row_place(&caret));
+        let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), caret.row_place());
         CaretRow { block: self.sources.line_of(caret.head()), y, h }
     }
 
@@ -633,7 +638,7 @@ impl DocumentView {
             for caret in carets {
                 let line: usize = self.sources.line_of(caret.head());
                 let Some(shown) = line.checked_sub(lines.start).and_then(|place| self.shown.get(place)) else { continue };
-                let rect: RectEpx = rows.caret_rect(edit.text(), row_place(caret));
+                let rect: RectEpx = rows.caret_rect(edit.text(), caret.row_place());
                 let rect: RectEpx = RectEpx { x: shown.words.x + rect.x, y: shown.words.y + rect.y, ..rect };
                 self.carets.push(rect);
                 if caret.is_same_place(&newest) {
@@ -646,18 +651,13 @@ impl DocumentView {
         {
             let start: usize = self.blocks.letters_start(shown.index as usize);
             let mut rects: Vec<RectEpx> = std::mem::take(&mut self.composed);
-            self.range_rects(&shown, self.sources.words_at(composed.start) - start, self.sources.words_at(composed.end) - start, at, rich_texts, text, &mut rects);
+            self.range_rects(&shown, iter::once((self.sources.words_at(composed.start) - start, self.sources.words_at(composed.end) - start)), at, rich_texts, text, &mut rects);
             for rect in &mut rects {
                 *rect = RectEpx { x: shown.words.x + rect.x, y: shown.words.y + rect.bottom() - COMPOSED_LINE, w: rect.w, h: COMPOSED_LINE };
             }
             self.composed = rects;
         }
     }
-}
-
-/// Where `caret` stands in the rows.
-fn row_place(caret: &Caret) -> RowPlace {
-    RowPlace { at: caret.head(), is_row_end: caret.is_row_end() }
 }
 
 /// Where line `line` is after `lines` changed; `None` for one of them.
@@ -679,15 +679,16 @@ fn line_now(lines: &[ChangedLines], line: usize) -> Option<usize> {
 /// from 0, `len` in all with that last line end. Both are emptied first.
 ///
 /// Returns what the line after them starts inside of.
-fn read_lines(words: &str, len: usize, mut starts_in: u8, look: LineLook<'_>, out: &mut Blocks, sources: &mut SourceMap) -> u8 {
+fn read_lines(words: &str, len: usize, mut starts_in: LineState, look: LineLook<'_>, out: &mut Blocks, sources: &mut SourceMap) -> LineState {
     out.clear();
     sources.clear();
     let mut at: usize = 0;
+    let mut formats: Option<CodeFormats<'_>> = look.colors.map(CodeFormats::new);
     for raw in words.split('\n') {
         sources.note_line(out.letters().len(), at, starts_in);
         let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
-        match look.colors {
-            Some(colors) => read_code_line(line, look.syntax, colors, &mut starts_in, out),
+        match &mut formats {
+            Some(formats) => read_code_line(line, look.syntax, formats, &mut starts_in, out),
             None => {
                 out.push_block(BlockKind::Line);
                 out.push(line);
@@ -763,7 +764,7 @@ mod tests {
         /// Every line: its letters and their colors, where it starts in the
         /// text, and what it starts inside of.
         #[allow(clippy::type_complexity)]
-        fn lines(&self) -> Vec<(String, Vec<(usize, Option<Color_Straight_Srgb_4xU8_RGBA>)>, usize, u8)> {
+        fn lines(&self) -> Vec<(String, Vec<(usize, Option<Color_Straight_Srgb_4xU8_RGBA>)>, usize, LineState)> {
             let blocks: &Blocks = &self.view.blocks;
             (0..blocks.len())
                 .map(|line| {
@@ -782,18 +783,21 @@ mod tests {
     }
 
     /// Edits at random places of a file of code, some of which open or close
-    /// a string of many lines: after each, the lines read again in their
-    /// places are the ones a read of the whole text gives, with the same
-    /// colors, and what shows is the same.
+    /// a string or a comment of many lines, a script in a page, a block of
+    /// code in Markdown: after each, the lines read again in their places are
+    /// the ones a read of the whole text gives, with the same colors, and
+    /// what shows is the same.
     ///
     /// Red when an edit leaves a line's letters, its place in the text, its
     /// number or its color as they were.
     #[test]
     fn an_edit_reads_the_lines_a_whole_read_gives() {
-        const PIECES: [&str; 12] = ["a", "\n", "Label x text=\"Go\"", "\"\"\"", "\r\n", "", "", "  ", "// note\n", "é", "\n\n\n", "a long line that is folded into rows of its own\n"];
-        for seed in 0..200 {
+        const PIECES: [&str; 20] = ["a", "\n", "Label x text=\"Go\"", "\"\"\"", "\r\n", "", "", "  ", "// note\n", "é", "\n\n\n", "a long line that is folded into rows of its own\n", "/*", "*/", "<script>", "</script>", "<<a\n", "\na\n", "\n```rust\n", "\n```\n"];
+        use gogo_edit::languages::{HTML, MARKDOWN, RUST, SHELL};
+        const SYNTAXES: [Syntax; 6] = [Syntax::None, Syntax::Gogo, Syntax::Language(&RUST), Syntax::Language(&HTML), Syntax::Language(&MARKDOWN), Syntax::Language(&SHELL)];
+        for seed in 0..300 {
             let mut numbers: Numbers = Numbers(seed);
-            let syntax: Syntax = if seed % 4 == 0 { Syntax::None } else { Syntax::Gogo };
+            let syntax: Syntax = SYNTAXES[seed as usize % SYNTAXES.len()];
             let start: String = (0..numbers.below(30)).map(|_| PIECES[numbers.below(PIECES.len())]).collect();
             let mut edit: TextEdit = TextEdit::new(start);
             let mut laid: Laid = Laid::new(edit.text(), syntax);

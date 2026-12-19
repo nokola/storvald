@@ -6,10 +6,10 @@ static CODE: Language = Language {
     name: "code",
     line_comments: &["//"],
     block_comment: Some(("/*", "*/")),
-    quotes: &[Quote { open: "\"", close: "\"", escape: Some('\\') }],
+    quotes: &[Quote::new("\"")],
     closing_pairs: &[Pair::new("(", ")"), Pair::new("{", "}"), Pair::new("[", "]"), Pair::in_code("\"", "\"")],
     surrounding_pairs: &[Pair::new("(", ")")],
-    deeper_after: "",
+    ..Language::PLAIN
 };
 
 /// A text with its caret at each `|`.
@@ -52,6 +52,32 @@ fn spaces_after_the_caret_do_not_start_the_new_line() {
 #[test]
 fn a_closing_bracket_after_the_caret_goes_under_its_openings_line() {
     check("    call(\n        a,\n        b|)", EditCommand::NewLine, "    call(\n        a,\n        b\n    |)");
+}
+
+/// Enter at many places of one line, before brackets that close, after ones
+/// that open, in strings and before spaces, gives each caret the line it gets
+/// alone.
+///
+/// Red when the brackets read for all carets at once say something else than
+/// those read back from one.
+#[test]
+fn enter_at_many_places_is_enter_at_each() {
+    let part: &str = "    {|\"a|\": [1,| 2|], ((b)|  ), \"c|)\"|}, // {| x|)\n  f(\n        g[1,\n3|]|)\n  s(\n        \"x|)\",\n)\n";
+    let count: usize = 20;
+    let mut together: TextEdit = edit(&part.repeat(count));
+    together.run(EditCommand::NewLine, &mut MonospaceRows::default());
+    let shown_together: String = shown(&together);
+    // From the last caret, so the places before it stay.
+    let mut alone: TextEdit = edit(&part.repeat(count).replace('|', ""));
+    let places: Vec<SourceByte> = edit(&part.repeat(count)).carets().iter().map(Caret::head).collect();
+    assert!(places.len() > 150);
+    for place in places.into_iter().rev() {
+        alone.set_carets([Caret::at(place)]);
+        alone.run(EditCommand::NewLine, &mut MonospaceRows::default());
+    }
+    assert_eq!(shown_together.replace('|', ""), alone.text());
+    assert!(alone.text().contains("\n3\n        ]\n"), "under the line of its own opening one: {}", alone.text());
+    assert!(alone.text().contains("\"x\n        )\""), "a letter of a string closes nothing: {}", alone.text());
 }
 
 #[test]
@@ -158,16 +184,6 @@ fn an_edit_from_code_that_cannot_be_says_why_and_changes_nothing() {
     assert_eq!(overlap, Err(EditError::Overlap(SourceByte(1)..SourceByte(4))));
     assert_eq!(overlap.unwrap_err().to_string(), "the edit at bytes 1..4 starts inside the one before it: two edits cannot change the same letters");
     assert_eq!(shown(&edit), "añb|");
-}
-
-#[test]
-fn the_brackets_at_the_caret() {
-    let at = |text: &str| edit(text).brackets_at_caret().map(|(open, close)| (open.0, close.0));
-    assert_eq!(at("a(|b)"), Some((1, 3)));
-    assert_eq!(at("a(b)|"), Some((1, 3)));
-    assert_eq!(at("a(b|c)"), None, "inside, and at neither");
-    assert_eq!(at("a(b|"), None, "no closing one");
-    assert_eq!(at("\"(\"|)"), None, "the opening one is a letter of a string");
 }
 
 #[test]

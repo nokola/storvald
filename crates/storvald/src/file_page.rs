@@ -121,10 +121,16 @@ fn ending_of(path: &Path) -> String {
     path.extension().map(|ending| ending.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// The language the file at `path` is in, for the colors of its words and
+/// what its keys do (Ctrl+/ puts that language's comment).
+fn syntax_of(path: &Path) -> Syntax {
+    path.file_name().map_or(Syntax::None, |name| Syntax::of_file(&name.to_string_lossy()))
+}
+
 /// Reads the file at `path`, in the project's folder `project`, and says
 /// what it holds: a Markdown text read into blocks by `markdown`, the
 /// reader of the Document that shows Markdown, any other text by `code`'s,
-/// a `.gogo` file's in gogo's colors.
+/// in the colors of its language (`syntax_of`).
 ///
 /// WARNING: reads the disk, decodes pictures and reads texts into blocks:
 /// call it on a thread.
@@ -164,10 +170,7 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
             let on_disk: OnDisk = OnDisk::of(&file, stamp);
             match ending.as_str() {
                 "md" | "markdown" => FileContent::Markdown(markdown.read_markdown(file.text), Some(on_disk)),
-                // A `.gogo` file's words in their colors: kinds, properties,
-                // values, comments.
-                "gogo" => FileContent::Text(code.read_code(file.text, Syntax::Gogo), on_disk),
-                _ => FileContent::Text(code.read_plain(file.text), on_disk),
+                _ => FileContent::Text(code.read_code(file.text, syntax_of(path)), on_disk),
             }
         }
         // A sound of a program's `assets/` has its import settings.
@@ -350,7 +353,7 @@ struct Find {
 /// What a read of the file brought.
 enum Answer {
     /// The file, to show in full.
-    Content(FileContent),
+    Content(Box<FileContent>),
     /// What it holds now, for a text that shows already
     /// (`FilePage::take_again`).
     Again(Option<OnDisk>),
@@ -536,9 +539,9 @@ impl FilePage {
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
             // An error: the page is gone.
             let _ = to_page.send(match carried {
-                Some(text) => Answer::Content(FileContent::Markdown(markdown.read_markdown(text), None)),
+                Some(text) => Answer::Content(Box::new(FileContent::Markdown(markdown.read_markdown(text), None))),
                 None if has_source => Answer::Again(OnDisk::read(&file)),
-                None => Answer::Content(read_file(&project, &file, &markdown, &code)),
+                None => Answer::Content(Box::new(read_file(&project, &file, &markdown, &code))),
             });
         });
         self.reading = Some(of_thread);
@@ -556,7 +559,7 @@ impl FilePage {
         let answer: Answer = match reading.recv_timeout(wait) {
             Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Answer::Content(FileContent::Note("Storvald can't read this file now.".to_string(), None)),
+            Err(RecvTimeoutError::Disconnected) => Answer::Content(Box::new(FileContent::Note("Storvald can't read this file now.".to_string(), None))),
         };
         self.reading = None;
         match answer {
@@ -564,7 +567,7 @@ impl FilePage {
             // Its text came to be typed in while it was read ("Edit"): what it
             // holds now is asked for that.
             Answer::Content(_) if self.has_source => self.is_read_due = true,
-            Answer::Content(content) => self.show_content(host, content),
+            Answer::Content(content) => self.show_content(host, *content),
         }
     }
 
@@ -937,6 +940,7 @@ impl Page<AppState> for FilePage {
     fn left(&mut self, host: &mut Host<AppState>) {
         if self.is_listed_unsaved {
             host.app.unsaved_files.retain(|file| file.project != self.folder || file.path != self.path);
+            host.app.typed_gogo.saved(&self.file());
         }
     }
 

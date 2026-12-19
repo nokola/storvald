@@ -116,7 +116,8 @@ impl TextEdit {
             return Some(same.clone());
         }
         let words: &str = &self.text[self.main_caret().bytes()];
-        let is_same: bool = self.carets().iter().all(|caret| self.text[caret.bytes()].to_lowercase() == words.to_lowercase());
+        let small: String = words.to_lowercase();
+        let is_same: bool = self.carets().iter().all(|caret| self.text[caret.bytes()] == *words || self.text[caret.bytes()].to_lowercase() == small);
         (!words.is_empty() && is_same).then(|| SameWords { words: words.to_string(), is_whole_word: false })
     }
 

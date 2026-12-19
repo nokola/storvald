@@ -94,6 +94,17 @@ pub(crate) fn line_end(text: &str, at: usize) -> usize {
     }
 }
 
+/// Whether a line starts at `at`: `line_start` without a look for it.
+pub(crate) fn is_line_start(text: &str, at: usize) -> bool {
+    at == 0 || text.as_bytes()[at - 1] == b'\n'
+}
+
+/// Whether a line ends at `at`, before its line end (`line_end`).
+pub(crate) fn is_line_end(text: &str, at: usize) -> bool {
+    let after: &[u8] = &text.as_bytes()[at..];
+    after.is_empty() || after.starts_with(b"\n") || after.starts_with(b"\r\n")
+}
+
 /// Where the line after the one of `at` starts; `None` in the last line.
 pub(crate) fn next_line(text: &str, at: usize) -> Option<usize> {
     text[at..].find('\n').map(|found| at + found + 1)
@@ -240,19 +251,19 @@ pub(crate) struct Word {
 /// The word on the line of `at` that ends at `at`, or the last one before it.
 /// Its range reaches past `at` when `at` is inside it.
 pub(crate) fn word_before(text: &str, at: usize) -> Option<Word> {
-    let start: usize = line_start(text, at);
-    let letters: &str = text[start..at].trim_end_matches([' ', '\t', '\r']);
-    let last: char = letters.chars().next_back()?;
-    Some(word_around(text, start + letters.len() - last.len_utf8(), kind_of(last)))
+    let letters: &str = text[..at].trim_end_matches([' ', '\t', '\r']);
+    let last: char = letters.chars().next_back().filter(|last| *last != '\n')?;
+    Some(word_around(text, letters.len() - last.len_utf8(), kind_of(last)))
 }
 
 /// The word on the line of `at` that starts at `at`, or the first one after
 /// it. Its range starts before `at` when `at` is inside it.
 pub(crate) fn word_after(text: &str, at: usize) -> Option<Word> {
-    let end: usize = line_end(text, at);
-    let letters: &str = text[at..end].trim_start_matches([' ', '\t']);
-    let first: char = letters.chars().next()?;
-    Some(word_around(text, end - letters.len(), kind_of(first)))
+    let first: usize = indent_end(text, at);
+    if is_line_end(text, first) {
+        return None;
+    }
+    Some(word_around(text, first, kind_of(text[first..].chars().next()?)))
 }
 
 /// The word that holds the letter at `at`, all of it of `kind`.
@@ -311,6 +322,8 @@ mod tests {
         assert_eq!(letter_before(text, 3), 1);
         assert_eq!(snap(text, 2), 1);
         assert_eq!((line_end(text, 0), next_line(text, 0)), (1, Some(3)));
+        assert_eq!([0, 1, 3, 4].map(|at| (is_line_start(text, at), is_line_end(text, at))), [(true, false), (false, true), (true, false), (false, true)]);
+        assert_eq!(word_after(text, 1), None, "the line ends there");
         assert_eq!(line_break_of(text), "\r\n");
         assert_eq!(with_line_breaks("x\ny\r\nz", "\r\n"), "x\r\ny\r\nz");
     }

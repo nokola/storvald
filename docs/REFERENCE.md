@@ -5341,13 +5341,14 @@ host.rt.set_rich(&mut host.page, title, text.as_rich_str());
   text's size), code on a tint of the text's color, a link underlined in
   the text's color, a quote dimmer. Change a field, or name a style of the
   file: `formats.link = TextFormat::of_style(TextStyle::Link)`.
-- **A block of code tagged `gogo`** (its fence's first word, as in
-  `gogo partial`) shows each word in gogo's colors, as a `.gogo` file
-  shown as text: its kinds, properties, values, strings and comments
-  apart, over code's look. A block tagged `diff` shows a change: the
-  lines it adds green, the ones it takes away red. `formats.code_colors`
-  holds the colors, made from the text's color for a light page or a dark
-  one. A block tagged otherwise, or with no tag, is in code's look alone.
+- **A block of code tagged with its language** (its fence's first word:
+  `gogo`, `rust`, `rs`, `cs`, `json`) shows each word in its color, as a
+  file of that language shown as text does, over code's look: keywords,
+  names, strings and comments apart. The languages are those under "Code
+  in its colors" below. A block tagged `diff` shows a change: the lines it
+  adds green, the ones it takes away red. `formats.code_colors` holds the
+  colors, made from the text's color for a light page or a dark one. A
+  block tagged otherwise, or with no tag, is in code's look alone.
 - **A part's format goes on top of its block's**: a bold word in a
   heading is the heading's size, and bold.
 - **`Blocks::write_rich`** writes one rich text: an empty line between
@@ -5573,14 +5574,26 @@ host.frame(0.0);
   the page's first frame has the page's looks. If the Document's looks
   changed meanwhile (a theme turned dark), the next frame reads the text
   again itself, so it never shows in old looks.
-- **Code in its colors.** `reader.read_code(text, Syntax::Gogo)` reads a
-  `.gogo` file as `read_plain` does, a block a line, each word in the
-  color of the part it plays (`syntax::CodeWord`): a keyword (`View`,
+- **Code in its colors.** `reader.read_code(text, Syntax::of_file("main.rs"))`
+  reads a file of code as `read_plain` does, a block a line, each word in
+  the color of what it is (`syntax::CodeWord`): a keyword, a type, what is
+  called, a member or a key, `if` and `return`, an annotation, a constant,
+  a string, a number, a comment. gogo knows Rust, C#, C, C++, Java,
+  Kotlin, JavaScript, TypeScript, Go, Swift, Python, GDScript, PowerShell,
+  shell scripts, TOML, YAML, JSON, HTML and XML, CSS, WGSL, HLSL, GLSL and
+  Godot's shaders, Unity's shaders, Markdown as it is written, `.gogo` and
+  `.diff`; any other file is `Syntax::None`. It tells words apart by a table
+  for each language (`gogo_edit::languages`) and not by its grammar: fast,
+  about 12 ms for a megabyte with the reading, and now and then a word in
+  the color of another kind. The language also says what Ctrl+/ and a typed
+  bracket do in a Document that is typed in.
+- **In a `.gogo` file** (`Syntax::Gogo`) the colors tell a keyword (`View`,
   `when`, `hovered`, `true`), the kind that begins a line (`Button`, a
   widget's name), a name (`copy`), a property before its `=`, a word
   after it (`center`, a handler), a `$value` or a text's `/key`, a
   `.Style`, words in quotes, a number or a color (its unit dimmed), a
-  comment, the marks between (`{ , = .`). The colors are Godot's script
+  comment, the marks between (`{ , = .`).
+- **The colors of code** are Godot's script
   editor's, as gogo's Godot plugin colored a file: a kind in Godot's
   engine type color, a property in its member color, a `$value` in its
   annotation color. They come from the Document's text color: Godot's
@@ -5590,7 +5603,7 @@ host.frame(0.0);
   is `read_plain`. `Syntax::Diff` reads the lines of a change as `git
   diff` writes them: a line that starts with `+` is green, one with `-`
   red, the files' names and the `@@` lines dimmed. A Markdown block of
-  code tagged `gogo` or `diff` has these colors too.
+  code tagged with its language has these colors too.
 - **What is laid out**: the blocks in view, and half a view above and
   below it. A block not laid out has a guessed height: half an em a
   letter, 1.25 ems a line. A guess above the view that is corrected moves

@@ -183,13 +183,16 @@ pub trait TextMeasure {
         (places.pitch, places.line_height) = (line, line);
     }
 
-    /// The rectangles the bytes `bytes` of a rich text cover as `shown`
-    /// draws it, one for each line they are on, pushed to `rects`.
+    /// The rectangles that each of `ranges`, bytes of a rich text, covers as
+    /// `shown` draws it, one for each line it is on, pushed to `rects`. The
+    /// ranges come in the text's order, none over another.
     ///
-    /// Needed to draw a selection's highlight under its words.
+    /// Needed to draw a selection's highlight under its words. All of a text's
+    /// places at once, because one line may have thousands (a word looked for
+    /// in a file that is one line), and each asked alone is a walk along it.
     ///
     /// This default pushes nothing. A measure that lays text out answers.
-    fn rich_range_rects(&self, _shown: ShownRich<'_>, _bytes: std::ops::Range<usize>, _rects: &mut Vec<RectEpx>) {}
+    fn rich_range_rects(&self, _shown: ShownRich<'_>, _ranges: &[std::ops::Range<usize>], _rects: &mut Vec<RectEpx>) {}
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
         self.narrowest_wrap(rich.text(), font_size, font)
@@ -493,28 +496,30 @@ impl TextMeasure for FixedAdvance {
         start..end
     }
 
-    /// Each line's letters of `bytes`, as `rich_places` lays them out.
-    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+    /// Each line's letters of each range, as `rich_places` lays them out.
+    fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
         let advance: Epx = shown.font_size * 0.55;
         let line_h: Epx = shown.font_size * 1.25;
         let text: &str = shown.rich.text();
-        let mut run: Option<(u32, u32, u32)> = None;
-        let mut push = |line: u32, from: u32, to: u32| rects.push(RectEpx::new(shown.rect.x.0 + (from as f32 * advance).0, shown.rect.y.0 + (line as f32 * line_h).0, ((to - from) as f32 * advance).0, line_h.0));
-        for ((byte, _), (line, column)) in text.char_indices().zip(FixedAdvance::letter_places(shown)) {
-            if !bytes.contains(&byte) {
-                continue;
-            }
-            run = match run {
-                Some((on_line, from, _)) if on_line == line => Some((line, from, column + 1)),
-                Some((on_line, from, to)) => {
-                    push(on_line, from, to);
-                    Some((line, column, column + 1))
+        for bytes in ranges {
+            let mut run: Option<(u32, u32, u32)> = None;
+            let mut push = |line: u32, from: u32, to: u32| rects.push(RectEpx::new(shown.rect.x.0 + (from as f32 * advance).0, shown.rect.y.0 + (line as f32 * line_h).0, ((to - from) as f32 * advance).0, line_h.0));
+            for ((byte, _), (line, column)) in text.char_indices().zip(FixedAdvance::letter_places(shown)) {
+                if !bytes.contains(&byte) {
+                    continue;
                 }
-                None => Some((line, column, column + 1)),
-            };
-        }
-        if let Some((line, from, to)) = run {
-            push(line, from, to);
+                run = match run {
+                    Some((on_line, from, _)) if on_line == line => Some((line, from, column + 1)),
+                    Some((on_line, from, to)) => {
+                        push(on_line, from, to);
+                        Some((line, column, column + 1))
+                    }
+                    None => Some((line, column, column + 1)),
+                };
+            }
+            if let Some((line, from, to)) = run {
+                push(line, from, to);
+            }
         }
     }
 

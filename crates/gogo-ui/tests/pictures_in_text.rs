@@ -56,8 +56,8 @@ impl TextMeasure for Pictures {
     fn rich_word_at(&self, shown: ShownRich<'_>, at: PointEpx) -> std::ops::Range<usize> {
         FixedAdvance.rich_word_at(shown, at)
     }
-    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
-        FixedAdvance.rich_range_rects(shown, bytes, rects);
+    fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
+        FixedAdvance.rich_range_rects(shown, ranges, rects);
     }
     fn rich_boxes(&self, shown: ShownRich<'_>, boxes: &mut Vec<(NodeId, RectEpx)>) {
         FixedAdvance.rich_boxes(shown, boxes);

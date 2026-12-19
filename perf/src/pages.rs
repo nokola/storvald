@@ -1,6 +1,7 @@
 //! Code of the three pages. Pictures: `ui/first_page.gogo`,
 //! `ui/controls_page.gogo`, `ui/list_page.gogo`.
 
+use turbodot::gogo::Syntax;
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -69,6 +70,17 @@ fn rows() -> Vec<Item> {
 pub fn megabyte_of_code() -> String {
     const LINE: &str = "    Label name text=\"A row\", font_size=14 // one\n";
     LINE.repeat((1 << 20) / LINE.len() + 1)
+}
+
+/// A megabyte of code in four languages, a quarter each: lines as a person
+/// writes them, with comments and strings over many lines in between.
+pub fn quarters_of_code() -> [(Syntax, String); 4] {
+    const RUST: &str = "/// Moves `from` on to `to`.\npub(crate) fn step<'a>(from: &'a mut Vec<f32>, to: usize) -> Option<&'a f32> {\n    /* Not past\n       the end. */\n    if to >= MAX_STEPS { return None; }\n    from[to] = 0.5 * from[to - 1]; // \"half\"\n    let name: String = format!(\"step {to}\");\n    from.get(to)\n}\n\n";
+    const C_SHARP: &str = "[Serializable]\npublic sealed class Ship : MonoBehaviour {\n    // How fast, in units a second.\n    [SerializeField] private float speed = 4.5f;\n    private void Update() {\n        foreach (var part in parts) part.Move(Vector3.up * speed * Time.deltaTime);\n        Debug.Log($\"at {transform.position}\");\n    }\n}\n\n";
+    const JSON: &str = "{\n  \"name\": \"ship\",\n  \"speed\": 4.5,\n  \"parts\": [1, 2, 3, true, null],\n  \"path\": \"assets/ship.png\"\n},\n";
+    const MARKDOWN: &str = "## What it does\n\n- **Moves** a ship, see [the docs](docs/ship.md) and `Ship::step`.\n- Nothing *else*, for now.\n\n```rust\nlet ship: Ship = Ship::new(4.5); // fast\n```\n\nA line of words that say what the code above is for, and no more than that.\n\n";
+    let quarter = |name: &str, lines: &str| (Syntax::of_file(name), lines.repeat((1 << 18) / lines.len() + 1));
+    [quarter("ship.rs", RUST), quarter("Ship.cs", C_SHARP), quarter("ship.json", JSON), quarter("ship.md", MARKDOWN)]
 }
 
 /// Page of one file of code that is typed in.

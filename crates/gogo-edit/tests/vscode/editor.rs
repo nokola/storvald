@@ -19,7 +19,7 @@ pub const fn sel(anchor_line: usize, anchor_column: usize, head_line: usize, hea
 /// A column after every line's end: the end is meant.
 pub const MAX: usize = usize::MAX;
 
-const QUOTES: &[Quote] = &[Quote { open: "\"", close: "\"", escape: Some('\\') }, Quote { open: "'", close: "'", escape: Some('\\') }, Quote { open: "`", close: "`", escape: Some('\\') }];
+const QUOTES: &[Quote] = &[Quote::new("\""), Quote::new("'"), Quote::new("`")];
 
 /// VS Code's `autoClosingLanguage`.
 pub static AUTO_CLOSING: Language = Language {

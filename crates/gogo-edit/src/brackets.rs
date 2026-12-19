@@ -1,142 +1,238 @@
 //! Brackets and which one belongs to which.
+//!
+//! Every search here reads a line once, whatever the number of brackets or
+//! carets in it: a file written on one line has thousands of both.
 
 use crate::caret::Caret;
 use crate::changes::SourceByte;
 use crate::edit::TextEdit;
-use crate::language::{BRACKETS, Inside, Language};
+use crate::language::{BRACKETS, Inside, Language, LineScan};
 use crate::letters;
 use std::ops::Range;
 
-/// A line longer than this is not read to tell a bracket in a string from
-/// one in code: a file written on one line has thousands of brackets in it,
-/// and each would read the line up to it.
-const LONG_LINE: usize = 10_000;
+/// A bracket of code: not a letter of a string or a comment.
+#[derive(Clone, Copy)]
+struct Bracket {
+    at: usize,
+    /// Its place in `BRACKETS`.
+    kind: usize,
+    is_open: bool,
+}
 
-/// Whether the bracket at `at` is code, not a letter of a string or a
-/// comment.
-fn is_code(text: &str, language: &Language, at: usize) -> bool {
-    let start: usize = letters::line_start(text, at);
-    at - start > LONG_LINE || language.inside(&text[start..at]) == Inside::Code
+/// The brackets of code in the bytes `range` of `text`, in order.
+fn brackets_in<'t>(text: &'t str, language: &'t Language, range: Range<usize>) -> impl Iterator<Item = Bracket> + 't {
+    let mut scan: LineScan<'t> = LineScan::new(text, language);
+    text.as_bytes()[range.clone()].iter().zip(range).filter_map(move |(byte, at)| {
+        let kind: usize = BRACKETS.iter().position(|(open, close)| *byte == *open as u8 || *byte == *close as u8)?;
+        (scan.inside(at) == Inside::Code).then_some(Bracket { at, kind, is_open: *byte == BRACKETS[kind].0 as u8 })
+    })
 }
 
 /// How many letters are looked at for a bracket's pair. A text of megabytes
 /// with a bracket left open at its start is not read whole each time.
 const FAR: usize = 4_000_000;
 
-/// The opening bracket `at` is inside of, the nearest one: of any kind, or of
-/// the kind `open`.
-pub(crate) fn open_before(text: &str, language: &Language, at: usize, open: Option<char>) -> Option<usize> {
-    // How many closing brackets of each kind wait for their opening one.
-    let mut waiting: [usize; BRACKETS.len()] = [0; BRACKETS.len()];
-    for (index, byte) in text.as_bytes()[..at].iter().enumerate().rev().take(FAR) {
-        let Some(kind) = BRACKETS.iter().position(|(a, b)| *byte == *a as u8 || *byte == *b as u8) else { continue };
-        if open.is_some_and(|open| open != BRACKETS[kind].0) || !is_code(text, language, index) {
-            continue;
-        }
-        if *byte == BRACKETS[kind].1 as u8 {
-            waiting[kind] += 1;
-        } else if waiting[kind] > 0 {
-            waiting[kind] -= 1;
-        } else {
-            return Some(index);
-        }
-    }
-    None
-}
-
-/// The closing bracket that belongs to the opening one at `at`.
-fn close_after(text: &str, language: &Language, at: usize) -> Option<usize> {
-    let (open, close) = BRACKETS.into_iter().find(|(open, _)| text[at..].starts_with(*open))?;
-    let mut depth: usize = 0;
-    for (index, byte) in text.bytes().enumerate().skip(at) {
-        if (byte != open as u8 && byte != close as u8) || (index != at && !is_code(text, language, index)) {
-            continue;
-        }
-        if byte == open as u8 {
-            depth += 1;
-        } else {
-            depth -= 1;
-            if depth == 0 {
-                return Some(index);
+/// The opening bracket `open` that `at` is inside of, the nearest one.
+pub(crate) fn open_before(text: &str, language: &Language, at: usize, open: char) -> Option<usize> {
+    let kind: usize = BRACKETS.iter().position(|(a, _)| *a == open)?;
+    // How many closing brackets wait for their opening one.
+    let mut waiting: usize = 0;
+    let mut of_line: Vec<Bracket> = Vec::new();
+    let mut end: usize = at;
+    loop {
+        let start: usize = letters::line_start(text, end);
+        of_line.clear();
+        of_line.extend(brackets_in(text, language, start..end).filter(|bracket| bracket.kind == kind));
+        for bracket in of_line.iter().rev() {
+            match (bracket.is_open, waiting) {
+                (false, _) => waiting += 1,
+                (true, 0) => return Some(bracket.at),
+                (true, _) => waiting -= 1,
             }
         }
-    }
-    None
-}
-
-/// The pair of brackets at the caret `at`: the one it stands before or
-/// after, else the one it is inside of.
-pub(crate) fn pair_at(text: &str, language: &Language, at: usize) -> Option<Range<usize>> {
-    let pair_of = |index: usize| {
-        let byte: char = char::from(*text.as_bytes().get(index)?);
-        let (open, close) = BRACKETS.into_iter().find(|(open, close)| *open == byte || *close == byte)?;
-        if !is_code(text, language, index) {
+        if start == 0 || at - start > FAR {
             return None;
         }
-        if byte == close { Some(open_before(text, language, index, Some(open))?..index) } else { Some(index..close_after(text, language, index)?) }
-    };
-    let around = || {
-        let open: usize = open_before(text, language, at, None)?;
-        Some(open..close_after(text, language, open)?)
-    };
-    pair_of(at).or_else(|| at.checked_sub(1).and_then(pair_of)).or_else(around)
+        end = start - 1;
+    }
 }
 
-/// How far from the caret a bracket without its pair is looked for: further
+/// How far from a caret a bracket without its pair is looked for: further
 /// away it is another matter, and a text of megabytes is not read for each
 /// bracket typed.
 const NEAR: usize = 100_000;
 
-/// Whether an opening bracket typed at `at` is the one a closing bracket
-/// after it lacks: then it gets no closing one of its own.
-pub(crate) fn is_missing(text: &str, language: &Language, at: usize, open: char, close: char) -> bool {
-    let mut depth: usize = 0;
-    // The opening brackets around `at`, the nearest first, each taken by one
-    // closing bracket after it.
-    let mut around: usize = at;
-    for (index, byte) in text.bytes().enumerate().skip(at).take(NEAR) {
-        if (byte != open as u8 && byte != close as u8) || !is_code(text, language, index) {
-            continue;
-        }
-        if byte == open as u8 {
-            depth += 1;
-        } else if depth > 0 {
-            depth -= 1;
-        } else {
-            match open_before(text, language, around, Some(open)) {
-                Some(opening) => around = opening,
-                None => return true,
+/// The closing brackets of a text that lack their opening one, near the
+/// carets of an edit.
+pub(crate) struct LoneCloses(Vec<usize>);
+
+impl LoneCloses {
+    /// The closing brackets of the kind `open` starts that have no opening
+    /// one, for carets between `first` and `last`.
+    ///
+    /// Found for all carets at once: the text from the first on is read once,
+    /// and not from each.
+    pub(crate) fn near(text: &str, language: &Language, first: usize, last: usize, open: char) -> LoneCloses {
+        let end: usize = (last + NEAR).min(text.len());
+        let mut lone: Vec<usize> = Vec::new();
+        let mut depth: usize = 0;
+        // The opening brackets around the first caret, the nearest first, each
+        // taken by one closing bracket after it. `None`: there is none left.
+        let mut around: Option<usize> = Some(first);
+        for bracket in brackets_in(text, language, first..end).filter(|bracket| BRACKETS[bracket.kind].0 == open) {
+            match (bracket.is_open, depth) {
+                (true, _) => depth += 1,
+                (false, 0) => {
+                    around = around.and_then(|before| open_before(text, language, before, open));
+                    if around.is_none() {
+                        lone.push(bracket.at);
+                    }
+                }
+                (false, _) => depth -= 1,
             }
         }
+        LoneCloses(lone)
     }
-    false
+
+    /// Whether an opening bracket typed at `at` is the one a closing bracket
+    /// after it lacks: then it gets no closing one of its own.
+    pub(crate) fn has_one_after(&self, at: usize) -> bool {
+        self.0.get(self.0.partition_point(|lone| *lone < at)).is_some_and(|lone| *lone < at + NEAR)
+    }
+}
+
+/// How many carets an edit has when the brackets of the whole text are read at
+/// once for them, and not back from each.
+const MANY: usize = 64;
+
+/// The opening brackets that the carets of one edit ask for.
+pub(crate) struct Openings<'t> {
+    text: &'t str,
+    language: &'t Language,
+    is_many: bool,
+    pairs: Option<Pairs>,
+}
+
+impl<'t> Openings<'t> {
+    /// For an edit of `caret_count` carets.
+    pub(crate) fn new(text: &'t str, language: &'t Language, caret_count: usize) -> Openings<'t> {
+        Openings { text, language, is_many: caret_count >= MANY, pairs: None }
+    }
+
+    /// The opening bracket of the closing one at `close`, for a caret right
+    /// before it: `open_before`, but a file that is one line is not read back
+    /// from each caret to its start.
+    pub(crate) fn of(&mut self, close: usize) -> Option<usize> {
+        if self.is_many {
+            let pairs: &Pairs = self.pairs.get_or_insert_with(|| Pairs::of(self.text, self.language));
+            return pairs.list.binary_search_by_key(&close, |bracket| bracket.at).ok().and_then(|index| pairs.list[index].other);
+        }
+        let open: char = BRACKETS.iter().find(|(_, mark)| self.text[close..].starts_with(*mark))?.0;
+        open_before(self.text, self.language, close, open)
+    }
+}
+
+/// Every bracket of code in a text, with the one it belongs to. Each kind is
+/// matched by itself: in `(a[b)` the round ones are a pair.
+struct Pairs {
+    list: Vec<Paired>,
+}
+
+struct Paired {
+    at: usize,
+    /// Where the bracket it belongs to is. `None`: it lacks one.
+    other: Option<usize>,
+    /// The opening bracket that what comes after this one is inside of, its
+    /// place in the list.
+    around: Option<usize>,
+}
+
+impl Pairs {
+    fn of(text: &str, language: &Language) -> Pairs {
+        let mut list: Vec<Paired> = Vec::new();
+        // The opening brackets of each kind that wait for their closing one.
+        let mut open: [Vec<usize>; BRACKETS.len()] = Default::default();
+        for bracket in brackets_in(text, language, 0..text.len()) {
+            let index: usize = list.len();
+            let mut other: Option<usize> = None;
+            if bracket.is_open {
+                open[bracket.kind].push(index);
+            } else if let Some(opening) = open[bracket.kind].pop() {
+                other = Some(list[opening].at);
+                list[opening].other = Some(bracket.at);
+            }
+            list.push(Paired { at: bracket.at, other, around: open.iter().filter_map(|of_kind| of_kind.last()).max().copied() });
+        }
+        Pairs { list }
+    }
+
+    /// The pair of brackets at the caret `at`: the one it stands before or
+    /// after, else the one it is inside of.
+    fn at(&self, at: usize) -> Option<Range<usize>> {
+        let next: usize = self.list.partition_point(|bracket| bracket.at < at);
+        let before: Option<&Paired> = next.checked_sub(1).map(|index| &self.list[index]);
+        let range = |bracket: &Paired| bracket.other.map(|other| bracket.at.min(other)..bracket.at.max(other));
+        self.list
+            .get(next)
+            .filter(|bracket| bracket.at == at)
+            .and_then(range)
+            .or_else(|| before.filter(|bracket| bracket.at + 1 == at).and_then(range))
+            .or_else(|| before.and_then(|bracket| bracket.around).and_then(|around| range(&self.list[around])))
+    }
 }
 
 impl TextEdit {
     /// Each caret goes to the bracket that belongs to the one it is at; from
     /// inside a pair to its closing one, and from outside to the next one.
     pub(crate) fn jump_to_bracket(&mut self) {
+        let pairs: Pairs = Pairs::of(&self.text, self.language);
         let carets = self.carets.each(|_, caret| {
             let at: usize = caret.head().0;
-            let Some(pair) = pair_at(&self.text, self.language, at) else {
-                let next: Option<usize> = self.text[at..].find(['(', '[', '{', ')', ']', '}']);
-                return next.map_or(*caret, |next| Caret::at(SourceByte(at + next)));
+            let Some(pair) = pairs.at(at) else {
+                let next: Option<&Paired> = pairs.list.get(pairs.list.partition_point(|bracket| bracket.at < at));
+                return next.map_or(*caret, |next| Caret::at(SourceByte(next.at)));
             };
             let is_at_close: bool = at == pair.end || at == pair.end + 1;
             Caret::at(SourceByte(if is_at_close { pair.start } else { pair.end }))
         });
         self.put_carets(carets);
     }
+}
 
-    /// The brackets to mark at the main caret: the pair it stands at, `None`
-    /// when it stands at none.
-    pub fn brackets_at_caret(&self) -> Option<(SourceByte, SourceByte)> {
-        let caret: Caret = self.main_caret();
-        let at: usize = caret.head().0;
-        let is_bracket = |index: usize| self.text.as_bytes().get(index).is_some_and(|byte| BRACKETS.iter().any(|(open, close)| *byte == *open as u8 || *byte == *close as u8));
-        if !caret.is_empty() || !(is_bracket(at) || at > 0 && is_bracket(at - 1)) {
-            return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::languages::RUST;
+
+    /// Red when a bracket of a string counts, or one kind waits for another.
+    #[test]
+    fn brackets_find_the_ones_they_belong_to() {
+        let pair = |text: &str| {
+            let at: usize = text.find('|').expect("a caret");
+            Pairs::of(&text.replace('|', ""), &RUST).at(at).map(|pair| (pair.start, pair.end))
+        };
+        assert_eq!(pair("a|(b)"), Some((1, 3)));
+        assert_eq!(pair("a(b)|"), Some((1, 3)));
+        assert_eq!(pair("a(b|b[c])"), Some((1, 7)), "inside");
+        assert_eq!(pair("a(b[c]d|)"), Some((1, 7)));
+        assert_eq!(pair("(a[b|b)"), None, "the nearest one around lacks its pair");
+        assert_eq!(pair("a(b|"), None, "no closing one");
+        assert_eq!(pair("f(\"(\"|)"), Some((1, 5)), "the second is a letter of a string");
+        assert_eq!(open_before("a(b(c)\nd", &RUST, 8, '('), Some(1));
+        assert_eq!(open_before("a(b(c)\n// (\nd", &RUST, 13, '('), Some(1));
+        assert_eq!(open_before("a(b)\nd", &RUST, 6, '('), None);
+    }
+
+    /// Each caret's answer is the one it would get alone.
+    #[test]
+    fn a_bracket_that_lacks_its_pair_is_found_for_every_caret() {
+        let text: &str = "a(b) c) (d) e)\n\")\" f";
+        let lone = |first: usize, last: usize| LoneCloses::near(text, &RUST, first, last, '(');
+        assert_eq!(lone(0, text.len()).0, [6, 13]);
+        let all: LoneCloses = lone(0, text.len());
+        for at in 0..=text.len() {
+            assert_eq!(all.has_one_after(at), lone(at, at).has_one_after(at), "{at}");
         }
-        pair_at(&self.text, self.language, at).filter(|pair| [pair.start, pair.start + 1, pair.end, pair.end + 1].contains(&at)).map(|pair| (SourceByte(pair.start), SourceByte(pair.end)))
+        assert!(all.has_one_after(13) && !all.has_one_after(14));
     }
 }

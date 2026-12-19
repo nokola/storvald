@@ -14,7 +14,7 @@ use turbodot::prelude::*;
 
 use super::{FilePage, MAX_TEXT_BYTES, NAMES};
 use crate::merge::{Clash, Keep, Merged, merge};
-use crate::preview_page::PreviewPage;
+use crate::preview_page::is_gogo;
 use crate::text_file::{Encoding, Stamp, TextFile, write_text};
 use crate::{AppState, UnsavedFile};
 
@@ -125,17 +125,22 @@ impl FilePage {
         if let Some(find) = &mut self.find {
             find.are_places_stale = true;
         }
-        if self.has_preview {
-            let text: String = self.text(host).to_string();
-            host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| preview.text_typed(text));
-        }
         self.tell_unsaved(host);
     }
 
     /// Lists the file among those that are not saved, or takes it out: its
-    /// tab then shows a dot, and the window asks before it closes.
+    /// tab then shows a dot, and the window asks before it closes. A `.gogo`
+    /// file's text goes to the pages made from it.
     fn tell_unsaved(&mut self, host: &mut Host<AppState>) {
         let is_unsaved: bool = self.is_unsaved(host);
+        if is_gogo(&self.path) {
+            let file: PathBuf = self.file();
+            if is_unsaved {
+                host.app.typed_gogo.put(file, host.ui.source_of(NAMES.code).unwrap_or_default());
+            } else {
+                host.app.typed_gogo.saved(&file);
+            }
+        }
         if std::mem::replace(&mut self.is_listed_unsaved, is_unsaved) == is_unsaved {
             return;
         }
@@ -313,7 +318,7 @@ impl FilePage {
     /// there yet: a Markdown file's, at its first "Edit".
     fn fill_source(&mut self, host: &mut Host<AppState>) {
         let Some(disk) = self.disk.as_ref().filter(|_| !self.has_source) else { return };
-        let read: ReadText = host.ui.text_reader(NAMES.code).read_plain(disk.text.to_string());
+        let read: ReadText = host.ui.text_reader(NAMES.code).read_code(disk.text.to_string(), super::syntax_of(Path::new(&self.path)));
         host.ui.set_read_text(NAMES.code, read);
         host.ui.runtime.set_prop(NAMES.code, prop::EDITABLE, disk.is_exact);
         self.has_source = true;

@@ -44,22 +44,21 @@ pub enum SelectBy {
 /// Where `WordLeft` goes from `at`. `is_alone`: there is one caret.
 pub(crate) fn word_left(text: &str, at: usize, is_alone: bool) -> usize {
     // From a line's start on to the end of the line before.
-    let at: usize = if letters::line_start(text, at) == at { letters::letter_before(text, at) } else { at };
+    let at: usize = if letters::is_line_start(text, at) { letters::letter_before(text, at) } else { at };
     let Some(word) = letters::word_before(text, at) else { return letters::line_start(text, at) };
     // Over one mark next to a word: `foo.bar` is two stops, not three. With
     // more carets each stops at it, so they stay side by side.
     let is_mark_by_word: bool = word.kind == LetterKind::Mark && word.range.len() == 1 && text[..word.range.start].chars().next_back().is_some_and(|c| letters::kind_of(c) == LetterKind::Word);
     if is_alone && is_mark_by_word {
-        return letters::word_before(text, word.range.start).map_or(letters::line_start(text, at), |before| before.range.start);
+        return letters::word_before(text, word.range.start).map_or_else(|| letters::line_start(text, at), |before| before.range.start);
     }
     word.range.start
 }
 
 /// Where `WordRight` goes from `at`.
 pub(crate) fn word_right(text: &str, at: usize) -> usize {
-    let at: usize = if letters::line_end(text, at) == at { letters::next_letter(text, at) } else { at };
-    let end: usize = letters::line_end(text, at);
-    let Some(word) = letters::word_after(text, at) else { return end };
+    let at: usize = if letters::is_line_end(text, at) { letters::next_letter(text, at) } else { at };
+    let Some(word) = letters::word_after(text, at) else { return letters::line_end(text, at) };
     let is_mark_by_word: bool = word.kind == LetterKind::Mark && word.range.len() == 1 && text[word.range.end..].chars().next().is_some_and(|c| letters::kind_of(c) == LetterKind::Word);
     let word: Word = if is_mark_by_word { letters::word_after(text, word.range.end).expect("a word starts there") } else { word };
     word.range.end
@@ -84,7 +83,7 @@ impl TextEdit {
                 Move::TextEnd => text.len(),
                 Move::RowStart => row_start(text, caret, rows),
                 Move::RowEnd => {
-                    let place: RowPlace = row_place(caret);
+                    let place: RowPlace = caret.row_place();
                     let (_, end) = rows.row_of(text, place);
                     // At the end of a folded row already: on to the line's.
                     let end: RowPlace = if end == place { RowPlace::new(SourceByte(letters::line_end(text, at))) } else { end };
@@ -219,23 +218,19 @@ fn text_is_word(word: &str) -> bool {
     word.chars().next().is_some_and(|c| letters::kind_of(c) == LetterKind::Word)
 }
 
-/// Where `caret` stands in the rows.
-fn row_place(caret: &Caret) -> RowPlace {
-    RowPlace { at: caret.head(), is_row_end: caret.is_row_end() }
-}
-
 /// Home: the row's first letter that is no space, and from there its start;
 /// in a lower row of a folded line its start, and from there on as in the
 /// line's first row.
 fn row_start(text: &str, caret: &Caret, rows: &mut dyn TextRows) -> usize {
     let at: usize = caret.head().0;
-    let (start, _) = rows.row_of(text, row_place(caret));
-    let line: usize = letters::line_start(text, at);
-    if start.at.0 > line && start.at.0 != at {
+    let (start, _) = rows.row_of(text, caret.row_place());
+    let is_lower_row: bool = !letters::is_line_start(text, start.at.0);
+    if is_lower_row && start.at.0 != at {
         return start.at.0;
     }
+    let line: usize = if is_lower_row { letters::line_start(text, at) } else { start.at.0 };
     let first: usize = letters::indent_end(text, line);
-    if first == letters::line_end(text, line) || first == at { line } else { first }
+    if letters::is_line_end(text, first) || first == at { line } else { first }
 }
 
 /// A caret moved by rows, kept across from where it started.
@@ -247,7 +242,7 @@ fn by_rows(text: &str, caret: &Caret, to: Move, is_selecting: bool, rows: &mut d
         _ => 1,
     };
     let from: RowPlace = if is_selecting || caret.is_empty() {
-        row_place(caret)
+        caret.row_place()
     } else {
         let range: Range<usize> = caret.bytes();
         RowPlace::new(SourceByte(if count < 0 { range.start } else { range.end }))

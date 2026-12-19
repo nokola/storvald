@@ -1,6 +1,7 @@
 //! Carets: where typed letters go, and what is selected.
 
 use crate::changes::{Changes, SourceByte};
+use crate::rows::RowPlace;
 use std::ops::Range;
 
 /// A caret, with what it has selected.
@@ -71,6 +72,11 @@ impl Caret {
     /// upper row (`TextRows`).
     pub fn is_row_end(&self) -> bool {
         self.is_row_end
+    }
+
+    /// Where it stands in the rows of the text.
+    pub fn row_place(&self) -> RowPlace {
+        RowPlace { at: self.head(), is_row_end: self.is_row_end() }
     }
 
     /// `range` as bytes.

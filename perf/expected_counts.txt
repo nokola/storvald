@@ -65,6 +65,9 @@ letter_typed nodes_measured 2
 line_typed allocations 50
 line_typed nodes_placed 0
 line_typed nodes_measured 2
+color_code allocations 0
+color_code nodes_placed 0
+color_code nodes_measured 0
 slide_frame allocations 0
 slide_frame nodes_placed 0
 slide_frame nodes_measured 0

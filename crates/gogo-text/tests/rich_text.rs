@@ -701,7 +701,7 @@ fn a_point_on_a_drawn_rich_text_finds_its_letter() {
         let mut letters: Vec<(usize, [f32; 4])> = Vec::new();
         for (at, letter) in text.char_indices() {
             let mut found: Vec<[f32; 4]> = Vec::new();
-            e.rich_range_rects(label, max_width, box_w, halign, at..at + letter.len_utf8(), |x, y, w, h| found.push([x.0, y.0, w.0, h.0]));
+            e.rich_range_rects(label, max_width, box_w, halign, std::slice::from_ref(&(at..at + letter.len_utf8())), |x, y, w, h| found.push([x.0, y.0, w.0, h.0]));
             assert_eq!(found.len(), 1, "letter {at} `{letter}` at {max_width:?}");
             let [x, y, w, h]: [f32; 4] = found[0];
             if letter != ' ' {
@@ -722,6 +722,119 @@ fn a_point_on_a_drawn_rich_text_finds_its_letter() {
         let [x, y, w, h]: [f32; 4] = letters[text.find("notes").unwrap() + 1].1;
         assert_eq!(e.rich_word_at(label, max_width, box_w, halign, Px(x + w / 2.0), Px(y + h / 2.0)), 6..11, "notes at {max_width:?}");
     }
+}
+
+/// The engine keeps the lay-out it was asked about last, and answers about
+/// another text, another width, or the same one after a draw, as an engine
+/// that was asked nothing before.
+///
+/// Red when an answer is about the text asked about before.
+#[test]
+fn each_question_is_answered_about_its_own_text() {
+    let texts: [RichText; 2] = ["one two three four", "wider words, wrapped"].map(|words| {
+        let mut rich: RichText = RichText::new();
+        rich.push(words);
+        rich
+    });
+    let rects_of = |e: &mut TextEngine, rich: &RichText, width: f32| {
+        let mut found: Vec<[f32; 4]> = Vec::new();
+        e.rich_range_rects(in_label(rich.as_rich_str()), Some(Px(width)), Px(width), 0, std::slice::from_ref(&(2..9)), |x, y, w, h| found.push([x.0, y.0, w.0, h.0]));
+        found
+    };
+    let (mut asked, _) = engine();
+    for (text, width, is_drawn) in [(0, 60.0, false), (0, 60.0, false), (1, 60.0, false), (0, 60.0, false), (0, 400.0, false), (0, 400.0, true), (1, 400.0, false)] {
+        if is_drawn {
+            asked.shape_rich_into(in_label(texts[1].as_rich_str()), Some(Px(50.0)), Px(0.0), Px(0.0), Px(50.0), 0, &mut Vec::new(), &mut Vec::new());
+        }
+        assert_eq!(rects_of(&mut asked, &texts[text], width), rects_of(&mut engine().0, &texts[text], width), "text {text} at {width}");
+    }
+}
+
+/// Many places of a text asked about at once have the rectangles that each has
+/// alone: words, parts of words and whole lines, one after another with and
+/// without room between, in lines folded and broken, read from the right, with
+/// letters of several bytes and a value kept apart.
+///
+/// Red when one of many places is left out, told twice, or taken for its
+/// neighbor's, or one over several lines ends with its first.
+#[test]
+fn many_places_are_found_as_each_alone() {
+    let isolated: TextFormat = TextFormat { is_isolated: true, ..TextFormat::PLAIN };
+    let mut rich: RichText = RichText::new();
+    rich.push("The total of totals, e\u{301}te\u{301} \u{1F469}\u{200D}\u{1F4BB} and office:\tsix\n\nשלום total עולם and ");
+    rich.push_with("a value (9)", &isolated);
+    rich.push(", then a_word_longer_than_any_line_is_wide_and_more. אבג 123 דהו\nlast  line ");
+    let text: &str = rich.text();
+    let bounds: Vec<usize> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
+    let label: RichInLabel<'_> = in_label(rich.as_rich_str());
+    let mut random: u32 = 7;
+    let mut next = |below: usize| -> usize {
+        random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (random >> 8) as usize % below
+    };
+    let (mut e, _) = engine();
+    let mut ranges_asked: usize = 0;
+    for round in 0..400 {
+        // As long as a letter, a word, or a few lines.
+        let longest: usize = [1, 6, 60][round % 3];
+        let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut at: usize = next(8);
+        while at < bounds.len() - 1 {
+            let end: usize = (at + 1 + next(longest)).min(bounds.len() - 1);
+            ranges.push(bounds[at]..bounds[end]);
+            at = end + next(4);
+        }
+        ranges_asked += ranges.len();
+        let (max_width, halign): (f32, u8) = ([90.0, 160.0, 2000.0][next(3)], next(3) as u8);
+        let mut rects_of = |ranges: &[std::ops::Range<usize>]| -> Vec<[i32; 4]> {
+            let mut found: Vec<[i32; 4]> = Vec::new();
+            e.rich_range_rects(label, Some(Px(max_width)), Px(max_width), halign, ranges, |x, y, w, h| found.push([x.0, y.0, w.0, h.0].map(|side| (side * 64.0).round() as i32)));
+            found
+        };
+        let mut at_once: Vec<[i32; 4]> = rects_of(&ranges);
+        let mut alone: Vec<[i32; 4]> = ranges.iter().flat_map(|range| rects_of(std::slice::from_ref(range))).collect();
+        at_once.sort_unstable();
+        alone.sort_unstable();
+        assert_eq!(at_once.len(), alone.len(), "{ranges:?} at {max_width}:\n{at_once:?}\n{alone:?}");
+        let is_near = at_once.iter().zip(&alone).all(|(one, other)| one.iter().zip(other).all(|(one, other)| (one - other).abs() <= 1));
+        assert!(is_near, "{ranges:?} at {max_width}:\n{at_once:?}\n{alone:?}");
+        // Over several lines, a place is as wide as its letters.
+        if let Some(range) = ranges.iter().max_by_key(|range| range.len()) {
+            let wide = |rects: &[[i32; 4]]| -> i32 { rects.iter().map(|rect| rect[2]).sum() };
+            let letters: i32 = bounds.windows(2).filter(|letter| range.contains(&letter[0])).map(|letter| wide(&rects_of(&[letter[0]..letter[1]]))).sum();
+            let whole: i32 = wide(&rects_of(std::slice::from_ref(range)));
+            assert!((whole - letters).abs() <= range.len() as i32, "{range:?} at {max_width}: {whole}, its letters {letters}");
+        }
+    }
+    assert!(ranges_asked > 3000, "{ranges_asked}");
+}
+
+/// A Hebrew word selected at the end of a folded line, and one before a line
+/// break, is as wide as its letters, and a line break selected with it shows
+/// as a narrow mark after the line.
+///
+/// Red when the place is asked of `parley`'s `Selection`, which finds nothing
+/// for a word read from the right that ends its line.
+#[test]
+fn a_word_read_from_the_right_is_marked_at_its_lines_end() {
+    let mut rich: RichText = RichText::new();
+    rich.push("one אבג 123 דהו\nlast");
+    let text: &str = rich.text();
+    let (mut e, _) = engine();
+    let mut rects_of = |words: &str| -> Vec<[f32; 4]> {
+        let start: usize = text.find(words).expect("in the text");
+        let mut found: Vec<[f32; 4]> = Vec::new();
+        e.rich_range_rects(in_label(rich.as_rich_str()), Some(Px(60.0)), Px(60.0), 0, std::slice::from_ref(&(start..start + words.len())), |x, y, w, h| found.push([x.0, y.0, w.0, h.0]));
+        found
+    };
+    for (word, letters) in [("אבג", ["א", "ב", "ג"]), ("דהו", ["ד", "ה", "ו"])] {
+        let whole: Vec<[f32; 4]> = rects_of(word);
+        let wide: f32 = letters.iter().map(|letter| rects_of(letter)[0][2]).sum();
+        assert!(whole.len() == 1 && (whole[0][2] - wide).abs() < 0.01 && wide > 10.0, "`{word}`: {whole:?}, its letters {wide}");
+    }
+    let (word, with_break): (Vec<[f32; 4]>, Vec<[f32; 4]>) = (rects_of("דהו"), rects_of("דהו\n"));
+    let wide = |rects: &[[f32; 4]]| -> f32 { rects.iter().map(|rect| rect[2]).sum() };
+    assert!((1.0..10.0).contains(&(wide(&with_break) - wide(&word))), "{word:?} {with_break:?}");
 }
 
 /// A bold run in a variable font is laid out in the file's own bold: its

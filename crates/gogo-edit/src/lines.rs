@@ -5,11 +5,18 @@ use crate::changes::SourceByte;
 use crate::edit::{EditKind, Editing, Replace, TextEdit};
 use crate::indent::Indent;
 use crate::letters;
+use crate::typing::AroundCarets;
 use std::ops::Range;
 
 /// The line end after a line that ends at `end`; nothing after the last one.
 fn line_break_at(text: &str, end: usize) -> &str {
     &text[end..letters::next_line(text, end).unwrap_or(end)]
+}
+
+/// The run of `runs`, in the order of the text, that starts last at `at` or
+/// before.
+fn run_at(runs: &[Range<usize>], at: usize) -> Option<usize> {
+    runs.partition_point(|run| run.start <= at).checked_sub(1)
 }
 
 impl TextEdit {
@@ -81,7 +88,7 @@ impl TextEdit {
         }
         let end: usize = letters::line_end(text, above);
         // What Enter would put after that line.
-        let enter: Replace = self.line_after(end..end);
+        let enter: Replace = self.line_after(end..end, &mut self.around_carets());
         let spaces: &str = &enter.new[self.line_break.len()..enter.head];
         let line: Range<usize> = start..letters::line_end(text, start);
         (!text[line.clone()].starts_with(spaces)).then(|| Replace::with(line, spaces))
@@ -135,18 +142,22 @@ impl TextEdit {
     pub(crate) fn move_lines(&mut self, is_down: bool) {
         let text: &str = &self.text;
         // Each run that moves, and the line it changes places with.
-        let runs: Vec<(Range<usize>, Range<usize>)> = self
+        let (runs, lines): (Vec<Range<usize>>, Vec<Range<usize>>) = self
             .line_runs()
             .into_iter()
             .filter_map(|run| {
                 let start: usize = if is_down { letters::next_line(text, run.end)? } else { letters::line_before(text, run.start)? };
                 Some((run, start..letters::line_end(text, start)))
             })
-            .collect();
+            .unzip();
         // How far each run goes, for the carets in it: a selection may end
         // after the run's line end, at the start of the next line.
         let moved = |at: usize| -> usize {
-            let Some((run, line)) = runs.iter().find(|(run, _)| run.start <= at && at <= run.end + line_break_at(text, run.end).len()) else { return at };
+            // At the start of a run right after another one, the first of the
+            // two has it: its selection ends there.
+            let is_in = |index: &usize| runs.get(*index).is_some_and(|run| run.start <= at && at <= run.end + line_break_at(text, run.end).len());
+            let Some(index) = run_at(&runs, at).and_then(|index| index.checked_sub(1).filter(is_in).or(Some(index).filter(is_in))) else { return at };
+            let (run, line): (&Range<usize>, &Range<usize>) = (&runs[index], &lines[index]);
             let (end, after) = if is_down {
                 (run.end + line.len() + line_break_at(text, run.end).len(), line_break_at(text, line.end))
             } else {
@@ -156,7 +167,7 @@ impl TextEdit {
         };
         let carets: Carets = self.carets.each(|_, caret| if caret.is_empty() { Caret::at(SourceByte(moved(caret.head().0))) } else { Caret::selecting(SourceByte(moved(caret.anchor().0)), SourceByte(moved(caret.head().0))) });
         let mut editing = Editing::new(text, Vec::new());
-        for (run, line) in &runs {
+        for (run, line) in runs.iter().zip(&lines) {
             // The line and the line end between the two go to the other side
             // of the run.
             let moving: &str = &text[line.clone()];
@@ -201,7 +212,7 @@ impl TextEdit {
             |changes, caret| {
                 // Each caret goes with its lines, the one after the last line
                 // end too.
-                let run: usize = runs.iter().rev().map(|(run, _, _)| run.start).find(|start| *start <= caret.bytes().start).expect("each caret is in a run");
+                let run: usize = runs[runs.partition_point(|(run, _, _)| run.start <= caret.bytes().start) - 1].0.start;
                 let start: usize = changes.map(SourceByte(run), is_down).0;
                 let map = |at: SourceByte| SourceByte(start + at.0 - run);
                 if caret.is_empty() { Caret::at(map(caret.head())) } else { Caret::selecting(map(caret.anchor()), map(caret.head())) }
@@ -221,7 +232,7 @@ impl TextEdit {
             .map(|caret| {
                 let at: usize = caret.head().0;
                 let column: usize = letters::column_at(text, letters::line_start(text, at), at, width);
-                let run: &Range<usize> = runs.iter().find(|run| run.start <= caret.bytes().start && caret.bytes().start <= run.end).expect("each caret is in a run");
+                let run: &Range<usize> = &runs[run_at(&runs, caret.bytes().start).expect("each caret is in a run")];
                 let line: Option<usize> = letters::next_line(text, run.end).or_else(|| letters::line_before(text, run.start));
                 SourceByte(line.map_or(run.start, |line| letters::place_at_column(text, line, column, width)))
             })
@@ -243,6 +254,7 @@ impl TextEdit {
     /// A new line under each caret's line, or over it, and the caret in it.
     pub(crate) fn new_line_by(&mut self, is_under: bool) {
         let text: &str = &self.text;
+        let mut around: AroundCarets<'_> = self.around_carets();
         let list: Vec<Replace> = self
             .carets()
             .iter()
@@ -250,12 +262,12 @@ impl TextEdit {
                 let at: usize = caret.head().0;
                 if is_under {
                     let end: usize = letters::line_end(text, at);
-                    return self.line_after(end..end);
+                    return self.line_after(end..end, &mut around);
                 }
                 match letters::line_before(text, at) {
                     Some(above) => {
                         let end: usize = letters::line_end(text, above);
-                        self.line_after(end..end)
+                        self.line_after(end..end, &mut around)
                     }
                     None => Replace { at: 0..0, new: self.line_break.to_string(), head: 0, stays_at: None },
                 }

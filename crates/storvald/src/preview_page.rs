@@ -4,11 +4,13 @@
 //! would do is missing: a list is empty, and a button does nothing.
 //! Picture: `ui/preview_page.gogo`.
 //!
-//! The file is compiled on a thread when its text first shows, and again
-//! when it, a file it `uses`, or a picture or font file it names is saved.
-//! A save with a mistake leaves the last good page up, with the mistake and
-//! its line over it. Its pictures and fonts are the project's own, read
-//! from its crate's folder as `res://` says.
+//! The file is compiled on a thread when its text first shows, and again at
+//! each letter typed in it or in a file it `uses`, before any save
+//! (`typed_gogo.rs`), and when one of them, or a picture or font file it
+//! names, changes on the disk. A mistake leaves the last good page up, with
+//! the mistake and its line over it; a mistake of a word that is being typed
+//! waits until the person stops. Its pictures and fonts are the project's
+//! own, read from its crate's folder as `res://` says.
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -28,6 +30,7 @@ use turbodot::{FileOnlyPage, PageWithFiles};
 use crate::AppState;
 use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::{folder_of, is_in};
+use crate::typed_gogo::{Texts, TypedGogo};
 use crate::ui::preview_page::{Handler, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 
 /// The outline of each box the line picked in the file's text makes: the
@@ -86,6 +89,17 @@ impl BoxLines {
 /// the pane opens with its page in it. A compile after a save is not
 /// waited for: the page before it stays until it comes.
 const WAIT_FOR_PAGE: Duration = Duration::from_millis(30);
+
+/// How long a frame waits for the page that a letter typed makes: most pages
+/// compile in less, and then change in the frame that shows the letter. A
+/// page that takes longer comes in a later frame.
+const WAIT_FOR_LETTER: Duration = Duration::from_millis(4);
+
+/// How long after the last letter typed its mistake shows.
+///
+/// Needed because a word half typed is a mistake at each letter: shown at
+/// once, it pushed the page down and back as the person typed.
+const MISTAKE_AFTER_SECS: f32 = 0.5;
 
 /// How far from the last click with Pick on a click still counts as a
 /// click again at the same place: a hand that clicks over and over moves
@@ -542,12 +556,15 @@ fn declares_workspace(folder: &Path) -> bool {
 /// folder above it up to the project's: a project's pages name those files
 /// from their `ui` folder, and a page may lie in a folder of it.
 ///
-/// `typed`: the file's text as it is typed beside the page, in place of the
-/// disk's.
+/// `typed`: what the files say that are typed in, in place of the disk's.
 ///
 /// WARNING: reads the disk and compiles: call it on a thread.
-fn compile_file(folder: &Path, path: &str, typed: Option<String>, has_longer_texts: bool) -> Preview {
-    let text: String = match typed.map_or_else(|| std::fs::read_to_string(folder.join(path)), Ok) {
+fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool) -> Preview {
+    let read = |path: &str| -> std::io::Result<String> {
+        let file: PathBuf = folder.join(path);
+        typed.get(&file).map_or_else(|| std::fs::read_to_string(&file), |text| Ok(text.to_string()))
+    };
+    let text: String = match read(path) {
         Ok(text) => text,
         Err(why) => return Preview::without_page(format!("Can't read file: {why}"), Vec::new(), 0),
     };
@@ -562,7 +579,7 @@ fn compile_file(folder: &Path, path: &str, typed: Option<String>, has_longer_tex
     let asked: RefCell<Vec<(String, String)>> = RefCell::new(Vec::new());
     let loader = |name: &str| -> Option<String> {
         let at = |place: &str| if place.is_empty() { name.to_string() } else { format!("{place}/{name}") };
-        let found: Option<(String, String)> = places.iter().map(|place| at(place)).find_map(|used| Some((std::fs::read_to_string(folder.join(&used)).ok()?, used)));
+        let found: Option<(String, String)> = places.iter().map(|place| at(place)).find_map(|used| Some((read(&used).ok()?, used)));
         uses.borrow_mut().push(found.as_ref().map_or_else(|| at(places[0]), |(_, used)| used.clone()));
         if let Some((_, used)) = &found {
             asked.borrow_mut().push((name.to_string(), used.clone()));
@@ -637,6 +654,16 @@ fn compile_file(folder: &Path, path: &str, typed: Option<String>, has_longer_tex
     Preview { page: Some(page), problem, code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
 }
 
+/// Why a file is to be compiled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Due {
+    /// The person typed in it, or in a file it `uses`.
+    Typed,
+    /// It never was, one of its files changed on the disk, or the page is to
+    /// be made in another way.
+    Changed,
+}
+
 /// The page made by one `.gogo` file, beside its text.
 pub struct PreviewPage {
     /// The project's folder.
@@ -647,16 +674,18 @@ pub struct PreviewPage {
     uses: Vec<String>,
     /// The `Preview::stamp` of the page that shows; `None` while none does.
     shown_stamp: Option<u64>,
-    /// The file's text as it is typed beside the page (`text_typed`). `None`:
-    /// nobody typed in it, and the disk has it.
-    typed: Option<String>,
-    /// The file is to be compiled (again): it never was, or it changed.
-    is_compile_due: bool,
-    /// The compile that runs.
-    compiling: Option<Receiver<Preview>>,
+    /// How many changes typed (`TypedGogo::changes`) this page knows of.
+    typed_seen: u64,
+    /// Why the file is to be compiled (again); `None` when it is not.
+    due: Option<Due>,
+    /// The compile that runs, and why it does.
+    compiling: Option<(Receiver<Preview>, Due)>,
+    /// A compile with a mistake of what is being typed, and the seconds until
+    /// it shows (`MISTAKE_AFTER_SECS`).
+    held: Option<(Preview, f32)>,
     /// Where each box of the page that shows was written (`Preview::lines`).
     lines: BoxLines,
-    /// The last save had a mistake: the page from before it shows, and its
+    /// The text has a mistake: the page from before it shows, and its
     /// lines may no longer be the file's.
     has_mistake: bool,
     /// The line of the file picked in its text, whose boxes have an
@@ -710,11 +739,11 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
-    /// line), as the outline follows the box. None while the last save
+    /// line), as the outline follows the box. None while the text
     /// has a mistake.
     ///
     /// Needed so a click on a line of the file's text shows what that line
@@ -863,7 +892,7 @@ impl PreviewPage {
 
     /// Shows why the box picked is as big as it is, as the page's last
     /// layout placed it, and the line each of its words is written on.
-    /// Hidden with no box picked, and while the last save has a mistake:
+    /// Hidden with no box picked, and while the text has a mistake:
     /// its lines may no longer be the file's.
     fn show_why(&mut self, host: &mut Host<AppState>) {
         let Some(node) = self.picked.filter(|_| !self.has_mistake) else {
@@ -915,37 +944,45 @@ impl PreviewPage {
     /// once when it shows, however often it was saved meanwhile.
     pub fn file_changed(&mut self, key: &str) {
         if is_in(&self.path, key) || self.uses.iter().any(|used| is_in(used, key)) {
-            self.is_compile_due = true;
+            self.due = Some(Due::Changed);
         }
     }
 
-    /// The file's text changed beside the page, and says `text` now: the page
-    /// follows the typing.
-    pub fn text_typed(&mut self, text: String) {
-        self.typed = Some(text);
-        self.is_compile_due = true;
+    /// Looks whether the person typed in the file or in one it `uses`: the
+    /// page follows.
+    ///
+    /// Returns whether they did since the last look.
+    fn follow_typing(&mut self, typed: &TypedGogo) -> bool {
+        let since: u64 = std::mem::replace(&mut self.typed_seen, typed.changes());
+        if since == self.typed_seen {
+            return false;
+        }
+        let is_ours: bool = typed.changed_since(since).filter_map(|file| file.strip_prefix(&self.folder).ok()).any(|file| file == Path::new(&self.path) || self.uses.iter().any(|used| file == Path::new(used)));
+        if is_ours {
+            self.due.get_or_insert(Due::Typed);
+        }
+        is_ours
     }
 
     /// Whether what shows may not be the page the file makes now.
     pub fn is_compiling(&self) -> bool {
-        self.is_compile_due || self.compiling.is_some()
+        self.due.is_some() || self.compiling.is_some()
     }
 
-    fn start_compile(&mut self) {
+    fn start_compile(&mut self, why: Due, typed: Texts) {
         let (to_page, of_thread) = mpsc::channel();
         let to_page_from_thread: mpsc::Sender<Preview> = to_page.clone();
         let (folder, path, has_longer_texts): (PathBuf, String, bool) = (self.folder.clone(), self.path.clone(), self.has_longer_texts);
-        let typed: Option<String> = self.typed.clone();
         let started = std::thread::Builder::new().name("storvald-preview".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page_from_thread.send(compile_or_crash(|| compile_file(&folder, &path, typed, has_longer_texts)));
+            let _ = to_page_from_thread.send(compile_or_crash(|| compile_file(&folder, &path, &typed, has_longer_texts)));
         });
         // The OS had no thread to give: the page hears why, as from a
         // compile. An error of the send: the page is gone.
         if let Err(why) = started {
             let _ = to_page.send(Preview::without_page(internal_error(&why.to_string()), Vec::new(), 0));
         }
-        self.compiling = Some(of_thread);
+        self.compiling = Some((of_thread, why));
     }
 
     /// Starts a compile that is due and shows what a compile brought,
@@ -953,18 +990,38 @@ impl PreviewPage {
     fn follow_file(&mut self, host: &mut Host<AppState>, wait: Duration) {
         // One at a time: a file saved while it compiles is compiled again
         // after.
-        if self.is_compile_due && self.compiling.is_none() {
-            self.is_compile_due = false;
-            self.start_compile();
+        if self.compiling.is_none() && let Some(why) = self.due.take() {
+            self.start_compile(why, host.app.typed_gogo.texts());
         }
-        let Some(compiling) = &self.compiling else { return };
+        let Some((compiling, why)) = &self.compiling else { return };
+        let is_typed: bool = *why == Due::Typed;
         let preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
             Err(RecvTimeoutError::Disconnected) => Preview::without_page(internal_error("the compile ended with no answer"), Vec::new(), 0),
         };
         self.compiling = None;
-        self.show(host, preview);
+        if is_typed && preview.page.is_none() && self.shown_stamp.is_some() {
+            self.uses.clone_from(&preview.uses);
+            self.held = Some((preview, MISTAKE_AFTER_SECS));
+        } else {
+            self.held = None;
+            self.show(host, preview);
+        }
+    }
+
+    /// Shows the mistake of what was typed once no letter came for a while
+    /// (`held`), `dt_sec` seconds after the last frame.
+    fn follow_held(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        // A letter typed since: what it makes is on its way.
+        if self.is_compiling() {
+            return;
+        }
+        let Some((_, left_secs)) = &mut self.held else { return };
+        *left_secs -= dt_sec;
+        if *left_secs <= 0.0 && let Some((preview, _)) = self.held.take() {
+            self.show(host, preview);
+        }
     }
 
     /// Shows the page `preview` brought, and its problem over it. With a
@@ -1048,12 +1105,16 @@ impl Page<AppState> for PreviewPage {
         self.follow_file(host, WAIT_FOR_PAGE);
     }
 
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.follow_file(host, Duration::ZERO);
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        let is_typed: bool = self.follow_typing(&host.app.typed_gogo);
+        self.follow_file(host, if is_typed { WAIT_FOR_LETTER } else { Duration::ZERO });
+        self.follow_held(host, dt_sec);
     }
 
-    fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_compiling()
+    /// The typing is asked for too: a file's page may have changed its text in
+    /// this frame after this one looked.
+    fn needs_frames(&self, app: &AppState) -> bool {
+        self.is_compiling() || self.held.is_some() || app.typed_gogo.changes() != self.typed_seen
     }
 
     /// The page shown beside the file was laid out, or this pane was: the
@@ -1090,7 +1151,7 @@ impl Page<AppState> for PreviewPage {
                 // its entrances play, as at a save.
                 if plays && self.shown_stamp.is_some() {
                     self.shown_stamp = None;
-                    self.is_compile_due = true;
+                    self.due = Some(Due::Changed);
                 }
             }
             Handler::PickHovered => {
@@ -1122,7 +1183,7 @@ impl Page<AppState> for PreviewPage {
             // keeping what was done in it: its boxes are the same.
             Handler::LongerTextsToggled(is_on) => {
                 self.has_longer_texts = is_on;
-                self.is_compile_due = true;
+                self.due = Some(Due::Changed);
                 Self::keep_look(host, |look| look.has_longer_texts = is_on);
             }
             // An error: no made-up item fits a row; that repeat shows none.

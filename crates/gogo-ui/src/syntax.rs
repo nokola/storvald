@@ -1,11 +1,15 @@
-//! Colors for the words of a code file a Document shows as text, and of
-//! a Markdown block of code tagged `gogo` or `diff`: what each word of a line is
-//! (`CodeWord`), read by a small scanner of the file's language
-//! (`Syntax`), and the look of each (`CodeColors`).
+//! Colors for the words of a code file a Document shows as text, and of a
+//! Markdown block of code tagged with its language: what each word of a line
+//! is (`CodeWord`), read by a small scanner of the language (`Syntax`), and
+//! the look of each (`CodeColors`).
 //!
-//! Needed so gogo code reads as code, in a `.gogo` file shown as text and
-//! in the docs' examples: its kinds, its properties, its values and its
-//! comments apart at a glance.
+//! Needed so code reads as code, in a file shown as text, in the docs'
+//! examples and in a reply of an AI: its keywords, its names, its strings
+//! and its comments apart at a glance.
+//!
+//! The scanners of `.gogo` and of a change are here, beside the parser whose
+//! keywords the first one reads; every other language is a table of
+//! `gogo_edit::languages`.
 //!
 //! Colors only paint: a colored line takes the room the plain one takes,
 //! so a file colors with no other layout.
@@ -13,6 +17,8 @@
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::parser::KEYWORDS;
 use crate::rich::TextFormat;
+use gogo_edit::Language;
+pub use gogo_edit::{CodeWord, LineState};
 
 /// The language a Document colors its plain text as
 /// (`TextReader::read_code`).
@@ -26,78 +32,56 @@ pub enum Syntax {
     /// The lines a change adds and takes away, as `git diff` writes them
     /// (`diff_words`).
     Diff,
+    /// Any other language (`gogo_edit::languages`): Rust, C#, JSON.
+    Language(&'static Language),
 }
 
 impl Syntax {
     /// What typing in this language asks of the editor: its comments, its
     /// brackets.
-    pub(crate) fn language(self) -> &'static gogo_edit::Language {
+    pub(crate) fn language(self) -> &'static Language {
         match self {
-            Syntax::Gogo => &gogo_edit::Language::GOGO,
-            Syntax::None | Syntax::Diff => &gogo_edit::Language::PLAIN,
+            Syntax::Gogo => &Language::GOGO,
+            Syntax::None | Syntax::Diff => &Language::PLAIN,
+            Syntax::Language(language) => language,
         }
     }
 
-    /// The language a Markdown block of code tagged `tag` is colored as.
+    /// The language a Markdown block of code tagged `tag` is colored as:
+    /// `rust` and `rs`, `c#` and `cs`.
     pub fn of_tag(tag: &str) -> Syntax {
         match tag {
             "gogo" => Syntax::Gogo,
-            "diff" => Syntax::Diff,
-            _ => Syntax::None,
+            "diff" | "patch" => Syntax::Diff,
+            _ => Language::of_tag(tag).map_or(Syntax::None, Syntax::Language),
+        }
+    }
+
+    /// The language the file called `name` is colored as, by its name's
+    /// ending. `Syntax::None` for one gogo does not know.
+    pub fn of_file(name: &str) -> Syntax {
+        let is_a = |ending: &str| name.len() > ending.len() && name.is_char_boundary(name.len() - ending.len()) && name[name.len() - ending.len()..].eq_ignore_ascii_case(ending);
+        if is_a(".gogo") {
+            Syntax::Gogo
+        } else if is_a(".diff") || is_a(".patch") {
+            Syntax::Diff
+        } else {
+            Language::of_file(name).map_or(Syntax::None, Syntax::Language)
         }
     }
 
     /// Calls `each(start, end, word)` for each colored word of `line`, in
-    /// order, by byte; none for `Syntax::None`. `quotes`: as `gogo_words`
-    /// takes it, 0 at a text's first line.
-    pub fn words(self, line: &str, quotes: &mut u8, each: impl FnMut(usize, usize, CodeWord)) {
+    /// order, by byte; none for `Syntax::None`. `state`: what the line starts
+    /// inside of, the default at a text's first line; left as the next line
+    /// starts.
+    pub fn words(self, line: &str, state: &mut LineState, each: impl FnMut(usize, usize, CodeWord)) {
         match self {
             Syntax::None => {}
-            Syntax::Gogo => gogo_words(line, quotes, each),
+            Syntax::Gogo => gogo_words(line, state, each),
             Syntax::Diff => diff_words(line, each),
+            Syntax::Language(language) => language.words(line, state, each),
         }
     }
-}
-
-/// What a word of code is, for its color.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodeWord {
-    /// A word the language keeps for itself: `View`, `when`, `style`,
-    /// `hovered`, `fill`, `true`.
-    Keyword,
-    /// The first word of a line, what the line makes: `Button`, `Label`, a
-    /// widget's name, a text theme's `link`.
-    Kind,
-    /// Any other bare word: a box's name (`copy`), a step's.
-    Name,
-    /// A property's word before its `=`: `width=`, `on:activate=`.
-    Property,
-    /// A word after an `=`: `center`, a handler's name (`FindNext`).
-    Value,
-    /// A word that stands for one written elsewhere: `$accent`,
-    /// `$item.title`, a text's translation key (`/copyText`).
-    Reference,
-    /// A style's name, after its `.`: `ToolPick`.
-    Style,
-    /// Words in quotes: `"Copy"`, `rich"""…"""`.
-    Quoted,
-    /// A number, a size, a color written as one: `12`, `48x48`,
-    /// `#2C2F38`.
-    Number,
-    /// A comment, `// …` to the end of its line, and a number's unit
-    /// (`200ms`, `5%`), dimmed alike.
-    Comment,
-    /// A mark between words: `{`, `}`, `,`, `=`, `.`.
-    Symbol,
-    /// A line a change adds, `+` and all.
-    Added,
-    /// A line a change takes away, `-` and all.
-    Removed,
-}
-
-impl CodeWord {
-    /// How many kinds of word there are.
-    pub const COUNT: usize = 13;
 }
 
 /// The look of each kind of word of code, by its place in `CodeWord`.
@@ -162,7 +146,7 @@ fn is_word_byte(byte: u8) -> bool {
 }
 
 /// Calls `each(start, end, word)` for each colored word of `line`, a line
-/// of a `.gogo` file, in order, by byte. `quotes` is the count of quotes
+/// of a `.gogo` file, in order, by byte. `state` is the count of quotes
 /// that close a string of three or more quotes (`"""`) still open at the
 /// line's start, 0 for none, and is left as the line's end leaves it.
 ///
@@ -174,16 +158,16 @@ fn is_word_byte(byte: u8) -> bool {
 /// it, else a `Keyword` when it is one of the parser's keywords, a `Value`
 /// after an `=`, a `Kind` when it begins its line (or follows `{`), and a
 /// `Name` anywhere else.
-pub fn gogo_words(line: &str, quotes: &mut u8, mut each: impl FnMut(usize, usize, CodeWord)) {
+pub fn gogo_words(line: &str, state: &mut LineState, mut each: impl FnMut(usize, usize, CodeWord)) {
     let bytes: &[u8] = line.as_bytes();
     let mut at: usize = 0;
     // A string of three or more quotes from a line before.
-    if *quotes > 0 {
-        let Some(end) = close_of_quotes(bytes, 0, *quotes) else {
+    if state.0 > 0 {
+        let Some(end) = close_of_quotes(bytes, 0, usize::from(state.0)) else {
             each(0, bytes.len(), CodeWord::Quoted);
             return;
         };
-        *quotes = 0;
+        *state = LineState::default();
         each(0, end, CodeWord::Quoted);
         at = end;
     }
@@ -209,10 +193,10 @@ pub fn gogo_words(line: &str, quotes: &mut u8, mut each: impl FnMut(usize, usize
                 let count: usize = bytes[at..].iter().take_while(|byte| **byte == b'"').count();
                 let start: usize = if at >= 4 && &bytes[at - 4..at] == b"rich" { at - 4 } else { at };
                 let end: usize = if count >= 3 {
-                    match close_of_quotes(bytes, at + count, count as u8) {
+                    match close_of_quotes(bytes, at + count, count) {
                         Some(end) => end,
                         None => {
-                            *quotes = count.min(u8::MAX as usize) as u8;
+                            *state = LineState(count.min(usize::from(u16::MAX)) as u16);
                             bytes.len()
                         }
                     }
@@ -330,8 +314,7 @@ fn end_of_string(bytes: &[u8], mut from: usize) -> usize {
 
 /// The byte after `count` quotes in a row at or after `from`: the end of
 /// a string of three or more quotes. `None` when the line has none.
-fn close_of_quotes(bytes: &[u8], from: usize, count: u8) -> Option<usize> {
-    let count: usize = usize::from(count);
+fn close_of_quotes(bytes: &[u8], from: usize, count: usize) -> Option<usize> {
     let mut at: usize = from;
     while at + count <= bytes.len() {
         if bytes[at..at + count].iter().all(|byte| *byte == b'"') {
@@ -348,10 +331,10 @@ mod tests {
 
     /// The words of `lines`, each with what it is, a line after another.
     fn words_of(lines: &[&str]) -> Vec<(String, CodeWord)> {
-        let mut quotes: u8 = 0;
+        let mut state: LineState = LineState::default();
         let mut out: Vec<(String, CodeWord)> = Vec::new();
         for line in lines {
-            gogo_words(line, &mut quotes, |start, end, word| out.push((line[start..end].to_string(), word)));
+            gogo_words(line, &mut state, |start, end, word| out.push((line[start..end].to_string(), word)));
         }
         out
     }

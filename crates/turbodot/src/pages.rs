@@ -593,8 +593,8 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.rich_word_at(shown, at)
     }
 
-    fn rich_range_rects(&self, shown: gogo_ui::layout::ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
-        self.text.rich_range_rects(shown, bytes, rects);
+    fn rich_range_rects(&self, shown: gogo_ui::layout::ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
+        self.text.rich_range_rects(shown, ranges, rects);
     }
 
     #[inline]

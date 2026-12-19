@@ -15,6 +15,7 @@ use crate::layout::FoundPicture;
 use crate::page::{ImageKey, NodeId, NodeName};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TaskMark, TextFormat, TextRun};
 use crate::units::{Epx, SizeEpx};
+use gogo_edit::LineState;
 pub use gogo_edit::SourceByte;
 
 /// What a block is: how a view lays it out, and what it draws beside its
@@ -226,12 +227,12 @@ struct SourcePiece {
     /// Its words are the text's own letters there.
     is_exact: bool,
     /// A line of code: what it starts inside of, as the line before left
-    /// it (`Syntax::words`' `quotes`); 0 for nothing, and for any other
+    /// it (`Syntax::words`); the default for nothing, and for any other
     /// piece.
     ///
     /// Needed so an edit colors its line alone: the lines before it are not
     /// read to learn whether a string is open there.
-    starts_in: u8,
+    starts_in: LineState,
 }
 
 impl SourceMap {
@@ -259,7 +260,7 @@ impl SourceMap {
         {
             return;
         }
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: 0 });
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: LineState::default() });
     }
 
     /// Notes a line of the text: its words from `words_at` on come from
@@ -268,7 +269,7 @@ impl SourceMap {
     /// code starts inside of.
     ///
     /// WARNING: stops the program past 4 GB of words or of text.
-    pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: u8) {
+    pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: LineState) {
         let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
         let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
         self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in });
@@ -347,7 +348,7 @@ impl SourceMap {
     }
 
     /// What line `line` of code starts inside of (`note_line`).
-    pub(crate) fn starts_in(&self, line: usize) -> u8 {
+    pub(crate) fn starts_in(&self, line: usize) -> LineState {
         self.pieces[line].starts_in
     }
 
@@ -562,6 +563,17 @@ impl Blocks {
         let id: FormatId = self.format_id(format);
         let may_grow: bool = !format.is_isolated && !self.is_last_run_a_link();
         self.push_run(text, id, may_grow);
+    }
+
+    /// Adds `text` to the last block in the format `id` (`format_id`), one
+    /// with no link and not isolated.
+    ///
+    /// Needed by a reader of code, whose words are many and their formats
+    /// few: `push_with` looks for its format among them at every word.
+    pub(crate) fn push_in(&mut self, text: &str, id: FormatId) {
+        if !text.is_empty() {
+            self.push_run(text, id, true);
+        }
     }
 
     /// Adds `text` to the last block as words of the link `link`, in
@@ -1096,7 +1108,7 @@ impl Blocks {
 
     /// `format`'s place in the shared table, added at its end when the
     /// table has no equal format.
-    fn format_id(&mut self, format: &TextFormat) -> FormatId {
+    pub(crate) fn format_id(&mut self, format: &TextFormat) -> FormatId {
         if let Some(place) = self.formats.iter().position(|kept| kept == format) {
             return FormatId::new(place as u16);
         }

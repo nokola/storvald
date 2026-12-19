@@ -2559,6 +2559,49 @@ For goal 5, PROPOSED by Claude, not agreed:
       as were typed, as the Document moved them twice.
     - Not built: a new file, a file renamed or deleted from the tree; what was
       typed and not saved when Storvald itself is ended by force is lost.
+  - RT8.4 SHIPPED 2026-12-19 by Claude: 24 languages, each a
+    table (`crates/gogo-edit/src/languages.rs`), read by one scanner
+    (`colors.rs`); a file's language by its name, a Markdown block's by its tag.
+    - gogo's and a change's scanners stay in `gogo-ui`: the first reads the
+      parser's keywords. So a `gogo` block in a Markdown file that is typed in
+      has no colors; the Markdown as it reads has them.
+    - A megabyte of Rust is read in 12 ms with its colors, 2 ms without, on
+      another thread. The lines in view first was planned for files that take
+      longer than a frame, and is left out: it would win 10 ms on a megabyte,
+      85 ms on 8 MB, the most Storvald opens.
+  - ASKED 2026-12-19 (the user): "also for gogo preview - I'l like it to happen
+    instantly, without having to save"; "check all code for editing for
+    inefficiencies e.g. O(N^2) or exponential complexity, duplicate code, etc.."
+    - The preview. Found: the page of the file that is typed in did follow each
+      letter, 1 to 14 ms later on FanRust's pages, also in a window that draws
+      only the frames the program asks for. A page that `uses` the file typed in
+      waited for its save: `look.gogo` or a file of widgets typed in beside the
+      page. Fixed: what is typed in any open `.gogo` file goes to every page
+      made from it (`crates/storvald/src/typed_gogo.rs`).
+    - With it: the page changes in the frame that shows the letter (a frame
+      waits for it, 4 ms at most; FanRust's largest pages take 11 ms and come a
+      frame later). A word half typed keeps the last good page, and its mistake
+      shows half a second after the last letter: shown at each letter, it
+      pushed the page down and back.
+    - Found and fixed in the editing: `(` typed at 10,000 places took 10 to
+      15 s (each caret read 100 KB, and every closing mark was compared with
+      every caret); 1,100 places selected in one line of 36 KB took 11 s to draw
+      (the line was laid out once for each); lines moved, copied and deleted at
+      many carets compared each caret with each line. `brackets.rs` reads a line
+      once (`LineScan`), and `brackets_at_caret`, which nothing used, is gone.
+    - One line of 1 MB (a minified file) with 28,000 carets: to select them all
+      did not end in 70 s, now 0.3 s; Enter took 45 s, now 12 ms; Ctrl+Right
+      2.2 s, now 3 ms. All places of a text are asked of the text engine at once
+      (`TextMeasure::rich_range_rects` takes many ranges), and found in one walk
+      along each line.
+    - Found by the way and fixed: a Hebrew word selected at the end of a folded
+      line had no highlight (`parley`'s `Selection::geometry` finds none).
+    - PENDING the user - a line of 1 MB still takes 0.5 to 0.7 s a letter, with
+      one caret too, as a line is laid out whole, three times a frame. The way
+      out: the view cuts a very long line into pieces.
+    - Left as it is: lines that both changed are compared again when the bar
+      shows them and when they are answered (0.2 s each at most), as the text
+      may have been typed in between.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

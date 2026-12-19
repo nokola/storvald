@@ -11,8 +11,8 @@ use storvald::file_page::FilePage;
 use storvald::preview_page::PreviewPage;
 use storvald::side_rows::RowKey;
 use storvald::ui::{file_page, preview_page, project_page};
-use storvald::{AppState, UnsavedFile};
-use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
+use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
+use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{FileOnlyPage, Program};
 
@@ -20,6 +20,18 @@ use turbodot::{FileOnlyPage, Program};
 const FILE: file_page::Names = file_page::NAMES;
 
 const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, ..Mods::NONE };
+
+/// Frames as a window draws them: while the program asks for more. After the
+/// last one a window sleeps, and what is not drawn by then shows at the next
+/// touch of the mouse.
+#[track_caller]
+fn frames_asked_for(program: &mut Program<AppState>) {
+    let started: std::time::Instant = std::time::Instant::now();
+    while program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the program comes to rest");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
 
 /// A project with `files` in it, open in Storvald.
 struct Open {
@@ -129,6 +141,35 @@ impl Open {
         self.program.key(key, mods);
         frame(&mut self.program);
         frame(&mut self.program);
+    }
+
+    /// The words drawn on the page that the `.gogo` file at `path` makes.
+    fn preview_words(&mut self, path: &str) -> Vec<String> {
+        self.in_file(path, |_, host| {
+            let mut words: Vec<String> = Vec::new();
+            host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| {
+                host.with_child_page(preview_page::NAMES.page, |_: &mut FileOnlyPage, host| {
+                    words = host.ui.draws.iter().filter_map(|draw| if let Draw::Text { text, .. } = draw { Some(host.ui.page.str(*text).to_string()) } else { None }).collect();
+                });
+            });
+            words
+        })
+    }
+
+    /// Drags the tab of `path` to the right side of the files: it shows beside
+    /// the others.
+    fn dock_beside(&mut self, path: &str) {
+        let ui: &PageUi = content(&self.program);
+        let layout = ui.layout().expect("laid out");
+        let tab: NodeId = (0..ui.page.nodes.len()).map(NodeId::from_index).find(|tab| ui.page.nodes[tab.index()].kind == Kind::Tab && layout.rect(*tab).w > Epx::ZERO && ui.page.descendants(*tab).any(|node| ui.text_of(node) == Some(path))).expect("its tab shows");
+        let pane: RectEpx = layout.rect(self.pane(path).expect("it is open"));
+        let (from, to): (PointEpx, PointEpx) = (layout.rect(tab).center(), PointEpx { x: pane.right() - Epx(20.0), y: pane.center().y });
+        self.program.mouse_moved(from, 5.0, Mods::NONE);
+        self.program.mouse_button(Buttons::PRIMARY, true, from, 5.1, Mods::NONE);
+        self.program.mouse_moved(to, 5.2, Mods::NONE);
+        frame(&mut self.program);
+        self.program.mouse_button(Buttons::PRIMARY, false, to, 5.3, Mods::NONE);
+        frames_asked_for(&mut self.program);
     }
 
     /// The names on the tabs that show a dot, and on those that show a cross.
@@ -570,31 +611,135 @@ fn replace_and_go_to_line() {
 }
 
 /// The page a `.gogo` file makes follows the typing beside it, before any
-/// save.
+/// save, in a window that sleeps when the program asks for no more frames.
+///
+/// Red when the page shows only after a save, or after the next touch of the
+/// mouse.
 #[test]
 fn a_gogo_files_page_follows_the_typing() {
     let mut open: Open = Open::with("typing_gogo", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n")]);
     open.show("menu.gogo");
     open.press("menu.gogo", FILE.code);
     open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(34)..SourceByte(34)));
-    open.type_words("Well, ");
-    assert!(open.text("menu.gogo").contains("\"Well, Hello\""), "{}", open.text("menu.gogo"));
-    let hello = |open: &mut Open| -> Option<String> {
+    frames_asked_for(&mut open.program);
+    let mut typed: String = String::new();
+    for letter in "Well, ".chars() {
+        typed.push(letter);
+        open.program.key(Key::Char(letter), Mods::NONE);
+        frames_asked_for(&mut open.program);
+        assert_eq!(open.preview_words("menu.gogo"), [format!("{typed}Hello")], "after each letter");
+    }
+    assert!(!String::from_utf8_lossy(&open.on_disk("menu.gogo")).contains("Well"), "before any save");
+}
+
+/// A file that a page `uses`, typed in beside that page, changes the page at
+/// each letter, before any save; so does undo.
+///
+/// Red when the page follows its own file alone, and the other one at a save.
+#[test]
+fn a_page_follows_the_typing_in_a_file_it_uses() {
+    let mut open: Open = Open::with("typing_uses", &[("look.gogo", "$hello = \"Hello\"\n"), ("menu.gogo", "uses \"look.gogo\"\nView menu {\n    Label hello text=$hello\n}\n")]);
+    open.show("look.gogo");
+    // Typed in, it keeps its tab when another file is opened.
+    open.type_at_start("look.gogo", " ");
+    open.key(Key::Char('z'), Mods::CTRL);
+    open.show("menu.gogo");
+    open.dock_beside("menu.gogo");
+    assert_eq!(open.preview_words("menu.gogo"), ["Hello"]);
+    open.press("look.gogo", FILE.code);
+    open.in_file("look.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(10)..SourceByte(10)));
+    frames_asked_for(&mut open.program);
+    let mut typed: String = String::new();
+    for letter in "Well, ".chars() {
+        typed.push(letter);
+        open.program.key(Key::Char(letter), Mods::NONE);
+        frames_asked_for(&mut open.program);
+        assert_eq!(open.preview_words("menu.gogo"), [format!("{typed}Hello")], "after each letter");
+    }
+    assert!(!String::from_utf8_lossy(&open.on_disk("look.gogo")).contains("Well"), "before any save");
+    // A word at a time.
+    for _ in 0..2 {
+        open.program.key(Key::Char('z'), Mods::CTRL);
+        frames_asked_for(&mut open.program);
+    }
+    assert_eq!((open.preview_words("menu.gogo"), open.unsaved()), (vec!["Hello".to_string()], Vec::new()), "undone, and on the disk as it is");
+}
+
+/// A word half typed keeps the page before it, and its mistake shows once the
+/// person stops typing.
+///
+/// Red when the mistake shows at each letter, or never.
+#[test]
+fn a_mistake_waits_until_the_typing_stops() {
+    let mut open: Open = Open::with("typing_mistake", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n")]);
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(40)..SourceByte(40)));
+    frames_asked_for(&mut open.program);
+    let problem = |open: &mut Open| -> String {
         open.in_file("menu.gogo", |_, host| {
-            let mut words: Option<String> = None;
+            let mut words: String = String::new();
             host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| {
-                host.with_child_page(preview_page::NAMES.page, |_: &mut FileOnlyPage, host| words = host.ui.page.find("hello").and_then(|node| host.ui.text_of(node)).map(str::to_string));
+                let node: NodeId = preview_page::NAMES.problem.node();
+                if !host.ui.runtime.resolved().gone(&host.ui.page, node) {
+                    words = host.ui.source_of(node).unwrap_or_default().to_string();
+                }
             });
             words
         })
     };
-    let started: std::time::Instant = std::time::Instant::now();
-    while hello(&mut open).as_deref() != Some("Well, Hello") {
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the page follows: {:?}", hello(&mut open));
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        frame(&mut open.program);
+    for letter in ", font_size=40".chars() {
+        open.program.key(Key::Char(letter), Mods::NONE);
+        for _ in 0..6 {
+            frame(&mut open.program);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!((problem(&mut open).as_str(), open.preview_words("menu.gogo")), ("", vec!["Hello".to_string()]), "at `{letter}`");
     }
-    assert!(!String::from_utf8_lossy(&open.on_disk("menu.gogo")).contains("Well"), "before any save");
+    frames_asked_for(&mut open.program);
+    assert_eq!(problem(&mut open), "", "whole");
+    open.type_words(", siz=4");
+    frames_asked_for(&mut open.program);
+    assert!(problem(&mut open).starts_with("menu.gogo:2: error"), "{} in {}", problem(&mut open), open.text("menu.gogo"));
+    open.key(Key::Char('z'), Mods::CTRL);
+    frames_asked_for(&mut open.program);
+    assert_eq!(problem(&mut open), "", "in {}", open.text("menu.gogo"));
+}
+
+/// A file's words have the colors of its language, known by its name, and
+/// keep them while it is typed in; Ctrl+/ puts that language's comment. A
+/// Markdown file being edited has its headings in color; a file of no language
+/// Storvald knows has none.
+///
+/// Red when a file shows in one color, or in another language's.
+#[test]
+fn a_file_has_the_colors_of_its_language() {
+    let files: [(&str, &str); 5] = [("main.rs", "fn main() {}\n"), ("tool.py", "def main(): pass\n"), ("Cargo.toml", "[package]\nname = \"a\"\n"), ("notes.md", "# Plan\n\nWords.\n"), ("LICENSE", "fn main\n")];
+    let mut open: Open = Open::with("typing_colors", &files);
+    // The colored words of the line that says `line`, as it is drawn.
+    let colored = |open: &mut Open, path: &str, line: &str| -> Vec<String> {
+        open.in_file(path, |_, host| {
+            let page = &host.ui.page;
+            let rich = host.ui.draws.iter().find_map(|draw| if let Draw::RichText { rich, .. } = draw && page.rich(*rich).text() == line { Some(page.rich(*rich)) } else { None }).unwrap_or_else(|| panic!("`{line}` shows in {path}"));
+            rich.spans().filter(|(_, format)| rich.format(*format).color.is_some()).map(|(at, _)| rich.text()[at].to_string()).collect()
+        })
+    };
+    open.show("main.rs");
+    assert_eq!(colored(&mut open, "main.rs", "fn main() {}"), ["fn", "main"]);
+    open.type_at_start("main.rs", "pub ");
+    assert_eq!(colored(&mut open, "main.rs", "pub fn main() {}"), ["pub", "fn", "main"]);
+    open.show("tool.py");
+    assert_eq!(colored(&mut open, "tool.py", "def main(): pass"), ["def", "main", "pass"]);
+    open.type_at_start("tool.py", "");
+    open.key(Key::Char('/'), Mods::CTRL);
+    assert_eq!(colored(&mut open, "tool.py", "# def main(): pass"), ["# def main(): pass"]);
+    open.show("Cargo.toml");
+    assert_eq!(colored(&mut open, "Cargo.toml", "name = \"a\""), ["name", "\"a\""]);
+    open.show("notes.md");
+    open.press("notes.md", FILE.edit_toggle);
+    assert_eq!(colored(&mut open, "notes.md", "# Plan"), ["# Plan"]);
+    open.show("LICENSE");
+    assert_eq!(colored(&mut open, "LICENSE", "fn main"), Vec::<String>::new());
 }
 
 /// Draws a file as it is typed in, its bars and a Markdown file's two sides,
@@ -646,4 +791,42 @@ fn typing_is_drawn() {
         frame(&mut open.program);
     }
     draw(&mut open, "gogo");
+}
+
+/// Draws a file of each of many languages, for a person to look at their
+/// colors (`target/pictures/colors_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn colors_are_drawn() {
+    const C_SHARP: &str = "using System;\n\nnamespace Game {\n    /// <summary>A ship.</summary>\n    [Serializable]\n    public sealed class Ship : MonoBehaviour {\n        private const int MAX_SPEED = 0x1F;\n        [SerializeField] private float speed = 4.5f;\n\n        private void Update() {\n            foreach (var part in parts) {\n                part.Move(Vector3.up * speed, $\"at {transform.position}\");\n            }\n            /* Two\n               lines. */\n            if (speed > MAX_SPEED) return;\n        }\n    }\n}\n";
+    const PAGE: &str = "<!DOCTYPE html>\n<!-- A card -->\n<div class=\"card\" id='one'>Tom &amp; Jerry</div>\n<style>\n  .card > a:hover {\n    color: #FF8800;\n    margin: 0 12px;\n  }\n</style>\n<script>\n  const card = document.querySelector('.card');\n  if (card) card.remove(); // gone\n</script>\n";
+    const SCRIPT: &str = "param([string]$Round = 'a')\n\n# Every test, one after another.\nforeach ($name in Get-ChildItem -Path $env:TEMP -Recurse) {\n    Write-Host \"$name is $($name.Length) long\"\n}\n";
+    const PYTHON: &str = "import re\n\n@cached\ndef words(text: str, most: int = 12) -> list:\n    \"\"\"The words of\n    a text.\"\"\"\n    for word in re.findall(r\"\\w+\", text):\n        if len(word) > most:\n            yield f\"{word}\"  # long\n    return None\n";
+    const YAML: &str = "name: Tests\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest # for now\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v4\n      - run: cargo test --workspace\n";
+    let here = |path: &str| std::fs::read_to_string(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(path)).expect("a file of the repository");
+    let files: [(&str, String); 9] = [
+        ("syntax.rs", here("crates/gogo-edit/src/colors.rs").split_at(4200).1.to_string()),
+        ("Ship.cs", C_SHARP.to_string()),
+        ("page.html", PAGE.to_string()),
+        ("build.ps1", SCRIPT.to_string()),
+        ("words.py", PYTHON.to_string()),
+        ("tests.yml", YAML.to_string()),
+        ("Cargo.toml", here("Cargo.toml")),
+        ("part.wgsl", here("crates/gogo-wgpu/src/ui.wgsl")),
+        ("notes.md", here("crates/gogo-edit/README.md")),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(name, text)| (*name, text.as_str())).collect();
+    let mut open: Open = Open::with("typing_colors_drawn", &files);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    for (name, _) in files {
+        open.show(name);
+        if name == "notes.md" {
+            open.press(name, FILE.edit_toggle);
+        }
+        for _ in 0..30 {
+            frame(&mut open.program);
+        }
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("colors_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    }
 }

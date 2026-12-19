@@ -25,7 +25,6 @@ use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FamilyInfo
 use icu_properties::props::BidiClass;
 use icu_properties::CodePointMapData;
 use parley::editing::{Cursor, Selection};
-use parley::layout::Affinity;
 use parley::{Alignment, AlignmentOptions, BaseDirection, Brush, BreakReason, FontContext, FontData, FontFamily, FontFamilyName, Glyph, InlineBox, Layout, LayoutContext, Line, LineHeight, OverflowWrap, PositionedLayoutItem, Run, StyleProperty, TextStyle, VerticalAlign};
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
@@ -1215,6 +1214,10 @@ pub(crate) struct ParleyParts {
     /// format (`KeptParley`).
     rich_layouts: LayoutContext<RunFormat>,
     rich_layout: Layout<RunFormat>,
+    /// What `rich_layout` is the lay-out of, when a question about a text's
+    /// letters laid it out (`TextEngine::lay_out_to_ask`): its key
+    /// (`rich_keys`) and the bits of its width. `None` after any other.
+    asked: Option<(u64, Option<u32>)>,
     /// `build_rich`'s list: each format's style in the lay-out's table, kept
     /// so a rich lay-out allocates no list once it has grown.
     format_styles: Vec<u16>,
@@ -1248,6 +1251,7 @@ impl ParleyParts {
             layout: Layout::new(),
             rich_layouts: LayoutContext::new(),
             rich_layout: Layout::new(),
+            asked: None,
             scaler: ScaleContext::new(),
             run_fonts: RunFonts::default(),
             short_lines: Vec::new(),
@@ -1723,6 +1727,7 @@ impl ParleyParts {
     /// the look to lay out.
     #[allow(clippy::too_many_arguments)]
     fn build_rich(&mut self, rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, default: &Option<Face>, max_width: Option<f32>, breaks_inside_words: bool, direction: BaseDirection, device_families: &[u32], rooms: RichRooms<'_>) {
+        self.asked = None;
         let mut label: LaidFace<'_> = LaidFace::of(faces, default, rich.font);
         let is_lines_look: bool = match rooms {
             RichRooms::Ask => {
@@ -2115,6 +2120,9 @@ fn tab_rooms(text: &str) -> impl Iterator<Item = (usize, usize)> {
     })
 }
 
+/// How wide the mark of a selected line break is, of its letters' height.
+const LINE_BREAK_MARK: f32 = 0.25;
+
 /// The width of `line` as a label counts it: without the space a
 /// wrapped line ends on, with the spaces a paragraph ends on.
 fn line_width<B: Brush>(line: &Line<'_, B>) -> f32 {
@@ -2123,6 +2131,50 @@ fn line_width<B: Brush>(line: &Line<'_, B>) -> f32 {
         BreakReason::Regular | BreakReason::Emergency => metrics.advance - metrics.hanging_advance,
         BreakReason::None | BreakReason::Explicit => metrics.advance,
     }
+}
+
+/// Calls `each` with where the letters of `line` that are in one of `ranges`
+/// start and end, in pixels from the line's first letter: once for letters of
+/// one range side by side. `ranges` are bytes of the letters laid out, in
+/// their order, none over another.
+///
+/// Needed so the thousands of places of a word in one long line are found in
+/// one walk along it.
+///
+/// A line break that a range holds shows as a narrow mark after the line, so
+/// a selected empty line is seen.
+fn places_in_line<B: Brush>(line: &Line<'_, B>, ranges: &[Range<usize>], mut each: impl FnMut(f32, f32)) {
+    let mut x: f32 = 0.0;
+    // The range of the letters being walked over, and where those start.
+    let mut open: Option<(usize, f32)> = None;
+    let mut close = |open: Option<(usize, f32)>, x: f32| {
+        if let Some((_, from)) = open.filter(|(_, from)| *from != x) {
+            each(from, x);
+        }
+    };
+    let range_of = |cluster_end: usize| {
+        // A letter of several bytes is in the range its last byte is in.
+        let at: usize = ranges.partition_point(|bytes| bytes.end < cluster_end);
+        ranges.get(at).filter(|bytes| bytes.start < cluster_end).map(|_| at)
+    };
+    for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+        let range: Option<usize> = range_of(cluster.text_range().end);
+        if range != open.map(|(range, _)| range) {
+            close(open, x);
+            open = range.map(|range| (range, x));
+        }
+        x += cluster.advance();
+    }
+    if line.break_reason() == BreakReason::Explicit
+        && let Some(range) = range_of(line.text_range().end)
+    {
+        if open.map(|(open, _)| open) != Some(range) {
+            close(open, x);
+            open = Some((range, x));
+        }
+        x += line.runs().last().map_or(0.0, |run| run.font_metrics().ascent + run.font_metrics().descent) * LINE_BREAK_MARK;
+    }
+    close(open, x);
 }
 
 /// How far right a draw puts `line` in a box `box_w` wide with `halign`
@@ -2437,6 +2489,7 @@ impl TextEngine {
         }
         self.system_loaded = true;
         self.system_families = self.parley.load_system_fonts();
+        self.parley.asked = None;
         self.forget_unsettled_texts();
         self.system_families.len()
     }
@@ -2461,6 +2514,7 @@ impl TextEngine {
         if !self.parley.add_fallback_font_file(path) {
             return false;
         }
+        self.parley.asked = None;
         self.forget_unsettled_texts();
         true
     }
@@ -2496,6 +2550,7 @@ impl TextEngine {
         }
         self.parley.locale = bcp47.to_string();
         self.parley.language = Language::parse(bcp47).ok();
+        self.parley.asked = None;
         self.measure_cache.clear();
         self.shape_cache.clear();
         self.layouts.clear();
@@ -3053,8 +3108,18 @@ impl TextEngine {
     /// Needed because a draw keeps glyph quads, not `parley`'s lay-out. A
     /// press or a drag on a Document's words asks about one paragraph, and
     /// a lay-out of one paragraph costs well under a millisecond.
+    ///
+    /// Asked again about the same text, it lays nothing out: a line with many
+    /// words selected or found asks once for each, and a line of 36 KB with
+    /// 1,100 of them took 11 seconds.
     fn lay_out_to_ask(&mut self, rich: &RichInLabel<'_>, max_width: Option<Px>) {
+        let (laid, _): (u64, u64) = rich_keys(rich, &self.faces, &self.default_face);
+        let asked: (u64, Option<u32>) = (laid, max_width.map(|width| width.0.to_bits()));
+        if self.parley.asked == Some(asked) {
+            return;
+        }
         self.parley.lay_out_rich(rich, &self.faces, &self.default_face, max_width.map(|width| width.0), max_width.is_some());
+        self.parley.asked = Some(asked);
     }
 
     /// The byte of a rich text's letters that a caret at (`x`, `y`) stands
@@ -3150,28 +3215,46 @@ impl TextEngine {
         text_at(rich.rich, word.start)..text_at(rich.rich, word.end)
     }
 
-    /// Calls `each` with the rectangles the bytes `bytes` of a rich text
-    /// cover, one for each line they are on, the text drawn as
+    /// Calls `each` with the rectangles each of `ranges`, bytes of a rich
+    /// text, covers, one for each line it is on, the text drawn as
     /// `rich_index_at` reads it: x, y, width and height in pixels from the
-    /// text's top left.
+    /// text's top left. The ranges come in the text's order, none over
+    /// another.
     ///
     /// Needed to draw a selection's highlight under its words.
-    #[allow(clippy::too_many_arguments)]
-    pub fn rich_range_rects(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, box_w: Px, halign: u8, bytes: Range<usize>, mut each: impl FnMut(Px, Px, Px, Px)) {
-        if bytes.is_empty() {
+    ///
+    /// Found here and not by `parley` (`Selection::geometry`), which walks the
+    /// text from its start for each range: for 28,000 words found in a line of
+    /// a megabyte that took minutes. It also finds nothing for a Hebrew word
+    /// at the end of a folded line.
+    pub fn rich_range_rects(&mut self, rich: RichInLabel<'_>, max_width: Option<Px>, box_w: Px, halign: u8, ranges: &[Range<usize>], mut each: impl FnMut(Px, Px, Px, Px)) {
+        let has_isolated: bool = rich.rich.formats().iter().any(|format| format.is_isolated);
+        let laid_out = |at: usize| if has_isolated { laid_out_at(rich.rich, at) } else { at };
+        let ranges: Vec<Range<usize>> = ranges.iter().filter(|bytes| !bytes.is_empty()).map(|bytes| laid_out(bytes.start)..laid_out(bytes.end)).collect();
+        if ranges.is_empty() {
             return;
         }
         self.lay_out_to_ask(&rich, max_width);
         let layout: &Layout<RunFormat> = &self.parley.rich_layout;
-        let (start, end): (usize, usize) = (laid_out_at(rich.rich, bytes.start), laid_out_at(rich.rich, bytes.end));
-        let selection: Selection = Selection::new(Cursor::from_byte_index(layout, start, Affinity::Downstream), Cursor::from_byte_index(layout, end, Affinity::Upstream));
         let is_rtl: bool = layout.is_rtl();
         let half_gap: f32 = rich.size.line_gap.0 / 2.0;
-        selection.geometry_with(layout, |rect, line_index| {
-            let Some(line) = layout.get(line_index) else { return };
-            let left: f32 = line_shift(&line, box_w, halign) - line_start(&line, is_rtl);
-            each(Px(rect.x0 as f32 + left), Px(rect.y0 as f32 - half_gap), Px((rect.x1 - rect.x0) as f32), Px((rect.y1 - rect.y0) as f32));
-        });
+        let mut left: &[Range<usize>] = &ranges;
+        for line in layout.lines() {
+            if left.is_empty() {
+                break;
+            }
+            let end: usize = line.text_range().end;
+            let here: &[Range<usize>] = &left[..left.partition_point(|bytes| bytes.start < end)];
+            if !here.is_empty() {
+                let metrics = line.metrics();
+                let (top, bottom): (f32, f32) = (metrics.block_min_coord.min(metrics.content_block_min_coord), metrics.block_max_coord.max(metrics.content_block_max_coord));
+                // The line's first letter, where a draw puts it.
+                let x: f32 = metrics.offset + metrics.inline_min_coord + line_shift(&line, box_w, halign) - line_start(&line, is_rtl);
+                places_in_line(&line, here, |from, to| each(Px(x + from), Px(top - half_gap), Px(to - from), Px(bottom - top)));
+            }
+            // One that goes on into the next line stays.
+            left = &left[here.partition_point(|bytes| bytes.end <= end)..];
+        }
     }
 
     /// Makes the quads of those lines `lines` of `taken` that `kept`

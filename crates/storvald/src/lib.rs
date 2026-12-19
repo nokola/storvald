@@ -91,6 +91,7 @@ pub mod terminal_page;
 mod terminal_signs;
 pub mod text_file;
 pub mod tracker;
+pub mod typed_gogo;
 
 turbodot::built_pages!();
 
@@ -106,6 +107,7 @@ use skills::Skill;
 use system_set::{write_plugin, write_rules};
 use terminal::Terminal;
 use turbodot::gogo::SizeEpx;
+use typed_gogo::TypedGogo;
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -178,6 +180,9 @@ pub struct AppState {
     /// Needed here for the tabs' dots, and for the window, which asks before
     /// it closes over one that cannot be saved.
     pub unsaved_files: Vec<UnsavedFile>,
+    /// What those of them say that are `.gogo` files, for the pages made from
+    /// them. Each file's page tells it.
+    pub typed_gogo: TypedGogo,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
 }
@@ -456,7 +461,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new() };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

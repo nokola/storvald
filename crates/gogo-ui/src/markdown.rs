@@ -26,7 +26,7 @@ use crate::css_color::css_color;
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
-use crate::syntax::{CodeColors, Syntax};
+use crate::syntax::{CodeColors, LineState, Syntax};
 use crate::units::Epx;
 
 /// How each part of Markdown is formatted (`read_markdown`): a format a
@@ -197,7 +197,7 @@ pub(crate) fn task_spots(source: &str, out: &mut Vec<TaskSpot>) {
 /// What `read_markdown` and `read_markdown_in_file` do.
 fn read<'a>(source: &'a str, formats: &'a MarkdownFormats, names: Option<&'a mut dyn FileNames>, out: &'a mut Blocks, sources: Option<&'a mut SourceMap>) -> Result<(), SentenceError> {
     out.clear();
-    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_syntax: Syntax::None, code_quotes: 0, is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
+    let mut reader: Reader<'a> = Reader { out, formats, source, names, sources, at: 0, is_exact: false, error: None, base: Base::Plain, quote_depth: 0, lists: [None; LISTS_KEPT], list_depth: 0, is_item_open: false, strong: 0, emphasis: 0, strikes: 0, spans: Vec::new(), links: 0, link: None, run_link: None, link_count: 0, written: [""; BOXES_COUNTED], box_count: 0, is_in_code_block: false, code_syntax: Syntax::None, code_state: LineState::default(), is_newline_owed: false, table_cells: 0, is_table_head: false, picture: None, picture_depth: 0, picture_words: String::new() };
     for (event, bytes) in Parser::new_ext(source, READ_OPTIONS).into_offset_iter() {
         reader.read(event, bytes);
     }
@@ -274,11 +274,11 @@ struct Reader<'a> {
     box_count: usize,
     is_in_code_block: bool,
     /// The language the block of code being read is tagged with: its words
-    /// show in that language's colors (`gogo`).
+    /// show in that language's colors (`gogo`, `rust`).
     code_syntax: Syntax,
-    /// The quotes that close a string of three or more quotes still open
-    /// at the start of a `gogo` block's next line (`gogo_words`).
-    code_quotes: u8,
+    /// What the next line of a block of code starts inside of
+    /// (`Syntax::words`).
+    code_state: LineState,
     /// A block of code's last line end, held back: written before its
     /// next line, dropped at its end.
     is_newline_owed: bool,
@@ -368,7 +368,7 @@ impl<'a> Reader<'a> {
                     CodeBlockKind::Fenced(info) => Syntax::of_tag(info.split_whitespace().next().unwrap_or("")),
                     _ => Syntax::None,
                 };
-                self.code_quotes = 0;
+                self.code_state = LineState::default();
             }
             Tag::HtmlBlock => {
                 self.is_item_open = false;
@@ -584,17 +584,17 @@ impl<'a> Reader<'a> {
     /// the last block: each word in its color over `format`
     /// (`Syntax::words`), what is between the words in `format`.
     ///
-    /// Needed so a gogo example reads as code wherever Markdown shows it
-    /// (gogo's docs in Storvald, the explanation of an error), and a change
-    /// as a change (an edit in a chat).
+    /// Needed so an example reads as code wherever Markdown shows it (a
+    /// project's docs in Storvald, an AI's reply, the explanation of an
+    /// error), and a change as a change (an edit in a chat).
     fn push_code(&mut self, text: &str, format: &TextFormat) {
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 self.push_words("\n", format);
             }
-            let mut quotes: u8 = self.code_quotes;
+            let mut state: LineState = self.code_state;
             let mut done: usize = 0;
-            self.code_syntax.words(line, &mut quotes, |start, end, word| {
+            self.code_syntax.words(line, &mut state, |start, end, word| {
                 if start > done {
                     self.push_words(&line[done..start], format);
                 }
@@ -605,7 +605,7 @@ impl<'a> Reader<'a> {
             if done < line.len() {
                 self.push_words(&line[done..], format);
             }
-            self.code_quotes = quotes;
+            self.code_state = state;
         }
     }
 

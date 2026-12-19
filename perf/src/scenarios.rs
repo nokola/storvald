@@ -5,11 +5,12 @@
 //! scenario left warm would change the next one's counts.
 
 use turbodot::Program;
-use turbodot::gogo::{self, Key, Mods, NodeId, Phase, RectEpx, SourceByte};
+use turbodot::gogo::syntax::LineState;
+use turbodot::gogo::{self, Key, Mods, NodeId, Phase, RectEpx, SourceByte, Syntax};
 
 use crate::AppState;
 use crate::counts::{Counts, counted};
-use crate::pages::{CodePage, ControlsPage, DockPage, FirstPage, ListPage, PanesPage, megabyte_of_code};
+use crate::pages::{CodePage, ControlsPage, DockPage, FirstPage, ListPage, PanesPage, megabyte_of_code, quarters_of_code};
 use crate::ui::{self, code_page, controls_page, dock_page, first_page, list_page, panes_page};
 use turbodot::gogo::{Epx, PointEpx, SizeEpx};
 
@@ -46,6 +47,7 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "open_code_page", what: "page opens a megabyte of code to type in: it is read and colored, and its first frame", run: open_code_page },
     Scenario { name: "letter_typed", what: "letter is typed into the middle of that code, and the frame after", run: letter_typed },
     Scenario { name: "line_typed", what: "Enter is pressed there, and the frame after", run: line_typed },
+    Scenario { name: "color_code", what: "a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown", run: color_code },
     Scenario { name: "slide_frame", what: "frame while the controls page slides in", run: slide_frame },
     Scenario { name: "leave_and_come_back", what: "controls page leaves and first page comes back, to the end of both anims", run: leave_and_come_back },
 ];
@@ -441,6 +443,21 @@ fn line_typed() -> Counts {
         frame(&mut program);
     });
     assert!(code_len(&program) > len, "a line end, and the spaces before the caret");
+    counts
+}
+
+fn color_code() -> Counts {
+    let quarters: [(Syntax, String); 4] = quarters_of_code();
+    let mut word_count: usize = 0;
+    let counts: Counts = counted(|| {
+        for (syntax, code) in &quarters {
+            let mut state: LineState = LineState::default();
+            for line in code.lines() {
+                syntax.words(line, &mut state, |_, _, _| word_count += 1);
+            }
+        }
+    });
+    assert!(word_count > 80_000, "words of all four have colors: {word_count}");
     counts
 }
 

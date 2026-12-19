@@ -1954,13 +1954,13 @@ impl TextMeasure for EpxMeasure<'_> {
         e.rich_word_at(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, Px(at.x.0 * scale - drawn.x.0), Px(at.y.0 * scale - drawn.top.0))
     }
 
-    /// As `rich_index_at`, for the rectangles of `bytes`.
-    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+    /// As `rich_index_at`, for the rectangles of `ranges`.
+    fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
         let mut e = self.engine.borrow_mut();
         let drawn: DrawnRich<'_> = self.drawn(&mut e, shown);
         let scale: f32 = self.px_per_epx.0;
         let (left, top): (f32, f32) = (drawn.x.0, drawn.top.0);
-        e.rich_range_rects(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, bytes, |x, y, w, h| rects.push(RectEpx::new((left + x.0) / scale, (top + y.0) / scale, w.0 / scale, h.0 / scale)));
+        e.rich_range_rects(drawn.rich, drawn.max_w, drawn.box_w, drawn.halign, ranges, |x, y, w, h| rects.push(RectEpx::new((left + x.0) / scale, (top + y.0) / scale, w.0 / scale, h.0 / scale)));
     }
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {

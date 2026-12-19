@@ -29,6 +29,7 @@ use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, NO_RICH, RichStr, RichText};
 use crate::runtime::{Resolved, TapPlace};
+use crate::syntax::LineState;
 use crate::units::{Epx, PointEpx, RectEpx};
 
 /// How far an item of a list moves in for each list it is in, in ems of
@@ -1680,9 +1681,7 @@ impl DocumentView {
                 self.marks.extend_from_slice(&self.marks_before[shown.marks.0 as usize..shown.marks.1 as usize]);
             } else {
                 let mut marks: Vec<RectEpx> = std::mem::take(&mut self.marks);
-                for (from, to) in here.iter().map(|one| part(*one)) {
-                    self.range_rects(&shown, from as usize, to as usize, at, rich_texts, text, &mut marks);
-                }
+                self.range_rects(&shown, here.iter().map(|(from, to)| ((*from).max(start) - start, (*to).min(end) - start)), at, rich_texts, text, &mut marks);
                 self.marks = marks;
             }
             if start == end && !breaks.is_empty() {
@@ -1760,9 +1759,8 @@ impl DocumentView {
             } else {
                 let (start, end): (usize, usize) = self.letters_of(&shown);
                 let from: usize = self.highlights.partition_point(|(_, to)| *to <= start);
-                for &(place_start, place_end) in self.highlights[from..].iter().take_while(|(place_start, _)| *place_start < end) {
-                    self.range_rects(&shown, place_start.max(start) - start, place_end.min(end) - start, at, rich_texts, text, &mut lit);
-                }
+                let here = self.highlights[from..].iter().take_while(|(place_start, _)| *place_start < end);
+                self.range_rects(&shown, here.map(|(from, to)| ((*from).max(start) - start, (*to).min(end) - start)), at, rich_texts, text, &mut lit);
             }
             self.shown[place].lit = (first as u32, lit.len() as u32);
             self.shown[place].lit_stamp = self.highlight_stamp;
@@ -1772,14 +1770,16 @@ impl DocumentView {
         self.lit_stamp = self.highlight_stamp;
     }
 
-    /// Adds to `out` the rectangles of bytes `from` to `to` of `shown`'s
-    /// letters, from their start, each from its words' top-left.
-    #[allow(clippy::too_many_arguments)]
-    fn range_rects(&self, shown: &ShownBlock, from: usize, to: usize, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
+    /// Adds to `out` the rectangles of `places` of `shown`'s letters, each
+    /// the bytes it starts and ends at, from the letters' start, in their
+    /// order. The rectangles are from the words' top-left.
+    fn range_rects(&self, shown: &ShownBlock, places: impl Iterator<Item = (usize, usize)>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
         let written: &RichText = &rich_texts[shown.rich.index()];
         let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
-        let bytes: std::ops::Range<usize> = self.written_at(shown, from, written)..self.written_at(shown, to, written);
-        text.rich_range_rects(rich, bytes, out);
+        let ranges: Vec<std::ops::Range<usize>> = places.map(|(from, to)| self.written_at(shown, from, written)..self.written_at(shown, to, written)).collect();
+        if !ranges.is_empty() {
+            text.rich_range_rects(rich, &ranges, out);
+        }
     }
 
     /// Where the selection's handles hang from, in the Document's own
@@ -2033,9 +2033,9 @@ impl TextReader {
 
     /// `text`, code in `syntax`'s language, read as `read_plain` reads
     /// it, each word in its color (`syntax::CodeColors`, Godot's script
-    /// editor's): a `.gogo` file's kinds, properties and comments apart
-    /// at a glance. With
-    /// `Syntax::None`, `read_plain`.
+    /// editor's): its keywords, its names, its strings and its comments
+    /// apart at a glance. `Syntax::of_file` knows a file's language by its
+    /// name. With `Syntax::None`, `read_plain`.
     ///
     /// Gotcha: when the Document's colors changed since its reader was
     /// taken (its text turned light), the next frame reads the text
@@ -2101,7 +2101,7 @@ pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap
     let mut at: usize = 0;
     for line in source.split('\n') {
         out.push_block(BlockKind::Line);
-        sources.note_line(out.letters().len(), at, 0);
+        sources.note_line(out.letters().len(), at, LineState::default());
         out.push(line.strip_suffix('\r').unwrap_or(line));
         at += line.len() + 1;
     }
@@ -2118,26 +2118,62 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
     out.clear();
     sources.clear();
     let mut at: usize = 0;
-    let mut quotes: u8 = 0;
+    let mut state: LineState = LineState::default();
+    let mut formats: CodeFormats<'_> = CodeFormats::new(colors);
     for raw in source.split('\n') {
-        sources.note_line(out.letters().len(), at, quotes);
-        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), syntax, colors, &mut quotes, out);
+        sources.note_line(out.letters().len(), at, state);
+        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), syntax, &mut formats, &mut state, out);
         at += raw.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
 }
 
 /// Adds `line`, a line of code with no line end, to `out` as a block, its
-/// words in their colors. `quotes`: as `Syntax::words` takes and leaves it.
-fn read_code_line(line: &str, syntax: crate::syntax::Syntax, colors: &crate::syntax::CodeColors, quotes: &mut u8, out: &mut Blocks) {
+/// words in their colors. `state`: as `Syntax::words` takes and leaves it.
+fn read_code_line(line: &str, syntax: crate::syntax::Syntax, formats: &mut CodeFormats<'_>, state: &mut LineState, out: &mut Blocks) {
     out.push_block(BlockKind::Line);
     let mut written: usize = 0;
-    syntax.words(line, quotes, |start, end, word| {
-        out.push(&line[written..start]);
-        out.push_with(&line[start..end], colors.of(word));
+    syntax.words(line, state, |start, end, word| {
+        if written < start {
+            let plain: FormatId = formats.plain(out);
+            out.push_in(&line[written..start], plain);
+        }
+        let colored: FormatId = formats.of(word, out);
+        out.push_in(&line[start..end], colored);
         written = end;
     });
-    out.push(&line[written..]);
+    if written < line.len() {
+        let plain: FormatId = formats.plain(out);
+        out.push_in(&line[written..], plain);
+    }
+}
+
+/// Where the formats of code's words are among those of the `Blocks` it is
+/// read into: each is looked for once, at its first word.
+///
+/// Needed because a megabyte of code has 50,000 colored words: a look through
+/// the formats at each took half of the time to read it.
+///
+/// WARNING: good for one `Blocks`, until it is cleared.
+struct CodeFormats<'a> {
+    colors: &'a crate::syntax::CodeColors,
+    ids: [Option<FormatId>; crate::syntax::CodeWord::COUNT],
+    plain: Option<FormatId>,
+}
+
+impl<'a> CodeFormats<'a> {
+    fn new(colors: &'a crate::syntax::CodeColors) -> CodeFormats<'a> {
+        CodeFormats { colors, ids: [None; crate::syntax::CodeWord::COUNT], plain: None }
+    }
+
+    fn of(&mut self, word: crate::syntax::CodeWord, blocks: &mut Blocks) -> FormatId {
+        *self.ids[word as usize].get_or_insert_with(|| blocks.format_id(self.colors.of(word)))
+    }
+
+    /// The format of what is between the words.
+    fn plain(&mut self, blocks: &mut Blocks) -> FormatId {
+        *self.plain.get_or_insert_with(|| blocks.format_id(&crate::rich::TextFormat::PLAIN))
+    }
 }
 
 /// How a Document draws its blocks: its own text's words, and the colors

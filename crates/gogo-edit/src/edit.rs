@@ -315,8 +315,24 @@ impl TextEdit {
     /// Forgets each closing mark that came by itself and has no caret before
     /// it any more: from then on it is a mark like any other.
     fn forget_left_pairs(&mut self) {
-        let (text, carets) = (&self.text, &self.carets);
-        self.closed.retain(|pair| text[pair.inner.end..].starts_with(pair.close) && carets.as_slice().iter().any(|caret| caret.bytes().start >= pair.inner.start && caret.bytes().end <= pair.inner.end));
+        let (text, carets): (&str, &[Caret]) = (&self.text, self.carets.as_slice());
+        self.closed.retain(|pair| {
+            // The carets are in order: of those that start in the pair, or
+            // after it, the first one ends first.
+            let first: usize = carets.partition_point(|caret| caret.bytes().start < pair.inner.start);
+            text[pair.inner.end..].starts_with(pair.close) && carets.get(first).is_some_and(|caret| caret.bytes().end <= pair.inner.end)
+        });
+    }
+
+    /// Where the closing marks that came by themselves stand, those `is_it`
+    /// says yes for, in order.
+    ///
+    /// Needed by what asks for each caret: of thousands, none looks through
+    /// all the marks.
+    pub(crate) fn closed_at(&self, is_it: impl Fn(&ClosedPair) -> bool) -> Vec<usize> {
+        let mut places: Vec<usize> = self.closed.iter().filter(|pair| is_it(pair)).map(|pair| pair.inner.end).collect();
+        places.sort_unstable();
+        places
     }
 
     /// The spaces of the lines Enter left blank, for the next edit to take

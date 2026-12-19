@@ -61,6 +61,26 @@ fn a_gogo_block_of_code_is_colored_as_gogo() {
     assert_eq!(blocks[2].1, vec![words("Button ok", &formats.code)], "no tag: code's look alone");
 }
 
+/// A block of code tagged with a language gogo knows shows each word in its
+/// colors, a comment of many lines too, by any of the language's tags: in
+/// the docs of a project, in a reply of Claude.
+///
+/// Red when such a block is one color, a comment ends with its line, or the
+/// next block starts inside what the one before left open.
+#[test]
+fn a_block_of_code_is_colored_as_its_language() {
+    let formats: MarkdownFormats = formats();
+    let colored = |word: CodeWord| TextFormat { color: formats.code_colors.of(word).color, ..formats.code.clone() };
+    let blocks = read("```rust\nfn go(at: u32) { /* one\ntwo */ }\n```\n\n```rs\n/* open\n```\n\n```json\n{ \"a\": 1 }\n```\n\n```brainfuck\nfn go\n```\n");
+    let format_of = |block: usize, start: &str| blocks[block].1.iter().find(|(words, _)| words.starts_with(start)).map(|(_, format)| format.clone()).unwrap_or_else(|| panic!("no run starts with `{start}`: {:?}", blocks[block]));
+    let text: String = blocks[0].1.iter().map(|(words, _)| words.as_str()).collect();
+    assert_eq!(text, "fn go(at: u32) { /* one\ntwo */ }", "the words as written");
+    assert_eq!([format_of(0, "fn"), format_of(0, "go"), format_of(0, "u32"), format_of(0, "two")], [CodeWord::Keyword, CodeWord::Name, CodeWord::Kind, CodeWord::Comment].map(colored));
+    assert_eq!(format_of(1, "/* open"), colored(CodeWord::Comment), "by another of its tags");
+    assert_eq!([format_of(2, "\"a\""), format_of(2, "1")], [CodeWord::Property, CodeWord::Number].map(colored));
+    assert_eq!(blocks[3].1, vec![words("fn go", &formats.code)], "a language gogo does not know: code's look alone");
+}
+
 /// A block of code tagged `diff` shows a change: the lines it adds in one
 /// color, the ones it takes away in another, the files' names and the
 /// places dimmed, and the lines around them in code's look alone.

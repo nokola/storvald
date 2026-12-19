@@ -41,9 +41,9 @@ impl TextMeasure for Counting {
         self.asks.set(self.asks.get() + 1);
         FixedAdvance.measure_rich(rich, font_size, max_width, font)
     }
-    fn rich_range_rects(&self, shown: ShownRich<'_>, bytes: std::ops::Range<usize>, rects: &mut Vec<RectEpx>) {
+    fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
         self.asks.set(self.asks.get() + 1);
-        FixedAdvance.rich_range_rects(shown, bytes, rects);
+        FixedAdvance.rich_range_rects(shown, ranges, rects);
     }
     fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
         self.asks.set(self.asks.get() + 1);
