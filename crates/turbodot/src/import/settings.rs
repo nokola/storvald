@@ -30,6 +30,7 @@
 //! `assets/`; TurboDot's default. `why` gives each setting with the
 //! `file:line` it came from.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -165,6 +166,22 @@ struct SettingsFile {
     files: BTreeMap<String, (Written, u32)>,
 }
 
+/// An `assets.toml`, or its errors; `None` where there is none.
+type SettingsRead = Option<Result<SettingsFile, Vec<Diagnostic>>>;
+
+impl SettingsFile {
+    /// Reads the `assets.toml` at `path`, in `folder` from `assets/`.
+    ///
+    /// Returns its errors, or `None` when there is no file.
+    fn read(path: &Path, folder: &str) -> SettingsRead {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Some(read_settings(&text, path, folder)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(Err(vec![Diagnostic::error("A0101", 0, format!("the file can't be read: {e}")).in_file(&path.display().to_string())])),
+        }
+    }
+}
+
 /// A program's `assets/` folder: its files and its `assets.toml` files.
 #[derive(Debug)]
 pub struct AssetFolder {
@@ -188,26 +205,25 @@ impl AssetFolder {
         let mut errors: Vec<Diagnostic> = Vec::new();
         let mut folders: Vec<PathBuf> = vec![root.to_path_buf()];
         while let Some(folder) = folders.pop() {
-            if folder.join(".ignore").is_file() {
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            let mut entries: Vec<(PathBuf, bool)> = entries.flatten().map(|entry| (entry.path(), is_folder(&entry))).collect();
+            if entries.iter().any(|(path, is_folder)| !is_folder && path.file_name().is_some_and(|name| name == ".ignore")) {
                 continue;
             }
-            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-            let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
             entries.sort();
-            for path in entries {
-                if path.is_dir() {
+            for (path, is_folder) in entries {
+                if is_folder {
                     folders.push(path);
                     continue;
                 }
                 let inside: String = inside_of(root, &path);
                 let name: &str = inside.rsplit('/').next().unwrap_or(&inside);
                 if name == SETTINGS_FILE {
-                    match std::fs::read_to_string(&path) {
-                        Ok(text) => match read_settings(&text, &path, folder_of(&inside)) {
-                            Ok(file) => settings.push(file),
-                            Err(mut e) => errors.append(&mut e),
-                        },
-                        Err(e) => errors.push(Diagnostic::error("A0101", 0, format!("the file can't be read: {e}")).in_file(&path.display().to_string())),
+                    match SettingsFile::read(&path, folder_of(&inside)) {
+                        Some(Ok(file)) => settings.push(file),
+                        Some(Err(mut e)) => errors.append(&mut e),
+                        // Deleted since the folder was listed.
+                        None => {}
                     }
                 } else if kind_of(name).is_some() {
                     files.push(inside);
@@ -236,12 +252,7 @@ impl AssetFolder {
     /// The settings of the file at `inside` (its path from `assets/`,
     /// `/` between folders): each decided on its own, as the module says.
     pub fn settings_of(&self, inside: &str) -> AssetSettings {
-        AssetSettings {
-            svg: self.decide(inside, |w| w.svg, SvgAs::Outlines),
-            picture_scales: self.decide(inside, |w| w.picture_scales.clone(), vec![1.0, 2.0]),
-            loading: self.decide(inside, |w| w.loading, Loading::Eager),
-            load_group: self.decide(inside, |w| w.load_group.clone(), None),
-        }
+        decided(&self.settings, inside)
     }
 
     /// The warnings of the settings: a rule, or a file's entry, that
@@ -263,45 +274,72 @@ impl AssetFolder {
         }
         out
     }
+}
 
-    /// One setting of `inside`: the first place that writes it, nearest
-    /// folder first, else `default`.
-    fn decide<T>(&self, inside: &str, get: impl Fn(&Written) -> Option<(T, u32)>, default: T) -> Setting<T> {
-        let mut folder: &str = folder_of(inside);
-        loop {
-            if let Some(file) = self.settings.iter().find(|s| s.folder == folder) {
-                let rel: &str = relative_to(folder, inside).unwrap_or(inside);
-                let at = |line: u32| From::Line { file: file.path.clone(), line };
-                if let Some((value, line)) = file.files.get(rel).and_then(|(w, _)| get(w)) {
-                    return Setting { value, from: at(line) };
-                }
-                for rule in file.rules.iter().rev() {
-                    if rule.files.is_match(rel)
-                        && let Some((value, line)) = get(&rule.written)
-                    {
-                        return Setting { value, from: at(line) };
-                    }
-                }
-                if let Some((value, line)) = get(&file.all) {
-                    return Setting { value, from: at(line) };
-                }
-            }
-            if folder.is_empty() {
-                return Setting { value: default, from: From::Default };
-            }
-            folder = folder_of(folder);
-        }
+/// Every setting of the file at `inside` (its path from `assets/`), by
+/// `settings`: the `assets.toml` files of its folder and of those above it,
+/// others among them or not.
+fn decided(settings: &[impl Borrow<SettingsFile>], inside: &str) -> AssetSettings {
+    AssetSettings {
+        svg: decide(settings, inside, |w| w.svg, SvgAs::Outlines),
+        picture_scales: decide(settings, inside, |w| w.picture_scales.clone(), vec![1.0, 2.0]),
+        loading: decide(settings, inside, |w| w.loading, Loading::Eager),
+        load_group: decide(settings, inside, |w| w.load_group.clone(), None),
     }
 }
 
-/// The settings of files anywhere on the disk, each read from the
-/// `assets/` folder it is in, each folder read once.
+/// One setting of `inside`: the first place that writes it, nearest
+/// folder first, else `default`.
+fn decide<T>(settings: &[impl Borrow<SettingsFile>], inside: &str, get: impl Fn(&Written) -> Option<(T, u32)>, default: T) -> Setting<T> {
+    for folder in folders_up(inside) {
+        let Some(file) = settings.iter().map(Borrow::borrow).find(|file| file.folder == folder) else { continue };
+        let rel: &str = relative_to(folder, inside).unwrap_or(inside);
+        let at = |line: u32| From::Line { file: file.path.clone(), line };
+        if let Some((value, line)) = file.files.get(rel).and_then(|(w, _)| get(w)) {
+            return Setting { value, from: at(line) };
+        }
+        for rule in file.rules.iter().rev() {
+            if rule.files.is_match(rel)
+                && let Some((value, line)) = get(&rule.written)
+            {
+                return Setting { value, from: at(line) };
+            }
+        }
+        if let Some((value, line)) = get(&file.all) {
+            return Setting { value, from: at(line) };
+        }
+    }
+    Setting { value: default, from: From::Default }
+}
+
+/// The folder of `inside` and each one above it, nearest first; the last is
+/// `assets/` itself, "".
+fn folders_up(inside: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(folder_of(inside)), |folder| (!folder.is_empty()).then(|| folder_of(folder)))
+}
+
+/// Whether `entry` is a folder, or a link to one.
+///
+/// Needed because the list of a folder says so already: a question to the
+/// disk for each file takes a tenth of a millisecond on Windows, half a
+/// second for the pictures of a large game.
+fn is_folder(entry: &std::fs::DirEntry) -> bool {
+    entry.file_type().map_or_else(|_| entry.path().is_dir(), |kind| if kind.is_symlink() { entry.path().is_dir() } else { kind.is_dir() })
+}
+
+/// The settings of files anywhere on the disk, each by the `assets.toml`
+/// files above it, up to the top of the `assets/` folder it is in. Each of
+/// those is read once.
 ///
 /// Needed by a tool that imports a project's files one by one (Storvald's
-/// previews): a file's settings come from every `assets.toml` above it.
+/// previews, at each letter typed in a page): `AssetFolder::read` lists
+/// every file of the folder.
 #[derive(Default)]
 pub struct SettingsOfFiles {
-    folders: Vec<(PathBuf, Result<AssetFolder, Vec<Diagnostic>>)>,
+    /// Each folder a file was asked about in, and the `assets/` it is in.
+    assets: Vec<(PathBuf, Option<PathBuf>)>,
+    /// The `assets.toml` of each folder that was looked in.
+    read: Vec<(PathBuf, SettingsRead)>,
 }
 
 impl SettingsOfFiles {
@@ -309,20 +347,33 @@ impl SettingsOfFiles {
     /// `assets/` folder that has an `assets.toml` at its top.
     ///
     /// Returns `None` for a file in no such folder (TurboDot's defaults
-    /// then), or the folder's settings errors.
+    /// then), or the errors of the `assets.toml` files above it.
     pub fn settings_of(&mut self, path: &Path) -> Option<Result<AssetSettings, Vec<Diagnostic>>> {
-        let root: PathBuf = assets_folder_of(path)?;
-        let at: usize = match self.folders.iter().position(|(r, _)| *r == root) {
-            Some(at) => at,
+        let own_folder: &Path = path.parent()?;
+        let root: PathBuf = match self.assets.iter().find(|(folder, _)| folder == own_folder) {
+            Some((_, root)) => root.clone(),
             None => {
-                self.folders.push((root.clone(), AssetFolder::read(&root)));
-                self.folders.len() - 1
+                let root: Option<PathBuf> = assets_folder_of(path);
+                self.assets.push((own_folder.to_path_buf(), root.clone()));
+                root
             }
-        };
-        Some(match &self.folders[at].1 {
-            Ok(folder) => Ok(folder.settings_of(&inside_of(&root, path))),
-            Err(errors) => Err(errors.clone()),
-        })
+        }?;
+        let inside: String = inside_of(&root, path);
+        let places: Vec<PathBuf> = folders_up(&inside).map(|folder| root.join(folder)).collect();
+        for (place, folder) in places.iter().zip(folders_up(&inside)) {
+            if !self.read.iter().any(|(of, _)| of == place) {
+                self.read.push((place.clone(), SettingsFile::read(&place.join(SETTINGS_FILE), folder)));
+            }
+        }
+        let (mut settings, mut errors): (Vec<&SettingsFile>, Vec<Diagnostic>) = (Vec::new(), Vec::new());
+        for (_, file) in self.read.iter().filter(|(of, _)| places.contains(of)) {
+            match file {
+                Some(Ok(file)) => settings.push(file),
+                Some(Err(e)) => errors.extend(e.iter().cloned()),
+                None => {}
+            }
+        }
+        Some(if errors.is_empty() { Ok(decided(&settings, &inside)) } else { Err(errors) })
     }
 }
 
@@ -558,6 +609,39 @@ mod tests {
         assert!(tree.why(&root).contains("load_group is not set    (levels/forest/assets.toml:5)\n"), "from the folder the command runs in: {}", tree.why(&root));
         assert_eq!(tree.picture_scales.from, From::Default);
         assert!(assets.warnings().is_empty(), "{:?}", assets.warnings());
+    }
+
+    /// The settings of one file, read with no list of its folder, are those of
+    /// the whole folder.
+    ///
+    /// Red when a folder above it is passed, or when a mistake in a folder the
+    /// file is not in hides its picture.
+    #[test]
+    fn the_settings_of_one_file_are_those_of_its_folder() {
+        let root: PathBuf = folder(&[
+            ("assets.toml", "loading = \"lazy\"\n\n[[rule]]\nfiles = \"levels/**\"\nsvg = \"picture\"\n"),
+            ("icons/save.svg", ""),
+            ("levels/assets.toml", "load_group = \"levels\"\n"),
+            ("levels/forest/deep/assets.toml", "[file.\"tree.svg\"]\npicture_scales = [3]\n"),
+            ("levels/forest/deep/tree.svg", ""),
+            ("levels/forest/deep/bush.svg", ""),
+        ]);
+        let assets: AssetFolder = AssetFolder::read(&root).expect("reads");
+        let mut of_files: SettingsOfFiles = SettingsOfFiles::default();
+        for file in assets.files() {
+            assert_eq!(of_files.settings_of(&root.join(file)).expect("in `assets/`").expect("no mistake"), assets.settings_of(file), "{file}");
+        }
+        assert_eq!(assets.settings_of("levels/forest/deep/tree.svg").picture_scales.value, [3.0]);
+        assert!(of_files.settings_of(&root.with_file_name("elsewhere.svg")).is_none());
+
+        std::fs::write(root.join("levels/assets.toml"), "colour = 1\n").expect("written");
+        assert!(AssetFolder::read(&root).is_err());
+        let mut of_files: SettingsOfFiles = SettingsOfFiles::default();
+        assert!(of_files.settings_of(&root.join("icons/save.svg")).expect("in `assets/`").is_ok());
+        for file in ["levels/forest/deep/tree.svg", "levels/forest/deep/bush.svg"] {
+            let errors: Vec<Diagnostic> = of_files.settings_of(&root.join(file)).expect("in `assets/`").expect_err("the mistake above it");
+            assert_eq!(errors.iter().map(|e| e.code.as_str()).collect::<Vec<_>>(), ["A0102"], "{file}");
+        }
     }
 
     /// Two rules that match one file: the later one wins, and `why`

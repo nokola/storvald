@@ -1493,10 +1493,32 @@ impl ProjectPage {
             // Letters typed before the project was looked through.
             self.show_go_to(host);
         }
+        self.close_gone(host, &read.gone_files);
         self.show_rows(host);
         if let Some(left) = self.left.take() {
             self.show_as_left(host, &left);
         }
+    }
+
+    /// Closes the files `gone`, open when Storvald was closed and deleted
+    /// since. One with typing that was not saved stays: that is all there is of
+    /// it.
+    ///
+    /// Needed here, and not where the open files come back (`loaded`): the disk
+    /// is asked about each, 3 ms for 25 of them, before the window shows.
+    fn close_gone(&mut self, host: &mut Host<AppState>, gone: &[String]) {
+        let unsaved: Vec<&str> = host.app.unsaved_in(&self.folder).collect();
+        let gone: Vec<&String> = gone.iter().filter(|path| self.open_files.contains(path) && !unsaved.contains(&path.as_str()) && !self.can_open(path)).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for path in &gone {
+            self.free_page(host, path);
+        }
+        self.open_files.retain(|path| !gone.contains(&path));
+        self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
+        self.show_open_files(host);
+        self.show_file_pages(host, false);
     }
 
     /// Puts the page as it was left: the selected row, and where the tree
@@ -1558,12 +1580,16 @@ impl Page<AppState> for ProjectPage {
         self.ai_folders.system = host.app.claude_folder.clone();
         // Those that ended while the project's tab was closed.
         host.app.terminals.retain(|terminal| terminal.project != self.folder || !terminal.has_ended());
+        let mut asked_about: Vec<String> = Vec::new();
         if let Some(left) = &self.left {
             let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
             let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();
             host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
-            self.open_files = left.open_files.iter().filter(|path| self.can_open(path)).cloned().collect();
+            // Those that are gone close once the thread that reads the rows
+            // says so (`close_gone`). Not a chat: its page would begin anew.
+            self.open_files = left.open_files.iter().filter(|path| session_of_chat(path).is_none() || self.can_open(path)).cloned().collect();
+            asked_about = self.open_files.iter().filter(|path| !is_carried(path) && session_of_chat(path).is_none()).cloned().collect();
             // One that is gone too: what was typed in it is all there is.
             let unsaved: Vec<String> = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
             for path in &unsaved {
@@ -1579,7 +1605,7 @@ impl Page<AppState> for ProjectPage {
             self.show_file_pages(host, true);
         }
         let top: Option<String> = self.left.as_ref().and_then(|left| left_key(&left.top_row.as_ref()?.key).path().map(str::to_string));
-        self.reading = Some((Reading::shown(self.ai_folders.clone(), ProjectPage::open_folders(host), top, self.todos_before.clone()), self.reads_of_rows));
+        self.reading = Some((Reading::shown(self.ai_folders.clone(), ProjectPage::open_folders(host), top, self.todos_before.clone(), asked_about), self.reads_of_rows));
         host.files.watch(&self.folder);
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);

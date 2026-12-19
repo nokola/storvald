@@ -194,7 +194,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
 | PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-16: measured (the letters' hinting first, then the Markdown read); the read moved to the file's thread (`TextReader`, `set_read_text`); unhinted letters and letters on threads tried and CUT by the user | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
-| PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:red'>TODO</span> PENDING - the user's choice: about 70 ms, or under 60 with panes that fill in late; ASKED 2026-12-19 | DESIGN | a window with many files open shows twice as late as one with a small file |
+| PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-19: 17 ms sooner, the preview and the first screen of a long file in the first frame; the letters stay as they are (the user: "no, skip - ok as-is for now") | DESIGN | a window with many files open shows twice as late as one with a small file |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -1903,7 +1903,7 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
 - The window is shown at its own size once (made hidden, shown after
   it is sized).
 
-- P2 · <span style='color:red'>TODO</span> · **PF19: Five files and 20 tabs come on screen at 111 ms.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **PF19: Five files and 20 tabs come on screen at 111 ms.**
   The user, 2026-12-19: "What would it take to get first paint for the five
   + tabs back to under 60ms? Answer without implementing and qait for me to
   discuss this speciifc one."
@@ -1969,6 +1969,35 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     - PROPOSED as 5: a file's first screen is colored and shown first, the
       rest after. Hardly sooner on screen, but a very long file is in the
       first frame too.
+  - DECIDED 2026-12-19 (the user): the preview with the files and the
+    settings "sounds good - fix"; the letters "no, skip - ok as-is for now";
+    the 13 ms "yes"; the visible part first "yes".
+  - SHIPPED 2026-12-19 (Claude):
+    - The settings of a picture come from the `assets.toml` files above it
+      alone (`SettingsOfFiles`). The user: "why reading settings take 5 ms?
+      seems excessive". It was: the whole folder was listed, and the disk
+      asked about each file in it, 0.1 ms each. A build's list of the folder
+      (`AssetFolder::read`) asks no more either. A mistake in an
+      `assets.toml` that a picture is not under hides it no longer.
+    - A `.gogo` file that comes back at a start is compiled while the window
+      is made: no frame waits for it (was 13 to 17 ms).
+    - Whether each open file is still there is asked by the thread that reads
+      the project's rows (was 3 ms for 25 files, before the window).
+    - A text over 128 KB shows with the colors of its first 64 KB, and all of
+      it after (`TextReader::read_code_start`). The 1 MB of JSON in one line
+      is in the first frame now; it came later in most starts.
+    - Found on the way: letters cut off at their pane's edge counted in full,
+      so the CPU rendered the window's boxes twice at every start, and six
+      times with five files. Each time takes 0.5 to 2.6 ms. The pictures are
+      the same, byte for byte.
+    - Measured with windows, old and new in turns, 10 starts each, before that
+      last fix, on a busier PC than the table above: five files 104 to 88 ms,
+      with the folders and 20 tabs 115 to 98, a `.gogo` file alone 82 to 74.
+      With no window, all of it: 8 to 15 ms less, one file 1.
+    - The estimate of 70 ms was wrong: it counted the letters' 10 to 15 ms,
+      and too much for the rest. What is left over one tiny file: the
+      letters' first drawing, about 20 ms; the page with 25 tabs and its open
+      folders, 5; the five texts, 7.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the

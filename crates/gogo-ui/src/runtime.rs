@@ -5775,7 +5775,15 @@ impl Runtime {
         let is_markdown: bool = read.is_markdown();
         let syntax: crate::syntax::Syntax = read.syntax;
         match self.document_sources.iter_mut().find(|kept| kept.node == node) {
-            Some(kept) if kept.is_same(&text, is_markdown, syntax, folder) => return,
+            // The colors of the rest of it (`TextReader::read_code_start`): what
+            // was selected and typed in it stays.
+            Some(kept) if kept.is_same(&text, is_markdown, syntax, folder) => {
+                if !kept.is_start || read.is_start {
+                    return;
+                }
+                kept.is_start = false;
+                kept.read = Some(read);
+            }
             Some(kept) => {
                 kept.source = text;
                 kept.wrote(is_markdown, syntax, folder, Some(read));
@@ -6362,19 +6370,19 @@ impl Runtime {
             if !kept.is_owed {
                 continue;
             }
-            kept.is_owed = false;
+            (kept.is_owed, kept.is_start) = (false, false);
             let source: &str = kept.text();
             let (blocks, sources): (&mut crate::blocks::Blocks, &mut crate::blocks::SourceMap) = view.start_read();
             let code: Option<&crate::syntax::CodeColors> = kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None);
             #[cfg(feature = "markdown")]
             match (kept.formats.as_ref().filter(|_| kept.is_markdown), code) {
                 (Some(formats), _) => crate::markdown::read_markdown_mapped(source, formats, blocks, sources),
-                (None, Some(code)) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                (None, Some(code)) => crate::document::read_code(source, kept.syntax, code, usize::MAX, blocks, sources),
                 (None, None) => crate::document::read_plain(source, blocks, sources),
             }
             #[cfg(not(feature = "markdown"))]
             match code {
-                Some(code) => crate::document::read_code(source, kept.syntax, code, blocks, sources),
+                Some(code) => crate::document::read_code(source, kept.syntax, code, usize::MAX, blocks, sources),
                 None => crate::document::read_plain(source, blocks, sources),
             }
             view.end_read();
@@ -9717,6 +9725,8 @@ fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentVie
     if changes.is_empty() {
         return false;
     }
+    // What the lines after its colored part start inside of is not known.
+    kept.is_owed |= kept.is_start;
     if !kept.is_owed {
         let look: crate::document::edit::LineLook<'_> = crate::document::edit::LineLook { syntax: kept.syntax, colors: kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None) };
         kept.is_owed = !view.splice(editing.text.text(), &changes, look, rich_texts);
@@ -9755,6 +9765,8 @@ struct DocumentSource {
     syntax: crate::syntax::Syntax,
     /// The colors code was last read in: others read it again.
     code: Option<crate::syntax::CodeColors>,
+    /// Only its first part has its colors (`TextReader::read_code_start`).
+    is_start: bool,
     /// Written since the last frame: the frame reads it.
     is_owed: bool,
     /// The formats of its parts it was last read in: others read it again.
@@ -9815,6 +9827,7 @@ impl DocumentSource {
             folder: folder.map(Path::to_path_buf),
             is_markdown,
             code: read.as_ref().and_then(|read| read.code.clone()),
+            is_start: read.as_ref().is_some_and(|read| read.is_start),
             syntax,
             is_owed: true,
             #[cfg(feature = "markdown")]
@@ -9848,6 +9861,7 @@ impl DocumentSource {
             self.folder = folder.map(Path::to_path_buf);
         }
         self.is_owed = true;
+        self.is_start = read.as_ref().is_some_and(|read| read.is_start);
         self.read = read;
         // Its places were places of the text before, and so was its undo.
         self.edit = None;

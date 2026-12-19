@@ -780,6 +780,72 @@ fn code_is_colored_while_it_is_typed() {
     assert_eq!(color_of(&fx, "Label two"), kind);
 }
 
+/// A large file shows with the colors of its first part, and the others come
+/// after: no line moves then, and what was typed and selected meanwhile stays.
+///
+/// Red when the second read is dropped as the same text, when it takes the
+/// selection or the undo along, or when a letter typed before it leaves the
+/// rest of the file with no colors.
+#[test]
+fn the_colors_of_the_rest_come_after_the_first() {
+    const TEXT: &str = "Label one\nLabel two\nLabel three\n";
+    let mut fx: Fx = Fx::new("");
+    let doc: NodeId = fx.doc();
+    // `None`: plain. A line with two words has a run for each.
+    let colors = |fx: &Fx| -> Vec<bool> {
+        let lines = fx.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(fx.page.rich(*rich)) } else { None });
+        lines.filter(|line| line.text().starts_with("Label")).map(|line| line.format(line.runs()[0].format).color.is_some()).collect()
+    };
+    let places = |fx: &Fx| -> Vec<RectEpx> { fx.draws.iter().filter_map(|draw| if let Draw::RichText { rect, .. } = draw { Some(*rect) } else { None }).collect() };
+    let read = |fx: &mut Fx, colored: usize| fx.rt.text_reader(&fx.page, doc).read_code_start(TEXT.to_string(), gogo_ui::Syntax::Gogo, colored);
+    let start: gogo_ui::ReadText = read(&mut fx, 10);
+    fx.rt.set_read_text(&mut fx.page, doc, start.clone());
+    fx.frame();
+    assert_eq!(colors(&fx), [true, false, false]);
+    let before: Vec<RectEpx> = places(&fx);
+    fx.rt.select_places(doc, SourceByte(6)..SourceByte(9));
+    fx.frame();
+    let whole: gogo_ui::ReadText = read(&mut fx, usize::MAX);
+    fx.rt.set_read_text(&mut fx.page, doc, whole);
+    fx.frame();
+    assert_eq!(colors(&fx), [true; 3]);
+    assert_eq!((places(&fx), fx.rt.selected_places(doc)), (before, Some(SourceByte(6)..SourceByte(9))));
+    fx.rt.set_read_text(&mut fx.page, doc, start.clone());
+    fx.frame();
+    assert_eq!(colors(&fx), [true; 3], "a start of what shows whole is nothing new");
+
+    let mut fx: Fx = Fx::new("");
+    fx.rt.set_read_text(&mut fx.page, doc, start);
+    fx.frame();
+    fx.click(0, 9, Mods::NONE);
+    fx.type_text("s");
+    assert_eq!((fx.source(), colors(&fx)), ("Label ones\nLabel two\nLabel three\n", vec![true; 3]));
+    fx.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((fx.source(), colors(&fx)), (TEXT, vec![true; 3]));
+}
+
+/// A file that is one very long line: the pieces it is cut into are the same
+/// with the colors of its start alone.
+#[test]
+fn a_long_line_has_the_colors_of_its_start() {
+    let text: String = "{\"a\": 12}, ".repeat(3_000);
+    let mut fx: Fx = Fx::new("");
+    let doc: NodeId = fx.doc();
+    let syntax: gogo_ui::Syntax = gogo_ui::Syntax::of_file("data.json");
+    let mut seen: Vec<(Vec<String>, bool)> = Vec::new();
+    for colored in [200, usize::MAX] {
+        let read: gogo_ui::ReadText = fx.rt.text_reader(&fx.page, doc).read_code_start(text.clone(), syntax, colored);
+        fx.rt.set_read_text(&mut fx.page, doc, read);
+        fx.frame();
+        let first: RichStr<'_> = fx.draws.iter().find_map(|draw| if let Draw::RichText { rich, .. } = draw && fx.page.rich(*rich).text().starts_with('{') { Some(fx.page.rich(*rich)) } else { None }).expect("the line's start");
+        let is_colored = |from: usize| first.spans().any(|(range, format)| range.start >= from && first.format(format).color.is_some());
+        assert!(is_colored(0) && first.text().len() > 1_000);
+        seen.push((fx.lines(), is_colored(1_000)));
+    }
+    assert_eq!(seen[0].0, seen[1].0, "cut in the same places");
+    assert_eq!((seen[0].1, seen[1].1), (false, true));
+}
+
 /// A text read on a thread that is changed before it showed once, as a file
 /// with typing that was kept, shows with the change, and Ctrl+Z takes it back.
 ///

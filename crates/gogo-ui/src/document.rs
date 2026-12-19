@@ -2060,8 +2060,24 @@ impl TextReader {
     /// taken (its text turned light), the next frame reads the text
     /// again itself, in the new colors.
     pub fn read_code(&self, text: String, syntax: crate::syntax::Syntax) -> ReadText {
-        let mut read: ReadBlocks = ReadBlocks { syntax, code: (syntax != crate::syntax::Syntax::None).then(|| self.code.clone()), ..ReadBlocks::default() };
-        read_code(&text, syntax, &self.code, &mut read.blocks, &mut read.sources);
+        self.read_code_start(text, syntax, usize::MAX)
+    }
+
+    /// `text` as `read_code` reads it, with the colors of its first `colored`
+    /// bytes alone: what comes after them is plain until `read_code`'s read of
+    /// the same text is shown.
+    ///
+    /// Needed for a large file: its colors take 10 to 20 ms a megabyte, its
+    /// lines alone 2. A thread hands out this read first and the whole one
+    /// after it, and the first screen shows at once. Nothing moves when the
+    /// other colors come: a color takes no room.
+    ///
+    /// Gotcha: once the text is typed in, or its colors change, the next frame
+    /// reads all of it itself.
+    pub fn read_code_start(&self, text: String, syntax: crate::syntax::Syntax, colored: usize) -> ReadText {
+        let is_code: bool = syntax != crate::syntax::Syntax::None;
+        let mut read: ReadBlocks = ReadBlocks { syntax, code: is_code.then(|| self.code.clone()), is_start: is_code && colored < text.len(), ..ReadBlocks::default() };
+        read_code(&text, syntax, &self.code, colored, &mut read.blocks, &mut read.sources);
         ReadText { text, read }
     }
 }
@@ -2100,6 +2116,8 @@ pub(crate) struct ReadBlocks {
     pub(crate) syntax: crate::syntax::Syntax,
     /// The colors it was colored in; `None` for a text not colored.
     pub(crate) code: Option<crate::syntax::CodeColors>,
+    /// Only its first part has its colors (`TextReader::read_code_start`).
+    pub(crate) is_start: bool,
 }
 
 impl ReadBlocks {
@@ -2128,8 +2146,8 @@ pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap
 
 /// Reads `source`, code in `syntax`'s language, into `out` as `read_plain`
 /// does, each word that is a keyword, a kind, a property and so on in its
-/// format of `colors`.
-pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &crate::syntax::CodeColors, out: &mut Blocks, sources: &mut SourceMap) {
+/// format of `colors`: those in its first `colored` bytes.
+pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &crate::syntax::CodeColors, colored: usize, out: &mut Blocks, sources: &mut SourceMap) {
     if syntax == crate::syntax::Syntax::None {
         return read_plain(source, out, sources);
     }
@@ -2139,7 +2157,12 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
     let mut state: LineState = LineState::default();
     let mut formats: CodeFormats<'_> = CodeFormats::new(colors);
     for raw in source.split('\n') {
-        read_code_line(raw.strip_suffix('\r').unwrap_or(raw), at, syntax, &mut formats, &mut state, out, sources);
+        let line: &str = raw.strip_suffix('\r').unwrap_or(raw);
+        if at < colored {
+            read_start_of_code_line(line, colored - at, at, syntax, &mut formats, &mut state, out, sources);
+        } else {
+            read_plain_line(line, at, out, sources);
+        }
         at += raw.len() + 1;
     }
     sources.end(out.letters().len(), source.len());
@@ -2199,14 +2222,21 @@ impl<'a> PiecesOut<'a> {
 /// Adds `line`, a line of code with no line end, to `out` as a block, its
 /// words in their colors. `state`: as `Syntax::words` takes and leaves it.
 /// `at`: the byte of the text it starts at, for `sources`.
-#[allow(clippy::too_many_arguments)]
 fn read_code_line(line: &str, at: usize, syntax: crate::syntax::Syntax, formats: &mut CodeFormats<'_>, state: &mut LineState, out: &mut Blocks, sources: &mut SourceMap) {
+    read_start_of_code_line(line, usize::MAX, at, syntax, formats, state, out, sources);
+}
+
+/// `read_code_line`, with the colors of the line's first `colored` bytes
+/// alone.
+#[allow(clippy::too_many_arguments)]
+fn read_start_of_code_line(line: &str, colored: usize, at: usize, syntax: crate::syntax::Syntax, formats: &mut CodeFormats<'_>, state: &mut LineState, out: &mut Blocks, sources: &mut SourceMap) {
+    let colored: &str = &line[..line.floor_char_boundary(colored)];
     if line.len() > pieces::MOST_WHOLE {
         // Read whole, and cut after: a piece may start in the middle of a
         // string or of a word.
         let mut cut: PiecesOut<'_> = PiecesOut::new(line, at, *state, out, sources);
         let mut written: usize = 0;
-        syntax.words(line, state, |start, end, word| {
+        syntax.words(colored, state, |start, end, word| {
             let plain: FormatId = formats.plain(cut.out);
             cut.push(written, start, Some(plain));
             let colored: FormatId = formats.of(word, cut.out);
@@ -2220,7 +2250,7 @@ fn read_code_line(line: &str, at: usize, syntax: crate::syntax::Syntax, formats:
     sources.note_line(out.letters().len(), at, *state, false);
     out.push_block(BlockKind::Line);
     let mut written: usize = 0;
-    syntax.words(line, state, |start, end, word| {
+    syntax.words(colored, state, |start, end, word| {
         if written < start {
             let plain: FormatId = formats.plain(out);
             out.push_in(&line[written..start], plain);

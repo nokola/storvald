@@ -861,7 +861,7 @@ mod tests {
 
         fn read(&mut self, text: &str) {
             let (blocks, sources): (&mut Blocks, &mut SourceMap) = self.view.start_read();
-            crate::document::read_code(text, self.syntax, &self.colors, blocks, sources);
+            crate::document::read_code(text, self.syntax, &self.colors, usize::MAX, blocks, sources);
             self.view.end_read();
         }
 

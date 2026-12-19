@@ -5708,6 +5708,12 @@ host.frame(0.0);
   about 12 ms for a megabyte with the reading, and now and then a word in
   the color of another kind. The language also says what Ctrl+/ and a typed
   bracket do in a Document that is typed in.
+- **A large file of code shows its first screen at once.**
+  `reader.read_code_start(text, syntax, 64 * 1024)` colors the first 64 KB
+  alone and leaves the rest plain, which takes about 2 ms a megabyte. Show
+  that, then the whole `read_code` of the same text when the thread has it:
+  no line moves, as a color takes no room, and what was selected or typed
+  meanwhile stays.
 - **In a `.gogo` file** (`Syntax::Gogo`) the colors tell a keyword (`View`,
   `when`, `hovered`, `true`), the kind that begins a line (`Button`, a
   widget's name), a name (`copy`), a property before its `=`, a word

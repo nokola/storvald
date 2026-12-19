@@ -195,6 +195,8 @@ pub(crate) struct Read {
     /// What each file that was counted tracks. A read of what shows may
     /// not come to all of them; a read of everything does.
     pub counted: HashMap<String, Option<Progress>>,
+    /// Those of the open files asked about that are not there.
+    pub gone_files: Vec<String>,
     /// Of a read of everything (`Reading::everything`): the project's
     /// files, all of them counted.
     pub todo_files: Option<TodoFiles>,
@@ -215,7 +217,9 @@ impl Reading {
     ///
     /// Needed from there: those are the files in view. `todos` are the ones
     /// the list Todos shows before the project was looked through.
-    pub fn shown(folders: AiFolders, open: HashSet<String>, top: Option<String>, todos: Vec<String>) -> Reading {
+    ///
+    /// Says which of the files `open_files` are gone.
+    pub fn shown(folders: AiFolders, open: HashSet<String>, top: Option<String>, todos: Vec<String>, open_files: Vec<String>) -> Reading {
         Reading::start(folders, open, move |folders, open| {
             let started: Instant = Instant::now();
             let folder: &Path = &folders.project;
@@ -224,7 +228,8 @@ impl Reading {
             let first: usize = rows.iter().position(|row| Some(&row.path) == top.as_ref()).unwrap_or(0);
             let in_view_first = todos.iter().chain(rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_todo_file(&row.path)).map(|row| &row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
             let counted: HashMap<String, Option<Progress>> = in_view_first.map(|(_, path)| (path.clone(), count(folder, path))).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), counted, todo_files: None }
+            let gone_files: Vec<String> = open_files.into_iter().filter(|path| !folder.join(path).is_file()).collect();
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), counted, gone_files, todo_files: None }
         })
     }
 
@@ -239,7 +244,7 @@ impl Reading {
             // The rows hold files git ignores too, in a folder that is open.
             let of_rows = rows.iter().filter(|row| row.is_file && is_todo_file(&row.path) && !todo_files.files.contains(&row.path)).map(|row| &row.path);
             let counted: HashMap<String, Option<Progress>> = todo_files.files.iter().chain(of_rows).map(|path| (path.clone(), count(folder, path))).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), counted, todo_files: Some(todo_files) }
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), counted, gone_files: Vec::new(), todo_files: Some(todo_files) }
         })
     }
 
@@ -304,7 +309,7 @@ mod tests {
         sums.sort();
         assert_eq!(sums, [(String::new(), 66, 6), (".claude".to_string(), 100, 1), ("docs".to_string(), 75, 4), ("docs/old".to_string(), 0, 1)]);
         assert_eq!(read.counted["target/doc/todo.md"].map(|progress| progress.total()), Some(1), "its own row, in an open folder, says it");
-        assert!(read.is_there && !Reading::shown(folders(folder.join("nowhere")), HashSet::new(), None, Vec::new()).take(Duration::from_secs(20)).expect("the read ends").is_there);
+        assert!(read.is_there && !Reading::shown(folders(folder.join("nowhere")), HashSet::new(), None, Vec::new(), Vec::new()).take(Duration::from_secs(20)).expect("the read ends").is_there);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

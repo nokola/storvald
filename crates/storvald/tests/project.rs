@@ -1186,6 +1186,92 @@ fn files_side_by_side_are_read_together_and_are_there_in_the_first_frame() {
     assert!((0..20).any(is_whole_at_once), "in the first frame");
 }
 
+/// A start on the project in `folder` with `open_files` open, as JSON, and
+/// `more` of what `tabs.json` says of it. No frame was made yet.
+fn started_with(folder: &Path, open_files: &str, more: &str) -> Program<AppState> {
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("started");
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("the folder can be made");
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":{open_files}{more}}}]}}"#, folder.display().to_string());
+    std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
+    storvald::program(Start { data_folder: Some(data), ..Start::default() }).expect("the pages can be shown")
+}
+
+/// A `.gogo` file that comes back at a start is compiled while the window is
+/// made, and the first frame has its page.
+///
+/// Red when the first frame starts the compile: the window waited 15 ms for it.
+#[test]
+fn a_preview_is_compiled_before_the_first_frame() {
+    let folder: PathBuf = project("early_preview");
+    write(&folder, "ui/first.gogo", "View first {\n    Label a text=\"one\"\n}\n");
+    let shows_at_once = |_: i32| {
+        let mut program: Program<AppState> = started_with(&folder, r#"["ui/first.gogo"]"#, "");
+        assert_eq!(in_preview(&mut program, "ui/first.gogo", |preview, _| preview.is_compiling()), Some(true), "before any frame");
+        frame(&mut program, 0.0);
+        in_preview(&mut program, "ui/first.gogo", |preview, _| preview.is_compiling()) == Some(false) && in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.preview).w > Epx::ZERO)
+    };
+    assert!((0..20).any(shows_at_once), "in the first frame");
+}
+
+/// A file that was open and is deleted since has no tab at the next start,
+/// behind another or in view. One with typing that was not saved has.
+///
+/// Red when its tab shows "Missing file", or when the pane that showed it is
+/// empty.
+#[test]
+fn a_file_deleted_meanwhile_has_no_tab_at_the_next_start() {
+    let folder: PathBuf = project("deleted");
+    let open: &str = r#"["Cargo.toml","gone.md","docs/gone.rs","readme.md"]"#;
+    let layout = |picked: usize| format!(r#","temporary_file":"gone.md","layout":{{"panes":{{"row":[{{"width":300,"tabs":["sidePane"]}},{{"fill":1,"name":"editors","tabs":["file:Cargo.toml","file:gone.md","file:docs/gone.rs","file:readme.md"],"picked":{picked}}}]}}}}"#);
+    for picked in [0, 1, 3] {
+        let mut program: Program<AppState> = started_with(&folder, open, &layout(picked));
+        rest(&mut program);
+        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        assert_eq!((page.open_files(), page.temporary_file()), (["Cargo.toml".to_string(), "readme.md".to_string()].as_slice(), None), "{picked}");
+        assert_eq!(content(&program).rows(PROJECT.open_files).len(), 2);
+        let shown: String = shown_path(&program).expect("a file shows");
+        assert!(picked == 1 || shown == ["Cargo.toml", "", "", "readme.md"][picked], "{picked}: {shown}");
+        read_file_to_the_end(&mut program, &shown);
+        assert!(["[package]", "# Moon Lander"].contains(&file_shows(&mut program, &shown).1.as_str()));
+    }
+}
+
+/// A large file shows its first screen, in its colors, before all of it was
+/// read; it is typed in once it was.
+///
+/// Red when its pane stays empty for that long, when a letter can be typed in
+/// the part that all of it replaces, or when the rest stays plain.
+#[test]
+fn a_large_file_shows_its_first_screen_first() {
+    let folder: PathBuf = project("large");
+    let text: String = "fn name() -> u32 { 12 }\n".repeat(60_000);
+    write(&folder, "src/large.rs", &text);
+    let mut program: Program<AppState> = started_with(&folder, r#"["src/large.rs"]"#, "");
+    // How long its text is now, and whether it is still read.
+    let shows = |program: &mut Program<AppState>| in_file(program, "src/large.rs", |file, host| (host.ui.source_of(FILE.code).map(str::len), file.is_reading()));
+    for _ in 0..4000 {
+        frame(&mut program, 1.0 / 60.0);
+        if shows(&mut program).0.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(shows(&mut program), (Some(text.len()), true), "all its lines, with the read going on");
+    let type_in_it = |program: &mut Program<AppState>, t: f64| {
+        let at: PointEpx = in_file(program, "src/large.rs", |_, host| rect(host.ui, FILE.code).center());
+        tap_at(program, at, t);
+        program.key(Key::Char('x'), Mods::NONE);
+        frame(program, 1.0 / 60.0);
+    };
+    type_in_it(&mut program, 2.0);
+    assert_eq!(shows(&mut program).0, Some(text.len()));
+    read_file_to_the_end(&mut program, "src/large.rs");
+    assert_eq!(shows(&mut program), (Some(text.len()), false));
+    type_in_it(&mut program, 4.0);
+    assert_eq!(shows(&mut program), (Some(text.len() + 1), false));
+}
+
 /// The middle of the tab named `name`, as it shows above an open file's
 /// pane: right of the tree, whose rows have titles too.
 fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {

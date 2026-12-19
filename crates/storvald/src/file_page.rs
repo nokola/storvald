@@ -44,6 +44,14 @@ pub use editing::OnDisk;
 /// large one, and a drive that is asleep, come a few frames later.
 const WAIT_FOR_FILE: Duration = Duration::from_millis(10);
 
+/// A longer text shows before all of it has its colors (`Answer::Start`). One
+/// of this length has them in about 2 ms.
+const COLORED_AT_ONCE: usize = 128 * 1024;
+
+/// How much of it has them then: more than the tallest pane shows, of lines as
+/// long as it is wide.
+const COLORED_FIRST: usize = 64 * 1024;
+
 /// The largest text that shows. All of it is read into blocks, on the
 /// file's thread, and its words are laid out near the view only.
 const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
@@ -136,7 +144,10 @@ fn syntax_of(path: &Path) -> Syntax {
 ///
 /// WARNING: reads the disk, decodes pictures and reads texts into blocks:
 /// call it on a thread.
-pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &TextReader) -> FileContent {
+///
+/// `show_start`: gets a long text as soon as its first screen can be shown,
+/// before the rest of it has its colors.
+pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &TextReader, show_start: impl FnOnce(ReadText)) -> FileContent {
     let note = |words: String| FileContent::Note(words, None);
     let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return note(GONE_NOTE.to_string()) };
     // Before its bytes: one written in between is read again.
@@ -168,7 +179,13 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
         };
     }
     match TextFile::of(bytes) {
-        Some(file) => text_content(path, OnDisk::of(&file, stamp), markdown, code),
+        Some(file) => {
+            let on_disk: OnDisk = OnDisk::of(&file, stamp);
+            if on_disk.text.len() > COLORED_AT_ONCE && !is_markdown(&ending) {
+                show_start(code.read_code_start(on_disk.text.to_string(), syntax_of(path), COLORED_FIRST));
+            }
+            text_content(path, on_disk, markdown, code)
+        }
         // A sound of a program's `assets/` has its import settings.
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file."), settings()),
     }
@@ -178,10 +195,15 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
 /// Markdown as it reads, any other text in the colors of its language.
 fn text_content(path: &Path, on_disk: OnDisk, markdown: &TextReader, code: &TextReader) -> FileContent {
     let text: String = on_disk.text.to_string();
-    match ending_of(path).as_str() {
-        "md" | "markdown" => FileContent::Markdown(markdown.read_markdown(text), Some(on_disk)),
-        _ => FileContent::Text(code.read_code(text, syntax_of(path)), on_disk),
+    if is_markdown(&ending_of(path)) {
+        return FileContent::Markdown(markdown.read_markdown(text), Some(on_disk));
     }
+    FileContent::Text(code.read_code(text, syntax_of(path)), on_disk)
+}
+
+/// Whether a file whose name ends with `ending` shows as it reads.
+fn is_markdown(ending: &str) -> bool {
+    matches!(ending, "md" | "markdown")
 }
 
 /// The longer side, in pixels, an SVG opened as a file is drawn at, at
@@ -358,6 +380,12 @@ struct Find {
 
 /// What a read of the file brought.
 enum Answer {
+    /// A long text with the colors of its first screen alone. All of it comes
+    /// after (`Content`).
+    ///
+    /// Needed because a file of 1 MB has its colors in 10 to 20 ms: its pane
+    /// stood empty for that long.
+    Start(Box<ReadText>),
     /// The file, to show in full.
     Content(Box<FileContent>),
     /// What an earlier run of Storvald kept of it: the text the typing began
@@ -610,6 +638,8 @@ impl FilePage {
         let has_source: bool = self.has_source;
         let kept: Option<PathBuf> = if has_source { None } else { host.app.kept_typing.place_of(&self.unsaved_file()) };
         self.waits_for_typing = kept.is_some();
+        // A place further down, and what shows already, wait for all of it.
+        let is_start_shown: bool = self.disk.is_none() && self.line_due.is_none() && self.place_due.is_none();
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
@@ -622,7 +652,15 @@ impl FilePage {
                         let began_with: OnDisk = OnDisk { text: Arc::from(kept.on_disk), encoding: kept.encoding, stamp: None, is_exact: true };
                         Answer::Typed(Box::new(text_content(&file, began_with, &markdown, &code)), kept.typed, OnDisk::read(&file))
                     }
-                    None => Answer::Content(Box::new(read_file(&project, &file, &markdown, &code))),
+                    None => {
+                        let show_start = |read: ReadText| {
+                            if is_start_shown {
+                                // An error: the page is gone.
+                                let _ = to_page.send(Answer::Start(Box::new(read)));
+                            }
+                        };
+                        Answer::Content(Box::new(read_file(&project, &file, &markdown, &code, show_start)))
+                    }
                 },
             });
         });
@@ -639,6 +677,11 @@ impl FilePage {
         }
         let Some(reading) = &self.reading else { return };
         let answer: Answer = match reading.recv_timeout(wait) {
+            Ok(Answer::Start(read)) => match reading.try_recv() {
+                Ok(whole) => whole,
+                // Not yet: the next frames ask.
+                Err(_) => return self.show_start(host, *read),
+            },
             Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => return,
             Err(RecvTimeoutError::Disconnected) => Answer::Content(Box::new(FileContent::Note("Storvald can't read this file now.".to_string(), None))),
@@ -646,6 +689,8 @@ impl FilePage {
         self.reading = None;
         self.waits_for_typing = false;
         match answer {
+            // Comes first, and was taken above.
+            Answer::Start(_) => {}
             Answer::Typed(content, typed, now) => {
                 self.show_content(host, *content);
                 self.bring_back(host, &typed, now);
@@ -909,16 +954,34 @@ impl FilePage {
         }
     }
 
+    /// Shows the first screen of a long text, to read alone: all of it comes a
+    /// moment later, and is what is typed in (`show_content`).
+    fn show_start(&self, host: &mut Host<AppState>, read: ReadText) {
+        host.ui.set_visible(NAMES.text, true);
+        host.ui.set_visible(NAMES.code, true);
+        host.ui.runtime.set_prop(NAMES.code, prop::EDITABLE, false);
+        host.ui.set_read_text(NAMES.code, read);
+    }
+
+    /// Makes the page beside a `.gogo` file's text, once: it compiles the file
+    /// from then on. `is_start`: before the first frame
+    /// (`PreviewPage::with_others`).
+    fn make_preview(&mut self, host: &mut Host<AppState>, is_start: bool) {
+        if std::mem::replace(&mut self.has_preview, true) {
+            return;
+        }
+        let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
+        host.nav.show_child_page(NAMES.preview, "preview", move || PreviewPage::new(folder, path).with_others(is_start));
+    }
+
     /// Shows `content` in its box and hides the others. A `.gogo` file's
-    /// text has its page beside it, made at its first show.
+    /// text has its page beside it, made at its first show at the latest.
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
         let is_preview: bool = matches!(content, FileContent::Text(..)) && is_gogo(&self.path);
         host.ui.set_visible(NAMES.split, is_preview);
         host.ui.set_visible(NAMES.preview, is_preview);
-        if is_preview && !self.has_preview {
-            self.has_preview = true;
-            let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
-            host.nav.show_child_page(NAMES.preview, "preview", move || PreviewPage::new(folder, path));
+        if is_preview {
+            self.make_preview(host, false);
         }
         self.is_markdown_file = matches!(content, FileContent::Markdown(..));
         self.is_markdown = self.is_markdown_file;
@@ -1003,6 +1066,11 @@ impl Page<AppState> for FilePage {
             self.waits_until = Some(Instant::now() + WAIT_FOR_FILE);
         }
         self.follow_file(host, if self.is_with_others { Duration::ZERO } else { WAIT_FOR_FILE });
+        // Its page is made while the window is. Not from what the disk holds
+        // when something else was typed: that would show first.
+        if self.is_with_others && is_gogo(&self.path) && !self.waits_for_typing {
+            self.make_preview(host, true);
+        }
     }
 
     /// Takes what a read brought, and finds the words of the find bar again in

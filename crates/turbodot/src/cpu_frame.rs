@@ -114,6 +114,7 @@ pub(crate) struct CpuRenderer {
     clips: Vec<[i32; 4]>,
     /// Letters not yet copied in, and the box around each text of them.
     waiting: Vec<Letter>,
+    /// What shows of it: a letter outside its clip is in none.
     waiting_boxes: Vec<[i32; 4]>,
     quads: Vec<GlyphQuad>,
     /// One rich label's underlines and backgrounds.
@@ -309,7 +310,7 @@ impl CpuRenderer {
                             self.facts.not_drawn.big_letters += 1;
                             continue;
                         }
-                        self.add_letter(*quad, color.0, clip);
+                        self.add_letter(*quad, color.0, clip, false);
                     }
                     self.quads = quads;
                     self.cut_text = cut;
@@ -373,7 +374,7 @@ impl CpuRenderer {
                             self.facts.not_drawn.big_letters += 1;
                             continue;
                         }
-                        self.add_letter(*quad, rich.format(quad.format).color_in(*color).0, clip);
+                        self.add_letter(*quad, rich.format(quad.format).color_in(*color).0, clip, false);
                     }
                     self.quads = quads;
                     self.run_rects = run_rects;
@@ -393,10 +394,7 @@ impl CpuRenderer {
                     let quad: GlyphQuad = GlyphQuad { x: Px(x.round()), y: Px(y.round()), w: Px(w.round()), h: Px(h.round()), uv, ..glyph };
                     let clip: [i32; 4] = self.clip();
                     self.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
-                    self.add_letter(quad, tint.0, clip);
-                    if let Some(letter) = self.waiting.last_mut() {
-                        letter.is_tint = true;
-                    }
+                    self.add_letter(quad, tint.0, clip, true);
                 }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
                 Draw::CheckMark { rect, color, thickness } => {
@@ -452,8 +450,7 @@ impl CpuRenderer {
     /// rendered: a box drawn after a text (a dialog over a page) would
     /// come out under that text's letters.
     fn before_box(&mut self, r: [f32; 4], text: &TextEngine) {
-        let (left, top, right, bottom): (i32, i32, i32, i32) = (r[0].floor() as i32, r[1].floor() as i32, (r[0] + r[2]).ceil() as i32, (r[1] + r[3]).ceil() as i32);
-        if !self.waiting_boxes.iter().any(|w| left < w[2] && right > w[0] && top < w[3] && bottom > w[1]) {
+        if !self.is_over_letters(r) {
             return;
         }
         self.render_part(text);
@@ -463,6 +460,13 @@ impl CpuRenderer {
             let clip: [i32; 4] = self.clips[index];
             self.push_clip(clip);
         }
+    }
+
+    /// Whether what shows of a box at `r` covers letters that wait.
+    fn is_over_letters(&self, r: [f32; 4]) -> bool {
+        let clip: [i32; 4] = self.clip();
+        let (left, top, right, bottom): (i32, i32, i32, i32) = ((r[0].floor() as i32).max(clip[0]), (r[1].floor() as i32).max(clip[1]), ((r[0] + r[2]).ceil() as i32).min(clip[2]), ((r[1] + r[3]).ceil() as i32).min(clip[3]));
+        self.waiting_boxes.iter().any(|w| left < w[2] && right > w[0] && top < w[3] && bottom > w[1])
     }
 
     fn fill_box(&mut self, r: [f32; 4], radii: [f32; 4], color: [u8; 4], border: f32, border_color: [u8; 4], text: &TextEngine) {
@@ -502,14 +506,23 @@ impl CpuRenderer {
         self.ctx().stroke_path(&path);
     }
 
-    /// A letter of the text whose box was pushed last.
-    fn add_letter(&mut self, quad: GlyphQuad, color: [u8; 4], clip: [i32; 4]) {
-        let (left, top): (i32, i32) = (quad.x.0 as i32, quad.y.0 as i32);
-        let (right, bottom): (i32, i32) = (left + quad.w.0 as i32, top + quad.h.0 as i32);
+    /// A letter of the text whose box was pushed last. One that `clip` hides
+    /// is dropped.
+    ///
+    /// Needed so a name cut off at the side pane's edge is not under the box
+    /// beside it: each box over waiting letters renders the boxes once more
+    /// (`before_box`), 1 to 2 ms of a window's first picture.
+    fn add_letter(&mut self, quad: GlyphQuad, color: [u8; 4], clip: [i32; 4], is_tint: bool) {
+        let (x, y): (i32, i32) = (quad.x.0 as i32, quad.y.0 as i32);
+        let (left, top): (i32, i32) = (x.max(clip[0]), y.max(clip[1]));
+        let (right, bottom): (i32, i32) = ((x + quad.w.0 as i32).min(clip[2]), (y + quad.h.0 as i32).min(clip[3]));
+        if left >= right || top >= bottom {
+            return;
+        }
         if let Some(b) = self.waiting_boxes.last_mut() {
             *b = [b[0].min(left), b[1].min(top), b[2].max(right), b[3].max(bottom)];
         }
-        self.waiting.push(Letter { quad, color, clip, is_tint: false });
+        self.waiting.push(Letter { quad, color, clip, is_tint });
     }
 }
 
@@ -592,7 +605,28 @@ pub fn debug_cpu_picture_of_lists(lists: &dyn DrawLists, text: &mut TextEngine, 
 
 #[cfg(test)]
 mod tests {
-    use super::NotDrawn;
+    use super::*;
+
+    /// A name cut off at its pane's edge takes no room past it: the box beside
+    /// it renders nothing again, one over what shows of it does.
+    ///
+    /// Red when the hidden letters count: a window with five files rendered its
+    /// boxes six times for its first picture.
+    #[test]
+    fn letters_out_of_their_clip_are_under_no_box() {
+        let letter = |x: f32| GlyphQuad { x: Px(x), y: Px(10.0), w: Px(8.0), h: Px(12.0), uv: [0.0; 4], color: false, page: 0, big_glyph: None, format: gogo_ui::rich::FormatId::FIRST };
+        let mut renderer: CpuRenderer = CpuRenderer { picture: Some(Pixmap::new(200, 100)), ..CpuRenderer::new() };
+        renderer.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
+        for x in [10.0, 46.0, 60.0, 120.0] {
+            renderer.add_letter(letter(x), [255; 4], [0, 0, 50, 100], false);
+        }
+        assert_eq!((renderer.waiting.len(), renderer.waiting_boxes.as_slice()), (2, [[10, 10, 50, 22]].as_slice()));
+        assert!(!renderer.is_over_letters([50.0, 0.0, 2.0, 100.0]));
+        assert!(renderer.is_over_letters([49.5, 0.0, 2.0, 100.0]));
+        // What the box's own clip leaves of it counts.
+        renderer.clips.push([52, 0, 200, 100]);
+        assert!(!renderer.is_over_letters([0.0, 0.0, 200.0, 100.0]));
+    }
 
     /// The start line names each kind the CPU left out with its count,
     /// and says nothing when it drew everything.

@@ -167,10 +167,10 @@ fn imported(path: &Path, bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {
 fn read_file<B, P: AsRef<Path>>(name: &str, res_folders: &[P], keep: impl FnOnce(Vec<u8>) -> B) -> FileRead<B> {
     let inside: &str = name.strip_prefix("res://").unwrap_or(name);
     let mut places = res_folders.iter().map(|folder| folder.as_ref().join(inside));
-    let first: PathBuf = places.next().unwrap_or_else(|| PathBuf::from(inside));
-    let path: PathBuf = if first.is_file() { first } else { places.find(|place| place.is_file()).unwrap_or(first) };
-    let Ok(bytes) = std::fs::read(&path) else {
-        return (PageFile { name: name.to_string(), path, stamp: None }, None);
+    // Read at once, with no question first whether it is there: each takes
+    // the disk a tenth of a millisecond.
+    let Some((path, bytes)) = places.clone().find_map(|place| std::fs::read(&place).ok().map(|bytes| (place, bytes))) else {
+        return (PageFile { name: name.to_string(), path: places.next().unwrap_or_else(|| PathBuf::from(inside)), stamp: None }, None);
     };
     let mut hasher: DefaultHasher = DefaultHasher::new();
     bytes.hash(&mut hasher);

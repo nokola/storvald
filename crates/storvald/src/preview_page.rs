@@ -17,7 +17,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use turbodot::gogo;
 use turbodot::gogo::compile::WidgetInfo;
@@ -680,6 +680,10 @@ pub struct PreviewPage {
     due: Option<Due>,
     /// The compile that runs, and why it does.
     compiling: Option<(Receiver<Preview>, Due)>,
+    /// It opens with other files (`with_others`).
+    is_with_others: bool,
+    /// Until when the first frame waits for the page, then.
+    waits_until: Option<Instant>,
     /// A compile with a mistake of what is being typed, and the seconds until
     /// it shows (`MISTAKE_AFTER_SECS`).
     held: Option<(Preview, f32)>,
@@ -739,7 +743,18 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+    }
+
+    /// The preview of a file that opens with others, before the next frame: it
+    /// waits for its page in that frame, not when it is made.
+    ///
+    /// Needed at a start, as `FilePage::with_others`: the page is compiled
+    /// while the window is made, and no frame waits for it. Started in the
+    /// first frame, it kept the window away for 15 ms.
+    pub fn with_others(mut self, is_with_others: bool) -> PreviewPage {
+        self.is_with_others = is_with_others;
+        self
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -1102,12 +1117,20 @@ impl Page<AppState> for PreviewPage {
         host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
         host.ui.set_checked(NAMES.longer_texts, self.has_longer_texts);
         self.show_screen(host);
-        self.follow_file(host, WAIT_FOR_PAGE);
+        if self.is_with_others {
+            self.waits_until = Some(Instant::now() + WAIT_FOR_PAGE);
+        }
+        self.follow_file(host, if self.is_with_others { Duration::ZERO } else { WAIT_FOR_PAGE });
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         let is_typed: bool = self.follow_typing(&host.app.typed_gogo);
-        self.follow_file(host, if is_typed { WAIT_FOR_LETTER } else { Duration::ZERO });
+        let wait: Duration = match self.waits_until.take() {
+            Some(until) => until.saturating_duration_since(Instant::now()),
+            None if is_typed => WAIT_FOR_LETTER,
+            None => Duration::ZERO,
+        };
+        self.follow_file(host, wait);
         self.follow_held(host, dt_sec);
     }
 
