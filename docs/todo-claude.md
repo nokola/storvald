@@ -106,6 +106,7 @@ sub-line.
 | CL51 | The window's strip shows a project as picked that is not | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL52 | Nothing in Storvald can be set by the person | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL54 | What Storvald carries stands apart from the system level, and a person cannot change it and send it back | <span style='color:orange'>PENDING</span> 2026-12-18, the user's word |
 
 ## How Storvald runs Claude Code
 
@@ -1398,6 +1399,25 @@ user's PC:
     `storvalds_own_rules_and_skills_can_be_read`,
     `every_carried_file_has_a_text_to_read`,
     `files_are_listed_by_whose_they_are`.
+
+- <span style='color:orange'>PENDING</span> **CL54: What Storvald carries stands apart from the system level, and a person cannot change it and send it back.**
+  The user, 2026-12-18, of the part CL53 built: "why read only? It ships
+  with storvald, but ideally can be updated and proposed "sent to storvald"
+  back. What's the difference between these and system skills? Logically
+  speaking in hierarchy they feel the same level as system skills". In CL9
+  the user called Storvald's own "system" too.
+  PROPOSED (Claude):
+  - A: no part "Storvald". Its rules and skills go under "System", in a group
+    "Storvald's" beside "Yours" and "Claude's", skills in groups too.
+  - B: "Change it" over one of Storvald's: copies it into the person's own
+    system folder, under the same name. That one counts from then on, and the
+    sessions Storvald starts get the person's alone and not both. "Offer to
+    Storvald" (CL32) sends it back; once a version carries it, "Remove mine"
+    goes back to Storvald's. A copy and not the file itself, as the next
+    version writes over its own files (CL14).
+  - C: when a new version changed one the person has changed, it says so and
+    shows both.
+  - The line over a skill says that Claude uses it by itself.
 
 ## Questions for the user
 
