@@ -1817,6 +1817,18 @@ ideas, and what the code says:
       focused, pressed or flung and its two lists are empty already, as
       in every still frame.
     - PENDING - that try, with the rises above.
+  - RED 2026-12-19, GitHub's run of `75ec0a9b` (gogo's `Menu`), against
+    `a1105bda`: the compile of a page +3.10 % (3,148,716 to 3,246,186),
+    29 allocations more in it (3,293 to 3,322). Ten others rose by less than
+    0.7 %: a page opened +0.65 %, a still frame +0.45 % (10 instructions).
+    - Cause: `Compiler::number_menus` takes each page's nodes out of their
+      list and puts them back while it looks for menus (copies of memory,
+      +47,500 of the 97,500), also in a page that has no menu. A still frame:
+      `Input::tick` asks whether a finger waits on a menu.
+    - What a user sees of it: nothing. A page is compiled at the build, and in
+      Storvald's preview, where it is far under 0.1 ms.
+    - To try at the pass: no second walk over a page with no `Menu`.
+    - PENDING - that try, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
