@@ -1947,6 +1947,28 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     the picked pane's text alone, and the others about 50 ms later. Not
     proposed: a picture of the window as it was left, shown first; it can be
     old, takes no press, and keeps what was on screen on the disk.
+  - The user, 2026-12-19: "70ms with gogo preview popping in a bit later.
+    maybe ok. but why is gogo preview slower?", and "I assume if we have big
+    files, syntax highlight etc those only do minimal work to show on screen".
+    MEASURED the same day, with timers in a copy of the sources:
+    - The preview: the first frame waits 13 to 17 ms for it. Its compile is 3
+      to 4 ms. Its six icons and its font are 8 to 9, of which 5 are the
+      settings of its `assets` folder (`SettingsOfFiles::settings_of`: the
+      whole folder is listed and its `assets.toml` read), at every compile,
+      so after every letter typed too. It starts only once the file's text is
+      there, in the first frame; the files themselves are read from the
+      program's start on, so the frame hardly waits for them.
+    - Big files: only the lines in view are laid out and drawn, but a file is
+      read and colored whole before any of it shows, on a thread: 605 KB of
+      Rust 8 to 10 ms, 154 KB of Markdown 3 to 4, 1 MB of JSON in one line 22
+      (so it misses the first frame). A picture of 4.2 MB: 34 to 43 ms.
+    - PROPOSED in place of 2 above: the preview's compile starts with the
+      reads of the files, and the settings of an `assets` folder are kept
+      until it changes. Then the preview is in the first frame with next to
+      no wait: about 12 ms saved, nothing pops in.
+    - PROPOSED as 5: a file's first screen is colored and shown first, the
+      rest after. Hardly sooner on screen, but a very long file is in the
+      first frame too.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
