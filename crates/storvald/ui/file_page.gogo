@@ -29,6 +29,18 @@ View filePage background=$back {
                 Label offerAbout text="", width=fill, wrap=true, font_size=12, font_color=$dim, valign=center
             }
         }
+        // Over a text that cannot be saved, whose file another program changed
+        // in the same lines, or that can only be read: what is wrong, and what
+        // the person can do (`src/file_page/editing.rs`).
+        Column saveBar width=fill, padding=10, padding_left=16, padding_right=16, spacing=10, background=$side, visibility=gone {
+            Document saveWords width=fill, height=hug, max_height=300, font_size=13, font_color=$ink, text_theme=FileText
+            Row saveButtons width=fill, spacing=8, visibility=gone {
+                Button keepMine .QuietButton, text="Keep mine", on:activate=MineKept
+                Button takeTheirs .QuietButton, text="Take theirs", on:activate=TheirsTaken
+                Button saveAgain .QuietButton, text="Try again", on:activate=SavedAgain
+                Button dropChanges .QuietButton, text="Drop my changes", on:activate=ChangesDropped
+            }
+        }
         Layers width=fill, height=fill {
             // A file that shows as text. Beside a `.gogo` file's text, the page
             // it makes, drawn by gogo (`src/preview_page.rs`); the bar between
@@ -48,13 +60,34 @@ View filePage background=$back {
                         Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
                         Button findClose .TabClose, text="x", valign=center, on:activate=FindClosed
                     }
+                    // Ctrl+H, under the words looked for: Enter or "Replace"
+                    // puts these in the place of the one selected and goes to
+                    // the next.
+                    Row replaceBar width=fill, padding=6, padding_top=0, padding_left=16, spacing=6, background=$side, visibility=gone {
+                        Input replaceText width=260, placeholder_text="Replace with", font_size=13, on:key=ReplaceKey
+                        Button replaceOne .ToolPick, text="Replace", font_size=12, font_color=$ink, valign=center, on:activate=ReplacedOne
+                        Button replaceAll .ToolPick, text="Replace all", font_size=12, font_color=$ink, valign=center, on:activate=ReplacedAll
+                    }
+                    // Ctrl+G: the line shows as its number is typed. Enter
+                    // puts the caret there, Esc goes back.
+                    Row lineBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
+                        Input lineText width=120, placeholder_text="Go to line", font_size=13, on:edit=LineTyped, on:key=LineKey
+                        Label lineCount text="", width=fill, font_size=12, font_color=$dim, valign=center
+                    }
                     Layers width=fill, height=fill {
                         // A Markdown file, as it reads.
                         Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
                             text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
-                        // Any other text, a line a line, each with its number.
+                        // Any other text, a line a line, each with its number,
+                        // and a Markdown file as it is written. Typed in here,
+                        // and saved when the keyboard leaves it.
                         Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
-                            font_size=13, font_color=$ink, line_numbers=true, visibility=gone, on:select=CodeSelected
+                            font_size=13, font_color=$ink, line_numbers=true, editable=true, visibility=gone,
+                            on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft
+                        // Over a Markdown file, at its right: "Edit" shows it as
+                        // it is written, "Done" as it reads. Ctrl+Shift+V too.
+                        Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,
+                            halign=right, valign=top, margin_top=8, margin_right=20, visibility=gone, on:activate=EditToggled
                     }
                 }
                 Splitter split color=$rule, visibility=gone

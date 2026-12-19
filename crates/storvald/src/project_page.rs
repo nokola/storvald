@@ -312,6 +312,12 @@ pub struct ProjectPage {
     temporary_file: Option<String>,
     /// Those whose pane showed, so it has the file's page (`FilePage`).
     files_with_page: HashSet<String>,
+    /// The open files whose tabs show a dot: what was typed in them is not on
+    /// the disk (`AppState::unsaved_files`).
+    unsaved_shown: Vec<String>,
+    /// A file to open ready to type in, until its page is made
+    /// (`open_own_file`).
+    typing_due: Option<String>,
     /// The open file whose pane was put in use last, by a press, a key or
     /// code: the tree selects a file when another one's pane is put in use.
     ///
@@ -366,6 +372,8 @@ impl ProjectPage {
             open_files: Vec::new(),
             temporary_file: None,
             files_with_page: HashSet::new(),
+            unsaved_shown: Vec::new(),
+            typing_due: None,
             file_in_use: None,
             line_due: None,
             keyboard_due: None,
@@ -1035,7 +1043,9 @@ impl ProjectPage {
                 // A file Storvald carries lies nowhere the person could go.
                 let carried: Option<String> = carried_words(path, self.ai_files.beside.iter().any(|(file, _)| file == path));
                 let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                // A dot, until what was typed is on the disk.
+                let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1056,6 +1066,7 @@ impl ProjectPage {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
                 let line: Option<u32> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
                 let is_keyboard_due: bool = self.keyboard_due.take_if(|due| due == path).is_some();
+                let is_typing_due: bool = self.typing_due.take_if(|due| due == path).is_some();
                 if let Some(id) = terminal_of_path(path) {
                     if let Some(terminal) = host.app.terminals.iter().find(|terminal| terminal.id == id).cloned() {
                         host.nav.show_child_page(content, path.clone(), move || TerminalPage::new(terminal, is_keyboard_due));
@@ -1063,7 +1074,7 @@ impl ProjectPage {
                 } else if let Some(session) = session_of_chat(path).map(str::to_string) {
                     host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                 } else {
-                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due));
+                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).with_keyboard(is_keyboard_due).to_type_in(is_typing_due));
                 }
                 self.files_with_page.insert(path.clone());
             }
@@ -1089,6 +1100,58 @@ impl ProjectPage {
                 }
             });
         self.keyboard_due = (!has_page).then(|| path.to_string());
+    }
+
+    /// Saves what was typed in the open files and is not on the disk.
+    ///
+    /// Returns whether all of it is now. The page of a file that cannot be
+    /// saved says why.
+    pub fn save_files(&mut self, host: &mut Host<AppState>) -> bool {
+        let unsaved: Vec<String> = ProjectPage::unsaved_in(host.app, &self.folder).map(str::to_string).collect();
+        for path in unsaved {
+            self.save_file(host, &path);
+        }
+        ProjectPage::unsaved_in(host.app, &self.folder).next().is_none()
+    }
+
+    /// `save_files` for the open file at `path`. True for one with no text.
+    fn save_file(&self, host: &mut Host<AppState>, path: &str) -> bool {
+        let mut is_saved: bool = true;
+        if let Some((_, content)) = ProjectPage::box_of(host, path) {
+            host.with_child_page(content, |file: &mut FilePage, host| is_saved = file.save(host));
+        }
+        is_saved
+    }
+
+    /// The open files of the project in `folder` with changes that are not on
+    /// the disk.
+    fn unsaved_in<'a>(app: &'a AppState, folder: &'a Path) -> impl Iterator<Item = &'a str> {
+        app.unsaved_files.iter().filter(move |file| file.project == folder).map(|file| file.path.as_str())
+    }
+
+    /// Picks the tab of a file that could not be saved: its page says why.
+    pub fn show_unsaved(&mut self, host: &mut Host<AppState>) {
+        if let Some(path) = ProjectPage::unsaved_in(host.app, &self.folder).next().map(str::to_string) {
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
+        }
+    }
+
+    /// Whether a tab says something else of its file than is true now: that it
+    /// is saved, or that it is not.
+    fn are_dots_stale(&self, app: &AppState) -> bool {
+        !ProjectPage::unsaved_in(app, &self.folder).eq(self.unsaved_shown.iter())
+    }
+
+    /// Shows a dot on the tab of each file that is not saved. One that was
+    /// only looked at stays from now on: the next file must not take its
+    /// place.
+    fn follow_unsaved(&mut self, host: &mut Host<AppState>) {
+        if !self.are_dots_stale(host.app) {
+            return;
+        }
+        self.unsaved_shown = ProjectPage::unsaved_in(host.app, &self.folder).map(str::to_string).collect();
+        self.temporary_file = self.temporary_file.take().filter(|path| !self.unsaved_shown.contains(path));
+        self.show_open_files(host);
     }
 
     /// The pane of the open file at `path`, and the box in it that the
@@ -1158,7 +1221,11 @@ impl ProjectPage {
     /// Opens the file at `path` in a pane, or picks the pane it has. A new
     /// one is temporary: it takes the place of the one that was, and the
     /// next file takes its place, unless it is kept (`keep_file`).
+    ///
+    /// What was typed in the others is saved: the Ctrl+P box took the keyboard
+    /// out of a text with no word to its page (`Host::focus`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
+        self.save_files(host);
         if terminal_of_path(&path).is_none() {
             self.opened_last.retain(|opened| *opened != path);
             self.opened_last.insert(0, path.clone());
@@ -1208,18 +1275,27 @@ impl ProjectPage {
     }
 
     /// Opens the person's own file at `path`, in their `.claude` folder, and
-    /// picks its row. It may have been made just now.
+    /// picks its row. It may have been made just now. `is_typed_in`: ready to
+    /// type in.
     ///
     /// Needed apart from `open_link` so the side pane has the row at once: the
     /// OS tells of a new file a moment later, and never in a folder that was not
     /// there when this page began to listen.
-    pub fn open_own_file(&mut self, host: &mut Host<AppState>, path: String) {
+    pub fn open_own_file(&mut self, host: &mut Host<AppState>, path: String, is_typed_in: bool) {
         for folder in self.ai_folders.system_parts().into_iter().filter(|folder| folder.is_dir()) {
             host.files.watch(folder);
         }
         self.files_changed(host, &[PathBuf::from(&path)]);
         self.open_file(host, path.clone());
         self.show_in_tree(host, &path);
+        if is_typed_in {
+            match ProjectPage::box_of(host, &path).filter(|_| self.files_with_page.contains(&path)) {
+                Some((_, content)) => {
+                    host.with_child_page(content, |file: &mut FilePage, host| file.start_typing(host));
+                }
+                None => self.typing_due = Some(path),
+            }
+        }
     }
 
     /// Selects the file at `path` in the side pane and scrolls just enough to
@@ -1480,6 +1556,7 @@ impl Page<AppState> for ProjectPage {
     /// The first frame waits for the first rows, so the page opens with its
     /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.follow_unsaved(host);
         self.show_file_pages(host);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let is_first_wait: bool = !self.has_waited;
@@ -1513,8 +1590,8 @@ impl Page<AppState> for ProjectPage {
         }
     }
 
-    fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading()
+    fn needs_frames(&self, app: &AppState) -> bool {
+        self.is_reading() || self.are_dots_stale(app)
     }
 
     /// Ctrl+P: a file of the project by letters of its name.
@@ -1800,8 +1877,13 @@ impl Page<AppState> for ProjectPage {
                 self.give_keyboard(host, &path);
             }
             Handler::PanePicked(_) => {}
-            // A tab's own button, Ctrl+W, the mouse's middle button.
+            // A tab's own button, Ctrl+W, the mouse's middle button. One
+            // that cannot be saved stays, and says why.
             Handler::PaneClosed(Pane::File(ItemKey::Str(path))) => {
+                if !self.save_file(host, &path) {
+                    host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path)));
+                    return;
+                }
                 self.close_pane(host, &path);
                 self.follow_terminals(host);
             }

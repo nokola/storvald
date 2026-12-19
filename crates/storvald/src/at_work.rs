@@ -1,6 +1,7 @@
 //! What ends when Storvald's window closes now: Claude in the middle of its
-//! turn, and commands that run in terminals. The window asks before it closes
-//! over them (`shell_page`, docs/todo-claude.md/CL42).
+//! turn, commands that run in terminals, and what was typed in a file that
+//! cannot be saved. The window asks before it closes over them (`shell_page`,
+//! docs/todo-claude.md/CL42).
 //!
 //! What waits for the person counts as nothing: a `claude` between two
 //! messages goes on from "Earlier" at the next start, and a shell with no
@@ -58,6 +59,16 @@ impl AtWork {
     }
 }
 
+/// That what the person typed in the files called `names` is not saved, in a
+/// sentence for them. "" with none.
+pub fn unsaved_in_words(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => format!("Your changes in {one} are not saved."),
+        many => format!("Your changes in {} files are not saved: {}.", many.len(), many.join(", ")),
+    }
+}
+
 /// Whether the program in `terminal` is at work: a shell with a command in it,
 /// or a `claude` the person said something to that writes.
 fn is_at_work(app: &AppState, terminal: &Terminal) -> bool {
@@ -72,6 +83,13 @@ fn is_at_work(app: &AppState, terminal: &Terminal) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_person_reads_what_is_not_saved() {
+        assert_eq!(unsaved_in_words(&[]), "");
+        assert_eq!(unsaved_in_words(&["main.rs"]), "Your changes in main.rs are not saved.");
+        assert_eq!(unsaved_in_words(&["main.rs", "a.md"]), "Your changes in 2 files are not saved: main.rs, a.md.");
+    }
 
     /// The sentence names what is at work and how many, and says nothing of
     /// what is not.

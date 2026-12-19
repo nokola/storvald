@@ -2531,6 +2531,34 @@ For goal 5, PROPOSED by Claude, not agreed:
       no feature on too. `Input::key` and TurboDot's `PageStack::key` take what
       measures text.
     - 28 rules broken one at a time, each red.
+  - RT8.3 built 2026-12-19 by Claude: Storvald edits files
+    (`src/file_page/editing.rs`, `src/text_file.rs`, `src/merge.rs`).
+    - A file of code is typed in where it shows. Over a Markdown file, "Edit"
+      shows it as it is written and "Done" as it reads, the same part in view;
+      Ctrl+Shift+V does the same. An empty file is there to type in.
+    - Saved at Ctrl+S and each time the person leaves the text: for another
+      file, the tree, a chat, another page, another program, the close. A dot on
+      the tab until then. A file only looked at stays once it is typed in.
+    - Written beside the file, then put in its place (`ReplaceFileW` on
+      Windows), with its line ends, its mark, its UTF-16, its attributes and
+      what it may do. A read-only file is left as it is. A text that is not
+      UTF-8 is only read, and says so.
+    - What another program writes comes in as one step of undo, the caret at its
+      letter. With changes not saved, the two are merged by lines (`similar`);
+      lines that both changed, or lines right beside each other, show in a bar:
+      "Keep mine", "Take theirs". A file deleted meanwhile is not made again by
+      itself: "Save it again", "Drop my changes".
+    - A pane, a project's tab and the window stay open over what cannot be
+      saved, and say what it is.
+    - Ctrl+H replaces (one, all), Ctrl+G goes to a line, Ctrl+F follows the
+      typing. A `.gogo` file's page follows the typing, before any save.
+      "Change it" opens the copy ready to type in.
+    - 42 rules broken one at a time, each red; 3,000 merges of chance in each
+      test run. Pictures: `target/pictures/typing_*.png`.
+    - Found by the pictures: the places Ctrl+F lights were as many letters off
+      as were typed, as the Document moved them twice.
+    - Not built: a new file, a file renamed or deleted from the tree; what was
+      typed and not saved when Storvald itself is ended by force is lost.
 
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's

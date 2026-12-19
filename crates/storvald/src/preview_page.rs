@@ -542,9 +542,12 @@ fn declares_workspace(folder: &Path) -> bool {
 /// folder above it up to the project's: a project's pages name those files
 /// from their `ui` folder, and a page may lie in a folder of it.
 ///
+/// `typed`: the file's text as it is typed beside the page, in place of the
+/// disk's.
+///
 /// WARNING: reads the disk and compiles: call it on a thread.
-fn compile_file(folder: &Path, path: &str, has_longer_texts: bool) -> Preview {
-    let text: String = match std::fs::read_to_string(folder.join(path)) {
+fn compile_file(folder: &Path, path: &str, typed: Option<String>, has_longer_texts: bool) -> Preview {
+    let text: String = match typed.map_or_else(|| std::fs::read_to_string(folder.join(path)), Ok) {
         Ok(text) => text,
         Err(why) => return Preview::without_page(format!("Can't read file: {why}"), Vec::new(), 0),
     };
@@ -644,6 +647,9 @@ pub struct PreviewPage {
     uses: Vec<String>,
     /// The `Preview::stamp` of the page that shows; `None` while none does.
     shown_stamp: Option<u64>,
+    /// The file's text as it is typed beside the page (`text_typed`). `None`:
+    /// nobody typed in it, and the disk has it.
+    typed: Option<String>,
     /// The file is to be compiled (again): it never was, or it changed.
     is_compile_due: bool,
     /// The compile that runs.
@@ -704,7 +710,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed: None, is_compile_due: true, compiling: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// Outlines each box that line `line` of the file makes (`None`: no
@@ -913,6 +919,13 @@ impl PreviewPage {
         }
     }
 
+    /// The file's text changed beside the page, and says `text` now: the page
+    /// follows the typing.
+    pub fn text_typed(&mut self, text: String) {
+        self.typed = Some(text);
+        self.is_compile_due = true;
+    }
+
     /// Whether what shows may not be the page the file makes now.
     pub fn is_compiling(&self) -> bool {
         self.is_compile_due || self.compiling.is_some()
@@ -922,9 +935,10 @@ impl PreviewPage {
         let (to_page, of_thread) = mpsc::channel();
         let to_page_from_thread: mpsc::Sender<Preview> = to_page.clone();
         let (folder, path, has_longer_texts): (PathBuf, String, bool) = (self.folder.clone(), self.path.clone(), self.has_longer_texts);
+        let typed: Option<String> = self.typed.clone();
         let started = std::thread::Builder::new().name("storvald-preview".to_string()).spawn(move || {
             // An error: the page is gone.
-            let _ = to_page_from_thread.send(compile_or_crash(|| compile_file(&folder, &path, has_longer_texts)));
+            let _ = to_page_from_thread.send(compile_or_crash(|| compile_file(&folder, &path, typed, has_longer_texts)));
         });
         // The OS had no thread to give: the page hears why, as from a
         // compile. An error of the send: the page is gone.

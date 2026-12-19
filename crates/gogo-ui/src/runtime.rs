@@ -5900,9 +5900,11 @@ impl Runtime {
     pub fn place_at_top(&self, page: &Page, node: impl NodeName) -> Option<SourceByte> {
         let node: NodeId = node.node();
         let kept: &DocumentSource = self.document_sources.iter().find(|kept| kept.node == node)?;
-        let place: usize = kept.top.unwrap_or_else(|| page.documents.iter().find(|view| view.node == node).map_or(SourceByte(0), |view| view.place_at_top())).0;
+        let (place, is_whole): (SourceByte, bool) = kept.top.map(|top| (top, false)).or_else(|| page.documents.iter().find(|view| view.node == node).map(|view| view.place_at_top())).unwrap_or_default();
         let text: &str = kept.text();
-        Some(SourceByte((0..=place.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)))
+        let place: usize = (0..=place.0.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+        // With the signs before a heading, an item, a quote.
+        Some(SourceByte(if is_whole { text[..place].rfind('\n').map_or(0, |end| end + 1) } else { place }))
     }
 
     /// Scrolls the Document `node` at the next frame so that what `place` in
@@ -5939,6 +5941,12 @@ impl Runtime {
             return;
         }
         let len: usize = kept.text().len();
+        // The places are of the text as it is now: what was typed before this
+        // call moves them no more.
+        if let Some(editing) = kept.edit.as_deref_mut() {
+            let typed: gogo_edit::Changes = editing.text.take_changes();
+            editing.unread = editing.unread.then(&typed);
+        }
         kept.highlights.clear();
         kept.highlights.extend(places.iter().map(|place| (SourceByte(place.start.0.min(len)), SourceByte(place.end.0.min(len)))));
         kept.highlights.sort_unstable_by_key(|(start, _)| *start);
@@ -9624,15 +9632,16 @@ struct MarkdownSource {
 /// Returns whether the lines shown may have changed.
 fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentView, rich_texts: &mut [RichText]) -> bool {
     let Some(editing) = kept.edit.as_deref_mut() else { return false };
-    let changes: gogo_edit::Changes = editing.text.take_changes();
-    if changes.is_empty() {
-        return false;
-    }
-    if !kept.highlights.is_empty() {
+    let typed: gogo_edit::Changes = editing.text.take_changes();
+    if !kept.highlights.is_empty() && !typed.is_empty() {
         for (start, end) in &mut kept.highlights {
-            (*start, *end) = (changes.map(*start, true), changes.map(*end, false));
+            (*start, *end) = (typed.map(*start, true), typed.map(*end, false));
         }
         kept.are_highlights_owed = true;
+    }
+    let changes: gogo_edit::Changes = if editing.unread.is_empty() { typed } else { std::mem::take(&mut editing.unread).then(&typed) };
+    if changes.is_empty() {
+        return false;
     }
     if !kept.is_owed {
         let look: crate::document::edit::LineLook<'_> = crate::document::edit::LineLook { syntax: kept.syntax, colors: kept.code.as_ref().filter(|_| kept.syntax != crate::syntax::Syntax::None) };

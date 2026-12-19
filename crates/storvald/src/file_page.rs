@@ -3,11 +3,16 @@
 //! pane, and of any other file what it is and how large. Picture:
 //! `ui/file_page.gogo`.
 //!
-//! The file is only read, never written. It is read on a thread when the
-//! page is made, which is when its pane first shows, and again when it
-//! changes on the disk: what it says now shows with no press, and the
-//! reader's place in it stays. The thread reads a text into blocks too,
-//! so the window does not stop for a long one.
+//! The file is read on a thread when the page is made, which is when its
+//! pane first shows, and again when it changes on the disk: what it says now
+//! shows with no press, and the reader's place in it stays. The thread reads
+//! a text into blocks too, so the window does not stop for a long one.
+//!
+//! A text is typed in where it shows, a Markdown file after "Edit"
+//! (`editing`).
+
+mod editing;
+mod replace;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -17,6 +22,7 @@ use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
 use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
 use crate::ai_files::path_text;
@@ -24,7 +30,12 @@ use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::sessions::stamp_now;
 use crate::system_set::{carried_text, copy_to_own, is_carried, own_version, write_rules_again};
+use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
+use editing::Trouble;
+use replace::{GoToLine, line_places};
+
+pub use editing::OnDisk;
 
 /// How long a page that is made waits for its file: most are read in
 /// less than a millisecond, and the pane opens with its words in it. A
@@ -37,9 +48,6 @@ const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The largest picture file that is read.
 const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
-
-/// How much of a file is looked at to tell text from anything else.
-const LOOKED_AT_BYTES: usize = 8 * 1024;
 
 /// What a file that is not there says: the words of a folder that is gone.
 const GONE_NOTE: &str = "Missing file";
@@ -85,8 +93,9 @@ fn offer_text(offer: &Offer, kind: OwnKind) -> String {
 /// blocks for its Document.
 #[derive(Clone, Debug)]
 pub enum FileContent {
-    Markdown(ReadText),
-    Text(ReadText),
+    /// With no `OnDisk`: one Storvald carries itself.
+    Markdown(ReadText, Option<OnDisk>),
+    Text(ReadText, OnDisk),
     /// Its size, then four bytes a pixel, then how it is imported when it
     /// is in a program's `assets/` (`import_settings_text`).
     Picture(WholeSizePx, Vec<u8>, Option<ReadText>),
@@ -112,30 +121,6 @@ fn ending_of(path: &Path) -> String {
     path.extension().map(|ending| ending.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// `bytes` as text, when they are text: UTF-8, or UTF-16 that says so in its
-/// first two bytes, as Windows' own programs write it.
-///
-/// Needed by what a file holds, not by its name: `LICENSE` and
-/// `.gitignore` have no ending that says it. A byte 0 among the first says
-/// no text, as git tells the two apart.
-///
-/// Gotcha: letters that are no UTF-8 (a text in an old code page) show as
-/// `�`.
-fn text_of(bytes: Vec<u8>) -> Option<String> {
-    let utf_16 = |read: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|pair| read(*pair)).collect::<Vec<u16>>());
-    match bytes.as_slice() {
-        [0xFF, 0xFE, ..] => return Some(utf_16(u16::from_le_bytes)),
-        [0xFE, 0xFF, ..] => return Some(utf_16(u16::from_be_bytes)),
-        _ => {}
-    }
-    if bytes[..bytes.len().min(LOOKED_AT_BYTES)].contains(&0) {
-        return None;
-    }
-    let text: String = String::from_utf8(bytes).unwrap_or_else(|not_utf_8| String::from_utf8_lossy(not_utf_8.as_bytes()).into_owned());
-    // A mark some programs put before UTF-8, no letter of the text.
-    Some(text.strip_prefix('\u{FEFF}').map(str::to_string).unwrap_or(text))
-}
-
 /// Reads the file at `path`, in the project's folder `project`, and says
 /// what it holds: a Markdown text read into blocks by `markdown`, the
 /// reader of the Document that shows Markdown, any other text by `code`'s,
@@ -146,6 +131,8 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
 pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &TextReader) -> FileContent {
     let note = |words: String| FileContent::Note(words, None);
     let Some(length) = std::fs::metadata(path).ok().filter(|is| is.is_file()).map(|is| is.len()) else { return note(GONE_NOTE.to_string()) };
+    // Before its bytes: one written in between is read again.
+    let stamp: Option<Stamp> = Stamp::of(path);
     let ending: String = ending_of(path);
     let size: String = size_in_words(length);
     let is: String = if ending.is_empty() { size.clone() } else { format!("{} file, {size}", ending.to_uppercase()) };
@@ -157,7 +144,7 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
     }
     let bytes: Vec<u8> = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(why) => return note(format!("{is}\nCan't read file: {why}")),
+        Err(why) => return note(format!("{is}\nCan't read file: {}", in_words(&why))),
     };
     let settings = || import_settings_text(project, path).map(|text| markdown.read_markdown(text));
     if is_picture {
@@ -172,13 +159,17 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
             Err(why) => note(format!("{is}\nCannot be shown: {}", why.to_text(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))),
         };
     }
-    match text_of(bytes) {
-        Some(text) if text.is_empty() => note("This file is empty.".to_string()),
-        Some(text) if matches!(ending.as_str(), "md" | "markdown") => FileContent::Markdown(markdown.read_markdown(text)),
-        // A `.gogo` file's words in their colors: kinds, properties,
-        // values, comments.
-        Some(text) if ending == "gogo" => FileContent::Text(code.read_code(text, Syntax::Gogo)),
-        Some(text) => FileContent::Text(code.read_plain(text)),
+    match TextFile::of(bytes) {
+        Some(file) => {
+            let on_disk: OnDisk = OnDisk::of(&file, stamp);
+            match ending.as_str() {
+                "md" | "markdown" => FileContent::Markdown(markdown.read_markdown(file.text), Some(on_disk)),
+                // A `.gogo` file's words in their colors: kinds, properties,
+                // values, comments.
+                "gogo" => FileContent::Text(code.read_code(file.text, Syntax::Gogo), on_disk),
+                _ => FileContent::Text(code.read_plain(file.text), on_disk),
+            }
+        }
         // A sound of a program's `assets/` has its import settings.
         None => FileContent::Note(format!("{is}\nStorvald does not show this kind of file."), settings()),
     }
@@ -352,6 +343,17 @@ struct Find {
     /// The bar showed in this frame: its field takes the keyboard after
     /// the layout that shows it (`Host::focus`).
     is_focus_due: bool,
+    /// The text changed since the words were looked for.
+    are_places_stale: bool,
+}
+
+/// What a read of the file brought.
+enum Answer {
+    /// The file, to show in full.
+    Content(FileContent),
+    /// What it holds now, for a text that shows already
+    /// (`FilePage::take_again`).
+    Again(Option<OnDisk>),
 }
 
 /// The page of one open file.
@@ -363,12 +365,40 @@ pub struct FilePage {
     /// The file is to be read (again): it never was, or it changed.
     is_read_due: bool,
     /// The read that runs.
-    reading: Option<Receiver<FileContent>>,
+    reading: Option<Receiver<Answer>>,
     /// A `.gogo` file's page shows beside its text (`PreviewPage`).
     has_preview: bool,
     /// The file shows as Markdown, as it reads: the find bar looks in
     /// that Document, else in the text's.
     is_markdown: bool,
+    /// The file is a Markdown file, however it shows.
+    is_markdown_file: bool,
+    /// What a file that shows as text holds on the disk. `None` for any
+    /// other, and for one Storvald carries itself.
+    disk: Option<OnDisk>,
+    /// The Document `code` holds the file's text, what was typed in it. For
+    /// a Markdown file from its first "Edit" on.
+    has_source: bool,
+    /// The text has changes that are not on the disk, whatever its undo
+    /// says: what another program wrote came in between.
+    must_save: bool,
+    /// Why what was typed cannot be saved by itself.
+    trouble: Option<Trouble>,
+    /// The file is among `AppState::unsaved_files`.
+    is_listed_unsaved: bool,
+    /// The text changed since the Document `markdown` was given it.
+    is_formatted_stale: bool,
+    /// What showed at the top of the Markdown as it reads when the person
+    /// came back to it from its text: still there at the next "Edit", they
+    /// find the text as they left it.
+    left_at: Option<SourceByte>,
+    is_left_at_due: bool,
+    /// The text takes the keyboard after the layout that shows it.
+    is_text_focus_due: bool,
+    /// The file opens to type in, once its text shows (`start_typing`).
+    is_typing_due: bool,
+    /// "Go to line" while it shows (Ctrl+G).
+    go_to_line: Option<GoToLine>,
     /// The file shows as text, Markdown or not: Ctrl+F has something to
     /// look in.
     shows_text: bool,
@@ -390,7 +420,14 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None }
+    }
+
+    /// The page of the file, open to type in once its text shows
+    /// (`start_typing`).
+    pub fn to_type_in(mut self, is_due: bool) -> FilePage {
+        self.is_typing_due = is_due;
+        self
     }
 
     /// The page of the file, taking the keyboard once its text shows: its
@@ -437,9 +474,8 @@ impl FilePage {
             return;
         }
         let Some(text) = host.ui.runtime.source_of(NAMES.code) else { return };
-        let start: usize = if line <= 1 { 0 } else { text.match_indices('\n').nth(line as usize - 2).map_or(text.len(), |(at, _)| at + 1) };
-        let end: usize = text[start..].find('\n').map_or(text.len(), |length| start + length);
-        host.ui.runtime.select_places(NAMES.code, SourceByte(start)..SourceByte(end));
+        let places: std::ops::Range<SourceByte> = line_places(text, line as usize);
+        host.ui.runtime.select_places(NAMES.code, places);
     }
 
     /// The line of the file's text its selection starts on, from 1.
@@ -459,9 +495,14 @@ impl FilePage {
     /// when it shows, however often it was saved meanwhile.
     pub fn file_changed(&mut self, host: &mut Host<AppState>, key: &str) {
         if is_in(&self.path, key) {
-            self.is_read_due = true;
-            // What the bar asks for is the text as it was.
-            if self.offer.is_some() {
+            // Storvald's own save, or nothing at all: the disk has it as the
+            // page knows it.
+            if self.disk.as_ref().is_none_or(|disk| disk.stamp.is_none() || disk.stamp != Stamp::of(&self.file())) {
+                self.is_read_due = true;
+            }
+            // What the bar asks for, and whether the file says the same as
+            // Storvald's, is of the text as it was.
+            if self.own.is_some() {
                 self.show_offer_bar(host);
             }
         } else if is_carried(&self.path) && host.app.claude_folder.as_ref().is_some_and(|claude_folder| Path::new(key).starts_with(claude_folder)) {
@@ -473,29 +514,31 @@ impl FilePage {
         }
     }
 
-    /// Whether what shows may not be what the file holds.
     /// Whether the find bar is open (Ctrl+F, until Esc).
     pub fn is_finding(&self) -> bool {
         self.find.is_some()
     }
 
+    /// Whether what shows may not be what the file holds.
     pub fn is_reading(&self) -> bool {
         self.is_read_due || self.reading.is_some()
     }
 
     fn start_reading(&mut self, host: &mut Host<AppState>) {
         let (to_page, of_thread) = mpsc::channel();
-        let (project, file): (PathBuf, PathBuf) = (self.folder.clone(), self.folder.join(&self.path));
+        let (project, file): (PathBuf, PathBuf) = (self.folder.clone(), self.file());
         let (markdown, code): (TextReader, TextReader) = (host.ui.text_reader(NAMES.markdown), host.ui.text_reader(NAMES.code));
         // One of Storvald's own lies in the program, not on the disk.
         let carried: Option<String> = carried_text(&self.path);
+        let has_source: bool = self.has_source;
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
             // An error: the page is gone.
             let _ = to_page.send(match carried {
-                Some(text) => FileContent::Markdown(markdown.read_markdown(text)),
-                None => read_file(&project, &file, &markdown, &code),
+                Some(text) => Answer::Content(FileContent::Markdown(markdown.read_markdown(text), None)),
+                None if has_source => Answer::Again(OnDisk::read(&file)),
+                None => Answer::Content(read_file(&project, &file, &markdown, &code)),
             });
         });
         self.reading = Some(of_thread);
@@ -510,13 +553,19 @@ impl FilePage {
             self.start_reading(host);
         }
         let Some(reading) = &self.reading else { return };
-        let content: FileContent = match reading.recv_timeout(wait) {
-            Ok(content) => content,
+        let answer: Answer = match reading.recv_timeout(wait) {
+            Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => FileContent::Note("This file cannot be read now.".to_string(), None),
+            Err(RecvTimeoutError::Disconnected) => Answer::Content(FileContent::Note("Storvald can't read this file now.".to_string(), None)),
         };
         self.reading = None;
-        self.show_content(host, content);
+        match answer {
+            Answer::Again(now) => self.take_again(host, now),
+            // Its text came to be typed in while it was read ("Edit"): what it
+            // holds now is asked for that.
+            Answer::Content(_) if self.has_source => self.is_read_due = true,
+            Answer::Content(content) => self.show_content(host, content),
+        }
     }
 
     /// The Document the find bar looks in: the one the file shows in.
@@ -544,44 +593,84 @@ impl FilePage {
     fn find_words(&mut self, host: &mut Host<AppState>, words: String) {
         let doc: NodeId = self.searched();
         let Some(find) = self.find.as_mut() else { return };
-        let text: &str = host.ui.runtime.source_of(doc).unwrap_or_default();
-        find.places = places_of(text, &words);
-        let lit: Vec<std::ops::Range<SourceByte>> = find.places.iter().map(|place| SourceByte(*place)..SourceByte(place + words.len())).collect();
-        host.ui.runtime.highlight_places(doc, &lit);
         find.words = words;
         let from: usize = host.ui.runtime.selection_start(doc).map_or(0, |start| start.0);
+        self.find_from(host, from);
+    }
+
+    /// Looks for the words in the text as it is now and selects the first
+    /// place from byte `from` on, else the first.
+    fn find_from(&mut self, host: &mut Host<AppState>, from: usize) {
+        self.light_places(host);
+        let Some(find) = self.find.as_mut() else { return };
         find.at = (!find.places.is_empty()).then(|| find.places.iter().position(|place| *place >= from).unwrap_or(0));
         self.show_found(host);
     }
 
+    /// Looks for the words again after the text changed, when it did. The
+    /// selection stays: the person types there.
+    fn find_again(&mut self, host: &mut Host<AppState>) {
+        if !self.find.as_ref().is_some_and(|find| find.are_places_stale) {
+            return;
+        }
+        self.light_places(host);
+        let selected: Option<usize> = host.ui.runtime.selected_places(self.searched()).map(|places| places.start.0);
+        let Some(find) = self.find.as_mut() else { return };
+        find.at = selected.and_then(|start| find.places.binary_search(&start).ok());
+        self.show_count(host);
+    }
+
+    /// Finds every place of the words in the text as it is now, and lights
+    /// them.
+    fn light_places(&mut self, host: &mut Host<AppState>) {
+        let doc: NodeId = self.searched();
+        let Some(find) = self.find.as_mut() else { return };
+        find.are_places_stale = false;
+        find.places = places_of(host.ui.runtime.source_of(doc).unwrap_or_default(), &find.words);
+        let lit: Vec<std::ops::Range<SourceByte>> = find.places.iter().map(|place| SourceByte(*place)..SourceByte(place + find.words.len())).collect();
+        host.ui.runtime.highlight_places(doc, &lit);
+    }
+
     /// Goes to the next place of the find bar's words, or the one before
-    /// (`is_back`), round at the ends.
+    /// (`is_back`), round at the ends. With none of them selected (the person
+    /// typed, or pressed elsewhere), it goes from the caret.
     fn find_step(&mut self, host: &mut Host<AppState>, is_back: bool) {
+        self.find_again(host);
+        let caret: usize = host.ui.runtime.selection_start(self.searched()).map_or(0, |start| start.0);
         let Some(find) = self.find.as_mut() else { return };
         let count: usize = find.places.len();
         if count == 0 {
             return;
         }
+        let after: usize = find.places.partition_point(|place| *place < caret);
         find.at = Some(match (find.at, is_back) {
-            (None, false) => 0,
-            (None, true) => count - 1,
+            (None, false) => after % count,
+            (None, true) => (after + count - 1) % count,
             (Some(at), false) => (at + 1) % count,
             (Some(at), true) => (at + count - 1) % count,
         });
         self.show_found(host);
     }
 
-    /// Selects the place found and says which of how many it is: "2 of
-    /// 5", "No results".
-    fn show_found(&mut self, host: &mut Host<AppState>) {
-        let doc: NodeId = self.searched();
+    /// Says which of how many places is selected: "2 of 5", "5 results" when
+    /// none is, "No results".
+    fn show_count(&self, host: &mut Host<AppState>) {
         let Some(find) = self.find.as_ref() else { return };
-        let count: String = match find.at {
+        let count: String = match (find.at, find.places.len()) {
             _ if find.words.is_empty() => String::new(),
-            Some(at) => format!("{} of {}", at + 1, find.places.len()),
-            None => "No results".to_string(),
+            (_, 0) => "No results".to_string(),
+            (Some(at), count) => format!("{} of {count}", at + 1),
+            (None, 1) => "1 result".to_string(),
+            (None, count) => format!("{count} results"),
         };
         host.ui.set_text(NAMES.find_count, &count);
+    }
+
+    /// Selects the place found and says which of how many it is.
+    fn show_found(&mut self, host: &mut Host<AppState>) {
+        self.show_count(host);
+        let doc: NodeId = self.searched();
+        let Some(find) = self.find.as_ref() else { return };
         if let Some(start) = find.at.map(|at| find.places[at]) {
             host.ui.runtime.select_places(doc, SourceByte(start)..SourceByte(start + find.words.len()));
         }
@@ -593,6 +682,7 @@ impl FilePage {
             host.ui.runtime.highlight_places(self.searched(), &[]);
         }
         host.ui.set_visible(NAMES.find_bar, false);
+        host.ui.set_visible(NAMES.replace_bar, false);
         host.ui.set_text(NAMES.find_count, "");
     }
 
@@ -641,7 +731,7 @@ impl FilePage {
         match copy_to_own(&claude_folder, &self.path) {
             Ok(path) => {
                 self.show_offer_bar(host);
-                host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, path));
+                host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, path, true));
             }
             Err(why) => self.say_in_offer_bar(host, &format!("It could not be copied. {why}"), ""),
         }
@@ -650,7 +740,7 @@ impl FilePage {
     /// Opens the person's own file that Claude uses in place of this one.
     fn open_own(&mut self, host: &mut Host<AppState>) {
         let Some(own) = host.app.claude_folder.as_deref().and_then(|claude_folder| own_version(claude_folder, &self.path)) else { return };
-        host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, own.path()));
+        host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, own.path(), false));
     }
 
     /// Shows `words` in the bar over the file ("": none), and `about` beside its
@@ -667,6 +757,7 @@ impl FilePage {
 
     /// Says what offering the file does, and asks for it.
     fn ask_to_offer(&mut self, host: &mut Host<AppState>) {
+        self.save(host);
         let Some(own) = &self.own else { return };
         let app: &AppState = host.app;
         let projects = std::iter::once(&self.folder).chain(app.tabs.projects.iter().map(|open| &open.folder)).chain(&app.settings.recent_projects).map(PathBuf::as_path);
@@ -697,6 +788,9 @@ impl FilePage {
     /// Moves the person's own file out of Claude Code's folder: this version
     /// of Storvald carries one of the same name, which Claude uses again.
     fn remove_own(&mut self, host: &mut Host<AppState>) {
+        if !self.save(host) {
+            return;
+        }
         let Some(own) = &self.own else { return };
         let moved: Result<PathBuf, String> = host.app.data_folder.as_deref().ok_or("Storvald has no folder of its own to keep it in.".to_string()).and_then(|data| own.remove(data, &stamp_now()));
         match moved {
@@ -728,7 +822,7 @@ impl FilePage {
     /// Shows `content` in its box and hides the others. A `.gogo` file's
     /// text has its page beside it, made at its first show.
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
-        let is_preview: bool = matches!(content, FileContent::Text(_)) && is_gogo(&self.path);
+        let is_preview: bool = matches!(content, FileContent::Text(..)) && is_gogo(&self.path);
         host.ui.set_visible(NAMES.split, is_preview);
         host.ui.set_visible(NAMES.preview, is_preview);
         if is_preview && !self.has_preview {
@@ -736,13 +830,26 @@ impl FilePage {
             let (folder, path): (PathBuf, String) = (self.folder.clone(), self.path.clone());
             host.nav.show_child_page(NAMES.preview, "preview", move || PreviewPage::new(folder, path));
         }
-        self.is_markdown = matches!(content, FileContent::Markdown(_));
+        self.is_markdown_file = matches!(content, FileContent::Markdown(..));
+        self.is_markdown = self.is_markdown_file;
         host.ui.set_visible(NAMES.markdown, self.is_markdown);
-        host.ui.set_visible(NAMES.code, matches!(content, FileContent::Text(_)));
-        self.shows_text = matches!(content, FileContent::Markdown(_) | FileContent::Text(_));
+        host.ui.set_visible(NAMES.code, matches!(content, FileContent::Text(..)));
+        self.shows_text = matches!(content, FileContent::Markdown(..) | FileContent::Text(..));
+        self.disk = match &content {
+            FileContent::Markdown(_, on_disk) => on_disk.clone(),
+            FileContent::Text(_, on_disk) => Some(on_disk.clone()),
+            _ => None,
+        };
+        self.has_source = matches!(content, FileContent::Text(..)) && self.can_type();
+        host.ui.runtime.set_prop(NAMES.code, prop::EDITABLE, self.can_type());
+        host.ui.set_visible(NAMES.edit_toggle, self.is_markdown_file && self.can_type());
+        host.ui.set_text(NAMES.edit_toggle, "Edit");
+        (self.is_formatted_stale, self.left_at) = (false, None);
+        self.show_trouble(host);
         // A file that shows no text has nothing to look in.
         if !self.shows_text {
             self.close_find(host);
+            self.close_go_to_line(host, false);
         }
         host.ui.set_visible(NAMES.text, self.shows_text);
         host.ui.set_visible(NAMES.asset_side, matches!(content, FileContent::Picture(..) | FileContent::Note(..)));
@@ -750,13 +857,18 @@ impl FilePage {
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(..)));
         host.ui.set_visible(NAMES.import_settings, matches!(content, FileContent::Picture(_, _, Some(_)) | FileContent::Note(_, Some(_))));
         match content {
-            FileContent::Markdown(read) => {
-                // Its pictures lie beside it.
-                let folder: PathBuf = self.folder.join(folder_of(&self.path));
-                host.ui.set_read_text_in(NAMES.markdown, read, &folder);
+            FileContent::Markdown(read, _) => {
+                self.show_formatted(host, read);
+                // One with nothing in it has nothing to read.
+                if self.is_typing_due || self.disk.as_ref().is_some_and(|disk| disk.text.is_empty()) {
+                    self.show_source(host, true);
+                    self.is_text_focus_due = self.is_typing_due;
+                }
+                self.is_typing_due = false;
             }
-            FileContent::Text(read) => {
+            FileContent::Text(read, _) => {
                 host.ui.set_read_text(NAMES.code, read);
+                self.is_text_focus_due |= std::mem::take(&mut self.is_typing_due);
                 if let Some(line) = self.line_due.take() {
                     self.show_line(host, line);
                 }
@@ -772,10 +884,17 @@ impl FilePage {
                 self.show_import_settings(host, settings);
             }
         }
-        // A save: the words are looked for in the text as it is now.
+        // The file changed: the words are looked for in the text as it is now.
         if let Some(words) = self.find.as_ref().map(|find| find.words.clone()) {
             self.find_words(host, words);
         }
+    }
+
+    /// Shows `read`, the file's text read as Markdown. Its pictures lie beside
+    /// it.
+    fn show_formatted(&self, host: &mut Host<AppState>, read: ReadText) {
+        let folder: PathBuf = self.folder.join(folder_of(&self.path));
+        host.ui.set_read_text_in(NAMES.markdown, read, &folder);
     }
 }
 
@@ -792,25 +911,65 @@ impl Page<AppState> for FilePage {
         self.follow_file(host, WAIT_FOR_FILE);
     }
 
+    /// Takes what a read brought, and finds the words of the find bar again in
+    /// a text that changed.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         self.follow_file(host, Duration::ZERO);
+        self.find_again(host);
+    }
+
+    /// Another tab or another page shows in its place.
+    fn covered(&mut self, host: &mut Host<AppState>) {
+        self.save(host);
+    }
+
+    /// Another program has the keyboard.
+    fn focus_lost(&mut self, host: &mut Host<AppState>) {
+        self.save(host);
+    }
+
+    /// The window closes: the last moment to save.
+    fn quitting(&mut self, host: &mut Host<AppState>) {
+        self.save(host);
+    }
+
+    /// Its pane is closed: nothing of it waits to be saved any more.
+    fn left(&mut self, host: &mut Host<AppState>) {
+        if self.is_listed_unsaved {
+            host.app.unsaved_files.retain(|file| file.project != self.folder || file.path != self.path);
+        }
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
         self.is_reading()
     }
 
-    /// Ctrl+F: the find bar, over a file that shows as text.
+    /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
+    /// goes to a line, Ctrl+S saves, Ctrl+Shift+V turns a Markdown file to its
+    /// text as it is written and back.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
-        if key != Key::Char('f') || !mods.ctrl || mods.alt || !self.shows_text {
+        let Key::Char(letter) = key else { return false };
+        if !mods.ctrl || mods.alt || !self.shows_text {
             return false;
         }
-        self.open_find(host);
+        match (letter.to_ascii_lowercase(), mods.shift) {
+            ('f', false) => self.open_find(host),
+            ('h', false) => self.open_replace(host),
+            ('g', false) => self.open_go_to_line(host),
+            ('s', false) => {
+                self.save(host);
+            }
+            ('v', true) if self.is_markdown_file => self.show_source(host, self.is_markdown),
+            _ => return false,
+        }
         true
     }
 
-    /// Back (Esc) closes the find bar.
+    /// Back (Esc) closes "Go to line", then the find bar.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.close_go_to_line(host, false) {
+            return Back::Stay;
+        }
         if self.find.is_none() {
             return Back::Leave;
         }
@@ -822,8 +981,18 @@ impl Page<AppState> for FilePage {
     /// its words selected: a key typed takes their place. A picked file
     /// whose text came to show takes the keyboard (`take_keyboard`).
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if std::mem::take(&mut self.is_left_at_due) {
+            self.left_at = host.ui.place_at_top(NAMES.markdown);
+        }
         if self.is_keyboard_due && self.shows_text {
             self.take_keyboard(host);
+        }
+        if std::mem::take(&mut self.is_text_focus_due) {
+            host.focus(self.searched());
+        }
+        if let Some(go_to_line) = self.go_to_line.as_mut().filter(|go_to_line| go_to_line.is_focus_due) {
+            go_to_line.is_focus_due = false;
+            host.focus(NAMES.line_text);
         }
         let Some(find) = self.find.as_mut().filter(|find| find.is_focus_due) else { return };
         find.is_focus_due = false;
@@ -861,6 +1030,32 @@ impl Page<AppState> for FilePage {
             // leaving): the places were found as the words were typed.
             Handler::FindText => {}
             Handler::FindClosed => self.close_find(host),
+            Handler::ReplaceKey => {
+                if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
+                    self.replace_one(host);
+                }
+            }
+            // The fields' `change`: what they say was used as it was typed.
+            Handler::ReplaceText | Handler::LineText => {}
+            Handler::ReplacedOne => self.replace_one(host),
+            Handler::ReplacedAll => self.replace_all(host),
+            Handler::LineTyped => self.show_line_typed(host),
+            Handler::LineKey => {
+                if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
+                    self.close_go_to_line(host, true);
+                }
+            }
+            Handler::CodeTyped => self.text_changed(host),
+            // The keyboard left the text: for another tab, another pane, a
+            // chat with Claude.
+            Handler::CodeLeft => {
+                self.save(host);
+            }
+            Handler::EditToggled => self.show_source(host, self.is_markdown),
+            Handler::MineKept => self.answer(host, Keep::Mine),
+            Handler::TheirsTaken => self.answer(host, Keep::Theirs),
+            Handler::SavedAgain => self.write_again(host),
+            Handler::ChangesDropped => self.drop_changes(host),
             Handler::ChangePressed => self.change_carried(host),
             Handler::OpenOwnPressed => self.open_own(host),
             Handler::OfferPressed => self.ask_to_offer(host),
@@ -908,16 +1103,6 @@ mod tests {
         for elsewhere in ["#a-place", "", "../../../secret.txt", "https://example.com/a.md", "file:///C:/a.exe", "C:/a.exe", "\\\\server\\a.exe", "../.."] {
             assert_eq!(from(elsewhere), None, "{elsewhere}");
         }
-    }
-
-    #[test]
-    fn text_is_told_by_what_a_file_holds() {
-        assert_eq!(text_of(b"a\tb\r\n".to_vec()), Some("a\tb\r\n".to_string()));
-        assert_eq!(text_of(vec![0xEF, 0xBB, 0xBF, b'a']), Some("a".to_string()));
-        assert_eq!(text_of(vec![0xFF, 0xFE, b'a', 0, 0xE9, 0]), Some("aé".to_string()));
-        assert_eq!(text_of(vec![0xFE, 0xFF, 0, b'a']), Some("a".to_string()));
-        assert_eq!(text_of(vec![b'a', 0xE9]), Some("a\u{FFFD}".to_string()));
-        assert_eq!(text_of(vec![b'M', b'Z', 0, 1]), None);
     }
 
     #[test]

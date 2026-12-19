@@ -1,0 +1,649 @@
+//! Files that are typed in, in a project of one test's own with no window:
+//! when they are saved and how, what another program writes into them
+//! meanwhile, and the bars over their text (docs/todo-richtext.md, RT8.3).
+
+mod place;
+
+use std::path::PathBuf;
+
+use place::*;
+use storvald::file_page::FilePage;
+use storvald::preview_page::PreviewPage;
+use storvald::side_rows::RowKey;
+use storvald::ui::{file_page, preview_page, project_page};
+use storvald::{AppState, UnsavedFile};
+use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
+use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
+use turbodot::{FileOnlyPage, Program};
+
+/// Nodes of an open file's page.
+const FILE: file_page::Names = file_page::NAMES;
+
+const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, ..Mods::NONE };
+
+/// A project with `files` in it, open in Storvald.
+struct Open {
+    place: Place,
+    program: Program<AppState>,
+}
+
+impl Open {
+    fn with(name: &str, files: &[(&str, &str)]) -> Open {
+        let place: Place = Place::new(name, &[]);
+        for (path, text) in files {
+            std::fs::write(place.folder.join(path), text).expect("the file can be written");
+        }
+        let program: Program<AppState> = place.start();
+        Open { place, program }
+    }
+
+    /// Presses the row of `path`, and waits for its text.
+    fn show(&mut self, path: &str) {
+        tap(&mut self.program, &RowKey::File(path.to_string()));
+        self.read(path);
+    }
+
+    /// Frames until the page of `path` knows what the disk holds.
+    fn read(&mut self, path: &str) {
+        let started: std::time::Instant = std::time::Instant::now();
+        while self.in_file(path, |file, _| file.is_reading()) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            frame(&mut self.program);
+        }
+        frame(&mut self.program);
+        frame(&mut self.program);
+    }
+
+    fn pane(&self, path: &str) -> Option<NodeId> {
+        content(&self.program).row_for_key(PROJECT.panes, &ItemKey::from(path))
+    }
+
+    /// Calls `call` with the page of the open file at `path`.
+    fn in_file<R>(&mut self, path: &str, call: impl FnOnce(&mut FilePage, &mut Host<'_, AppState>) -> R) -> R {
+        let pane: NodeId = self.pane(path).unwrap_or_else(|| panic!("no pane for `{path}`"));
+        let mut answer: Option<R> = None;
+        self.program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| {
+            host.with_child_page(PROJECT.open_files.at(pane).content, |file: &mut FilePage, host| answer = Some(call(file, host)));
+        });
+        answer.unwrap_or_else(|| panic!("no page for `{path}`"))
+    }
+
+    fn rect(&mut self, path: &str, node: impl NodeName) -> RectEpx {
+        let node: NodeId = node.node();
+        self.in_file(path, |_, host| if host.ui.runtime.resolved().gone(&host.ui.page, node) { RectEpx::default() } else { host.ui.layout().expect("laid out").rect(node) })
+    }
+
+    /// The words of a Label, a Button's words or a Document's text.
+    fn words(&mut self, path: &str, node: impl NodeName) -> String {
+        let node: NodeId = node.node();
+        self.in_file(path, |_, host| host.ui.source_of(node).or_else(|| host.ui.text_of(node)).unwrap_or_default().to_string())
+    }
+
+    /// The file's text, as it is typed in.
+    fn text(&mut self, path: &str) -> String {
+        self.words(path, FILE.code)
+    }
+
+    fn on_disk(&self, path: &str) -> Vec<u8> {
+        std::fs::read(self.place.folder.join(path)).expect("the file can be read")
+    }
+
+    /// Another program writes `text` into the file at `path`, and the OS tells
+    /// of it.
+    fn write_elsewhere(&mut self, path: &str, text: &str) {
+        std::fs::write(self.place.folder.join(path), text).expect("the file can be written");
+        self.tell(path);
+    }
+
+    /// The OS tells that the file at `path` changed.
+    fn tell(&mut self, path: &str) {
+        self.program.files_changed(&[self.place.folder.join(path)]);
+        self.read(path);
+    }
+
+    /// A press in the middle of `node`, of the page of the file at `path`.
+    fn press(&mut self, path: &str, node: impl NodeName) {
+        let at: RectEpx = self.rect(path, node);
+        assert!(at.h > Epx::ZERO, "it shows");
+        tap_at(&mut self.program, at.center());
+        frame(&mut self.program);
+    }
+
+    /// A press in the text of `path`, then the caret at its start.
+    fn type_at_start(&mut self, path: &str, words: &str) {
+        self.press(path, FILE.code);
+        self.key(Key::Home, Mods::CTRL);
+        self.type_words(words);
+    }
+
+    fn type_words(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.program.key(Key::Char(letter), Mods::NONE);
+        }
+        frame(&mut self.program);
+        frame(&mut self.program);
+    }
+
+    fn key(&mut self, key: Key, mods: Mods) {
+        self.program.key(key, mods);
+        frame(&mut self.program);
+        frame(&mut self.program);
+    }
+
+    /// The names on the tabs that show a dot, and on those that show a cross.
+    fn dots_and_crosses(&self) -> (Vec<String>, Vec<String>) {
+        let ui: &PageUi = content(&self.program);
+        let layout = ui.layout().expect("laid out");
+        let shown = |tab: NodeId, name: &str| ui.page.descendants(tab).find(|node| ui.page.str(ui.page.nodes[node.index()].name).rsplit('/').next() == Some(name)).filter(|node| layout.rect(*node).w > Epx::ZERO && !ui.runtime.resolved().hidden(&ui.page, *node));
+        let tabs: Vec<(String, bool, bool)> = (0..ui.page.nodes.len())
+            .map(NodeId::from_index)
+            .filter(|node| ui.page.nodes[node.index()].kind == Kind::Tab && layout.rect(*node).w > Epx::ZERO)
+            .filter_map(|tab| Some((ui.text_of(shown(tab, "title")?)?.to_string(), shown(tab, "dot").is_some(), shown(tab, "close").is_some() || shown(tab, "closeNotSaved").is_some())))
+            .collect();
+        (tabs.iter().filter(|tab| tab.1).map(|tab| tab.0.clone()).collect(), tabs.iter().filter(|tab| tab.2).map(|tab| tab.0.clone()).collect())
+    }
+
+    /// The files that are not saved, as the window knows them.
+    fn unsaved(&self) -> Vec<String> {
+        self.program.app().unsaved_files.iter().map(|file: &UnsavedFile| file.path.clone()).collect()
+    }
+
+    /// What the bar over the text of `path` says; "" while it does not show.
+    fn bar(&mut self, path: &str) -> String {
+        if self.rect(path, FILE.save_bar).h > Epx::ZERO { self.words(path, FILE.save_words) } else { String::new() }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.place.folder.parent().expect("a folder of the test's own"));
+    }
+}
+
+/// What is typed comes to the disk at Ctrl+S, and by itself when the person
+/// leaves the text: for another file, for another tab by a key, for a list of
+/// the side pane, for another program, for another page of the window, and at
+/// the close. Until then the file's tab shows a dot in the place of its cross,
+/// and the file that was only looked at stays in its pane.
+///
+/// Red when a way out of a text loses what was typed, when a letter is written
+/// at each key, or when the dot lies.
+#[test]
+fn what_is_typed_is_saved_when_the_person_leaves() {
+    let mut open: Open = Open::with("typing_saves", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    open.show("a.txt");
+    assert_eq!(open.dots_and_crosses(), (vec![], vec!["a.txt".to_string()]));
+    open.type_at_start("a.txt", "x");
+    assert_eq!((open.text("a.txt").as_str(), open.on_disk("a.txt").as_slice()), ("xone\n", &b"one\n"[..]), "not at each key");
+    assert_eq!((open.dots_and_crosses(), open.unsaved()), ((vec!["a.txt".to_string()], vec![]), vec!["a.txt".to_string()]));
+    assert_eq!(page(&open.program).temporary_file(), None, "a file that is typed in stays");
+    // Typed and taken back: nothing to save.
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((open.dots_and_crosses().0.len(), open.unsaved().len()), (0, 0));
+    open.key(Key::Char('y'), Mods::CTRL);
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert_eq!((open.on_disk("a.txt").as_slice(), open.dots_and_crosses()), (&b"xone\n"[..], (vec![], vec!["a.txt".to_string()])), "Ctrl+S");
+
+    // The other file, by a press in the tree.
+    open.type_words("y");
+    open.show("b.txt");
+    assert_eq!(open.on_disk("a.txt"), b"xyone\n", "a press on another file");
+    open.type_at_start("b.txt", "1");
+    open.key(Key::Tab, Mods::CTRL);
+    assert_eq!(open.on_disk("b.txt"), b"1two\n", "Ctrl+Tab");
+    open.type_at_start("a.txt", "");
+    open.key(Key::End, Mods::NONE);
+    open.type_words("p");
+    open.key(Key::Char('p'), Mods::CTRL);
+    open.type_words("b.txt");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!(open.on_disk("a.txt"), b"xyonep\n", "Ctrl+P");
+    open.show("a.txt");
+    open.press("a.txt", FILE.code);
+    open.key(Key::Backspace, Mods::NONE);
+    open.show("a.txt");
+    assert_eq!(open.on_disk("a.txt").len(), 6, "a press on its own row");
+    open.press("a.txt", FILE.code);
+    open.type_words("z");
+    tap(&mut open.program, &RowKey::List(storvald::side_rows::List::Todos));
+    assert_eq!(open.on_disk("a.txt").len(), 7, "a press in the side pane");
+    open.type_at_start("a.txt", "2");
+    open.program.focus_lost();
+    assert_eq!(open.on_disk("a.txt").len(), 8, "another program");
+    open.type_words("3");
+    open.program.tap(SHELL.home, 1000.0);
+    frame(&mut open.program);
+    assert_eq!(open.on_disk("a.txt").len(), 9, "another page");
+    assert!(open.unsaved().is_empty());
+    let tab: NodeId = open.program.ui().rows(SHELL.projects)[0];
+    let at: RectEpx = open.program.ui().layout().expect("laid out").rect(tab);
+    tap_at(&mut open.program, PointEpx { x: at.x + Epx(12.0), y: at.center().y });
+    open.type_at_start("a.txt", "4");
+    open.program.quitting();
+    assert_eq!(open.on_disk("a.txt").len(), 10, "the close");
+}
+
+/// With two files side by side, the one that is left for the other by Ctrl+P
+/// stays in view, and is saved.
+///
+/// Red when its dot stays until the window loses the keyboard.
+#[test]
+fn a_file_left_by_ctrl_p_is_saved_where_it_stays_in_view() {
+    let mut open: Open = Open::with("typing_split", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    open.show("b.txt");
+    // b's tab dragged to the right half of the pane.
+    let pane: RectEpx = open.rect("b.txt", FILE.code);
+    let from: PointEpx = PointEpx { x: pane.x + Epx(130.0), y: pane.y - Epx(46.0) };
+    let to: PointEpx = PointEpx { x: pane.right() - Epx(20.0), y: pane.center().y };
+    for (phase, at, t) in [(Phase::Down, from, 900.0), (Phase::Move, PointEpx { x: from.x + Epx(40.0), y: from.y + Epx(40.0) }, 900.1), (Phase::Move, to, 900.2), (Phase::Up, to, 900.3)] {
+        open.program.touch(phase, at, t);
+        frame(&mut open.program);
+    }
+    for _ in 0..30 {
+        frame(&mut open.program);
+    }
+    assert!(open.rect("a.txt", FILE.code).right() <= open.rect("b.txt", FILE.code).x, "side by side: {:?} {:?}", open.rect("a.txt", FILE.code), open.rect("b.txt", FILE.code));
+    open.type_at_start("a.txt", "y");
+    assert_eq!(open.unsaved(), ["a.txt"]);
+    open.key(Key::Char('p'), Mods::CTRL);
+    open.type_words("b.txt");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!((open.on_disk("a.txt").as_slice(), open.unsaved().len()), (&b"yxone\n"[..], 0));
+}
+
+/// A new session of Claude starts after the file was saved: it reads what the
+/// person sees.
+#[test]
+fn claude_finds_what_was_typed() {
+    let mut open: Open = Open::with("typing_claude", &[("a.txt", "one\n")]);
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    start_session(&mut open.program, "Looking");
+    assert_eq!(open.on_disk("a.txt"), b"xone\n");
+    assert_eq!(open.place.programs.started.lock().unwrap().len(), 1);
+}
+
+/// A save gives a file back as it was written but for what was typed: its line
+/// ends, the mark before its first letter, its UTF-16.
+#[test]
+fn a_file_is_saved_as_it_was_written() {
+    let mut open: Open = Open::with("typing_bytes", &[]);
+    let utf_16 = |text: &str| -> Vec<u8> { [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect() };
+    for (path, before, after) in [("ends.txt", b"a\r\nb\r\nc\nd".to_vec(), b"x\r\na\r\nb\r\nc\nd".to_vec()), ("mark.txt", b"\xEF\xBB\xBFa\n".to_vec(), b"\xEF\xBB\xBFx\na\n".to_vec()), ("wide.txt", utf_16("é\n"), utf_16("x\né\n"))] {
+        std::fs::write(open.place.folder.join(path), &before).expect("the file can be written");
+        open.program.files_changed(&[open.place.folder.join(path)]);
+        until(&mut open.program, |program| page(program).rows().iter().any(|row| row.path == path));
+        open.show(path);
+        open.type_at_start(path, "x");
+        open.key(Key::Enter, Mods::NONE);
+        open.key(Key::Char('s'), Mods::CTRL);
+        assert_eq!(open.on_disk(path), after, "{path}");
+    }
+}
+
+/// What Claude writes into an open file comes into its text as one step of
+/// undo, with the caret at its letter: Ctrl+Z brings back what Claude took.
+/// With changes of the person's own in other lines, both stay, and a save
+/// writes both; also when the OS has not told of Claude's yet.
+///
+/// Red when a file that another program wrote shows its old text, loses what
+/// was typed, or is written over.
+#[test]
+fn what_claude_writes_comes_in_beside_what_was_typed() {
+    let mut open: Open = Open::with("typing_merge", &[("a.txt", "one\ntwo\nthree\nfour\n")]);
+    open.show("a.txt");
+    open.type_at_start("a.txt", "");
+    open.write_elsewhere("a.txt", "zero\none\ntwo\nthree\n");
+    assert_eq!((open.text("a.txt").as_str(), open.unsaved().len()), ("zero\none\ntwo\nthree\n", 0));
+    open.type_words("x");
+    assert_eq!(open.text("a.txt"), "zero\nxone\ntwo\nthree\n", "the caret is at its letter");
+    open.key(Key::Char('z'), Mods::CTRL);
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((open.text("a.txt").as_str(), open.unsaved().len()), ("one\ntwo\nthree\nfour\n", 1), "one step of undo, and it is not on the disk");
+    open.key(Key::Char('y'), Mods::CTRL);
+    assert_eq!(open.unsaved().len(), 0);
+
+    open.type_words("my ");
+    open.write_elsewhere("a.txt", "zero\none\ntwo\nthree\nlast\n");
+    assert_eq!((open.text("a.txt").as_str(), open.unsaved().len()), ("zero\nmy one\ntwo\nthree\nlast\n", 1));
+    assert_eq!(open.bar("a.txt"), "", "nothing to ask");
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert_eq!(open.on_disk("a.txt"), b"zero\nmy one\ntwo\nthree\nlast\n");
+    // The OS tells of Storvald's own save too: nothing is read for it.
+    open.program.files_changed(&[open.place.folder.join("a.txt")]);
+    assert!(!open.in_file("a.txt", |file, _| file.is_reading()));
+    open.type_words("new ");
+    std::fs::write(open.place.folder.join("a.txt"), "zero\nmy one\ntwo\nthree\nthe last\n").expect("the file can be written");
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert_eq!(open.on_disk("a.txt"), b"zero\nmy new one\ntwo\nthree\nthe last\n", "not told of yet");
+    assert_eq!((open.text("a.txt").as_str(), open.unsaved().len()), ("zero\nmy new one\ntwo\nthree\nthe last\n", 0));
+}
+
+/// Lines that both changed wait for the person: a bar shows both sides, no
+/// save writes over Claude's, and the pane and the window stay open. "Keep
+/// mine" and "Take theirs" do what they say, and the file is then saved.
+///
+/// Red when one side is written over the other with no question.
+#[test]
+fn lines_that_both_changed_are_asked_about() {
+    for takes_theirs in [false, true] {
+        let mut open: Open = Open::with(if takes_theirs { "typing_theirs" } else { "typing_mine" }, &[("a.txt", "one\ntwo\nthree\n")]);
+        open.show("a.txt");
+        open.type_at_start("a.txt", "my ");
+        open.write_elsewhere("a.txt", "their one\ntwo\nthree!\n");
+        assert_eq!(open.text("a.txt"), "my one\ntwo\nthree!\n", "what only one changed comes at once");
+        let says: String = open.bar("a.txt");
+        assert!(says.contains("Line 1, yours:\n\n```\nmy one\n```") && says.contains("Theirs:\n\n```\ntheir one\n```"), "{says}");
+        open.key(Key::Char('s'), Mods::CTRL);
+        open.key(Key::Char('w'), Mods::CTRL);
+        assert!(!open.program.may_close(), "the window asks");
+        frame(&mut open.program);
+        assert_eq!(open.program.ui().text_of(SHELL.closing_work), Some("Your changes in a.txt are not saved."));
+        assert!(open.program.back(), "Esc keeps it open");
+        frame(&mut open.program);
+        assert!(open.pane("a.txt").is_some(), "its pane stays");
+        assert_eq!(open.on_disk("a.txt"), b"their one\ntwo\nthree!\n", "nothing is written");
+        open.press("a.txt", if takes_theirs { FILE.take_theirs } else { FILE.keep_mine });
+        let wanted: &str = if takes_theirs { "their one\ntwo\nthree!\n" } else { "my one\ntwo\nthree!\n" };
+        assert_eq!((open.text("a.txt").as_str(), open.on_disk("a.txt").as_slice(), open.bar("a.txt").as_str(), open.unsaved().len()), (wanted, wanted.as_bytes(), "", 0));
+        assert!(open.program.may_close());
+        // The person's other way out: the lines made the same by hand.
+        open.type_words("again ");
+        open.key(Key::Char('w'), Mods::CTRL);
+        assert!(open.pane("a.txt").is_none(), "saved, so its pane closes");
+        assert!(String::from_utf8_lossy(&open.on_disk("a.txt")).contains("again"));
+    }
+}
+
+/// A file that cannot be written stays open and says why, and the project's
+/// tab and the window stay for it. "Try again" saves it once it can be, "Drop
+/// my changes" takes them out, and Ctrl+Z brings them back.
+#[test]
+fn a_file_that_cannot_be_saved_says_why() {
+    let mut open: Open = Open::with("typing_refused", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    let path: PathBuf = open.place.folder.join("a.txt");
+    let set_read_only = |is: bool| {
+        let mut may: std::fs::Permissions = std::fs::metadata(&path).expect("the file is there").permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        may.set_readonly(is);
+        std::fs::set_permissions(&path, may).expect("it can be set");
+    };
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    set_read_only(true);
+    open.show("b.txt");
+    assert_eq!((open.unsaved(), open.dots_and_crosses().0), (vec!["a.txt".to_string()], vec!["a.txt".to_string()]));
+    let tab: NodeId = open.program.ui().rows(SHELL.projects)[0];
+    let cross: NodeId = SHELL.projects.at(tab).root.node();
+    let close: NodeId = open.program.ui().page.descendants(cross).find(|node| open.program.ui().page.str(open.program.ui().page.nodes[node.index()].name).ends_with("close")).expect("its cross");
+    let at: PointEpx = open.program.ui().layout().expect("laid out").rect(close).center();
+    tap_at(&mut open.program, at);
+    assert_eq!(open.program.app().tabs.projects.len(), 1, "the project's tab stays");
+    frame(&mut open.program);
+    assert_eq!(content(&open.program).picked_tab(PROJECT.panes), Some(project_page::Pane::File(ItemKey::from("a.txt"))), "and shows the file");
+    assert_eq!(open.bar("a.txt"), "Storvald can't save this file: The file is read-only. What you typed is only here.");
+    assert!(!open.program.may_close());
+    frame(&mut open.program);
+    assert!(open.program.back());
+    frame(&mut open.program);
+    open.press("a.txt", FILE.save_again);
+    assert_ne!(open.bar("a.txt"), "");
+    set_read_only(false);
+    open.press("a.txt", FILE.save_again);
+    assert_eq!((open.on_disk("a.txt").as_slice(), open.bar("a.txt").as_str(), open.unsaved().len()), (&b"xone\n"[..], "", 0));
+
+    set_read_only(true);
+    open.press("a.txt", FILE.code);
+    open.type_words("y");
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert_ne!(open.bar("a.txt"), "");
+    open.press("a.txt", FILE.drop_changes);
+    assert_eq!((open.text("a.txt").as_str(), open.bar("a.txt").as_str(), open.unsaved().len()), ("xone\n", "", 0));
+    open.press("a.txt", FILE.code);
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!(open.text("a.txt").matches('y').count(), 1, "Ctrl+Z brings them back");
+    set_read_only(false);
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert_eq!(open.on_disk("a.txt").len(), 6);
+}
+
+/// A file deleted while it was typed in is not made again by itself: the bar
+/// asks. One with nothing typed says that it is missing, as a file that was
+/// never there.
+#[test]
+fn a_deleted_file_is_not_made_again_by_itself() {
+    let mut open: Open = Open::with("typing_deleted", &[("a.txt", "one\n"), ("b.txt", "two\n")]);
+    let (a, b): (PathBuf, PathBuf) = (open.place.folder.join("a.txt"), open.place.folder.join("b.txt"));
+    open.show("a.txt");
+    open.type_at_start("a.txt", "x");
+    std::fs::remove_file(&a).expect("the file can be deleted");
+    open.tell("a.txt");
+    assert_eq!(open.bar("a.txt"), "Another program deleted this file. What you typed is only here.");
+    open.program.focus_lost();
+    assert!(!a.exists(), "a checkout took it: no save brings it back");
+    open.press("a.txt", FILE.save_again);
+    assert_eq!((open.on_disk("a.txt").as_slice(), open.bar("a.txt").as_str()), (&b"xone\n"[..], ""));
+    std::fs::remove_file(&a).expect("the file can be deleted");
+    open.type_at_start("a.txt", "y");
+    open.key(Key::Char('s'), Mods::CTRL);
+    assert!(!a.exists() && !open.bar("a.txt").is_empty(), "not told of yet");
+    open.press("a.txt", FILE.drop_changes);
+    open.read("a.txt");
+    assert_eq!((open.words("a.txt", FILE.note).as_str(), open.unsaved().len()), ("Missing file", 0));
+
+    open.show("b.txt");
+    std::fs::remove_file(&b).expect("the file can be deleted");
+    open.tell("b.txt");
+    open.read("b.txt");
+    assert_eq!(open.words("b.txt", FILE.note), "Missing file");
+    open.write_elsewhere("b.txt", "back\n");
+    open.read("b.txt");
+    assert_eq!(open.text("b.txt"), "back\n");
+}
+
+/// A text in an old code page shows, says why it cannot be typed in, and no
+/// key changes it: a save would write `�` in the place of its letters.
+#[test]
+fn a_file_that_is_not_utf_8_is_only_read() {
+    let mut open: Open = Open::with("typing_old_page", &[]);
+    let bytes: &[u8] = b"caf\xE9\n";
+    for path in ["old.txt", "old.md"] {
+        std::fs::write(open.place.folder.join(path), bytes).expect("the file can be written");
+        open.program.files_changed(&[open.place.folder.join(path)]);
+        until(&mut open.program, |program| page(program).rows().iter().any(|row| row.path == path));
+        open.show(path);
+        assert!(open.bar(path).starts_with("This file is not written in UTF-8"), "{path}");
+        assert_eq!(open.rect(path, FILE.edit_toggle).h, Epx::ZERO, "no Edit");
+        open.key(Key::Char('v'), CTRL_SHIFT);
+        let shown: NodeId = if path == "old.txt" { FILE.code.node() } else { FILE.markdown.node() };
+        open.press(path, shown);
+        open.type_words("x");
+        open.program.focus_lost();
+        assert_eq!((open.words(path, shown).as_str(), open.on_disk(path).as_slice()), ("caf\u{FFFD}\n", bytes));
+    }
+    // Written in UTF-8 by another program, it is typed in.
+    open.show("old.txt");
+    open.write_elsewhere("old.txt", "café\n");
+    open.read("old.txt");
+    assert_eq!(open.bar("old.txt"), "");
+    open.type_at_start("old.txt", "x");
+    assert_eq!(open.text("old.txt"), "xcafé\n");
+}
+
+/// "Edit" over a Markdown file shows it as it is written, with the same part
+/// in view and the caret there, and "Done" as it reads, with what was typed.
+/// Ctrl+Shift+V does the same. One who comes back with nothing scrolled finds
+/// the caret where it was. An empty file has nothing to read, and is there to
+/// type in; what Claude writes into it shows from its first line.
+#[test]
+fn a_markdown_file_is_read_and_typed_in_by_turns() {
+    let text: String = (0..60).map(|part| format!("## Part {part}\n\nWords of **part** {part}.\n\n")).collect();
+    let mut open: Open = Open::with("typing_markdown", &[("a.md", &text), ("none.md", "")]);
+    open.show("a.md");
+    let part_30: usize = text.find("## Part 30\n").expect("a part");
+    open.in_file("a.md", |_, host| host.ui.runtime.set_place_at_top(FILE.markdown, SourceByte(part_30)));
+    frame(&mut open.program);
+    open.press("a.md", FILE.edit_toggle);
+    assert_eq!(open.words("a.md", FILE.edit_toggle), "Done");
+    assert!(open.rect("a.md", FILE.code).h > Epx::ZERO && open.rect("a.md", FILE.markdown).h == Epx::ZERO);
+    assert_eq!(open.in_file("a.md", |_, host| host.ui.place_at_top(FILE.code)), Some(SourceByte(part_30)), "the same part in view");
+    assert_eq!(open.in_file("a.md", |_, host| host.ui.input.focused()), Some(FILE.code.node()), "it has the keyboard");
+    open.type_words("New. ");
+    assert_eq!(open.unsaved(), ["a.md"]);
+    open.key(Key::Char('v'), CTRL_SHIFT);
+    assert!(open.rect("a.md", FILE.markdown).h > Epx::ZERO);
+    assert!(open.words("a.md", FILE.markdown).contains("New. ## Part 30"), "what was typed shows");
+    assert!(String::from_utf8_lossy(&open.on_disk("a.md")).contains("New. ## Part 30"), "and is saved");
+    let caret = |open: &mut Open| open.in_file("a.md", |_, host| host.ui.runtime.selection_start(FILE.code));
+    let was: Option<SourceByte> = caret(&mut open);
+    assert_eq!(was, Some(SourceByte(part_30 + 5)));
+    open.key(Key::Char('v'), CTRL_SHIFT);
+    assert_eq!(caret(&mut open), was, "the caret is where it was");
+    // What Claude writes shows in both.
+    let changed: String = String::from_utf8(open.on_disk("a.md")).expect("UTF-8").replace("Part 2\n", "Part two\n");
+    open.write_elsewhere("a.md", &changed);
+    assert_eq!(open.text("a.md"), changed);
+    open.press("a.md", FILE.edit_toggle);
+    open.write_elsewhere("a.md", &changed.replace("Part 3\n", "Part three\n"));
+    assert!(open.words("a.md", FILE.markdown).contains("Part three\n") && open.text("a.md").contains("Part three\n"));
+
+    open.show("none.md");
+    assert!(open.rect("none.md", FILE.code).h > Epx::ZERO, "an empty file is there to type in");
+    open.write_elsewhere("none.md", "# Plan\n\nFirst.\n");
+    assert_eq!(open.in_file("none.md", |_, host| host.ui.place_at_top(FILE.code)), Some(SourceByte(0)), "from its first line");
+    assert_eq!(open.text("none.md"), "# Plan\n\nFirst.\n");
+}
+
+/// Ctrl+H: Enter or "Replace" puts the words in the place of the one selected
+/// and goes to the next, "Replace all" in the place of all in one step of
+/// undo, and the file is saved. Letters typed into the text while the find bar
+/// shows keep its places and its count right. Ctrl+G shows the line typed,
+/// Enter leaves the caret there and Esc goes back.
+#[test]
+fn replace_and_go_to_line() {
+    let mut open: Open = Open::with("typing_replace", &[("a.txt", "one two\nOne\nthree one\n")]);
+    open.show("a.txt");
+    open.type_at_start("a.txt", "");
+    open.key(Key::Char('h'), Mods::CTRL);
+    open.type_words("one");
+    assert_eq!(open.words("a.txt", FILE.find_count), "1 of 3");
+    open.press("a.txt", FILE.replace_text);
+    open.type_words("1");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\nOne\nthree one\n", "1 of 2"));
+    assert_eq!(open.on_disk("a.txt"), b"1 two\nOne\nthree one\n");
+    // The person pressed elsewhere: the next place shows before it is replaced.
+    open.press("a.txt", FILE.code);
+    open.press("a.txt", FILE.replace_one);
+    assert_eq!(open.text("a.txt"), "1 two\nOne\nthree one\n");
+    open.press("a.txt", FILE.replace_all);
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\n1\nthree 1\n", "2 replaced"));
+    open.press("a.txt", FILE.code);
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\nOne\nthree one\n", "2 of 2"), "with the place that was selected");
+    open.key(Key::Home, Mods::CTRL);
+    open.type_words("one ");
+    assert_eq!(open.words("a.txt", FILE.find_count), "3 results", "found again as it is typed");
+    open.press("a.txt", FILE.find_next);
+    let selected = |open: &mut Open| open.in_file("a.txt", |_, host| host.ui.runtime.selected_places(FILE.code).map(|places| (places.start.0, places.end.0)));
+    assert_eq!((selected(&mut open), open.words("a.txt", FILE.find_count)), (Some((10, 13)), "2 of 3".to_string()), "the next after the caret");
+    assert!(open.program.back());
+    frame(&mut open.program);
+    assert_eq!((open.rect("a.txt", FILE.find_bar).h, open.rect("a.txt", FILE.replace_bar).h), (Epx::ZERO, Epx::ZERO));
+
+    open.key(Key::Char('g'), Mods::CTRL);
+    assert_eq!(open.words("a.txt", FILE.line_count), "of 4");
+    open.type_words("3");
+    assert_eq!(selected(&mut open), Some((14, 23)), "the line shows");
+    assert!(open.program.back());
+    frame(&mut open.program);
+    frame(&mut open.program);
+    assert_eq!((selected(&mut open), open.rect("a.txt", FILE.line_bar).h), (Some((10, 13)), Epx::ZERO), "Esc goes back");
+    open.key(Key::Char('g'), Mods::CTRL);
+    open.type_words("3");
+    open.key(Key::Enter, Mods::NONE);
+    open.type_words("x");
+    assert_eq!(open.text("a.txt"), "one 1 two\nOne\nxthree one\n", "the caret is at the line's start, and the text has the keyboard");
+}
+
+/// The page a `.gogo` file makes follows the typing beside it, before any
+/// save.
+#[test]
+fn a_gogo_files_page_follows_the_typing() {
+    let mut open: Open = Open::with("typing_gogo", &[("menu.gogo", "View menu {\n    Label hello text=\"Hello\"\n}\n")]);
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(34)..SourceByte(34)));
+    open.type_words("Well, ");
+    assert!(open.text("menu.gogo").contains("\"Well, Hello\""), "{}", open.text("menu.gogo"));
+    let hello = |open: &mut Open| -> Option<String> {
+        open.in_file("menu.gogo", |_, host| {
+            let mut words: Option<String> = None;
+            host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| {
+                host.with_child_page(preview_page::NAMES.page, |_: &mut FileOnlyPage, host| words = host.ui.page.find("hello").and_then(|node| host.ui.text_of(node)).map(str::to_string));
+            });
+            words
+        })
+    };
+    let started: std::time::Instant = std::time::Instant::now();
+    while hello(&mut open).as_deref() != Some("Well, Hello") {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the page follows: {:?}", hello(&mut open));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        frame(&mut open.program);
+    }
+    assert!(!String::from_utf8_lossy(&open.on_disk("menu.gogo")).contains("Well"), "before any save");
+}
+
+/// Draws a file as it is typed in, its bars and a Markdown file's two sides,
+/// for a person to look at (`target/pictures/typing_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn typing_is_drawn() {
+    let code: String = (0..40).map(|line| format!("fn line_{line}(at: usize) -> usize {{\n    at + {line}\n}}\n")).collect();
+    let notes: String = format!("# Plan\n\nWhat comes **next**, and why.\n\n{}", (0..30).map(|item| format!("- item {item}\n")).collect::<String>());
+    let mut open: Open = Open::with("typing_drawn", &[("main.rs", &code), ("notes.md", &notes), ("menu.gogo", "View menu {\n    Label hello text=\"Hello\", font_size=40\n}\n")]);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let draw = |open: &mut Open, name: &str| {
+        for _ in 0..30 {
+            frame(&mut open.program);
+        }
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("typing_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    };
+    open.show("main.rs");
+    open.type_at_start("main.rs", "// new");
+    open.key(Key::Enter, Mods::NONE);
+    for _ in 0..2 {
+        open.key(Key::Down, Mods { ctrl: true, alt: true, ..Mods::NONE });
+    }
+    draw(&mut open, "code");
+    open.program.back();
+    open.key(Key::Char('h'), Mods::CTRL);
+    open.type_words("line");
+    draw(&mut open, "replace");
+    let theirs: String = code.replacen("fn line_0(at: usize)", "fn line_0(place: usize)", 1);
+    open.type_at_start("main.rs", "my ");
+    open.write_elsewhere("main.rs", &theirs);
+    draw(&mut open, "clash");
+    open.press("main.rs", FILE.keep_mine);
+    open.show("notes.md");
+    draw(&mut open, "markdown_read");
+    open.press("notes.md", FILE.edit_toggle);
+    open.type_words("New ");
+    draw(&mut open, "markdown_written");
+    open.key(Key::Char('g'), Mods::CTRL);
+    open.type_words("12");
+    draw(&mut open, "go_to_line");
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(34)..SourceByte(34)));
+    open.type_words("Typed: ");
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        frame(&mut open.program);
+    }
+    draw(&mut open, "gogo");
+}

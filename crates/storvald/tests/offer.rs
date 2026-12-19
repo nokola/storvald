@@ -10,7 +10,7 @@ use storvald::AppState;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::file_page;
 use turbodot::Program;
-use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{Key, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of an open file's page.
@@ -209,6 +209,19 @@ fn one_of_storvalds_is_changed_in_a_copy() {
     until(&mut program, |program| place_of(program, &own_rule, FILE.remove_own).h > Epx::ZERO);
     assert_eq!(words(&program, &own_rule), "Claude uses yours in place of Storvald's, which says the same.");
     assert_eq!(line_over(&program, rule), "Part of Storvald. Claude uses yours in its place.");
+    // It is ready to type in, and the bar says when it is no copy any more.
+    let typed = |program: &Program<AppState>| file_ui(program, &own_rule).source_of(FILE.code).unwrap_or_default().to_string();
+    until(&mut program, |program| place_of(program, &own_rule, FILE.code).h > Epx::ZERO);
+    for key in [Key::Char('x'), Key::Enter] {
+        program.key(key, Mods::NONE);
+    }
+    frame(&mut program);
+    assert!(typed(&program).starts_with("x\n"), "{}", typed(&program));
+    program.key(Key::Char('s'), Mods::CTRL);
+    frame(&mut program);
+    assert_eq!(std::fs::read_to_string(&own_rule).expect("saved"), typed(&program));
+    assert_eq!(words(&program, &own_rule), "Claude uses yours in place of Storvald's.");
+    assert!(storvald::system_set::carried_text(rule).is_some_and(|text| !text.starts_with('x')), "Storvald's stays as it is");
 
     // Closed, the rules leave the skills' rows room in the window.
     for group in ["system/rules", "system/skills"] {

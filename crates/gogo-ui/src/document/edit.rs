@@ -44,6 +44,9 @@ pub(crate) struct CaretRow {
 #[derive(Debug)]
 pub(crate) struct Editing {
     pub(crate) text: TextEdit,
+    /// Changes the Document's highlights know of and its blocks do not yet
+    /// (`Runtime::highlight_places` after a key, before the frame).
+    pub(crate) unread: Changes,
     /// The caret added last moved by a key: the next frame brings it into
     /// view. A press needs none, it was in view.
     pub(crate) is_reveal_owed: bool,
@@ -76,7 +79,7 @@ impl Editing {
             text.set_carets([caret_of(start, end)]);
         }
         let was_selected: (SourceByte, SourceByte) = selected.unwrap_or_default();
-        Editing { text, is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, box_from: None, version_at_focus: 0, was_selected, are_carets_shown: false }
+        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, box_from: None, version_at_focus: 0, was_selected, are_carets_shown: false }
     }
 
     /// Does `command`. Page Up and Page Down move the view as far as the

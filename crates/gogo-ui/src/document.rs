@@ -1174,16 +1174,21 @@ impl DocumentView {
     /// view is into its rows.
     ///
     /// May be in the middle of a letter of many bytes.
-    pub(crate) fn place_at_top(&self) -> SourceByte {
+    ///
+    /// Returns the place, and whether the view starts with a whole block: the
+    /// place is then of its first words, and the signs before them (`## `)
+    /// show nothing.
+    pub(crate) fn place_at_top(&self) -> (SourceByte, bool) {
         let view_top: Epx = self.scroll - self.text_top;
         if self.blocks.is_empty() || view_top <= Epx::ZERO {
-            return SourceByte(0);
+            return (SourceByte(0), true);
         }
         let block: usize = self.block_at(view_top);
         let over: f32 = ((view_top - self.tops[block]) / self.heights[block].max(Epx(1.0))).clamp(0.0, 1.0);
         let (start, end): (usize, usize) = self.block_letters(block);
         let into: usize = ((end - start) as f32 * over) as usize;
-        if self.blocks.kind(block) == BlockKind::Line { SourceByte(self.sources.line_start(block).0 + into) } else { self.sources.source_at(start + into, false) }
+        let place: SourceByte = if self.blocks.kind(block) == BlockKind::Line { SourceByte(self.sources.line_start(block).0 + into) } else { self.sources.source_at(start + into, false) };
+        (place, into == 0)
     }
 
     /// The block that shows `place` of the text, or what comes first after it,

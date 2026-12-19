@@ -432,7 +432,8 @@ fn the_keys_of_a_code_editor() {
     assert_eq!(done("ab", 2, &[(char('c'), Mods::NONE), (char('z'), Mods::CTRL)]), "ab");
     assert_eq!(done("ab", 2, &[(char('c'), Mods::NONE), (char('z'), Mods::CTRL), (char('y'), Mods::CTRL)]), "abc");
     assert_eq!(done("ab", 2, &[(char('c'), Mods::NONE), (char('z'), Mods::CTRL), (char('Z'), CTRL_SHIFT)]), "abc");
-    assert_eq!(done("ab", 0, &[(char('s'), Mods::CTRL), (char('x'), ALT)]), "ab", "a key with no command types nothing");
+    // On a Mac, Option and a letter are another letter.
+    assert_eq!(done("ab", 0, &[(char('s'), Mods::CTRL), (char('x'), ALT)]), if cfg!(target_os = "macos") { "xab" } else { "ab" }, "a key with no command types nothing");
 }
 
 /// Esc takes the carets but the first away, then what it selects, and then
@@ -763,11 +764,12 @@ fn a_formatted_text_and_its_source_show_the_same_part() {
         fx.rt.set_place_at_top(doc, place);
         fx.frame();
         assert_eq!(fx.lines()[0], format!("Part {part}"), "as it reads");
-        let place: SourceByte = fx.rt.place_at_top(&fx.page, doc).expect("a text");
+        assert_eq!(fx.rt.place_at_top(&fx.page, doc), Some(place), "with its signs");
         fx.rt.set_text(&mut fx.page, doc, &source);
         fx.rt.set_place_at_top(doc, place);
         fx.frame();
         assert_eq!(fx.lines()[0], words.trim_end(), "as it is written");
+        assert_eq!(fx.rt.place_at_top(&fx.page, doc), Some(place), "the whole line in view");
     }
 }
 
@@ -846,6 +848,14 @@ fn highlights_stay_on_their_words() {
     fx.type_text("xy");
     fx.key(Key::Enter, Mods::NONE);
     assert_eq!(lit(&fx), [(1, 4), (2, 0)]);
+    // Lit by code after a key and before its frame, as a search that follows
+    // the typing does; a key after that moves them.
+    fx.press(Key::Char('z'), Mods::NONE);
+    assert_eq!(fx.source(), "xy\nzone cat\ncat");
+    fx.rt.highlight_places(doc, &[SourceByte(3)..SourceByte(5), SourceByte(12)..SourceByte(15)]);
+    fx.press(Key::Char('z'), Mods::NONE);
+    fx.frame();
+    assert_eq!(lit(&fx), [(1, 0), (2, 0)], "the words there are now, not moved twice");
 }
 
 /// A finger: a tap puts the caret, a long press selects a word with two

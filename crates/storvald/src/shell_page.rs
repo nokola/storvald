@@ -7,16 +7,16 @@
 //! does not show costs no frame. Home's stars stand still while a
 //! project's tab shows.
 //!
-//! The window's X asks first while Claude or a command is at work
-//! (`at_work`): a question over everything, which a second press on the X
-//! answers with yes.
+//! The window's X asks first while Claude or a command is at work, or what was
+//! typed in a file cannot be saved (`at_work`): a question over everything,
+//! which a second press on the X answers with yes.
 
 use std::path::{Path, PathBuf};
 
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::at_work::AtWork;
+use crate::at_work::{AtWork, unsaved_in_words};
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
 use crate::project_page::ProjectPage;
@@ -83,6 +83,15 @@ impl ShellPage {
 }
 
 impl ShellPage {
+    /// Saves what was typed in the project whose tab shows. The others' files
+    /// were saved when their tabs were left; one that could not be is among
+    /// `AppState::unsaved_files` still.
+    fn save_shown_project(host: &mut Host<AppState>) {
+        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| {
+            project.save_files(host);
+        });
+    }
+
     /// Hides the question, and the window stays as it was.
     fn keep_open(&mut self, host: &mut Host<AppState>) {
         self.question = None;
@@ -110,15 +119,19 @@ impl Page<AppState> for ShellPage {
         }
     }
 
-    /// Asks before the window closes over Claude or a command at work. A
-    /// second close, with the question in view, is a yes.
+    /// Asks before the window closes over Claude or a command at work, or over
+    /// changes that cannot be saved. A second close, with the question in view,
+    /// is a yes.
     fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
+        ShellPage::save_shown_project(host);
         let at_work: AtWork = AtWork::of(host.app);
-        if self.question.is_some() || at_work.is_nothing() {
+        if self.question.is_some() || (at_work.is_nothing() && host.app.unsaved_files.is_empty()) {
             return true;
         }
         self.question = Some(Question { is_focus_due: true });
-        host.ui.set_text(NAMES.closing_work, &at_work.in_words());
+        let names: Vec<&str> = host.app.unsaved_files.iter().map(|file| file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path)).collect();
+        let work: Vec<String> = [at_work.in_words(), unsaved_in_words(&names)].into_iter().filter(|words| !words.is_empty()).collect();
+        host.ui.set_text(NAMES.closing_work, &work.join(" "));
         host.ui.set_text(NAMES.closing_ask, if at_work.claudes > 0 { "Close Storvald anyway? You can continue the conversation later." } else { "Close Storvald anyway?" });
         host.ui.set_visible(NAMES.closing, true);
         false
@@ -149,7 +162,17 @@ impl Page<AppState> for ShellPage {
             // A tab's own button, Ctrl+W, the mouse's middle button: the
             // project leaves the open ones, and its page goes with its
             // tab. The strip picks the tab before it.
+            //
+            // One with a file that cannot be saved stays, and shows it.
             Handler::TabClosed(Tab::Project(ItemKey::Str(path))) => {
+                if host.ui.picked_tab(NAMES.tabs) == Some(Tab::Project(ItemKey::Str(path.clone()))) {
+                    ShellPage::save_shown_project(host);
+                }
+                if host.app.unsaved_files.iter().any(|file| file.project == Path::new(&path)) {
+                    self.show_project(host, Path::new(&path));
+                    host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_unsaved(host));
+                    return;
+                }
                 host.app.close_project(Path::new(&path));
                 host.nav.close_child_page(NAMES.content, path);
                 self.show_tabs(host);

@@ -997,7 +997,7 @@ fn an_open_file_shows_what_it_holds() {
     assert_eq!(shows(&mut program, "readme.md"), ("markdown", "# Moon Lander".to_string()));
     assert_eq!(shows(&mut program, "Cargo.toml"), ("code", "[package]".to_string()));
     assert_eq!(shows(&mut program, "LICENSE"), ("code", "Do as you like".to_string()));
-    assert_eq!(shows(&mut program, "none.txt"), ("note", "This file is empty.".to_string()));
+    assert_eq!(shows(&mut program, "none.txt"), ("code", String::new()), "an empty file is there to type in");
     assert_eq!(shows(&mut program, "tool.exe"), ("note", "EXE file, 2 KB\nStorvald does not show this kind of file.".to_string()));
     let (kind, words) = shows(&mut program, "broken.png");
     assert!(kind == "note" && words.starts_with("PNG file, 40 bytes\nCannot be shown: "), "{words}");
