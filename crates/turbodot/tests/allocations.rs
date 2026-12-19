@@ -3,7 +3,9 @@
 //! `Program` and a host with its own pages both stand on.
 //!
 //! One test in this file, on purpose: counts are for the whole process,
-//! and cargo runs the tests of one file at the same time.
+//! cargo runs the tests of one file at the same time, and a lock between them
+//! is not enough: the start of a test's thread allocates before its first
+//! line. With four tests and a lock, one run in eleven failed on a busy PC.
 //!
 //! Not in the crates.io package (`exclude` in Cargo.toml): it reads a font
 //! from `assets/Fonts` at the top of the repository, which a package does
@@ -38,12 +40,6 @@ View page background=#202020 {
 const SIZE: WholeSizePx = WholeSizePx::new(400, 400);
 const EPX: PxPerEpx = PxPerEpx(1.0);
 const FRAME_SECONDS: f32 = 0.016;
-
-/// Held by a test for as long as it counts.
-///
-/// Needed because the count is of the whole process: a test that runs
-/// on another thread at the same time adds its allocations to it.
-static ONE_TEST_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Allocations `work` makes.
 fn allocations_of(work: impl FnOnce()) -> u64 {
@@ -102,6 +98,15 @@ impl Shown {
     }
 }
 
+/// Every check of this file, one after another.
+#[test]
+fn a_page_that_runs_allocates_nothing() {
+    a_still_page_and_a_moving_one_allocate_nothing();
+    a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing();
+    a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack();
+    a_surface_written_every_frame_allocates_nothing();
+}
+
 /// Still page allocates nothing, and neither does a touch, a mouse move
 /// or a frame of a moving one: a pan, a slider drag with an event per
 /// step.
@@ -109,9 +114,7 @@ impl Shown {
 /// Needed because a page does these most of the time: an allocation in
 /// one repeats every frame or every finger move, and user sees stutter on
 /// a slow phone.
-#[test]
 fn a_still_page_and_a_moving_one_allocate_nothing() {
-    let _alone = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut shown: Shown = Shown::new();
     for _ in 0..3 {
         shown.frame();
@@ -218,9 +221,7 @@ View page background=#202020 {
 /// Needed because a phone hands several samples of a finger between two
 /// frames, a brush reads every one, and a second finger doubles them: an
 /// allocation in a sample repeats hundreds of times a second.
-#[test]
 fn a_pointer_sample_a_hover_and_a_wheel_turn_allocate_nothing() {
-    let _alone = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut shown: Shown = Shown::of(PADS);
     for _ in 0..3 {
         shown.frame();
@@ -296,10 +297,8 @@ fn shown_with_typed_field() -> Shown {
 ///
 /// Needed because a held key repeats about 30 times a second, and a
 /// list made per press to carry its events would be made that often.
-#[test]
 fn a_key_press_a_cut_and_a_paste_allocate_nothing_in_the_stack() {
     use gogo_ui::{Key, Mods};
-    let _alone = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut shown: Shown = Shown::of(KEYS);
     for _ in 0..3 {
         shown.frame();
@@ -390,9 +389,7 @@ fn write_surfaces(shown: &mut Shown, points: &str) -> usize {
 /// Needed because a game writes its world's commands every frame and a
 /// painting takes two fingers for a zoom: an allocation there repeats
 /// sixty times a second.
-#[test]
 fn a_surface_written_every_frame_allocates_nothing() {
-    let _alone = ONE_TEST_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut shown: Shown = Shown::of(SURFACES);
     let photo: PictureSurface = PictureSurface::find(&shown.page().page, "photo").expect("photo");
     let score: CommandSurface = CommandSurface::find(&shown.page().page, "score").expect("score");

@@ -1802,6 +1802,20 @@ ideas, and what the code says:
       of places, which each line in view made, with nothing selected too
       (`DocumentView::mark` +2,894). FIXED the same day: a line with
       nothing selected asks nothing.
+  - RED 2026-12-19, GitHub's run of `0d104a8e` (one text editor under
+    every `Input`), against `d4567252`: a still frame +5.03 % (2,146 to
+    2,254), a slide's frame +3.89 %, leaving a page and coming back
+    +1.14 %, a slider's step +0.31 %. A letter typed -0.62 %, a line
+    typed -0.35 %.
+    - Cause: where the compiler put things. `Input::tell_kept` has not
+      changed, but two small steps of its loops over the presses and the
+      flings are functions of their own now (+30 each a frame, and +48 in
+      `tell_kept` for calling them). The run before had a still frame
+      2.81 % cheaper than the one before it.
+    - To try at the pass: `tell_kept` leaves at once when nothing is
+      focused, pressed or flung and its two lists are empty already, as
+      in every still frame.
+    - PENDING - that try, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
