@@ -1,4 +1,4 @@
-# `compile_controls_page` at commit 75f40f12d86c7274b4235ec99843530aea552b5b: instructions by function, 3146017 in all.
+# `compile_controls_page` at commit d886a725777ca562ddc52a2220ddd996ef5fa512: instructions by function, 3146061 in all.
 # A function's own code only: what it calls is counted at the called function.
 274777 _int_malloc
 251147 <gogo_ui::compile::Compiler>::node_inner'2
@@ -138,9 +138,9 @@
 396 <core::fmt::Formatter>::pad
 390 core::ptr::drop_glue::<gogo_ui::ast::AstValue>'2
 380 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::ops::drop::Drop>::drop
+374 <gogo_ui::compile::Compiler>::palette_lookup
 356 <gogo_ui::anim::Easing>::parse
 338 <gogo_ui::ast::AstNode>::stamp_origin
-330 <gogo_ui::compile::Compiler>::palette_lookup
 321 <gogo_ui::parser::Parser>::call
 318 <alloc::vec::Vec<gogo_ui::ast::AstNode> as core::clone::Clone>::clone
 318 <gogo_ui::compile::Compiler>::anim_ref

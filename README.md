@@ -9,17 +9,17 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-19T06:05:17Z, commit [75f40f1](https://github.com/nokola/storvald/commit/75f40f12d86c7274b4235ec99843530aea552b5b), rustc 1.100.1, machine `github-ubuntu26`. 334 runs so far.
+2026-12-19T08:08:54Z, commit [d886a72](https://github.com/nokola/storvald/commit/d886a725777ca562ddc52a2220ddd996ef5fa512), rustc 1.100.1, machine `github-ubuntu26`. 335 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,146,017 | -0.0 % | 3,293 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,146,061 | +0.0 % | 3,293 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 784,585 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 178,773 | +0.0 % | 69 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,096,629 | -0.0 % | 386 | 115 | 192 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,096,629 | +0.0 % | 386 | 115 | 192 |
 | `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,790,323 | +0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 16,970,069 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,781,969 | -0.0 % | 2,557 | 0 | 0 |
+| `open_list_page_again` | same tap, at page's second open | 1,781,969 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,152,681 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,680,507 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,254 | +0.0 % | 0 | 0 | 0 |
