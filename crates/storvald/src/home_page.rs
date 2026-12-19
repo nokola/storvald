@@ -12,7 +12,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::shell_page::ShellPage;
-use crate::skills_page::SkillsPage;
+use crate::settings_page::SettingsPage;
 use crate::ui::home_page::{Handler, NAMES, PAGE};
 
 /// How many stars the page draws.
@@ -191,7 +191,7 @@ impl Page<AppState> for HomePage {
             Handler::NewGame => host.platform.pick_folder(NEW_GAME_TITLE),
             Handler::NewApp => host.platform.pick_folder(NEW_APP_TITLE),
             Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
-            Handler::SystemSkills => host.nav.go(SkillsPage::default()),
+            Handler::Settings => host.nav.go(SettingsPage),
             Handler::MusicChanged(is_on) => {
                 self.is_music_on = is_on;
                 if is_on {

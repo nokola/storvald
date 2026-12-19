@@ -265,6 +265,9 @@ pub struct ProjectPage {
     chats: Vec<(String, &'static str)>,
     /// The page shows: no other tab is picked.
     is_in_view: bool,
+    /// Whether the files' tabs say their folders, as the setting was when the
+    /// tab of this project was picked last.
+    shows_folder_names: bool,
     /// The first answer of `claude` had the project set up.
     is_set_up: bool,
     /// The box for a new session's name; `None` while it does not show.
@@ -345,6 +348,7 @@ impl ProjectPage {
             terminals: Vec::new(),
             chats: Vec::new(),
             is_in_view: false,
+            shows_folder_names: false,
             is_set_up: false,
             new_session: None,
             side_rows: Vec::new(),
@@ -1021,9 +1025,10 @@ impl ProjectPage {
                 let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
                 let title: Option<String> = session.map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title)).or_else(|| Some(terminal?.title.clone()));
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
-                // Beside the name on the tab: the folder the file lies in. A
-                // file at the project's top has none to say.
-                let folder: &str = path.rsplit('/').nth(1).filter(|_| title.is_none()).unwrap_or_default();
+                // Beside the name on the tab, when the person asks for it: the
+                // folder the file lies in. A file at the project's top has none
+                // to say.
+                let folder: &str = path.rsplit('/').nth(1).filter(|_| self.shows_folder_names && title.is_none()).unwrap_or_default();
                 let folder_shows: &str = if folder.is_empty() { "gone" } else { "visible" };
                 Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
             })
@@ -1405,6 +1410,7 @@ impl Page<AppState> for ProjectPage {
     /// starts to read what the folders hold. An open file that is gone is
     /// left out.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
         self.ai_folders.system = host.app.claude_folder.clone();
@@ -1431,9 +1437,14 @@ impl Page<AppState> for ProjectPage {
         }
     }
 
-    /// The tab is picked: the sessions are followed again.
-    fn show(&mut self, _host: &mut Host<AppState>) {
+    /// The tab is picked: the sessions are followed again, and the files' tabs
+    /// say what the settings now ask for.
+    fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
+        let shows: bool = host.app.settings.shows_folder_names_in_tabs;
+        if std::mem::replace(&mut self.shows_folder_names, shows) != shows {
+            self.show_open_files(host);
+        }
     }
 
     /// Gives the panes that came to show their files' pages, takes what was

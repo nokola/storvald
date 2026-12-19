@@ -16,7 +16,7 @@ use turbodot::StartOptions;
 use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks, Waker};
 
 /// What the command says when asked for help or for its version.
-const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens a window with its Home menu and the system skills it carries.\nhttps://github.com/nokola/storvald");
+const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nhttps://github.com/nokola/storvald");
 
 /// Keeps the window's waker in the program's state.
 ///

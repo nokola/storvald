@@ -47,8 +47,7 @@ impl Skill {
     }
 }
 
-/// The system skills this program carries, in the order the list shows
-/// them.
+/// The system skills this program carries, by name.
 ///
 /// WARNING: panics on a bundled file whose head cannot be read, or whose
 /// `name:` is not its folder's name. Both are mistakes in this repository

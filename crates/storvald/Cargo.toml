@@ -1,6 +1,6 @@
 [package]
 name = "storvald"
-description = "Storvald: an AI-first creative environment for unslop games and apps. In development: this version is the `storvald` command with one window: a Home menu, and the system skills it carries."
+description = "Storvald: an AI-first creative environment for unslop games and apps. In development: this version is the `storvald` command with one window: a Home menu, and a tab for each open project."
 keywords = ["gamedev", "ai", "agent", "ide", "tooling"]
 categories = ["development-tools", "game-development"]
 readme = "../../README.md"

@@ -104,6 +104,8 @@ sub-line.
 | CL49 | The words of an empty chat | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL50 | Two open files of one name have tabs that look the same, and a tab's close button is a small "x" | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL51 | The window's strip shows a project as picked that is not | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL52 | Nothing in Storvald can be set by the person | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
+| CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:red'>TODO</span> |
 
 ## How Storvald runs Claude Code
 
@@ -1341,6 +1343,9 @@ user's PC:
     and on the one under the mouse; on the others its room is kept, so no tab
     moves, and a press there picks the tab. Check:
     `a_files_tab_says_its_folder_and_shows_its_cross_under_the_mouse`.
+  - CHANGED 2026-12-18 (the user): the folder's name shows only when "Folder
+    names in tabs" is on (CL52); the check is now
+    `a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked`.
 
 - <span style='color:lightgreen'>DONE</span> **CL51: The window's strip shows a project as picked that is not.**
   The user, 2026-12-18: "the "storvald" looks active because same color as
@@ -1353,6 +1358,27 @@ user's PC:
     (`$tabHover`), so it never looks more picked than the picked one; Home
     stays in the color of its sky, which is what is under it. Check:
     `the_window_is_drawn_with_its_tabs` (needs a GPU).
+
+- <span style='color:lightgreen'>DONE</span> **CL52: Nothing in Storvald can be set by the person.**
+  The user, 2026-12-18: "make a new settings page, replacing teh System
+  Skills page. add setting to turn on/off folder names in tabs, off by
+  default. rename System Skills button to Settings."
+  - SHIPPED 2026-12-18: Home's "Settings" opens the page
+    (`ui/settings_page.gogo`); the System Skills page is deleted, its "About"
+    button is on the new one. "Folder names in tabs" takes effect at once, on
+    open tabs too, and is kept in `settings.json`
+    (`shows_folder_names_in_tabs`). Checks:
+    `a_switch_keeps_its_side_for_the_next_start`, the check of CL50,
+    `every_skill_storvald_carries_is_read_to_its_end` (was the old page's).
+  - PROPOSED (Claude): with it off, two open files of one name still say
+    their folders, as VS Code does: only there the name is not enough.
+
+- <span style='color:red'>TODO</span> **CL53: The skills Storvald carries can be read nowhere in it.**
+  Since CL52: the System Skills page was the one place that showed them.
+  "Skills & rules" lists the project's and the person's own. USER SEES:
+  Claude uses `/storvald:doc`, and nothing in Storvald says what that is.
+  PROPOSED (Claude): a third part of "Skills & rules", "Storvald", with the
+  rules and skills it carries, to read and not to change.
 
 ## Questions for the user
 

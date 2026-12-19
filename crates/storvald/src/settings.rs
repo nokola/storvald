@@ -33,6 +33,9 @@ pub struct Settings {
     /// Side of the "Entrances" switch over a `.gogo` file's page: whether
     /// its `on:show` entrances play when it shows and at each save.
     pub plays_preview_entrances: bool,
+    /// Whether the tab of an open file says the folder it lies in, beside its
+    /// name.
+    pub shows_folder_names_in_tabs: bool,
     /// Height of the readout under a `.gogo` file's page (`whyPanel`),
     /// whole epx, as its bar was dragged last; `None`: never dragged, the
     /// height its file writes.
@@ -42,11 +45,12 @@ pub struct Settings {
     pub preview: PreviewLook,
 }
 
-/// A first start's settings: no recent project, the music off, and a
-/// page's entrances playing, as its program plays them.
+/// A first start's settings: no recent project, the music off, a page's
+/// entrances playing, as its program plays them, and tabs with the files'
+/// names alone.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, why_panel_height: None, preview: PreviewLook::default() }
+        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, why_panel_height: None, preview: PreviewLook::default() }
     }
 }
 
@@ -173,7 +177,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()) } };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()) } };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

@@ -8,6 +8,7 @@ use storvald::preview_page::PreviewPage;
 use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
+use storvald::skills::Skill;
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
@@ -1110,14 +1111,15 @@ fn tab_of(program: &Program<AppState>, name: &str) -> PointEpx {
         .unwrap_or_else(|| panic!("a tab named {name}"))
 }
 
-/// A file's tab says small beside its name the folder the file lies in, a
-/// file at the project's top says none. Its cross shows on the picked tab and
-/// on the one under the mouse; the side pane's tab never has one.
+/// A file's tab shows its cross while it is picked or under the mouse; the
+/// side pane's tab never has one. With "Folder names in tabs" on it says small
+/// beside its name the folder the file lies in, a file at the project's top
+/// none: on the open tabs too, once the project's tab is picked again.
 ///
-/// Red when two files of one name have tabs that look the same, or when every
-/// tab shows its cross.
+/// Red when every tab shows its cross, when a tab says its folder though
+/// nobody asked, or when the setting waits for the next start.
 #[test]
-fn a_files_tab_says_its_folder_and_shows_its_cross_under_the_mouse() {
+fn a_files_tab_shows_its_cross_under_the_mouse_and_its_folder_when_asked() {
     let folder: PathBuf = project("tab_words");
     write(&folder, "docs/old/plan.md", "# Old");
     let mut program: Program<AppState> = opened(&folder);
@@ -1147,11 +1149,61 @@ fn a_files_tab_says_its_folder_and_shows_its_cross_under_the_mouse() {
         tabs.into_iter().map(|(_, tab)| tab).collect()
     };
     let tab = |name: &str, folder: Option<&str>, has_cross: bool| (name.to_string(), folder.map(str::to_string), has_cross);
-    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", Some("docs"), false), tab("plan.md", Some("old"), false), tab("readme.md", None, true)]);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, false), tab("plan.md", None, false), tab("readme.md", None, true)]);
     let at: PointEpx = tab_of(&program, "plan.md");
     program.hover(at);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", Some("docs"), true), tab("plan.md", Some("old"), false), tab("readme.md", None, true)]);
+    assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", None, true), tab("plan.md", None, false), tab("readme.md", None, true)]);
+    program.hover(PointEpx { x: at.x, y: at.y + Epx(300.0) });
+    for (shows, folders) in [(true, [Some("docs"), Some("old")]), (false, [None, None])] {
+        program.tap(SHELL.home, 40.0);
+        frame(&mut program, 1.0 / 60.0);
+        program.app_mut().set_folder_names_in_tabs(shows).expect("kept nowhere");
+        let project: NodeId = program.ui().rows(SHELL.projects)[0];
+        let at: RectEpx = program.ui().layout().expect("laid out").rect(project);
+        tap_at(&mut program, PointEpx { x: at.x + Epx(12.0), y: at.center().y }, 41.0);
+        rest(&mut program);
+        assert_eq!(tabs(&program), [tab("Project", None, false), tab("plan.md", folders[0], false), tab("plan.md", folders[1], false), tab("readme.md", None, true)], "the setting is {shows}");
+    }
+}
+
+/// Each skill Storvald carries, opened as a file of a project, shows its text
+/// and scrolls to its end: the frames on the way lay out each of its blocks.
+///
+/// Needed because a text is measured when a frame lays it out, and a text can
+/// stop the program there: one skill of these once closed the window. A
+/// Document lays out only the blocks near its view, so a block far down is
+/// measured only when the reader comes to it.
+#[test]
+fn every_skill_storvald_carries_is_read_to_its_end() {
+    let folder: PathBuf = project("skills_read");
+    let skills: Vec<Skill> = storvald::skills::bundled();
+    assert!(!skills.is_empty());
+    for skill in &skills {
+        write(&folder, &format!("{}.md", skill.name), &skill.text);
+    }
+    let mut program: Program<AppState> = opened(&folder);
+    for (at, skill) in skills.iter().enumerate() {
+        let path: String = format!("{}.md", skill.name);
+        tap_file(&mut program, &path, 2.0 + at as f64);
+        assert_eq!(file_shows(&mut program, &path), ("markdown", skill.text.clone()));
+        let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from(path.as_str())).expect("its pane");
+        let over_text: PointEpx = rect(content(&program), PROJECT.open_files.at(pane).content).center();
+        let scroll = |program: &mut Program<AppState>| -> PointEpx { in_file(program, &path, |_, host| host.ui.scroll_of(FILE.markdown)) };
+        let mut steps: u32 = 0;
+        loop {
+            let before: PointEpx = scroll(&mut program);
+            // Less than a view at a time: every block comes near it.
+            program.wheel(over_text, -5.0, Mods::NONE);
+            frame(&mut program, 1.0 / 60.0);
+            if scroll(&mut program) == before {
+                break;
+            }
+            steps += 1;
+            assert!(steps < 500, "`{path}` has an end");
+        }
+        assert!(steps > 0, "`{path}` is longer than its view");
+    }
 }
 
 /// A tab picked by a click selects its file in the tree, the folders it

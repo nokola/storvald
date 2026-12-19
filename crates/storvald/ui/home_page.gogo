@@ -39,7 +39,7 @@ View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(men
                 Button newGame .MenuButton text="New Game"
                 Button newApp .MenuButton text="New App"
                 Button openExisting .MenuButton text="Open Existing"
-                Button systemSkills .MenuButton text="System Skills"
+                Button settings .MenuButton text="Settings"
                 gap 18
                 Row spacing=12 {
                     Label musicWord text="Music", font_size=14, font_color=$dim, valign=center

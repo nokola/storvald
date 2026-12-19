@@ -1,13 +1,13 @@
 //! Storvald's first page, Home, run with no window: its menu, its
 //! buttons' looks, its stars, its folder buttons and recent projects,
-//! and the way to the skills page and back.
+//! and the way to the settings page and back.
 
 use std::path::{Path, PathBuf};
 
 use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, NEW_APP_TITLE, NEW_GAME_TITLE, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
-use storvald::skills_page::SkillsPage;
-use storvald::ui::{home_page, skills_page};
+use storvald::settings_page::SettingsPage;
+use storvald::ui::{home_page, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
 use turbodot::prelude::ItemKey;
@@ -15,11 +15,11 @@ use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk};
 
 /// Nodes of Home.
 const HOME: home_page::Names = home_page::NAMES;
-/// Nodes of skills page.
-const SKILLS: skills_page::Names = skills_page::NAMES;
+/// Nodes of settings page.
+const SETTINGS: settings_page::Names = settings_page::NAMES;
 
 /// The menu's four buttons, top to bottom.
-const BUTTONS: [NodeId; 4] = [HOME.new_game, HOME.new_app, HOME.open_existing, HOME.system_skills];
+const BUTTONS: [NodeId; 4] = [HOME.new_game, HOME.new_app, HOME.open_existing, HOME.settings];
 
 /// One frame at size window opens at, `dt` seconds after last.
 ///
@@ -233,7 +233,7 @@ fn the_mouse_is_over_a_menu_button_all_the_way_down_the_menu() {
 }
 
 /// No look of Storvald blends under the mouse or under a press: a row
-/// of the recent projects and a small button (the skills page's
+/// of the recent projects and a small button (the settings page's
 /// "About") show the whole look one frame after, as a menu button
 /// does.
 ///
@@ -256,33 +256,33 @@ fn no_look_blends_under_the_mouse_or_a_press() {
     assert!(hovered != lying && pressed != hovered && pressed != lying, "a recent project's row has three looks: {lying:?}, {hovered:?}, {pressed:?}");
     assert_eq!(recent_rows(&program), [lander.display().to_string()], "the press that ended off the row opened nothing");
 
-    program.tap(HOME.system_skills, 5.0);
+    program.tap(HOME.settings, 5.0);
     run(&mut program, 1.0);
-    assert!(program.page::<SkillsPage>().is_some());
-    let [lying, hovered, pressed] = looks_with_no_blend(&mut program, SKILLS.about_button, away, 7.0);
+    assert!(program.page::<SettingsPage>().is_some());
+    let [lying, hovered, pressed] = looks_with_no_blend(&mut program, SETTINGS.about_button, away, 7.0);
     assert!(hovered != lying && pressed != hovered && pressed != lying, "a small button has three looks: {lying:?}, {hovered:?}, {pressed:?}");
-    assert!(program.page::<SkillsPage>().is_some(), "the press that ended off the button opened nothing");
+    assert!(program.page::<SettingsPage>().is_some(), "the press that ended off the button opened nothing");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// "System Skills" opens the skills page over Home; its Back button
+/// "Settings" opens the settings page over Home; its Back button
 /// returns to Home.
 #[test]
-fn system_skills_opens_the_skills_page_and_back_returns_home() {
+fn settings_opens_the_settings_page_and_back_returns_home() {
     let mut program: Program<AppState> = shown();
-    program.tap(HOME.system_skills, 1.0);
+    program.tap(HOME.settings, 1.0);
     assert_eq!(program.depth(), 2);
-    assert!(program.page::<SkillsPage>().is_some());
+    assert!(program.page::<SettingsPage>().is_some());
     run(&mut program, 1.0);
-    assert_eq!(program.drawn_page_count(), 1, "the skills page covers Home");
+    assert_eq!(program.drawn_page_count(), 1, "the settings page covers Home");
 
-    program.tap(SKILLS.back_button, 3.0);
+    program.tap(SETTINGS.back_button, 3.0);
     assert_eq!(program.depth(), 1);
     assert!(program.page::<HomePage>().is_some());
 }
 
 /// The stars fly while Home is in view, and the program asks for frames
-/// for them. Under the skills page they stand still and ask for none.
+/// for them. Under the settings page they stand still and ask for none.
 ///
 /// Needed because a page with stars draws all the time: a page nobody
 /// sees must not keep the program drawing. TurboDot sees to it (it runs
@@ -298,7 +298,7 @@ fn the_stars_fly_in_view_and_stand_still_under_another_page() {
     let after: Vec<(f32, f32, f32)> = home(&program).star_places();
     assert!(before.iter().zip(&after).all(|(was, is)| is.2 < was.2 || is.2 == 1.0), "each star is nearer, or has started again far off");
 
-    program.tap(HOME.system_skills, 3.0);
+    program.tap(HOME.settings, 3.0);
     run(&mut program, 1.0);
     let covered: Vec<(f32, f32, f32)> = places_under(&mut program);
     assert!(!frame(&mut program, 0.1), "no frame is asked for stars nobody sees");

@@ -1,0 +1,25 @@
+// What the person sets for every project. Opened from Home's menu; Back and
+// Esc return there. A switch takes effect at once and is kept.
+uses "look.gogo"
+uses "side_switch.gogo"
+uses "sliding_page.gogo"
+
+View settingsPage .SlidingPage background=$back {
+    Column spacing=12, padding=24, width=fill, height=fill {
+        Button backButton .QuietButton text="Back", width=hug, on:activate=GoBack
+        Label settingsTitle text="Settings", font_size=26, font_color=$ink
+        gap 8
+        // A setting: what it is called, what it does, and its switch.
+        Row width=520, spacing=24 {
+            Column width=fill, spacing=2, valign=center {
+                Label folderNamesTitle text="Folder names in tabs", font_size=15, font_color=$ink
+                Label folderNamesAbout text="Show the folder beside each file's name", width=fill, wrap=true, font_size=13, font_color=$dim
+            }
+            SideSwitch folderNames valign=center, on:changed=FolderNamesChanged
+        }
+        // Why a setting could not be kept.
+        Label note text="", width=520, wrap=true, font_size=13, font_color=$warn
+        gap fill
+        Button aboutButton .QuietButton text="About", width=hug, on:activate=OpenAbout
+    }
+}

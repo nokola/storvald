@@ -3,8 +3,7 @@
 //! Storvald is in development (<https://github.com/nokola/storvald>). This
 //! version is one program, the `storvald` command. Its window has a
 //! strip of tabs: Home, and a tab for each open project. Two more pages
-//! open over it: the system skills Storvald carries inside it, and what
-//! this version is.
+//! open over it: the settings, and what this version is.
 //!
 //! - [`shell_page`]: the window's page, the tabs and the picked tab's
 //!   page under them (`ui/shell_page.gogo`).
@@ -12,13 +11,13 @@
 //!   (`ui/home_page.gogo`).
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
-//! - [`skills`]: the skills, read from the `SKILL.md` files under
-//!   `system/skills/` when the program is built.
-//! - [`skills_page`]: the page that lists them (`ui/skills_page.gogo`).
+//! - [`skills`]: the skills Storvald carries, read from the `SKILL.md`
+//!   files under `system/skills/` when the program is built.
+//! - [`settings_page`]: the page of the settings (`ui/settings_page.gogo`).
 //! - [`about_page`]: the page that says what this version is
 //!   (`ui/about_page.gogo`).
 //! - [`settings`]: what is kept between runs: the recent projects, the
-//!   music switch's side.
+//!   sides of the switches.
 //! - [`open_tabs`]: the tabs and how each project's page was left, kept
 //!   between runs too.
 //! - [`project_files`]: what lies in a project's folder, read on a
@@ -79,10 +78,10 @@ pub mod project_setup;
 pub mod session_watch;
 pub mod sessions;
 pub mod settings;
+pub mod settings_page;
 pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
-pub mod skills_page;
 pub mod system_set;
 pub mod terminal;
 mod terminal_draw;
@@ -360,6 +359,15 @@ impl AppState {
     /// Returns why the settings could not be written.
     pub fn set_preview_entrances(&mut self, plays: bool) -> Result<(), String> {
         self.settings.plays_preview_entrances = plays;
+        self.write_settings()
+    }
+
+    /// Keeps whether the tabs of open files say their folders, and writes the
+    /// settings. A project's page takes it up when its tab is picked next.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_folder_names_in_tabs(&mut self, shows: bool) -> Result<(), String> {
+        self.settings.shows_folder_names_in_tabs = shows;
         self.write_settings()
     }
 
