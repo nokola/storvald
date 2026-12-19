@@ -108,6 +108,8 @@ sub-line.
 | CL53 | The skills Storvald carries can be read nowhere in it | <span style='color:lightgreen'>DONE</span> 2026-12-18 |
 | CL54 | What Storvald carries stands apart from the system level, and a person cannot change it and send it back | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL55 | Storvald updates a rule or a skill the person has changed, and says nothing | <span style='color:orange'>LATER</span>, before the second version that changes one |
+| CL56 | A chat with Claude has an icon of Storvald's own | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
+| CL57 | A file opened in one group of tabs closes the one that was looked at in another | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 
 ## How Storvald runs Claude Code
 
@@ -1450,6 +1452,27 @@ user's PC:
   Needs: the kept text has to be there for copies made before this is built, so
   a copy made by "Change it" today has none: it counts as made from the version
   that runs when this ships.
+- <span style='color:lightgreen'>DONE</span> **CL56: A chat with Claude has an icon of Storvald's own.**
+  The user, 2026-12-19, with Claude's logo as an SVG: "update it to match the
+  other svg-s if needed and use it for AI chat sessions. Storvald is
+  claude-only for now."
+  - SHIPPED 2026-12-19: `assets/icons/claude.svg`, the logo's outline on the
+    icons' grid of 16 units, 14 of them wide, in its color `#D97757`; on a
+    chat's tab. `chat.svg` is gone. `assets/README.md` says that the logo is
+    Anthropic's. A Claude session in a terminal keeps the terminal's icon
+    (Claude's choice, for review), and the rows of "Working on" have no icons.
+    Check: `each_kind_of_file_has_its_icon`.
+- <span style='color:lightgreen'>DONE</span> **CL57: A file opened in one group of tabs closes the one that was looked at in another.**
+  The user, 2026-12-19: "if I have 2 islands with 2 tablists each, an issue: 1.
+  open file1 (shows as preview in tab island 1) 2. click tab island 2. 3. open
+  file2 expected: shows as second preview in island 2; actual: shows as second
+  preview in island 2 as expected an bug: island 1 preview closes."
+  - FIXED 2026-12-19: each group of tabs has a file of its own that was looked
+    at, in italic, and the next file opened there takes its place, as in VS
+    Code (`OpenProject::temporary_files`, gogo `is_new_pane_beside`). All of
+    them come back as such at the next start. A tab dragged into a group that
+    has one is kept from the next file on (Claude's choice, for review). Check:
+    `each_group_of_tabs_has_a_file_that_is_looked_at`.
 
 ## Questions for the user
 

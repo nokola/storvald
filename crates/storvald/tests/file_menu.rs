@@ -286,7 +286,7 @@ fn a_new_file_is_named_in_its_folder() {
     assert!(open.is_there("docs/new.txt"));
     assert_eq!(open.field_says(), None);
     assert_eq!(open.open_files(), ["docs/new.txt"]);
-    assert_eq!(page(&open.program).temporary_file(), None, "no other file takes its place");
+    assert!(page(&open.program).temporary_files().is_empty(), "no other file takes its place");
     assert_eq!(open.ui().selected_keys(PROJECT.lists), [ItemKey::from(&file("docs/new.txt"))]);
     open.read("docs/new.txt");
     open.type_words("hi");

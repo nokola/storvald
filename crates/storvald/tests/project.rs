@@ -1016,7 +1016,7 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     let mut program: Program<AppState> = opened(&folder);
     let open = |program: &Program<AppState>| -> (Vec<String>, Option<String>) {
         let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
-        (page.open_files().to_vec(), page.temporary_file().map(str::to_string))
+        (page.open_files().to_vec(), page.temporary_files().first().cloned())
     };
     let both = |files: &[&str], temporary: Option<&str>| (files.iter().map(|file| file.to_string()).collect::<Vec<String>>(), temporary.map(str::to_string));
     tap_file(&mut program, "readme.md", 2.0);
@@ -1047,6 +1047,58 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     tap_at(&mut program, tab, 6.2);
     assert_eq!(open(&program), both(&["Cargo.toml", "readme.md"], None));
     assert!(!is_italic(&program, "readme.md"));
+}
+
+/// Each group of tabs has a file of its own that was looked at: one opened in
+/// the second group takes the place of that group's, and the first group's
+/// stays open. Both come back as such at the next start. A tab dragged into a
+/// group that has one is kept there.
+///
+/// Red when a file opened in one group closes the tab of another.
+#[test]
+fn each_group_of_tabs_has_a_file_that_is_looked_at() {
+    let folder: PathBuf = project("look_in_groups");
+    std::fs::write(folder.join("notes.txt"), "Notes").expect("written");
+    let groups: &str = r#","layout":{"panes":{"row":[{"width":300,"tabs":["sidePane"]},{"fill":1,"name":"editors","tabs":["file:Cargo.toml"]},{"fill":1,"tabs":["file:docs/plan.md"]}]}}"#;
+    let mut program: Program<AppState> = started_with(&folder, r#"["Cargo.toml","docs/plan.md"]"#, groups);
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    let open = |program: &Program<AppState>| -> (Vec<String>, Vec<String>) {
+        let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
+        (page.open_files().to_vec(), page.temporary_files().to_vec())
+    };
+    let both = |files: &[&str], temporary: &[&str]| (files.iter().map(|file| file.to_string()).collect::<Vec<String>>(), temporary.iter().map(|file| file.to_string()).collect::<Vec<String>>());
+    // A press on the first group's tab, a file; on the second's, a file.
+    let first: PointEpx = tab_of(&program, "Cargo.toml");
+    tap_at(&mut program, first, 2.0);
+    tap_file(&mut program, "readme.md", 3.0);
+    let second: PointEpx = tab_of(&program, "plan.md");
+    tap_at(&mut program, second, 4.0);
+    tap_file(&mut program, "src", 5.0);
+    read_to_the_end(&mut program);
+    tap_file(&mut program, "src/main.rs", 6.0);
+    assert_eq!(open(&program), both(&["Cargo.toml", "docs/plan.md", "readme.md", "src/main.rs"], &["readme.md", "src/main.rs"]), "the first group's stays");
+    let is_right = |program: &Program<AppState>, name: &str| tab_of(program, name).x >= tab_of(program, "plan.md").x;
+    assert!(!is_right(&program, "readme.md") && is_right(&program, "main.rs"), "each in its group");
+    // The next one takes the place of its own group's.
+    tap_file(&mut program, "notes.txt", 7.0);
+    assert_eq!(open(&program), both(&["Cargo.toml", "docs/plan.md", "readme.md", "notes.txt"], &["readme.md", "notes.txt"]));
+    let first: PointEpx = tab_of(&program, "readme.md");
+    tap_at(&mut program, first, 8.0);
+    tap_file(&mut program, "src/main.rs", 9.0);
+    assert_eq!(open(&program), both(&["Cargo.toml", "docs/plan.md", "src/main.rs", "notes.txt"], &["notes.txt", "src/main.rs"]), "in the first group's place");
+    // Dragged onto the second group's strip: two of them are there.
+    let (from, to): (PointEpx, PointEpx) = (tab_of(&program, "main.rs"), tab_of(&program, "notes.txt"));
+    program.mouse_button(Buttons::PRIMARY, true, from, 10.0, Mods::NONE);
+    for step in 1..=8 {
+        program.mouse_moved(from + (to - from) * (step as f32 / 8.0), 10.0 + f64::from(step) * 0.05, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    program.mouse_button(Buttons::PRIMARY, false, to, 10.6, Mods::NONE);
+    rest(&mut program);
+    assert!(is_right(&program, "main.rs"), "dragged there");
+    tap_file(&mut program, "readme.md", 12.0);
+    assert_eq!(open(&program), both(&["Cargo.toml", "docs/plan.md", "readme.md", "notes.txt"], &["readme.md"]), "the one opened last gave its place, the other is kept");
 }
 
 /// A file saved by another program shows what it says now, with nothing
@@ -1115,7 +1167,7 @@ fn a_link_opens_the_file_it_names() {
     press(&mut program, 0);
     assert_eq!(shown_path(&program), Some("docs/Art.md".to_string()));
     assert_eq!(file_shows(&mut program, "docs/Art.md"), ("markdown", "# Art".to_string()));
-    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").temporary_file(), Some("docs/Art.md"));
+    assert_eq!(program.child_page::<ProjectPage>(SHELL.content).expect("the project's page").temporary_files(), ["docs/Art.md"]);
 }
 
 /// The open files come back at the next start, the temporary one as
@@ -1131,7 +1183,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     };
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).expect("the folder can be made");
-    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","readme.md"],"temporary_file":"readme.md"}}]}}"#, folder.display().to_string());
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","readme.md"],"temporary_files":["readme.md"]}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
     // Several starts: a page waits 10 ms for its file, and on a machine busy
     // with other tests one read can take longer.
@@ -1149,7 +1201,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     program.quitting();
     let mut program: Program<AppState> = start();
     let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
-    assert_eq!((page.open_files().len(), page.temporary_file()), (2, Some("readme.md")));
+    assert_eq!((page.open_files().len(), page.temporary_files()), (2, &["readme.md".to_string()][..]));
     assert_eq!(shown_path(&program), Some("readme.md".to_string()));
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
 }
@@ -1223,12 +1275,12 @@ fn a_preview_is_compiled_before_the_first_frame() {
 fn a_file_deleted_meanwhile_has_no_tab_at_the_next_start() {
     let folder: PathBuf = project("deleted");
     let open: &str = r#"["Cargo.toml","gone.md","docs/gone.rs","readme.md"]"#;
-    let layout = |picked: usize| format!(r#","temporary_file":"gone.md","layout":{{"panes":{{"row":[{{"width":300,"tabs":["sidePane"]}},{{"fill":1,"name":"editors","tabs":["file:Cargo.toml","file:gone.md","file:docs/gone.rs","file:readme.md"],"picked":{picked}}}]}}}}"#);
+    let layout = |picked: usize| format!(r#","temporary_files":["gone.md"],"layout":{{"panes":{{"row":[{{"width":300,"tabs":["sidePane"]}},{{"fill":1,"name":"editors","tabs":["file:Cargo.toml","file:gone.md","file:docs/gone.rs","file:readme.md"],"picked":{picked}}}]}}}}"#);
     for picked in [0, 1, 3] {
         let mut program: Program<AppState> = started_with(&folder, open, &layout(picked));
         rest(&mut program);
         let page: &ProjectPage = program.child_page::<ProjectPage>(SHELL.content).expect("the project's page");
-        assert_eq!((page.open_files(), page.temporary_file()), (["Cargo.toml".to_string(), "readme.md".to_string()].as_slice(), None), "{picked}");
+        assert_eq!((page.open_files(), page.temporary_files()), (["Cargo.toml".to_string(), "readme.md".to_string()].as_slice(), &[][..]), "{picked}");
         assert_eq!(content(&program).rows(PROJECT.open_files).len(), 2);
         let shown: String = shown_path(&program).expect("a file shows");
         assert!(picked == 1 || shown == ["Cargo.toml", "", "", "readme.md"][picked], "{picked}: {shown}");
@@ -2377,11 +2429,12 @@ fn a_click_again_reaches_the_line_that_places_a_widget() {
 /// the page beside it. With Pick on, the box under the mouse has an
 /// outline of its own, and a click selects the line that wrote it, here
 /// or in the widget's file it comes from, which opens; Pick stays on until
-/// it is turned off. A save with a mistake takes the outlines away.
+/// it is turned off, which takes every outline away until the selection in
+/// the text moves. A save with a mistake takes them away too.
 ///
 /// Red when a line outlines no box, a pick selects no line, a widget's
-/// box opens no file, Pick turns off by itself, or an outline stays over a
-/// page whose lines no longer match.
+/// box opens no file, Pick turns off by itself, or an outline stays after
+/// Pick is turned off, or over a page whose lines no longer match.
 #[test]
 fn a_line_and_its_boxes_point_at_each_other() {
     let folder: PathBuf = project("pick");
@@ -2425,6 +2478,10 @@ fn a_line_and_its_boxes_point_at_each_other() {
     frame(&mut program, 1.0 / 60.0);
     tap_at(&mut program, pick, 6.5);
     assert!(!is_picking(&mut program), "turned off by hand");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), Vec::new(), "the page as it is");
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("hello".to_string(), true)], "the line's again, and no box picked");
     std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Labl hello\n}\n").expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     let problem: Option<String> = previewed(&mut program, "ui/menu.gogo", "hello").0;

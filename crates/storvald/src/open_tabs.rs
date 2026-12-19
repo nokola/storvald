@@ -70,10 +70,11 @@ pub struct OpenProject {
     /// The files that are open, in the order they were opened. Where each
     /// is and which one shows is the layout's.
     pub open_files: Vec<String>,
-    /// The open file that the next one takes the place of: it was looked
-    /// at, not kept. `None`: every open file is kept.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub temporary_file: Option<String>,
+    /// The open files that were looked at, not kept: the next file opened
+    /// takes the place of the one it would lie beside. In the order they
+    /// were opened.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub temporary_files: Vec<String>,
     /// Where the side pane was scrolled to. `None`: to its top.
     pub top_row: Option<TopRow>,
     /// What the person changed of the page's layout: where each pane is,

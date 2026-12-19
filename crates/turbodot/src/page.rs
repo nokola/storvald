@@ -2136,6 +2136,8 @@ pub struct FileOnlyPage {
     /// How many made-up rows each repeat of its file shows
     /// (`with_sample_rows`); `None`: none, as with no code.
     sample_rows: Option<usize>,
+    /// The boxes with an outline in its first frame (`with_marks`).
+    marks: Vec<(NodeId, gogo_ui::Color_Straight_Srgb_4xU8_RGBA)>,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -2148,7 +2150,7 @@ enum FileOnly {
 impl FileOnlyPage {
     /// The page of file `built`, the `PAGE` of the file's module in `ui`.
     pub fn new(built: &'static BuiltPage) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None }
+        FileOnlyPage { file: FileOnly::Built(built), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
     /// The page of a file compiled while the program runs, with the
@@ -2167,7 +2169,7 @@ impl FileOnlyPage {
     /// host.nav.set_child_page(NAMES.preview, FileOnlyPage::with_files(page));
     /// ```
     pub fn with_files(page: crate::page_with_files::PageWithFiles) -> FileOnlyPage {
-        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None }
+        FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
     /// The page, in the arrangement `name` its file declares from its
@@ -2211,6 +2213,17 @@ impl FileOnlyPage {
     /// and lets the person switch the entrances off.
     pub fn without_entrances(mut self) -> FileOnlyPage {
         self.plays_entrances = false;
+        self
+    }
+
+    /// The page, with an outline around each box of `marks` from its first
+    /// frame on (`PageUi::set_marks`).
+    ///
+    /// Needed by a tool that makes a page again as its file is typed in:
+    /// a new page has no outlines, and those set once it shows blink at
+    /// each letter.
+    pub fn with_marks(mut self, marks: Vec<(NodeId, gogo_ui::Color_Straight_Srgb_4xU8_RGBA)>) -> FileOnlyPage {
+        self.marks = marks;
         self
     }
 
@@ -2294,6 +2307,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
         if let Some(at) = declared {
             ui.runtime.go_instant_id(gogo_ui::ArrangementId::from_index(at));
         }
+        ui.set_marks(&self.marks);
     }
     fn frame(&mut self, _host: &mut Host<'_, A>, _dt_sec: f32) {}
     fn needs_frames(&mut self, _app: &A) -> bool {

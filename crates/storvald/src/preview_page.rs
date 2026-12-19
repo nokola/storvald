@@ -693,8 +693,12 @@ pub struct PreviewPage {
     /// lines may no longer be the file's.
     has_mistake: bool,
     /// The line of the file picked in its text, whose boxes have an
-    /// outline (`show_line`).
+    /// outline (`show_line`). `None` too since Pick was turned off, until
+    /// the text's selection moves.
     line_shown: Option<u32>,
+    /// The outlines are to follow `line_shown` once the page of what was
+    /// typed is there (`show_line`).
+    are_marks_due: bool,
     /// The box under the mouse while Pick is on.
     hovered: Option<NodeId>,
     /// Where the last click with Pick on was, in the window: a click again
@@ -714,8 +718,8 @@ pub struct PreviewPage {
     /// Kept through saves while the files declare it.
     variant: Option<String>,
     /// The box picked last with Pick: it keeps its outline, and the
-    /// toolbar shows it in a state. Kept through saves that keep the
-    /// page's boxes.
+    /// toolbar shows it in a state, until Pick is turned off. Kept through
+    /// saves that keep the page's boxes.
     picked: Option<NodeId>,
     /// The line the box picked last with Pick went to: its own, or a line
     /// that places it as a widget (`box_to_pick`).
@@ -743,7 +747,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -764,9 +768,16 @@ impl PreviewPage {
     /// Needed so a click on a line of the file's text shows what that line
     /// is on the page. The file's page calls it when its text's selection
     /// moves.
+    ///
+    /// Gotcha: while the page of what was typed is on its way, the outlines
+    /// stay where they are. The page that shows has the lines from before:
+    /// after Enter, the caret's line is another box's there.
     pub fn show_line(&mut self, host: &mut Host<AppState>, line: Option<u32>) {
         self.line_shown = line;
-        self.mark_boxes(host);
+        self.are_marks_due = self.is_behind(host.app);
+        if !self.are_marks_due {
+            self.mark_boxes(host);
+        }
     }
 
     /// Lays the page out on the screen picked, held as picked, and lights
@@ -820,9 +831,9 @@ impl PreviewPage {
         }
     }
 
-    /// Outlines the boxes the line shown makes, and the one under the
-    /// mouse while Pick is on.
-    fn mark_boxes(&self, host: &mut Host<AppState>) {
+    /// The boxes to outline: those the line shown makes, the one picked, and
+    /// the one under the mouse while Pick is on.
+    fn marks(&self) -> Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> {
         let mut marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = Vec::new();
         if !self.has_mistake {
             if let Some(line) = self.line_shown {
@@ -831,6 +842,15 @@ impl PreviewPage {
             // The box under the mouse once, when it is the one picked.
             marks.extend(self.picked.into_iter().chain(self.hovered.filter(|hovered| Some(*hovered) != self.picked)).map(|node| (node, PICK_MARK)));
         }
+        marks
+    }
+
+    /// Outlines `marks` on the page that shows.
+    ///
+    /// Gotcha: a page handed to the box in this function (`set_child_page`)
+    /// is not there yet, and gets its own (`FileOnlyPage::with_marks`).
+    fn mark_boxes(&self, host: &mut Host<AppState>) {
+        let marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = self.marks();
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
     }
 
@@ -939,15 +959,18 @@ impl PreviewPage {
     }
 
     /// Pick on or off: the cover over the page that takes the mouse
-    /// shows while it is on.
+    /// shows while it is on. Off, no box is picked and none has an outline:
+    /// the page shows as it is. The line's comes back when the selection in
+    /// the text moves.
     fn set_picking(&mut self, host: &mut Host<AppState>, is_on: bool) {
         host.ui.set_checked(NAMES.pick, is_on);
         host.ui.set_visible(NAMES.picker, is_on);
         self.last_click = None;
         if !is_on {
             self.hovered = None;
+            self.line_shown = None;
+            self.pick_box(host, None);
         }
-        self.mark_boxes(host);
     }
 
     /// `key`, a file or a folder of the project, changed on the disk ("":
@@ -982,6 +1005,13 @@ impl PreviewPage {
     /// Whether what shows may not be the page the file makes now.
     pub fn is_compiling(&self) -> bool {
         self.due.is_some() || self.compiling.is_some()
+    }
+
+    /// Whether a page, or the mistake in its place, is still to come for what
+    /// the files say now. The typing of this frame counts too, which this page
+    /// may not have looked at yet.
+    fn is_behind(&self, app: &AppState) -> bool {
+        self.is_compiling() || self.held.is_some() || app.typed_gogo.changes() != self.typed_seen
     }
 
     fn start_compile(&mut self, why: Due, typed: Texts) {
@@ -1052,14 +1082,22 @@ impl PreviewPage {
         let mut problem: String = preview.problem.unwrap_or_default();
         self.has_mistake = preview.page.is_none();
         match preview.page {
-            Some(_) if self.shown_stamp == Some(preview.stamp) => {}
+            Some(_) if self.shown_stamp == Some(preview.stamp) => self.mark_boxes(host),
             Some(page) => {
+                self.lines = preview.lines;
+                // Other boxes: the page starts as new, and the box picked
+                // is no more.
+                if preview.shape != self.shape {
+                    self.shape = preview.shape;
+                    self.pick_box(host, None);
+                }
+                self.hovered = None;
                 // A pick the file still has stays.
                 self.arrangement = self.arrangement.take().filter(|picked| preview.arrangements.contains(picked));
                 self.variant = self.variant.take().filter(|picked| preview.variants.contains(picked));
                 // What was done in the page that shows stays, when the new
                 // one has the same boxes.
-                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state().with_sample_rows(self.sample_rows);
+                let mut shown: FileOnlyPage = FileOnlyPage::with_files(page).keeping_state().with_sample_rows(self.sample_rows).with_marks(self.marks());
                 if !host.app.settings.plays_preview_entrances {
                     shown = shown.without_entrances();
                 }
@@ -1071,23 +1109,20 @@ impl PreviewPage {
                 }
                 host.nav.set_child_page(NAMES.page, shown);
                 self.shown_stamp = Some(preview.stamp);
-                self.lines = preview.lines;
-                // Other boxes: the page starts as new, and the box picked
-                // is no more.
-                if preview.shape != self.shape {
-                    self.shape = preview.shape;
-                    self.pick_box(host, None);
-                }
                 self.arrangements = preview.arrangements;
                 self.variants = preview.variants;
                 self.words = preview.words;
                 host.ui.set_visible(NAMES.row_tools, preview.has_repeats);
-                self.hovered = None;
                 self.show_names(host);
             }
-            None if self.shown_stamp.is_some() => problem.push_str(" Showing last good page."),
+            // Its lines may no longer be the file's: no outlines.
+            None if self.shown_stamp.is_some() => {
+                problem.push_str(" Showing last good page.");
+                self.mark_boxes(host);
+            }
             None => {}
         }
+        self.are_marks_due = false;
         host.ui.set_visible(NAMES.problem, !problem.is_empty());
         host.ui.set_text(NAMES.problem.node(), &problem);
         let card: Option<String> = preview.code.as_deref().and_then(error_card);
@@ -1095,7 +1130,6 @@ impl PreviewPage {
         // With no page to show under it, the explanation takes the room.
         host.ui.set_visible(NAMES.pane, self.shown_stamp.is_some() || card.is_none());
         host.ui.set_markdown(NAMES.error_card, card.as_deref().unwrap_or(""));
-        self.mark_boxes(host);
     }
 }
 
@@ -1132,12 +1166,17 @@ impl Page<AppState> for PreviewPage {
         };
         self.follow_file(host, wait);
         self.follow_held(host, dt_sec);
+        // What was typed is in no file of this page.
+        if self.are_marks_due && !self.is_behind(host.app) {
+            self.are_marks_due = false;
+            self.mark_boxes(host);
+        }
     }
 
     /// The typing is asked for too: a file's page may have changed its text in
     /// this frame after this one looked.
     fn needs_frames(&self, app: &AppState) -> bool {
-        self.is_compiling() || self.held.is_some() || app.typed_gogo.changes() != self.typed_seen
+        self.is_behind(app)
     }
 
     /// The page shown beside the file was laid out, or this pane was: the

@@ -315,8 +315,10 @@ pub struct ProjectPage {
     /// The files that are open, by their paths, in the order they were
     /// opened.
     open_files: Vec<String>,
-    /// The one of them the next file takes the place of.
-    temporary_file: Option<String>,
+    /// Those of them that were looked at, not kept, in the order they were
+    /// opened. The next file takes the place of the one in its group of tabs
+    /// (`take_temporary`).
+    temporary_files: Vec<String>,
     /// Those whose pane showed, so it has the file's page (`FilePage`).
     files_with_page: HashSet<String>,
     /// The open files whose tabs show a dot: what was typed in them is not on
@@ -389,7 +391,7 @@ impl ProjectPage {
             has_waited: false,
             saved_since: HashSet::new(),
             open_files: Vec::new(),
-            temporary_file: None,
+            temporary_files: Vec::new(),
             files_with_page: HashSet::new(),
             unsaved_shown: Vec::new(),
             typing_due: None,
@@ -1050,9 +1052,10 @@ impl ProjectPage {
         &self.open_files
     }
 
-    /// The open file the next one takes the place of.
-    pub fn temporary_file(&self) -> Option<&str> {
-        self.temporary_file.as_deref()
+    /// The open files that were looked at, not kept: the next file takes the
+    /// place of the one in its group of tabs.
+    pub fn temporary_files(&self) -> &[String] {
+        &self.temporary_files
     }
 
     /// Hands the Dock a pane for each open file.
@@ -1082,7 +1085,7 @@ impl ProjectPage {
                 let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
                 // A dot, until what was typed is on the disk.
                 let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_file.as_ref() == Some(path)))])
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1190,7 +1193,7 @@ impl ProjectPage {
             return;
         }
         self.unsaved_shown = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
-        self.temporary_file = self.temporary_file.take().filter(|path| !self.unsaved_shown.contains(path));
+        self.temporary_files.retain(|path| !self.unsaved_shown.contains(path));
         self.show_open_files(host);
     }
 
@@ -1227,7 +1230,7 @@ impl ProjectPage {
     pub fn close_pane(&mut self, host: &mut Host<AppState>, path: &str) {
         self.free_page(host, path);
         self.open_files.retain(|open| open != path);
-        self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
+        self.temporary_files.retain(|path| self.open_files.contains(path));
         self.show_open_files(host);
         if let Some(Pane::File(ItemKey::Str(path))) = host.ui.picked_tab(NAMES.panes) {
             self.show_in_tree(host, &path);
@@ -1258,9 +1261,28 @@ impl ProjectPage {
         is_carried(path) || self.folder.join(path).is_file()
     }
 
+    /// Takes out of `temporary_files` the file whose place the next one that
+    /// opens takes: the one in the group of tabs where that one opens. Each
+    /// group has one of its own, as in VS Code: a file opened in one group
+    /// closes none in another.
+    ///
+    /// Gotcha: a tab the person dragged into a group that has such a file
+    /// makes two. The one opened last gives its place, and the other is kept
+    /// from now on: they put it there.
+    ///
+    /// Returns where that file is in `open_files`; `None` when the group has
+    /// none.
+    fn take_temporary(&mut self, host: &Host<AppState>) -> Option<usize> {
+        let (beside, others): (Vec<String>, Vec<String>) = self.temporary_files.drain(..).partition(|path| ProjectPage::box_of(host, path).is_some_and(|(pane, _)| host.ui.is_new_pane_beside(pane)));
+        self.temporary_files = others;
+        let before: String = beside.into_iter().next_back()?;
+        self.open_files.iter().position(|open| *open == before)
+    }
+
     /// Opens the file at `path` in a pane, or picks the pane it has. A new
-    /// one is temporary: it takes the place of the one that was, and the
-    /// next file takes its place, unless it is kept (`keep_file`).
+    /// one is temporary: it takes the place of the temporary one in its group
+    /// of tabs, and the next file there takes its place, unless it is kept
+    /// (`keep_file`).
     ///
     /// What was typed in the others is saved: the Ctrl+P box took the keyboard
     /// out of a text with no word to its page (`Host::focus`).
@@ -1272,15 +1294,14 @@ impl ProjectPage {
             self.opened_last.truncate(GO_TO_ROWS);
         }
         if !self.open_files.contains(&path) {
-            let before: Option<usize> = self.temporary_file.take().and_then(|before| self.open_files.iter().position(|open| *open == before));
-            match before {
+            match self.take_temporary(host) {
                 Some(at) => {
                     let before: String = std::mem::replace(&mut self.open_files[at], path.clone());
                     self.free_page(host, &before);
                 }
                 None => self.open_files.push(path.clone()),
             }
-            self.temporary_file = Some(path.clone());
+            self.temporary_files.push(path.clone());
             self.show_open_files(host);
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
@@ -1451,8 +1472,8 @@ impl ProjectPage {
 
     /// Keeps the open file at `path`: no other takes its place.
     fn keep_file(&mut self, host: &mut Host<AppState>, path: &str) {
-        if self.temporary_file.as_deref() == Some(path) {
-            self.temporary_file = None;
+        if self.temporary_files.iter().any(|temporary| temporary == path) {
+            self.temporary_files.retain(|temporary| temporary != path);
             self.show_open_files(host);
         }
     }
@@ -1516,7 +1537,7 @@ impl ProjectPage {
             self.free_page(host, path);
         }
         self.open_files.retain(|path| !gone.contains(&path));
-        self.temporary_file = self.temporary_file.take().filter(|path| self.open_files.contains(path));
+        self.temporary_files.retain(|path| self.open_files.contains(path));
         self.show_open_files(host);
         self.show_file_pages(host, false);
     }
@@ -1552,7 +1573,7 @@ impl ProjectPage {
         todo_files.sort();
         // A terminal ends with Storvald.
         let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none()).cloned().collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files, temporary_file: self.temporary_file.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1597,7 +1618,7 @@ impl Page<AppState> for ProjectPage {
                     self.open_files.push(path.clone());
                 }
             }
-            self.temporary_file = left.temporary_file.clone().filter(|path| self.open_files.contains(path) && !unsaved.contains(path));
+            self.temporary_files = left.temporary_files.iter().filter(|path| self.open_files.contains(path) && !unsaved.contains(path)).cloned().collect();
             // The tree comes back on the file it was left on: a press in
             // that file's pane leaves it there.
             self.file_in_use = left.selected.as_deref().map(left_key).and_then(|key| key.path().map(str::to_string));

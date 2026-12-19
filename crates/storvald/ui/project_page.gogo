@@ -11,8 +11,9 @@ uses "file_menu.gogo"
 
 View projectPage background=$back {
     Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
-        // In italic: a file that was looked at. The next one takes its
-        // place, until a double click here or in the tree keeps it.
+        // In italic: a file that was looked at. The next one opened in its
+        // group of tabs takes its place, until a double click here or in the
+        // tree keeps it.
         // Its file's icon, as the tree shows it, and small beside its name
         // the folder it lies in: two files may have one name. What is typed in
         // it and not saved yet shows a dot in the place of the cross, until

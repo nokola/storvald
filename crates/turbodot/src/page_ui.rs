@@ -655,6 +655,17 @@ impl PageUi {
         self.runtime.is_pane_shown(pane)
     }
 
+    /// Whether the next new pane of the `repeat` that made `pane` opens
+    /// where `pane` is, as a tab beside it: a new pane goes to the place
+    /// the person used last.
+    ///
+    /// Needed by a page whose next file takes the place of one that was
+    /// only looked at: with two places of tabs, each has such a file of
+    /// its own.
+    pub fn is_new_pane_beside(&self, pane: impl NodeName) -> bool {
+        self.runtime.is_new_pane_beside(&self.page, pane)
+    }
+
     /// Keys of the rows of a Tree that are open, in the order they
     /// opened. A key whose row is not among the rows now is kept: its
     /// row is open when it comes back.

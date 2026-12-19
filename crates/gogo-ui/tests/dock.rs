@@ -316,6 +316,8 @@ fn a_new_pane_opens_where_the_last_one_was_used() {
     fx.open(&["a.rs", "b.rs"]);
     fx.frame();
     assert_eq!((fx.rect_of(fx.pane_of("a.rs")).w.0, fx.rect_of(fx.pane_of("b.rs")).w.0), (400.0, 400.0));
+    // None was used yet: the next one opens where the file writes them.
+    assert_eq!(["a.rs", "b.rs"].map(|path| fx.rt.is_new_pane_beside(&fx.page, fx.pane_of(path))), [true, false]);
     fx.tap_tab(fx.pane_of("b.rs"));
     // The files' own pane is used after it: the next file still opens by
     // the last one that was used.
@@ -324,6 +326,11 @@ fn a_new_pane_opens_where_the_last_one_was_used() {
     fx.frame();
     let strip_of_b: f32 = fx.rect_of(fx.tab(fx.pane_of("b.rs"))).x.0;
     assert!(fx.rect_of(fx.tab(fx.pane_of("c.rs"))).x.0 > strip_of_b);
+    let beside = |fx: &Fx| -> Vec<bool> { ["a.rs", "b.rs", "c.rs"].map(|path| fx.rt.is_new_pane_beside(&fx.page, fx.pane_of(path))).to_vec() };
+    assert_eq!(beside(&fx), [false, true, true], "said before the next one opens");
+    fx.tap_tab(fx.pane_of("a.rs"));
+    assert_eq!(beside(&fx), [true, false, false]);
+    assert!(!fx.rt.is_new_pane_beside(&fx.page, fx.id("work")), "no pane of the Dock");
     fx.open(&["a.rs"]);
     fx.frame();
     assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w.0, 801.0, "the other group gave its room");

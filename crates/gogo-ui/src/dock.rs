@@ -470,6 +470,17 @@ impl Dock {
         }
     }
 
+    /// The group a new pane of the line `place` opens in: the one a pane of
+    /// that line was used in last, else the one where the file writes the line.
+    /// `None` when the person closed or moved all that one held.
+    fn group_for_new(&self, page: &Page, place: u16) -> Option<u32> {
+        if let Some((_, id)) = self.used.iter().find(|(of, id)| *of == place && self.group(*id).is_some()) {
+            return Some(*id);
+        }
+        let home: u32 = home_of(page, &page.docks[self.plan], place).unwrap_or(NO_PART);
+        self.root.find(&|part| part.group().is_some_and(|group| group.home == home)).map(|part| part.id)
+    }
+
     /// The group of the file's box `home`, made again where the file has it
     /// when the person closed or moved all it held.
     fn group_of_home(&mut self, page: &Page, home: u32) -> u32 {
@@ -582,8 +593,7 @@ impl Dock {
                 continue;
             }
             is_changed = true;
-            let used: Option<u32> = self.used.iter().find(|(of, _)| *of == place).map(|(_, id)| *id).filter(|id| self.group(*id).is_some());
-            let id: u32 = match used {
+            let id: u32 = match self.group_for_new(page, place) {
                 Some(id) => id,
                 None => {
                     let home: u32 = home_of(page, &page.docks[self.plan], place).unwrap_or(NO_PART);
@@ -1123,6 +1133,26 @@ impl Runtime {
     pub fn is_pane_shown(&self, pane: impl NodeName) -> bool {
         let pane: NodeId = pane.node();
         self.docks.iter().any(|dock| dock.root.find(&|part| part.group().is_some_and(|group| group.shown().is_some_and(|at| group.tabs[at].pane == pane))).is_some())
+    }
+
+    /// Whether the next new pane of the `repeat` that made `pane` opens in the
+    /// group `pane` is in: the group the person used last.
+    ///
+    /// Needed by a program whose next file takes the place of one that was
+    /// only looked at: of two groups, each has such a file of its own.
+    ///
+    /// Returns false for a node that is no pane of a Dock.
+    pub fn is_new_pane_beside(&self, page: &Page, pane: impl NodeName) -> bool {
+        let pane: NodeId = pane.node();
+        self.docks.iter().any(|dock| {
+            let mut is_beside: bool = false;
+            dock.root.each(&mut |part| {
+                if let Some(tab) = part.group().and_then(|group| group.tabs.iter().find(|tab| tab.pane == pane)) {
+                    is_beside = dock.group_for_new(page, tab.place) == Some(part.id);
+                }
+            });
+            is_beside
+        })
     }
 
     /// The tab of the pane at `place` with `key`, wherever it sits in the

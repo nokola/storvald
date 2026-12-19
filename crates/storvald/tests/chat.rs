@@ -122,7 +122,7 @@ fn a_new_session_is_a_chat() {
     let (mut program, session) = with_chat(&place, "Boss fight");
     assert!(session.ends_with("-boss-fight"), "{session}");
     assert_eq!(page(&program).open_files(), [chat_path(&session)]);
-    assert_eq!(page(&program).temporary_file(), None, "the next file does not take its place");
+    assert!(page(&program).temporary_files().is_empty(), "the next file does not take its place");
     let claude: ChatProgram = place.programs.chat(0);
     for (word, after) in [("--input-format", "stream-json"), ("--output-format", "stream-json"), ("--permission-mode", "auto"), ("--permission-prompt-tool", "stdio"), ("--name", "Boss fight")] {
         assert_eq!(claude.arg_after(word).as_deref(), Some(after), "{word}");

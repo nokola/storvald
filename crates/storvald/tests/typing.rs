@@ -152,6 +152,20 @@ impl Open {
         frame(&mut self.program);
     }
 
+    /// The names of the boxes with an outline on the page that the `.gogo`
+    /// file at `path` makes.
+    fn outlined(&mut self, path: &str) -> Vec<String> {
+        self.in_file(path, |_, host| {
+            let mut names: Vec<String> = Vec::new();
+            host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| {
+                host.with_child_page(preview_page::NAMES.page, |_: &mut FileOnlyPage, host| {
+                    names = host.ui.marks().iter().map(|(node, _)| host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string()).collect();
+                });
+            });
+            names
+        })
+    }
+
     /// The words drawn on the page that the `.gogo` file at `path` makes.
     fn preview_words(&mut self, path: &str) -> Vec<String> {
         self.in_file(path, |_, host| {
@@ -251,7 +265,7 @@ fn what_is_typed_is_saved_when_the_person_leaves() {
     open.type_at_start("a.txt", "x");
     assert_eq!((open.text("a.txt").as_str(), open.on_disk("a.txt").as_slice()), ("xone\n", &b"one\n"[..]), "not at each key");
     assert_eq!((open.dots_and_crosses(), open.unsaved()), ((vec!["a.txt".to_string()], vec![]), vec!["a.txt".to_string()]));
-    assert_eq!(page(&open.program).temporary_file(), None, "a file that is typed in stays");
+    assert!(page(&open.program).temporary_files().is_empty(), "a file that is typed in stays");
     // Typed and taken back: nothing to save.
     open.key(Key::Char('z'), Mods::CTRL);
     assert_eq!((open.dots_and_crosses().0.len(), open.unsaved().len()), (0, 0));
@@ -614,7 +628,7 @@ fn the_window_closes_over_changes_it_keeps() {
     open.program.quitting();
 
     open.start_again();
-    assert_eq!((page(&open.program).open_files(), page(&open.program).temporary_file()), (&["a.txt".to_string(), "b.txt".to_string()][..], Some("b.txt")));
+    assert_eq!((page(&open.program).open_files(), page(&open.program).temporary_files()), (&["a.txt".to_string(), "b.txt".to_string()][..], &["b.txt".to_string()][..]));
     assert_eq!((open.dots_and_crosses().0, open.unsaved().len()), (vec!["a.txt".to_string()], 0), "a dot, and no page yet");
     open.show("c.txt");
     assert_eq!(open.on_disk("a.txt"), b"one\n", "it is read-only still");
@@ -846,6 +860,51 @@ fn a_gogo_files_page_follows_the_typing() {
         assert_eq!(open.preview_words("menu.gogo"), [format!("{typed}Hello")], "after each letter");
     }
     assert!(!String::from_utf8_lossy(&open.on_disk("menu.gogo")).contains("Well"), "before any save");
+}
+
+/// The box that the caret's line makes keeps its outline while the line is
+/// typed in, in every frame. A line that comes above a box moves no outline to
+/// another box.
+///
+/// Red when the page of each letter comes with no outline (it blinked as the
+/// person typed, and was gone after the last letter), or when Enter outlines
+/// the box that had the caret's new line before.
+#[test]
+fn the_outline_of_a_line_stays_while_it_is_typed_in() {
+    // Many boxes: the page of a letter takes longer than the frame that shows
+    // the letter waits for it.
+    let more: String = (0..400).map(|at| format!("        Label more{at} text=\"More\"\n")).collect();
+    let text: String = format!("View menu {{\n    Label hello text=\"Hello\"\n    Label bye text=\"Bye\"\n    Column list {{\n{more}    }}\n}}\n");
+    let mut open: Open = Open::with("typing_outline", &[("menu.gogo", &text)]);
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(34)..SourceByte(34)));
+    open.key(Key::Right, Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.outlined("menu.gogo"), ["hello"]);
+    for letter in "Well, ".chars() {
+        open.program.key(Key::Char(letter), Mods::NONE);
+        for at in 0..8 {
+            assert_eq!(open.outlined("menu.gogo"), ["hello"], "frame {at} after `{letter}`");
+            frame(&mut open.program);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        frames_asked_for(&mut open.program);
+        assert_eq!(open.outlined("menu.gogo"), ["hello"], "after `{letter}`");
+    }
+    assert_eq!(open.preview_words("menu.gogo")[..2], ["HWell, ello", "Bye"]);
+    open.program.key(Key::End, Mods::NONE);
+    open.program.key(Key::Enter, Mods::NONE);
+    for at in 0..8 {
+        assert!(!open.outlined("menu.gogo").contains(&"bye".to_string()), "frame {at} after Enter");
+        frame(&mut open.program);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    frames_asked_for(&mut open.program);
+    assert!(open.outlined("menu.gogo").is_empty(), "an empty line makes no box");
+    open.type_words("Label new text=\"New\"");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.outlined("menu.gogo"), ["new"], "in the first page that has it");
 }
 
 /// A file that a page `uses`, typed in beside that page, changes the page at

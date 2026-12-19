@@ -18,7 +18,7 @@ pub fn icon_of(name: &str, is_file: bool, progress: Option<&Progress>) -> ImageK
         return icons::FOLDER;
     }
     if name == crate::chat::FILE_NAME {
-        return icons::CHAT;
+        return icons::CLAUDE;
     }
     let lower: String = name.to_ascii_lowercase();
     if let Some(progress) = progress {
@@ -64,6 +64,6 @@ mod tests {
         assert_eq!(icon_of("hero.svg", true, None), icons::IMAGE);
         assert_eq!(icon_of("water.wgsl", true, None), icons::SHADER);
         assert_eq!(icon_of("LICENSE", true, None), icons::OTHER);
-        assert_eq!(icon_of("chat.jsonl", true, None), icons::CHAT);
+        assert_eq!(icon_of("chat.jsonl", true, None), icons::CLAUDE, "a chat is one with Claude");
     }
 }

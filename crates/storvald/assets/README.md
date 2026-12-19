@@ -24,6 +24,11 @@ Nokola's own (the holder of this repository's copyright, as
 the file, since the crate's license line names the code's licenses
 and the fonts' only.
 
+`icons/claude.svg` is Claude's logo, which marks a chat with Claude: its
+outline moved onto the icons' grid of 16 units, its shape unchanged. The
+logo is Anthropic's, and this repository's licenses do not cover it. The
+other icons are Storvald's own.
+
 `gogo-errors.md` is gogo's error catalog, the same file as
 `docs/gogo-errors.md` at the top of the repository: the preview shows
 the entry of an error's code under the error. Here for the same reason

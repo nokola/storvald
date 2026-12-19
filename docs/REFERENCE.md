@@ -3716,6 +3716,10 @@ View page {
   - `host.ui.is_pane_shown(pane)` says whether a pane is the one that
     shows in its place, for a page that makes what a pane holds when it
     first shows: of twenty open files, the one in view is read.
+  - `host.ui.is_new_pane_beside(pane)` says whether the next new pane of
+    `pane`'s `repeat` opens where `pane` is, as a tab beside it: a new one
+    goes where the person used one last. For a page whose next file takes
+    the place of one that was only looked at, in that place alone.
   - `visibility=gone` on the `Pane`'s line hides it until code shows it.
     The Pane of a `repeat` cannot say it, and a `when` cannot write it.
   - `save_layout` keeps which panes are hidden.
@@ -6252,7 +6256,9 @@ with no motion: a tool that makes the page again at each save keeps them.
 when both have the same boxes, as a hot reload keeps it (a value, a typed
 text, a switch, a scroll); `.without_entrances()` plays no `on:show`
 entrance when it shows; `.with_sample_rows(3)` shows 3 made-up rows in
-each `repeat` from its first frame (`Runtime::show_sample_rows`, Repeat).
+each `repeat` from its first frame (`Runtime::show_sample_rows`, Repeat);
+`.with_marks(marks)` outlines boxes from its first frame, as
+`host.ui.set_marks` does once the page shows.
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,
 gradients, clips, in paint order (`gogo_ui::Draw`). `gogo-ui` draws
