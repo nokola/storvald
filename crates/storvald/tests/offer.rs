@@ -71,6 +71,11 @@ fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     write(&place.claude, "rules/human/treat-repos-as-public.md", rule);
     write(&place.claude, "rules/storvald/treat-repos-as-public.md", "# Storvald's");
     let mut program: Program<AppState> = place.start();
+    // Closed, so the rows below stay in view however many rules Storvald
+    // carries.
+    for list in [List::WorkingOn, List::Terminals] {
+        tap(&mut program, &RowKey::List(list));
+    }
     // The project has none, so "System" opens with the list, and "Public" with
     // "Memory", where it is alone.
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
