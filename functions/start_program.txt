@@ -1,7 +1,7 @@
-# `start_program` at commit a74fb9abffbeed308b06b86cedc0bf0e514a3737: instructions by function, 787186 in all.
+# `start_program` at commit a74fb9abffbeed308b06b86cedc0bf0e514a3737: instructions by function, 787106 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-86547 __memcpy_avx_unaligned_erms
+86467 __memcpy_avx_unaligned_erms
 28086 _int_malloc
 26596 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
