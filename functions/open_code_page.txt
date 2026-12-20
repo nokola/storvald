@@ -1,11 +1,11 @@
-# `open_code_page` at commit ee75ccb0cabac759cfc8a09b4f686f6cd084ce82: instructions by function, 121579456 in all.
+# `open_code_page` at commit a2d925041903263716ec69c25ff4ec6e79366aa5: instructions by function, 121810071 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875100 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13661738 __memcmp_avx2_movbe
+13892317 __memcmp_avx2_movbe
 5710107 __memcpy_avx_unaligned_erms
-3239803 core::slice::memchr::memchr_aligned
+3239829 core::slice::memchr::memchr_aligned
 2375802 gogo_ui::document::read_start_of_code_line
 2054496 <gogo_ui::document::DocumentView>::guess
 1988323 <gogo_ui::document::DocumentView>::fix_tops
@@ -202,8 +202,8 @@
 308 <read_fonts::model::font::SharedFont>::kind
 306 <fontique::collection::query::Query>::set_attributes
 306 gogo_ui::runtime::declared_value
+303 <turbodot::program::Program<storvald_perf::AppState>>::make
 297 <fontique::font::FontInfo>::synthesis
-297 <turbodot::program::Program<storvald_perf::AppState>>::make
 295 gogo_ui::runtime::deref
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 291 <parley::resolve::ResolveContext>::resolve_font_family
@@ -644,6 +644,7 @@
 6 read_fonts::model::metrics::global::units_per_em
 4 <std::time::Instant>::now
 4 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::plays_entrances
+4 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::title_bar
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open_over_top::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_arrival::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once

@@ -1,4 +1,4 @@
-# `many_carets_down` at commit ee75ccb0cabac759cfc8a09b4f686f6cd084ce82: instructions by function, 2837156365 in all.
+# `many_carets_down` at commit a2d925041903263716ec69c25ff4ec6e79366aa5: instructions by function, 2837321833 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -23,7 +23,7 @@
 41966112 <fontique::charmap::Charmap>::map::<char>
 37509488 __memset_avx2_unaligned_erms
 33930048 <parley::layout::run::Run<u16>>::line_slice
-30628055 __memcpy_avx_unaligned_erms
+30793523 __memcpy_avx_unaligned_erms
 28572672 <harfrust::buffer::Buffer>::push
 27398152 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 27202103 <gogo_ui::document::edit::DocumentRows>::nearest

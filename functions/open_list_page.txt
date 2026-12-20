@@ -1,7 +1,7 @@
-# `open_list_page` at commit ee75ccb0cabac759cfc8a09b4f686f6cd084ce82: instructions by function, 1807109 in all.
+# `open_list_page` at commit a2d925041903263716ec69c25ff4ec6e79366aa5: instructions by function, 1807510 in all.
 # A function's own code only: what it calls is counted at the called function.
 247592 _int_malloc
-170721 __memcpy_avx_unaligned_erms
+170665 __memcpy_avx_unaligned_erms
 159330 <gogo_ui::runtime::Watchers>::extend
 118851 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -12,8 +12,8 @@
 43355 __libc_malloc2
 42199 free
 41300 alloc::fmt::format::format_inner
+33622 __memcmp_avx2_movbe
 33600 core::fmt::write
-33175 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
@@ -100,7 +100,7 @@
 336 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 327 gogo_ui::draw::hit_walk::<false, false>
 321 gogo_ui::draw::hit_under_splitters
-297 <turbodot::program::Program<storvald_perf::AppState>>::make
+303 <turbodot::program::Program<storvald_perf::AppState>>::make
 276 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 272 <gogo_ui::runtime::Runtime>::write_state
 233 <turbodot::pages::PageStack>::pointer_to
@@ -216,6 +216,7 @@
 4 <alloc::vec::Vec<gogo_ui::anim::Tween>>::retain::<<gogo_ui::runtime::Runtime>::play_id::{closure#8}>
 4 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::kind
 4 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::plays_entrances
+4 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::title_bar
 4 gogo_ui::input::menu::is_in_open_menu
 3 <<turbodot::program::Program<storvald_perf::AppState>>::open_over_top::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
