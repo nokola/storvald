@@ -1,4 +1,4 @@
-# `mouse_move` at commit c61c4b50987f7987852ac33e93ab9940608bdc95: instructions by function, 116418 in all.
+# `mouse_move` at commit c6b3b372600bd99e6818016fb4ae9753a40bd0a1: instructions by function, 116477 in all.
 # A function's own code only: what it calls is counted at the called function.
 16220 gogo_ui::runtime::resolve_into
 15429 gogo_ui::draw::walk'2
@@ -23,7 +23,7 @@
 660 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 453 gogo_ui::runtime::settle_seats
-446 <gogo_ui::input::Input>::apply_hover
+445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 402 gogo_ui::runtime::find_rule
 374 gogo_ui::draw::own_opacity
@@ -37,8 +37,8 @@
 259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
-229 <gogo_ui::input::Input>::tick
-213 <gogo_ui::input::Input>::tell_kept
+227 <gogo_ui::input::Input>::tick
+211 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
 206 <gogo_ui::runtime::Runtime>::frame_retained
 199 <gogo_ui::layout::LayoutCache>::patch
@@ -80,6 +80,7 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 gogo_ui::draw::hit_reaching
+64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 64 <gogo_ui::runtime::Resolved>::num_by_id
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements

@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit c61c4b50987f7987852ac33e93ab9940608bdc95: instructions by function, 7228409 in all.
+# `field_letter_typed` at commit c6b3b372600bd99e6818016fb4ae9753a40bd0a1: instructions by function, 7228500 in all.
 # A function's own code only: what it calls is counted at the called function.
 632198 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 152352 harfrust::shape::shape_with_font
-127123 __memcpy_avx_unaligned_erms
+127111 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -219,20 +219,20 @@
 294 <gogo_ui::field::FieldView>::lay_out
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 285 _int_realloc
+261 <gogo_ui::input::Input>::key
 260 <gogo_ui::runtime::Runtime>::tick
-259 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-241 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 240 roundf
 236 <gogo_edit::edit::TextEdit>::change
 234 <gogo_edit::changes::Changes>::push
 234 <parley_engine::shape::shaped_text::ShapedText as core::clone::Clone>::clone
 222 gogo_text::parley_parts::laid_key
 216 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
-213 <gogo_ui::input::Input>::tell_kept
-206 <gogo_ui::input::Input>::tick
+211 <gogo_ui::input::Input>::tell_kept
 206 gogo_ui::runtime::shown_for_key
+204 <gogo_ui::input::Input>::tick
+200 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 198 <gogo_ui::layout::Lay>::field_height
 194 <gogo_ui::layout::Lay>::content_min
 194 gogo_ui::field::push_draws
@@ -288,6 +288,7 @@
 84 <std::time::Instant>::now
 84 floorf
 83 gogo_ui::runtime::settle_seats
+82 <gogo_ui::input::Input>::push_event
 82 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 78 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 77 <gogo_ui::runtime::Runtime>::set_text
@@ -307,6 +308,7 @@
 66 <alloc::vec::Vec<parley::layout::data::LineData> as core::clone::Clone>::clone
 66 <turbodot::pages::PageStack>::one_and_other_slots
 65 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
+64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 63 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#13}>
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
@@ -394,7 +396,7 @@
 5 alloc_perturb
 4 gogo_edit::letters::snap
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
-2 0x00000000051c6680
+2 0x00000000051c2680
 2 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 2 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity
 1 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

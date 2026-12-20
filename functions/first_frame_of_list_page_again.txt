@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit c61c4b50987f7987852ac33e93ab9940608bdc95: instructions by function, 8148280 in all.
+# `first_frame_of_list_page_again` at commit c6b3b372600bd99e6818016fb4ae9753a40bd0a1: instructions by function, 8148310 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -113,7 +113,7 @@
 199 <gogo_ui::layout::LayoutCache>::run
 196 <gogo_ui::draw::DrawCache>::remember
 196 gogo_ui::runtime::compose_anim
-178 0x00000000051c6680
+178 0x00000000051c2680
 178 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
@@ -134,14 +134,14 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
-108 <gogo_ui::input::Input>::tell_kept
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
+107 <gogo_ui::input::Input>::tell_kept
 105 gogo_ui::draw::walk::{closure#1}
 104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
-103 <gogo_ui::input::Input>::tick
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
+102 <gogo_ui::input::Input>::tick
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::runtime::copy_repeat_rows
 82 <gogo_ui::layout::LookCopy>::take
@@ -174,6 +174,7 @@
 36 <gogo_ui::input::Input>::follow_runtime
 36 <gogo_ui::runtime::Runtime>::is_moving
 34 gogo_ui::anim::ease_in
+32 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 28 gogo_ui::layout::list_is_row
 26 core::ptr::drop_glue::<alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim>>

@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit c61c4b50987f7987852ac33e93ab9940608bdc95: instructions by function, 62062 in all.
+# `slider_drag_step` at commit c6b3b372600bd99e6818016fb4ae9753a40bd0a1: instructions by function, 62152 in all.
 # A function's own code only: what it calls is counted at the called function.
 13941 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -16,15 +16,15 @@
 706 <gogo_ui::draw::DrawCache>::patch
 675 gogo_ui::draw::walk
 453 gogo_ui::runtime::settle_seats
-348 <gogo_ui::input::Input>::tell_kept
 345 <gogo_ui::runtime::Runtime>::tick
-326 <gogo_ui::input::Input>::touch_press
+343 <gogo_ui::input::Input>::tell_kept
+325 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 301 <gogo_ui::runtime::Resolved>::follow
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 281 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
-213 <gogo_ui::input::Input>::tick
+211 <gogo_ui::input::Input>::tick
 206 <gogo_ui::runtime::Runtime>::frame_retained
 204 gogo_ui::draw::own_opacity
 199 <gogo_ui::layout::LayoutCache>::patch
@@ -40,7 +40,7 @@
 164 <turbodot::pages::PageUi>::frame
 158 gogo_ui::runtime::shown_for_key
 153 <gogo_ui::layout::LayoutCache>::run
-150 <gogo_ui::input::Input>::touch
+148 <gogo_ui::input::Input>::touch
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -51,6 +51,7 @@
 104 gogo_ui::runtime::ladder_motion_and_seat
 103 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 102 <gogo_ui::runtime::Runtime>::write_prop_by_id
+100 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 gogo_ui::draw::push_shown
 94 gogo_ui::layout::mark_differing
