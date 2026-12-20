@@ -182,22 +182,27 @@ impl Open {
         frames_asked_for(&mut self.program);
     }
 
-    /// The lines under letters of the text of `path`: a link's.
-    fn underlines(&mut self, path: &str) -> usize {
-        let code: RectEpx = self.rect(path, FILE.code);
-        self.in_file(path, |_, host| host.ui.draws.iter().filter(|draw| matches!(draw, Draw::Line { rect, .. } if code.contains(rect.center()))).count())
-    }
-
-    /// The colors of the squares in the text of `path`, from the top.
-    fn squares(&mut self, path: &str) -> Vec<String> {
+    /// The lines under letters of the text of `path`, each as thick as
+    /// `thickness`, by color.
+    fn lines_under_letters(&mut self, path: &str, thickness: Epx) -> Vec<String> {
         let code: RectEpx = self.rect(path, FILE.code);
         self.in_file(path, |_, host| {
-            let squares = host.ui.draws.iter().filter_map(|draw| match draw {
-                Draw::Quad { rect, color, corner, border, .. } if rect.w == rect.h && *corner > Epx::ZERO && *border > Epx::ZERO && code.contains(rect.center()) => Some(color.0.iter().map(|part| format!("{part:02X}")).collect::<String>()),
+            let lines = host.ui.draws.iter().filter_map(|draw| match draw {
+                Draw::Line { rect, color, .. } if rect.h == thickness && code.contains(rect.center()) => Some(color.0.iter().map(|part| format!("{part:02X}")).collect::<String>()),
                 _ => None,
             });
-            squares.collect()
+            lines.collect()
         })
+    }
+
+    /// How many lines a link's are.
+    fn underlines(&mut self, path: &str) -> usize {
+        self.lines_under_letters(path, Epx(1.0)).len()
+    }
+
+    /// The colors of the bars in the text of `path`, from the top.
+    fn bars(&mut self, path: &str) -> Vec<String> {
+        self.lines_under_letters(path, Epx(2.0))
     }
 
     /// What is selected in the text of `path`.
@@ -1137,31 +1142,31 @@ fn a_pictures_name_leads_to_the_picture() {
     assert!(!open.program.shortcut(Key::F(12), Mods::NONE));
 }
 
-/// A square of its color stands beside each color of a `.gogo` file, also for
-/// a name, whose color comes from a file it `uses`; it follows the typing
-/// there. A mistake half typed keeps the squares, also one that hides the
+/// A bar of its color lies under each color of a `.gogo` file, also under a
+/// name, whose color comes from a file it `uses`; it follows the typing
+/// there. A mistake half typed keeps the bars, also one that hides the
 /// file's theme from the compiler, and a Markdown file has none.
 ///
-/// Red when the squares go away with each half word, or keep a color that the
+/// Red when the bars go away with each half word, or keep a color that the
 /// theme has no more.
 #[test]
-fn colors_show_beside_their_words() {
-    let mut open: Open = Open::with("typing_squares", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("notes.md", "Blue is #5B8CFF.\n"), ("own.gogo", "\ntheme {\n  $own = #112233\n}\nView v {\n  Panel p background=$own\n}\n")]);
+fn colors_show_under_their_words() {
+    let mut open: Open = Open::with("typing_bars", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("notes.md", "Blue is #5B8CFF.\n"), ("own.gogo", "\ntheme {\n  $own = #112233\n}\nView v {\n  Panel p background=$own\n}\n")]);
     open.show("look.gogo");
     open.type_at_start("look.gogo", " ");
     open.key(Key::Char('z'), Mods::CTRL);
     open.show("menu.gogo");
-    assert_eq!(open.squares("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
+    assert_eq!(open.bars("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
     open.dock_beside("menu.gogo");
-    assert_eq!(open.squares("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
-    assert_eq!(open.squares("look.gogo"), ["5B8CFFFF"]);
+    assert_eq!(open.bars("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
+    assert_eq!(open.bars("look.gogo"), ["5B8CFFFF"]);
     // Another color, typed in the other file: `#5B8CFF` to `#5B8C00`.
     open.press("look.gogo", FILE.code);
     let end: usize = LOOK_FILE.find("FF\n").expect("there");
     open.in_file("look.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(end)..SourceByte(end + 2)));
     open.type_words("00");
     frames_asked_for(&mut open.program);
-    assert_eq!((open.squares("look.gogo"), open.squares("menu.gogo")), (vec!["5B8C00FF".to_string()], vec!["5B8C00FF".to_string(), "FF8000FF".to_string()]));
+    assert_eq!((open.bars("look.gogo"), open.bars("menu.gogo")), (vec!["5B8C00FF".to_string()], vec!["5B8C00FF".to_string(), "FF8000FF".to_string()]));
     // Half a line above them: the file does not compile.
     open.press("menu.gogo", FILE.code);
     let at: usize = MENU_FILE.find("    Divider one").expect("there");
@@ -1170,13 +1175,13 @@ fn colors_show_beside_their_words() {
         open.program.key(Key::Char(letter), Mods::NONE);
         for _ in 0..6 {
             frame(&mut open.program);
-            assert_eq!(open.squares("menu.gogo"), ["5B8C00FF", "FF8000FF"], "after `{letter}`");
+            assert_eq!(open.bars("menu.gogo"), ["5B8C00FF", "FF8000FF"], "after `{letter}`");
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
     open.show("notes.md");
     open.press("notes.md", FILE.edit_toggle);
-    assert!(open.squares("notes.md").is_empty());
+    assert!(open.bars("notes.md").is_empty());
     // Three quotes make the whole file a text, its own theme too.
     open.show("own.gogo");
     frames_asked_for(&mut open.program);
@@ -1185,7 +1190,7 @@ fn colors_show_beside_their_words() {
     for letter in "$a = \"\"\"".chars() {
         open.program.key(Key::Char(letter), Mods::NONE);
         frames_asked_for(&mut open.program);
-        assert_eq!(open.squares("own.gogo"), ["112233FF", "112233FF"], "after `{letter}`");
+        assert_eq!(open.bars("own.gogo"), ["112233FF", "112233FF"], "after `{letter}`");
     }
 }
 
@@ -1276,8 +1281,7 @@ fn typing_is_drawn() {
     draw(&mut open, "gogo");
 }
 
-/// Draws a `.gogo` file with a square beside each color and a name that is a
-/// link, for a person to look at (`target/pictures/names_*.png`).
+/// Draws a `.gogo` file with a bar under each color and a name that is a link, for a person to look at (`target/pictures/names_*.png`).
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn names_and_colors_are_drawn() {

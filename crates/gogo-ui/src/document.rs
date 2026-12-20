@@ -18,9 +18,9 @@
 //! resolve`) and marks the selected words (`DocumentView::mark`).
 
 pub(crate) mod edit;
+pub(crate) mod color_bars;
 mod link;
 mod pieces;
-pub(crate) mod squares;
 
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -31,7 +31,7 @@ use crate::draw::{Draw, Side, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, RichId, StrId};
-use crate::rich::{FormatId, LINE_BOX_LETTER, LetterRoom, LineBox, LinkId, NO_RICH, RichStr, RichText};
+use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, LinkId, NO_RICH, RichStr, RichText};
 use crate::runtime::{Resolved, TapPlace};
 use crate::syntax::LineState;
 use crate::units::{Epx, PointEpx, RectEpx};
@@ -410,9 +410,9 @@ pub(crate) struct ShownBlock {
     /// The `DocumentView::highlight_stamp` they were made for; `NOT_LIT`
     /// when none were.
     lit_stamp: u32,
-    /// The squares beside its colors: these of `DocumentView::squares`;
-    /// `squares::NOT_PLACED` before they are found.
-    squares: (u32, u32),
+    /// The bars under its colors: these of `DocumentView::bars`;
+    /// `color_bars::NOT_PLACED` before they are found.
+    bars: (u32, u32),
     /// Its bytes of its block's letters, from the block's start: all of
     /// them, or a table cell's.
     letters: (u32, u32),
@@ -554,12 +554,12 @@ pub(crate) struct DocumentView {
     /// The `highlight_stamp` that `lit` was made for.
     lit_stamp: u32,
     /// What tells the colors of the lines (`Runtime::show_colors`).
-    pub(crate) colors: Option<squares::Colors>,
-    /// The squares beside the shown lines' colors, each with its color, from
-    /// its words' top-left (`ShownBlock::squares`).
-    squares: Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA)>,
-    /// `squares` of the frame before, as `marks_before`.
-    squares_before: Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA)>,
+    colors: Option<color_bars::LineColors>,
+    /// The bars under the shown lines' colors, each with its color, from its
+    /// words' top-left (`ShownBlock::bars`).
+    bars: Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA)>,
+    /// `bars` of the frame before, as `marks_before`.
+    bars_before: Vec<(RectEpx, Color_Straight_Srgb_4xU8_RGBA)>,
     /// A block written since the last `pictures_landed` had a picture
     /// still loading. A `Cell`: blocks are written through a shared
     /// reference.
@@ -652,8 +652,8 @@ impl DocumentView {
             highlight_stamp: 0,
             lit_stamp: 0,
             colors: None,
-            squares: Vec::new(),
-            squares_before: Vec::new(),
+            bars: Vec::new(),
+            bars_before: Vec::new(),
             saw_loading: Cell::new(false),
             handles: [None, None],
             columns: Vec::new(),
@@ -878,8 +878,6 @@ impl DocumentView {
         self.view_height = at.view_height;
         let is_measure_new: bool = at.measure != self.measure;
         if is_measure_new {
-            // The room of a square is written with the words.
-            self.is_read |= self.colors.is_some() && at.measure.font_size != self.measure.font_size;
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
             self.column_places.clear();
@@ -887,7 +885,7 @@ impl DocumentView {
             self.is_guess_owed = true;
             self.are_marks_stale = true;
             self.restamp_highlights();
-            self.shown.iter_mut().for_each(|shown| shown.squares = squares::NOT_PLACED);
+            self.shown.iter_mut().for_each(|shown| shown.bars = color_bars::NOT_PLACED);
             is_changed = true;
         }
         if self.is_guess_owed {
@@ -1045,7 +1043,7 @@ impl DocumentView {
             self.place_tasks(at, rich_texts, text);
         }
         if is_shown_changed || is_measure_new {
-            self.place_squares(at, rich_texts, text);
+            self.place_bars(at, rich_texts, text);
         }
         LaidOut { scroll, is_changed }
     }
@@ -1157,7 +1155,7 @@ impl DocumentView {
                     };
                     is_changed = true;
                     let letters: (u32, u32) = (0, (self.blocks.letters_end(index) - self.blocks.letters_start(index)) as u32);
-                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, squares: squares::NOT_PLACED, letters, halign: self.halign_of(kind) }
+                    ShownBlock { index: index as u32, kind, rich, marker, words, plate, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, bars: color_bars::NOT_PLACED, letters, halign: self.halign_of(kind) }
                 }
             };
             self.shown.push(block);
@@ -1192,7 +1190,7 @@ impl DocumentView {
                     self.write_cell_words(index, from, to, at, text, &mut rich_texts[rich.index()]);
                     is_written = true;
                     let halign: TextAlign = self.blocks.table_columns(index)[column];
-                    ShownBlock { index: index as u32, kind, rich, marker: NO_RICH, words, plate: row, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, squares: squares::NOT_PLACED, letters: (from as u32, to as u32), halign }
+                    ShownBlock { index: index as u32, kind, rich, marker: NO_RICH, words, plate: row, marks: (0, 0), marked: NOT_MARKED, lit: (0, 0), lit_stamp: NOT_LIT, bars: color_bars::NOT_PLACED, letters: (from as u32, to as u32), halign }
                 }
             };
             self.shown.push(shown);
@@ -1437,8 +1435,8 @@ impl DocumentView {
 
     /// Writes block `index`'s words into `out`, as drawn: a block of code's
     /// runs with no background of their own, its plate shows behind them;
-    /// each picture whose size is known in its words' place; room for the
-    /// square of each color a line says.
+    /// each picture whose size is known in its words' place; the colors a line
+    /// says in their letters.
     fn write_words(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, out: &mut RichText) {
         if self.blocks.pictures_of(index).is_empty() {
             self.blocks.write_block(index, out);
@@ -1468,9 +1466,7 @@ impl DocumentView {
                 }
             }
             (BlockKind::Line, Some(colors)) => {
-                let mut rooms: Vec<LetterRoom> = Vec::new();
-                squares::push_rooms(colors, out.text(), at.measure.font_size, &mut rooms);
-                out.set_rooms(&rooms);
+                colors.tint(out);
             }
             _ => {}
         }
@@ -2500,9 +2496,8 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
         for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
             crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + mark.x, y: words.y + mark.y, ..*mark }, color: look.selection, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
         }
-        // A dark square on a dark page has an edge.
-        for (square, color) in &view.squares[shown.squares.0 as usize..shown.squares.1 as usize] {
-            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x + square.x, y: words.y + square.y, ..*square }, color: crate::draw::mul_alpha(*color, look.opacity), corner: squares::CORNER, border: Epx(1.0), border_color: line });
+        for (bar, color) in &view.bars[shown.bars.0 as usize..shown.bars.1 as usize] {
+            crate::draw::push_shown(out, Draw::Line { rect: RectEpx { x: words.x + bar.x, y: words.y + bar.y, ..*bar }, color: crate::draw::mul_alpha(*color, look.opacity), side: Side::Bottom });
         }
         crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
     }

@@ -332,19 +332,6 @@ pub fn picture_box_size(line_box: &LineBox, max_width: Option<Epx>) -> SizeEpx {
     }
 }
 
-/// Room after a letter of a text, for what is drawn there: a square in the
-/// color of the word that follows, in code (`Runtime::show_colors`).
-///
-/// Needed beside `LineBox`, which is a letter of its own: the letters of a
-/// text that is typed in stay as they are written, and each caret has its
-/// place.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LetterRoom {
-    /// The byte the letter starts at.
-    pub at: u32,
-    pub room: Epx,
-}
-
 /// The letter a box stands for in a rich text's letters.
 pub const LINE_BOX_LETTER: &str = "\u{FFFC}";
 
@@ -363,7 +350,6 @@ pub(crate) fn is_written_as(kept: RichStr<'_>, written: RichStr<'_>) -> bool {
         && kept.boxes == written.boxes
         && kept.links == written.links
         && kept.urls == written.urls
-        && kept.rooms == written.rooms
         && kept.formats.len() == written.formats.len()
         && kept.formats.iter().zip(written.formats).all(|(kept, written)| match written.style {
             Some(style) => kept.style == Some(style) && kept.tap == written.tap,
@@ -385,7 +371,6 @@ pub struct RichStr<'a> {
     boxes: &'a [LineBox],
     links: &'a [LinkUrl],
     urls: &'a str,
-    rooms: &'a [LetterRoom],
 }
 
 impl<'a> RichStr<'a> {
@@ -409,7 +394,7 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", rooms: &[] })
+        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" })
     }
 
     /// This rich text with `boxes` in its lines: the same boxes, sizes
@@ -431,7 +416,7 @@ impl<'a> RichStr<'a> {
     /// (`Blocks::block`): checked in a debug build alone.
     pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
         debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
-        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", rooms: &[] }
+        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" }
     }
 
     /// The letters, with no format: what a screen reader reads and a copy
@@ -451,19 +436,6 @@ impl<'a> RichStr<'a> {
     /// The boxes in its lines, in the order of their letters.
     pub fn boxes(self) -> &'a [LineBox] {
         self.boxes
-    }
-
-    /// This rich text with `rooms` after its letters, in their order.
-    ///
-    /// WARNING: stops the program for a room past the text's last letter.
-    pub fn with_rooms(self, rooms: &'a [LetterRoom]) -> RichStr<'a> {
-        assert!(rooms.last().is_none_or(|last| (last.at as usize) < self.text.len()), "a room stands after a letter of its text");
-        RichStr { rooms, ..self }
-    }
-
-    /// The rooms after its letters, in the letters' order.
-    pub fn rooms(self) -> &'a [LetterRoom] {
-        self.rooms
     }
 
     /// The address the link `link` opens (`RichText::set_link_url`); `None`
@@ -528,7 +500,6 @@ pub struct RichText {
     boxes: Vec<LineBox>,
     links: Vec<LinkUrl>,
     urls: String,
-    rooms: Vec<LetterRoom>,
 }
 
 impl RichText {
@@ -550,15 +521,6 @@ impl RichText {
         self.boxes.clear();
         self.links.clear();
         self.urls.clear();
-        self.rooms.clear();
-    }
-
-    /// Leaves `rooms` after its letters, in the letters' order, in place of
-    /// those it had.
-    pub fn set_rooms(&mut self, rooms: &[LetterRoom]) {
-        debug_assert!(rooms.is_sorted_by(|a, b| a.at < b.at) && rooms.last().is_none_or(|last| (last.at as usize) < self.text.len()), "each room after a letter, in order");
-        self.rooms.clear();
-        self.rooms.extend_from_slice(rooms);
     }
 
     /// Adds `text` in the label's own format (`TextFormat::PLAIN`).
@@ -747,17 +709,38 @@ impl RichText {
         self.links.extend_from_slice(from.links);
         self.urls.clear();
         self.urls.push_str(from.urls);
-        self.rooms.clear();
-        self.rooms.extend_from_slice(from.rooms);
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, rooms: &self.rooms }
+        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls }
     }
 
     /// The letters, with no format.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Shows the letters `bytes` in `color`. What else their formats say stays.
+    ///
+    /// Needed for a text whose runs are made already: a color that a line of
+    /// code says (`Runtime::show_colors`) is known after the line is written.
+    pub(crate) fn recolor(&mut self, bytes: Range<usize>, color: Color_Straight_Srgb_4xU8_RGBA) {
+        let (mut start, mut index): (usize, usize) = (0, 0);
+        while index < self.runs.len() && start < bytes.end {
+            let run: TextRun = self.runs[index];
+            let end: usize = start + run.len as usize;
+            let (from, to): (usize, usize) = (bytes.start.max(start), bytes.end.min(end));
+            if from < to {
+                let format: FormatId = self.format_id(&TextFormat { color: Some(color), ..self.formats[run.format.index()].clone() });
+                let parts = [(from - start, run.format), (to - from, format), (end - to, run.format)].into_iter().filter(|(len, _)| *len > 0);
+                let count: usize = parts.clone().count();
+                self.runs.splice(index..=index, parts.map(|(len, format)| TextRun { len: len as u32, format }));
+                index += count;
+            } else {
+                index += 1;
+            }
+            start = end;
+        }
     }
 
     /// `format`'s place in the table, added at its end when the table has

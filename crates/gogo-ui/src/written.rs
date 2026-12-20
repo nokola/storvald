@@ -1,6 +1,6 @@
 //! Where the names of a `.gogo` file are written, and the colors its words
 //! stand for: what a tool asks that shows the file's text (Ctrl+click on a
-//! name, a square of its color beside `$accent`).
+//! name, a bar of its color under `$accent`).
 //!
 //! Needed from the compiler, which has read the file and those it `uses`
 //! already (`CompileOptions::keeps_word_lines`): a tool that looked for names
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::ast::{AstItem, AstNode, AstValue, Document};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey};
-use crate::syntax::{CodeWord, ColorsInLine, LineState, gogo_words};
+use crate::syntax::{CodeWord, ColorInLine, ColorsInLine, LineState, gogo_words};
 
 /// What a name stands for. Names of two kinds may be the same word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,7 +419,7 @@ impl ColorsInLine for ColorNames {
     /// `$name` that is given its value does not.
     ///
     /// Reads the line alone: a line of a text between two `"""` counts too.
-    fn colors_in(&self, line: &str, each: &mut dyn FnMut(usize, Color_Straight_Srgb_4xU8_RGBA)) {
+    fn colors_in(&self, line: &str, each: &mut dyn FnMut(ColorInLine)) {
         if !line.contains(['#', '$', '=']) {
             return;
         }
@@ -455,8 +455,10 @@ impl ColorsInLine for ColorNames {
             };
             if let Some(color) = color {
                 // `/0.5`: how much of it shows.
-                let opacity: Option<f32> = line[end..].strip_prefix('/').and_then(|rest| rest[..rest.bytes().take_while(|byte| byte.is_ascii_digit() || *byte == b'.').count()].parse().ok());
-                each(start, opacity.map_or(color, |opacity| color.with_opacity(opacity)));
+                let digits: &str = line[end..].strip_prefix('/').map_or("", |rest| &rest[..rest.bytes().take_while(|byte| byte.is_ascii_digit() || *byte == b'.').count()]);
+                let (bytes, color) = digits.parse().map_or((start..end, color), |opacity| (start..end + 1 + digits.len(), color.with_opacity(opacity)));
+                let tinted: Range<usize> = if word == CodeWord::Reference { start..start } else { start..end };
+                each(ColorInLine { bytes, color, tinted });
             }
         });
     }

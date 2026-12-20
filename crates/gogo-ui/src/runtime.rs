@@ -5742,6 +5742,35 @@ impl Runtime {
         crate::syntax::CodeColors::new(self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR))
     }
 
+    /// What shows behind the letters of `node`: the `background=` of the boxes
+    /// around it, its own first, each over the next one out, and behind the
+    /// last one black for a light text and white for a dark one.
+    ///
+    /// Needed to know which colors read well as letters there
+    /// (`document::color_bars`).
+    ///
+    /// Gotcha: it sees no picture, and not the page a ChildPage's page lies on.
+    fn color_behind(&self, page: &Page, node: NodeId) -> Color_Straight_Srgb_4xU8_RGBA {
+        let text: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
+        let last = Color_Straight_Srgb_4xU8_RGBA::opaque(if crate::syntax::CodeColors::is_light(text) { 0x000000 } else { 0xFFFFFF });
+        let (mut behind, mut left): ([f32; 3], f32) = ([0.0; 3], 1.0);
+        let mut add = |color: Color_Straight_Srgb_4xU8_RGBA| {
+            let [red, green, blue, alpha]: [f32; 4] = color.to_f32();
+            for (sum, part) in behind.iter_mut().zip([red, green, blue]) {
+                *sum += part * alpha * left;
+            }
+            left *= 1.0 - alpha;
+            left > 0.0
+        };
+        let mut around: NodeId = node;
+        while around != NO_NODE && self.resolved.color(page, around, PropKey::Background).is_none_or(&mut add) {
+            around = self.resolved.placed_parent(page, around);
+        }
+        add(last);
+        let [red, green, blue]: [u8; 3] = behind.map(|part| (part * 255.0).round() as u8);
+        Color_Straight_Srgb_4xU8_RGBA([red, green, blue, 255])
+    }
+
     /// Shows `read`, a text read into blocks on another thread
     /// (`TextReader::read_markdown`, `TextReader::read_plain`), on the
     /// Document `node`: what `set_markdown` or `set_text` shows, with no
@@ -6021,14 +6050,15 @@ impl Runtime {
         self.dirty = true;
     }
 
-    /// Shows a small square of its color beside each color that `colors` finds
-    /// in the text of the Document `node`, from the next frame on: in a text
-    /// that shows as it is written (`set_text`, `TextReader::read_code`). With
-    /// `None`, no squares. A new text keeps them.
+    /// Shows the colors that `colors` finds in the text of the Document `node`,
+    /// from the next frame on, in a text that shows as it is written
+    /// (`set_text`, `TextReader::read_code`): a thick bar of its color under
+    /// each one, and the letters of one written out (`#5B8CFF`) in that color,
+    /// where it reads well on the Document's background. `None`: none of them.
+    /// A new text keeps them.
     ///
     /// Needed so a person sees the color that `#5B8CFF` and `$accent` are. The
-    /// text's letters stay as they are: the square stands in room left before
-    /// the color.
+    /// letters keep their places.
     ///
     /// Call it again with another value when a name stands for another color;
     /// only the lines that say it are drawn again.
@@ -6404,8 +6434,9 @@ impl Runtime {
                     page.documents.len() - 1
                 }
             };
+            let colors = kept.colors.as_ref().map(|colors| crate::document::color_bars::LineColors { colors: colors.clone(), behind: self.color_behind(page, kept.node) });
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
-            if view.set_looks(looks) | view.set_colors(kept.colors.as_ref()) {
+            if view.set_looks(looks) | view.set_colors(colors) {
                 self.resolve_changes.rewritten.push(kept.node);
             }
             // Blocks read on another thread (`set_read_text`) show as they
@@ -6634,7 +6665,7 @@ impl Runtime {
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
             if let Some(editing) = editing.as_deref_mut().filter(|editing| editing.is_reveal_owed) {
-                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).with_colors(view.colors.as_ref());
+                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
                 caret = Some(view.caret_row(&editing.text, &mut rows));
                 moves_by = rows.rows_height(editing.text.text(), std::mem::take(&mut editing.rows_to_move));
                 editing.is_reveal_owed = false;
@@ -6670,7 +6701,7 @@ impl Runtime {
             // the blocks shown now, then the marks of its words.
             if let Some(editing) = editing.as_deref_mut() {
                 if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && !kept.asks.is_empty()) {
-                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).with_colors(view.colors.as_ref());
+                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
                     view.press_carets(&kept.asks, editing, &mut rows);
                     kept.asks.clear();
                 }
@@ -9804,7 +9835,7 @@ fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentVie
 /// last lay-out folded it.
 fn rows_of<'a>(page: &'a Page, view: &crate::document::DocumentView, measure: &'a dyn TextMeasure) -> DocumentRows<'a> {
     let (font, font_size, width, height): (StrId, Epx, Epx, Epx) = view.rows_look();
-    DocumentRows::new(measure, (font != NO_STR).then(|| &*page.strings[font]), font_size, width, height).with_colors(view.colors.as_ref())
+    DocumentRows::new(measure, (font != NO_STR).then(|| &*page.strings[font]), font_size, width, height)
 }
 
 /// `rows_of` the Document `node`; with a width that folds nothing before its
@@ -9863,7 +9894,7 @@ struct DocumentSource {
     link: Option<(SourceByte, SourceByte, LinkId)>,
     is_link_owed: bool,
     /// What tells the colors of its lines (`Runtime::show_colors`).
-    colors: Option<crate::document::squares::Colors>,
+    colors: Option<Arc<dyn crate::syntax::ColorsInLine>>,
     /// Blocks read on another thread (`Runtime::set_read_text`), for the
     /// next frame to show in place of a read of `source`.
     read: Option<crate::document::ReadBlocks>,

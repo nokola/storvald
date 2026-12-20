@@ -161,8 +161,8 @@ impl PageUi {
         self.runtime.link_url(&self.page, node, link)
     }
 
-    /// As `Runtime::show_colors`: a small square of its color beside each
-    /// color `colors` finds in the text code wrote on the Document `node`.
+    /// As `Runtime::show_colors`: a thick bar of its color under each color
+    /// `colors` finds in the text code wrote on the Document `node`.
     pub fn show_colors(&mut self, node: impl NodeName, colors: Option<Arc<dyn gogo_ui::ColorsInLine>>) {
         self.runtime.show_colors(node, colors);
     }

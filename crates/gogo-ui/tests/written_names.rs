@@ -194,18 +194,20 @@ fn a_line_says_its_colors() {
     let (names, _) = names_of(PAGE);
     let said = |line: &str| -> Vec<(String, u32)> {
         let mut found: Vec<(String, u32)> = Vec::new();
-        names.colors().colors_in(line, &mut |start, color| {
-            let word: &str = line[start..].split([',', ' ', ']', '@', ')', '/']).next().unwrap_or("");
-            found.push((word.to_string(), u32::from_be_bytes(color.0)));
+        names.colors().colors_in(line, &mut |said| {
+            // The letters that wear the color: all of a word, none of a name.
+            let word: &str = &line[said.bytes.clone()];
+            assert_eq!(&line[said.tinted.clone()], if word.starts_with('$') { "" } else { word.split('/').next().unwrap_or("") });
+            found.push((word.to_string(), u32::from_be_bytes(said.color.0)));
         });
         found
     };
     let has = |line: &str, wanted: &[(&str, u32)]| assert_eq!(said(line), wanted.iter().map(|(word, color)| (word.to_string(), *color)).collect::<Vec<_>>(), "{line}");
     has("    Panel background=#5B8CFF, border_color=#10203040", &[("#5B8CFF", 0x5B8C_FFFF), ("#10203040", 0x1020_3040)]);
     has("    Label title text=\"red\", font_color=$accent, width=$space", &[("$accent", 0x5B8C_FFFF)]);
-    has("    Panel background=$accent/0.5", &[("$accent", 0x5B8C_FF80)]);
+    has("    Panel background=$accent/0.5, border_color=#102030/0.5", &[("$accent/0.5", 0x5B8C_FF80), ("#102030/0.5", 0x1020_3080)]);
     has("    $accent = #102030", &[("#102030", 0x1020_30FF)]);
-    has("    $faint = $accent/0.5", &[("$accent", 0x5B8C_FF80)]);
+    has("    $faint = $accent/0.5", &[("$accent/0.5", 0x5B8C_FF80)]);
     has("    Panel white background=white", &[("white", 0xFFFF_FFFF)]);
     // The file's own theme gave the palette's word another color.
     has("    title.font_color = warning", &[("warning", 0xFFAA_00FF)]);

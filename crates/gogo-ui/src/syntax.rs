@@ -14,6 +14,8 @@
 //! Colors only paint: a colored line takes the room the plain one takes,
 //! so a file colors with no other layout.
 
+use std::ops::Range;
+
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::parser::KEYWORDS;
 use crate::rich::TextFormat;
@@ -91,19 +93,30 @@ impl Syntax {
     }
 }
 
-/// Tells the colors that lines of code say, for the squares a Document shows
-/// beside them (`Runtime::show_colors`): `written::ColorNames` those of a
-/// `.gogo` file.
+/// A color that a line of code says (`ColorsInLine`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorInLine {
+    /// The bytes of the line that say it, its opacity with them: `black/0.5`.
+    /// A bar of the color lies under them.
+    pub bytes: Range<usize>,
+    pub color: Color_Straight_Srgb_4xU8_RGBA,
+    /// Those of the letters that show in the color, where it reads well:
+    /// `black`. Empty for a name that stands for a color (`$accent`): it looks
+    /// as every name does.
+    pub tinted: Range<usize>,
+}
+
+/// Tells the colors that lines of code say, which a Document shows
+/// (`Runtime::show_colors`): `written::ColorNames` those of a `.gogo` file.
 ///
 /// Needed apart from the Document: what says a color, and what a name stands
 /// for, is each language's own (`#5B8CFF`, `$accent`, CSS's `rebeccapurple`).
 pub trait ColorsInLine: std::fmt::Debug + Send + Sync {
-    /// Calls `each` with the byte each color of `line` starts at and the color,
-    /// in their order.
+    /// Calls `each` with each color of `line`, in their order.
     ///
     /// WARNING: asked for every line that comes into view, and twice: it must
     /// find the same in the same line.
-    fn colors_in(&self, line: &str, each: &mut dyn FnMut(usize, Color_Straight_Srgb_4xU8_RGBA));
+    fn colors_in(&self, line: &str, each: &mut dyn FnMut(ColorInLine));
 }
 
 /// The look of each kind of word of code, by its place in `CodeWord`.
@@ -123,8 +136,7 @@ impl CodeColors {
     /// Needed from the text's own color, so code reads on a light page
     /// and a dark one with no words written.
     pub fn new(color: Color_Straight_Srgb_4xU8_RGBA) -> CodeColors {
-        let [red, green, blue, _]: [u8; 4] = color.0;
-        let is_dark_page: bool = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 128_000;
+        let is_dark_page: bool = CodeColors::is_light(color);
         // Keyword, Kind, Name, Property, Value, Reference, Style, Quoted,
         // Number, Comment, Symbol, Added, Removed; red, green, blue, alpha.
         let rgba: [u32; CodeWord::COUNT] = if is_dark_page {
@@ -133,6 +145,12 @@ impl CodeColors {
             [0xE62282FF, 0x1C8C66FF, 0x0039E6FF, 0x0066ADFF, 0xBD1FCCFF, 0xBF5900FF, 0x2E7366FF, 0x996B00FF, 0x008C47FF, 0x14141480, 0x00009CFF, 0x1A7F37FF, 0xCF222EFF]
         };
         CodeColors { formats: rgba.map(|rgba| TextFormat { color: Some(Color_Straight_Srgb_4xU8_RGBA(rgba.to_be_bytes())), ..TextFormat::PLAIN }) }
+    }
+
+    /// Whether text of `color` is light, and so the page behind it dark.
+    pub(crate) fn is_light(color: Color_Straight_Srgb_4xU8_RGBA) -> bool {
+        let [red, green, blue, _]: [u8; 4] = color.0;
+        u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 128_000
     }
 
     /// The look of `word`.

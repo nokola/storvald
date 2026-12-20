@@ -13,14 +13,13 @@ use std::ops::Range;
 use gogo_edit::{Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
 
 use super::pieces::{MOST_WHOLE, piece_end};
-use super::squares::{Colors, push_rooms};
 use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line, read_plain_line};
 use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
 use crate::field::{CARET_WIDTH, COMPOSED_LINE, CaretPlace, CaretPlaces};
 use crate::input::{Key, Mods};
 use crate::layout::TextMeasure;
 use crate::page::RichId;
-use crate::rich::{LetterRoom, NO_RICH, RichText};
+use crate::rich::{NO_RICH, RichText};
 use crate::syntax::{CodeColors, Syntax};
 use crate::units::{Epx, PointEpx, RectEpx};
 
@@ -215,10 +214,6 @@ pub(crate) struct DocumentRows<'a> {
     measure: &'a dyn TextMeasure,
     font: Option<&'a str>,
     font_size: Epx,
-    /// What tells the colors of the lines, which have room before them for
-    /// their squares (`squares`), and the rooms of the line read.
-    colors: Option<Colors>,
-    rooms: Vec<LetterRoom>,
     /// The width the text folds at.
     width: Epx,
     view_height: Epx,
@@ -242,13 +237,7 @@ pub(crate) struct DocumentRows<'a> {
 
 impl<'a> DocumentRows<'a> {
     pub(crate) fn new(measure: &'a dyn TextMeasure, font: Option<&'a str>, font_size: Epx, width: Epx, view_height: Epx) -> DocumentRows<'a> {
-        DocumentRows { measure, font, font_size, colors: None, rooms: Vec::new(), width, view_height, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
-    }
-
-    /// These rows, of a text that shows a square beside each color `colors`
-    /// finds.
-    pub(crate) fn with_colors(self, colors: Option<&Colors>) -> DocumentRows<'a> {
-        DocumentRows { colors: colors.cloned(), ..self }
+        DocumentRows { measure, font, font_size, width, view_height, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
     }
 
     /// Whether the line read is a piece that another one follows, and one that
@@ -307,11 +296,7 @@ impl<'a> DocumentRows<'a> {
         let line: &str = &text[start..end];
         self.line = Some((start, end));
         self.places.clear();
-        self.rooms.clear();
-        if let Some(colors) = &self.colors {
-            push_rooms(colors, line, self.font_size, &mut self.rooms);
-        }
-        self.measure.caret_places(line, self.font_size, self.width, self.font, &self.rooms, &mut self.places);
+        self.measure.caret_places(line, self.font_size, self.width, self.font, &mut self.places);
         self.bytes.clear();
         self.bytes.extend(line.char_indices().map(|(byte, _)| start + byte));
         self.bytes.push(start + line.len());
@@ -751,7 +736,7 @@ impl DocumentView {
         let selected: Vec<(usize, usize)> = breaks.iter().map(|(start, end)| (self.sources.words_at(*start), self.sources.words_at(*end))).filter(|(start, end)| start < end).collect();
         self.mark(&selected, &breaks, editing.has_handles, at, rich_texts, text);
         if are_carets_shown {
-            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height).with_colors(self.colors.as_ref());
+            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height);
             let newest: Caret = edit.newest_caret();
             for caret in carets {
                 let line: usize = self.block_of(caret.row_place());

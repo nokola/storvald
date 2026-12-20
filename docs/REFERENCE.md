@@ -2596,8 +2596,8 @@ View home {
   the theme's. A line that writes a name leads nowhere, nor does a name that
   nothing writes. `name_in_line(line, name)` finds the name in the line it
   leads to. `written_names.colors()` says what color each `$value` and each
-  palette word is. Storvald's Ctrl+click and the squares beside its colors
-  read them.
+  palette word is. Storvald's Ctrl+click and the bars under its colors read
+  them.
 
 ### Surface
 
@@ -5832,15 +5832,17 @@ host.frame(0.0);
   the selection's color at half its strength, so a place both
   highlighted and selected shows stronger than the others. They stay
   until the next call (an empty list takes them away) or a new text.
-- **A square of its color beside each color** that a text of code says:
-  `Runtime::show_colors(node, Some(colors))`. `colors` is yours: the trait
-  `ColorsInLine` is asked which colors a line holds, and at which byte each
-  starts, so the squares work for any language. `Compiled::written_names`
-  has one for `.gogo` (`colors()`): `#5B8CFF`, `$accent`, `black/0.5`. The
-  text keeps its letters: a square stands in room between two of them
-  (`LetterRoom`), and a caret, a selection and a copy know nothing of it.
-  Call it again when a name stands for another color; only the lines that
-  say it are laid out again.
+- **The colors a text of code says, shown in it**:
+  `Runtime::show_colors(node, Some(colors))`. Each color has a thick bar of
+  it under its letters, its opacity with it, and one written out (`#5B8CFF`,
+  `red`) has its letters in that color too, where it reads well on the
+  Document's background; a dark gray on a dark page keeps the look of a
+  number. A `$name` keeps its own look and gets the bar. The letters stay in
+  their places, so a list lined up by hand stays lined up. `colors` is
+  yours: the trait `ColorsInLine` is asked which colors a line holds, so
+  this works for any language. `Compiled::written_names` has one for `.gogo`
+  (`colors()`). Call it again when a name stands for another color; only the
+  lines that say it are drawn again.
 - **A link for a while.** `Runtime::letter_at(..)` says which letter of the
   text shows at a point, and `Runtime::link_place(node, Some((places, link)))`
   makes letters a link: a line under them, the hand over them, and a press

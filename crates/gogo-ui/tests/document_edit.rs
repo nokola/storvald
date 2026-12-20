@@ -45,9 +45,9 @@ impl TextMeasure for Counting {
         self.asks.set(self.asks.get() + 1);
         FixedAdvance.rich_range_rects(shown, ranges, rects);
     }
-    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, rooms: &[gogo_ui::LetterRoom], places: &mut gogo_ui::field::CaretPlaces) {
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
         self.asks.set(self.asks.get() + 1);
-        FixedAdvance.caret_places(text, font_size, width, font, rooms, places);
+        FixedAdvance.caret_places(text, font_size, width, font, places);
     }
 }
 
@@ -1235,8 +1235,8 @@ fn editable_is_a_documents_word() {
 struct OwnColor(Color_Straight_Srgb_4xU8_RGBA);
 
 impl gogo_ui::ColorsInLine for OwnColor {
-    fn colors_in(&self, line: &str, each: &mut dyn FnMut(usize, Color_Straight_Srgb_4xU8_RGBA)) {
-        line.match_indices('@').for_each(|(at, _)| each(at, self.0));
+    fn colors_in(&self, line: &str, each: &mut dyn FnMut(gogo_ui::ColorInLine)) {
+        line.match_indices('@').for_each(|(at, _)| each(gogo_ui::ColorInLine { bytes: at..at + 1, color: self.0, tinted: at..at + 1 }));
     }
 }
 

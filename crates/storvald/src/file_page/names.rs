@@ -1,6 +1,6 @@
 //! The names in an open `.gogo` file: with Ctrl held, the one under the mouse
-//! is a link to where it is written, and F12 goes there from the caret; beside
-//! each color, a square of it.
+//! is a link to where it is written, and F12 goes there from the caret; under
+//! each color, a bar of it.
 
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ const NAME_LINK: LinkId = LinkId(0);
 pub(super) struct Names {
     /// As the last compile found them; `None` before the first.
     found: Option<Arc<GogoNames>>,
-    /// The colors the squares have.
+    /// The colors the text shows.
     colors: Arc<ColorNames>,
     /// While Ctrl is held: the letter under the mouse, and where the name it
     /// is of leads.
@@ -29,9 +29,9 @@ pub(super) struct Names {
 }
 
 impl FilePage {
-    /// Shows a square beside each color of the text. Before the first compile
-    /// only those written out (`#5B8CFF`) have one: what a name stands for is
-    /// not known yet.
+    /// Shows a bar under each color of the text. Before the first compile only
+    /// those written out (`#5B8CFF`) have one: what a name stands for is not
+    /// known yet.
     ///
     /// Needed each time the text is shown for the first time: a Document with
     /// no text keeps no colors (`Runtime::show_colors`).
@@ -44,7 +44,7 @@ impl FilePage {
     ///
     /// With a mistake in the file, a name that has no color now keeps the one it
     /// had: half a line typed may hide the rest of the file from the compiler,
-    /// and every square would go away and come back with the next letter.
+    /// and every bar would go away and come back with the next letter.
     pub(super) fn take_names(&mut self, host: &mut Host<AppState>) {
         let mut found: Option<Arc<GogoNames>> = None;
         host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| found = preview.names());
