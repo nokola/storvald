@@ -113,7 +113,8 @@ sub-line.
 | CL58 | A press on a session opens one more tab, where a file's is looked at first | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL59 | A todo file is "Done" by its name, not by how much of it is done | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL60 | A terminal's text moves up as its pane is resized | <span style='color:orange'>PENDING</span> - the user's eyes on it |
-| CL61 | Terminals come back at the next start | <span style='color:red'>TODO</span>, after CL60 |
+| CL61 | Terminals come back at the next start | <span style='color:orange'>PENDING</span> - the user's eyes on it |
+| CL62 | A shell at rest can count as at work | <span style='color:red'>TODO</span>, small |
 
 ## How Storvald runs Claude Code
 
@@ -1557,12 +1558,49 @@ user's PC:
     sizes; `no_line_is_lost_as_a_pane_is_dragged` (a real console),
     `a_console_gets_one_size_at_a_time`; 16 red checks went red.
 
-- <span style='color:red'>TODO</span> **CL61: Terminals come back at the next start.**
+- <span style='color:orange'>PENDING</span> **CL61: Terminals come back at the next start.**
   The user, 2026-12-20: "terminal windows are not restored - restore the
   tabs, possibly the text too (or at least some of it). restore in a way that
   keeps startup perf and first draw perf".
   USER SEES: the files of a project open again at the next start, and the
   terminals that stood beside them are gone.
+  - BUILT 2026-12-20 (Claude's choices, for review), `kept_terminals`:
+    - Each pane is where it was, with the last 1,000 lines and their colors,
+      a line "I kept the lines above from 2026-12-19 23:40. The shell below
+      is new.", and a new shell in the project's folder. The programs
+      themselves end with Storvald, as before.
+    - A terminal with `claude` in it goes on with the same conversation. Its
+      old lines are not kept: Claude Code shows its talk again itself.
+    - A terminal behind another tab starts nothing, and reads nothing, until
+      its tab is picked. A session of one is under "Earlier" until then.
+    - The lines are written as the window loses the keyboard and as it
+      closes, into `terminals/` beside `tabs.json`, on this PC alone, and
+      deleted when the terminal is closed. One the person typed nothing into
+      writes none, so no shell's greeting is added at each start.
+    - Every terminal now starts on a thread; letters typed before its program
+      is there reach it.
+  - START TIMES 2026-12-20, to the first picture: one file 59 ms; a terminal
+    with 1,000 lines in view under it 62 ms; behind its tab 59 ms.
+  - Not so: the folder a shell was in, and what was set in it, are not kept.
+  - Tests `lines_of_an_earlier_run_come_back`,
+    `terminals_come_back_at_the_next_start`,
+    `a_terminal_nobody_used_comes_back_as_it_was`,
+    `a_sessions_terminal_comes_back_on_its_conversation`,
+    `a_terminal_closed_as_it_starts_leaves_no_program`, and
+    `no_line_is_lost_as_a_pane_is_dragged` over a real shell; 22 red checks
+    went red.
+
+- <span style='color:red'>TODO</span> **CL62: A shell at rest can count as at work.**
+  FOUND 2026-12-20: `a_shell_of_this_pc_runs_on_a_console` said so once in
+  about fifty runs. READ, not proved: Windows gives the number of a program
+  that has ended to a new one, and a program whose parent ended keeps that
+  number as its parent's. So a new shell can get the number of some older
+  program's dead parent, and `RunningPrograms::has_started_any` counts that
+  program as the shell's.
+  USER SEES: rarely, "A command is still running in a terminal" as the
+  window closes, with none running.
+  Fix: count a program only when it started after the shell
+  (`GetProcessTimes`).
 
 ## Questions for the user
 

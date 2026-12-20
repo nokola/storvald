@@ -1692,9 +1692,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        // One that ended with trouble keeps its pane until it is closed.
-        let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none_or(|id| terminals.iter().any(|terminal| terminal.id == id))).cloned().collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files, terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1731,7 +1729,8 @@ impl Page<AppState> for ProjectPage {
             host.ui.set_opened_keys(NAMES.lists, &open);
             host.ui.restore_layout(&left.layout);
             // Those that are gone close once the thread that reads the rows
-            // says so (`close_gone`). Not a chat: its page would begin anew.
+            // says so (`close_gone`). Not a chat: its page would begin anew. Nor
+            // a terminal, whose pane may have said why its program ended.
             let is_there = |path: &String| match terminal_of_path(path) {
                 Some(id) => self.terminals.iter().any(|terminal| terminal.id == id),
                 None => session_of_chat(path).is_none() || self.can_open(path),

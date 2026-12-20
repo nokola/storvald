@@ -11,7 +11,7 @@ use std::time::Duration;
 use place::*;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use storvald::claude_code::ProgramStart;
-use storvald::kept_terminals::OpenTerminal;
+use storvald::kept_terminals::{KeptText, OpenTerminal};
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::session_watch::Wake;
@@ -541,6 +541,9 @@ fn a_program_that_ends_with_trouble_says_why() {
     assert!(says(&program, 1).contains("pwsh.exe: not found"));
     close_last_tab(&mut program);
     until(&mut program, |program| program.app().terminals.len() == 1);
+    assert_eq!(page(&program).open_files(), [terminal_path(0)]);
+    program.quitting();
+    assert!(page(&place.start()).open_files().is_empty(), "what it said is not asked for again");
 }
 
 /// Storvald closed and started again has the terminals it had: each pane where
@@ -593,18 +596,40 @@ fn terminals_come_back_at_the_next_start() {
     assert!(ui.page.surface_commands(TERMINAL.grid).iter().any(|draw| matches!(draw, Draw::Text { text, color, .. } if ui.page.str(*text) == "one" && *color == green)));
     assert_eq!((terminal(&again, 1).run(), place.programs.started.lock().unwrap().len()), (Run::Waits, 4), "nobody sees the other one");
 
-    // Typed before its program is there.
+    // Typed, and its pane made narrower, before its program is there.
     let holds = place.programs.started.lock().unwrap();
     tap(&mut again, &RowKey::Terminal(1));
     again.key(Key::Char('h'), Mods::NONE);
     again.key(Key::Char('i'), Mods::NONE);
+    again.frame(SizeEpx::new(700.0, 400.0), 1.0 / 60.0);
     assert_eq!(terminal(&again, 1).run(), Run::Starts);
     drop(holds);
     let second: ConsoleProgram = place.programs.console(4);
-    until(&mut again, |program| terminal(program, 1).run() == Run::Runs);
+    while terminal(&again, 1).run() != Run::Runs {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(second.take_heard(), "hi");
+    let sizes: Vec<(u16, u16)> = second.sizes.lock().unwrap().clone();
+    assert!(sizes.len() == 2 && sizes[1].0 < sizes[0].0, "{sizes:?}");
+    frame(&mut again);
     tap(&mut again, &RowKey::NewTerminal);
     assert_eq!(shown_terminal(&again), Some(2), "the next number");
+}
+
+/// A terminal that is closed before its program is there leaves none running.
+#[test]
+fn a_terminal_closed_as_it_starts_leaves_no_program() {
+    let place: Place = Place::new("terminal_closed_early", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    tap(&mut program, &RowKey::List(List::Terminals));
+    let holds = place.programs.started.lock().unwrap();
+    tap(&mut program, &RowKey::NewTerminal);
+    assert_eq!(terminal(&program, 0).run(), Run::Starts);
+    close_last_tab(&mut program);
+    drop(holds);
+    let shell: ConsoleProgram = place.programs.console(0);
+    until(&mut program, |_| !shell.is_running());
+    assert!(program.app().terminals.is_empty() && of_terminals(&program).is_empty());
 }
 
 /// What was kept of a terminal stays as it is until the person uses it again:
@@ -641,6 +666,9 @@ fn a_sessions_terminal_comes_back_on_its_conversation() {
     start_session(&mut program, "Boss fight");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    program.key(Key::Char('h'), Mods::NONE);
+    place.programs.console(0).write("hello");
+    until(&mut program, |program| terminal(program, 0).text() == "hello");
     tap(&mut program, &RowKey::File("main.rs".to_string()));
     program.quitting();
     drop(program);
@@ -728,7 +756,8 @@ fn a_shell_of_this_pc_runs_on_a_console() {
 
 /// A real console of this PC under a pane that is dragged narrower and lower,
 /// and back (docs/todo-claude.md/CL60): each line its shell wrote is there
-/// once, in its order, and the pane shows what it did.
+/// once, in its order, and the pane shows what it did. So it is at the next
+/// start of Storvald, with those lines over a new shell.
 ///
 /// Red when a higher pane takes back the lines that scrolled away (Windows'
 /// console writes its own screen over them), or each size of a drag is given
@@ -737,42 +766,61 @@ fn a_shell_of_this_pc_runs_on_a_console() {
 fn no_line_is_lost_as_a_pane_is_dragged() {
     const LINES: usize = 30;
     let (shell, counts): (&str, String) = if cfg!(windows) { ("cmd.exe", format!("for /l %i in (1,1,{LINES}) do @echo line %i.\r")) } else { ("sh", format!("i=1; while [ $i -le {LINES} ]; do echo line $i.; i=$((i+1)); done\r")) };
+    let data: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_dragged_{}", std::process::id()));
     let start: ProgramStart = ProgramStart { program: shell.into(), args: Vec::new(), folder: std::env::temp_dir(), left_out: Vec::new() };
     let programs: Arc<dyn Programs> = Arc::new(OsPrograms::default());
-    let terminal: Arc<Terminal> = Terminal::new(std::env::temp_dir(), OpenTerminal::default(), Begin::with(start));
-    let wait = |what: &str, is_it: &dyn Fn() -> bool| {
+    let wait = |terminal: &Terminal, what: &str, is_it: &dyn Fn() -> bool| {
         let started: std::time::Instant = std::time::Instant::now();
         while !is_it() {
             assert!(started.elapsed() < Duration::from_secs(30), "{what}: {}", terminal.text());
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    let pane = |columns: usize, lines: usize| SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32);
-    let fit = |size: SizeEpx| terminal.fit(&programs, None, size, PxPerEpx(1.0));
-    // As its page does in the frames after a drag.
-    let comes_to_rest = || {
-        wait("it has its pane's size", &|| terminal.follow_pane() || !terminal.is_behind_its_pane());
+    let fit = |terminal: &Arc<Terminal>, columns: usize, lines: usize| {
+        terminal.fit(&programs, None, SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0));
+    };
+    let comes_to_rest = |terminal: &Terminal| {
+        // As its page does in the frames after a drag.
+        wait(terminal, "it has its pane's size", &|| terminal.follow_pane() || !terminal.is_behind_its_pane());
         std::thread::sleep(Duration::from_millis(400));
     };
-    fit(pane(100, 40));
-    wait("it says who it is", &|| !terminal.text().is_empty());
-    counts.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
     let last: String = format!("line {LINES}.");
-    wait("it counts", &|| terminal.text().lines().rev().take(4).skip(1).any(|line| line == last));
-    let before: String = terminal.text();
-
-    for step in (0..32).chain((0..32).rev()) {
-        fit(pane(100 - step, 40 - step));
-        std::thread::sleep(Duration::from_millis(8));
-    }
-    comes_to_rest();
-    assert_eq!(terminal.text(), before);
-    // All there is, in one pane.
-    fit(pane(100, 120));
-    comes_to_rest();
-    let there: Vec<String> = terminal.text().lines().filter(|line| line.starts_with("line ")).map(str::to_string).collect();
-    assert_eq!(there, (1..=LINES).map(|at| format!("line {at}.")).collect::<Vec<_>>());
+    let is_at_rest_after = |terminal: &Terminal, line: &str| terminal.text().lines().rev().take(4).skip(1).any(|shown| shown.contains(line));
+    let is_dragged = |terminal: &Arc<Terminal>| {
+        let before: String = terminal.text();
+        for step in (0..32).chain((0..32).rev()) {
+            fit(terminal, 100 - step, 40 - step);
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        comes_to_rest(terminal);
+        assert_eq!(terminal.text(), before);
+        // All there is, in one pane.
+        fit(terminal, 100, 120);
+        comes_to_rest(terminal);
+        let there: Vec<String> = terminal.text().lines().filter(|line| line.starts_with("line ")).map(str::to_string).collect();
+        assert_eq!(there, (1..=LINES).map(|at| format!("line {at}.")).collect::<Vec<_>>());
+        fit(terminal, 100, 40);
+        comes_to_rest(terminal);
+    };
+    let terminal: Arc<Terminal> = Terminal::new(std::env::temp_dir(), OpenTerminal::default(), Begin::with(start.clone()));
+    fit(&terminal, 100, 40);
+    wait(&terminal, "it says who it is", &|| !terminal.text().is_empty());
+    counts.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
+    wait(&terminal, "it counts", &|| is_at_rest_after(&terminal, &last));
+    is_dragged(&terminal);
+    KeptText::of(&data, 0).keep(&terminal);
     terminal.close();
+
+    let again: Arc<Terminal> = Terminal::new(std::env::temp_dir(), OpenTerminal::default(), Begin { kept: Some(KeptText::of(&data, 0)), ..Begin::with(start) });
+    fit(&again, 100, 40);
+    let says: &str = "The shell below is new.";
+    let has_prompt = || again.text().lines().skip_while(|line| !line.contains(says)).nth(1).is_some_and(|line| !line.is_empty());
+    wait(&again, "the new shell says who it is", &has_prompt);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(again.text().lines().any(|line| line == last), "{}", again.text());
+    is_dragged(&again);
+    again.close();
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// The sizes of a pane that is dragged go to a console one by one, each when
