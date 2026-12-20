@@ -1,13 +1,13 @@
-# `dock_drop` at commit 81d1fb7864cdf19d5dc9ea7bd253dac3cfca62f2: instructions by function, 2221057 in all.
+# `dock_drop` at commit 8db3e1d57d0d287aaeed373e8c27e71acf8f33a3: instructions by function, 2210942 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165688 gogo_ui::runtime::resolve_into
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
-132826 __memcmp_avx2_movbe
+124321 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
-119358 __memcpy_avx_unaligned_erms
+119370 __memcpy_avx_unaligned_erms
 45964 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -33,7 +33,7 @@
 4162 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 4030 <gogo_ui::layout::Lay>::inner_inset
 3800 <gogo_ui::layout::Lay>::size_at_flag
-3466 <gogo_ui::layout::Lay>::stack_min'2
+3492 <gogo_ui::layout::Lay>::stack_min'2
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 2904 <gogo_ui::runtime::Resolved>::kind_default_of
 2857 <gogo_ui::layout::Lay>::content_min'2
@@ -52,17 +52,15 @@
 1328 gogo_ui::layout::free_axis
 1313 <gogo_text::TextEngine>::measured_keyed
 1305 <turbodot::pages::PageUi>::relayout
-1256 <gogo_ui::layout::Lay>::pane_limits
 1242 <gogo_ui::dock::Dock>::write_looks
 1232 <gogo_ui::runtime::Resolved>::font
 1208 <gogo_ui::runtime::Runtime>::write_prop_by_id
 1194 gogo_ui::runtime::shown_for_key
 1170 gogo_ui::layout::rows_box
 1148 <gogo_ui::layout::Lay>::bare_image_in_column
-1121 <core::iter::adapters::chain::Chain<core::slice::iter::Iter<gogo_ui::splitter::SplitBar>, core::slice::iter::Iter<gogo_ui::splitter::SplitBar>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::copied::copy_try_fold<gogo_ui::splitter::SplitBar, (), core::ops::control_flow::ControlFlow<gogo_ui::splitter::SplitBar>, core::iter::traits::iterator::Iterator::find::check<gogo_ui::splitter::SplitBar, gogo_ui::splitter::bar_of_pane::{closure#0}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::splitter::SplitBar>>
 1094 <gogo_ui::layout::Lay>::main_min
+1018 <gogo_ui::layout::Lay>::stack_min
 1008 <gogo_ui::layout::Lay>::place_stack
-987 <gogo_ui::layout::Lay>::stack_min
 986 gogo_ui::draw::own_opacity
 933 gogo_ui::runtime::kind_visual_default
 845 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
@@ -70,9 +68,10 @@
 736 <gogo_ui::runtime::Resolved>::color_by_id
 726 <gogo_ui::layout::Lay>::put_fitted
 715 gogo_ui::runtime::ladder_node::<false>
+695 <gogo_ui::layout::Lay>::pane_limits
 690 gogo_ui::draw::shows_a_part
 672 <gogo_ui::layout::Lay>::shown_text
-665 <gogo_ui::runtime::Runtime>::frame_retained
+668 <gogo_ui::runtime::Runtime>::frame_retained
 640 roundf
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded

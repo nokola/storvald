@@ -1,4 +1,4 @@
-# `mouse_move` at commit 81d1fb7864cdf19d5dc9ea7bd253dac3cfca62f2: instructions by function, 116413 in all.
+# `mouse_move` at commit 8db3e1d57d0d287aaeed373e8c27e71acf8f33a3: instructions by function, 116418 in all.
 # A function's own code only: what it calls is counted at the called function.
 16220 gogo_ui::runtime::resolve_into
 15429 gogo_ui::draw::walk'2
@@ -8,7 +8,7 @@
 9073 <gogo_ui::runtime::Resolved>::override_of_by_id
 5352 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3724 gogo_ui::draw::hit_walk::<false, false>
+3728 gogo_ui::draw::hit_walk::<false, false>
 2962 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1740 gogo_ui::draw::hit_under_splitters
@@ -40,7 +40,7 @@
 229 <gogo_ui::input::Input>::tick
 213 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
-209 <gogo_ui::runtime::Runtime>::frame_retained
+206 <gogo_ui::runtime::Runtime>::frame_retained
 199 <gogo_ui::layout::LayoutCache>::patch
 192 gogo_ui::draw::push_shown
 187 <gogo_ui::draw::DrawCache>::emit
@@ -79,10 +79,10 @@
 71 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
+66 gogo_ui::draw::hit_reaching
 64 <gogo_ui::runtime::Resolved>::num_by_id
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
-62 gogo_ui::draw::hit_reaching
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
