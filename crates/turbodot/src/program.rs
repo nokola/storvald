@@ -225,7 +225,7 @@ pub struct Program<A = ()> {
     /// Every live page with its frame, in draw order.
     pub(crate) stack: PageStack,
     /// Every live page's struct, by its id in `stack`.
-    objects: Vec<Option<Box<dyn PageObject<A>>>>,
+    pub(crate) objects: Vec<Option<Box<dyn PageObject<A>>>>,
     /// Pages user went through, oldest first. Last one is on screen.
     back_stack: Vec<PageId>,
     /// Cached pages: alive, not drawn, waiting for next open.
@@ -257,6 +257,9 @@ pub struct Program<A = ()> {
     captured: Option<CapturedBy>,
     /// As `set_window_focused` was told. True until told otherwise.
     is_window_focused: bool,
+    /// The window has the title bar its system draws: the pages' own buttons
+    /// for it are gone (`keep_systems_title_bar`).
+    pub(crate) has_systems_title_bar: bool,
     /// `on:hover=` events of one mouse move, each with its page. Kept
     /// between moves: a move allocates nothing.
     hover_events: Vec<(PageId, Event)>,
@@ -445,7 +448,7 @@ impl<A: App> Program<A> {
         images.set_loads(&built.loads);
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -1593,6 +1596,15 @@ impl<A: App> Program<A> {
     /// nothing else says that it is held.
     pub fn set_mods(&mut self, mods: Mods) {
         self.facts.mods = mods;
+    }
+
+    /// Says whether program's window is as large as its screen
+    /// (`DeviceRef::is_window_maximized`).
+    ///
+    /// Host says it before `screen_changed`: a page that draws the window's
+    /// title bar reads it there.
+    pub fn set_window_maximized(&mut self, is_maximized: bool) {
+        self.facts.is_window_maximized = is_maximized;
     }
 
     /// Says whether program's window has the keyboard. A window that
@@ -4127,6 +4139,9 @@ impl<A: App> Program<A> {
             }
         }
         page.read_handler_names(&page_ui);
+        if let Some(title_bar) = page.title_bar().filter(|_| self.has_systems_title_bar) {
+            page_ui.runtime.set_visible(&mut page_ui.page, title_bar.buttons, false);
+        }
         // Root's slide moves the page's finished picture (`PageUi::pose`):
         // page is not drawn again on each frame of it.
         page_ui.runtime.is_root_posed_by_host = true;

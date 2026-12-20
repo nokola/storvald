@@ -30,6 +30,9 @@
 
 use winit::window::Window;
 
+#[cfg(target_os = "windows")]
+use crate::cpu_frame::CpuPicture;
+
 /// Has Windows erase `window` with `rgb`, from its first showing on.
 ///
 /// WARNING: call it BEFORE the window is shown. Windows erases a window
@@ -156,9 +159,8 @@ fn set_cloaked(hwnd: isize, is_cloaked: bool) -> bool {
 #[cfg(target_os = "windows")]
 struct ShownPictures {
     /// The picture an erase copies in: the first one, from
-    /// `show_with_picture` until `first_picture_is_shown`. Rows from the
-    /// top; blue, green, red and one more byte a pixel.
-    first: Option<(Vec<u8>, i32, i32)>,
+    /// `show_with_picture` until `first_picture_is_shown`.
+    first: Option<CpuPicture>,
     /// CPU-drawn pictures are shown: an erase must not put the class's
     /// color over them. False for a window that shows its color alone,
     /// whose erase is Windows' own.
@@ -200,9 +202,8 @@ fn put_procedure_in(hwnd: isize) -> bool {
     proc_before != 0
 }
 
-/// Has `window` copy `bgrx` into itself when Windows erases it: a
-/// picture of the window's own size (`width`, `height`), rows from the
-/// top, blue, green, red and one more byte a pixel.
+/// Has `window` copy `picture`, which is of the window's own size, into
+/// itself when Windows erases it.
 ///
 /// Needed because Windows erases a window inside the call that shows
 /// it, before the loop gets a turn to draw: a picture copied in there is
@@ -211,53 +212,40 @@ fn put_procedure_in(hwnd: isize) -> bool {
 /// WARNING: call it BEFORE the window is shown, and
 /// `first_picture_is_shown` right after.
 ///
-/// Copies the picture (7 MB for a window of 1650 by 1080).
-///
-/// Returns false when the window took no procedure: it keeps what `fill`
-/// gave it.
+/// When the window took no procedure it keeps what `fill` gave it.
 #[cfg(target_os = "windows")]
-pub(crate) fn show_with_picture(window: &Window, bgrx: &[u8], width: u32, height: u32) -> bool {
-    let Some(hwnd) = hwnd_of(window) else { return false };
-    if bgrx.len() != (width as usize) * (height as usize) * 4 {
-        return false;
-    }
-    let Ok(mut shown) = SHOWN_PICTURES.lock() else { return false };
+pub(crate) fn show_with_picture(window: &Window, picture: CpuPicture) {
+    let Some(hwnd) = hwnd_of(window) else { return };
+    let Ok(mut shown) = SHOWN_PICTURES.lock() else { return };
     if shown.is_some() || !put_procedure_in(hwnd) {
-        return false;
+        return;
     }
-    *shown = Some(ShownPictures { first: Some((bgrx.to_vec(), width as i32, height as i32)), is_showing_pictures: true, is_cloaked: false, uncloaked_at: None });
-    true
+    *shown = Some(ShownPictures { first: Some(picture), is_showing_pictures: true, is_cloaked: false, uncloaked_at: None });
 }
 
-/// The window is shown: the first picture is in it, and its copy is
-/// freed. An erase from here on copies nothing in and leaves the window
-/// as it is, until the next `copy_picture`.
+/// The window is shown: the first picture is in it. An erase from here on
+/// copies nothing in and leaves the window as it is, until the next
+/// `copy_picture`.
+///
+/// Returns the picture, for the renderer's next frame (`CpuRenderer::keep_picture`).
 #[cfg(target_os = "windows")]
-pub(crate) fn first_picture_is_shown() {
-    if let Ok(mut shown) = SHOWN_PICTURES.lock()
-        && let Some(shown) = shown.as_mut()
-    {
-        shown.first = None;
-    }
+pub(crate) fn first_picture_is_shown() -> Option<CpuPicture> {
+    SHOWN_PICTURES.lock().ok()?.as_mut()?.first.take()
 }
 
-/// Copies a picture into `window` now (`bgrx` as in
-/// `show_with_picture`).
+/// Copies `picture` into `window` now.
 #[cfg(target_os = "windows")]
-pub(crate) fn copy_picture(window: &Window, bgrx: &[u8], width: u32, height: u32) {
+pub(crate) fn copy_picture(window: &Window, picture: &CpuPicture) {
     use windows_sys::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
 
     let Some(hwnd) = hwnd_of(window) else { return };
-    if bgrx.len() != (width as usize) * (height as usize) * 4 {
-        return;
-    }
     // SAFETY: `hwnd` is this process's live window.
     let dc: isize = unsafe { GetDC(hwnd) };
     if dc == 0 {
         return;
     }
-    // SAFETY: `dc` is the window's, `bgrx` holds `width * height` pixels.
-    unsafe { copy_to_dc(dc, bgrx, width as i32, height as i32) };
+    // SAFETY: `dc` is the window's.
+    unsafe { copy_to_dc(dc, picture) };
     // SAFETY: `dc` came from `GetDC(hwnd)` above.
     unsafe { ReleaseDC(hwnd, dc) };
 }
@@ -296,7 +284,7 @@ pub(crate) fn stop_showing_pictures(window: &Window) {
 ///
 /// SAFETY: `hwnd` must be a live window of this process.
 #[cfg(target_os = "windows")]
-unsafe fn copy_first_in(hwnd: isize, first: Option<&(Vec<u8>, i32, i32)>) -> bool {
+unsafe fn copy_first_in(hwnd: isize, first: Option<&CpuPicture>) -> bool {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{FillRect, GetClipBox, GetDC, NULLREGION, ReleaseDC};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, IsWindowVisible};
@@ -317,8 +305,8 @@ unsafe fn copy_first_in(hwnd: isize, first: Option<&(Vec<u8>, i32, i32)>) -> boo
     let can_draw: bool = unsafe { GetClipBox(dc, &mut rect) } > NULLREGION;
     if can_draw {
         match first {
-            // SAFETY: `dc` is the window's; the picture is `width * height` pixels.
-            Some((bgrx, width, height)) => unsafe { copy_to_dc(dc, bgrx, *width, *height) },
+            // SAFETY: `dc` is the window's.
+            Some(picture) => unsafe { copy_to_dc(dc, picture) },
             None => {
                 // SAFETY: the caller's.
                 let brush: isize = unsafe { class_brush(hwnd) };
@@ -335,14 +323,14 @@ unsafe fn copy_first_in(hwnd: isize, first: Option<&(Vec<u8>, i32, i32)>) -> boo
     can_draw
 }
 
-/// Copies `bgrx` to the top left of `dc`.
+/// Copies `picture` to the top left of `dc`.
 ///
-/// SAFETY: `dc` must be a live device context, `bgrx` `width * height`
-/// pixels of four bytes.
+/// SAFETY: `dc` must be a live device context.
 #[cfg(target_os = "windows")]
-unsafe fn copy_to_dc(dc: isize, bgrx: &[u8], width: i32, height: i32) {
+unsafe fn copy_to_dc(dc: isize, picture: &CpuPicture) {
     use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SetDIBitsToDevice};
 
+    let (width, height): (i32, i32) = picture.size();
     // SAFETY: all zeros is a valid BITMAPINFO.
     let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
     info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
@@ -352,8 +340,9 @@ unsafe fn copy_to_dc(dc: isize, bgrx: &[u8], width: i32, height: i32) {
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
-    // SAFETY: the caller's.
-    unsafe { SetDIBitsToDevice(dc, 0, 0, width as u32, height as u32, 0, 0, 0, height as u32, bgrx.as_ptr().cast(), &info, DIB_RGB_COLORS) };
+    // SAFETY: the caller's; the picture holds four bytes for each of its
+    // `width * height` pixels.
+    unsafe { SetDIBitsToDevice(dc, 0, 0, width as u32, height as u32, 0, 0, 0, height as u32, picture.bgrx().as_ptr().cast(), &info, DIB_RGB_COLORS) };
 }
 
 /// The window's procedure from its showing until the GPU's first frame.
@@ -384,10 +373,10 @@ unsafe extern "system" fn picture_proc(hwnd: isize, message: u32, wparam: usize,
             shown.uncloaked_at = Some(std::time::Instant::now());
         }
         if message == WM_ERASEBKGND && shown.is_showing_pictures {
-            if let Some((bgrx, width, height)) = shown.first.as_ref() {
+            if let Some(picture) = shown.first.as_ref() {
                 // SAFETY: `wparam` is the device context Windows
-                // erases with; the picture is `width * height` pixels.
-                unsafe { copy_to_dc(wparam as isize, bgrx, *width, *height) };
+                // erases with.
+                unsafe { copy_to_dc(wparam as isize, picture) };
             }
             // "Erased": Windows must not put the class's color over
             // a picture.

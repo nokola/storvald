@@ -124,6 +124,27 @@ pub(crate) struct CpuRenderer {
     facts: CpuFrameFacts,
 }
 
+/// A picture of the CPU's, taken out of its renderer (`CpuRenderer::take_picture`).
+///
+/// Needed because the first one is copied into the window from inside a call to
+/// Windows, where the renderer is out of reach. Handed over whole: a copy of it
+/// would be 14 MB for a window of 2400 by 1500, 2 ms of every start.
+#[cfg(feature = "window")]
+pub(crate) struct CpuPicture(Pixmap);
+
+#[cfg(feature = "window")]
+impl CpuPicture {
+    /// Its bytes in Windows' order, rows from the top.
+    pub(crate) fn bgrx(&self) -> &[u8] {
+        self.0.data_as_u8_slice()
+    }
+
+    /// Its width and its height.
+    pub(crate) fn size(&self) -> (i32, i32) {
+        (i32::from(self.0.width()), i32::from(self.0.height()))
+    }
+}
+
 /// `color` for a picture in Windows' byte order: blue where vello_cpu
 /// writes red.
 fn vello_color(color: [u8; 4]) -> AlphaColor<Srgb> {
@@ -152,6 +173,18 @@ impl CpuRenderer {
     /// and its height. None before the first `draw`.
     pub(crate) fn picture(&self) -> Option<(&[u8], u32, u32)> {
         self.picture.as_ref().map(|picture| (picture.data_as_u8_slice(), picture.width() as u32, picture.height() as u32))
+    }
+
+    /// The last frame's picture, taken out. Give it back (`keep_picture`)
+    /// before the next `draw`, which makes another else.
+    #[cfg(feature = "window")]
+    pub(crate) fn take_picture(&mut self) -> Option<CpuPicture> {
+        self.picture.take().map(CpuPicture)
+    }
+
+    #[cfg(feature = "window")]
+    pub(crate) fn keep_picture(&mut self, picture: CpuPicture) {
+        self.picture = Some(picture.0);
     }
 
     /// Draws `lists` into a picture of `size` over `background`: one

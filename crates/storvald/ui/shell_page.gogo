@@ -1,7 +1,11 @@
-// Storvald's window: a strip of tabs on top, and the picked tab's page
-// under it. Home is the first tab and never closes; each open project
-// has a tab after it, in the order the projects were opened, until the
+// Storvald's window: its title bar, and the picked tab's page under it. The
+// title bar holds the tabs, then the window's own buttons; the room between
+// them moves the window. Home is the first tab and never closes; each open
+// project has a tab after it, in the order the projects were opened, until the
 // person drags one to another place.
+//
+// The window has no other title bar on Windows. Elsewhere the system draws its
+// own over this one, and `windowButtons` is gone.
 //
 // The page's code (`src/shell_page.rs`) hands the strip its project
 // tabs and shows the picked tab's page in the box under the strip. The
@@ -12,52 +16,73 @@ View shellPage background=$space {
     Column width=fill, height=fill {
         // Dark, with the picked tab in the color of what is right under it:
         // the strips of a project's panes.
-        Tabs tabs width=fill, height=hug, background=$back, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
-            // A project's tab: its folder's name, and a button that
-            // closes it.
-            template Tab $title="" {
-                Row spacing=8, padding=10, padding_left=14 {
-                    Label title text=$title, font_size=13, font_color=$ink, valign=center
-                    Button close .TabClose visibility=space_only, valign=center, on:activate=TabClosed {
-                        Image cross source="res://assets/icons/close.svg", width=16, height=16
+        Row titleBar width=fill, height=hug, background=$back {
+            Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
+                // A project's tab: its folder's name, and a button that
+                // closes it.
+                template Tab $title="" {
+                    Row spacing=8, padding=10, padding_left=14 {
+                        Label title text=$title, font_size=13, font_color=$ink, valign=center
+                        Button close .TabClose visibility=space_only, valign=center, on:activate=TabClosed {
+                            Image cross source="res://assets/icons/close.svg", width=16, height=16
+                        }
+                    }
+                    when hovered {
+                        background = $tabHover
+                        close.visibility = visible
+                    }
+                    when selected {
+                        background = $side
+                        close.visibility = visible
                     }
                 }
-                when hovered {
-                    background = $tabHover
-                    close.visibility = visible
-                }
-                when selected {
-                    background = $side
-                    close.visibility = visible
+                layout Row {
+                    // Home has no close button. Picked, it has the color of
+                    // Home's sky.
+                    Tab home padding=14 {
+                        Label text="Home", font_size=13, font_color=$ink
+                        when hovered background=$tabHover
+                        when selected background=$space
+                    }
+                    repeat projects by $item.path {
+                        Tab project title=$item.name
+                    }
                 }
             }
-            layout Row {
-                // Home has no close button. Picked, it has the color of
-                // Home's sky.
-                Tab home padding=14 {
-                    Label text="Home", font_size=13, font_color=$ink
-                    when hovered background=$tabHover
-                    when selected background=$space
+            // Tabs that fill the strip leave this much to move the window by.
+            gap 48
+            Row windowButtons height=fill {
+                Button minimize .WindowButton, on:activate=Minimized {
+                    Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
                 }
-                repeat projects by $item.path {
-                    Tab project title=$item.name
+                Button maximize .WindowButton, on:activate=MaximizedOrRestored {
+                    Image maximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
+                    // While the window is as large as its screen.
+                    Image restoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
+                }
+                Button closeWindow .WindowClose, on:activate=WindowClosed {
+                    Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
                 }
             }
         }
-        ChildPage content width=fill, height=fill
-    }
-    // Over everything, when the person closes the window while Claude or a
-    // command in a terminal is at work. Enter and Esc keep it open.
-    Layers closing width=fill, height=fill, background=#000000A0, interactive=true, visibility=gone {
-        Column closingBox width=440, halign=center, valign=center, padding=20, spacing=8, background=$side,
-            border_color=$rule, border_thickness=1, corner_radius=8 {
-            Label closingWork text="", width=fill, wrap=true, font_size=15, font_color=$ink
-            Label closingAsk text="", width=fill, wrap=true, font_size=13, font_color=$dim
-            gap 8
-            Row width=fill, spacing=8 {
-                gap fill
-                Button closeAnyway .QuietButton, text="Close anyway", padding_left=16, padding_right=16, on:activate=ClosedAnyway
-                Button keepOpen .QuietButton, text="Keep open", background=$accent, padding_left=16, padding_right=16, on:activate=KeptOpen
+        Layers width=fill, height=fill {
+            ChildPage content width=fill, height=fill
+            // Over the page, when the person closes the window while Claude or
+            // a command in a terminal is at work. Enter and Esc keep it open,
+            // and so does a pick of a tab; the window's X pressed again closes
+            // it.
+            Layers closing width=fill, height=fill, background=#000000A0, interactive=true, visibility=gone {
+                Column closingBox width=440, halign=center, valign=center, padding=20, spacing=8, background=$side,
+                    border_color=$rule, border_thickness=1, corner_radius=8 {
+                    Label closingWork text="", width=fill, wrap=true, font_size=15, font_color=$ink
+                    Label closingAsk text="", width=fill, wrap=true, font_size=13, font_color=$dim
+                    gap 8
+                    Row width=fill, spacing=8 {
+                        gap fill
+                        Button closeAnyway .QuietButton, text="Close anyway", padding_left=16, padding_right=16, on:activate=ClosedAnyway
+                        Button keepOpen .QuietButton, text="Keep open", background=$accent, padding_left=16, padding_right=16, on:activate=KeptOpen
+                    }
+                }
             }
         }
     }

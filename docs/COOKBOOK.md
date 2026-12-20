@@ -4315,6 +4315,73 @@ picked:
 A menu that opens beside a button on a tap is a `Popup`, above. The
 tour's tree page (`examples/tour/ui/tree_page.gogo`) has a row's menu.
 
+## How do I draw the window's title bar myself?
+
+Put what you want at the top of the window in a `Row`: a title, tabs, a search
+field, and the window's three buttons at its end. Its free room, where nothing
+takes a press, then moves the window as a title bar does.
+
+```gogo
+style WindowButton width=46, height=fill, background=#00000000, corner_radius=0 {
+    when hovered background=#FFFFFF1A
+    when held background=#FFFFFF33
+}
+
+View mainPage background=#17181C {
+    Column width=fill, height=fill {
+        Row titleBar width=fill, height=36 {
+            Label text="My game", padding_left=12, valign=center
+            gap fill
+            Row windowButtons height=fill {
+                Button minimize .WindowButton, text="–", on:activate=Minimized
+                Button maximize .WindowButton, text="□", on:activate=MaximizedOrRestored
+                Button closeWindow .WindowButton, text="×", on:activate=WindowClosed
+            }
+        }
+        Panel content width=fill, height=fill
+    }
+}
+```
+
+The page names three of those boxes, and its buttons ask for what they show.
+(No program of the docs has this page: every page of the tour would need the
+bar. Storvald's, named below, is built and tested.)
+
+```rust partial
+impl Page for MainPage {
+    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
+    // PAGE and Handler as in any page
+
+    fn handle(&mut self, host: &mut Host, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::Minimized => host.platform.minimize_window(),
+            Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
+            // Asks every page first, as the system's own X does.
+            Handler::WindowClosed => host.platform.ask_to_close_window(),
+        }
+    }
+}
+```
+
+- **On Windows** the window is made with no title bar of the system's. Windows
+  still does what it does with one: a drag moves the window and snaps it, a
+  double click makes it as large as its screen, a right click opens its menu,
+  its upper edge resizes it, and Windows 11 shows its choice of places (Snap
+  Layouts) over `maximize`.
+- **On macOS and Linux** the window keeps the system's title bar over your
+  row, and `windowButtons` is gone, so there is one set of buttons.
+- **Another picture on the middle button** while the window is as large as its
+  screen: read `host.device.is_window_maximized()` in `Page::screen_changed`.
+- **Leave some room free**, also when tabs fill the row (`gap 48`), or there is
+  nothing left to move the window by.
+- **A page that covers the whole window needs a title bar too.** With none, the
+  person cannot move the window while that page shows.
+- **In a test**, `program.title_bar_part_at(at)` says what a press there does
+  to the window.
+
+Storvald's own window is made this way
+(`crates/storvald/ui/shell_page.gogo`, `src/shell_page.rs`).
+
 ## How do I turn a camera with the mouse (hide the cursor, like a game)?
 
 Say `capture_mouse=true` on the `Surface` that shows the world:

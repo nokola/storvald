@@ -34,7 +34,7 @@ use crate::{EditBarPage, Program, SavedPages};
 use crate::alloc_count;
 use crate::android::{self, InsetsReading, PlatformEvent, PlatformTouch};
 use crate::device::{Device, DialogHost};
-use crate::device_asks::DeviceAsks;
+use crate::device_asks::{DeviceAsks, WindowAsk};
 use crate::four_finger;
 use crate::gpu_start::{self, GpuDriver};
 use crate::hooks::{Cx, CxGpu, CxParts, FrameFacts, FrameNumbers, FramePart, GpuStartCx, GpuStartHooks, Hooks, Waker};
@@ -42,6 +42,7 @@ use crate::orientation::SetOrientation;
 use crate::panic::{self, catch_panic};
 use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
 use crate::start_options::{DrawWith, Shot, StartOptions};
+use crate::title_bar;
 use crate::window_color;
 use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx};
 
@@ -860,6 +861,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// (`StartOptions::remembers_window`). `None`: not remembered.
     #[cfg(not(target_os = "android"))]
     window_place: Option<crate::window_place::KeptWindowPlace>,
+    /// From before the window is shown as large as its screen until it is
+    /// (Windows): its first picture is drawn at that size.
+    opens_maximized: bool,
     /// Until the second frame is drawn: an answer an earlier run left and
     /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
     ///
@@ -953,6 +957,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             file_watcher: crate::file_watcher::FileWatcher::default(),
             #[cfg(not(target_os = "android"))]
             window_place: None,
+            opens_maximized: false,
             is_earlier_run_pending: hears_earlier_runs,
             awake: Awake::default(),
         };
@@ -1796,13 +1801,41 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
-        if self.device_asks.take_close_ask() && !self.exit_requested {
-            self.say_goodbye();
-            // The loop ends after the next frame.
-            self.exit_requested = true;
-            if let Some(window) = &self.window {
-                window.request_redraw();
+        while let Some(ask) = self.device_asks.take_window_ask() {
+            self.carry_out_window_ask(ask);
+        }
+    }
+
+    /// Does to the window what a page asked (`host.platform`).
+    fn carry_out_window_ask(&mut self, ask: WindowAsk) {
+        match ask {
+            WindowAsk::Close if !self.exit_requested => {
+                self.say_goodbye();
+                self.exit_after_next_frame();
             }
+            WindowAsk::AskToClose if !self.exit_requested => {
+                if self.close_asked() {
+                    self.exit_after_next_frame();
+                }
+            }
+            WindowAsk::Close | WindowAsk::AskToClose => {}
+            WindowAsk::Minimize => {
+                if let Some(window) = &self.window {
+                    window.set_minimized(true);
+                }
+            }
+            WindowAsk::MaximizeOrRestore => {
+                if let Some(window) = &self.window {
+                    window.set_maximized(!window.is_maximized());
+                }
+            }
+        }
+    }
+
+    fn exit_after_next_frame(&mut self) {
+        self.exit_requested = true;
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 
@@ -2299,6 +2332,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let platform: PagePlatform = self.ui.set_screen(&screen_now, safe);
         self.with_hooks(|h, cx| h.before_pages(cx, &facts));
         if screen_changed {
+            // A window about to open as large as its screen is not yet.
+            self.ui.program.set_window_maximized(self.opens_maximized || window.is_maximized());
             self.ui.program.screen_changed();
             // A turn's new layout settles over the next frames (the
             // insets come after the size), and the device may sleep
@@ -2314,6 +2349,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.with_hooks(|h, cx| h.after_pages(cx));
         self.ui.sync_edit_bar(screen, px_per_epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
+        title_bar::note_place(&self.ui.program);
         UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }
     }
 
@@ -2354,11 +2390,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             renderer.draw(&lists, &mut assets.text.borrow_mut(), assets.locale.as_deref(), ui_frame.px_per_epx, screen, background)
         };
         let drawn_ms: f32 = draw_start.elapsed().as_secs_f32() * 1000.0;
-        let Some((bgrx, width, height)) = renderer.picture() else { return };
+        let Some(picture) = renderer.take_picture() else { return };
+        let (width, height): (i32, i32) = picture.size();
         if size_to_show.is_some() {
-            window_color::show_with_picture(&window, bgrx, width, height);
+            // The renderer has it again once the window is shown (`resumed`).
+            window_color::show_with_picture(&window, picture);
         } else {
-            window_color::copy_picture(&window, bgrx, width, height);
+            window_color::copy_picture(&window, &picture);
+            renderer.keep_picture(picture);
         }
         self.cpu.last_at = Some(Instant::now());
         if self.cpu.count == 0 {
@@ -3224,8 +3263,14 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             if let Some(place) = &self.window_place {
                 place.settle(&window);
             }
+            // Before the window is measured: its inside keeps its size.
+            if !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
+                self.ui.program.keep_systems_title_bar();
+            }
             #[cfg(target_os = "windows")]
-            let opens_maximized: bool = self.window_place.as_ref().is_some_and(|place| place.is_maximized());
+            {
+                self.opens_maximized = self.window_place.as_ref().is_some_and(|place| place.is_maximized());
+            }
             #[cfg(target_os = "windows")]
             set_icon_from_program(&window, window.scale_factor());
             // Before the window is shown: Windows erases it as it shows it.
@@ -3235,7 +3280,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             // shown: Windows copies it in as it shows the window.
             if self.draws_on_cpu() {
                 #[cfg(target_os = "windows")]
-                let maximized: Option<PhysicalSize<u32>> = if opens_maximized { crate::window_place::maximized_size(&window) } else { None };
+                let maximized: Option<PhysicalSize<u32>> = if self.opens_maximized { crate::window_place::maximized_size(&window) } else { None };
                 #[cfg(not(target_os = "windows"))]
                 let maximized: Option<PhysicalSize<u32>> = None;
                 self.redraw_cpu(Some(maximized.unwrap_or_else(|| window.inner_size())));
@@ -3245,13 +3290,16 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             #[cfg(target_os = "windows")]
             let is_cloaked: bool = window_color::cloak(&window);
             #[cfg(target_os = "windows")]
-            if opens_maximized {
+            if self.opens_maximized {
                 crate::window_place::show_maximized(&window);
             }
             window.set_visible(true);
+            self.opens_maximized = false;
             #[cfg(target_os = "windows")]
             {
-                window_color::first_picture_is_shown();
+                if let (Some(picture), Some(renderer)) = (window_color::first_picture_is_shown(), self.cpu.renderer.as_mut()) {
+                    renderer.keep_picture(picture);
+                }
                 if is_cloaked {
                     let on_screen_at: Instant = window_color::uncloak(&window);
                     log::info!("TURBODOT_BOOT on screen at {} ms", on_screen_at.duration_since(self.boot).as_millis());
@@ -4600,6 +4648,54 @@ pub(crate) mod tests {
             assert!(app.exit_requested);
         }
         assert_eq!(*heard.lock().unwrap(), ["quitting"]);
+    }
+
+    /// A page with a title bar of its own: its boxes stand in for the bar and
+    /// for the window's buttons.
+    struct HasTitleBar;
+
+    impl crate::Page<()> for HasTitleBar {
+        const PAGE: &'static crate::BuiltPage = &ui::loop_test_page::PAGE;
+        type Handler = ui::loop_test_page::Handler;
+        const KIND: crate::PageKind = crate::PageKind::Overlay;
+        const TITLE_BAR: Option<crate::TitleBar> = Some(crate::TitleBar { bar: gogo_ui::NodeId::new(0), buttons: ui::loop_test_page::NAMES.grid.node(), maximize: ui::loop_test_page::NAMES.second_field });
+
+        fn handle(&mut self, _host: &mut crate::Host<'_, ()>, _event: crate::PageEvent<Self::Handler>) {}
+    }
+
+    /// Where the system draws the title bar, the page's buttons for it are
+    /// gone, also of a page opened later.
+    ///
+    /// Red when a window has two rows of them.
+    #[test]
+    fn a_pages_window_buttons_are_gone_under_the_systems_title_bar() {
+        let mut program: Program<()> = Program::new(&ui::BUILT, (), HasTitleBar).expect("the test page can be shown");
+        let view: SizeEpx = SizeEpx::new(360.0, 640.0);
+        let buttons = |program: &Program<()>| program.ui().layout().expect("laid out").rect(ui::loop_test_page::NAMES.grid).h;
+        program.frame(view, 0.0);
+        assert!(program.has_title_bar());
+        assert_eq!(buttons(&program), Epx(40.0));
+        program.keep_systems_title_bar();
+        program.frame(view, 0.0);
+        assert_eq!(buttons(&program), Epx::ZERO);
+        program.go(HasTitleBar);
+        program.frame(view, 0.0);
+        assert_eq!((program.depth(), buttons(&program)), (2, Epx::ZERO));
+    }
+
+    /// A page asks the window's X of itself: every page is asked, and a yes
+    /// ends the loop after the next frame.
+    #[test]
+    fn a_pages_own_x_asks_the_pages() {
+        let heard: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+        let program = Program::new(&ui::BUILT, (), KeepsTheWindow(heard.clone())).expect("the test page can be shown");
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), StartOptions { hears_earlier_runs: false, ..StartOptions::default() }, program, NoHooks);
+        for is_yes in [false, true] {
+            app.ui.program.with_page::<KeepsTheWindow>(|_, host| host.platform.ask_to_close_window());
+            app.carry_out_asks();
+            assert_eq!(app.exit_requested, is_yes);
+        }
+        assert_eq!(*heard.lock().unwrap(), ["may it close", "may it close", "quitting"]);
     }
 
     /// A waker an app takes in `Hooks::started`, when no loop runs yet,

@@ -1,6 +1,7 @@
-//! Storvald's window: a strip of tabs on top, and the picked tab's page
-//! under it. Home is the first tab and never closes; each open project
-//! has a tab after it. Picture: `ui/shell_page.gogo`.
+//! Storvald's window: its title bar, with the tabs and the window's own
+//! buttons, and the picked tab's page under it. Home is the first tab and
+//! never closes; each open project has a tab after it. Picture:
+//! `ui/shell_page.gogo`.
 //!
 //! The box under the strip keeps a page a tab (`Nav::show_child_page`):
 //! a tab picked again is as it was left, and the page of a tab that
@@ -8,8 +9,9 @@
 //! project's tab shows.
 //!
 //! The window's X asks first while Claude or a command is at work, or what was
-//! typed in a file cannot be saved (`at_work`): a question over everything,
-//! which a second press on the X answers with yes.
+//! typed in a file cannot be saved (`at_work`): a question over the page,
+//! which a second press on the X answers with yes, and a pick of a tab with
+//! no.
 
 use std::path::{Path, PathBuf};
 
@@ -103,6 +105,7 @@ impl ShellPage {
 impl Page<AppState> for ShellPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
+    const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
 
     /// Shows the tabs of the last run, the same one picked, and starts the
     /// music when its switch was left on.
@@ -117,6 +120,14 @@ impl Page<AppState> for ShellPage {
             Some(folder) if host.app.tabs.project(&folder).is_some() => self.show_project(host, &folder),
             _ => self.show_tabs(host),
         }
+    }
+
+    /// The button that makes the window as large as its screen shows what a
+    /// press does now.
+    fn screen_changed(&mut self, host: &mut Host<AppState>) {
+        let is_maximized: bool = host.device.is_window_maximized();
+        host.ui.set_visible(NAMES.maximize_sign, !is_maximized);
+        host.ui.set_visible(NAMES.restore_sign, is_maximized);
     }
 
     /// Asks before the window closes over Claude or a command at work. Changes
@@ -157,10 +168,19 @@ impl Page<AppState> for ShellPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
+            Handler::Minimized => host.platform.minimize_window(),
+            Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
+            Handler::WindowClosed => host.platform.ask_to_close_window(),
             Handler::ClosedAnyway => host.platform.close_window(),
             Handler::KeptOpen => self.keep_open(host),
-            // A tap on a tab, Ctrl+Tab: the tab is picked already.
-            Handler::TabPicked(_) => self.show_picked_tabs_page(host),
+            // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
+            // another project goes on working.
+            Handler::TabPicked(_) => {
+                self.show_picked_tabs_page(host);
+                if self.question.is_some() {
+                    self.keep_open(host);
+                }
+            }
             // A tab's own button, Ctrl+W, the mouse's middle button: the
             // project leaves the open ones, and its page goes with its
             // tab. The strip picks the tab before it.

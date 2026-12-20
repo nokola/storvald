@@ -331,6 +331,8 @@ mod start;
 mod text_pictures;
 #[cfg(feature = "window")]
 pub mod start_options;
+#[cfg(feature = "ui")]
+mod title_bar;
 #[cfg(feature = "window")]
 mod window_color;
 #[cfg(all(feature = "window", not(target_os = "android")))]
@@ -400,6 +402,8 @@ pub use files::{Files, FilesAsk};
 #[cfg(feature = "ui")]
 pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]
+pub use title_bar::{TitleBar, TitleBarPart};
+#[cfg(feature = "ui")]
 pub use program::{Built, EditBarPage, Program};
 #[cfg(feature = "ui")]
 pub use load_groups::{Assets, GroupProgress, LoadGroup, PictureLoad, PictureLoads};
@@ -421,7 +425,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};

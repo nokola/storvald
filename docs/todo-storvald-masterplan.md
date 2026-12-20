@@ -137,6 +137,7 @@ no folder dialog, no sound, no setting it saves.
 | MP23 | Scroll bars as in VS Code: thicker, see-through, they come and go, and take no room | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. Built 2026-12-15 |
 | MP24 | Panes the user docks by dragging, with tabs, kept between runs | <span style='color:orange'>PENDING</span> - the user's eyes on it in the window; built 2026-12-15, [todo-dock.md](todo-dock.md) |
 | MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; BUILT 2026-12-17 (Storvald `dbc784b`); the "…" button's look: DECIDED 2026-12-17 (the user: "b"), a `template More` line, written with every `overflow=more`; BUILT 2026-12-17, PENDING - the user's eyes on it |
+| MP28 | Storvald draws its own title bar: the tabs and the window's buttons in one row | <span style='color:orange'>PENDING</span> - the user's eyes and mouse on the real window. Built 2026-12-20, Windows only; macOS and Linux keep the system's bar |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 
 ## The points
@@ -697,6 +698,9 @@ no folder dialog, no sound, no setting it saves.
   command that builds again by itself when a reload cannot take a
   save (MP19).
   The release `storvald.exe` reads no file: it carries its pages.
+  - PROPOSED 2026-12-20: [todo-updates.md](todo-updates.md) UP8 (a box
+    added or removed shows live, also in the released program) and UP5
+    (Storvald builds itself).
 
 - <span style='color:red'>TODO</span> **MP12: One file to run; system skills that update; skills shared online.**
   The user: "I want Storvald to be single.exe, but also to eventually
@@ -710,6 +714,10 @@ no folder dialog, no sound, no setting it saves.
   never rewritten while it runs, and "give my copy back to the
   carried one" is deleting a file. Where updates come from, and how a
   person offers a skill to others, is open (Q8).
+  - PROPOSED 2026-12-20: [todo-updates.md](todo-updates.md), the updates
+    of the program (UP2 to UP4, UP9) and of the skills (UP7). There the
+    program file does change while it runs: Windows lets a running
+    program's file be replaced, not written over (UP3).
 
 - <span style='color:red'>TODO</span> **MP13: Rules and facts at three levels, each with a part by the person and a part by the AI.**
   The design goes on in [todo-claude.md](todo-claude.md), rows CL9 to
@@ -801,6 +809,8 @@ no folder dialog, no sound, no setting it saves.
   pages run by Storvald's own TurboDot (needs the project's Rust in
   Storvald: Rinko), or the project's window placed inside Storvald's
   (a matter of the operating system, Windows first).
+  - PROPOSED 2026-12-20: Rinko beside the other ways to change Rust code
+    with no restart: [todo-updates.md](todo-updates.md) UP10.
 
 - <span style='color:orange'>LATER</span> **MP15: "Gogo by example" in a browser.**
   The user: "WASM 'Gogo by example' eventually, similar to
@@ -1431,6 +1441,48 @@ no folder dialog, no sound, no setting it saves.
     of its own. Docs: REFERENCE (a `clip_text=` row, the
     typed keys), gogo-spec, COOKBOOK (a file's path with a button).
 
+- <span style='color:orange'>PENDING</span> **MP28: Storvald draws its own title bar: the tabs and the window's buttons in one row.**
+  The user, 2026-12-20: "window titlebar custom painted similar to how
+  other tools do it e.g. VS Code or Zed. make sure startup time is same
+  or better".
+  - BUILT 2026-12-20 (Claude's choices, for review). The window's first
+    row holds the tabs, room to move the window by (48 wide at least,
+    however many tabs), then minimize, maximize and close; the close
+    button turns red under the mouse. Windows still does what it does
+    for any window: a drag moves and snaps it, a double click makes it
+    as large as its screen, a right click opens its menu, Windows 11
+    shows its Snap Layouts over the maximize button, the edges resize
+    it, the shadow and the animations stay.
+  - Any TurboDot program can have one: `Page::TITLE_BAR` names three
+    boxes of its page (`TitleBar { bar, buttons, maximize }`), and the
+    buttons ask with `host.platform.minimize_window()`,
+    `maximize_or_restore_window()` and `ask_to_close_window()`. No new
+    word in gogo. How: COOKBOOK, "How do I draw the window's title bar
+    myself?".
+  - Mechanism: a window procedure before winit's gives the title bar's
+    room to the page and tells Windows what lies under the mouse
+    (`crates/turbodot/src/title_bar/on_windows.rs`). Not winit's "no
+    decorations": such a window has no shadow and no edges outside of
+    its page.
+  - The question "Claude is at work, close?" lies over the page alone
+    now. The title bar stays usable: a pick of a tab keeps the window
+    open, the X pressed again closes it.
+  - The start is no slower: [todo-perf.md](todo-perf.md) PF21.
+  - Tests: `the_title_bars_free_room_moves_the_window` (0 to 15 more
+    tabs), `the_windows_buttons_ask_for_what_they_show`,
+    `the_window_asks_before_it_closes_over_a_command`,
+    `a_pages_window_buttons_are_gone_under_the_systems_title_bar`,
+    `a_pages_own_x_asks_the_pages`; nine red checks went red. In the
+    real window, by messages: each place's answer, maximize, restore,
+    minimize, close, a start as large as the screen, the window's place
+    kept between runs.
+  - PENDING - the user's mouse: a drag, a snap at a screen's edge, a
+    double click, the right click's menu, the Snap Layouts, the plates
+    under the mouse. Not tested: a taskbar that hides itself, a second
+    screen of another scale, a finger or a pen.
+  - LATER: the same on macOS (the page under the system's three round
+    buttons) and Linux.
+
 ## Questions for the user
 
 - Q1 (MP1): should a gogo Button with no look of its own get a default
@@ -1478,6 +1530,8 @@ no folder dialog, no sound, no setting it saves.
   or every file under it?
 - Q8 (MP12): where do skill updates come from: a GitHub repository,
   storvald.dev, something else?
+  - PROPOSED 2026-12-20: GitHub's releases page, as the program's own
+    updates ([todo-updates.md](todo-updates.md) UP7).
 - Q9 (MP13): are a project's rules files part of the project's Git?
   How should a Claude session get them?
   - ANSWERED 2026-12-15 (the user), the first half: yes, checked into

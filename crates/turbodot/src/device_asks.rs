@@ -82,9 +82,22 @@ pub(crate) struct DeviceAsks {
     /// Forgotten at a page's next ask for an answer, which the copy cannot
     /// come after.
     kept_twin: Option<KeptAnswer>,
-    /// A page closed the window (`PlatformAsk::CloseWindow`), until the loop
-    /// takes it.
-    is_close_asked: bool,
+    /// What the pages asked of the window, oldest first, until the loop takes
+    /// it. Grows at the first ask.
+    window_asks: Vec<WindowAsk>,
+}
+
+/// What a page asks of the window, which the loop does and not the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowAsk {
+    /// `PlatformAsk::CloseWindow`.
+    Close,
+    /// `PlatformAsk::AskToCloseWindow`.
+    AskToClose,
+    /// `PlatformAsk::MinimizeWindow`.
+    Minimize,
+    /// `PlatformAsk::MaximizeOrRestoreWindow`.
+    MaximizeOrRestore,
 }
 
 impl DeviceAsks {
@@ -158,19 +171,22 @@ impl DeviceAsks {
                 }
                 PlatformAsk::OpenStorePage { app_id } => device.open_store_page(&app_id),
                 PlatformAsk::MoveToBackground => device.move_to_background(),
-                PlatformAsk::CloseWindow if cfg!(target_os = "android") => device.move_to_background(),
-                PlatformAsk::CloseWindow => self.is_close_asked = true,
+                PlatformAsk::CloseWindow | PlatformAsk::AskToCloseWindow | PlatformAsk::MinimizeWindow if cfg!(target_os = "android") => device.move_to_background(),
+                PlatformAsk::CloseWindow => self.window_asks.push(WindowAsk::Close),
+                PlatformAsk::AskToCloseWindow => self.window_asks.push(WindowAsk::AskToClose),
+                PlatformAsk::MinimizeWindow => self.window_asks.push(WindowAsk::Minimize),
+                PlatformAsk::MaximizeOrRestoreWindow => self.window_asks.push(WindowAsk::MaximizeOrRestore),
                 PlatformAsk::LockOrientation { is_locked } => device.lock_orientation(is_locked),
                 PlatformAsk::SetRotationCrossfade { is_on } => device.set_rotation_crossfade(is_on),
             }
         }
     }
 
-    /// Whether a page closed the window since the last call.
+    /// The oldest thing a page asked of the window that the loop has not taken.
     ///
-    /// Needed because the loop closes it, not the device.
-    pub(crate) fn take_close_ask(&mut self) -> bool {
-        std::mem::take(&mut self.is_close_asked)
+    /// Needed because the loop has the window, not the device.
+    pub(crate) fn take_window_ask(&mut self) -> Option<WindowAsk> {
+        (!self.window_asks.is_empty()).then(|| self.window_asks.remove(0))
     }
 
     /// Hands the device's answers among `events` to the pages that wait

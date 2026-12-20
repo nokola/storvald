@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 use crate::files::{Files, FilesAsks};
 use crate::sound::{Sound, SoundAsks};
+use crate::title_bar::TitleBar;
 use crate::load_groups::{Assets, LoadGroup};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
@@ -756,6 +757,23 @@ pub trait Page<A = ()>: Sized + 'static {
     /// WARNING: makes no page ahead. Page made at its open is drawn
     /// at once: nothing of it is warmed.
     const HINT_PRELOAD: bool = false;
+    /// The page's own title bar, in place of the one the system draws over the
+    /// window; `None` for a page with none.
+    ///
+    /// Needed so a program's first row is its tabs and the window's buttons
+    /// together. The file draws all of it; this names the three boxes the
+    /// window itself must know (`TitleBar`). What its buttons do, the page
+    /// asks for (`Platform::minimize_window`,
+    /// `Platform::maximize_or_restore_window`,
+    /// `Platform::ask_to_close_window`).
+    ///
+    /// The window is made with no title bar of the system's when its first
+    /// page says one here. On Windows alone: on every other system the window
+    /// keeps the system's, and `TitleBar::buttons` is gone.
+    ///
+    /// WARNING: a page that covers the whole window and has none leaves the
+    /// person no way to move the window while it shows.
+    const TITLE_BAR: Option<TitleBar> = None;
 
     /// Writes program's data into page: texts, rows, selection.
     ///
@@ -1234,6 +1252,8 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     const TAKES_EVERY_TOUCH: bool = true;
     /// As `Page::HINT_PRELOAD`.
     const HINT_PRELOAD: bool = false;
+    /// As `Page::TITLE_BAR`.
+    const TITLE_BAR: Option<TitleBar> = None;
 
     /// As `Page::show`.
     fn show(&mut self, host: &mut Host<'_, A>) {
@@ -1497,6 +1517,10 @@ pub(crate) trait PageObject<A> {
     fn keeps_state(&self) -> bool {
         false
     }
+    /// `Page::TITLE_BAR`.
+    fn title_bar(&self) -> Option<TitleBar> {
+        None
+    }
     /// Whether its boxes' `on:show` entrances play when it shows
     /// (`FileOnlyPage::without_entrances`).
     fn plays_entrances(&self) -> bool {
@@ -1754,6 +1778,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn hints_preload(&self) -> bool {
         P::HINT_PRELOAD
     }
+    fn title_bar(&self) -> Option<TitleBar> {
+        P::TITLE_BAR
+    }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);
     }
@@ -1913,6 +1940,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn hints_preload(&self) -> bool {
         P::HINT_PRELOAD
+    }
+    fn title_bar(&self) -> Option<TitleBar> {
+        P::TITLE_BAR
     }
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
         self.0.before_draw(host, gpu);

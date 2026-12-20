@@ -242,6 +242,16 @@ impl<'a> DeviceRef<'a> {
     pub fn mouse_at(&self) -> Option<PointEpx> {
         self.facts.mouse_at
     }
+
+    /// Whether the window is as large as its screen (a PC).
+    ///
+    /// Needed by a page that draws the window's title bar
+    /// (`Page::TITLE_BAR`): its button shows another picture then. The page
+    /// hears of a change in `Page::screen_changed`, the window's size being
+    /// another.
+    pub fn is_window_maximized(&self) -> bool {
+        self.facts.is_window_maximized
+    }
 }
 
 /// What a call into a page or into program's state reads of the program
@@ -274,6 +284,8 @@ pub(crate) struct ProgramFacts {
     pub(crate) mods: Mods,
     /// Where the mouse is in the window (`DeviceRef::mouse_at`).
     pub(crate) mouse_at: Option<PointEpx>,
+    /// The window is as large as its screen (`DeviceRef::is_window_maximized`).
+    pub(crate) is_window_maximized: bool,
 }
 
 impl ProgramFacts {
@@ -281,7 +293,7 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0.
     pub(crate) fn new() -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None, is_window_maximized: false }
     }
 
     /// `DeviceRef::rest_secs`.

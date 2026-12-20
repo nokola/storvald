@@ -110,6 +110,15 @@ pub enum PlatformAsk {
     /// Close the window, and end the program with it. A phone, which has no
     /// window to close, sends the app to the background.
     CloseWindow,
+    /// Do what the window's X does: ask every page, and close the window when
+    /// none says no. A phone sends the app to the background.
+    AskToCloseWindow,
+    /// Put the window away, into the taskbar. A phone sends the app to the
+    /// background.
+    MinimizeWindow,
+    /// Make the window as large as its screen, or give it back the size it
+    /// had. Nothing on a phone.
+    MaximizeOrRestoreWindow,
     /// Hold the screen in the rotation it shows now (`is_locked`), or let
     /// it turn with the device again.
     LockOrientation {
@@ -345,6 +354,34 @@ impl Platform<'_> {
     /// answer is yes, and by a button that says "Quit".
     pub fn close_window(&mut self) {
         self.asks.ask(PlatformAsk::CloseWindow);
+    }
+
+    /// Does what the window's X does: every page is asked (`Page::may_close`),
+    /// and the window closes when none says no. On a phone the app goes to the
+    /// background.
+    ///
+    /// Needed by the X of a page that draws the window's title bar
+    /// (`Page::TITLE_BAR`).
+    pub fn ask_to_close_window(&mut self) {
+        self.asks.ask(PlatformAsk::AskToCloseWindow);
+    }
+
+    /// Puts the window away, into the taskbar. On a phone the app goes to the
+    /// background.
+    ///
+    /// Needed by a page that draws the window's title bar
+    /// (`Page::TITLE_BAR`).
+    pub fn minimize_window(&mut self) {
+        self.asks.ask(PlatformAsk::MinimizeWindow);
+    }
+
+    /// Makes the window as large as its screen, or gives it back the size it
+    /// had (`DeviceRef::is_window_maximized` says which). Nothing on a phone.
+    ///
+    /// Needed by a page that draws the window's title bar
+    /// (`Page::TITLE_BAR`).
+    pub fn maximize_or_restore_window(&mut self) {
+        self.asks.ask(PlatformAsk::MaximizeOrRestoreWindow);
     }
 
     /// Holds the screen in the rotation it shows now (`is_locked`), or

@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
+use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
 use storvald::ui::{home_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
-use turbodot::{Gpu, Picture, PlatformAsk, Program};
+use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -169,11 +170,11 @@ fn star_places(program: &mut Program<AppState>) -> Vec<(f32, f32, f32)> {
     places
 }
 
-/// The window opens on Home's tab: Home shows under the strip, the
-/// strip is at the window's top, and no project has a tab.
+/// The window opens on Home's tab: Home shows under the title bar, the
+/// strip of tabs is at the window's top left, and no project has a tab.
 ///
 /// Red when the program opens on a page with no tabs, or when the box
-/// under the strip is empty.
+/// under the title bar is empty.
 #[test]
 fn the_window_opens_on_homes_tab_with_home_under_the_strip() {
     let program: Program<AppState> = shown();
@@ -183,7 +184,9 @@ fn the_window_opens_on_homes_tab_with_home_under_the_strip() {
     assert_eq!(content(&program).text_of(HOME.title), Some("Storvald"));
     let layout = program.ui().layout().expect("laid out");
     let (strip, under): (RectEpx, RectEpx) = (layout.rect(SHELL.tabs), layout.rect(SHELL.content));
-    assert_eq!((strip.x, strip.y, strip.w), (Epx(0.0), Epx(0.0), WINDOW_SIZE_EPX.w), "the strip spans the window's top");
+    let bar: RectEpx = layout.rect(SHELL.title_bar);
+    assert_eq!((bar.x, bar.y, bar.w, bar.h), (Epx(0.0), Epx(0.0), WINDOW_SIZE_EPX.w, strip.h), "the title bar is the window's top");
+    assert_eq!((strip.x, strip.y), (Epx(0.0), Epx(0.0)));
     assert!(strip.h > Epx(20.0), "as tall as a tab: {strip:?}");
     assert_eq!((under.y, under.h), (strip.h, WINDOW_SIZE_EPX.h - strip.h), "Home has the rest of the window");
     // Home's tab has no close button.
@@ -299,6 +302,68 @@ fn home_sleeps_under_a_projects_tab_and_is_as_it_was_when_picked_again() {
     program.key(Key::Tab, Mods::CTRL);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(shown_project(&program), Some(lander));
+}
+
+/// The free room of the title bar moves the window, also with tabs past its
+/// end; a tab, a tab's X and the window's buttons are pressed, and so is all
+/// that is under the bar. The button that makes the window as large as its
+/// screen is known as that one to Windows.
+///
+/// Red when a press on a tab moves the window, or when many tabs leave no room
+/// to move it by.
+#[test]
+fn the_title_bars_free_room_moves_the_window() {
+    let folder: PathBuf = test_folder("title_bar");
+    let mut program: Program<AppState> = shown();
+    let rect = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+    let part = |program: &Program<AppState>, node: NodeId| program.title_bar_part_at(rect(program, node).center());
+    let top_edge = |program: &Program<AppState>, x: Epx| program.title_bar_part_at(PointEpx { x, y: Epx(1.0) });
+    assert_eq!(part(&program, SHELL.home), None, "Home's tab");
+    // The strip spans the bar: where it has no tab it is free room too.
+    let right_of_homes_tab: Epx = rect(&program, SHELL.home).right() + Epx(20.0);
+    assert_eq!(top_edge(&program, right_of_homes_tab), Some(TitleBarPart::MovesWindow));
+    for tabs in 0..16 {
+        assert_eq!([SHELL.minimize, SHELL.maximize, SHELL.close_window].map(|button| part(&program, button)), [None, Some(TitleBarPart::Maximize), None]);
+        let beside_the_buttons: Epx = rect(&program, SHELL.window_buttons).x - Epx(4.0);
+        assert_eq!(top_edge(&program, beside_the_buttons), Some(TitleBarPart::MovesWindow), "with {tabs} more tabs");
+        assert_eq!(program.title_bar_part_at(PointEpx { x: beside_the_buttons, y: rect(&program, SHELL.title_bar).bottom() + Epx(1.0) }), None, "the page under it");
+        if let Some(last) = program.ui().rows(SHELL.projects).last().copied() {
+            assert_eq!(part(&program, last), None, "the picked tab");
+        }
+        // As Home opens it: Home's tab scrolls out of the strip with many.
+        let project: PathBuf = project_in(&folder, &format!("project {tabs}"));
+        program.with_page(|window: &mut ShellPage, host| {
+            host.app.open_project(project.clone()).expect("the list is kept nowhere");
+            window.show_project(host, &project);
+        });
+        frame(&mut program, 1.0 / 60.0);
+        read_to_the_end(&mut program);
+    }
+}
+
+/// The window's own buttons ask for what they show, and the middle one shows
+/// what a press does: make the window as large as its screen, or give it back
+/// its size.
+#[test]
+fn the_windows_buttons_ask_for_what_they_show() {
+    let mut program: Program<AppState> = shown();
+    let mut t: f64 = 2.0;
+    let mut press = |program: &mut Program<AppState>, button: NodeId| -> Vec<PlatformAsk> {
+        let at: PointEpx = program.ui().layout().expect("laid out").rect(button).center();
+        t += 1.0;
+        tap_at(program, at, t);
+        std::iter::from_fn(|| program.take_platform_ask()).collect()
+    };
+    assert_eq!(press(&mut program, SHELL.minimize), [PlatformAsk::MinimizeWindow]);
+    assert_eq!(press(&mut program, SHELL.maximize), [PlatformAsk::MaximizeOrRestoreWindow]);
+    assert_eq!(press(&mut program, SHELL.close_window), [PlatformAsk::AskToCloseWindow]);
+    for is_maximized in [true, false] {
+        program.set_window_maximized(is_maximized);
+        program.screen_changed();
+        frame(&mut program, 1.0 / 60.0);
+        let shows = |node: NodeId| program.ui().layout().expect("laid out").rect(node).h > Epx::ZERO;
+        assert_eq!((shows(SHELL.maximize_sign), shows(SHELL.restore_sign)), (!is_maximized, is_maximized));
+    }
 }
 
 /// The window drawn on a real GPU with two projects open: the strip of

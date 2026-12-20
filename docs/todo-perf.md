@@ -82,6 +82,7 @@ the same day's first round, before PF19's changes, on a PC that was about
 - One tiny file is no slower than before. Old and new in turns, the same
   hour: 64 and 61 ms for PF19's changes, 58 and 57 for those after it.
 - The goal of the user's five files under 60 ms: PF20.
+- 2026-12-20, with Storvald's own title bar: PF21.
 
 The older measures:
 
@@ -225,6 +226,7 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-16: measured (the letters' hinting first, then the Markdown read); the read moved to the file's thread (`TextReader`, `set_read_text`); unhinted letters and letters on threads tried and CUT by the user | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
 | PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-19: 17 ms sooner, the preview and the first screen of a long file in the first frame; the letters stay as they are (the user: "no, skip - ok as-is for now"). What is left: PF20 | DESIGN | a window with many files open shows twice as late as one with a small file |
 | PF20: Five large files side by side come on screen at 88 ms, not under 60 | P3 | <span style='color:orange'>LATER</span> (the user, 2026-12-19: "Ok with five file perf for now, may revisit later") | DESIGN | a window with five large files shows 28 ms later than one with a small file |
+| PF21: The window's first picture is copied before it shows | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-20: handed over, not copied; pays for Storvald's own title bar and more | DESIGN | 2 to 3 ms of every start |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -2129,6 +2131,23 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     The very program that gave 96 at 03:40 gives 92 here, and `c6b3b37`, 95
     and 97 then, gives 90. So two times measured at different hours differ by
     5 ms with the same program: compare builds in turns only.
+
+- P3 · <span style='color:lightgreen'>DONE</span> · **PF21: The window's first picture is copied before it shows.**
+  The user, 2026-12-20, of Storvald's own title bar: "make sure startup time
+  is same or better". The bar costs about 1 ms of a start: Windows takes its
+  own title bar off the window, and the page has the window's buttons to lay
+  out and draw. Looking for that 1 ms: the first picture, drawn by the CPU, was
+  copied once for the window's first look, 14 MB at 2400 x 1500.
+  USER SEES: the window 2 to 3 ms later at every start.
+  Check: `scripts/start-times.ps1 -AsLeft`, the program before and after in
+  turns.
+  - DONE 2026-12-20: the picture is handed over (`CpuPicture`,
+    `take_picture`), and the renderer has it back for its next one. In four
+    rounds in turns of 8 starts each, `ee75ccb` against the title bar with the
+    hand-over, on screen: one small file 62, 62, 62, 61 ms before and 60, 60,
+    58, 59 after; five large files side by side 95, 95, 95, 95 before and 93,
+    93, 93, 93 after. Another hour than that of the first table of "Where a
+    start's time goes today": compare within a pair only.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the

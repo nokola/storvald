@@ -209,7 +209,8 @@ vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u
 # turbodot-wgpu builds with, so the types are the same and no second copy
 # is compiled.
 windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"], optional = true }
-# The window's color before its first frame (`window_color`), how fast a
-# double click is (`DeviceFacts::double_click_time`). Version: the one winit
+# The window's color before its first frame (`window_color`), a window whose
+# page draws its title bar (`title_bar`), how fast a double click is
+# (`DeviceFacts::double_click_time`). Version: the one winit
 # builds with, so no second copy is compiled.
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }

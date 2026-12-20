@@ -693,6 +693,7 @@ All rows PROPOSED.
   2026-11-21: "can skip for now"). 32 of its 183 lines name Fantasia's
   port: it is to be written again, not copied.
 - <span style='color:red'>TODO</span> AD26: the carried skills can be updated. Not designed.
+  (PROPOSED 2026-12-20: [todo-updates.md](todo-updates.md) UP7.)
   The user's notes ([TODO-main.md](TODO-main.md), "System skills") ask
   for: a visible note of what changed, updates that take effect at the
   start of a session, one step back, and system skills that stay

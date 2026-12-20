@@ -55,6 +55,19 @@ style ToolPick background=$rule, padding=4, padding_left=10, padding_right=10, c
     when disabled opacity=0.4
 }
 
+// One of the window's own buttons, at the right end of its title bar: as wide
+// as Windows makes its own, and as high as the bar. No plate until the mouse is
+// on it, as on every window of Windows.
+style WindowButton width=46, height=fill, background=#00000000, corner_radius=0 {
+    when hovered background=$hover
+    when held background=$pick
+}
+// The one that closes the window is red under the mouse, as Windows' own is.
+style WindowClose width=46, height=fill, background=#00000000, corner_radius=0 {
+    when hovered background=#C42B1C
+    when held background=#8E1F14
+}
+
 // A tab's close button, around its cross (`close.svg`): no plate until the
 // mouse is on it. It shows on the picked tab and on the one under the mouse;
 // on the others its room is kept, so no tab changes its width.
