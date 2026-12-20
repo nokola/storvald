@@ -2704,12 +2704,12 @@ fn the_first_click_picks_what_a_person_means() {
     assert_eq!(click(&mut program, save, 17.0), Some((17, 17)), "the Button again");
 }
 
-/// Ctrl held with the mouse over the page is Pick for that long: at once when
-/// the mouse moves, after a moment when it rests. A click picks, with no
-/// readout. Let go, Pick is off: what was picked loses its outlines, and with
-/// nothing picked the line's outline stays as it was.
+/// Ctrl held with the mouse over the page is Pick for that long: at once, but
+/// after a moment for a person who types with the mouse lying there. A click
+/// picks, with no readout. Let go, Pick is off: what was picked loses its
+/// outlines, and with nothing picked the line's outline stays as it was.
 ///
-/// Red when Ctrl does nothing until the mouse moves, each Ctrl+Z blinks,
+/// Red when Ctrl waits with the mouse at rest, each Ctrl+Z blinks,
 /// Ctrl over the text turns Pick on, Pick stays on once it is let go or the
 /// mouse is gone, or it turns off the Pick that its button turned on.
 #[test]
@@ -2722,9 +2722,21 @@ fn ctrl_over_the_page_is_pick() {
     frame(&mut program, 1.0 / 60.0);
     let of_line = || vec![("heading".to_string(), true)];
     assert_eq!(marked(&mut program, "ui/menu.gogo"), of_line());
-    // The mouse at rest: a key typed with Ctrl is let go before Pick is on.
+    // The mouse at rest: in the same frame.
     program.mouse_moved(sculpt, 2.0, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
+    program.set_mods(Mods::CTRL);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(is_picking(&mut program), "at once");
+    program.set_mods(Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    // It lies where it lay as the person typed: a key with Ctrl is let go
+    // before Pick is on.
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.take_keyboard(host));
+    program.key(Key::Char(' '), Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "heading").1.as_deref(), Some("Heading"));
     program.set_mods(Mods::CTRL);
     for _ in 0..6 {
         assert!(frame(&mut program, 1.0 / 60.0), "more frames are asked for");
@@ -2741,12 +2753,10 @@ fn ctrl_over_the_page_is_pick() {
     program.set_mods(Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!((is_picking(&mut program), marked(&mut program, "ui/menu.gogo")), (false, of_line()), "let go with nothing picked");
-    // A mouse that moves: at once. A click picks.
+    // Moved since the typing: at once again. A click picks.
+    program.mouse_moved(sculpt + PointEpx { x: Epx(1.0), y: Epx::ZERO }, 3.0, Mods::NONE);
     program.set_mods(Mods::CTRL);
-    for step in 0..2 {
-        program.mouse_moved(sculpt + PointEpx { x: Epx(step as f32), y: Epx::ZERO }, 3.0, Mods::CTRL);
-        frame(&mut program, 1.0 / 60.0);
-    }
+    frame(&mut program, 1.0 / 60.0);
     assert!(is_picking(&mut program), "the mouse moved");
     program.mouse_button(Buttons::PRIMARY, true, sculpt, 3.5, Mods::CTRL);
     program.mouse_button(Buttons::PRIMARY, false, sculpt, 3.55, Mods::CTRL);

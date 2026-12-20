@@ -143,11 +143,11 @@ const WAIT_FOR_LETTER: Duration = Duration::from_millis(4);
 /// once, it pushed the page down and back as the person typed.
 const MISTAKE_AFTER_SECS: f32 = 0.5;
 
-/// How long Ctrl is held with the mouse at rest over the page before Pick is
-/// on; a mouse that moves turns it on at once.
+/// How long Ctrl is held before Pick is on for a person who types: the mouse
+/// lies where it lay at their last letter. Any other time Pick is on at once.
 ///
-/// Needed for the keys a person types with Ctrl while the mouse lies there:
-/// the page blinked at each Ctrl+Z.
+/// Needed for the keys a person types with Ctrl while the mouse lies over the
+/// page: an outline came and went at each Ctrl+Z.
 const PICK_AFTER_CTRL_SECS: f32 = 0.2;
 
 /// How far from the last click with Pick on a click still counts as a
@@ -788,9 +788,11 @@ pub struct PreviewPage {
     are_marks_due: bool,
     /// Whether Pick is on, and what turned it on.
     picking: Picking,
-    /// While Ctrl is held over the page and Pick is not on yet: where the
-    /// mouse was when that began, and for how many seconds (`follow_ctrl`).
-    ctrl_held: Option<(PointEpx, f32)>,
+    /// While Ctrl is held over the page and Pick is not on yet: for how many
+    /// seconds (`follow_ctrl`).
+    ctrl_held: Option<f32>,
+    /// Where the mouse was as the person typed last.
+    mouse_at_typing: Option<PointEpx>,
     /// The wheel scrolled the page with Pick on since the last `frame`: the
     /// frame that follows lays it out there.
     is_page_scrolled: bool,
@@ -847,7 +849,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -1153,7 +1155,7 @@ impl PreviewPage {
     /// button has it on.
     ///
     /// Needed here in each frame: the page shown has the mouse, and this one
-    /// hears nothing of it, nor of Ctrl alone. With the mouse at rest it waits
+    /// hears nothing of it, nor of Ctrl alone. For a person who types it waits
     /// for `PICK_AFTER_CTRL_SECS`.
     fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         if self.picking == Picking::ByButton {
@@ -1171,9 +1173,9 @@ impl PreviewPage {
         if self.picking == Picking::ByCtrl {
             return;
         }
-        let (began_at, secs): (PointEpx, f32) = self.ctrl_held.map_or((at, 0.0), |(began_at, secs)| (began_at, secs + dt_sec));
-        self.ctrl_held = Some((began_at, secs));
-        if began_at != at || secs >= PICK_AFTER_CTRL_SECS {
+        let secs: f32 = self.ctrl_held.map_or(0.0, |secs| secs + dt_sec);
+        self.ctrl_held = Some(secs);
+        if self.mouse_at_typing != Some(at) || secs >= PICK_AFTER_CTRL_SECS {
             self.ctrl_held = None;
             self.set_picking(host, Picking::ByCtrl);
             // The mouse may be at rest: no hover says where it is.
@@ -1209,11 +1211,12 @@ impl PreviewPage {
     /// page follows.
     ///
     /// Returns whether they did since the last look.
-    fn follow_typing(&mut self, typed: &TypedGogo) -> bool {
+    fn follow_typing(&mut self, typed: &TypedGogo, mouse_at: Option<PointEpx>) -> bool {
         let since: u64 = std::mem::replace(&mut self.typed_seen, typed.changes());
         if since == self.typed_seen {
             return false;
         }
+        self.mouse_at_typing = mouse_at;
         let is_ours: bool = typed.changed_since(since).filter_map(|file| file.strip_prefix(&self.folder).ok()).any(|file| file == Path::new(&self.path) || self.uses.iter().any(|used| file == Path::new(used)));
         if is_ours {
             self.due.get_or_insert(Due::Typed);
@@ -1384,7 +1387,7 @@ impl Page<AppState> for PreviewPage {
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        let is_typed: bool = self.follow_typing(&host.app.typed_gogo);
+        let is_typed: bool = self.follow_typing(&host.app.typed_gogo, host.device.mouse_at());
         let wait: Duration = match self.waits_until.take() {
             Some(until) => until.saturating_duration_since(Instant::now()),
             None if is_typed => WAIT_FOR_LETTER,
