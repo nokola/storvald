@@ -110,6 +110,8 @@ sub-line.
 | CL55 | Storvald updates a rule or a skill the person has changed, and says nothing | <span style='color:orange'>LATER</span>, before the second version that changes one |
 | CL56 | A chat with Claude has an icon of Storvald's own | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL57 | A file opened in one group of tabs closes the one that was looked at in another | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
+| CL58 | A press on a session opens one more tab, where a file's is looked at first | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
+| CL59 | A todo file is "Done" by its name, not by how much of it is done | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 
 ## How Storvald runs Claude Code
 
@@ -567,7 +569,8 @@ user's PC:
     and matches `claude agents`. "Skills & rules" holds System and
     Project, each with Rules, Memory and Skills.
   - Todos lists every `todo*.md` with its progress; closed trackers
-    (`todo-DONE-*.md`) sit in a "Done" row at its end.
+    (`todo-DONE-*.md`) sit in a "Done" row at its end. CHANGED 2026-12-19:
+    those at 100 %, whatever their name (CL59).
   - "+ New session" and "+ New terminal" are rows, so the keyboard
     reaches them.
   - A row's key carries its list (`files/src/main.rs`,
@@ -1462,6 +1465,10 @@ user's PC:
     Anthropic's. A Claude session in a terminal keeps the terminal's icon
     (Claude's choice, for review), and the rows of "Working on" have no icons.
     Check: `each_kind_of_file_has_its_icon`.
+  - CHANGED 2026-12-19 (the user: "no claude icons in \"Working on\" list"):
+    each session's row has it, where a file's icon stands, also one that runs
+    in VS Code or in a terminal. A terminal's row has the terminal's icon
+    (Claude's choice, for review). Check: `a_press_on_a_session_is_a_look`.
 - <span style='color:lightgreen'>DONE</span> **CL57: A file opened in one group of tabs closes the one that was looked at in another.**
   The user, 2026-12-19: "if I have 2 islands with 2 tablists each, an issue: 1.
   open file1 (shows as preview in tab island 1) 2. click tab island 2. 3. open
@@ -1473,6 +1480,40 @@ user's PC:
     them come back as such at the next start. A tab dragged into a group that
     has one is kept from the next file on (Claude's choice, for review). Check:
     `each_group_of_tabs_has_a_file_that_is_looked_at`.
+- <span style='color:lightgreen'>DONE</span> **CL58: A press on a session opens one more tab, where a file's is looked at first.**
+  The user, 2026-12-19: "clicking a session in working on opens it right away
+  instead of preview like the files."
+  - BUILT 2026-12-19: a chat opened by a press on its row has its title in
+    italic, and the next file or chat opened in its group of tabs takes its
+    place. A letter typed in it, an answer, or a double press on its row or
+    its tab keeps it (`ProjectPage::keep_file`). Claude's choices, for review:
+    it takes the keyboard as before, so a person can press and type; a new
+    session and everything in a terminal is kept from the start, for a program
+    runs in it; and a conversation held in VS Code that was only looked at
+    leaves nothing in the project: the session made for the look goes with its
+    tab (`made_for_a_look`). Until it is kept, its row in "Earlier" stays the
+    one it was (`Sessions::looks`), so the second press of a double press lands
+    on the same row and keeps it. Check: `a_press_on_a_session_is_a_look`.
+- <span style='color:lightgreen'>DONE</span> **CL59: A todo file is "Done" by its name, not by how much of it is done.**
+  The user, 2026-12-19: "one more thing to change, and watch startup perf just
+  in case: todo and done is based on % complete, not on file name". Today the
+  row "Done" in Todos holds the files named `todo-DONE-*.md`
+  (`side_rows.rs`, `is_closed_todo`), and a file at 100 % with another name
+  stays among the open ones.
+  - PROPOSED 2026-12-19 (Claude): "Done" holds the files at 100 %, whatever
+    their name; one that tracks nothing stays among the open ones. Which files
+    are at 100 % is kept for the next start beside `OpenProject::todo_files`,
+    so the first frame has each row where it was and waits for no count; a
+    file that reaches 100 % moves as soon as it is counted. Measure the start
+    before and after (`scripts/start-times.ps1`, a project with 30 todo files).
+  - DONE 2026-12-19: as proposed (`Progress::is_done`,
+    `OpenProject::done_todo_files`). 100 % is what the row's bar says: nothing
+    is TODO, PENDING or LATER in the file. Checks:
+    `todo_files_with_nothing_left_sit_in_done`, `todos_lists_every_todo_file`,
+    `what_is_done_is_known_in_the_first_frame`.
+  - Start times, 2026-12-19, old and new in turns, 15 starts each: 57 todo
+    files with Todos and "Done" open 59 ms and 59 ms, one small file 58 and
+    57 ms, five files 90 and 88 ms.
 
 ## Questions for the user
 

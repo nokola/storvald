@@ -67,6 +67,12 @@ pub struct OpenProject {
     /// moment later, and would push what is under them down.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub todo_files: Vec<String>,
+    /// Those of `todo_files` with nothing left to do.
+    ///
+    /// Needed so each has its row under "Done", or over it, in the first
+    /// frame: how much is done is known once the file was read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub done_todo_files: Vec<String>,
     /// The files that are open, in the order they were opened. Where each
     /// is and which one shows is the layout's.
     pub open_files: Vec<String>,

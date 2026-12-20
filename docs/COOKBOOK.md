@@ -2911,6 +2911,12 @@ one call:
   seconds since that last input, and 0 while a finger is on the screen
   or a mouse button is held. Work that must not run under a finger
   waits on it: a finger held still sends no input.
+- `host.device.mods()` says which of Shift, Ctrl and Alt are held now,
+  and `host.device.mouse_at()` where the mouse is in the window (`None`
+  while it is outside). A page reads both in its `frame`, for a look that
+  lasts while a key is held: no event says that Ctrl alone went down, and
+  none comes while the mouse is at rest. A frame comes when one of the
+  keys goes down or up. In a test: `program.set_mods(Mods::CTRL)`.
 
 `host.device` is a field of the host, like `host.ui` and `host.app`, so
 a page reads the screen while it holds its nodes for writing:

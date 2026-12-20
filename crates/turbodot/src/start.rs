@@ -3418,6 +3418,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.mods = Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() };
+                self.ui.program.set_mods(self.mods);
             }
             WindowEvent::Ime(ime) => self.input_method(ime),
             // On Android the device's log has every sample of this

@@ -544,18 +544,19 @@ fn side_pane(program: &Program<AppState>) -> Vec<String> {
 
 /// The side pane opens on Files, with Todos and "Skills & rules" closed
 /// over it. Todos has every todo file of the project, by name, with its
-/// bar, and the closed ones in "Done"; a press opens one, as a press on its
-/// row in Files does, and the row pressed stays the picked one. The list
-/// follows the disk.
+/// bar, and those with nothing left to do in "Done", whatever they are named;
+/// a press opens one, as a press on its row in Files does, and the row pressed
+/// stays the picked one. The list follows the disk.
 ///
 /// Red when a list is missing, a todo file's row in one list does not
-/// follow a save that its row in the other does, or a press on it opens
-/// nothing.
+/// follow a save that its row in the other does, a file that is done stays
+/// among the others or one with work again stays in "Done", or a press on it
+/// opens nothing.
 #[test]
 fn todos_lists_every_todo_file() {
     let folder: PathBuf = project("todos");
     write(&folder, "docs/todo-tree.md", "- DONE a\n- TODO b\n");
-    write(&folder, "docs/todo-DONE-menu.md", "- DONE a\n");
+    write(&folder, "docs/todo-menu.md", "- DONE a\n");
     write(&folder, "todo-main.md", "- TODO a\n");
     write(&folder, "target/todo-other.md", "- TODO another's\n");
     write(&folder, ".gitignore", "target/\n");
@@ -573,17 +574,50 @@ fn todos_lists_every_todo_file() {
     assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&tree)]);
     tap_file(&mut program, "docs", 4.0);
     save(&mut program, &folder, "docs/todo-tree.md", "- DONE a\n- DONE b\n");
-    assert_eq!((side_row_says(&program, &tree).1, row_says(&program, "docs/todo-tree.md").1), (Some(100), Some(100)), "both its rows");
-    assert_eq!(of_todos(&program)[0], "Todos | 75%");
-
+    assert_eq!(of_todos(&program), ["Todos | 75%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  Done | 2"], "nothing left in it");
     tap_row(&mut program, &RowKey::Group("todos/done".to_string()), 5.0);
+    rest(&mut program);
+    assert_eq!((side_row_says(&program, &tree).1, row_says(&program, "docs/todo-tree.md").1), (Some(100), Some(100)), "both its rows");
+    tap_row(&mut program, &tree, 5.5);
+    save(&mut program, &folder, "docs/todo-tree.md", "- DONE a\n- LATER b\n");
+    assert_eq!(of_todos(&program), ["Todos | 50%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  todo-tree.md | 50% | 1 of 2 · 1 later", "  Done | 1", "    todo-menu.md | 100% | 1 of 1"], "work again");
+    assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&tree)], "still the picked one");
+
     write(&folder, "web/todo-main.md", "- DONE a\n");
     assert!(program.files_changed(&[folder.join("web")]));
     rest(&mut program);
     std::fs::remove_file(folder.join("docs/todo-tree.md")).expect("the file can be deleted");
     assert!(program.files_changed(&[folder.join("docs/todo-tree.md")]));
     rest(&mut program);
-    assert_eq!(of_todos(&program), ["Todos | 66%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  web/todo-main.md | 100% | 1 of 1", "  Done | 1", "    todo-DONE-menu.md | 100% | 1 of 1"], "two of one name say where they lie");
+    assert_eq!(of_todos(&program), ["Todos | 66%", "  todo-main.md | 0% | 0 of 1 · 1 todo", "  Done | 2", "    web/todo-main.md | 100% | 1 of 1", "    todo-menu.md | 100% | 1 of 1"], "two of one name say where they lie");
+}
+
+/// Which todo files have nothing left to do is kept for the next start: each
+/// has its row under "Done", or over it, in the first frame, also when there
+/// are more of them than that frame waits for.
+///
+/// Red when a file that is done stands among the others until it is counted,
+/// and its row then leaves from under the pointer.
+#[test]
+fn what_is_done_is_known_in_the_first_frame() {
+    let folder: PathBuf = project("todos_done");
+    let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    write(&folder, "todo-left.md", "- TODO a\n");
+    let long: String = "- DONE a\n".repeat(2000);
+    for at in 0..300 {
+        write(&folder, &format!("docs/todo-{at:03}.md"), &long);
+    }
+    let start = || Start { data_folder: Some(data.clone()), ..Start::default() };
+    let mut program: Program<AppState> = opened_with(&folder, start());
+    tap_row(&mut program, &RowKey::List(List::Todos), 2.0);
+    rest(&mut program);
+    let rows = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().skip(1).take(2).collect() };
+    assert_eq!(rows(&program), ["  todo-left.md | 0% | 0 of 1 · 1 todo", "  Done | 300"]);
+    program.quitting();
+    let mut again: Program<AppState> = storvald::program(start()).expect("the pages can be shown");
+    frame(&mut again, 0.0);
+    assert_eq!(rows(&again)[1], "  Done | 300");
 }
 
 /// A list that was left open has its rows in the first frame of the next
@@ -598,7 +632,7 @@ fn a_list_left_open_is_there_in_the_first_frame() {
         let _ = std::fs::remove_dir_all(old);
     }
     write(&folder, "docs/todo-tree.md", "- DONE a\n- TODO b\n");
-    write(&folder, "docs/todo-DONE-menu.md", "- DONE a\n");
+    write(&folder, "docs/todo-menu.md", "- DONE a\n");
     write(&folder, ".claude/rules/ai/levels.md", "# Levels");
     write(&home, "rules/human/words.md", "# Words");
     let start = || Start { data_folder: Some(data.clone()), claude_folder: Some(home.clone()), ..Start::default() };
@@ -613,7 +647,7 @@ fn a_list_left_open_is_there_in_the_first_frame() {
     // they come once it was looked through.
     let without_sums = |program: &Program<AppState>| -> Vec<String> { side_pane(program).into_iter().map(|line| if line.starts_with("Todos") || line.starts_with("  docs") { line.split(" | ").next().unwrap_or_default().to_string() } else { line }).collect() };
     let left: Vec<String> = without_sums(&program);
-    assert_eq!(left[..10], ["Todos", "  todo-tree.md | 50% | 1 of 2 · 1 todo", "  Done | 1", "    todo-DONE-menu.md | 100% | 1 of 1", "Skills & rules", "  Project", "    Rules | 1", "      Claude's | 1", "        levels.md", "  System"]);
+    assert_eq!(left[..10], ["Todos", "  todo-tree.md | 50% | 1 of 2 · 1 todo", "  Done | 1", "    todo-menu.md | 100% | 1 of 1", "Skills & rules", "  Project", "    Rules | 1", "      Claude's | 1", "        levels.md", "  System"]);
     let picked: Vec<ItemKey> = content(&program).selected_keys(PROJECT.lists);
     program.quitting();
     let mut again: Program<AppState> = storvald::program(start()).expect("the pages can be shown");
@@ -2396,12 +2430,12 @@ fn ctrl_f_finds_in_the_file_whose_tab_shows() {
     assert!(shown.h > Epx::ZERO, "its bar shows: {shown:?}");
 }
 
-/// A click again with Pick on a widget goes through the lines of its own
-/// boxes, then to the line that places it (`Tile colorize …`), then to
-/// the boxes around it. A caret on that line outlines the widget.
+/// The first click with Pick on a widget goes to the line that places it
+/// (`Tile colorize …`), and clicks again to the lines of its own boxes, then
+/// to the boxes around it. A caret on that line outlines the widget.
 ///
-/// Red when the line that places a widget is never picked, or outlines
-/// nothing.
+/// Red when the line that places a widget is not the first picked, comes
+/// twice, or outlines nothing.
 #[test]
 fn a_click_again_reaches_the_line_that_places_a_widget() {
     let folder: PathBuf = project("pick_widget_line");
@@ -2417,7 +2451,7 @@ fn a_click_again_reaches_the_line_that_places_a_widget() {
     let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
     tap_at(&mut program, pick, 2.0);
     let tile: PointEpx = shown_at(&mut program, "ui/menu.gogo", "colorize");
-    for (step, line) in [3, 2, 8, 7, 6, 3].into_iter().enumerate() {
+    for (step, line) in [8, 3, 2, 7, 6, 8].into_iter().enumerate() {
         program.mouse_button(Buttons::PRIMARY, true, tile, 3.0 + step as f64, Mods::NONE);
         program.mouse_button(Buttons::PRIMARY, false, tile, 3.05 + step as f64, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
@@ -2464,8 +2498,13 @@ fn a_line_and_its_boxes_point_at_each_other() {
     assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true), ("bye".to_string(), false)], "the line's box has its outline, and the box picked its own, once");
     let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
     assert!(is_picking(&mut program), "Pick stays on after a pick");
-    // A box the widget of another file brings: that file opens at its line.
+    // A widget of another file: the line that places it, and at a click again
+    // its own box, whose file opens at its line.
     let card: PointEpx = shown_at(&mut program, "ui/menu.gogo", "first/caption");
+    program.mouse_button(Buttons::PRIMARY, true, card, 4.5, Mods::NONE);
+    program.mouse_button(Buttons::PRIMARY, false, card, 4.55, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!((shown_path(&program).as_deref(), selected_lines(&mut program, "ui/menu.gogo")), (Some("ui/menu.gogo"), Some((6, 6))), "`Card first`");
     program.mouse_button(Buttons::PRIMARY, true, card, 5.0, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, false, card, 5.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
@@ -2487,6 +2526,171 @@ fn a_line_and_its_boxes_point_at_each_other() {
     let problem: Option<String> = previewed(&mut program, "ui/menu.gogo", "hello").0;
     assert!(problem.is_some(), "the mistake shows");
     assert_eq!(marked(&mut program, "ui/menu.gogo"), Vec::new(), "its lines no longer match");
+}
+
+/// A page whose boxes are in a Scroll, in widgets of this file and of
+/// another, in a Button, and held by a widget.
+const POINTED_AT: &str = r#"uses "card.gogo"
+widget Chip $text="" {
+    Label text=$text, width=60, height=20
+}
+widget Tile $label="" {
+    Panel padding=6, width=160, height=60 {
+        Button press width=fill, height=fill {
+            Chip inside text=$label
+        }
+    }
+}
+View menu {
+    Scroll all width=fill, height=fill {
+        Column list {
+            Label heading text="Heading", width=200, height=40
+            Tile sculpt label="Sculpt"
+            Button save width=160, height=40 {
+                Label saveText text="Save", width=60, height=20
+            }
+            Card first {
+                Label held text="Held", width=100, height=30
+            }
+            Layers stack width=200, height=60 {
+                Panel touched width=fill, height=fill, interactive=true
+                Label over text="Over", width=60, height=20
+            }
+        }
+    }
+    Layers overlay {
+        Panel corner halign=right, valign=bottom, background=#203040, width=20, height=20
+    }
+}
+"#;
+
+/// The project `name` with `POINTED_AT` open in `ui/menu.gogo`.
+fn pointed_at(name: &str) -> Program<AppState> {
+    let folder: PathBuf = project(name);
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/card.gogo"), "widget Card {\n    Column {\n        Label caption text=\"Card\", width=100, height=30\n        slot\n    }\n}\n").expect("written");
+    std::fs::write(folder.join("ui/menu.gogo"), POINTED_AT).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "heading"), (None, Some("Heading".to_string())));
+    program
+}
+
+/// The first click with Pick goes to the line a person means
+/// (docs/todo-gogo-tools.md/GT62): of a widget the line of this file's View
+/// that places it, also for a widget in a widget and one of another file; of a
+/// Button's label the Button; of any other box its own line. What the mouse is
+/// over has the outline of what that click picks. A click again goes on from
+/// the top box down.
+///
+/// Red when a click lands in a widget's body, on a label in a Button, on the
+/// Scroll that holds a text, on a widget that only holds the box, on what
+/// lies under a text and takes its press, or on a `Layers` that lies over the
+/// whole page and shows nothing there.
+#[test]
+fn the_first_click_picks_what_a_person_means() {
+    let mut program: Program<AppState> = pointed_at("first_pick");
+    let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 2.0);
+    let click = |program: &mut Program<AppState>, at: PointEpx, t: f64| -> Option<(usize, usize)> {
+        program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
+        program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
+        frame(program, 1.0 / 60.0);
+        selected_lines(program, "ui/menu.gogo")
+    };
+    let cases = [("heading", "heading", 15, "a text in a Scroll"), ("sculpt/inside", "sculpt", 16, "a widget in a widget"), ("saveText", "save", 17, "a Button's label"), ("first/caption", "first", 20, "a widget of another file"), ("held", "held", 21, "a box a widget holds"), ("over", "over", 25, "a text that lies over what takes the press")];
+    for (step, (over, outlined, line, what)) in cases.into_iter().enumerate() {
+        let t: f64 = 3.0 + step as f64;
+        let at: PointEpx = shown_at(&mut program, "ui/menu.gogo", over);
+        program.mouse_moved(at, t, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+        assert!(marked(&mut program, "ui/menu.gogo").contains(&(outlined.to_string(), false)), "{what}: {:?}", marked(&mut program, "ui/menu.gogo"));
+        assert_eq!(click(&mut program, at, t + 0.5), Some((line, line)), "{what}");
+    }
+    let save: PointEpx = shown_at(&mut program, "ui/menu.gogo", "saveText");
+    let round: Vec<Option<usize>> = (0..6).map(|step| click(&mut program, save, 10.0 + f64::from(step)).map(|(line, _)| line)).collect();
+    assert_eq!(round, [17, 29, 18, 14, 13, 12].map(Some), "the Button, then each box there from the top one down: the layer over the page, the Button's label, what holds it");
+    assert_eq!(click(&mut program, save, 17.0), Some((17, 17)), "the Button again");
+}
+
+/// Ctrl held with the mouse over the page is Pick for that long: at once when
+/// the mouse moves, after a moment when it rests. A click picks, with no
+/// readout. Let go, Pick is off: what was picked loses its outlines, and with
+/// nothing picked the line's outline stays as it was.
+///
+/// Red when Ctrl does nothing until the mouse moves, each Ctrl+Z blinks,
+/// Ctrl over the text turns Pick on, Pick stays on once it is let go or the
+/// mouse is gone, or it turns off the Pick that its button turned on.
+#[test]
+fn ctrl_over_the_page_is_pick() {
+    let mut program: Program<AppState> = pointed_at("ctrl_pick");
+    let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
+    let heading: PointEpx = shown_at(&mut program, "ui/menu.gogo", "heading");
+    let sculpt: PointEpx = shown_at(&mut program, "ui/menu.gogo", "sculpt");
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 15));
+    frame(&mut program, 1.0 / 60.0);
+    let of_line = || vec![("heading".to_string(), true)];
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), of_line());
+    // The mouse at rest: a key typed with Ctrl is let go before Pick is on.
+    program.mouse_moved(sculpt, 2.0, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.set_mods(Mods::CTRL);
+    for _ in 0..6 {
+        assert!(frame(&mut program, 1.0 / 60.0), "more frames are asked for");
+        assert!(!is_picking(&mut program), "Ctrl+Z");
+    }
+    program.set_mods(Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    program.set_mods(Mods::CTRL);
+    for _ in 0..14 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(is_picking(&mut program), "held for a moment");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("heading".to_string(), true), ("sculpt".to_string(), false)], "the box under the mouse at rest");
+    program.set_mods(Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!((is_picking(&mut program), marked(&mut program, "ui/menu.gogo")), (false, of_line()), "let go with nothing picked");
+    // A mouse that moves: at once. A click picks.
+    program.set_mods(Mods::CTRL);
+    for step in 0..2 {
+        program.mouse_moved(sculpt + PointEpx { x: Epx(step as f32), y: Epx::ZERO }, 3.0, Mods::CTRL);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(is_picking(&mut program), "the mouse moved");
+    program.mouse_button(Buttons::PRIMARY, true, sculpt, 3.5, Mods::CTRL);
+    program.mouse_button(Buttons::PRIMARY, false, sculpt, 3.55, Mods::CTRL);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((16, 16)));
+    assert_eq!((marked(&mut program, "ui/menu.gogo"), why_shown(&mut program, "ui/menu.gogo")), (vec![("sculpt".to_string(), true), ("sculpt".to_string(), false)], None), "picked, and the page stays where it is");
+    program.set_mods(Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!((is_picking(&mut program), marked(&mut program, "ui/menu.gogo")), (false, Vec::new()), "let go");
+    // Over the text, and with the mouse or the keyboard gone to another window.
+    let text: PointEpx = in_file(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, FILE.code).center());
+    let holds = |program: &mut Program<AppState>, at: PointEpx| -> bool {
+        program.set_mods(Mods::CTRL);
+        for step in 0..20 {
+            program.mouse_moved(at + PointEpx { x: Epx((step % 2) as f32), y: Epx::ZERO }, 4.0, Mods::CTRL);
+            frame(program, 1.0 / 60.0);
+        }
+        is_picking(program)
+    };
+    assert!(!holds(&mut program, text), "over the text Ctrl is the text's");
+    assert!(holds(&mut program, heading));
+    program.unhover();
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!is_picking(&mut program), "the mouse left the window");
+    assert!(holds(&mut program, heading));
+    program.set_window_focused(false);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(!is_picking(&mut program), "another window has the keyboard");
+    // Turned on by its button, it stays.
+    let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 6.0);
+    assert!(holds(&mut program, heading));
+    program.set_mods(Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(is_picking(&mut program), "its button's");
 }
 
 /// The outline of a line's box is drawn on the screen, at the box's edge.

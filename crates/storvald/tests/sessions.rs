@@ -164,7 +164,7 @@ fn a_session_of_another_editor_stays_when_it_ends() {
     assert_eq!(page(&program).open_files(), [chat_path(&folder)]);
     assert_eq!(working_on(&program), ["  Earlier", "    Boss fight"], "once");
     let picked: Vec<RowKey> = content(&program).selected_keys(PROJECT.lists).iter().filter_map(RowKey::of).collect();
-    assert_eq!(picked, [RowKey::EarlierSession(folder)], "its row is picked");
+    assert_eq!(picked, [RowKey::Conversation("a".to_string())], "its row is picked, the one it had");
     assert!(place.programs.chats.lock().unwrap().is_empty(), "no `claude` starts for a look");
 
     // VS Code has it open again: its window shows, not the chat here.

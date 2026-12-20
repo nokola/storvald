@@ -22,6 +22,7 @@ use crate::chat::{Chat, Look};
 use crate::chat_text::what_it_would_do;
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
+use crate::sessions::chat_path;
 use crate::ui::chat_page::{Handler, NAMES, PAGE};
 
 /// How long a page that is made waits for its chat: a short one is read in a
@@ -262,10 +263,20 @@ impl ChatPage {
     /// Answers what Claude asks. The box to write in has the keyboard after
     /// it: the person says more there, or nothing.
     fn answer(&self, host: &mut Host<AppState>, answer: &Answer) {
+        self.keep_open(host);
         if let (Some(chat), Some(question)) = (&self.chat, &self.look.question) {
             chat.answer(&question.id, answer);
         }
         host.focus(NAMES.prompt);
+    }
+
+    /// Keeps the chat's tab: no other takes its place from now on.
+    ///
+    /// Needed because a press on a session's row opens it as a file that is
+    /// looked at, and what is typed here must not go with the next press.
+    fn keep_open(&self, host: &mut Host<AppState>) {
+        let path: String = chat_path(&self.session);
+        host.with_parent_page(|project: &mut ProjectPage, host| project.keep_file(host, &path));
     }
 
     /// Starts the chat's program when it does not run, and says why when that
@@ -358,6 +369,7 @@ impl Page<AppState> for ChatPage {
             // The box's `change`: Enter sent its words already, and leaving it
             // sends nothing.
             Handler::Prompt => {}
+            Handler::PromptTyped => self.keep_open(host),
             Handler::SendPressed => {
                 self.send(host);
                 host.focus(NAMES.prompt);

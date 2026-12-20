@@ -123,9 +123,12 @@ View projectPage background=$back {
                         }
                         // A session of Claude Code with what it does now, or a
                         // terminal with when it was opened. A chat that asks
-                        // the person something stands out.
-                        template TreeItem for_type=session, $title="", $status="", $warning="" {
+                        // the person something stands out. 30: where a file's
+                        // icon starts.
+                        template TreeItem for_type=session, $title="", $icon="", $status="", $warning="" {
                             Row width=fill, padding=4, padding_left=30, padding_right=14 {
+                                Image icon source=$icon, width=16, height=16, valign=center
+                                gap 4
                                 Label title text=$title, width=fill, clip_text=end, font_size=13, font_color=$ink, valign=baseline
                                 // One of the two says something, 6 after the
                                 // title.

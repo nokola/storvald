@@ -77,6 +77,11 @@ impl Progress {
         self.completed() * 100 / self.total().max(1)
     }
 
+    /// Whether nothing is left to do.
+    pub fn is_done(&self) -> bool {
+        self.completed() == self.total()
+    }
+
     /// What is left, in short: `15 of 26 · 6 todo · 4 later`.
     pub fn in_short(&self) -> String {
         let mut out: String = format!("{} of {}", self.completed(), self.total());

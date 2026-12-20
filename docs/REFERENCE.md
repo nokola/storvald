@@ -2575,7 +2575,11 @@ View home {
   the line each word of a box is written on (`Compiled::word_lines`:
   `of(node)`, and `when_file(when)` for a `when`), and `State::word`
   spells a `when`'s state as the file does. Storvald's preview shows
-  them under a box picked with Pick.
+  them under a box picked with Pick. `placing_lines(node)` gives the
+  lines that place a widget by its outermost box (`Card first`), and
+  `widget_depth(node)` in how many widgets' bodies a box's own line is:
+  with the two, Pick goes from a tile's label to the line of the View
+  that places the tile.
 
 ### Surface
 
@@ -6090,6 +6094,7 @@ glide freezes mid-flight until the next input.
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
 | `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. |
 | `gogo_ui::boxes_at(&page, frame, at, &mut out)` | Every box drawn at a point of the last frame, the one on top first: those that take no input too, and none hidden or cut off there. A tool that picks boxes with the mouse goes from one to the next with it. |
+| `gogo_ui::shows_itself(&page, frame, id)` | Whether a box shows something of its own: words, a picture, a control, a plate or a border. False for one that only places others (a `Layers` that covers the page to hold a button in its corner) and for one that is see-through. A tool that picks boxes with the mouse starts with the top one that does. In a page: `host.ui.shows_itself(id)`. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
 | `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |

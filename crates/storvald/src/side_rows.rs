@@ -4,7 +4,7 @@
 //! One tree, so one scroll bar, one cursor for the keyboard and one picked
 //! row; what each list holds is put together here, with no page.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use turbodot::gogo::ItemKey;
 
@@ -221,6 +221,10 @@ pub struct Sessions<'a> {
     /// The folders of those of `saved` whose chat runs, each with what it
     /// does.
     pub chats: &'a [(String, &'static str)],
+    /// The folders of those of `saved` that were made to look at a
+    /// conversation held elsewhere. It keeps the row it had, so that the
+    /// second press of a double press lands on the row of the first.
+    pub looks: &'a [String],
 }
 
 /// The rows of "Working on": "+ New session", "+ New session in a terminal",
@@ -229,7 +233,8 @@ pub struct Sessions<'a> {
 ///
 /// A session that is starting has its row where it stays once it is listed.
 pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
-    let Sessions { live, saved, kept, running, chats } = sessions;
+    let Sessions { live, saved, kept, running, chats, looks } = sessions;
+    let saved: Vec<&Session> = saved.iter().filter(|session| !looks.contains(&session.folder)).collect();
     let mut out: Vec<SideRow> = vec![
         SideRow::holder(RowKey::List(List::WorkingOn), 0, List::WorkingOn.title(), None),
         SideRow::leaf(RowKey::NewSession, 1, "+ New session"),
@@ -237,7 +242,7 @@ pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
     ];
     let status_of = |session: &Session| chats.iter().find(|(folder, _)| *folder == session.folder).map(|(_, status)| *status);
     // A chat's own word comes first, also when Claude Code lists it too.
-    for session in saved {
+    for session in &saved {
         if let (Some(status), Some(id)) = (status_of(session), session.conversation()) {
             out.push(SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title()).with_status(status));
         }
@@ -250,7 +255,7 @@ pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
         }
     }
     for session in &live {
-        let title: String = session.name.clone().or_else(|| saved_of(&session.id).map(Session::title)).unwrap_or_else(|| "A session with no name yet".to_string());
+        let title: String = session.name.clone().or_else(|| saved_of(&session.id).map(|session| session.title())).unwrap_or_else(|| "A session with no name yet".to_string());
         let status: String = match &session.runs_in {
             RunsIn::Editor(name) if session.status.is_empty() => name.clone(),
             RunsIn::Editor(name) => format!("{name}, {}", session.status),
@@ -280,27 +285,20 @@ pub fn terminal_rows<'a>(terminals: impl Iterator<Item = (u32, &'a str, &'a str)
     out
 }
 
-/// Whether the todo file named `name` is one whose work is over, by its
-/// name: `todo-DONE-<topic>.md`, with no notice of capitals.
-fn is_closed_todo(name: &str) -> bool {
-    const START: &str = "todo-done-";
-    name.get(..START.len()).is_some_and(|start| start.eq_ignore_ascii_case(START))
-}
-
-/// The rows of Todos: the files in `todos` (paths) by name, and those whose
-/// work is over in a row "Done" at the end. Two files of one name say their
-/// whole path.
+/// The rows of Todos: the files in `todos` (paths) by name, and those of them
+/// in `done`, with nothing left to do, in a row "Done" at the end. Two files
+/// of one name say their whole path.
 ///
 /// `words` stands in a list with none: "No todo*.md file yet." once the
 /// project was looked through.
-pub fn todo_rows<'a>(todos: impl Iterator<Item = &'a String>, words: &str) -> Vec<SideRow> {
+pub fn todo_rows<'a>(todos: impl Iterator<Item = &'a String>, done: &HashSet<String>, words: &str) -> Vec<SideRow> {
     let mut sorted: Vec<(&str, &String)> = todos.map(|path| (path.rsplit('/').next().unwrap_or(path), path)).collect();
-    sorted.sort_by_cached_key(|(name, path)| (is_closed_todo(name), name.to_lowercase(), *path));
+    sorted.sort_by_cached_key(|(name, path)| (done.contains(*path), name.to_lowercase(), *path));
     let mut named: HashMap<&str, usize> = HashMap::new();
     for (name, _) in &sorted {
         *named.entry(name).or_default() += 1;
     }
-    let closed: usize = sorted.iter().filter(|(name, _)| is_closed_todo(name)).count();
+    let closed: usize = sorted.iter().filter(|(_, path)| done.contains(*path)).count();
     let mut out: Vec<SideRow> = vec![SideRow::holder(RowKey::List(List::Todos), 0, List::Todos.title(), None)];
     if sorted.is_empty() {
         out.push(SideRow::leaf(RowKey::Words(List::Todos), 1, words));
@@ -433,17 +431,24 @@ mod tests {
         // row when Claude Code lists it.
         let chats = [("2026-12-18-2214-boss".to_string(), "asks")];
         assert_eq!(lines(&work_rows(Sessions { live: &listed[1..], saved: &kept[..2], chats: &chats, ..Sessions::default() }))[3..], ["  boss [asks]", "  A session with no name yet", "  > Earlier 1", "    2026-12-18 23:00"]);
+        // One made to look at what was held elsewhere has no row of its own.
+        let of_w: [Session; 1] = [Session { conversations: vec!["w".to_string()], ..kept[0].clone() }];
+        let looks: [String; 1] = [of_w[0].folder.clone()];
+        let last_row = |looks: &[String]| work_rows(Sessions { saved: &of_w, kept: &elsewhere[3..], looks, ..Sessions::default() }).pop().map(|row| row.key);
+        assert_eq!((last_row(&looks), last_row(&[])), (Some(RowKey::Conversation("w".to_string())), Some(RowKey::EarlierSession(of_w[0].folder.clone()))));
         assert_eq!(lines(&terminal_rows([(7, "pwsh", "22:14")].into_iter())), ["> Terminals", "  + New terminal", "  pwsh [22:14]"]);
     }
 
-    /// Open trackers by name, closed ones in a row at the end, and two of
-    /// one name told apart by their folders.
+    /// Files with work left by name, the others in a row at the end, and two
+    /// of one name told apart by their folders. A file's name says nothing
+    /// of its work.
     #[test]
-    fn closed_todo_files_sit_in_done() {
-        let todos: Vec<String> = ["docs/todo-tree.md", "docs/todo-DONE-menu.md", "TODO-main.md", "web/todo.md", "todo.md", "docs/todo-done.md"].map(str::to_string).to_vec();
-        assert_eq!(lines(&todo_rows(todos.iter(), "None")), ["> Todos", "  todo-done.md", "  TODO-main.md", "  todo-tree.md", "  todo.md", "  web/todo.md", "  > Done 1", "    todo-DONE-menu.md"]);
-        assert_eq!(lines(&todo_rows([].iter(), "None yet.")), ["> Todos", "  None yet."]);
-        assert_eq!(lines(&todo_rows(todos[1..2].iter(), "None")), ["> Todos", "  > Done 1", "    todo-DONE-menu.md"]);
+    fn todo_files_with_nothing_left_sit_in_done() {
+        let todos: Vec<String> = ["docs/todo-tree.md", "docs/todo-DONE-menu.md", "TODO-main.md", "web/todo.md", "todo.md"].map(str::to_string).to_vec();
+        let done = |files: &[&str]| -> HashSet<String> { files.iter().map(|file| file.to_string()).collect() };
+        assert_eq!(lines(&todo_rows(todos.iter(), &done(&["docs/todo-tree.md", "web/todo.md"]), "None")), ["> Todos", "  todo-DONE-menu.md", "  TODO-main.md", "  todo.md", "  > Done 2", "    todo-tree.md", "    web/todo.md"]);
+        assert_eq!(lines(&todo_rows([].iter(), &done(&[]), "None yet.")), ["> Todos", "  None yet."]);
+        assert_eq!(lines(&todo_rows(todos[1..2].iter(), &done(&["docs/todo-DONE-menu.md"]), "None")), ["> Todos", "  > Done 1", "    todo-DONE-menu.md"]);
     }
 
     /// The sentence stands first in the project's part, and says another

@@ -134,3 +134,28 @@ fn each_word_of_a_box_has_its_line_and_file() {
     let plain: Compiled = compile_with(src, &loader, CompileOptions::default());
     assert_eq!(plain.word_lines.of(p).count(), 0, "kept with no switch");
 }
+
+/// How many widgets' bodies the line of a box is in, and of each line that
+/// places it: 0 for a line of the View, also when a widget placed there holds
+/// the box; a row's template counts as the page that writes it.
+///
+/// Red when a box given to a widget to hold counts as one of its body, or a
+/// widget in another's body as one of the View.
+#[test]
+fn a_box_says_how_many_widgets_its_line_is_in() {
+    let src: &str = "widget Chip $text=\"\" { Label text=$text }\nwidget Tile $label=\"\" {\n    Panel {\n        Column { Chip inside text=$label }\n        slot\n    }\n}\nView v {\n    Column {\n        Tile one label=\"One\" { Label held text=\"Held\" }\n        List names height=100 {\n            template ListItem $title=\"\" { Chip named text=$title }\n            repeat rows by $item.id { ListItem title=$item.title }\n            empty { }\n        }\n    }\n}\n";
+    let c: Compiled = compile_with(src, &|_| None, CompileOptions { keeps_word_lines: true, ..CompileOptions::default() });
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let says = |name: &str| -> (u32, Vec<(u32, u32)>) {
+        let node: NodeId = c.page.node_ids().find(|node| c.page.str(c.page.nodes[node.index()].name) == name).unwrap_or_else(|| panic!("no `{name}` among {:?}", c.page.node_ids().map(|node| c.page.str(c.page.nodes[node.index()].name)).collect::<Vec<_>>()));
+        (c.word_lines.widget_depth(node), c.word_lines.placing_lines(node).map(|placing| (placing.line, placing.depth)).collect())
+    };
+    assert_eq!(says("v"), (0, vec![]));
+    assert_eq!(says("one"), (1, vec![(10, 0)]), "the Tile's own Panel, placed by the View");
+    assert_eq!(says("one/inside"), (2, vec![(4, 1)]), "a Chip's Label, placed by the Tile's body");
+    assert_eq!(says("held"), (0, vec![]), "written in the View, in the Tile's slot");
+    let named: NodeId = c.page.node_ids().find(|node| c.word_lines.placing_lines(*node).any(|placing| placing.line == 12)).expect("the template's Chip");
+    assert_eq!((c.word_lines.widget_depth(named), c.word_lines.placing_lines(named).map(|placing| (placing.line, placing.depth)).collect::<Vec<(u32, u32)>>()), (1, vec![(12, 0), (13, 0)]), "a template's line is the View's, as the row's is");
+    let plain: Compiled = compile_with(src, &|_| None, CompileOptions::default());
+    assert!(plain.page.node_ids().all(|node| plain.word_lines.widget_depth(node) == 0), "kept with no switch");
+}

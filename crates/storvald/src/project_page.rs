@@ -39,6 +39,7 @@ use turbodot::gogo::{ImageKey, Key, Mods};
 use turbodot::prelude::*;
 
 use crate::ai_files::{AiFiles, AiFolders, path_text};
+use crate::chat::Chat;
 use crate::chat_page::ChatPage;
 use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_session_id};
 use crate::conversations::{Kept, file_of};
@@ -154,6 +155,8 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         // The last one has no row but with a field in it (`Naming::item`).
         RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal | RowKey::NewName => "action",
         RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) => {
+            let icon: ImageKey = if matches!(row.key, RowKey::Terminal(_)) { icons::TERMINAL } else { icons::CLAUDE };
+            fields.push(("icon".to_string(), ItemValue::Picture(icon)));
             // What waits for the person stands out.
             let (status, warning): (&str, &str) = if row.status == "asks" { ("", &row.status) } else { (&row.status, "") };
             fields.push(("status".to_string(), ItemValue::Str(status.to_string())));
@@ -298,6 +301,12 @@ pub struct ProjectPage {
     todo_files: Option<TodoFiles>,
     /// What Todos shows until then: the todo files of the last run.
     todos_before: Vec<String>,
+    /// The todo files with nothing left to do, by their paths, as each was
+    /// when it was counted last; of the last run until it is counted.
+    done_todos: HashSet<String>,
+    /// A file came into `done_todos` or left it since the rows were handed to
+    /// the tree: one has its row in the wrong place.
+    are_todo_rows_stale: bool,
     /// How much is done in each folder, by its path. Empty until then.
     folders: HashMap<String, Progress>,
     /// Folders that came and that the look through the project passed: git
@@ -317,8 +326,13 @@ pub struct ProjectPage {
     open_files: Vec<String>,
     /// Those of them that were looked at, not kept, in the order they were
     /// opened. The next file takes the place of the one in its group of tabs
-    /// (`take_temporary`).
+    /// (`take_temporary`). A chat opened by a press on its row is one too,
+    /// until something is typed in it (`keep_file`).
     temporary_files: Vec<String>,
+    /// The sessions made for a look at a conversation held elsewhere, by their
+    /// folders, in whose chats nothing was typed yet (`open_conversation`).
+    /// Such a session goes with its tab: a look leaves nothing in the project.
+    made_for_a_look: Vec<String>,
     /// Those whose pane showed, so it has the file's page (`FilePage`).
     files_with_page: HashSet<String>,
     /// The open files whose tabs show a dot: what was typed in them is not on
@@ -365,6 +379,8 @@ impl ProjectPage {
             folder: left.folder.clone(),
             ai_folders: AiFolders { project: left.folder.clone(), system: None },
             todos_before: left.todo_files.clone(),
+            done_todos: left.done_todo_files.iter().cloned().collect(),
+            are_todo_rows_stale: false,
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -392,6 +408,7 @@ impl ProjectPage {
             saved_since: HashSet::new(),
             open_files: Vec::new(),
             temporary_files: Vec::new(),
+            made_for_a_look: Vec::new(),
             files_with_page: HashSet::new(),
             unsaved_shown: Vec::new(),
             typing_due: None,
@@ -568,10 +585,11 @@ impl ProjectPage {
         let mut rows: Vec<SideRow> = Vec::new();
         if host.app.programs.is_some() {
             let running: Vec<&str> = self.terminals.iter().filter_map(|terminal| terminal.session.as_deref()).collect();
-            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats }));
+            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }));
             rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str()))));
         }
-        rows.append(&mut todo_rows(self.todo_paths().into_iter(), if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
+        self.are_todo_rows_stale = false;
+        rows.append(&mut todo_rows(self.todo_paths().into_iter(), &self.done_todos, if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
         rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
         let mut files: Vec<SideRow> = project_file_rows(&self.rows, self.files_note);
         if let Some(naming) = &self.naming {
@@ -595,7 +613,7 @@ impl ProjectPage {
         let mut out: Vec<String> = Vec::new();
         while let Some(path) = self.to_count.pop_front() {
             let progress: Option<Progress> = count(&self.folder, &path);
-            self.counted.insert(path.clone(), progress);
+            self.note_count(path.clone(), progress);
             out.push(path);
             if started.elapsed() >= time {
                 break;
@@ -603,6 +621,14 @@ impl ProjectPage {
         }
         self.sum_folders();
         out
+    }
+
+    /// Notes that the file at `path` tracks `progress`, and whether it has
+    /// nothing left to do.
+    fn note_count(&mut self, path: String, progress: Option<Progress>) {
+        let is_done: bool = progress.is_some_and(|progress| progress.is_done());
+        self.are_todo_rows_stale |= if is_done { self.done_todos.insert(path.clone()) } else { self.done_todos.remove(&path) };
+        self.counted.insert(path, progress);
     }
 
     /// Sums what the todo files in each folder track.
@@ -613,8 +639,13 @@ impl ProjectPage {
     }
 
     /// Hands the tree the rows of `paths` in every list, of the folders they
-    /// lie in, and of Todos, with what they track now.
-    fn show_counts(&self, host: &mut Host<AppState>, paths: &[String]) {
+    /// lie in, and of Todos, with what they track now; every row when one of
+    /// them goes to "Done" or comes back from there.
+    fn show_counts(&mut self, host: &mut Host<AppState>, paths: &[String]) {
+        if self.are_todo_rows_stale {
+            self.show_rows(host);
+            return;
+        }
         let is_changed = |row: &&SideRow| match &row.key {
             RowKey::List(list) => *list == List::Todos,
             RowKey::File(folder) if !row.is_leaf => paths.iter().any(|path| is_in(path, folder)),
@@ -724,7 +755,15 @@ impl ProjectPage {
     /// folder go.
     fn drop_unused(&mut self, host: &mut Host<AppState>, session: &str) {
         let Some(claude_folder) = &host.app.claude_folder else { return };
-        let Some(at) = self.sessions.iter().position(|kept| kept.folder == session).filter(|at| !self.sessions[*at].was_used(&self.folder, claude_folder)) else { return };
+        if self.sessions.iter().any(|kept| kept.folder == session && !kept.was_used(&self.folder, claude_folder)) {
+            self.drop_session(host, session);
+        }
+    }
+
+    /// Takes the session in the folder `session` out of the project, with its
+    /// folder.
+    fn drop_session(&mut self, host: &mut Host<AppState>, session: &str) {
+        let Some(at) = self.sessions.iter().position(|kept| kept.folder == session) else { return };
         let dropped: Session = self.sessions.remove(at);
         // An error: the OS keeps the folder, and the next start lists it.
         let _ = std::fs::remove_dir_all(dropped.path(&self.folder));
@@ -875,15 +914,17 @@ impl ProjectPage {
             return Err(why);
         }
         self.open_chat(host, &session.folder);
+        self.keep_file(host, &path);
         Ok(())
     }
 
     /// Opens the pane of the chat of the session in the folder `session`, or
-    /// picks the one it has, and gives it the keyboard.
+    /// picks the one it has, and gives it the keyboard. A new pane is
+    /// temporary, as a file's is: the next file or chat takes its place,
+    /// unless something is typed in it or a double press keeps it.
     fn open_chat(&mut self, host: &mut Host<AppState>, session: &str) {
         let path: String = chat_path(session);
         self.open_file(host, path.clone());
-        self.keep_file(host, &path);
         self.give_keyboard(host, &path);
     }
 
@@ -968,6 +1009,8 @@ impl ProjectPage {
 
     /// Opens the conversation `id`, which was held elsewhere, as a chat here:
     /// what was said at its end shows, and the next message goes on with it.
+    /// Until something is typed there, the session made for it is for a look
+    /// (`made_for_a_look`).
     fn open_conversation(&mut self, host: &mut Host<AppState>, id: &str) {
         let Some(kept) = self.kept.iter().find(|kept| kept.id == id).cloned() else { return };
         // Its file, empty, says that it is a chat; the chat fills it
@@ -982,6 +1025,7 @@ impl ProjectPage {
                 let folder: String = session.folder.clone();
                 self.sessions.push(session);
                 self.sessions.sort_by(|a, b| b.folder.cmp(&a.folder));
+                self.made_for_a_look.push(folder.clone());
                 self.open_chat(host, &folder);
                 self.show_rows(host);
                 self.show_session_in_tree(host, &folder);
@@ -995,7 +1039,11 @@ impl ProjectPage {
     /// and one that has ended goes on from where it was left.
     fn show_session(&mut self, host: &mut Host<AppState>, key: &RowKey) {
         if let RowKey::Conversation(id) = key {
-            self.open_conversation(host, id);
+            // Looked at already: its chat is open.
+            match self.sessions.iter().find(|session| session.conversations.contains(id)).map(|session| session.folder.clone()) {
+                Some(session) => self.open_chat(host, &session),
+                None => self.open_conversation(host, id),
+            }
             return;
         }
         let elsewhere: Option<LiveSession> = if let RowKey::Session(id) = key { self.live.iter().find(|live| live.id == *id && live.runs_in != RunsIn::Storvald).cloned() } else { None };
@@ -1217,9 +1265,15 @@ impl ProjectPage {
         // Claude ends its turn in a chat nobody sees, and its program then
         // ends.
         let Some(session) = session_of_chat(path) else { return };
-        let Some(chat) = host.app.chats_of(&self.folder).find(|chat| chat.session == session).cloned() else { return };
-        chat.set_has_page(false);
-        if !chat.has_begun() {
+        let chat: Option<Arc<Chat>> = host.app.chats_of(&self.folder).find(|chat| chat.session == session).cloned();
+        if let Some(chat) = &chat {
+            chat.set_has_page(false);
+        }
+        if self.end_look(session) {
+            // Its conversation stays where it was held.
+            self.drop_session(host, session);
+            self.show_rows(host);
+        } else if chat.is_some_and(|chat| !chat.has_begun()) {
             self.drop_unused(host, session);
             self.show_rows(host);
         }
@@ -1424,11 +1478,13 @@ impl ProjectPage {
     }
 
     /// The row of the session in the folder `session`: among what runs, else
-    /// under "Earlier". `None` before its row is there.
+    /// under "Earlier", where a look at a conversation held elsewhere has the
+    /// conversation's own. `None` before its row is there.
     fn row_of_session(&self, session: &str) -> Option<RowKey> {
         let conversation: Option<&str> = self.sessions.iter().find(|kept| kept.folder == session).and_then(|kept| kept.conversation());
-        let running: Option<RowKey> = conversation.map(|id| RowKey::Session(id.to_string()));
-        running.into_iter().chain([RowKey::EarlierSession(session.to_string())]).find(|key| self.has_row(key))
+        let of_conversation = |key: fn(String) -> RowKey| conversation.map(|id| key(id.to_string()));
+        let keys: [Option<RowKey>; 3] = [of_conversation(RowKey::Session), Some(RowKey::EarlierSession(session.to_string())), of_conversation(RowKey::Conversation)];
+        keys.into_iter().flatten().find(|key| self.has_row(key))
     }
 
     /// Whether the side pane has a row with the key `key`, in a closed list
@@ -1470,12 +1526,44 @@ impl ProjectPage {
         }
     }
 
-    /// Keeps the open file at `path`: no other takes its place.
-    fn keep_file(&mut self, host: &mut Host<AppState>, path: &str) {
+    /// The path of what a press on the row `key` opens in a tab of its own: a
+    /// file, or the chat of a session; `None` for a row that opens no tab, and
+    /// for a session in a terminal, whose tab is kept from the start.
+    fn path_of_row(&self, key: &RowKey) -> Option<String> {
+        let session: &Session = match key {
+            RowKey::Session(id) | RowKey::Conversation(id) => self.sessions.iter().find(|session| session.conversations.contains(id))?,
+            RowKey::EarlierSession(folder) => self.sessions.iter().find(|session| session.folder == *folder)?,
+            key => return key.path().map(str::to_string),
+        };
+        Some(chat_path(&session.folder))
+    }
+
+    /// Keeps the open file at `path`: no other takes its place. A chat's page
+    /// asks for it once something is typed there.
+    pub fn keep_file(&mut self, host: &mut Host<AppState>, path: &str) {
+        if let Some(session) = session_of_chat(path)
+            && self.end_look(session)
+        {
+            // It is a session of the project now, with a row that says so.
+            self.show_rows(host);
+            if self.file_in_use.as_deref() == Some(path) {
+                self.show_session_in_tree(host, session);
+            }
+        }
         if self.temporary_files.iter().any(|temporary| temporary == path) {
             self.temporary_files.retain(|temporary| temporary != path);
             self.show_open_files(host);
         }
+    }
+
+    /// Takes the session in the folder `session` out of those made for a look
+    /// (`made_for_a_look`). Returns whether it was one.
+    fn end_look(&mut self, session: &str) -> bool {
+        let at: Option<usize> = self.made_for_a_look.iter().position(|look| look == session);
+        at.is_some_and(|at| {
+            self.made_for_a_look.swap_remove(at);
+            true
+        })
     }
 
     /// Tells the pages of the open files that `key`, a file or a folder, has
@@ -1505,7 +1593,9 @@ impl ProjectPage {
             self.rows = read.rows;
         }
         let saved_since: HashSet<String> = std::mem::take(&mut self.saved_since);
-        self.counted.extend(read.counted.into_iter().filter(|(path, _)| !saved_since.contains(path)));
+        for (path, progress) in read.counted.into_iter().filter(|(path, _)| !saved_since.contains(path)) {
+            self.note_count(path, progress);
+        }
         let counted: &HashMap<String, Option<Progress>> = &self.counted;
         self.to_count.retain(|path| !counted.contains_key(path) || saved_since.contains(path));
         if let Some(todo_files) = read.todo_files {
@@ -1571,9 +1661,10 @@ impl ProjectPage {
         let top_row: Option<TopRow> = host.ui.row_at_top(NAMES.lists).filter(|_| is_scrolled).and_then(|at| if let ItemKey::Str(key) = at.key { Some(TopRow { key, hidden_epx: at.hidden.0 }) } else { None });
         let mut todo_files: Vec<String> = if ProjectPage::is_open(host, &RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
         todo_files.sort();
+        let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         // A terminal ends with Storvald.
         let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none()).cloned().collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, open_files, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1973,8 +2064,8 @@ impl Page<AppState> for ProjectPage {
             }
             // The second press of two on a row: the first opened the file.
             Handler::RowKept(key) => {
-                if let Some(path) = RowKey::of(&key).as_ref().and_then(RowKey::path) {
-                    self.keep_file(host, path);
+                if let Some(path) = RowKey::of(&key).and_then(|key| self.path_of_row(&key)) {
+                    self.keep_file(host, &path);
                 }
             }
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),

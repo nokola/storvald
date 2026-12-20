@@ -249,7 +249,8 @@ pub struct Program<A = ()> {
     /// Mouse buttons down, as the last sample of the mouse said
     /// (`mouse_button`, or one a host handed to `pointer`).
     mouse_buttons: Buttons,
-    /// Where the mouse is, as its last sample said, in epx.
+    /// Where the mouse is, as its last sample said, in epx. It stays when
+    /// the mouse leaves the window (`ProgramFacts::mouse_at` does not).
     mouse_at: PointEpx,
     /// Surface that has the mouse (`is_mouse_captured`).
     captured: Option<CapturedBy>,
@@ -1582,6 +1583,17 @@ impl<A: App> Program<A> {
         true
     }
 
+    /// Says which of Shift, Ctrl and Alt are held now (`DeviceRef::mods`). A
+    /// host with a window calls it when one goes down or up, and draws a frame
+    /// after it.
+    ///
+    /// Needed apart from the `mods` of a key, a sample and a wheel's turn:
+    /// one of these keys alone is no press, and while the mouse is at rest
+    /// nothing else says that it is held.
+    pub fn set_mods(&mut self, mods: Mods) {
+        self.facts.mods = mods;
+    }
+
     /// Says whether program's window has the keyboard. A window that
     /// loses it frees a captured mouse; one that has it again captures
     /// it again, with no code in a page.
@@ -1595,6 +1607,8 @@ impl<A: App> Program<A> {
         }
         if !is_focused {
             self.close_menu();
+            // The release goes to another window.
+            self.facts.mods = Mods::NONE;
         }
     }
 
@@ -1808,7 +1822,7 @@ impl<A: App> Program<A> {
         if touch.id == MOUSE_ID {
             self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
             self.facts.is_mouse_held = !self.mouse_buttons.is_none();
-            self.mouse_at = touch.at;
+            self.note_mouse(touch.at);
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
@@ -1885,7 +1899,7 @@ impl<A: App> Program<A> {
         if self.captured.is_some() {
             return true;
         }
-        self.mouse_at = at;
+        self.note_mouse(at);
         let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, self.mouse_buttons) };
         if self.mouse_buttons.is_none() { self.hover_sample(sample) } else { self.pointer(sample) }
     }
@@ -1908,7 +1922,7 @@ impl<A: App> Program<A> {
             self.hand_to_captured(CapturedMouse::Press(phase), t, mods);
             return true;
         }
-        self.mouse_at = at;
+        self.note_mouse(at);
         self.pointer(Touch { mods, ..Touch::mouse(phase, at, t, self.mouse_buttons) })
     }
 
@@ -2606,7 +2620,7 @@ impl<A: App> Program<A> {
     /// Returns false when no page is under the pointer.
     pub fn hover_sample(&mut self, sample: Touch) -> bool {
         if sample.id == MOUSE_ID {
-            self.mouse_at = sample.at;
+            self.note_mouse(sample.at);
         }
         if !self.stack.get(self.top()).kept.is_laid_out() {
             return false;
@@ -2630,9 +2644,16 @@ impl<A: App> Program<A> {
         self.stack.mouse_cursor()
     }
 
+    /// Keeps where the mouse is, as a sample of it said.
+    fn note_mouse(&mut self, at: PointEpx) {
+        self.mouse_at = at;
+        self.facts.mouse_at = Some(at);
+    }
+
     /// Mouse left the window: nothing is hovered. A box with `on:hover=`
     /// it was over hears that it left.
     pub fn unhover(&mut self) {
+        self.facts.mouse_at = None;
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
         self.stack.unhover(&mut heard);
         self.hand_hover_events(heard);

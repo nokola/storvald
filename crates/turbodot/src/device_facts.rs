@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
-use gogo_ui::{Epx, MOUSE_ID, Phase, PxPerEpx};
+use gogo_ui::{Epx, MOUSE_ID, Mods, Phase, PointEpx, PxPerEpx};
 
 /// A day of the calendar (`DeviceFacts::local_date`): `month` 1 to 12,
 /// `day` 1 to 31.
@@ -205,6 +205,29 @@ impl<'a> DeviceRef<'a> {
     pub fn rest_secs(&self) -> f64 {
         self.facts.rest_secs()
     }
+
+    /// Shift, Ctrl and Alt as they are held now, as the host said last
+    /// (`Program::set_mods`).
+    ///
+    /// Needed by a page that looks different while one is held, with no key
+    /// pressed and the mouse at rest: its `frame` reads them here. A frame
+    /// comes when one goes down or up.
+    pub fn mods(&self) -> Mods {
+        self.facts.mods
+    }
+
+    /// Where the mouse is in the window; `None` while it is outside, before
+    /// its first move, and while a Surface has the mouse.
+    ///
+    /// Needed with `mods`, to know what a key held is meant for while the
+    /// mouse is at rest: no `hover` comes then. And a page hears no `hover`
+    /// while the mouse is over a page in one of its boxes.
+    ///
+    /// Gotcha: it says nothing of what is over the page there (a page on top,
+    /// a menu).
+    pub fn mouse_at(&self) -> Option<PointEpx> {
+        self.facts.mouse_at
+    }
 }
 
 /// What a call into a page or into program's state reads of the program
@@ -233,6 +256,10 @@ pub(crate) struct ProgramFacts {
     /// True while a button of the mouse is held: program sets it with
     /// its own set of the mouse's buttons.
     pub(crate) is_mouse_held: bool,
+    /// Shift, Ctrl and Alt as held now (`Program::set_mods`).
+    pub(crate) mods: Mods,
+    /// Where the mouse is in the window (`DeviceRef::mouse_at`).
+    pub(crate) mouse_at: Option<PointEpx>,
 }
 
 impl ProgramFacts {
@@ -240,7 +267,7 @@ impl ProgramFacts {
     /// an empty screen at one device pixel per epx, clock at 0.
     pub(crate) fn new() -> ProgramFacts {
         let no_edges: EdgesEpx = EdgesEpx::default();
-        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false }
+        ProgramFacts { device: None, screen: Screen::of_view(SizeEpx { w: Epx(0.0), h: Epx(0.0) }, PxPerEpx(1.0), no_edges), safe: no_edges, now_secs: 0.0, last_input_secs: 0.0, fingers_down: 0, is_mouse_held: false, mods: Mods::NONE, mouse_at: None }
     }
 
     /// `DeviceRef::rest_secs`.

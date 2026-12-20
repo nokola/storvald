@@ -58,9 +58,13 @@ struct BoxLines {
     /// Each box's own line, by its number; `None` for a box the preview
     /// made (the list of a file of widgets).
     own: Vec<Option<BoxLine>>,
-    /// The lines that place a widget, with the widget's outermost box,
-    /// lowest box first, innermost widget first.
-    placings: Vec<(NodeId, BoxLine)>,
+    /// How many widgets' bodies each box's own line is in, by its number
+    /// (`WordLines::widget_depth`).
+    depths: Vec<u32>,
+    /// The lines that place a widget, with the widget's outermost box and how
+    /// many widgets' bodies the line is in: lowest box first, innermost widget
+    /// first.
+    placings: Vec<(NodeId, BoxLine, u32)>,
 }
 
 impl BoxLines {
@@ -72,15 +76,45 @@ impl BoxLines {
     /// `node`'s own line, then the lines that place it as a widget's
     /// outermost box, innermost widget first.
     fn all_of(&self, node: NodeId) -> impl Iterator<Item = &BoxLine> {
-        let at: usize = self.placings.partition_point(|(placed, _)| placed.index() < node.index());
-        self.own(node).into_iter().chain(self.placings[at..].iter().take_while(move |(placed, _)| *placed == node).map(|(_, line)| line))
+        self.own(node).into_iter().chain(self.placings_of(node).map(|(_, line, _)| line))
+    }
+
+    /// The lines that place `node` as a widget's outermost box.
+    fn placings_of(&self, node: NodeId) -> impl Iterator<Item = &(NodeId, BoxLine, u32)> {
+        let at: usize = self.placings.partition_point(|(placed, _, _)| placed.index() < node.index());
+        self.placings[at..].iter().take_while(move |(placed, _, _)| *placed == node)
+    }
+
+    /// The widget a person means who points at `node`, a box written in a
+    /// widget's body: the widget's outermost box and the line of the previewed
+    /// file that places it. Of a label in `widget EffectTile`, the line
+    /// `EffectTile btnColorize …` in the file's View.
+    ///
+    /// Of widgets placed in each other's bodies it is the one the View places
+    /// (on a page of widgets, the one the widget shown places).
+    ///
+    /// `None` for a box that this file writes where it is shown: `x` in
+    /// `Card first { Label x }` is the file's own.
+    fn widget_around(&self, page: &gogo::Page, node: NodeId) -> Option<(NodeId, BoxLine)> {
+        let mut depth: u32 = self.depths.get(node.index()).copied().unwrap_or(0);
+        let mut found: Option<(NodeId, BoxLine)> = None;
+        let mut at: NodeId = node;
+        while depth > 0 && at != NO_NODE {
+            for (placed, line, out) in self.placings_of(at) {
+                if *out < depth {
+                    (depth, found) = (*out, Some((*placed, line.clone())));
+                }
+            }
+            at = page.nodes[at.index()].parent;
+        }
+        found
     }
 
     /// The boxes line `line` of the `.gogo` file itself writes or places.
     fn boxes_of(&self, line: u32) -> impl Iterator<Item = NodeId> {
         let is_it = move |at: &BoxLine| at.file.is_none() && at.line == line;
         let own = self.own.iter().enumerate().filter(move |(_, at)| at.as_ref().is_some_and(is_it)).map(|(node, _)| NodeId::from_index(node));
-        own.chain(self.placings.iter().filter(move |(_, at)| is_it(at)).map(|(node, _)| *node))
+        own.chain(self.placings.iter().filter(move |(_, at, _)| is_it(at)).map(|(node, _, _)| *node))
     }
 }
 
@@ -100,6 +134,13 @@ const WAIT_FOR_LETTER: Duration = Duration::from_millis(4);
 /// Needed because a word half typed is a mistake at each letter: shown at
 /// once, it pushed the page down and back as the person typed.
 const MISTAKE_AFTER_SECS: f32 = 0.5;
+
+/// How long Ctrl is held with the mouse at rest over the page before Pick is
+/// on; a mouse that moves turns it on at once.
+///
+/// Needed for the keys a person types with Ctrl while the mouse lies there:
+/// the page blinked at each Ctrl+Z.
+const PICK_AFTER_CTRL_SECS: f32 = 0.2;
 
 /// How far from the last click with Pick on a click still counts as a
 /// click again at the same place: a hand that clicks over and over moves
@@ -331,9 +372,10 @@ fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_wid
     for node in compiled.page.node_ids() {
         let line: u32 = compiled.page.nodes[node.index()].line;
         lines.own.push(if line == 0 { None } else { line_in(compiled.file_of(node), line) });
-        for (file, line) in compiled.word_lines.placing_lines(node) {
-            if let Some(at) = line_in(Some(file).filter(|file| !file.is_empty()), line) {
-                lines.placings.push((node, at));
+        lines.depths.push(compiled.word_lines.widget_depth(node));
+        for placing in compiled.word_lines.placing_lines(node) {
+            if let Some(at) = line_in(Some(placing.file).filter(|file| !file.is_empty()), placing.line) {
+                lines.placings.push((node, at, placing.depth));
             }
         }
     }
@@ -664,6 +706,18 @@ enum Due {
     Changed,
 }
 
+/// What has the preview in Pick mode: the mouse points at boxes and presses
+/// none of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Picking {
+    Off,
+    /// The Pick button: until it is turned off.
+    ByButton,
+    /// Ctrl, held with the mouse over the page: until it is let go or the
+    /// mouse leaves.
+    ByCtrl,
+}
+
 /// The page made by one `.gogo` file, beside its text.
 pub struct PreviewPage {
     /// The project's folder.
@@ -699,7 +753,12 @@ pub struct PreviewPage {
     /// The outlines are to follow `line_shown` once the page of what was
     /// typed is there (`show_line`).
     are_marks_due: bool,
-    /// The box under the mouse while Pick is on.
+    /// Whether Pick is on, and what turned it on.
+    picking: Picking,
+    /// While Ctrl is held over the page and Pick is not on yet: where the
+    /// mouse was when that began, and for how many seconds (`follow_ctrl`).
+    ctrl_held: Option<(PointEpx, f32)>,
+    /// The box the first click at the mouse's place picks, while Pick is on.
     hovered: Option<NodeId>,
     /// Where the last click with Pick on was, in the window: a click again
     /// there picks the next box under it (`box_to_pick`).
@@ -747,7 +806,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -854,25 +913,52 @@ impl PreviewPage {
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
     }
 
-    /// The box of the page drawn at `at`, a point of the window, or the
-    /// nearest box around it that a line of a file wrote.
-    fn box_with_line(&self, host: &mut Host<AppState>, at: PointEpx) -> Option<NodeId> {
-        let mut found: Option<NodeId> = None;
+    /// The box the first click with Pick on at `at`, a point of the window,
+    /// picks, and the line it goes to. Of the top box there that shows
+    /// something of its own or takes a press (a `Layers` over the whole page
+    /// that holds one button in its corner is passed over), else of the top
+    /// one:
+    ///
+    /// 1. the widget it is in, by the line of this file that places it
+    ///    (`BoxLines::widget_around`);
+    /// 2. else the box that takes a press there, when it holds the top box: a
+    ///    Button, not its label. A box that only scrolls is passed over, or a
+    ///    click on any text of a long page would pick its Scroll;
+    /// 3. else the top box.
+    ///
+    /// Needed because the top box is rarely the one a person means: of a tile,
+    /// it is a label in the body of `widget EffectTile`, on a line that every
+    /// tile shares (docs/todo-gogo-tools.md/GT62).
+    fn first_pick(&self, host: &mut Host<AppState>, at: PointEpx) -> Option<(NodeId, BoxLine)> {
+        let mut found: Option<(NodeId, BoxLine)> = None;
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
-            found = host.ui.box_at(at).and_then(|node| self.written_box(&host.ui.page, node));
+            let page: &gogo::Page = &host.ui.page;
+            let pick_of = |node: NodeId| self.widget_of_or_own(page, node);
+            let mut under: Vec<NodeId> = Vec::new();
+            host.ui.boxes_at(at, &mut under);
+            let pressed: Option<NodeId> = host.ui.hit(at).filter(|node| !page.nodes[node.index()].kind.is_scroller());
+            let top: Option<&NodeId> = under.iter().find(|node| Some(**node) == pressed || host.ui.shows_itself(**node)).or(under.first());
+            let Some(top) = top.and_then(|node| self.written_box(page, *node)) else { return };
+            let pressed: Option<NodeId> = pressed.filter(|node| page.is_under(top, *node)).and_then(|node| self.written_box(page, node));
+            found = self.lines.widget_around(page, top).or_else(|| pick_of(pressed?)).or_else(|| pick_of(top));
         });
         found
     }
 
+    /// The widget `node` is in by the line that places it
+    /// (`BoxLines::widget_around`), else `node` by its own.
+    fn widget_of_or_own(&self, page: &gogo::Page, node: NodeId) -> Option<(NodeId, BoxLine)> {
+        self.lines.widget_around(page, node).or_else(|| Some((node, self.lines.own(node)?.clone())))
+    }
+
     /// The box a click with Pick on at `at` picks, and the line it goes
-    /// to: the top box with a line there, and on a click again at the
-    /// place of the last one, the next line under the one picked, back to
-    /// the top after the lowest. A widget's outermost box comes with its
-    /// own line, then the lines that place the widget.
+    /// to: `first_pick`, and on a click again at the place of the last one
+    /// the next of the others there, from the top box down, then the first
+    /// again. A widget's outermost box comes with its own line, then the
+    /// lines that place the widget.
     ///
-    /// Needed so every box under the mouse can be picked: a parent its
-    /// child fills, a picture under a label, the line `EffectTile
-    /// btnColorize …` that places a widget.
+    /// Needed so every box under the mouse can be picked: a label in a
+    /// Button, a parent its child fills, a picture under a label.
     fn box_to_pick(&mut self, host: &mut Host<AppState>, at: PointEpx) -> Option<(NodeId, BoxLine)> {
         let is_again: bool = self.last_click.is_some_and(|last| last.distance_to(at) <= CLICK_AGAIN_EPX);
         self.last_click = Some(at);
@@ -888,7 +974,9 @@ impl PreviewPage {
                 }
             }
         });
-        let picks: Vec<(NodeId, &BoxLine)> = written.iter().flat_map(|node| self.lines.all_of(*node).map(|line| (*node, line))).collect();
+        let first: (NodeId, BoxLine) = self.first_pick(host, at)?;
+        let others = written.iter().flat_map(|node| self.lines.all_of(*node).map(|line| (*node, line))).filter(|(node, line)| (*node, *line) != (first.0, &first.1));
+        let picks: Vec<(NodeId, &BoxLine)> = std::iter::once((first.0, &first.1)).chain(others).collect();
         let at_picked: Option<usize> = self.picked.zip(self.picked_line.as_ref()).filter(|_| is_again).and_then(|(picked, line)| picks.iter().position(|(node, at)| *node == picked && *at == line));
         picks.get(at_picked.map_or(0, |at| (at + 1) % picks.len())).map(|(node, line)| (*node, (*line).clone()))
     }
@@ -915,6 +1003,10 @@ impl PreviewPage {
         self.picked = node;
         self.picked_line = None;
         host.ui.runtime.pick(NAMES.shown_as, ShownAs::AsRest);
+        // Nobody reads the readout or presses a tool with Ctrl held: the
+        // mouse would leave the page. And a readout that comes and goes moves
+        // the page under the mouse.
+        let node: Option<NodeId> = node.filter(|_| self.picking != Picking::ByCtrl);
         host.ui.set_visible(NAMES.state_tools, node.is_some());
         // Each layout of the page tells why the box has its size; the
         // readout shows it (`show_why`).
@@ -958,18 +1050,61 @@ impl PreviewPage {
         }
     }
 
-    /// Pick on or off: the cover over the page that takes the mouse
+    /// Turns Pick on or off: the cover over the page that takes the mouse
     /// shows while it is on. Off, no box is picked and none has an outline:
     /// the page shows as it is. The line's comes back when the selection in
     /// the text moves.
-    fn set_picking(&mut self, host: &mut Host<AppState>, is_on: bool) {
+    ///
+    /// Gotcha: Ctrl let go with nothing picked leaves the line's outline. It
+    /// may have been held for a key (Ctrl+S) with the mouse at rest there.
+    fn set_picking(&mut self, host: &mut Host<AppState>, picking: Picking) {
+        let was: Picking = std::mem::replace(&mut self.picking, picking);
+        let is_on: bool = picking != Picking::Off;
         host.ui.set_checked(NAMES.pick, is_on);
         host.ui.set_visible(NAMES.picker, is_on);
         self.last_click = None;
-        if !is_on {
-            self.hovered = None;
+        if is_on {
+            return;
+        }
+        self.hovered = None;
+        if was == Picking::ByCtrl && self.picked.is_none() {
+            self.mark_boxes(host);
+        } else {
             self.line_shown = None;
             self.pick_box(host, None);
+        }
+    }
+
+    /// Pick is on while Ctrl is held with the mouse over the page, unless its
+    /// button has it on.
+    ///
+    /// Needed here in each frame: the page shown has the mouse, and this one
+    /// hears nothing of it, nor of Ctrl alone. With the mouse at rest it waits
+    /// for `PICK_AFTER_CTRL_SECS`.
+    fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        if self.picking == Picking::ByButton {
+            self.ctrl_held = None;
+            return;
+        }
+        let is_over = |at: &PointEpx| host.ui.layout().is_some_and(|layout| layout.rect(NAMES.pane).contains(*at));
+        let Some(at) = host.device.mouse_at().filter(|_| host.device.mods().ctrl).filter(is_over) else {
+            self.ctrl_held = None;
+            if self.picking == Picking::ByCtrl {
+                self.set_picking(host, Picking::Off);
+            }
+            return;
+        };
+        if self.picking == Picking::ByCtrl {
+            return;
+        }
+        let (began_at, secs): (PointEpx, f32) = self.ctrl_held.map_or((at, 0.0), |(began_at, secs)| (began_at, secs + dt_sec));
+        self.ctrl_held = Some((began_at, secs));
+        if began_at != at || secs >= PICK_AFTER_CTRL_SECS {
+            self.ctrl_held = None;
+            self.set_picking(host, Picking::ByCtrl);
+            // The mouse may be at rest: no hover says where it is.
+            self.hovered = self.first_pick(host, at).map(|(node, _)| node);
+            self.mark_boxes(host);
         }
     }
 
@@ -1166,6 +1301,7 @@ impl Page<AppState> for PreviewPage {
         };
         self.follow_file(host, wait);
         self.follow_held(host, dt_sec);
+        self.follow_ctrl(host, dt_sec);
         // What was typed is in no file of this page.
         if self.are_marks_due && !self.is_behind(host.app) {
             self.are_marks_due = false;
@@ -1176,7 +1312,7 @@ impl Page<AppState> for PreviewPage {
     /// The typing is asked for too: a file's page may have changed its text in
     /// this frame after this one looked.
     fn needs_frames(&self, app: &AppState) -> bool {
-        self.is_behind(app)
+        self.is_behind(app) || self.ctrl_held.is_some()
     }
 
     /// The page shown beside the file was laid out, or this pane was: the
@@ -1199,7 +1335,7 @@ impl Page<AppState> for PreviewPage {
                 self.show_screen(host);
                 Self::keep_look(host, |look| look.orientation = PreviewOrientation::from(orientation));
             }
-            Handler::PickToggled(is_on) => self.set_picking(host, is_on),
+            Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
             // The box picked, held in the state picked.
             Handler::StateForced(shown) => {
                 let Some(picked) = self.picked else { return };
@@ -1218,7 +1354,7 @@ impl Page<AppState> for PreviewPage {
             }
             Handler::PickHovered => {
                 let hovered: Option<NodeId> = match event.kind {
-                    EventKind::Hover(HoverPhase::Over, sample) => self.box_with_line(host, picker_origin(host) + sample.at),
+                    EventKind::Hover(HoverPhase::Over, sample) => self.first_pick(host, picker_origin(host) + sample.at).map(|(node, _)| node),
                     _ => None,
                 };
                 if hovered != self.hovered {

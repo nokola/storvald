@@ -25,7 +25,7 @@ use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::outlines::Outlines;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
-use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, resolve};
+use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, resolve, shows_itself};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 use gogo_ui::{SizeEpx, SizePx, SizeStory};
 
@@ -1417,6 +1417,15 @@ impl PageUi {
     /// at the same place goes on to the box under the one it picked.
     pub fn boxes_at(&self, at: PointEpx, out: &mut Vec<NodeId>) {
         boxes_at(&self.page, self.kept.frame(), self.to_page(at), out);
+    }
+
+    /// Whether `node` shows something of its own: words, a picture, a
+    /// control, a plate or a border. A box that only places others does not.
+    ///
+    /// Needed by a tool that points at what a person sees (`boxes_at` lists
+    /// the boxes that show nothing too).
+    pub fn shows_itself(&self, node: impl NodeName) -> bool {
+        shows_itself(&self.page, self.kept.frame(), node.node())
     }
 
     /// Gives the keyboard to `node` of this page alone (`Host::focus`).

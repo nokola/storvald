@@ -86,7 +86,7 @@ View chatPage background=$back {
             Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
             Row width=fill, spacing=8 {
                 Input prompt width=fill, multiline=true, commit_on_enter=true, max_height=220, font_size=14,
-                    placeholder_text="Message Claude (Shift+Enter for a new line)", on:key=PromptKey
+                    placeholder_text="Message Claude (Shift+Enter for a new line)", on:key=PromptKey, on:edit=PromptTyped
                 Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
                 Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
             }

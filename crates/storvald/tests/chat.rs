@@ -16,7 +16,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::ui::chat_page;
 use storvald::AppState;
 use turbodot::Program;
-use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, PointEpx, PropKey, RectEpx};
+use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of a chat's page.
@@ -525,6 +525,85 @@ fn a_conversation_held_elsewhere_goes_on_here() {
     until(&mut again, |program| talk(program, &other).contains("is in Claude Code"));
     say(&mut again, "Go on");
     assert_eq!(place.programs.chat(1).arg_after("--resume").as_deref(), Some("b-2"));
+}
+
+/// A press on a session's row opens its chat as a file that is looked at: the
+/// next press takes its place, and what was made for the look goes with it. A
+/// letter typed in the chat keeps it, and so does a double press on its row.
+/// A look leaves the row as it was: the second press lands on it too.
+/// Each session's row has Claude's icon.
+///
+/// Red when each press opens one more tab, a look leaves a session in the
+/// project, a chat that is typed in gives way to the next press, or a row has
+/// no icon.
+#[test]
+fn a_press_on_a_session_is_a_look() {
+    let place: Place = Place::new("chat_look", &["main.rs"]);
+    for (id, words) in [("a-1", "Make the boss fire"), ("c-3", "Draw the moon")] {
+        place.keep_conversation(id, &[said_elsewhere("user", words, "2026-12-15T09:12:08.254Z"), said_elsewhere("assistant", "Done.", "2026-12-15T09:13:08.254Z")]);
+    }
+    let mut program: Program<AppState> = place.start_and_look();
+    until(&mut program, |program| working_on(program).len() == 3);
+    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    let conversation = |id: &str| RowKey::Conversation(id.to_string());
+    let has_row = |program: &Program<AppState>, key: &RowKey| page(program).side_rows().iter().any(|row| row.key == *key);
+    let picked = |program: &Program<AppState>| content(program).selected_keys(PROJECT.lists);
+    let rows: Vec<RowKey> = page(&program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Conversation(_))).map(|row| row.key.clone()).collect();
+    assert_eq!(rows.len(), 2);
+    for key in &rows {
+        let ui: &PageUi = content(&program);
+        let row: NodeId = ui.rows(PROJECT.rows).into_iter().find(|row| ui.row_key(*row) == Some(&ItemKey::from(key))).expect("its row");
+        let icons: Vec<_> = ui.page.descendants(row).filter(|node| ui.page.nodes[node.index()].kind == Kind::Image && rect(&program, *node).w > Epx::ZERO).map(|node| ui.kept.frame().look().prop(&ui.page, node, PropKey::Source)).collect();
+        assert_eq!(icons, [Some(PropValue::VImage(storvald::ui::assets::icons::CLAUDE))], "{key:?}");
+    }
+
+    tap(&mut program, &conversation("a-1"));
+    let [first] = place.sessions().try_into().expect("one session's folder");
+    until(&mut program, |program| talk(program, &first).contains("Make the boss fire"));
+    assert_eq!((page(&program).open_files(), page(&program).temporary_files()), (&[chat_path(&first)][..], &[chat_path(&first)][..]), "looked at");
+    assert_eq!(picked(&program), [ItemKey::from(&conversation("a-1"))], "its row stays the one it was");
+    tap(&mut program, &conversation("c-3"));
+    let [second] = place.sessions().try_into().expect("the first one's folder went with its tab");
+    until(&mut program, |program| talk(program, &second).contains("Draw the moon"));
+    assert_eq!(page(&program).open_files(), [chat_path(&second)], "in the same tab");
+    assert!(has_row(&program, &conversation("a-1")), "held where it was");
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!((page(&program).open_files(), place.sessions().len()), (&["main.rs".to_string()][..], 0), "a file takes its place too");
+
+    // Typed in.
+    tap(&mut program, &conversation("a-1"));
+    let [first] = place.sessions().try_into().expect("one session's folder");
+    until(&mut program, |program| talk(program, &first).contains("Make the boss fire"));
+    program.key(Key::Char('F'), Mods::NONE);
+    frame(&mut program);
+    assert!(page(&program).temporary_files().is_empty(), "kept");
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::EarlierSession(first.clone()))], "a session of the project now");
+    assert!(!has_row(&program, &conversation("a-1")));
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!(page(&program).open_files(), [chat_path(&first), "main.rs".to_string()]);
+    assert_eq!(chat_ui(&program, &first).text_of(CHAT.prompt), Some("F"));
+
+    // Looked at, left for a kept one, and come back to.
+    tap(&mut program, &conversation("c-3"));
+    let looked_at: Vec<String> = page(&program).open_files().to_vec();
+    tap(&mut program, &RowKey::EarlierSession(first.clone()));
+    tap(&mut program, &conversation("c-3"));
+    assert_eq!((page(&program).open_files(), place.sessions().len()), (&looked_at[..], 2), "the chat it has");
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!(place.sessions(), std::slice::from_ref(&first));
+
+    // A double press.
+    let at: PointEpx = row_rect(&program, &conversation("c-3")).center();
+    for t in [1000.0, 1000.2] {
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+        frame(&mut program);
+    }
+    let kept: String = place.sessions().into_iter().find(|session| *session != first).expect("a second session");
+    assert_eq!((page(&program).open_files(), page(&program).temporary_files().len()), (&[chat_path(&first), chat_path(&kept)][..], 0), "kept by the second press");
+    assert_eq!(picked(&program), [ItemKey::from(&RowKey::EarlierSession(kept))]);
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    assert_eq!((page(&program).open_files().len(), place.sessions().len()), (3, 2));
 }
 
 /// A chat closed before anything was said leaves no row and no folder.

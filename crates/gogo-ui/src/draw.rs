@@ -1904,6 +1904,72 @@ pub fn boxes_at(page: &Page, f: Frame<'_>, at: PointEpx, out: &mut Vec<NodeId>) 
     });
 }
 
+/// Whether the box `id` shows something of its own on the drawn frame `f`:
+/// its words, its picture, a control, a plate or a border. A box that only
+/// places others (a `Layers`, a `Column`, a Panel with no `background=`)
+/// shows nothing, and neither does one that is see-through all the way.
+///
+/// Needed by a tool that points at what a person sees: a `Layers` that
+/// covers a whole page to hold one button in its corner is the top box
+/// everywhere on it (`boxes_at`).
+pub fn shows_itself(page: &Page, f: Frame<'_>, id: NodeId) -> bool {
+    let res: &Resolved = f.look();
+    let mut around: NodeId = id;
+    while around != NO_NODE {
+        if own_opacity(page, res, around) <= 0.0 {
+            return false;
+        }
+        around = res.placed_parent(page, around);
+    }
+    let has_color = |key: PropKey| res.color(page, id, key).is_some_and(|color| color.0[3] != 0);
+    let has_border: bool = res.length(page, id, PropKey::BorderThickness).is_some_and(|border| border > Epx::ZERO) && has_color(PropKey::BorderColor);
+    if has_border || has_color(PropKey::Background) {
+        return true;
+    }
+    let kind: Kind = page.nodes[id].kind;
+    match kind {
+        Kind::Rectangle | Kind::Circle => has_color(PropKey::Color),
+        _ => !places_only(kind),
+    }
+}
+
+/// Whether a box of `kind` draws nothing but a plate that its line asks for:
+/// it places what it holds.
+fn places_only(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::View
+            | Kind::Panel
+            | Kind::Column
+            | Kind::Row
+            | Kind::Flow
+            | Kind::Layers
+            | Kind::Scroll
+            | Kind::Grid
+            | Kind::GridRow
+            | Kind::Tiles
+            | Kind::List
+            | Kind::ListItem
+            | Kind::Repeat
+            | Kind::Gap
+            | Kind::Skip
+            | Kind::Slot
+            | Kind::Seat
+            | Kind::Empty
+            | Kind::Custom
+            | Kind::Choice
+            | Kind::Popup
+            | Kind::Run
+            | Kind::Tabs
+            | Kind::Tab
+            | Kind::Tree
+            | Kind::TreeItem
+            | Kind::Dock
+            | Kind::Pane
+            | Kind::Toolbar
+    )
+}
+
 /// Runs `walk` over the places `f` is drawn at: each box's rectangle as
 /// an anim moves it, and, while some box is turned, the point each node's
 /// test reads.
