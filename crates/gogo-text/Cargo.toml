@@ -8,7 +8,7 @@ readme = "../../README.md"
 # repository, which a crates.io package does not carry, so they stay out
 # of the package (`scripts/test-packages.sh` checks that `cargo test`
 # passes on it).
-exclude = ["tests/baselines.rs", "tests/caret_places.rs", "tests/text_engine.rs", "tests/rich_text.rs"]
+exclude = ["tests/baselines.rs", "tests/caret_places.rs", "tests/document_code.rs", "tests/text_engine.rs", "tests/rich_text.rs"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true

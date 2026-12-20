@@ -1878,6 +1878,18 @@ ideas, and what the code says:
     instructions in a dock drop, where each press of the mouse reads the
     system's double click time (`Program::pointer`). No allocation count
     moved. PENDING - the `memcmp` callers, with the rises above.
+  - RED 2026-12-19, GitHub's run of `53b5be5` (Ctrl+click on a name, squares
+    beside colors), against `221b52a`: a Splitter's drag step +0.70 %
+    (7,582,085 to 7,634,842) and the dock's +0.79 % (8,431,449 to 8,497,897):
+    the search for a pane's bar (`splitter::bar_of_pane`) is a function of its
+    own now, 40,000 to 59,000 instructions, where it was inside
+    `Lay::pane_limits`, which grew too; a dock drop +0.84 % (2,202,524 to
+    2,221,057), `memcmp` +16,982; the list's page opened again +0.46 %,
+    `memcpy` +25,795 and `pane_limits` +13,650; a page's compile +0.42 %,
+    `memcmp` and the lexer. The push changed none of these functions; a compile
+    makes 1 allocation more (`Compiled::written_names`). Eighteen counts fell,
+    the most a still frame, by 2.7 %. PENDING - `#[inline]` on `bar_of_pane`,
+    measured, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
