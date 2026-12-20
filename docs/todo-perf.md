@@ -2114,8 +2114,21 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     later". No trial was built.
   - Measured again 2026-12-20, after `DropDown`, "Layout" and the list of
     words, against `c6b3b37` in turns, 2 times 8 starts each: a `.gogo` file
-    80 ms against 79, five files 96 against 96, one tiny file 50. No change;
-    the PC gives both more than it did on 2026-12-19.
+    80 ms against 79, five files 96 against 96. No change.
+  - Why 96 there and 87 on 2026-12-19 at 23:44: mostly the PC, 2 ms at most
+    the code. Three builds in turns on 2026-12-20 at 10:00, 21 starts each
+    (3 rounds of 8, each round's first left out), on screen, the median with
+    the least and the most:
+
+    | Open | `c61c4b5`, the code of 23:44 | `c6b3b37`, text keeps its place (RT8.17) | `84ea4ad`, the one of 96 ms |
+    |---|---|---|---|
+    | one tiny file | 60 (56 to 71) | 60 (55 to 62) | 60 (58 to 63) |
+    | five tiny files | 62 (57 to 66) | 62 (59 to 65) | 63 (60 to 65) |
+    | five files | 90 (86 to 93) | 90 (85 to 93) | 92 (89 to 97) |
+
+    The very program that gave 96 at 03:40 gives 92 here, and `c6b3b37`, 95
+    and 97 then, gives 90. So two times measured at different hours differ by
+    5 ms with the same program: compare builds in turns only.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
