@@ -7,7 +7,8 @@ metadata:
 
 A push to `main` is checked on GitHub by two workflows: `test` (Windows,
 Linux, macOS, and the crates' packages) and `perf` (instruction counts).
-Read both when they are over.
+Read both when they are over, in the background: nothing waits for
+them (`.claude/rules/ai/github-jobs-checked-async.md`).
 
 **Why:** the work is done on one Windows PC. From `f494446` to `2818bb4`
 (2026-12-18, 16 pushes) `test` was red and nobody looked: three tests
