@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit a74fb9abffbeed308b06b86cedc0bf0e514a3737: instructions by function, 62522 in all.
+# `slider_drag_step` at commit 84ea4ad61d2a2cbe3a1d35e1ed81423f5787e0dd: instructions by function, 62532 in all.
 # A function's own code only: what it calls is counted at the called function.
 13978 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,9 +22,9 @@
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 301 <gogo_ui::runtime::Resolved>::follow
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
-274 __memcmp_avx2_movbe
+281 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
-216 <gogo_ui::runtime::Runtime>::frame_retained
+215 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 199 <gogo_ui::layout::LayoutCache>::patch
@@ -97,8 +97,8 @@
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 32 <gogo_ui::runtime::Resolved>::num_by_id
 30 gogo_ui::input::value_of
+29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 22 <gogo_ui::runtime::Runtime>::follow_value_with
 22 <turbodot::pages::PageStack>::get_mut
