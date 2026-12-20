@@ -39,6 +39,9 @@ pub struct StandIn {
     /// The programs over another: `(7, 100)` was started by the one with the
     /// id 100.
     pub over: Mutex<Vec<(u32, u32)>>,
+    /// Whether its consoles write their screen again after a new size: a test
+    /// does it then, as Windows' console would.
+    pub shows_consoles_again: std::sync::atomic::AtomicBool,
     /// Why no program starts in a terminal. Empty: it does.
     pub no_console: Mutex<String>,
     /// The chats' `claude`s that were started, in their order.
@@ -66,6 +69,9 @@ pub struct ConsoleProgram {
     pub start: ProgramStart,
     /// How large its console is, each size it had.
     pub sizes: Arc<Mutex<Vec<(u16, u16)>>>,
+    /// Whether a test has it write its screen again after a new size, as
+    /// Windows' console does.
+    shows_itself_again: bool,
     /// What it heard of its keyboard and its mouse.
     heard: Arc<Mutex<Vec<u8>>>,
     /// Its terminal. `None`: it has ended, or its console was closed.
@@ -110,6 +116,10 @@ impl Console for StandInConsole {
 
     fn resize(&self, size: ConsoleSize) {
         self.program.sizes.lock().unwrap().push((size.columns, size.lines));
+    }
+
+    fn shows_itself_again(&self) -> bool {
+        self.program.shows_itself_again
     }
 }
 
@@ -210,7 +220,7 @@ impl Programs for StandIn {
             return Err(why_not);
         }
         let mut started = self.started.lock().unwrap();
-        let program = ConsoleProgram { start: start.clone(), sizes: Arc::new(Mutex::new(vec![(size.columns, size.lines)])), heard: Arc::default(), hear: Arc::new(Mutex::new(Some(hear))) };
+        let program = ConsoleProgram { start: start.clone(), sizes: Arc::new(Mutex::new(vec![(size.columns, size.lines)])), shows_itself_again: self.shows_consoles_again.load(std::sync::atomic::Ordering::Relaxed), heard: Arc::default(), hear: Arc::new(Mutex::new(Some(hear))) };
         started.push(program.clone());
         Ok(Box::new(StandInConsole { pid: 99 + started.len() as u32, program }))
     }

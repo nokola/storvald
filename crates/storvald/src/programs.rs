@@ -55,6 +55,10 @@ pub trait Console: Send {
     fn write(&self, bytes: Vec<u8>);
 
     fn resize(&self, size: ConsoleSize);
+
+    /// Whether it writes all of its screen again after `resize`. Windows'
+    /// console does.
+    fn shows_itself_again(&self) -> bool;
 }
 
 /// What a page asks of the programs beside Storvald.
@@ -423,6 +427,10 @@ impl Console for OsConsole {
 
     fn resize(&self, size: ConsoleSize) {
         self.ask(ToConsole::Resize(size));
+    }
+
+    fn shows_itself_again(&self) -> bool {
+        cfg!(windows)
     }
 }
 

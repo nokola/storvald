@@ -5,7 +5,7 @@
 //! font, as wide as it likes, is drawn alone at its own place, so it moves
 //! none after it; lines and boxes are drawn by `terminal_signs`.
 
-use alacritty_terminal::Term;
+use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::selection::SelectionRange;
@@ -17,6 +17,7 @@ use turbodot::TextPx;
 use turbodot::prelude::{Epx, Px, PxPerEpx};
 
 use crate::programs::ConsoleSize;
+use crate::terminal_lines::Lines;
 use crate::terminal_signs;
 
 /// The font of the letters, and what its name ends in for the others: bold
@@ -146,18 +147,18 @@ fn place(letter: SizeEpx, column: usize, line: usize, columns: usize) -> RectEpx
     RectEpx { x: PAD + letter.w * column as f32, y: PAD + letter.h * line as f32, w: letter.w * columns as f32, h: letter.h }
 }
 
-/// The scroll thumb of `term` in a Surface of the size `size`. `None` while
-/// no line scrolled away.
-pub fn thumb<T>(term: &Term<T>, size: SizeEpx) -> Option<RectEpx> {
+/// The scroll thumb of `lines` in a Surface of the size `size`. `None` while
+/// all of them are in view.
+pub fn thumb<E: EventListener>(lines: &Lines<E>, size: SizeEpx) -> Option<RectEpx> {
     const WIDTH: Epx = Epx(6.0);
     const LEAST: Epx = Epx(28.0);
-    let history: usize = term.grid().history_size();
-    if history == 0 {
+    let furthest: f32 = lines.furthest_back() as f32;
+    if furthest == 0.0 {
         return None;
     }
-    let lines: f32 = term.screen_lines() as f32;
-    let h: Epx = (size.h * (lines / (lines + history as f32))).max(LEAST).min(size.h);
-    let y: Epx = (size.h - h) * (1.0 - term.grid().display_offset() as f32 / history as f32);
+    let in_view: f32 = lines.term().screen_lines() as f32;
+    let h: Epx = (size.h * (in_view / (in_view + furthest))).max(LEAST).min(size.h);
+    let y: Epx = (size.h - h) * (1.0 - lines.back() as f32 / furthest);
     Some(RectEpx { x: size.w - WIDTH - Epx(4.0), y, w: WIDTH, h })
 }
 
@@ -311,9 +312,10 @@ impl Letters<'_, '_> {
     }
 }
 
-/// Draws the letters of `term` in view, each as large as `letter`.
+/// Draws the letters of `lines` in view, each as large as `letter`.
 /// `is_focused`: it has the keyboard, and its cursor is filled.
-pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, letter: SizeEpx, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+pub fn draw<E: EventListener>(lines: &Lines<E>, letter: SizeEpx, is_focused: bool, out: &mut SurfaceCommands<'_>) {
+    let term = lines.term();
     let content = term.renderable_content();
     let shape: CursorShape = match content.cursor.shape {
         CursorShape::Hidden => CursorShape::Hidden,
@@ -360,7 +362,7 @@ pub fn draw<T: alacritty_terminal::event::EventListener>(term: &Term<T>, letter:
             CursorShape::Block | CursorShape::Hidden => {}
         }
     }
-    if let Some(rect) = thumb(term, SizeEpx { w: out.width(), h: out.height() }) {
+    if let Some(rect) = thumb(lines, SizeEpx { w: out.width(), h: out.height() }) {
         out.draw(Draw::Quad { rect, color: THUMB, corner: rect.w / 2.0, border: Epx::ZERO, border_color: NONE });
     }
 }

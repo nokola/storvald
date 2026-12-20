@@ -112,7 +112,8 @@ sub-line.
 | CL57 | A file opened in one group of tabs closes the one that was looked at in another | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL58 | A press on a session opens one more tab, where a file's is looked at first | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL59 | A todo file is "Done" by its name, not by how much of it is done | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
-| CL60 | A terminal's text moves up as its pane is resized | <span style='color:red'>TODO</span>, next |
+| CL60 | A terminal's text moves up as its pane is resized | <span style='color:orange'>PENDING</span> - the user's eyes on it |
+| CL61 | Terminals come back at the next start | <span style='color:red'>TODO</span>, after CL60 |
 
 ## How Storvald runs Claude Code
 
@@ -1516,7 +1517,7 @@ user's PC:
     files with Todos and "Done" open 59 ms and 59 ms, one small file 58 and
     57 ms, five files 90 and 88 ms.
 
-- <span style='color:red'>TODO</span> **CL60: A terminal's text moves up as its pane is resized.**
+- <span style='color:orange'>PENDING</span> **CL60: A terminal's text moves up as its pane is resized.**
   The user, 2026-12-20, of the same in the editor (RT8.17 in
   [todo-richtext.md](todo-richtext.md)): "similar issue with terminal I think".
   USER SEES: a pane made narrower, and the first lines of the terminal go up
@@ -1534,6 +1535,34 @@ user's PC:
     own around the resize: the empty rows under the cursor are used up before
     a row goes into the history, and a view that is scrolled back keeps its
     first line. What the console writes after the resize has to fit it.
+  - The user, 2026-12-20, with two pictures of an `ls`: "after size smaller
+    and then larger again - top lines are lost. wondering if we can have some
+    terminal history e.g. 2000 lines or something similar to VS code". 10,000
+    lines were kept all along; the resize destroyed them.
+  - FOUND 2026-12-20, read off a real console: Windows' keeps its screen
+    alone. A higher one gets blank lines at its end, and after each new size
+    it writes its whole screen again, from the top. `alacritty_terminal` had
+    just filled the higher screen with the last lines of the history, which
+    were written over. And while a pane is dragged, the screen for one size
+    came after the next size was set, so lines were folded twice.
+  - BUILT 2026-12-20 (`terminal_lines`): the screen goes as the console's
+    does, so nothing is written over. A higher pane shows lines that scrolled
+    away in place of the blank ones by being scrolled up, so it looks as it
+    did before. Blank lines under the text are used up before one scrolls
+    away; a view scrolled back keeps its first line; a cleared screen shows
+    blank. The console gets the next size when it has shown its screen for the
+    one before, or after 0.1 s. A width step over 10,000 lines takes 1.3 ms.
+    Not so: a long line whose beginning the console has forgotten stays cut
+    there, in the history. Tests in `terminal_lines`, one of them with random
+    sizes; `no_line_is_lost_as_a_pane_is_dragged` (a real console),
+    `a_console_gets_one_size_at_a_time`; 16 red checks went red.
+
+- <span style='color:red'>TODO</span> **CL61: Terminals come back at the next start.**
+  The user, 2026-12-20: "terminal windows are not restored - restore the
+  tabs, possibly the text too (or at least some of it). restore in a way that
+  keeps startup perf and first draw perf".
+  USER SEES: the files of a project open again at the next start, and the
+  terminals that stood beside them are gone.
 
 ## Questions for the user
 

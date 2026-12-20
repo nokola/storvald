@@ -9,7 +9,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use place::*;
-use storvald::AppState;
+use storvald::{AppState, WINDOW_SIZE_EPX};
 use storvald::claude_code::ProgramStart;
 use storvald::open_tabs::OpenTabs;
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
@@ -614,6 +614,98 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     let why: String = programs.start_on_console(&missing, ConsoleSize { columns: 80, lines: 24 }, Box::new(move |said: FromConsole| drop(to_us.send(said)))).map(|console: Box<dyn Console>| console.pid()).expect_err("there is none");
     assert!(why.contains("storvald-has-no-such-program"), "{why}");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A real console of this PC under a pane that is dragged narrower and lower,
+/// and back (docs/todo-claude.md/CL60): each line its shell wrote is there
+/// once, in its order, and the pane shows what it did.
+///
+/// Red when a higher pane takes back the lines that scrolled away (Windows'
+/// console writes its own screen over them), or each size of a drag is given
+/// before the console has answered the one before.
+#[test]
+fn no_line_is_lost_as_a_pane_is_dragged() {
+    const LINES: usize = 30;
+    let (shell, counts): (&str, String) = if cfg!(windows) { ("cmd.exe", format!("for /l %i in (1,1,{LINES}) do @echo line %i.\r")) } else { ("sh", format!("i=1; while [ $i -le {LINES} ]; do echo line $i.; i=$((i+1)); done\r")) };
+    let start: ProgramStart = ProgramStart { program: shell.into(), args: Vec::new(), folder: std::env::temp_dir(), left_out: Vec::new() };
+    let programs: OsPrograms = OsPrograms::default();
+    let terminal: Arc<Terminal> = Terminal::new(std::env::temp_dir(), 0, start, "shell", String::new(), None, None);
+    let wait = |what: &str, is_it: &dyn Fn() -> bool| {
+        let started: std::time::Instant = std::time::Instant::now();
+        while !is_it() {
+            assert!(started.elapsed() < Duration::from_secs(30), "{what}: {}", terminal.text());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let pane = |columns: usize, lines: usize| SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32);
+    let fit = |size: SizeEpx| terminal.fit(&programs, size, PxPerEpx(1.0));
+    // As its page does in the frames after a drag.
+    let comes_to_rest = || {
+        wait("it has its pane's size", &|| terminal.follow_pane() || !terminal.is_behind_its_pane());
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    fit(pane(100, 40));
+    wait("it says who it is", &|| !terminal.text().is_empty());
+    counts.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
+    let last: String = format!("line {LINES}.");
+    wait("it counts", &|| terminal.text().lines().rev().take(4).skip(1).any(|line| line == last));
+    let before: String = terminal.text();
+
+    for step in (0..32).chain((0..32).rev()) {
+        fit(pane(100 - step, 40 - step));
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    comes_to_rest();
+    assert_eq!(terminal.text(), before);
+    // All there is, in one pane.
+    fit(pane(100, 120));
+    comes_to_rest();
+    let there: Vec<String> = terminal.text().lines().filter(|line| line.starts_with("line ")).map(str::to_string).collect();
+    assert_eq!(there, (1..=LINES).map(|at| format!("line {at}.")).collect::<Vec<_>>());
+    terminal.close();
+}
+
+/// The sizes of a pane that is dragged go to a console one by one, each when
+/// the console has shown its screen again for the one before, or has not for a
+/// while; the last one always.
+#[test]
+fn a_console_gets_one_size_at_a_time() {
+    let place: Place = Place::new("terminal_sizes", &["main.rs"]);
+    place.programs.shows_consoles_again.store(true, Ordering::Relaxed);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "ready> ", "ready>");
+    let sizes = || -> Vec<(u16, u16)> { shell.sizes.lock().unwrap().clone() };
+    let frame_at = |program: &mut Program<AppState>, height: f32| {
+        let asks_for_more: bool = program.frame(SizeEpx { h: Epx(height), ..WINDOW_SIZE_EPX }, 1.0 / 60.0);
+        assert!(asks_for_more || !terminal(program, 0).is_behind_its_pane(), "the window may come to rest with the size it had");
+    };
+    let lower_by = |lines: u8| WINDOW_SIZE_EPX.h.0 - LETTER.1 * f32::from(lines);
+    // How long it takes until the console has the size of a window that is
+    // lower by `lines`.
+    let takes = |program: &mut Program<AppState>, lines: u8| -> Duration {
+        let started: std::time::Instant = std::time::Instant::now();
+        frame_at(program, lower_by(lines));
+        while terminal(program, 0).is_behind_its_pane() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it gets it: {:?}", sizes());
+            std::thread::sleep(Duration::from_millis(1));
+            frame_at(program, lower_by(lines));
+        }
+        started.elapsed()
+    };
+    takes(&mut program, 1);
+    let (started, first): (std::time::Instant, (u16, u16)) = (std::time::Instant::now(), *sizes().last().expect("a size"));
+    frame_at(&mut program, lower_by(2));
+    // A PC that is busy may take longer for the frame than the wait is.
+    let has_waited: bool = sizes().last() == Some(&first);
+    assert!(has_waited || started.elapsed() > Duration::from_millis(80), "it waits for the answer to the one before");
+    takes(&mut program, 4);
+    let last: Vec<(u16, u16)> = sizes().into_iter().skip_while(|size| *size != first).skip(1).collect();
+    assert!(last.last() == Some(&(first.0, first.1 - 3)) && (!has_waited || last.len() == 1), "the one between is passed over: {last:?}");
+    // An answer ends the wait. Tried again on a PC that is busy.
+    assert!((0..20).any(|at| {
+        shell.write("\x1b[Hready> ");
+        takes(&mut program, 5 + at % 2) < Duration::from_millis(60)
+    }));
 }
 
 /// Letters that look the same are one text, a rule across the window is one

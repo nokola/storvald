@@ -94,6 +94,7 @@ pub mod system_set;
 pub mod terminal;
 mod terminal_draw;
 pub mod terminal_keys;
+mod terminal_lines;
 pub mod terminal_page;
 mod terminal_signs;
 pub mod text_file;

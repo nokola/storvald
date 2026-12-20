@@ -2,8 +2,9 @@
 //! letters it shows (docs/todo-claude.md/CL3).
 //!
 //! `alacritty_terminal` reads what the program writes into a grid of letters
-//! and answers its questions. `terminal_draw` draws the grid, and
-//! `terminal_keys` says what the program hears of the keys and the mouse.
+//! and answers its questions; `terminal_lines` says which of its lines are in
+//! view. `terminal_draw` draws them, and `terminal_keys` says what the program
+//! hears of the keys and the mouse.
 //!
 //! A thread reads what the program writes, so one that writes much does not
 //! hold up the window. The terminal goes on while no pane shows it.
@@ -14,14 +15,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::Term;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side as LetterSide};
 use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::{Config, TermMode};
-use alacritty_terminal::vte::ansi::Processor;
 use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
 use turbodot::prelude::{Epx, PxPerEpx};
 
@@ -30,9 +29,17 @@ use crate::programs::{Console, ConsoleSize, FromConsole, Programs};
 use crate::session_watch::Wake;
 use crate::terminal_draw::{PAD, console_size, draw, letter_size, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
+use crate::terminal_lines::Lines;
 
-/// How many lines that scrolled away are kept.
-const LINES_KEPT: usize = 10_000;
+/// What a console that shows its screen again (`Console::shows_itself_again`)
+/// begins with: back to the first letter.
+const SHOWN_AGAIN: &[u8] = b"\x1b[H";
+
+/// How long such a console may take until it shows its screen again.
+const LONGEST_ANSWER: Duration = Duration::from_millis(100);
+
+/// How long nothing more has come when all of that screen is there.
+const REST_OF_ANSWER: Duration = Duration::from_millis(5);
 
 /// How many pieces of what the program wrote wait to be read. One that writes
 /// faster waits itself.
@@ -96,13 +103,16 @@ pub enum Run {
 }
 
 struct State {
-    term: Term<Asks>,
-    reader: Processor,
+    lines: Lines<Asks>,
     asks: Receiver<Event>,
     console: Option<Box<dyn Console>>,
     /// The program's id, once it has started.
     pid: Option<u32>,
     size: ConsoleSize,
+    /// How large its pane has room for it to be: its size soon (`follow_pane`).
+    fits: ConsoleSize,
+    /// Until when the console may still show its screen again for `size`.
+    answers_until: Option<Instant>,
     /// How large a letter is on the screen that shows it.
     letter: SizeEpx,
     run: Run,
@@ -141,8 +151,7 @@ impl Terminal {
     pub fn new(project: PathBuf, id: u32, start: ProgramStart, title: &str, opened: String, session: Option<String>, wake: Option<Wake>) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let config: Config = Config { scrolling_history: LINES_KEPT, ..Config::default() };
-        let state: State = State { term: Term::new(config, &size, Asks(to_us)), reader: Processor::new(), asks, console: None, pid: None, size, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0, wrote_at: None };
+        let state: State = State { lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0, wrote_at: None };
         Arc::new(Terminal { project, id, title: title.to_string(), opened, session, start, state: Mutex::new(state), has_news: AtomicBool::new(false), wake })
     }
 
@@ -180,17 +189,12 @@ impl Terminal {
         let size: ConsoleSize = console_size(size, letter);
         let mut state = self.state();
         let is_letter_new: bool = std::mem::replace(&mut state.letter, letter) != letter;
-        if state.size == size && state.run != Run::Waits {
-            return is_letter_new;
+        state.fits = size;
+        if state.run != Run::Waits {
+            return state.follow_pane() || is_letter_new;
         }
         state.size = size;
-        state.term.resize(size);
-        if let Some(console) = &state.console {
-            console.resize(size);
-        }
-        if state.run != Run::Waits {
-            return true;
-        }
+        state.lines.resize(size);
         let (to_reader, heard) = mpsc::sync_channel(PIECES_AHEAD);
         let hear = Box::new(move |said: FromConsole| {
             // An error: the thread that reads is gone.
@@ -209,6 +213,20 @@ impl Terminal {
         true
     }
 
+    /// Gives the program the size its pane has by now (`fit`), when that had to
+    /// wait.
+    ///
+    /// Returns whether it got it.
+    pub fn follow_pane(&self) -> bool {
+        self.state().follow_pane()
+    }
+
+    /// Whether its pane has a size that the program has not got yet.
+    pub fn is_behind_its_pane(&self) -> bool {
+        let state = self.state();
+        state.fits != state.size
+    }
+
     /// Reads what the program writes until it ends.
     ///
     /// Gotcha: a program can ask that nothing shows before it has drawn all
@@ -216,7 +234,7 @@ impl Terminal {
     /// of it; when none comes in time, this has it show what there is.
     fn follow(&self, heard: &Receiver<FromConsole>) {
         loop {
-            let until: Option<Instant> = self.state().reader.sync_timeout().sync_timeout();
+            let until: Option<Instant> = self.state().lines.held_until();
             let said: Result<FromConsole, RecvTimeoutError> = match until {
                 Some(until) => heard.recv_timeout(until.saturating_duration_since(Instant::now())),
                 None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -226,7 +244,8 @@ impl Terminal {
             match said {
                 Ok(FromConsole::Wrote(bytes)) => {
                     state.wrote_at = Some(Instant::now());
-                    state.reader.advance(&mut state.term, &bytes);
+                    state.lines.read(&bytes);
+                    state.hear_answer(&bytes);
                 }
                 Ok(FromConsole::Ended(why)) => {
                     state.console = None;
@@ -235,7 +254,7 @@ impl Terminal {
                         state.run = Run::Ended(why);
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => state.reader.stop_sync(&mut state.term),
+                Err(RecvTimeoutError::Timeout) => state.lines.show_held(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             state.answer();
@@ -294,7 +313,7 @@ impl Terminal {
     /// it asked to hear that.
     pub fn tell_focus(&self, is_focused: bool) {
         let state = self.state();
-        if state.term.mode().contains(TermMode::FOCUS_IN_OUT) {
+        if state.mode().contains(TermMode::FOCUS_IN_OUT) {
             state.write(if is_focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
         }
     }
@@ -309,7 +328,7 @@ impl Terminal {
 
     /// Whether the program asked to hear what the mouse does.
     pub fn hears_the_mouse(&self) -> bool {
-        self.state().term.mode().intersects(TermMode::MOUSE_MODE)
+        self.state().mode().intersects(TermMode::MOUSE_MODE)
     }
 
     /// Tells the program what the mouse did at `at`, when it asked to hear
@@ -322,7 +341,9 @@ impl Terminal {
             MouseAct::Move => TermMode::MOUSE_MOTION,
             _ => TermMode::MOUSE_MODE,
         };
-        if state.term.mode().intersects(heard) {
+        if state.mode().intersects(heard) {
+            // Over lines that scrolled away: the first one the program has.
+            let line: usize = state.lines.line(line).0.max(0) as usize;
             state.write(mouse_bytes(act, column, line, mods, state.asked()));
         }
     }
@@ -338,7 +359,7 @@ impl Terminal {
         if lines == 0 {
             return;
         }
-        let mode: TermMode = *state.term.mode();
+        let mode: TermMode = state.mode();
         if mode.intersects(TermMode::MOUSE_MODE) && !mods.shift {
             drop(state);
             // One for a notch: how many lines that is, the program knows.
@@ -349,7 +370,7 @@ impl Terminal {
             let arrow: Vec<u8> = key_bytes(if lines > 0 { Key::Up } else { Key::Down }, Mods::NONE, state.asked());
             state.write(arrow.repeat(lines.unsigned_abs() as usize));
         } else {
-            state.term.scroll_display(Scroll::Delta(lines));
+            state.scroll(lines);
         }
     }
 
@@ -359,28 +380,28 @@ impl Terminal {
     /// no line of it scrolled away, and the key is its own.
     pub fn scroll_a_view(&self, is_back: bool) -> bool {
         let mut state = self.state();
-        if state.term.mode().contains(TermMode::ALT_SCREEN) {
+        if state.lines.fills_the_screen() {
             return false;
         }
-        state.term.scroll_display(if is_back { Scroll::PageUp } else { Scroll::PageDown });
+        let lines: i32 = i32::from(state.size.lines);
+        state.scroll(if is_back { lines } else { -lines });
         true
     }
 
     /// The place of the scroll thumb in a Surface of the size `size`. `None`
     /// while no line scrolled away.
     pub fn thumb(&self, size: SizeEpx) -> Option<RectEpx> {
-        thumb(&self.state().term, size)
+        thumb(&self.state().lines, size)
     }
 
     /// Scrolls so that the thumb's top is at `top`, in a Surface of the size
     /// `size`.
     pub fn drag_thumb(&self, top: Epx, size: SizeEpx) {
         let mut state = self.state();
-        let Some(thumb) = thumb(&state.term, size) else { return };
+        let Some(thumb) = thumb(&state.lines, size) else { return };
         let way: Epx = size.h - thumb.h;
-        let back: f32 = (1.0 - top / way).clamp(0.0, 1.0) * state.term.grid().history_size() as f32;
-        let delta: i32 = back.round() as i32 - state.term.grid().display_offset() as i32;
-        state.term.scroll_display(Scroll::Delta(delta));
+        let back: f32 = (1.0 - top / way).clamp(0.0, 1.0) * state.lines.furthest_back() as f32;
+        state.lines.scroll_back_to(back.round() as usize);
     }
 
     /// Starts a selection at `at`. `presses`: how many in a row, where two
@@ -392,7 +413,7 @@ impl Terminal {
             _ => SelectionType::Lines,
         };
         let (point, side): (Point, LetterSide) = self.place_at(at);
-        self.state().term.selection = Some(Selection::new(kind, point, side));
+        self.state().lines.select(Some(Selection::new(kind, point, side)));
     }
 
     /// Takes the selection on to `at`. Above the letters or under them, the
@@ -402,31 +423,30 @@ impl Terminal {
         let bottom: Epx = PAD + letter.h * f32::from(size.lines);
         let scrolled: i32 = i32::from(at.y < PAD) - i32::from(at.y > bottom);
         if scrolled != 0 {
-            self.state().term.scroll_display(Scroll::Delta(scrolled));
+            self.state().scroll(scrolled);
         }
         let (point, side): (Point, LetterSide) = self.place_at(at);
-        if let Some(selection) = &mut self.state().term.selection {
+        if let Some(selection) = self.state().lines.selection_mut() {
             selection.update(point, side);
         }
     }
 
     pub fn select_nothing(&self) {
-        self.state().term.selection = None;
+        self.state().lines.select(None);
     }
 
     /// The text that is selected; `None` when nothing is.
     pub fn selected(&self) -> Option<String> {
-        self.state().term.selection_to_string().filter(|text| !text.is_empty())
+        self.state().lines.term().selection_to_string().filter(|text| !text.is_empty())
     }
 
     /// The letter at `at` among all the lines there are, and its side that is
     /// nearer.
     fn place_at(&self, at: PointEpx) -> (Point, LetterSide) {
         let (column, line): (usize, usize) = self.letter_at(at);
-        let letter: SizeEpx = self.state().letter;
-        let is_right: bool = at.x - PAD - letter.w * column as f32 > letter.w / 2.0;
-        let offset: usize = self.state().term.grid().display_offset();
-        (Point::new(Line(line as i32 - offset as i32), Column(column)), if is_right { LetterSide::Right } else { LetterSide::Left })
+        let state = self.state();
+        let is_right: bool = at.x - PAD - state.letter.w * column as f32 > state.letter.w / 2.0;
+        (Point::new(state.lines.line(line), Column(column)), if is_right { LetterSide::Right } else { LetterSide::Left })
     }
 
     /// The address of the link at `at`: one the program wrote as a link, else
@@ -434,7 +454,7 @@ impl Terminal {
     pub fn link_at(&self, at: PointEpx) -> Option<String> {
         let (point, _) = self.place_at(at);
         let state = self.state();
-        let grid = state.term.grid();
+        let grid = state.lines.term().grid();
         if let Some(link) = grid[point].hyperlink() {
             return Some(link.uri().to_string());
         }
@@ -459,15 +479,16 @@ impl Terminal {
     /// its cursor is filled.
     pub fn draw(&self, is_focused: bool, out: &mut SurfaceCommands<'_>) {
         let state = self.state();
-        draw(&state.term, state.letter, is_focused, out);
+        draw(&state.lines, state.letter, is_focused, out);
     }
 
     /// The lines in view as text, with nothing after their last letters.
     pub fn text(&self) -> String {
         let state = self.state();
-        let offset: i32 = state.term.grid().display_offset() as i32;
+        let grid = state.lines.term().grid();
+        let offset: i32 = grid.display_offset() as i32;
         let mut lines: Vec<String> = vec![String::new(); state.size.screen_lines()];
-        for cell in state.term.grid().display_iter().filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)) {
+        for cell in grid.display_iter().filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)) {
             if let Some(line) = lines.get_mut((cell.point.line.0 + offset) as usize) {
                 line.push(cell.c);
             }
@@ -477,9 +498,46 @@ impl Terminal {
 }
 
 impl State {
+    fn mode(&self) -> TermMode {
+        *self.lines.term().mode()
+    }
+
+    /// Makes the program's screen as large as its pane has room for. Returns
+    /// whether it did: not while the console still shows its screen again for
+    /// the size before.
+    ///
+    /// Needed because that screen is as wide and high as the size before: read
+    /// after the next one, its lines would be folded once more, and those that
+    /// do not fit would scroll away and be there twice.
+    fn follow_pane(&mut self) -> bool {
+        if self.fits == self.size || self.answers_until.is_some_and(|until| Instant::now() < until) {
+            return false;
+        }
+        self.size = self.fits;
+        self.lines.resize(self.size);
+        if let Some(console) = &self.console {
+            console.resize(self.size);
+            self.answers_until = console.shows_itself_again().then(|| Instant::now() + LONGEST_ANSWER);
+        }
+        true
+    }
+
+    /// The console wrote `bytes`: perhaps its screen again, or a part of it.
+    fn hear_answer(&mut self, bytes: &[u8]) {
+        if self.answers_until.is_some() && bytes.windows(SHOWN_AGAIN.len()).any(|word| word == SHOWN_AGAIN) {
+            self.answers_until = Some(Instant::now() + REST_OF_ANSWER);
+        }
+    }
+
+    /// Scrolls `lines` lines back, or on when less than 0.
+    fn scroll(&mut self, lines: i32) {
+        let back: usize = self.lines.back().saturating_add_signed(lines as isize);
+        self.lines.scroll_back_to(back);
+    }
+
     /// What the program asked for of keys, pastes and the mouse.
     fn asked(&self) -> Asked {
-        let mode: &TermMode = self.term.mode();
+        let mode: TermMode = self.mode();
         Asked { app_cursor: mode.contains(TermMode::APP_CURSOR), marked_paste: mode.contains(TermMode::BRACKETED_PASTE), mouse_numbers: mode.contains(TermMode::SGR_MOUSE) }
     }
 
@@ -492,8 +550,8 @@ impl State {
     /// Hands the program what the person typed: the last lines show, and
     /// nothing is selected any more.
     fn type_in(&mut self, bytes: Vec<u8>) {
-        self.term.selection = None;
-        self.term.scroll_display(Scroll::Bottom);
+        self.lines.select(None);
+        self.lines.show_end();
         self.write(bytes);
     }
 
@@ -502,7 +560,7 @@ impl State {
         while let Ok(ask) = self.asks.try_recv() {
             let words: String = match ask {
                 Event::PtyWrite(words) => words,
-                Event::ColorRequest(at, words) => words(self.term.colors()[at].unwrap_or_else(|| numbered(at))),
+                Event::ColorRequest(at, words) => words(self.lines.term().colors()[at].unwrap_or_else(|| numbered(at))),
                 Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: self.letter.w.0 as u16, cell_height: self.letter.h.0 as u16 }),
                 // The other way round, a program that wants to read the
                 // clipboard, gets no answer: what the person copied elsewhere

@@ -162,7 +162,8 @@ impl Page<AppState> for TerminalPage {
         if is_changed {
             self.terminal.tell_focus(has_keyboard);
         }
-        if !self.terminal.take_news() && !is_changed {
+        let is_resized: bool = self.terminal.follow_pane();
+        if !self.terminal.take_news() && !is_changed && !is_resized {
             return;
         }
         host.ui.surface_changed(NAMES.grid);
@@ -173,6 +174,12 @@ impl Page<AppState> for TerminalPage {
             host.ui.set_text(NAMES.ended, &format!("The program has ended: {why}"));
             host.ui.set_visible(NAMES.ended, true);
         }
+    }
+
+    /// The program gets each size its pane has, one after the other, and the
+    /// last one a moment after the pane has it.
+    fn needs_frames(&self, _app: &AppState) -> bool {
+        self.terminal.is_behind_its_pane()
     }
 
     /// Fits the letters into the pane. The program starts at the first call.
