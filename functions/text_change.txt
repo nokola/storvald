@@ -1,25 +1,25 @@
-# `text_change` at commit 8192bb7d0372c002dcebe196d4b58716c92df958: instructions by function, 67487 in all.
+# `text_change` at commit a74fb9abffbeed308b06b86cedc0bf0e514a3737: instructions by function, 67943 in all.
 # A function's own code only: what it calls is counted at the called function.
-13903 gogo_ui::draw::walk'2
+13943 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
 6425 <gogo_ui::runtime::Resolved>::override_of_by_id
+5575 <gogo_ui::runtime::Resolved>::prop_by_id
 5563 <gogo_ui::page::Page>::prop_by_id
-5215 <gogo_ui::runtime::Resolved>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3081 __memcpy_avx_unaligned_erms
-2141 gogo_ui::runtime::resolve_into
+2142 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 1194 <gogo_ui::runtime::Resolved>::written_from
 947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 713 <gogo_ui::draw::DrawCache>::patch
-675 gogo_ui::draw::walk
+682 gogo_ui::draw::walk
 576 <gogo_ui::layout::LookCopy>::diff
 533 <gogo_ui::layout::LayoutCache>::patch
 453 gogo_ui::runtime::settle_seats
 360 _int_malloc
-321 <gogo_ui::runtime::Resolved>::kind_default_of
+345 <gogo_ui::runtime::Resolved>::kind_default_of
 301 <gogo_ui::runtime::Resolved>::follow
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 283 <gogo_ui::layout::Lay>::size_at_flag
@@ -27,8 +27,8 @@
 260 <gogo_ui::layout::Lay>::text_extent
 260 <gogo_ui::runtime::Runtime>::tick
 256 gogo_text::parley_parts::layout_key
+216 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tell_kept
-206 <gogo_ui::runtime::Runtime>::frame_retained
 204 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
@@ -67,6 +67,7 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
+72 <gogo_ui::runtime::Runtime>::write_prop_by_id
 69 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 69 <turbodot::pages::PageStack>::next_autorepeats
 69 __libc_malloc2
@@ -78,7 +79,6 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Resolved>::push_override
-58 <gogo_ui::runtime::Runtime>::write_prop_by_id
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 <gogo_ui::runtime::Runtime>::is_moving
