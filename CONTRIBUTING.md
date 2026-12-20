@@ -38,17 +38,12 @@ one press, without losing your session.
 ## See the change
 
 - A `.gogo` file saved in `crates/storvald/ui/`, by you or by Claude, shows
-  at once in the running Storvald, a box added or removed too. A file with
-  an error is refused, and the window keeps the page it has.
-- After a change to Rust code, Claude builds Storvald (8 to 26 seconds). An
-  **Update** button lights up in the title bar: "3 changes built". Press it
-  when it suits you. Storvald restarts in a blink and opens as you left it,
-  your Claude session and your terminals still running.
-- If the build fails, you and Claude see its errors, with a link to each
-  line. Nothing restarts.
-- To try a risky change, press **Open beside**: the new build opens in a
-  second window, on a copy of your data, and the Storvald you work in stays
-  as it is.
+  at once in the running Storvald, a box added or removed too.
+- After a change to Rust source code, Claude builds Storvald (8-30 seconds).
+  Storvald displays an **Update: 3 changes built** button to update in
+  place.
+- **If a change is risky:** press **Open beside** to test it in a separate
+  window.
 
 ## Before you send a change
 
