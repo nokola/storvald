@@ -47,7 +47,8 @@
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
-//!   project; [`update`]: a new program takes the running one's place.
+//!   project; [`update_check`]: it looks for a new version on GitHub;
+//!   [`update`]: a new program takes the running one's place.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
 //! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
@@ -111,6 +112,7 @@ pub mod text_file;
 pub mod tracker;
 pub mod typed_gogo;
 pub mod update;
+pub mod update_check;
 
 turbodot::built_pages!();
 
@@ -222,6 +224,9 @@ pub struct AppState {
     pub own_program: Option<Arc<dyn OwnProgram>>,
     /// Storvald's own build, once a project of its sources was opened.
     pub own_build: Option<Arc<OwnBuild>>,
+    /// The look for a new version on GitHub, once the window shows, in a
+    /// program GitHub built (`update_check`).
+    pub update_check: Option<Arc<update_check::UpdateCheck>>,
     /// The chats whose agents an earlier window left running in a keeper, by
     /// their project's folder and their session's: found on a thread
     /// (`go_on_with_kept_programs`), heard again at the next frame.
@@ -539,6 +544,33 @@ impl AppState {
         self.own_build = Some(OwnBuild::new(folder, own.clone(), self.wake.clone()));
     }
 
+    /// Looks for a new version on GitHub from now on, on a thread, as the
+    /// settings say: in a program GitHub built, which builds no other itself.
+    pub fn look_for_updates(&mut self) {
+        let (Some(own), Some(data)) = (&self.own_program, &self.data_folder) else { return };
+        if self.update_check.is_some() || update_check::own_build().is_none() {
+            return;
+        }
+        self.update_check = Some(update_check::UpdateCheck::start(own.clone(), data, self.wanted_updates(), self.wake.clone()));
+    }
+
+    /// What the settings say of updates.
+    fn wanted_updates(&self) -> update_check::Wanted {
+        update_check::Wanted { gets_updates: self.settings.gets_updates, gets_early_versions: self.settings.gets_early_versions }
+    }
+
+    /// Keeps whether Storvald gets updates, and which, and writes the
+    /// settings. A look follows at once.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_updates(&mut self, gets_updates: bool, gets_early_versions: bool) -> Result<(), String> {
+        (self.settings.gets_updates, self.settings.gets_early_versions) = (gets_updates, gets_early_versions);
+        if let Some(check) = &self.update_check {
+            check.set_wanted(self.wanted_updates());
+        }
+        self.write_settings()
+    }
+
     /// The build of the sources in `folder`, when Storvald follows them.
     pub fn own_build_of(&self, folder: &Path) -> Option<&Arc<OwnBuild>> {
         self.own_build.as_ref().filter(|build| build.folder == folder)
@@ -660,6 +692,7 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
     fn first_frame_drawn(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {
         let app: &mut AppState = cx.program.app_mut();
         app.go_on_with_kept_programs();
+        app.look_for_updates();
         if app.own_program.is_some() {
             // An error: the OS has no thread to give, and they go at a later
             // start.
@@ -728,7 +761,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_build: None, kept_chats: Arc::default(), is_beside: start.is_beside };
+    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_build: None, update_check: None, kept_chats: Arc::default(), is_beside: start.is_beside };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

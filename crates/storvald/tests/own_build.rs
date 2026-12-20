@@ -11,12 +11,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use place::{Place, SHELL, frame, tap_at, until};
-use storvald::AppState;
+use storvald::settings_page::SettingsPage;
+use storvald::ui::settings_page;
+use storvald::{AppState, Start};
 use storvald::own_build::Built;
 use storvald::update::OwnProgram;
 use turbodot::gogo::{NodeId, PointEpx};
 use turbodot::prelude::{Epx, PageUi};
 use turbodot::{PlatformAsk, Program};
+
+/// Nodes of the settings page.
+const SETTINGS: settings_page::Names = settings_page::NAMES;
 
 /// Storvald's build, as a test says it goes.
 #[derive(Default)]
@@ -27,6 +32,7 @@ struct StandInBuild {
     /// changed.
     fails: Mutex<String>,
     swapped: AtomicUsize,
+    went_back: AtomicUsize,
     /// Where each window beside was opened, with what.
     beside: Mutex<Vec<(PathBuf, PathBuf)>>,
 }
@@ -61,6 +67,15 @@ impl OwnProgram for StandInBuild {
 
     fn swap_in(&self) -> Result<(), String> {
         self.swapped.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn has_version_before(&self) -> bool {
+        true
+    }
+
+    fn go_back(&self) -> Result<(), String> {
+        self.went_back.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
@@ -170,4 +185,22 @@ fn another_project_builds_nothing() {
         frame(&mut program);
     }
     assert!(program.app().own_build.is_none() && build.built.lock().unwrap().is_empty());
+}
+
+/// With a version kept by the last update, Settings has "Go back to the
+/// version before": a press puts it in place and closes the window, which the
+/// version before opens again.
+#[test]
+fn settings_go_back_to_the_version_before() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let start: Start = Start { own_program: Some(build.clone()), ..Start::default() };
+    let mut program: Program<AppState> = storvald::program_on(SettingsPage, start).expect("the pages can be shown");
+    for _ in 0..60 {
+        frame(&mut program);
+    }
+    let at: PointEpx = program.ui().layout().expect("laid out").rect(SETTINGS.go_back).center();
+    tap_at(&mut program, at);
+    assert_eq!(build.went_back.load(Ordering::Relaxed), 1);
+    assert_eq!(asks(&mut program), [PlatformAsk::CloseWindow]);
+    assert!(storvald::update::is_restart_asked());
 }

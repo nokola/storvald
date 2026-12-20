@@ -20,6 +20,10 @@ repository.workspace = true
 # Reads what the program in a terminal writes into a grid of letters
 # (`terminal`).
 alacritty_terminal = { version = "0.26.0", default-features = false }
+# Checks an update's signature and its SHA-256 (`update_check`). Version and
+# features: those rustls is built with for TurboDot's web client, so nothing
+# more is compiled.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 ignore = "0.4.35"
 # The time a session was started, on the PC's own clock: its folder is named
 # by it. Version: the one TurboDot uses.
@@ -44,6 +48,9 @@ similar = { version = "3.3.0", default-features = false, features = ["std"] }
 # `import`: the SVGs of a project's pages are imported for their preview,
 # as a build would.
 turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload", "import"] }
+# Downloads an update from GitHub (`update_check`). Version and features:
+# TurboDot's own, so nothing more is compiled.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzip"] }
 
 # The build script compiles the pages in `ui/` (`turbodot::build::pages`).
 # With no feature on, TurboDot builds gogo's language alone; `import`

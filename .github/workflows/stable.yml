@@ -1,0 +1,35 @@
+# Makes the `edge` release the `stable` one, as it is: the programs, their
+# list (`latest.json`) and its signature. Every Storvald whose "Early
+# versions" setting is off updates from `stable` (docs/todo-updates.md/UP2).
+#
+# Started by hand: Actions, "stable", "Run workflow".
+name: stable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  stable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release download edge --dir dist
+          build=$(sed -n 's/.*"build":\([0-9]*\).*/\1/p' dist/latest.json)
+          commit=$(sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.json)
+          version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' dist/latest.json)
+          gh release delete stable --yes --cleanup-tag 2>/dev/null || true
+          gh release create stable dist/* --target "$commit" --latest \
+              --title "Storvald $version (build $build)" \
+              --notes "Storvald $version, build $build, from $commit. Download the program for your system; Storvald updates itself from here."

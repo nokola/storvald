@@ -110,6 +110,18 @@ started again.
   USER SEES: a push, and about 20 minutes later every Storvald can have it.
   Check: a push with a failing test publishes nothing.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): in `.github/workflows/test.yml`, not a workflow of
+    its own: job `build` builds the three programs beside the tests on each
+    push to main (`STORVALD_BUILD` = the run's number), and `publish` needs
+    every test job, then runs `scripts/publish-release.sh edge <number>`:
+    `latest.json` (version, build, commit, each program's size and SHA-256),
+    signed, and the release `edge` made again at the push's commit. A build
+    older than the one published is not published. `stable.yml`, started by
+    hand, makes `edge` the `stable` release as it is. Programs, not zips:
+    `storvald-windows-x64.exe`, `storvald-linux-x64`, `storvald-macos-arm64`.
+    PENDING - the user adds the secret `STORVALD_UPDATE_KEY` (until then
+    `publish` says so and publishes nothing); the first green push watched
+    on GitHub.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -149,9 +161,8 @@ started again.
     program once the window has written how it was left. Tests:
     `update::tests` (the OS's `PING.EXE` stands in for a running program;
     one that does not say it starts is refused), `tests/own_build.rs`.
-    PENDING - "Go back to the version before" in Settings and the old
-    program's delete a day later (with UP4); a folder Storvald cannot write
-    in; how long the window is gone between the two programs, measured.
+    PENDING - a folder Storvald cannot write in; how long the window is
+    gone between the two programs, measured. ("Go back": UP9.)
 
 - P1 · <span style='color:red'>TODO</span> · **UP4: Look for an update after the first picture, a few times a day.**
   Nothing of it runs before the window is drawn and at rest: not even the file
@@ -167,6 +178,21 @@ started again.
   Check: the start's time in turns, with and without (`scripts/start-times.ps1`);
   a test that nothing is read or sent before the first picture.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): `crates/storvald/src/update_check.rs`, started at
+    TurboDot's `first_frame_drawn` (the GPU's first frame), in a program
+    GitHub built and that does not build itself. A thread reads
+    `updates.json` (the last look's time) and looks when 6 h have passed,
+    and at once after a settings change: `latest.json` and its signature
+    from `<repository>/releases/download/<stable|edge>/`, then the program
+    for this system, checked, written into the data folder and prepared
+    beside the running one (`update`); the title bar shows **Update**. No
+    network: it says nothing and looks again later. Settings: **Updates**
+    (on) and **Early versions** (`edge`, off), two switches, not three
+    choices: nothing installs before a press anyway, so "only tell me" and
+    "install them" were the same to the person. Test:
+    `update_check::tests::a_newer_build_is_downloaded_checked_and_waits`
+    (a server on the test's own PC).
+    PENDING - the start's time with a real look, once a release exists.
 
 - P1 · <span style='color:red'>TODO</span> · **UP5: Storvald builds itself, and restarts or opens beside.**
   With Storvald's own sources open as a project, Storvald knows them for its
@@ -308,6 +334,17 @@ started again.
     hand, so for `stable` alone; or Microsoft's own, about $10 a month. Not
     needed to begin.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): ed25519. The key was made with `openssl` on the
+    user's PC, outside every repository; the program carries its public
+    half (`update_check::PUBLIC_KEY`), checked with `aws-lc-rs`, which
+    rustls already builds. A list signed otherwise, or changed after, is
+    refused (test with a list signed by that key, `tests/updates/`); a
+    program is taken only with the list's size and SHA-256; only a build
+    newer than the running one. **Go back to the version before** in
+    Settings puts `storvald.old.exe` back and restarts; that file is kept
+    until the next update, not a day (simpler, and always one step back).
+    PENDING - a newer build than the one gone back to is offered again at
+    the next look; a new key needs a release signed with the old one.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 

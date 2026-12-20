@@ -119,17 +119,17 @@ impl ShellPage {
 
 impl ShellPage {
     /// Shows in the title bar what Storvald's own build has to say: that it
-    /// builds, that it failed, or that a new program waits.
-    fn show_own_build(host: &mut Host<AppState>) {
+    /// builds, that it failed, or that a new program waits. Or that a new
+    /// version from GitHub waits (`update_check`).
+    fn show_updates(host: &mut Host<AppState>) {
         let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
+        let from_github: Option<u64> = host.app.update_check.as_ref().and_then(|check| check.ready());
         host.ui.set_visible(NAMES.building, look.is_building);
         host.ui.set_visible(NAMES.build_failed, look.failed.is_some() && !look.is_building);
         host.ui.set_text(NAMES.build_failed, "Build failed");
         host.ui.set_visible(NAMES.open_beside, look.ready.is_some());
-        host.ui.set_visible(NAMES.update, look.ready.is_some());
-        if let Some(changes) = look.ready {
-            host.ui.set_text(NAMES.update, &update_words(changes));
-        }
+        host.ui.set_visible(NAMES.update, look.ready.is_some() || from_github.is_some());
+        host.ui.set_text(NAMES.update, &look.ready.map_or_else(|| "Update".to_string(), update_words));
     }
 
     /// Puts the new program in this one's place, and has it start once the
@@ -220,11 +220,13 @@ impl Page<AppState> for ShellPage {
         false
     }
 
-    /// Shows what Storvald's own build did since the last frame, and hears
+    /// Shows what Storvald's own build, or the look for a new version, did
+    /// since the last frame, and hears
     /// again the chats a keeper ran while Storvald restarted.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        if host.app.own_build.as_ref().is_some_and(|build| build.take_news()) {
-            ShellPage::show_own_build(host);
+        let has_news = |news: Option<bool>| news.unwrap_or(false);
+        if has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
+            ShellPage::show_updates(host);
         }
         host.app.hear_kept_chats();
     }

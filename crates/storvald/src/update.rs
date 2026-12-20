@@ -83,6 +83,17 @@ pub trait OwnProgram: Send + Sync {
     /// Returns why it stays as it was.
     fn swap_in(&self) -> Result<(), String>;
 
+    /// Whether the program an update replaced is kept beside this one
+    /// (`storvald.old.exe`).
+    fn has_version_before(&self) -> bool;
+
+    /// Puts the program an update replaced back in the running one's place,
+    /// and keeps the running one as the waiting one (`storvald.new.exe`). The
+    /// next start is the version before.
+    ///
+    /// Returns why it stays as it was.
+    fn go_back(&self) -> Result<(), String>;
+
     /// Starts `program` in a window of its own, on a copy of Storvald's data
     /// in `data`, which holds it until the next call. A program this call
     /// started before is ended first.
@@ -121,6 +132,15 @@ impl OwnProgram for RunningProgram {
     fn swap_in(&self) -> Result<(), String> {
         let running: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
         replace(&running, &beside(&running, "new"), &beside(&running, "old"))
+    }
+
+    fn has_version_before(&self) -> bool {
+        std::env::current_exe().is_ok_and(|running| beside(&running, "old").is_file())
+    }
+
+    fn go_back(&self) -> Result<(), String> {
+        let running: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
+        replace(&running, &beside(&running, "old"), &beside(&running, "new"))
     }
 
     fn open_beside(&self, program: &Path, data: &Path) -> Result<(), String> {

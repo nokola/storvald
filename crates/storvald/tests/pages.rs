@@ -9,7 +9,8 @@ use storvald::settings::Settings;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{about_page, gogo_edit_bar, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
-use turbodot::gogo::RectEpx;
+use turbodot::gogo::{NodeId, RectEpx};
+use turbodot::prelude::Epx;
 use turbodot::{EditBarPage, Gpu, Picture, Program};
 
 /// Nodes of settings page.
@@ -48,25 +49,34 @@ fn shown() -> Program<AppState> {
     shown_with(None)
 }
 
-/// "Folder names in tabs" is off at a first start. A press on its switch turns
-/// it on and keeps that: the next start has it on, its switch too, and a press
-/// turns it off again.
+/// Which side a switch's setting has.
+type SettingsSide = fn(&Settings) -> bool;
+
+/// Each switch has its first start's side: "Folder names in tabs" and "Early
+/// versions" off, "Updates" on. A press on a switch turns it over and keeps
+/// that: the next start has it so, its switch too, and a press turns it back.
 ///
-/// Red when the switch writes nothing, or opens on the side it did not have.
+/// Red when a switch writes nothing, or opens on the side it did not have.
 #[test]
 fn a_switch_keeps_its_side_for_the_next_start() {
     let folder: PathBuf = std::env::temp_dir().join(format!("storvald_settings_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
-    for is_on in [false, true, false] {
-        let mut program: Program<AppState> = shown_with(Some(&folder));
-        assert_eq!((program.app().settings.shows_folder_names_in_tabs, program.ui().is_checked(SETTINGS.folder_names.root)), (is_on, is_on));
-        program.tap(SETTINGS.folder_names.root, 1.0);
-        frame(&mut program, 0.016);
-        assert_eq!(program.app().settings.shows_folder_names_in_tabs, !is_on);
-        assert_eq!(Settings::read(&folder.join("settings.json")).shows_folder_names_in_tabs, !is_on, "kept");
-        assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
+    let switches: [(NodeId, SettingsSide); 3] = [(SETTINGS.folder_names.root, |settings| settings.shows_folder_names_in_tabs), (SETTINGS.updates.root, |settings| settings.gets_updates), (SETTINGS.early_versions.root, |settings| settings.gets_early_versions)];
+    for (switch, side) in switches {
+        let first: bool = side(&Settings::default());
+        for is_on in [first, !first, first] {
+            let mut program: Program<AppState> = shown_with(Some(&folder));
+            assert_eq!((side(&program.app().settings), program.ui().is_checked(switch)), (is_on, is_on));
+            program.tap(switch, 1.0);
+            frame(&mut program, 0.016);
+            assert_eq!(side(&program.app().settings), !is_on);
+            assert_eq!(side(&Settings::read(&folder.join("settings.json"))), !is_on, "kept");
+            assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
+        }
     }
+    let program: Program<AppState> = shown_with(Some(&folder));
+    assert_eq!(program.ui().layout().expect("laid out").rect(SETTINGS.go_back).h, Epx::ZERO, "no version to go back to");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

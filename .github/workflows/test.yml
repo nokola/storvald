@@ -65,3 +65,66 @@ jobs:
       - if: failure()
         shell: bash
         run: sh scripts/name-test-failures.sh target/package-output.txt
+
+  # The programs GitHub publishes, built beside the tests on each push to
+  # main: `publish` puts them on the releases page once every test passed,
+  # and every Storvald looks there for its updates (docs/todo-updates.md/UP2).
+  build:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            built: target/release/storvald.exe
+            name: storvald-windows-x64.exe
+          - os: ubuntu-latest
+            built: target/release/storvald
+            name: storvald-linux-x64
+          - os: macos-latest
+            built: target/release/storvald
+            name: storvald-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      # The run's number goes into the program: a later one is an update for
+      # it, and a program with none, built by a person, takes no update.
+      - shell: bash
+        env:
+          STORVALD_BUILD: ${{ github.run_number }}
+        run: |
+          cargo build --release -p storvald
+          mkdir -p dist
+          cp "${{ matrix.built }}" "dist/${{ matrix.name }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  # Publishes the programs as the `edge` release, signed
+  # (scripts/publish-release.sh), once every test passed.
+  publish:
+    needs: [test, packages, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, with the `stable` workflow too: each deletes a release
+    # and makes it again.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORVALD_UPDATE_KEY: ${{ secrets.STORVALD_UPDATE_KEY }}
+        run: sh scripts/publish-release.sh edge ${{ github.run_number }}

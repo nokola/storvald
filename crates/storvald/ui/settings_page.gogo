@@ -17,6 +17,24 @@ View settingsPage .SlidingPage background=$back {
             }
             SideSwitch folderNames valign=center, on:changed=FolderNamesChanged
         }
+        // A program GitHub built gets its new versions there
+        // (`src/update_check.rs`).
+        Row width=520, spacing=24 {
+            Column width=fill, spacing=2, valign=center {
+                Label updatesTitle text="Updates", font_size=15, font_color=$ink
+                Label updatesAbout text="Get new versions of Storvald from GitHub", width=fill, wrap=true, font_size=13, font_color=$dim
+            }
+            SideSwitch updates valign=center, on:changed=UpdatesChanged
+        }
+        Row width=520, spacing=24 {
+            Column width=fill, spacing=2, valign=center {
+                Label earlyTitle text="Early versions", font_size=15, font_color=$ink
+                Label earlyAbout text="Get each new build, before it is released", width=fill, wrap=true, font_size=13, font_color=$dim
+            }
+            SideSwitch earlyVersions valign=center, on:changed=EarlyVersionsChanged
+        }
+        // While the program an update replaced is kept beside this one.
+        Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
         // Why a setting could not be kept.
         Label note text="", width=520, wrap=true, font_size=13, font_color=$warn
         gap fill

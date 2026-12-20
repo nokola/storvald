@@ -3288,6 +3288,7 @@ name = "storvald"
 version = "0.6.0"
 dependencies = [
  "alacritty_terminal",
+ "aws-lc-rs",
  "ignore",
  "jiff",
  "log",
@@ -3297,6 +3298,7 @@ dependencies = [
  "similar",
  "trash",
  "turbodot",
+ "ureq",
  "windows-sys 0.52.0",
 ]
 

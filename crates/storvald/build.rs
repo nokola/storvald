@@ -46,6 +46,8 @@ fn main() {
     list_the_system_set();
     turbodot::build::windows_program(turbodot::build::WindowsProgram { name: "Storvald", icon: "icon/storvald.ico" });
     println!("cargo:rerun-if-changed=build.rs");
+    // GitHub's build number goes into the program (`update_check::BUILD`).
+    println!("cargo:rerun-if-env-changed=STORVALD_BUILD");
     println!("cargo:rerun-if-changed=storvald.manifest");
     let target_os: String = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env: String = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
