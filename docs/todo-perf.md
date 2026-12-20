@@ -1912,6 +1912,10 @@ ideas, and what the code says:
     `kind_default_of`, which ask at each look-up whether the box is a row of
     a `DropDown` (`Node::themed_kind`). To try in PF17's pass: the node keeps
     that kind as a field, written once when the page is made.
+  - RED 2026-12-20, GitHub's run of `84ea4ad` ("Layout", the list of words),
+    against `a74fb9a`: one count, a second open of the list page +0.26 %
+    (1,792,889 to 1,797,490): `Page::clone_subtree` (+2,454), whose code did
+    not change, and the allocator. PENDING - nothing to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
