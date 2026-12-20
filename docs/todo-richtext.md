@@ -2794,6 +2794,16 @@ For goal 5, PROPOSED by Claude, not agreed:
       edge. Checks: `an_arrow_keeps_four_rows_before_the_views_edge`,
       `the_view_follows_the_caret`.
 
+    **RT8.17 The text stays where it is as its pane gets another width**
+    (ASKED 2026-12-20, the user: "as I resize editor it scrolls up").
+    - SHIPPED 2026-12-20 (Claude): the line at the top of the view stays at
+      the top, as far into its rows, at each width and each size of letters;
+      a text at its end stays at its end. Found: every line has another
+      height in another width, and the view kept its distance from the text's
+      start, so a narrower pane showed earlier lines. In every `Document`, a
+      chat and a Markdown file too. Check:
+      `the_line_at_the_top_stays_there_in_another_width`; 3 red checks.
+
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's
   reply with their stars and pound signs.

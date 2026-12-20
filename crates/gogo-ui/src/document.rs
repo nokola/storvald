@@ -877,6 +877,9 @@ impl DocumentView {
         let mut is_changed: bool = self.is_read | std::mem::take(&mut self.is_spliced);
         self.view_height = at.view_height;
         let is_measure_new: bool = at.measure != self.measure;
+        // Read before the heights change. After an edit `moved` says what stays
+        // where it was, and a new text has no place yet.
+        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll - self.text_top) } else { None };
         if is_measure_new {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
@@ -909,6 +912,15 @@ impl DocumentView {
         self.text_top = at.text_top;
         let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
         let is_at_end: bool = is_at_end && at.caret.is_none();
+        // In another width, or letters of another size, every block has other
+        // rows: what was at the view's top stays there, as far into its block.
+        if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end) {
+            self.heights[block] = self.measure_block(block, at, text, scratch);
+            self.is_laid_out[block] = true;
+            self.tops_from = self.tops_from.min(block + 1);
+            self.fix_tops();
+            view_top = self.tops[block] + self.heights[block] * over;
+        }
         if at.moves_by != Epx::ZERO {
             // No further than the last words, unless the view is past them.
             let furthest: Epx = (self.tops[n] - at.view_height).max(view_top);
@@ -1296,16 +1308,21 @@ impl DocumentView {
     /// place is then of its first words, and the signs before them (`## `)
     /// show nothing.
     pub(crate) fn place_at_top(&self) -> (SourceByte, bool) {
-        let view_top: Epx = self.scroll - self.text_top;
-        if self.blocks.is_empty() || view_top <= Epx::ZERO {
-            return (SourceByte(0), true);
-        }
-        let block: usize = self.block_at(view_top);
-        let over: f32 = ((view_top - self.tops[block]) / self.heights[block].max(Epx(1.0))).clamp(0.0, 1.0);
+        let Some((block, over)) = self.part_at(self.scroll - self.text_top) else { return (SourceByte(0), true) };
         let (start, end): (usize, usize) = self.block_letters(block);
         let into: usize = ((end - start) as f32 * over) as usize;
         let place: SourceByte = if self.blocks.kind(block) == BlockKind::Line { SourceByte(self.sources.line_start(block).0 + into) } else { self.sources.source_at(start + into, false) };
         (place, into == 0)
+    }
+
+    /// The block that `y` below the text's top is in, and how far into it that
+    /// is, 0 to 1. `None` at the text's top, and for an empty text.
+    fn part_at(&self, y: Epx) -> Option<(usize, f32)> {
+        if self.blocks.is_empty() || y <= Epx::ZERO {
+            return None;
+        }
+        let block: usize = self.block_at(y);
+        Some((block, ((y - self.tops[block]) / self.heights[block].max(Epx(1.0))).clamp(0.0, 1.0)))
     }
 
     /// The block that shows `place` of the text, or what comes first after it,

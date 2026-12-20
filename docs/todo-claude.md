@@ -112,6 +112,7 @@ sub-line.
 | CL57 | A file opened in one group of tabs closes the one that was looked at in another | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL58 | A press on a session opens one more tab, where a file's is looked at first | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL59 | A todo file is "Done" by its name, not by how much of it is done | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
+| CL60 | A terminal's text moves up as its pane is resized | <span style='color:red'>TODO</span>, next |
 
 ## How Storvald runs Claude Code
 
@@ -1514,6 +1515,25 @@ user's PC:
   - Start times, 2026-12-19, old and new in turns, 15 starts each: 57 todo
     files with Todos and "Done" open 59 ms and 59 ms, one small file 58 and
     57 ms, five files 90 and 88 ms.
+
+- <span style='color:red'>TODO</span> **CL60: A terminal's text moves up as its pane is resized.**
+  The user, 2026-12-20, of the same in the editor (RT8.17 in
+  [todo-richtext.md](todo-richtext.md)): "similar issue with terminal I think".
+  USER SEES: a pane made narrower, and the first lines of the terminal go up
+  out of view, also with empty rows under the prompt; made wider again, they
+  do not come back.
+  - READ 2026-12-20, not run: `Terminal::fit` hands each new size to
+    `alacritty_terminal` (`Term::resize`). Its grid folds the long lines
+    (`grid/resize.rs`, `shrink_columns`), keeps the last rows of what comes
+    out, the empty ones under the cursor counted, and so pushes the first ones
+    into the history. Windows' console then draws its own screen again over
+    that.
+  - To do: a test with a prompt in the middle of a tall terminal and lines
+    longer than the new width above it (narrower, then back), one with the
+    screen full, and one scrolled back into the history. Then a rule of our
+    own around the resize: the empty rows under the cursor are used up before
+    a row goes into the history, and a view that is scrolled back keeps its
+    first line. What the console writes after the resize has to fit it.
 
 ## Questions for the user
 

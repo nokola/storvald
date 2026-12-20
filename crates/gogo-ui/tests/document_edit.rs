@@ -1259,3 +1259,37 @@ fn another_color_measures_the_lines_that_say_it() {
     let asks: u32 = asks_with(0x222222);
     assert!((1..=3).contains(&asks), "{asks} texts laid out for one line");
 }
+
+/// What shows at the top of the view stays there while the Document gets
+/// narrower and wider: the same line, as far into its rows, at its first width
+/// again too. A Document at its end stays at its end.
+///
+/// Red when the lines above, which fold into more rows, move the text down as
+/// a pane is made narrower.
+#[test]
+fn the_line_at_the_top_stays_there_in_another_width() {
+    let text: String = (0..200).map(|line| format!("{line:03} {}\n", "word ".repeat(line % 23))).collect();
+    let mut fx: Fx = Fx::new(&text);
+    let doc: NodeId = fx.doc();
+    for start in [text.find("100 ").expect("there"), text.find("112 ").expect("there") + 40] {
+        fx.rt.set_prop(doc, prop::WIDTH, gogo_ui::prop::Sizing::Exact(Epx(400.0)));
+        fx.frame();
+        fx.rt.set_place_at_top(doc, SourceByte(start));
+        fx.frame();
+        let top: usize = fx.rt.place_at_top(&fx.page, doc).expect("a text").0;
+        for width in [380.0, 250.0, 120.0, 90.0, 300.0, 700.0, 200.0, 400.0] {
+            fx.rt.set_prop(doc, prop::WIDTH, gogo_ui::prop::Sizing::Exact(Epx(width)));
+            fx.frame();
+            let now: usize = fx.rt.place_at_top(&fx.page, doc).expect("a text").0;
+            assert!(now.abs_diff(top) <= 2, "{width} wide: letter {now} at the top, was {top}");
+        }
+    }
+    fx.rt.set_place_at_top(doc, SourceByte(text.len()));
+    for width in [250.0, 120.0, 400.0] {
+        fx.rt.set_prop(doc, prop::WIDTH, gogo_ui::prop::Sizing::Exact(Epx(width)));
+        fx.frame();
+        fx.frame();
+        let top: usize = fx.rt.place_at_top(&fx.page, doc).expect("a text").0;
+        assert!(top > text.find("190 ").expect("there"), "{width} wide: still at its end");
+    }
+}
