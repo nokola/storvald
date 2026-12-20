@@ -26,7 +26,7 @@ use turbodot::gogo::page::When;
 use turbodot::gogo::prop::{self, Sizing};
 use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, Kind, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
-use turbodot::{FileOnlyPage, PageWithFiles};
+use turbodot::{FileOnlyPage, MarkLook, PageWithFiles};
 
 use crate::AppState;
 use crate::gogo_names::GogoNames;
@@ -35,12 +35,18 @@ use crate::project_files::{folder_of, is_in};
 use crate::typed_gogo::{Texts, TypedGogo};
 use crate::ui::preview_page::{Handler, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 
-/// The outline of each box the line picked in the file's text makes: the
-/// accent of `look.gogo`.
-const LINE_MARK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0x5B, 0x8C, 0xFF, 0xFF]);
-/// The outline of the box under the mouse while Pick is on: `$warn` of
-/// `look.gogo`, apart from a line's.
-const PICK_MARK: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([0xF2, 0xB3, 0x5A, 0xFF]);
+/// How each box the caret's line makes shows, and the box picked: as gogo's
+/// Godot plugin showed them (its `gogo_editor_panel.gd`, `RevealFlash`).
+const PICKED: MarkLook = MarkLook { line: Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x8C, 0x1A, 0xF2]), thickness: Epx(3.0), tint: Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x8C, 0x1A, 0x29]) };
+/// How the box under the mouse shows while Pick is on: a little lighter than
+/// the one picked.
+const UNDER_MOUSE: MarkLook = MarkLook { line: Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x8C, 0x1A, 0xE6]), thickness: Epx(2.0), tint: Color_Straight_Srgb_4xU8_RGBA([0xFF, 0x8C, 0x1A, 0x21]) };
+/// How a box that takes a press shows while Input is on, as that plugin showed
+/// it (its `gogo_input_overlay.gd`).
+const TAKES_PRESS: MarkLook = MarkLook { line: Color_Straight_Srgb_4xU8_RGBA([0x2E, 0xD9, 0x73, 0xD9]), thickness: Epx(1.0), tint: Color_Straight_Srgb_4xU8_RGBA([0x2E, 0xD9, 0x73, 0x33]) };
+/// How a list shows then, or another box that scrolls: with no tint, which
+/// would lie over everything in it, and a button with none would not stand out.
+const SCROLLS: MarkLook = MarkLook { tint: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]), ..TAKES_PRESS };
 
 /// Where a box of the page shown was written.
 #[derive(Clone, Debug, PartialEq)]
@@ -766,11 +772,18 @@ pub struct PreviewPage {
     /// The text has a mistake: the page from before it shows, and its
     /// lines may no longer be the file's.
     has_mistake: bool,
-    /// The line of the file picked in its text, whose boxes have an
-    /// outline (`show_line`). `None` too since Pick was turned off, until
-    /// the text's selection moves.
+    /// The line of the file picked in its text, whose boxes are marked while
+    /// Reveal is on (`show_line`). `None` too since Pick was turned off,
+    /// until the text's selection moves.
     line_shown: Option<u32>,
-    /// The outlines are to follow `line_shown` once the page of what was
+    /// Whether Reveal is on.
+    reveals_line: bool,
+    /// Whether Input is on.
+    shows_input: bool,
+    /// The boxes of the page that take the mouse, as its last layout has them,
+    /// while Input is on (`find_input_boxes`), each with whether it scrolls.
+    input_boxes: Vec<(NodeId, bool)>,
+    /// The marks are to follow `line_shown` once the page of what was
     /// typed is there (`show_line`).
     are_marks_due: bool,
     /// Whether Pick is on, and what turned it on.
@@ -802,7 +815,7 @@ pub struct PreviewPage {
     /// The theme variant picked on the toolbar; `None`: the defaults.
     /// Kept through saves while the files declare it.
     variant: Option<String>,
-    /// The box picked last with Pick: it keeps its outline, and the
+    /// The box picked last with Pick: it stays marked, and the
     /// toolbar shows it in a state, until Pick is turned off. Kept through
     /// saves that keep the page's boxes.
     picked: Option<NodeId>,
@@ -834,7 +847,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -925,26 +938,52 @@ impl PreviewPage {
         }
     }
 
-    /// The boxes to outline: those the line shown makes, the one picked, and
-    /// the one under the mouse while Pick is on.
-    fn marks(&self) -> Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> {
-        let mut marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = Vec::new();
+    /// The boxes to mark, each with how it shows: those that take the mouse
+    /// while Input is on, and over them those the line shown makes while Reveal
+    /// is on, the one picked, and the one under the mouse while Pick is on.
+    fn marks(&self) -> Vec<(NodeId, MarkLook)> {
+        let mut marks: Vec<(NodeId, MarkLook)> = self.input_boxes.iter().map(|&(node, scrolls)| (node, if scrolls { SCROLLS } else { TAKES_PRESS })).collect();
         if !self.has_mistake {
-            if let Some(line) = self.line_shown {
-                marks.extend(self.lines.boxes_of(line).map(|node| (node, LINE_MARK)));
+            let of_line = self.line_shown.filter(|_| self.reveals_line).into_iter().flat_map(|line| self.lines.boxes_of(line));
+            let under_mouse = self.hovered.into_iter().map(|node| (node, UNDER_MOUSE));
+            let first: usize = marks.len();
+            for (node, look) in of_line.chain(self.picked).map(|node| (node, PICKED)).chain(under_mouse) {
+                // Once each: two tints over one box are a darker one.
+                if !marks[first..].iter().any(|(marked, _)| *marked == node) {
+                    marks.push((node, look));
+                }
             }
-            // The box under the mouse once, when it is the one picked.
-            marks.extend(self.picked.into_iter().chain(self.hovered.filter(|hovered| Some(*hovered) != self.picked)).map(|node| (node, PICK_MARK)));
         }
         marks
     }
 
-    /// Outlines `marks` on the page that shows.
+    /// Finds the boxes of the page that take the mouse, marks them, and says
+    /// so when there are none.
+    ///
+    /// Needed at each layout of the page while Input is on: a press in it can
+    /// show a menu, or turn a button off.
+    fn find_input_boxes(&mut self, host: &mut Host<AppState>) {
+        let mut boxes: Vec<NodeId> = Vec::new();
+        let mut found: Vec<(NodeId, bool)> = Vec::new();
+        if self.shows_input {
+            host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| {
+                host.ui.input_boxes(&mut boxes);
+                found.extend(boxes.iter().map(|&node| (node, host.ui.page.nodes[node.index()].kind.is_scroller())));
+            });
+        }
+        host.ui.set_visible(NAMES.no_input, self.shows_input && self.shown_stamp.is_some() && found.is_empty());
+        if found != self.input_boxes {
+            self.input_boxes = found;
+            self.mark_boxes(host);
+        }
+    }
+
+    /// Marks the boxes of the page that shows (`marks`).
     ///
     /// Gotcha: a page handed to the box in this function (`set_child_page`)
     /// is not there yet, and gets its own (`FileOnlyPage::with_marks`).
     fn mark_boxes(&self, host: &mut Host<AppState>) {
-        let marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)> = self.marks();
+        let marks: Vec<(NodeId, MarkLook)> = self.marks();
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.set_marks(&marks));
     }
 
@@ -1028,7 +1067,7 @@ impl PreviewPage {
         Some(node)
     }
 
-    /// Makes `node` the box picked (`None`: none): it keeps its outline,
+    /// Makes `node` the box picked (`None`: none): it stays marked,
     /// and the toolbar's states show it, at rest at first. The box picked
     /// before lets go of the state it was held in.
     fn pick_box(&mut self, host: &mut Host<AppState>, node: Option<NodeId>) {
@@ -1299,7 +1338,7 @@ impl PreviewPage {
                 host.ui.set_visible(NAMES.row_tools, preview.has_repeats);
                 self.show_names(host);
             }
-            // Its lines may no longer be the file's: no outlines.
+            // Its lines may no longer be the file's: no marks.
             None if self.shown_stamp.is_some() => {
                 problem.push_str(" Showing last good page.");
                 self.mark_boxes(host);
@@ -1331,6 +1370,8 @@ impl Page<AppState> for PreviewPage {
         self.sample_rows = count_of(rows_of(look.sample_rows));
         self.has_longer_texts = look.has_longer_texts;
         self.variant = look.variant;
+        self.reveals_line = look.reveals_line;
+        host.ui.set_checked(NAMES.reveal, self.reveals_line);
         host.ui.runtime.pick(NAMES.size, self.size);
         host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
         host.ui.set_checked(NAMES.longer_texts, self.has_longer_texts);
@@ -1367,9 +1408,11 @@ impl Page<AppState> for PreviewPage {
     }
 
     /// The page shown beside the file was laid out, or this pane was: the
-    /// readout of the box picked tells that layout.
+    /// readout of the box picked tells that layout, and so do the boxes that
+    /// take the mouse.
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
         self.show_why(host);
+        self.find_input_boxes(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -1387,6 +1430,16 @@ impl Page<AppState> for PreviewPage {
                 Self::keep_look(host, |look| look.orientation = PreviewOrientation::from(orientation));
             }
             Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
+            Handler::RevealToggled(is_on) => {
+                self.reveals_line = is_on;
+                self.mark_boxes(host);
+                Self::keep_look(host, |look| look.reveals_line = is_on);
+            }
+            Handler::InputToggled(is_on) => {
+                self.shows_input = is_on;
+                host.ui.hear_layouts_of(NAMES.page, is_on);
+                self.find_input_boxes(host);
+            }
             // The box picked, held in the state picked.
             Handler::StateForced(shown) => {
                 let Some(picked) = self.picked else { return };

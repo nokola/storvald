@@ -71,13 +71,16 @@ pub struct PreviewLook {
     /// The theme variant picked (`dark`), shown when a file has it;
     /// `None`: the page's own.
     pub variant: Option<String>,
+    /// Side of the "Reveal" button: whether the boxes that the caret's line
+    /// makes are marked on the page.
+    pub reveals_line: bool,
 }
 
 /// The pane's own size, upright, 3 rows, the texts as written, the page's
-/// own theme.
+/// own theme, the caret's line shown on the page.
 impl Default for PreviewLook {
     fn default() -> PreviewLook {
-        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, sample_rows: 3, has_longer_texts: false, variant: None }
+        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true }
     }
 }
 
@@ -177,7 +180,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()) } };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false } };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

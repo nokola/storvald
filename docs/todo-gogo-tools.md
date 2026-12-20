@@ -85,7 +85,7 @@ sub-line.
 
 | id | What the person gets | Status |
 |---|---|---|
-| GT11 | **What takes the mouse**: a tint over each box that takes input, so a dead button is seen at once (`gogo_input_overlay.gd`) | <span style='color:red'>TODO</span> DECIDED 2026-12-19 (the user, of Godot's toolbar: "I like the Reveal: On/off also, and Input - add those"). As Godot's "Input" button: green over each box that takes input (fill #2ED973 at 0.20, edge at 0.85, 1 epx), live each frame, through saves. With no such box a plate near the page's top says so and how to fix it |
+| GT11 | **What takes the mouse**: a tint over each box that takes input, so a dead button is seen at once (`gogo_input_overlay.gd`) | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-19 (the user, of Godot's toolbar: "I like the Reveal: On/off also, and Input - add those"). As Godot's "Input" button: green over each box that takes input (fill #2ED973 at 0.20, edge at 0.85, 1 epx), live each frame, through saves. With no such box a plate near the page's top says so and how to fix it. BUILT 2026-12-19: the button "Input", beside "Reveal". For review: a list or another box that scrolls has the line and no tint, or everything in it would look as if it took a press; the button is off in each new preview. gogo `input_boxes` goes by the rule a press goes by (`takes_input`), a Label with a link too; TurboDot `hear_layouts_of`, so the marks follow a press that shows a menu. With none the plate says "Nothing here takes a press. Write `interactive=true` on a box that should." Tests `input_marks_the_boxes_that_take_the_mouse`, `the_boxes_that_take_the_mouse_are_listed`, `a_label_with_a_link_takes_the_mouse`; 15 red checks of GT11, GT73 and GT74 went red; picture `target/pictures/marks_input.png`. Found with it and repaired: a Label written again without its links still took a press where the last one was |
 | GT12 | **What each control holds**: a badge with its name, value and states, live: "volume · 0.42 · held" (`gogo_contract_overlay.gd`) | <span style='color:red'>TODO</span> |
 | GT13 | **Why is it this size, here?** For the picked box: its size, what its parent gives it, which line or `when` says each property (panel:3778) | <span style='color:orange'>PENDING</span> - the user's eyes on it. BUILT 2026-12-16 (the user: "build GT13"; Claude's choices, for review): a box picked with Pick gets a readout under the page, 200 high (it scrolls when longer), shown while a box is picked. It says the box's kind and name with a link to its line; one sentence for its width and one for its height, each naming the rule that gave the size (the number written; raised to its `min_`; cut to its `max_`; as big as what it holds; all the room its parent gives, with "no `width=` and no `halign=`" for a stretched box; what a Row's or a Column's line leaves a `fill` box; a cut label that gives way; larger than its room for what it holds; `aspect=`; a place its parent makes); its parent with the room inside its padding and, in a Row or a Column, how many boxes, their spacing and its place; then each word written for it, each key once, where it was written last, and each of its `when`s with the words it writes and whether it holds now. Every line is a link that selects that line, in the file or (a style, a widget) in the other file, as Pick does. Under the page, not over it: over it, it hid the page's bottom and a box there could not be picked; a page at Fill size is 200 shorter while it shows, and the readout tells the sizes as they show. gogo `size_story` (`SizeStory`, `AxisStory`, `SizeWhy`, `ParentRoom`, `StackLine`): worked out after a layout with the layout's own measures, in tables of its own, so a frame pays nothing; `CompileOptions::keeps_word_lines`, `Compiled::word_lines` (`WordLines::of`, `when_file`, `WordLine`); `State::word`. TurboDot `PageUi::explain_size_of`, `size_story`: the page tells the story at each of its layouts, a page made again from its file with the same boxes keeps the ask, and its parent page hears of it in `after_layout` in the frame it is drawn. Tests `a_picked_box_says_why_it_is_this_size` (a cut path, a style and a `when` from another file, a forced state, a save, a box at the page's bottom), `a_link_of_the_readout_leads_to_its_line`, and six in gogo's `size_story.rs`; fifteen red checks went red CHANGED 2026-12-17 (the user: "I expect a splitter so I can resize it. Also remove empty rows after Width=..."): BUILT 2026-12-17 (Claude's choices, for review): a Splitter over the readout drags its height (at least 48); the height dragged last is kept in the settings and every file's readout takes it when it shows. The title, Width, Height and parent lines are one paragraph, a line each, with no empty room between them; the "Written for it" lines are 4 epx apart (the readout's text theme, `spacing=4`). Test `a_click_again_picks_the_box_under_and_the_readout_has_a_bar`; three red checks went red |
 | GT14 | **A notch**: a few cutout shapes, drawn as bars, that `padding=safe` makes room for (panel:4611) | <span style='color:red'>TODO</span> |
@@ -107,9 +107,9 @@ sub-line.
 | GT69 | NEW **Ctrl+click on a widget's own property where it is placed** (`label=` of `Tile label="One"`) goes to its `$label` in the widget's line. Proposed with GT17 (Claude, 2026-12-19) | <span style='color:red'>TODO</span> |
 | GT70 | NEW **Colors in the text as Godot's editor showed them**, in place of GT16's squares. The user, 2026-12-19, with a picture of it: "I like this syntax highlighting from Godot - with the thick underline, and text color. based on background, text color resets sometimes. check the FantasiaGodot for the algorithm" | <span style='color:orange'>PENDING</span> - the user's eyes on it. P1, BUILT 2026-12-19. Godot's rule (`gogo_highlight.gd`, `gogo_editor_panel.gd` `scan_colors`, `SwatchOverlay`): a bar of the color, 3 pixels thick, at the bottom of the line under every color, with its `/0.5`; the letters of one written out (`#E51400FF`, `red`, with no look at its alpha) in the color itself when it is at least 0.4 from the background in red, green and blue (0 to 1) and at least 0.08 from it in brightness, else in the look of a number or a value; a `$name` keeps its own look and gets the bar. Nothing moves, so a list lined up by hand stays lined up. Built so far: `document/color_bars.rs` (`LineColors`, `reads_on`, `place_bars`), `ColorInLine { bytes, color, tinted }` of the trait `ColorsInLine`, `RichText::recolor`, `Runtime::color_behind`; GT16's squares and `LetterRoom` are taken out again. For review: a dark color near the page's own shows hardly a bar, as in Godot; what is behind the letters is worked out from the `background=` of the boxes around the Document, and the colors are looked at again when it changes; a line that folds gets its bar on each row. Tests `a_bar_lies_under_each_color`, `a_color_like_the_background_keeps_its_letters`, `bars_follow_the_colors_and_the_typing`, `bars_follow_their_lines_as_they_fold`, `a_color_shows_in_its_letters_where_it_reads`, `colors_show_under_their_words`; 14 red checks went red; picture `target/pictures/names_gogo.png` |
 | GT71 | NEW **Layout: the page in a screen class**, from a drop-down in the preview's toolbar. The user, 2026-12-19, with a picture of Godot's: "also note the layout toolbar in godot for gogo files, add taht. May need new gogo control for the drop-down select?" | <span style='color:red'>TODO</span> - P2. As Godot's: "Layout: off", then `portraitSmall`, `portraitMedium`, `portraitLarge`, `landscapeSmall`, `lotsOfSpace`. One picked: the page's `when screen.<class>` lines hold, and its orientation's. With a phone frame Godot gave the page that class's size too; here a size picked (Phone, Tablet, Window) stays, and under Fill the page gets the class's size in Godot (320 by 680, 360 by 780, 600 by 960, 780 by 360, 1100 by 800). Off, the class comes from the page's size, as in a program (`ScreenClass::from_view`). Waits for GT72 |
-| GT72 | NEW **A drop-down control in gogo**: one of several, in the room of one. Asked by the user with GT71 | <span style='color:orange'>PENDING</span> - the user's word on the design. PROPOSED 2026-12-19 (Claude): yes, a control of its own. `choice` with its `Radio`s is gogo's "one of several" already: a typed value, `on:change=`, the keyboard. A `DropDown` is a `choice` that shows the picked one and opens the others under it: `DropDown layout value=off, on:change=LayoutPicked { Radio off { Label text="Layout: off" } Radio portraitSmall { … } }`. Same words, same Rust enum (`LayoutPicked(Layout)`), so a `choice` that got too long becomes one by one word. A press, Enter, Space or Alt+Down opens it; Up and Down pick, letters jump, Esc closes; the wheel over it does nothing. It would take the room of the long rows in the same toolbar: the states, the arrangements, the variants, the rows. The other way: a widget of Storvald's own from a `Check`, a `Popup` and a `choice`, with no new word in gogo; then every program that wants one builds it again |
-| GT73 | NEW **Reveal: on or off**: the box of the caret's line has an outline in the preview, or not. The user, 2026-12-19: "I like the Reveal: On/off also, and Input - add those" | <span style='color:red'>TODO</span> - P2. Storvald outlines the line's boxes always, in blue (`LINE_MARK`); this is the button that turns it off, kept between runs, on at first, with the words "Reveal: On" and "Reveal: Off". On an empty line Godot's shows a green line where a new box would land: that is GT27 |
-| GT74 | NEW **The picked box looks as in Godot**: a warm tint and a thin orange line around it. The user, 2026-12-19, with a picture: "I like the pick selection also, it's prettier - see screenshot" | <span style='color:red'>TODO</span> - P2. Godot's (`RevealFlash`): orange #FF8C1A, the box filled at 0.13 with a line of 2 pixels at 0.90 under the mouse; filled at 0.16 with a line of 3 pixels at 0.95 for the caret's box. Storvald has outlines alone: blue #5B8CFF for the caret's line, #F2B35A for Pick (`PageUi::set_marks`). `set_marks` gets a fill |
+| GT72 | NEW **A drop-down control in gogo**: one of several, in the room of one. Asked by the user with GT71 | <span style='color:orange'>PENDING</span> - the user's word on the design. PROPOSED 2026-12-19 (Claude): `DropDown layout value=off { Radio off text="Layout: off" … }`, a `choice` that shows only the one picked, with the same Rust enum. See "Drop-down (GT72): the design, for review" below |
+| GT73 | NEW **Reveal: on or off**: the box of the caret's line has an outline in the preview, or not. The user, 2026-12-19: "I like the Reveal: On/off also, and Input - add those" | <span style='color:orange'>PENDING</span> - the user's eyes on it. P2, BUILT 2026-12-19. Storvald outlines the line's boxes always, in blue (`LINE_MARK`); this is the button that turns it off, kept between runs, on at first, with the words "Reveal: On" and "Reveal: Off". On an empty line Godot's shows a green line where a new box would land: that is GT27. For review: the button says "Reveal" and is lit while on, as "Pick" and "Entrances" beside it, in place of the words "Reveal: On" and "Reveal: Off"; the states of a picked box now stand before "Entrances" and "Longer text", which wait behind "…" in a narrow pane. `PreviewLook::reveals_line`. Tests `reveal_turns_the_marks_of_the_line_off`, `a_new_preview_starts_as_the_last_was_picked` |
+| GT74 | NEW **The picked box looks as in Godot**: a warm tint and a thin orange line around it. The user, 2026-12-19, with a picture: "I like the pick selection also, it's prettier - see screenshot" | <span style='color:orange'>PENDING</span> - the user's eyes on it. P2, BUILT 2026-12-19. Godot's (`RevealFlash`): orange #FF8C1A, the box filled at 0.13 with a line of 2 pixels at 0.90 under the mouse; filled at 0.16 with a line of 3 pixels at 0.95 for the caret's box. Storvald has outlines alone: blue #5B8CFF for the caret's line, #F2B35A for Pick (`PageUi::set_marks`). `set_marks` gets a fill. For review: all three are orange as in Godot, the caret's line too, which was blue: the line and the box picked 3 epx thick and a little darker, the box under the mouse 2 epx; a box that is two of them is marked once; what a list cuts off of a box has no mark, where an outline could lie over the toolbar. The tint changes the colors of the box the caret is in: Reveal off shows them. `MarkLook`, gogo `drawn_box`. Tests `a_lines_box_is_marked_on_the_screen`, `a_box_is_drawn_inside_its_list`; picture `target/pictures/marks_pick.png` |
 
 ## 4. Once a file can be edited
 
@@ -260,6 +260,86 @@ its own.
 3. **It writes the `=` and a missing comma for you.** Proposed: yes.
 4. **A line at the bottom explains the row picked.** Proposed: yes; one line,
    so the list stays small.
+
+## Drop-down (GT72): the design, for review
+
+<span style='color:orange'>PENDING</span> - the user's word on it. Written
+2026-12-19 (the user, of Godot's "Layout" list: "May need new gogo control
+for the drop-down select?"). Nothing of it is built. It would be gogo's own,
+in `gogo-ui`, so that FanRust and every other program has it too.
+
+### What the person sees
+
+```text
+ ┌───────────────────┐
+ │ Layout: off     ▾ │   closed: the one picked
+ └───────────────────┘
+ ┌───────────────────┐
+ │ ● Layout: off     │   open: all of them, the one picked marked
+ │   portraitSmall   │
+ │   portraitMedium  │
+ │   …               │
+ └───────────────────┘
+```
+
+### What one writes
+
+```text
+DropDown layout value=off, on:change=LayoutPicked {
+    Radio off text="Layout: off"
+    Radio portraitSmall text="portraitSmall"
+    Radio portraitMedium text="portraitMedium"
+}
+```
+
+It is a `choice` that shows only the one picked. gogo has that word already,
+with its `Radio`s, for "one of several", so there is one new word to learn
+and nothing else:
+
+- A `choice` that got too long for its row becomes one by writing
+  `DropDown` in place of `choice`.
+- The Rust side stays the same: `enum Layout { Off, PortraitSmall, … }`,
+  `Handler::LayoutPicked(Layout)`, `rt.pick(NAMES.layout, Layout::Off)`.
+- Rows from code are a `repeat` of `Radio`s, as in a `choice`.
+- A row is its words (`text=`). A `Radio` with a body is an error at first.
+
+### How it works
+
+- A press, Enter, Space or Alt+Down opens it. A press on a row picks it and
+  closes; so does a press, a drag onto a row and a lift, in one go.
+- The keyboard: closed or open, Up and Down go through the rows, and letters
+  jump to the row that starts with them. Open, Enter picks and Esc closes
+  with the one from before.
+- The wheel over a closed one does nothing: a page that is scrolled changes
+  no setting by accident.
+- It is as wide as its longest row, so it stays as wide when another is
+  picked. `width=` says otherwise.
+- The open list is drawn over the page, under the box or over it where there
+  is no room, and scrolls when it is longer than the page. It is the list a
+  `Menu` shows, with the same look from the theme.
+
+### The other ways
+
+- **A widget of Storvald's** from a `Check`, a `Popup` and a `choice`: no new
+  word in gogo, and every program that wants a drop-down builds the keys, the
+  width and the closing again.
+- **`Option` rows** in place of `Radio`s, as in a web page: a second word for
+  what `Radio` says.
+- **Godot's word, `OptionButton`**: a person looks for "drop-down".
+
+### What it would be used for at once
+
+The preview's toolbar: "Layout" (GT71), and the rows of buttons that fill it
+now. The states of a picked box and the made-up rows are 9 buttons, and the
+arrangements and theme variants one more for each the file has; as drop-downs
+they are four.
+
+### To decide
+
+1. **`DropDown` with `Radio`s in it.** Proposed: yes.
+2. **Which rows of the toolbar become drop-downs.** Proposed: the states, the
+   arrangements, the variants and the made-up rows. The size stays as
+   buttons: it is picked most, and one press is better than two.
 
 ## Left out
 

@@ -50,19 +50,19 @@ page {
                     Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
                 }
                 Divider height=16, color=$rule
-                // On: the box under the mouse has an outline, and a click
-                // lands on the line that wrote it. On until turned off; on
-                // too while Ctrl is held with the mouse over the page.
+                // On: the box under the mouse is marked, and a click lands on
+                // the line that wrote it. On until turned off; on too while
+                // Ctrl is held with the mouse over the page.
                 Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, on:change=PickToggled
-                // On: the page's `on:show` entrances play when it shows and
-                // at each save; kept between runs. Turned on, they play now.
-                Button entrances .ToolPick, text="Entrances", font_size=12, font_color=$ink, toggle=true, on:change=EntrancesToggled
-                // On: every text of the page about 40% longer, its vowels
-                // with marks over them, as a translation may be. Kept
-                // through saves.
-                Button longerTexts .ToolPick, text="Longer text", font_size=12, font_color=$ink, toggle=true, on:change=LongerTextsToggled
+                // On: the boxes that the caret's line makes are marked. Off:
+                // the page shows its own colors alone. Kept between runs.
+                Button reveal .ToolPick, text="Reveal", font_size=12, font_color=$ink, toggle=true, on:change=RevealToggled
+                // On: every box that takes the mouse is green, as the page
+                // has them at each moment.
+                Button input .ToolPick, text="Input", font_size=12, font_color=$ink, toggle=true, on:change=InputToggled
                 // The box picked with Pick, shown in a state with no mouse
-                // on it. Shown while a box is picked.
+                // on it. Shown while a box is picked, before the tools of the
+                // whole page: in a narrow pane those wait behind "…".
                 Row stateTools spacing=2, visibility=gone {
                     Divider height=16, color=$rule
                     gap 2
@@ -75,6 +75,13 @@ page {
                         Radio asDisabled .ToolPick { Label text="disabled", font_size=12, font_color=$ink }
                     }
                 }
+                // On: the page's `on:show` entrances play when it shows and
+                // at each save; kept between runs. Turned on, they play now.
+                Button entrances .ToolPick, text="Entrances", font_size=12, font_color=$ink, toggle=true, on:change=EntrancesToggled
+                // On: every text of the page about 40% longer, its vowels
+                // with marks over them, as a translation may be. Kept
+                // through saves.
+                Button longerTexts .ToolPick, text="Longer text", font_size=12, font_color=$ink, toggle=true, on:change=LongerTextsToggled
                 // The file's own arrangements, its base first: a pick moves
                 // the page as `go()` does. Shown when it has any.
                 Row arrangementTools spacing=2, visibility=gone {
@@ -127,6 +134,10 @@ page {
                 // boxes, and presses none of them. The wheel scrolls the page
                 // under it.
                 Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned
+                // Input is on, and no box of the page takes the mouse.
+                Label noInput text="Nothing here takes a press.\nWrite `interactive=true` on a box that should.", max_width=fill, wrap=true, horizontal_alignment=center,
+                    halign=center, valign=top, margin_top=32, padding=8, padding_left=12, padding_right=12, corner_radius=4,
+                    background=#0D4724F2, border_thickness=1, border_color=#2ED973D9, font_size=13, font_color=white, visibility=gone
             }
             // The bar over the readout: dragged, it gives the page or the
             // readout more room. The height is kept between runs, for

@@ -2552,17 +2552,24 @@ View home {
   window shows a point of its layout, `to_page` the other way, and
   `fit()` the scale and the place (`turbodot::PageFit`). A child page
   of that page, in a box of its own, is not made smaller with it.
-- **Outlines over a page.** On TurboDot,
-  `host.ui.set_marks(&[(node, color)])` outlines boxes of a page, 2 epx
-  wide as the window shows them, over the page and its child pages.
-  Each outline is drawn from the layout of the frame that draws it, so
-  it stays on a box that moves. `host.ui.box_at(at)` gives the box drawn
+- **Marks over a page.** On TurboDot,
+  `host.ui.set_marks(&[(node, look)])` marks boxes of a page, over the
+  page and its child pages: a line around the box and a see-through
+  color over it, as its `MarkLook { line, thickness, tint }` says. Each
+  mark is drawn from the layout of the frame that draws it, so it stays
+  on a box that moves, and what a list cuts off of a box has none.
+  `host.ui.box_at(at)` gives the box drawn
   at a point of the window, a Label too, and `host.ui.boxes_at(at, &mut
   out)` every box drawn there, the one on top first. A tool that points
   at the boxes of a page uses them, as Storvald's Pick does (a click
   again at the same place picks the box under the one picked);
   `Compiled::file_of(node)` says which `uses` file wrote a box
-  (`Node::line` its line).
+  (`Node::line` its line). `host.ui.input_boxes(&mut out)` gives every
+  box that a press or the wheel lands on: Storvald's Input tints them, so
+  a Panel that lacks `interactive=true` is seen at once. A tool that shows
+  a page as a child page calls `host.ui.hear_layouts_of(child_box, true)`
+  and asks again in its own `after_layout`, which then comes in each frame
+  that laid the child page out.
 - **Why a box is this size.** On TurboDot,
   `host.ui.explain_size_of(Some(node))` asks each layout of a page to
   tell why `node` has its size, and `host.ui.size_story()` gives what
@@ -6141,6 +6148,8 @@ glide freezes mid-flight until the next input.
 | `input.set_double_click_time(time)` | How far apart two presses of the mouse may land and still be a double click: the person's own setting in the system. Half a second until said. A host says it before a press; TurboDot does (`DeviceFacts::double_click_time`). A finger's two taps keep gogo's own time. |
 | `gogo_ui::boxes_at(&page, frame, at, &mut out)` | Every box drawn at a point of the last frame, the one on top first: those that take no input too, and none hidden or cut off there. A tool that picks boxes with the mouse goes from one to the next with it. |
 | `gogo_ui::shows_itself(&page, frame, id)` | Whether a box shows something of its own: words, a picture, a control, a plate or a border. False for one that only places others (a `Layers` that covers the page to hold a button in its corner) and for one that is see-through. A tool that picks boxes with the mouse starts with the top one that does. In a page: `host.ui.shows_itself(id)`. |
+| `gogo_ui::input_boxes(&page, frame, &mut out)` | Every box that a press or the wheel lands on, lowest first: a Button, a list, a Panel with `interactive=true`, a Label with a link. Not one that is hidden. In a page: `host.ui.input_boxes(&mut out)`. |
+| `gogo_ui::drawn_box(&page, frame, id)` | Where a box is drawn, as an anim moves it, and what the lists it is in leave of it (`DrawnBox { rect, clip }`); `None` for one that is gone or cut off whole. For a tool that draws over a box. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
 | `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |
@@ -6308,7 +6317,7 @@ when both have the same boxes, as a hot reload keeps it (a value, a typed
 text, a switch, a scroll); `.without_entrances()` plays no `on:show`
 entrance when it shows; `.with_sample_rows(3)` shows 3 made-up rows in
 each `repeat` from its first frame (`Runtime::show_sample_rows`, Repeat);
-`.with_marks(marks)` outlines boxes from its first frame, as
+`.with_marks(marks)` marks boxes from its first frame, as
 `host.ui.set_marks` does once the page shows.
 
 **Painting.** The draw list is plain data: quads, text runs, pictures,

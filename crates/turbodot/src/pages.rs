@@ -25,7 +25,7 @@ use gogo_text::{EpxMeasure, TextEngine};
 use gogo_ui::outlines::Outlines;
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
-use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, resolve, shows_itself};
+use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, input_boxes, resolve, shows_itself};
 use gogo_ui::{EdgesEpx, Epx, EpxPerDp, PointEpx, Px, PxPerEpx, WholeSizePx};
 use gogo_ui::{SizeEpx, SizePx, SizeStory};
 
@@ -755,6 +755,19 @@ pub(crate) fn is_same_locale(a: &Option<Arc<Locale>>, b: &Option<Arc<Locale>>) -
     }
 }
 
+/// How a mark shows on a box (`PageUi::set_marks`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MarkLook {
+    /// The color of the line around the box, inside its edges.
+    pub line: Color_Straight_Srgb_4xU8_RGBA,
+    /// How thick that line is as the window shows it, on a page drawn smaller
+    /// in its box too (`PageFit`).
+    pub thickness: Epx,
+    /// The color over the whole box: a see-through one, so the box shows.
+    /// `[0, 0, 0, 0]`: the line alone.
+    pub tint: Color_Straight_Srgb_4xU8_RGBA,
+}
+
 /// How a child page laid out at a size of its own shows in its box
 /// (`PageUi::set_child_page_size`): its layout drawn `scale` times as
 /// large about `origin` (the box's corner, where the layout starts), then
@@ -881,8 +894,11 @@ pub struct PageUi {
     /// The boxes of this page that give their child page a size of its
     /// own, with that size (`set_child_page_size`).
     child_sizes: Vec<(NodeId, SizeEpx)>,
-    /// The boxes a tool outlined, each with its color (`set_marks`).
-    marks: Vec<(NodeId, Color_Straight_Srgb_4xU8_RGBA)>,
+    /// The boxes of this page whose child page's layouts it hears of
+    /// (`hear_layouts_of`).
+    heard: Vec<NodeId>,
+    /// The boxes a tool marked, each with how it shows (`set_marks`).
+    marks: Vec<(NodeId, MarkLook)>,
     /// The box a tool asked about (`explain_size_of`): each layout tells
     /// why it has its size.
     explained: Option<NodeId>,
@@ -1015,6 +1031,7 @@ impl PageUi {
             fit: None,
             screen: None,
             child_sizes: Vec::new(),
+            heard: Vec::new(),
             marks: Vec::new(),
             explained: None,
             size_story: None,
@@ -1226,15 +1243,16 @@ impl PageUi {
         self.child_sizes.iter().find(|(of, _)| *of == node).map(|(_, size)| *size)
     }
 
-    /// Outlines each box of `marks` in its color, over the page and its
-    /// child pages, 2 epx wide as the window shows it, where the layout of
-    /// the frame that draws it puts the box. `&[]` takes every outline
-    /// away. A box that is gone shows none.
+    /// Marks each box of `marks`: a line around it and a tint over it, as
+    /// its look says, over the page and its child pages, the later marks over
+    /// the earlier ones, where the frame that draws them puts the box. `&[]`
+    /// takes every mark away. A box that is gone shows none, and what of a
+    /// box its list cuts off has none there.
     ///
     /// Needed by a tool that points at boxes of a page: the box under the
     /// mouse, the boxes a line of the page's file makes. Drawn from the
-    /// same layout as the box, an outline never lags a box that moves.
-    pub fn set_marks(&mut self, marks: &[(NodeId, Color_Straight_Srgb_4xU8_RGBA)]) {
+    /// same layout as the box, a mark never lags a box that moves.
+    pub fn set_marks(&mut self, marks: &[(NodeId, MarkLook)]) {
         if self.marks != marks {
             self.marks.clear();
             self.marks.extend_from_slice(marks);
@@ -1242,9 +1260,30 @@ impl PageUi {
         }
     }
 
-    /// The boxes a tool outlined, each with its color (`set_marks`).
-    pub fn marks(&self) -> &[(NodeId, Color_Straight_Srgb_4xU8_RGBA)] {
+    /// The boxes a tool marked, each with how it shows (`set_marks`).
+    pub fn marks(&self) -> &[(NodeId, MarkLook)] {
         &self.marks
+    }
+
+    /// Whether this page hears of each layout of the child page in its box
+    /// `node` (`Page::after_layout`), in the frame it is drawn. A new child
+    /// page in that box is heard too.
+    ///
+    /// Needed by a tool that tells something of a page it shows that the
+    /// page's layout decides: which of its boxes take the mouse
+    /// (`input_boxes`).
+    pub fn hear_layouts_of(&mut self, node: impl NodeName, hears: bool) {
+        let node: NodeId = node.node();
+        self.heard.retain(|heard| *heard != node);
+        if hears {
+            self.heard.push(node);
+        }
+    }
+
+    /// Whether the page hears of the layouts of the child page in its box
+    /// `node` (`hear_layouts_of`).
+    pub(crate) fn hears_layouts_of(&self, node: NodeId) -> bool {
+        self.heard.contains(&node)
     }
 
     /// Asks each layout of the page to tell why `node` has its size
@@ -1279,16 +1318,23 @@ impl PageUi {
         self.explained
     }
 
-    /// The outlines of the boxes a tool marked (`set_marks`), as the page's
-    /// layout has them, each 2 epx wide as the window shows it.
+    /// Writes what draws the marks of the page's boxes (`set_marks`) after
+    /// the commands of `out`, as the window shows them.
     #[cfg(feature = "gpu")]
-    pub(crate) fn mark_draws(&self) -> impl Iterator<Item = Draw> + '_ {
+    pub(crate) fn push_marks(&self, out: &mut Vec<Draw>) {
+        if self.marks.is_empty() {
+            return;
+        }
         let scale: f32 = self.fit.map_or(1.0, |fit| fit.scale).max(0.01);
-        self.marks.iter().filter_map(move |&(node, color)| {
-            let rect: RectEpx = *self.kept.rects().get(node.index())?;
-            let is_shown: bool = rect.w > Epx::ZERO && rect.h > Epx::ZERO;
-            is_shown.then(|| Draw::Quad { rect, color: Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]), corner: Epx::ZERO, border: Epx(2.0 / scale), border_color: color })
-        })
+        out.extend(self.screen.map(Draw::ClipPush));
+        for &(node, look) in &self.marks {
+            let Some(shown) = gogo_ui::drawn_box(&self.page, self.kept.frame(), node) else { continue };
+            let mark: Draw = Draw::Quad { rect: shown.rect, color: look.tint, corner: Epx::ZERO, border: look.thickness / scale, border_color: look.line };
+            let clip: Option<Draw> = shown.clip.map(Draw::ClipPush);
+            out.extend(clip.into_iter().chain([mark]).map(|draw| self.shown_draw(&draw)));
+            out.extend(clip.map(|_| Draw::ClipPop));
+        }
+        out.extend(self.screen.map(|_| Draw::ClipPop));
     }
 
     /// `at`, a point of the window in epx, as the page's own layout has it:
@@ -1430,6 +1476,15 @@ impl PageUi {
     /// at the same place goes on to the box under the one it picked.
     pub fn boxes_at(&self, at: PointEpx, out: &mut Vec<NodeId>) {
         boxes_at(&self.page, self.kept.frame(), self.to_page(at), out);
+    }
+
+    /// Every box of the page that a press or the wheel lands on, lowest
+    /// first, written into `out`: a Button, a list, a Panel with
+    /// `interactive=true`. Not one that is hidden.
+    ///
+    /// Needed by a tool that shows what takes the mouse (`set_marks`).
+    pub fn input_boxes(&self, out: &mut Vec<NodeId>) {
+        input_boxes(&self.page, self.kept.frame(), out);
     }
 
     /// Whether `node` shows something of its own: words, a picture, a

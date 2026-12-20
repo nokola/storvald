@@ -861,9 +861,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Not called in a frame that did not lay page out: nothing of it
     /// changed. Page laid out while it was not drawn (cached, under a
     /// fullscreen page) is called in first frame it is drawn again.
-    /// Called too in a frame that laid out a child page of page that
-    /// explains a box (`PageUi::explain_size_of`): its `size_story` is
-    /// new.
+    /// Called too in a frame that laid out a child page of page that page
+    /// asked to hear of (`PageUi::hear_layouts_of`), or that explains a
+    /// box (`PageUi::explain_size_of`): its `size_story` is new.
     ///
     /// What page writes here is laid out once more before the draw, and
     /// that layout makes no second call. A child page of this
@@ -2149,8 +2149,8 @@ pub struct FileOnlyPage {
     /// How many made-up rows each repeat of its file shows
     /// (`with_sample_rows`); `None`: none, as with no code.
     sample_rows: Option<usize>,
-    /// The boxes with an outline in its first frame (`with_marks`).
-    marks: Vec<(NodeId, gogo_ui::Color_Straight_Srgb_4xU8_RGBA)>,
+    /// The boxes marked in its first frame (`with_marks`).
+    marks: Vec<(NodeId, crate::MarkLook)>,
 }
 
 /// Where a `FileOnlyPage`'s picture comes from.
@@ -2229,13 +2229,13 @@ impl FileOnlyPage {
         self
     }
 
-    /// The page, with an outline around each box of `marks` from its first
-    /// frame on (`PageUi::set_marks`).
+    /// The page, with each box of `marks` marked from its first frame on
+    /// (`PageUi::set_marks`).
     ///
     /// Needed by a tool that makes a page again as its file is typed in:
-    /// a new page has no outlines, and those set once it shows blink at
-    /// each letter.
-    pub fn with_marks(mut self, marks: Vec<(NodeId, gogo_ui::Color_Straight_Srgb_4xU8_RGBA)>) -> FileOnlyPage {
+    /// a new page has no marks, and those set once it shows blink at each
+    /// letter.
+    pub fn with_marks(mut self, marks: Vec<(NodeId, crate::MarkLook)>) -> FileOnlyPage {
         self.marks = marks;
         self
     }

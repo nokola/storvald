@@ -2036,12 +2036,13 @@ impl<A: App> Program<A> {
                 moves
             }
         };
-        // A child page that explains a box for its parent page
-        // (`PageUi::explain_size_of`) has a new story at each layout: the
-        // parent hears of it in this frame (`Page::after_layout`), and
-        // what it writes there is drawn in this frame too.
+        // A parent page that asked (`PageUi::hear_layouts_of`) hears of each
+        // layout of its child page, and so does that of a child page that
+        // explains a box (`PageUi::explain_size_of`), which has a new story
+        // at each: in this frame (`Page::after_layout`), and what it writes
+        // there is drawn in this frame too.
         let page: &PageUi = self.stack.get(id);
-        if page.is_layout_new && page.explained().is_some() {
+        if page.is_layout_new && (page.explained().is_some() || self.stack.get(parent).hears_layouts_of(node)) {
             self.stack.get_mut(parent).is_layout_new = true;
         }
         moves
@@ -4747,8 +4748,11 @@ impl<A> Program<A> {
         if let Some(mark) = page.runtime.drop_mark(&page.page) {
             f(&[page.shown_draw(&mark)], &page.page);
         }
-        for mark in page.mark_draws() {
-            f(&[page.shown_draw(&mark)], &page.page);
+        let mut marks = self.posed.borrow_mut();
+        marks.clear();
+        page.push_marks(&mut marks);
+        if !marks.is_empty() {
+            f(&marks, &page.page);
         }
     }
 

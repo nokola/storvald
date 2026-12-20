@@ -1933,6 +1933,71 @@ pub fn shows_itself(page: &Page, f: Frame<'_>, id: NodeId) -> bool {
     }
 }
 
+/// Every box that a press or the wheel lands on (`hit`), on the drawn frame
+/// `f`, lowest first, written into `out` (cleared first): the Buttons, the
+/// lists, a Panel with `interactive=true`, a Label with a link in it. A box
+/// that is hidden or of no size is left out; one that scrolled out of its
+/// list is not.
+///
+/// Needed by a tool that shows what takes the mouse: a box that should and
+/// does not is seen at once.
+///
+/// Gotcha: a box under another that takes the press first is listed too.
+pub fn input_boxes(page: &Page, f: Frame<'_>, out: &mut Vec<NodeId>) {
+    out.clear();
+    if page.nodes.is_empty() {
+        return;
+    }
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    let has_link = |id: NodeId| page.nodes[id].kind == Kind::Label && res.tap_places.iter().any(|place| place.label == id);
+    let is_shown = |id: NodeId| {
+        let mut around: NodeId = id;
+        while around != NO_NODE && !res.gone(page, around) && !res.hidden(page, around) {
+            around = res.placed_parent(page, around);
+        }
+        around == NO_NODE && rects[id].w > Epx::ZERO && rects[id].h > Epx::ZERO
+    };
+    out.extend(res.tree.paint_order().iter().copied().filter(|&id| (takes_input(page, res, id) || has_link(id)) && is_shown(id)));
+}
+
+/// Where a box is drawn (`drawn_box`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnBox {
+    /// Its whole rectangle, also what of it is cut off.
+    pub rect: RectEpx,
+    /// What the boxes it is in leave it: a list cuts off its rows that
+    /// scrolled out. `None`: they cut nothing off.
+    pub clip: Option<RectEpx>,
+}
+
+/// Where the box `id` is on the drawn frame `f`, as an anim moves it; `None`
+/// for one that is gone, of no size, or cut off whole. A hidden box keeps its
+/// place, so it has one.
+///
+/// Needed by a tool that draws over a box: an outline of a list's row stays
+/// in the list.
+///
+/// Gotcha: the rectangle of a turned box (`rotate=`) is not turned.
+pub fn drawn_box(page: &Page, f: Frame<'_>, id: NodeId) -> Option<DrawnBox> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    if id.index() >= rects.len() {
+        return None;
+    }
+    let rect: RectEpx = drawn_rect(page, res, rects, id);
+    let mut clip: Option<RectEpx> = None;
+    let mut around: NodeId = res.placed_parent(page, id);
+    while around != NO_NODE {
+        if clips(page, res, rects, around) {
+            let own: RectEpx = drawn_rect(page, res, rects, around);
+            clip = Some(clip.map_or(own, |clip| clip.intersect(&own)));
+        }
+        around = res.placed_parent(page, around);
+    }
+    // A box that is gone, or in one that is, has no size.
+    let seen: RectEpx = clip.map_or(rect, |clip| clip.intersect(&rect));
+    (seen.w > Epx::ZERO && seen.h > Epx::ZERO).then_some(DrawnBox { rect, clip })
+}
+
 /// Whether a box of `kind` draws nothing but a plate that its line asks for:
 /// it places what it holds.
 fn places_only(kind: Kind) -> bool {
@@ -2295,14 +2360,7 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
                 }
             }
             // Read past the rectangle: the walk passes most nodes by.
-            let node = &page.nodes[i];
-            // `interactive=true` claims input (the catcher plate), `false`
-            // makes a control hit-invisible; else input-taking kinds — plus
-            // a `behavior slider` instance root (GP52): its WHOLE row is
-            // the gesture surface, paint or no paint under the finger.
-            let interactive = res.bool(page, id, PropKey::Interactive);
-            let takes_input = any || interactive == Some(true) || (interactive != Some(false) && (node.kind.is_press_surface() || node.kind.is_scroller() || matches!(node.kind, Kind::Slider | Kind::Input | Kind::Menu) || page.behaviors.iter().any(|b| b.root == id)));
-            if !takes_input {
+            if !any && !takes_input(page, res, id) {
                 continue;
             }
         }
@@ -2324,6 +2382,23 @@ fn hit_walk<const HAS_TAPS: bool, const HAS_MARGINS: bool>(page: &Page, res: &Re
         }
     }
     if HAS_MARGINS { in_margin_of.map(|(_, with_margin)| with_margin) } else { None }
+}
+
+/// Whether a press or the wheel lands on the box `id` where it is drawn:
+/// `interactive=true` claims input (the catcher plate), `false` makes a
+/// control hit-invisible; else input-taking kinds, plus a `behavior slider`
+/// instance root (GP52): its WHOLE row is the gesture surface, paint or no
+/// paint under the finger.
+///
+/// Needed so a tool that shows what takes the mouse (`input_boxes`) goes by
+/// the rule a press goes by. A Label's link is not asked here: it takes the
+/// press at its letters alone (`tap_at`).
+#[inline(always)]
+fn takes_input(page: &Page, res: &Resolved, id: NodeId) -> bool {
+    res.bool(page, id, PropKey::Interactive).unwrap_or_else(|| {
+        let kind: Kind = page.nodes[id].kind;
+        kind.is_press_surface() || kind.is_scroller() || matches!(kind, Kind::Slider | Kind::Input | Kind::Menu) || page.behaviors.iter().any(|b| b.root == id)
+    })
 }
 
 /// Whether `id`, whose rectangle holds `at`, is drawn there: neither it

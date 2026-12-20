@@ -2187,18 +2187,39 @@ fn a_page_tried_on_a_phone_is_drawn_smaller() {
     assert!(!is_green(beside), "the wide box not past the screen's edge: {beside:?} beside {shown:?}");
 }
 
-/// The boxes of the page beside the open `.gogo` file at `path` that have an
-/// outline, by their names, each with whether it is the line's (the
-/// accent) or the box under the mouse while Pick is on.
+/// The boxes of the page beside the open `.gogo` file at `path` that are
+/// marked in orange, by their names, each with whether it is the line's or the
+/// one picked, or the one under the mouse while Pick is on (a thinner line).
 fn marked(program: &mut Program<AppState>, path: &str) -> Vec<(String, bool)> {
     in_preview(program, path, |_, host| {
         let mut marked: Vec<(String, bool)> = Vec::new();
         host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
-            marked = host.ui.marks().iter().map(|(node, color)| (host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string(), color.0 == [0x5B, 0x8C, 0xFF, 0xFF])).collect();
+            marked = host.ui.marks().iter().filter(|(_, look)| look.line.0[0] == 0xFF).map(|(node, look)| (host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string(), look.thickness == Epx(3.0))).collect();
         });
         marked
     })
     .expect("the file has a preview")
+}
+
+/// The boxes of the page beside the open `.gogo` file at `path` that are
+/// marked in green, by their names, each with whether it has a tint, and
+/// whether the pane says that there are none.
+fn marked_for_input(program: &mut Program<AppState>, path: &str) -> (Vec<(String, bool)>, bool) {
+    in_preview(program, path, |_, host| {
+        let says_none: bool = rect(host.ui, PREVIEW.no_input).h > Epx::ZERO;
+        let mut marked: Vec<(String, bool)> = Vec::new();
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            marked = host.ui.marks().iter().filter(|(_, look)| look.line.0[0] != 0xFF).map(|(node, look)| (host.ui.page.str(host.ui.page.nodes[node.index()].name).to_string(), look.tint.0[3] > 0)).collect();
+        });
+        (marked, says_none)
+    })
+    .expect("the file has a preview")
+}
+
+/// The middle of the tool `tool` of the preview beside the open `.gogo` file
+/// at `path`.
+fn tool_at(program: &mut Program<AppState>, path: &str, tool: impl NodeName) -> PointEpx {
+    in_preview(program, path, |_, host| rect(host.ui, tool).center()).expect("the file has a preview")
 }
 
 /// Where the window shows the box `node` of the page beside the open
@@ -2565,7 +2586,7 @@ fn a_line_and_its_boxes_point_at_each_other() {
     program.mouse_button(Buttons::PRIMARY, false, bye, 3.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((5, 5)), "the line that wrote it");
-    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true), ("bye".to_string(), false)], "the line's box has its outline, and the box picked its own, once");
+    assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true)], "the line's box is the box picked: marked once");
     let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
     assert!(is_picking(&mut program), "Pick stays on after a pick");
     // A widget of another file: the line that places it, and at a click again
@@ -2731,7 +2752,7 @@ fn ctrl_over_the_page_is_pick() {
     program.mouse_button(Buttons::PRIMARY, false, sculpt, 3.55, Mods::CTRL);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((16, 16)));
-    assert_eq!((marked(&mut program, "ui/menu.gogo"), why_shown(&mut program, "ui/menu.gogo")), (vec![("sculpt".to_string(), true), ("sculpt".to_string(), false)], None), "picked, and the page stays where it is");
+    assert_eq!((marked(&mut program, "ui/menu.gogo"), why_shown(&mut program, "ui/menu.gogo")), (vec![("sculpt".to_string(), true)], None), "picked, and the page stays where it is");
     program.set_mods(Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert_eq!((is_picking(&mut program), marked(&mut program, "ui/menu.gogo")), (false, Vec::new()), "let go");
@@ -2857,15 +2878,19 @@ fn the_wheel_over_a_scroll_bar_beside_a_splitter_scrolls() {
     }
 }
 
-/// The outline of a line's box is drawn on the screen, at the box's edge.
+/// The mark of a line's box is drawn on the screen: an orange line at the
+/// box's edge and a tint inside it. A box longer than the list it is in has
+/// none past the list's end.
 ///
-/// Red when the outline is kept and not drawn.
+/// Red when the mark is kept and not drawn, its tint hides the page, or it
+/// lies over what is beside the list.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
-fn a_lines_box_is_outlined_on_the_screen() {
+fn a_lines_box_is_marked_on_the_screen() {
     let folder: PathBuf = project("outline_drawn");
     std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
-    std::fs::write(folder.join("ui/menu.gogo"), "View menu background=#000000 {\n    Label hello text=\"Hello\", width=200, height=80, halign=center, valign=center\n}\n").expect("written");
+    let text: &str = "View menu background=#000000 {\n    Label hello text=\"Hello\", width=200, height=80, halign=center, valign=center\n    Scroll list width=100, height=60, halign=left, valign=top {\n        Rectangle long color=#0000FF, width=100, height=400\n    }\n}\n";
+    std::fs::write(folder.join("ui/menu.gogo"), text).expect("written");
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
@@ -2882,9 +2907,128 @@ fn a_lines_box_is_outlined_on_the_screen() {
     let px: f32 = program.px_per_epx().0;
     let at = |x: Epx, y: Epx| picture.at((x.0 * px) as u32, (y.0 * px) as u32);
     let [red, green, blue, _] = at(hello.x + Epx(1.0), hello.y + hello.h / 2.0);
-    assert!(blue > 200 && red < 140 && green > 100, "the accent at the box's left edge: ({red}, {green}, {blue})");
+    assert!(red > 220 && green > 100 && green < 160 && blue < 60, "orange at the box's left edge: ({red}, {green}, {blue})");
     let [red, green, blue, _] = at(hello.x + hello.w - Epx(8.0), hello.y + hello.h - Epx(8.0));
-    assert!(red < 40 && green < 40 && blue < 40, "the page's own black inside it: ({red}, {green}, {blue})");
+    assert!(red > 25 && red < 60 && green < 40 && blue < 20, "the page's black with a tint inside it: ({red}, {green}, {blue})");
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    frame(&mut program, 1.0 / 60.0);
+    let list: RectEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
+        let mut at: Option<RectEpx> = None;
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| at = Some(rect(host.ui, host.ui.page.find("list").expect("the page has its list"))));
+        at.expect("a page shows")
+    })
+    .expect("the file has a preview");
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    let at = |x: Epx, y: Epx| picture.at((x.0 * px) as u32, (y.0 * px) as u32);
+    let [red, _, blue, _] = at(list.x + Epx(50.0), list.y + Epx(40.0));
+    assert!(red > 25 && blue > 180, "tinted in the list: {red} red, {blue} blue");
+    assert_eq!(at(list.x + Epx(50.0), list.bottom() + Epx(20.0)), [0, 0, 0, 255], "the page itself under the list");
+}
+
+/// Draws the marks over a page, for a person to look at them
+/// (`target/pictures/marks_*.png`): the caret's line and the box under the
+/// mouse, what takes the mouse, and a page where nothing does.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn marks_are_drawn() {
+    const FILE_AT: &str = "ui/menu.gogo";
+    let mut program: Program<AppState> = pointed_at("marks_drawn");
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let save = |program: &mut Program<AppState>, name: &str| {
+        frame(program, 1.0 / 60.0);
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("marks_{name}.png"));
+        gpu.draw_program(program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    };
+    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 17));
+    let (pick, input): (PointEpx, PointEpx) = (tool_at(&mut program, FILE_AT, PREVIEW.pick), tool_at(&mut program, FILE_AT, PREVIEW.input));
+    tap_at(&mut program, pick, 2.0);
+    let heading: PointEpx = shown_at(&mut program, FILE_AT, "heading");
+    program.mouse_moved(heading, 2.5, Mods::NONE);
+    save(&mut program, "pick");
+    tap_at(&mut program, pick, 3.0);
+    tap_at(&mut program, input, 4.0);
+    save(&mut program, "input");
+    let mut folder: PathBuf = PathBuf::new();
+    program.with_child_page::<ProjectPage>(SHELL.content, |project, _| folder = project.folder().to_path_buf());
+    std::fs::write(folder.join(FILE_AT), "View menu background=#2A2A30 {\n    Label word text=\"Plain\", font_color=white\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join(FILE_AT)]));
+    assert_eq!(previewed(&mut program, FILE_AT, "word"), (None, Some("Plain".to_string())));
+    save(&mut program, "no_input");
+}
+
+/// Reveal says whether the boxes of the caret's line are marked on the page;
+/// Pick marks the box under the mouse either way.
+///
+/// Red when Reveal turned off leaves a mark, takes Pick's too, or turned on
+/// again shows none until the caret moves.
+#[test]
+fn reveal_turns_the_marks_of_the_line_off() {
+    let mut program: Program<AppState> = pointed_at("reveal");
+    const FILE_AT: &str = "ui/menu.gogo";
+    let (reveal, pick): (PointEpx, PointEpx) = (tool_at(&mut program, FILE_AT, PREVIEW.reveal), tool_at(&mut program, FILE_AT, PREVIEW.pick));
+    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 15));
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, FILE_AT), [("heading".to_string(), true)], "on at first");
+    tap_at(&mut program, reveal, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert!(marked(&mut program, FILE_AT).is_empty());
+    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 16));
+    frame(&mut program, 1.0 / 60.0);
+    assert!(marked(&mut program, FILE_AT).is_empty(), "the caret moved");
+    tap_at(&mut program, pick, 3.0);
+    let heading: PointEpx = shown_at(&mut program, FILE_AT, "heading");
+    program.mouse_moved(heading, 3.5, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, FILE_AT), [("heading".to_string(), false)], "Pick's own");
+    tap_at(&mut program, reveal, 4.0);
+    program.unhover();
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked(&mut program, FILE_AT), [("sculpt".to_string(), true)], "the caret's line, at once");
+}
+
+/// Input marks every box that takes the mouse: a Button, a Panel with
+/// `interactive=true`, and a list with no tint over what it holds. It follows
+/// the page: a press that shows a box, and a save. A page with none says so.
+///
+/// Red when a box that takes no press is marked, a menu that a press opened is
+/// not, the marks stay once Input is off, or a page where nothing takes the
+/// mouse looks as if Input did nothing.
+#[test]
+fn input_marks_the_boxes_that_take_the_mouse() {
+    const FILE_AT: &str = "ui/menu.gogo";
+    const PAGE: &str = "View menu {\n    Column {\n        Panel plate background=#203040, width=80, height=40\n        Panel touched interactive=true, width=80, height=40\n        Button more text=\"More\", width=80, height=40, toggle=true {\n            when selected opened.visibility=visible\n        }\n        Button opened text=\"Opened\", width=80, height=40, visibility=gone\n        Scroll list width=80, height=40 {\n            Label word text=\"Word\"\n        }\n    }\n}\n";
+    let folder: PathBuf = project("input_marks");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join(FILE_AT), PAGE).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, FILE_AT);
+    assert_eq!(previewed(&mut program, FILE_AT, "word"), (None, Some("Word".to_string())));
+    let named = |names: &[(&str, bool)]| -> Vec<(String, bool)> { names.iter().map(|(name, is_tinted)| (name.to_string(), *is_tinted)).collect() };
+    assert_eq!(marked_for_input(&mut program, FILE_AT), (Vec::new(), false), "off at first");
+    let input: PointEpx = tool_at(&mut program, FILE_AT, PREVIEW.input);
+    tap_at(&mut program, input, 2.0);
+    frame(&mut program, 1.0 / 60.0);
+    let at_first = (named(&[("touched", true), ("more", true), ("list", false)]), false);
+    assert_eq!(marked_for_input(&mut program, FILE_AT), at_first);
+    let more: PointEpx = shown_at(&mut program, FILE_AT, "more");
+    tap_at(&mut program, more, 3.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked_for_input(&mut program, FILE_AT), (named(&[("touched", true), ("more", true), ("opened", true), ("list", false)]), false), "a press opened it");
+    for step in 0..120 {
+        if !frame(&mut program, 1.0 / 60.0) {
+            break;
+        }
+        assert!(step < 119, "Input on asks for frames without end");
+    }
+    // Saved with boxes that take no mouse.
+    std::fs::write(folder.join(FILE_AT), "View menu {\n    Label word text=\"Plain\"\n}\n").expect("written");
+    assert!(program.files_changed(&[folder.join(FILE_AT)]));
+    assert_eq!(previewed(&mut program, FILE_AT, "word"), (None, Some("Plain".to_string())));
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked_for_input(&mut program, FILE_AT), (Vec::new(), true), "none, and it says so");
+    tap_at(&mut program, input, 4.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(marked_for_input(&mut program, FILE_AT), (Vec::new(), false), "off");
 }
 
 /// What the page beside the open `.gogo` file at `path` shows of its
@@ -3546,7 +3690,7 @@ fn a_widgets_wrapping_text_wraps_at_the_previews_width() {
     assert!(about.h > Epx(40.0), "on more than one line: {about:?}");
 }
 
-/// A size, a turn, a count of rows, "Longer text" and a theme variant
+/// A size, a turn, a count of rows, "Longer text", Reveal and a theme variant
 /// picked in one file's preview start the next preview opened, and the
 /// next run's; a preview already open keeps its own. A pick in a file
 /// with no theme variant keeps the variant picked.
@@ -3623,7 +3767,13 @@ fn a_new_preview_starts_as_the_last_was_picked() {
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(tried(&mut program, "ui/b.gogo").0, (Epx(412.0), Epx(915.0)), "b turned upright");
     assert_eq!(tried(&mut program, "ui/a.gogo"), picked, "a's preview keeps its own");
+    let reveals = |program: &mut Program<AppState>| in_preview(program, "ui/a.gogo", |_, host| host.ui.is_checked(PREVIEW.reveal)).expect("the file has a preview");
+    assert!(reveals(&mut program), "Reveal is on in a first run");
+    open(&mut program, "ui/a.gogo");
+    let reveal: PointEpx = tool_at(&mut program, "ui/a.gogo", PREVIEW.reveal);
+    tap_at(&mut program, reveal, 7.0);
     let mut next: Program<AppState> = start();
+    assert!(!reveals(&mut next), "a next run keeps Reveal off");
     let upright = ((Epx(412.0), Epx(915.0)), [true, false, true, true], 10, Some("Héllöhé".to_string()));
     assert_eq!(tried(&mut next, "ui/a.gogo"), upright, "a next run starts as picked last");
     assert!(is_dark(&mut next), "the variant picked in a, kept through a pick in b, which has none");

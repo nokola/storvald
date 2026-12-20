@@ -11,7 +11,7 @@ use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::Action;
 use gogo_ui::rich::{LinkId, RichText, TextFormat};
 use gogo_ui::runtime::Runtime;
-use gogo_ui::{Draw, EventKind, EventList, Input, KeptFrame, NodeId, Page, Phase, Touch, compile, has_errors};
+use gogo_ui::{Draw, EventKind, EventList, Input, KeptFrame, NodeId, Page, Phase, Touch, compile, has_errors, input_boxes};
 use gogo_ui::{Epx, PointEpx};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
@@ -127,6 +127,26 @@ fn a_tap_on_a_code_link_sends_its_id_to_the_labels_handler() {
     assert_eq!(fx.run_activates(&events), retry(8), "\"read why\"");
     let events: EventList = fx.press(fx.at(2.0), fx.at(2.0));
     assert_eq!(fx.run_activates(&events), vec![], "\"Not\" is no link");
+}
+
+/// A Label is one of the boxes that take the mouse while it has a link.
+///
+/// Red when a tool that shows what takes the mouse leaves out a Label with a
+/// link or shows one of plain words, or a Label written again without its links
+/// still takes a press where one was.
+#[test]
+fn a_label_with_a_link_takes_the_mouse() {
+    let mut fx: Fx = Fx::new();
+    let mut boxes: Vec<NodeId> = Vec::new();
+    input_boxes(&fx.page, fx.kept.frame(), &mut boxes);
+    assert_eq!(boxes, [fx.id("status")]);
+    let mut plain: RichText = RichText::new();
+    plain.push("Sent. Nothing to try again.");
+    fx.write(&plain);
+    input_boxes(&fx.page, fx.kept.frame(), &mut boxes);
+    assert!(boxes.is_empty(), "{boxes:?}");
+    let events: EventList = fx.press(fx.at(12.0), fx.at(12.0));
+    assert_eq!(fx.run_activates(&events), vec![], "where \"Try again\" was");
 }
 
 /// A press on one link lifted on another takes neither, as a finger

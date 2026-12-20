@@ -8857,7 +8857,9 @@ impl Runtime {
         if !page.popups.is_empty() {
             crate::popup::seat_popups(page, &self.resolved, self.menu_place(), viewport, rects);
         }
-        if has_sentences || !self.link_labels.is_empty() || !page.documents.is_empty() {
+        // The places of the links before too: a Label written again without
+        // its links would take presses where they were.
+        if has_sentences || !self.link_labels.is_empty() || !page.documents.is_empty() || !self.resolved.tap_places.is_empty() {
             self.place_taps(page, text, rects);
         }
         self.compose_motion();
