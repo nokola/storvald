@@ -841,6 +841,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// (`App::idle_work`). `None`: no piece is left, or the loop does
     /// not wait.
     idle_piece_at: Option<Instant>,
+    /// When the last frame winit asked for was drawn, or a frame was asked
+    /// for again (`ask_again_for_a_lost_frame`).
+    redrawn_at: Instant,
     /// Wakes the event loop from `Loop::run` on: an app's wake from
     /// another thread (`Cx::waker`) ends an idle wait, and so does the
     /// GPU's thread when it is done (`spawn_gpu_thread`).
@@ -948,6 +951,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             exit_requested: false,
             idle_wait: false,
             idle_piece_at: None,
+            redrawn_at: Instant::now(),
             wake: Waker::default(),
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
@@ -2908,6 +2912,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// Asks for a frame again when the loop turns without rest and the frame
+    /// it asked for never came.
+    ///
+    /// Needed because Windows drops a window's ask for a paint when a menu of
+    /// the window closes (a right click on the title bar, Alt+Space): the
+    /// loop then turned without rest, a CPU core 100 % busy, and the window
+    /// drew nothing more (seen 2026-12-20, with "Move" picked in that menu).
+    /// Asked again, it draws within `FRAME_LOST_AFTER`.
+    fn ask_again_for_a_lost_frame(&mut self, cause: StartCause) {
+        let now: Instant = Instant::now();
+        if is_frame_lost(cause, now.saturating_duration_since(self.redrawn_at)) && let Some(window) = &self.window {
+            log::info!("TURBODOT_FRAME no frame came for {:?}: asked again", now.saturating_duration_since(self.redrawn_at));
+            window.request_redraw();
+            self.redrawn_at = now;
+        }
+    }
+
     /// When a frame that could not draw is tried again, if one is pending:
     /// the loop sleeps until then instead of redrawing at once.
     fn draw_retry_at(&self) -> Option<Instant> {
@@ -2942,6 +2963,19 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 /// Needed so the work takes a small share of one CPU core, and a touch
 /// that comes meanwhile waits a piece at most.
 const IDLE_PIECE_GAP: Duration = Duration::from_millis(5);
+
+/// How long a loop that turns without rest waits for the frame it asked for
+/// before it asks again (`Loop::ask_again_for_a_lost_frame`).
+///
+/// Far over a slow frame's time: an ask too early only costs a frame.
+const FRAME_LOST_AFTER: Duration = Duration::from_millis(100);
+
+/// Whether a loop asks again for a frame it asked for: it turns without rest
+/// (`ControlFlow::Poll`, which it takes only with a frame asked for), and no
+/// frame came for longer than `FRAME_LOST_AFTER`.
+fn is_frame_lost(cause: StartCause, since_last_frame: Duration) -> bool {
+    matches!(cause, StartCause::Poll) && since_last_frame > FRAME_LOST_AFTER
+}
 
 /// How long frames keep coming after an input, with nothing moving.
 ///
@@ -3377,6 +3411,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.ask_again_for_a_lost_frame(cause);
         if !matches!(cause, StartCause::ResumeTimeReached { .. }) {
             return;
         }
@@ -3464,6 +3499,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             WindowEvent::RedrawRequested => {
                 self.redraw();
+                self.redrawn_at = Instant::now();
                 self.hold_or_free_the_cursor();
                 self.show_the_mouse_cursor();
                 self.tell_where_letters_are_composed();
@@ -4648,6 +4684,18 @@ pub(crate) mod tests {
             assert!(app.exit_requested);
         }
         assert_eq!(*heard.lock().unwrap(), ["quitting"]);
+    }
+
+    /// A loop that turns without rest asks again for the frame it asked for
+    /// once none came for a while; a frame that is just slow, or a loop that
+    /// waits, asks for nothing.
+    #[test]
+    fn a_frame_that_never_came_is_asked_for_again() {
+        let now: Instant = Instant::now();
+        assert!(is_frame_lost(StartCause::Poll, FRAME_LOST_AFTER * 2));
+        assert!(!is_frame_lost(StartCause::Poll, Duration::from_millis(17)));
+        assert!(!is_frame_lost(StartCause::ResumeTimeReached { start: now, requested_resume: now }, FRAME_LOST_AFTER * 2));
+        assert!(!is_frame_lost(StartCause::WaitCancelled { start: now, requested_resume: None }, FRAME_LOST_AFTER * 2));
     }
 
     /// A page with a title bar of its own: its boxes stand in for the bar and

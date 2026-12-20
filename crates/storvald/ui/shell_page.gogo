@@ -37,10 +37,13 @@ View shellPage background=$space {
                     }
                 }
                 layout Row {
-                    // Home has no close button. Picked, it has the color of
-                    // Home's sky.
+                    // Home has Storvald's mark and no close button. Picked, it
+                    // has the color of Home's sky.
                     Tab home padding=14 {
-                        Label text="Home", font_size=13, font_color=$ink
+                        Row spacing=8 {
+                            Image source="res://icon/storvald.svg", width=16, height=16, valign=center
+                            Label text="Home", font_size=13, font_color=$ink, valign=center
+                        }
                         when hovered background=$tabHover
                         when selected background=$space
                     }

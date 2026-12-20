@@ -25,7 +25,7 @@ const LOOK_EVERY_WHEN_AWAY: Duration = Duration::from_secs(15);
 const STEP: Duration = Duration::from_millis(250);
 
 /// What a look finds in a project.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Look {
     /// The sessions that run.
     pub live: Vec<LiveSession>,

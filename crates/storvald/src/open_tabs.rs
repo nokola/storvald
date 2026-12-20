@@ -7,10 +7,11 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use turbodot::gogo::SavedLayout;
 
 use crate::kept_terminals::OpenTerminal;
+use crate::session_watch::Look;
 
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
@@ -92,6 +93,23 @@ pub struct OpenProject {
     /// how large, and which tabs are picked.
     #[serde(skip_serializing_if = "SavedLayout::is_empty")]
     pub layout: SavedLayout,
+    /// What the last look at its sessions found: those that ran, and the
+    /// conversations used last (`ProjectPage::look_to_keep`).
+    ///
+    /// Needed so "Working on" has its rows in the first frame: a look comes
+    /// from a thread, a moment after it, and then replaces this one.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "look_or_none")]
+    pub last_look: Option<Look>,
+}
+
+/// Reads `OpenProject::last_look`, and forgets one that is not as this
+/// version of Storvald writes it.
+///
+/// Needed because such a look would leave the whole file unread, and every
+/// tab with it.
+fn look_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Look>, D::Error> {
+    let value: serde_json::Value = serde_json::Value::deserialize(from)?;
+    Ok(Look::deserialize(value).ok())
 }
 
 /// The first row in the side pane's view.
@@ -140,6 +158,17 @@ impl OpenTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A look at the sessions kept in another shape is forgotten; the tabs
+    /// are read all the same.
+    #[test]
+    fn a_look_in_another_shape_costs_no_tab() {
+        let file: PathBuf = std::env::temp_dir().join(format!("storvald_tabs_{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"picked":null,"projects":[{"folder":"a","open_files":["x.rs"],"last_look":{"live":5}},{"folder":"b","last_look":{"live":[],"kept":[{"id":"t","name":null,"last_used":1,"is_a_programs":false}]}}]}"#).expect("the file can be written");
+        let tabs: OpenTabs = OpenTabs::read(&file);
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(tabs.projects.iter().map(|project| (project.open_files.len(), project.last_look.as_ref().map(|look| look.kept.len()))).collect::<Vec<_>>(), [(1, None), (0, Some(1))]);
+    }
 
     /// A name alone is enough until two open files share it; then each says as
     /// many of its folders as tell them apart.

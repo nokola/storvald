@@ -115,6 +115,8 @@ sub-line.
 | CL60 | A terminal's text moves up as its pane is resized | <span style='color:orange'>PENDING</span> - the user's eyes on it |
 | CL61 | Terminals come back at the next start | <span style='color:orange'>PENDING</span> - the user's eyes on it |
 | CL62 | A shell at rest can count as at work | <span style='color:red'>TODO</span>, small |
+| CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
+| CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 
 ## How Storvald runs Claude Code
 
@@ -1601,6 +1603,51 @@ user's PC:
   window closes, with none running.
   Fix: count a program only when it started after the shell
   (`GetProcessTimes`).
+
+- <span style='color:orange'>PENDING</span> **CL63: "Earlier" is gone while no session has ended.**
+  The user, 2026-12-20: "in Working on - always show the "earlier" session
+  folder, if empty open as empty and show "no earlier sessions yet"".
+  USER SEES: a project with no ended session has no "Earlier", so nothing
+  says where an ended one will be.
+  - BUILT 2026-12-20: "Earlier" is always there. Empty, it holds the line "No
+    earlier sessions yet", and opens: as it becomes empty, and at a start
+    where it is. From there on it is as the person leaves it, so the first
+    session that ends shows in it. (`side_rows::work_rows`,
+    `ProjectPage::open_empty_earlier`.) Tests:
+    `a_session_with_nothing_to_go_on_with_starts_anew_or_goes`,
+    `a_session_has_one_row`; three red checks went red (no line, no row,
+    not opened).
+  - PENDING - the user's eyes on it.
+
+- <span style='color:orange'>PENDING</span> **CL64: "Working on" fills in a moment after the window.**
+  The user, 2026-12-20: "when opening storvald, the "working on" sessions
+  names show up after a bit. we could cache the session names and show them
+  immediately (time first paint, no regressions), and update the view once the
+  actual sessions come back. 99% of the time I expect there will be nothing to
+  update".
+  Why: the sessions that run and the conversations Claude Code keeps come
+  from a look on a thread (`session_watch`), which starts a program: some
+  200 ms after the first frame. Storvald's own sessions were there at once.
+  USER SEES: the sessions held in VS Code, and those that run, come into the
+  list after the window.
+  - BUILT 2026-12-20: each project's tab keeps what the last look found
+    (`OpenProject::last_look` in `tabs.json`: the sessions that ran, and the
+    50 conversations used last). The next start shows it in its first frame;
+    the first look of that start replaces it. A look written in another shape
+    is forgotten, and costs no tab. Tests:
+    `the_last_look_shows_at_the_next_start_before_claude_code_answers`,
+    `a_look_in_another_shape_costs_no_tab`; three red checks went red.
+  - Timed 2026-12-20, `b52b799` against this change, in turns, on TurboDot's
+    own clock (the middle of 13 starts each, one small file open): with a
+    kept look of 2 sessions that run and 12 conversations, the first picture
+    is on screen at 30 ms, where it was at 28 without those 16 rows (208
+    more letters to draw: layout 5.7 against 4.0 ms, drawing 7.6 against
+    6.6). Before, those rows came some 200 ms later. With no kept look: 27
+    and 28 ms. "Earlier" with its line, always there now (CL63): 29 more
+    letters, about 1 ms. Five files side by side, with
+    `scripts/start-times.ps1` in four rounds of 8: 91, 92, 92, 92 ms before,
+    91, 92, 90, 93 after.
+  - PENDING - the user's eyes on it.
 
 ## Questions for the user
 

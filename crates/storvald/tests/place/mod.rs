@@ -429,9 +429,21 @@ pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
 }
 
 /// The sessions and what "Earlier" has: the rows under "+ New session in a
-/// terminal".
+/// terminal". An "Earlier" with no session is left out.
 pub fn working_on(program: &Program<AppState>) -> Vec<String> {
-    side_pane(program).into_iter().skip(3).take_while(|row| row != "Terminals").collect()
+    let mut rows: Vec<String> = side_pane(program).into_iter().skip(3).take_while(|row| row != "Terminals").collect();
+    if rows.ends_with(&["  Earlier".to_string(), "    No earlier sessions yet".to_string()]) {
+        rows.truncate(rows.len() - 2);
+    }
+    rows
+}
+
+/// Opens "Earlier", where the sessions that have ended are. It opens by
+/// itself while empty, and stays open as one comes in.
+pub fn open_earlier(program: &mut Program<AppState>) {
+    if !content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::earlier())) {
+        tap(program, &RowKey::earlier());
+    }
 }
 
 pub fn tap_at(program: &mut Program<AppState>, at: PointEpx) {

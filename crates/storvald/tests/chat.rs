@@ -387,7 +387,7 @@ fn a_closed_tab_stops_no_work() {
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss"]);
 
     // A press on its row shows it as it was.
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut program);
     tap(&mut program, &RowKey::EarlierSession(session.clone()));
     until(&mut program, |program| talk(program, &session) == "> Work\n\nDone.");
     assert_eq!(place.programs.chats.lock().unwrap().len(), 1, "a look starts nothing");
@@ -476,7 +476,7 @@ fn a_conversation_held_elsewhere_goes_on_here() {
     place.keep_conversation("b-2", &[json!({ "type": "user", "of": "a later version" })]);
     let mut program: Program<AppState> = place.start_and_look();
     until(&mut program, |program| working_on(program).len() == 3);
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut program);
     tap(&mut program, &RowKey::Conversation("a-1".to_string()));
     let [session] = place.sessions().try_into().expect("one session's folder");
     until(&mut program, |program| talk(program, &session) == "> Make the boss fire\n\nIt fires.");
@@ -544,7 +544,7 @@ fn a_press_on_a_session_is_a_look() {
     }
     let mut program: Program<AppState> = place.start_and_look();
     until(&mut program, |program| working_on(program).len() == 3);
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut program);
     let conversation = |id: &str| RowKey::Conversation(id.to_string());
     let has_row = |program: &Program<AppState>, key: &RowKey| page(program).side_rows().iter().any(|row| row.key == *key);
     let picked = |program: &Program<AppState>| content(program).selected_keys(PROJECT.lists);

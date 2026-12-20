@@ -31,7 +31,7 @@ const END_FOR_A_NAME: u64 = 64 * 1024;
 const END_FOR_THE_TALK: u64 = 4 * 1024 * 1024;
 
 /// A conversation Claude Code keeps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Kept {
     /// Its id, by which `claude` goes on with it.
     pub id: String,

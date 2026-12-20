@@ -206,6 +206,16 @@ impl SideRow {
 /// What a session says from its start until Claude Code lists it.
 const STARTING: &str = "starting";
 
+/// What "Earlier" holds while no session has ended.
+const NO_EARLIER_NOTE: &str = "No earlier sessions yet";
+
+impl RowKey {
+    /// The row "Earlier" in "Working on": the sessions that have ended.
+    pub fn earlier() -> RowKey {
+        RowKey::Group("working/earlier".to_string())
+    }
+}
+
 /// The sessions of a project, as Storvald knows them now.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sessions<'a> {
@@ -229,7 +239,7 @@ pub struct Sessions<'a> {
 
 /// The rows of "Working on": "+ New session", "+ New session in a terminal",
 /// the sessions that run, and those that have ended in a row "Earlier", the
-/// last used first.
+/// last used first. With none, "Earlier" holds a line that says so.
 ///
 /// A session that is starting has its row where it stays once it is listed.
 pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
@@ -270,10 +280,11 @@ pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
     let held_elsewhere = kept.iter().filter(|kept| !kept.is_a_programs && saved_of(&kept.id).is_none()).map(|kept| (kept.last_used, SideRow::leaf(RowKey::Conversation(kept.id.clone()), 2, &kept.title())));
     let mut earlier: Vec<(i64, SideRow)> = of_storvald.chain(held_elsewhere).collect();
     earlier.sort_by_key(|(last_used, _)| std::cmp::Reverse(*last_used));
-    if !earlier.is_empty() {
-        out.push(SideRow::holder(RowKey::Group("working/earlier".to_string()), 1, "Earlier", Some(earlier.len())));
-        out.extend(earlier.into_iter().map(|(_, row)| row));
+    out.push(SideRow::holder(RowKey::earlier(), 1, "Earlier", (!earlier.is_empty()).then_some(earlier.len())));
+    if earlier.is_empty() {
+        out.push(SideRow::leaf(RowKey::Words(List::WorkingOn), 2, NO_EARLIER_NOTE));
     }
+    out.extend(earlier.into_iter().map(|(_, row)| row));
     out
 }
 
@@ -419,7 +430,7 @@ mod tests {
         let all = Sessions { live: &listed, saved: &kept, running: &running, ..Sessions::default() };
         let of_those_that_run: [&str; 7] = ["> Working on", "  + New session", "  + New session in a terminal", "  2026-12-18 23:00 [starting]", "  In an editor [VS Code, idle]", "  boss [busy]", "  A session with no name yet"];
         assert_eq!(lines(&work_rows(all)), [&of_those_that_run[..], &["  > Earlier 2", "    2026-12-18 21:00", "    menu"]].concat());
-        assert_eq!(lines(&work_rows(Sessions::default())), ["> Working on", "  + New session", "  + New session in a terminal"]);
+        assert_eq!(lines(&work_rows(Sessions::default())), ["> Working on", "  + New session", "  + New session in a terminal", "  > Earlier", "    No earlier sessions yet"]);
         // What was held elsewhere is listed too, but a script's.
         let held = |id: &str, name: Option<&str>, last_used: i64, is_a_programs: bool| Kept { id: id.to_string(), name: name.map(str::to_string), last_used, is_a_programs };
         let elsewhere: [Kept; 4] = [held("e", None, i64::from(u32::MAX), true), held("z", Some("In an editor once"), 1_700_000_000, false), held("s", Some("A script"), 1_600_000_000, true), held("w", None, 1_500_000_000, false)];

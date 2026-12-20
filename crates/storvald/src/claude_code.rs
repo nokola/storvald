@@ -6,11 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One session of Claude Code that runs now, started anywhere: by Storvald,
 /// in a terminal, in another editor.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveSession {
     pub pid: u32,
     /// The folder it works in.
@@ -28,7 +28,7 @@ pub struct LiveSession {
 }
 
 /// The program a session runs in.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RunsIn {
     /// Storvald: one of its chats or terminals.
     Storvald,

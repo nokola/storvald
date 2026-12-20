@@ -13,6 +13,7 @@ use storvald::session_watch::SessionWatch;
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use turbodot::Program;
+use turbodot::prelude::ItemKey;
 use turbodot::gogo::{Kind, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 
@@ -26,7 +27,7 @@ use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 fn a_session_is_started_followed_and_gone_on_with() {
     let place: Place = Place::new("started", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New session in a terminal", "Terminals", "  + New terminal"]);
+    assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New session in a terminal", "  Earlier", "    No earlier sessions yet", "Terminals", "  + New terminal"]);
 
     tap(&mut program, &RowKey::NewSessionInTerminal);
     assert!(is_shown(&program, PROJECT.new_session));
@@ -62,7 +63,7 @@ fn a_session_is_started_followed_and_gone_on_with() {
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     assert_eq!(page(&program).open_files(), ["main.rs"], "its pane goes");
     place.programs.set_live(&[]);
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut program);
     tap(&mut program, &RowKey::EarlierSession(folder.clone()));
     assert_eq!(place.programs.arg_after(1, "--resume"), Some(id));
     assert_eq!(place.programs.arg_after(1, "--session-id"), None);
@@ -93,19 +94,50 @@ fn what_claude_code_says_of_a_session_is_kept() {
 
     let mut again: Program<AppState> = place.start();
     assert_eq!(working_on(&again), ["  Earlier", "    Fix the menu"], "before Claude Code is asked");
-    tap(&mut again, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut again);
     tap(&mut again, &RowKey::EarlierSession(place.sessions()[0].clone()));
     assert_eq!(place.programs.arg_after(1, "--resume").as_deref(), Some("after-clear"));
 }
 
+/// "Working on" shows what the last look at the sessions found from the first
+/// frame of the next start, before Claude Code answers; its answer then
+/// replaces it.
+///
+/// Red when a session held elsewhere shows only once Claude Code answers, some
+/// 200 ms after the window.
+#[test]
+fn the_last_look_shows_at_the_next_start_before_claude_code_answers() {
+    let mut place: Place = Place::new("last_look", &["main.rs"]);
+    place.programs.set_live(&[(7, "live", Some("In a terminal"), "idle", &place.folder)]);
+    place.keep_conversation("talk", &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    let mut program: Program<AppState> = place.start_and_look();
+    until(&mut program, |program| working_on(program).len() == 3);
+    let seen: Vec<String> = working_on(&program);
+    assert!(seen[0] == "  In a terminal [idle]" && seen[1] == "  Earlier", "{seen:?}");
+    program.quitting();
+
+    let answers: Arc<StandIn> = std::mem::replace(&mut place.programs, Arc::new(StandIn::default()));
+    assert_eq!(working_on(&place.start()), seen, "Claude Code never answers at this start");
+
+    place.programs = answers;
+    place.programs.set_live(&[]);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !working_on(program).contains(&seen[0]));
+}
+
 /// A terminal closed before anything was said leaves no row and no folder.
 /// One whose conversation Claude Code deleted starts a new one under its name.
+/// "Earlier" shows from the start, open, and says why it holds nothing; the
+/// first session that ends shows in it.
 ///
 /// Red when a press on a row in "Earlier" shows "No conversation found".
 #[test]
 fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let place: Place = Place::new("unused", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
+    let is_earlier_open = |program: &Program<AppState>| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::earlier()));
+    let rows: Vec<String> = side_pane(&program);
+    assert!(rows.windows(2).any(|rows| rows == ["  Earlier", "    No earlier sessions yet"]) && is_earlier_open(&program), "{rows:#?}");
     start_session(&mut program, "Opened and closed");
     place.programs.console(0).end("");
     until(&mut program, |program| working_on(program).is_empty());
@@ -117,7 +149,7 @@ fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     std::fs::write(place.folder.join(".storvald/sessions").join(&folder).join("notes-ai.md"), "The boss has three arms.").expect("Claude wrote a note");
     place.programs.console(1).end("");
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    assert!(is_earlier_open(&program));
     tap(&mut program, &RowKey::EarlierSession(folder));
     assert_eq!((place.programs.arg_after(2, "--session-id"), place.programs.arg_after(2, "--resume")), (Some(id), None));
     assert_eq!(place.programs.arg_after(2, "--name").as_deref(), Some("Boss fight"));
@@ -159,7 +191,7 @@ fn a_session_of_another_editor_stays_when_it_ends() {
 
     place.programs.set_live(&[]);
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
-    tap(&mut program, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut program);
     tap(&mut program, &RowKey::Conversation("a".to_string()));
     let [folder] = place.sessions().try_into().expect("it is a session here now");
     assert!(folder.ends_with("-boss-fight"), "{folder}");
@@ -190,7 +222,7 @@ fn folders_alone_in_each_other_open_together() {
     std::fs::write(facts.join("fact.md"), "One").expect("the file can be written");
     let mut program: Program<AppState> = place.start_and_look();
     let opened = |program: &Program<AppState>| -> Vec<String> {
-        let mut keys: Vec<String> = content(program).opened_keys(PROJECT.lists).iter().filter_map(RowKey::of).map(|key| key.text()).filter(|key| key.contains('/')).collect();
+        let mut keys: Vec<String> = content(program).opened_keys(PROJECT.lists).iter().filter_map(RowKey::of).filter(|key| *key != RowKey::earlier()).map(|key| key.text()).filter(|key| key.contains('/')).collect();
         keys.sort();
         keys
     };

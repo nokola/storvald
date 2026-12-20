@@ -91,6 +91,13 @@ const NO_TODO_NOTE: &str = "No todo*.md file yet.";
 /// shows, and few enough that a letter typed lists them at once.
 const GO_TO_ROWS: usize = 50;
 
+/// How many of the conversations Claude Code keeps are kept for the first
+/// frame of the next start, the last used (`OpenProject::last_look`).
+///
+/// Needed so a project with years of them reads no longer at a start. The
+/// look a moment later lists them all.
+const CONVERSATIONS_FOR_THE_FIRST_FRAME: usize = 50;
+
 /// Where `letters` are in `hay`, each after the one before, with no notice
 /// of capitals in A to Z: how many letters lie between the first found
 /// and the last that are not among them.
@@ -311,6 +318,8 @@ pub struct ProjectPage {
     /// A file came into `done_todos` or left it since the rows were handed to
     /// the tree: one has its row in the wrong place.
     are_todo_rows_stale: bool,
+    /// "Earlier" held no session when the rows were last handed to the tree.
+    is_earlier_empty: bool,
     /// How much is done in each folder, by its path. Empty until then.
     folders: HashMap<String, Progress>,
     /// Folders that came and that the look through the project passed: git
@@ -385,6 +394,7 @@ impl ProjectPage {
             todos_before: left.todo_files.clone(),
             done_todos: left.done_todo_files.iter().cloned().collect(),
             are_todo_rows_stale: false,
+            is_earlier_empty: false,
             left: Some(left),
             rows: Vec::new(),
             files_note: READING_NOTE,
@@ -608,11 +618,23 @@ impl ProjectPage {
         }
         rows.append(&mut files);
         self.side_rows = rows;
+        self.open_empty_earlier(host);
         let items: Vec<Item> = self.side_rows.iter().map(|row| self.item(row)).collect();
         keeping_its_place(host, |host| {
             host.ui.set_items(NAMES.rows, &items).expect("each row has a key of its own");
         });
         self.show_totals(host);
+    }
+
+    /// Opens "Earlier" as it becomes empty, at the first show too, so its line
+    /// says why it holds no session. From there on it is as the person leaves
+    /// it, and the first session that ends shows in it.
+    fn open_empty_earlier(&mut self, host: &mut Host<AppState>) {
+        let is_empty: bool = self.side_rows.iter().any(|row| row.key == RowKey::Words(List::WorkingOn));
+        if is_empty && !self.is_earlier_empty {
+            host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::earlier()), true);
+        }
+        self.is_earlier_empty = is_empty;
     }
 
     /// Reads and counts the files in `to_count` until `time` is over, one
@@ -1502,7 +1524,7 @@ impl ProjectPage {
     /// is open and shows it: one under "Earlier" stays folded away.
     fn show_session_in_tree(&self, host: &mut Host<AppState>, session: &str) {
         let is_open = |list: RowKey| ProjectPage::is_open(host, &list);
-        let shown: Option<RowKey> = self.row_of_session(session).filter(|key| is_open(RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || is_open(RowKey::Group("working/earlier".to_string()))));
+        let shown: Option<RowKey> = self.row_of_session(session).filter(|key| is_open(RowKey::List(List::WorkingOn)) && (matches!(key, RowKey::Session(_)) || is_open(RowKey::earlier())));
         match shown {
             Some(key) => self.pick_row(host, &key),
             None => {
@@ -1698,7 +1720,20 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
+    }
+
+    /// What the next start shows in "Working on" until its own look: the
+    /// sessions that run now, and the conversations used last. `None` for a
+    /// project with none.
+    fn look_to_keep(&self) -> Option<Look> {
+        if self.live.is_empty() && self.kept.is_empty() {
+            return None;
+        }
+        let mut kept: Vec<Kept> = self.kept.clone();
+        kept.sort_by_key(|kept| std::cmp::Reverse(kept.last_used));
+        kept.truncate(CONVERSATIONS_FOR_THE_FIRST_FRAME);
+        Some(Look { live: self.live.clone(), kept })
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1729,6 +1764,10 @@ impl Page<AppState> for ProjectPage {
         self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
         self.asleep_terminals = self.terminals.iter().filter(|terminal| terminal.is_asleep()).count();
         let mut asked_about: Vec<String> = Vec::new();
+        // The sessions of the last look, until a look of this run replaces them.
+        if let Some(look) = self.left.as_mut().and_then(|left| left.last_look.take()) {
+            (self.live, self.kept) = (look.live, look.kept);
+        }
         if let Some(left) = &self.left {
             let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
             let open: Vec<ItemKey> = lists.iter().map(ItemKey::from).chain(left.open_folders.iter().map(|path| ItemKey::from(&RowKey::File(path.clone())))).collect();

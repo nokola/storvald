@@ -1482,6 +1482,24 @@ no folder dialog, no sound, no setting it saves.
     screen of another scale, a finger or a pen.
   - LATER: the same on macOS (the page under the system's three round
     buttons) and Linux.
+  - FOUND 2026-12-20 (the user: "right-clicking title and Move, then I move
+    with arrow keys, window stops responding or animating on home page"):
+    Windows drops a window's ask for a paint when a menu of the window
+    closes, ours or its own (Alt+Space). TurboDot's loop then turned without
+    rest, a CPU core 100 % busy, and drew nothing more. Not new with the
+    title bar: Alt+Space did it before.
+  - FIXED 2026-12-20: the loop asks again for a frame that did not come
+    within 100 ms (`Loop::ask_again_for_a_lost_frame`), for every window; and
+    a window with a page's title bar asks for a paint as its menu closes, so
+    Home's stars go on moving while the window is moved with the keys. In
+    the real window, by messages, through both menus: about 50 ms of CPU a
+    second during and after the move, where it was 1,000. Test
+    `a_frame_that_never_came_is_asked_for_again`; one red check went red.
+  - BUILT 2026-12-20 (the user: "Home tab - add the storvald icon on the left
+    of Home", "home page - add storvald icon there as well next to the
+    storvald text"): Storvald's mark (`icon/storvald.svg`, white) at 16 left
+    of "Home" on its tab, and at 44 left of "Storvald" on Home, in place of
+    the two circles that stood there. PENDING - the user's eyes on them.
 
 ## Questions for the user
 

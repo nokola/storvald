@@ -684,7 +684,7 @@ fn a_sessions_terminal_comes_back_on_its_conversation() {
     let mut again: Program<AppState> = place.start();
     assert_eq!((shown_terminal(&again), working_on(&again)), (None, vec!["  Earlier".to_string(), "    Boss fight".to_string()]));
     assert_eq!(place.programs.started.lock().unwrap().len(), 1, "nobody sees it");
-    tap(&mut again, &RowKey::Group("working/earlier".to_string()));
+    open_earlier(&mut again);
     tap(&mut again, &RowKey::EarlierSession(place.sessions()[0].clone()));
     assert_eq!(shown_terminal(&again), Some(0), "the pane it had");
     assert_eq!(place.programs.arg_after(1, "--resume"), Some(id));

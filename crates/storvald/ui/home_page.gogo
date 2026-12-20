@@ -29,10 +29,7 @@ View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(men
         Row width=fill, height=fill {
             Column menu width=360, height=fill, padding=48, spacing=14 {
                 Row spacing=14 {
-                    Layers mark width=44, height=44 {
-                        Circle markRing color=$accent, width=44, height=44
-                        Circle markCore color=$space, width=18, height=18, halign=center, valign=center
-                    }
+                    Image mark source="res://icon/storvald.svg", width=44, height=44, valign=center
                     Label title text="Storvald", font_size=40, font_color=$ink, valign=center
                 }
                 gap 18

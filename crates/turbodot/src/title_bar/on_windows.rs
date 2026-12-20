@@ -17,14 +17,14 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 
 use gogo_ui::{PointPx, PxPerEpx};
 use windows_sys::Win32::Foundation::{POINT, RECT};
-use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, RDW_INTERNALPAINT, RedrawWindow, ScreenToClient};
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, EnableMenuItem, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetSystemMenu, GetWindowLongW, HTCAPTION, HTCLIENT, HTMAXBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, NCCALCSIZE_PARAMS, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetMenuDefaultItem, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TrackPopupMenu, WINDOWPOS, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetMenuDefaultItem, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TrackPopupMenu, WINDOWPOS, WM_DPICHANGED, WM_EXITMENULOOP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
     WM_NCRBUTTONUP, WM_SYSCOMMAND, WM_WINDOWPOSCHANGING, WNDPROC, WS_THICKFRAME,
 };
 use winit::dpi::PhysicalSize;
@@ -177,6 +177,16 @@ unsafe extern "system" fn title_bar_proc(hwnd: isize, message: u32, wparam: usiz
         WM_NCRBUTTONUP if wparam == HTCAPTION as usize => {
             show_window_menu(hwnd, point_of(lparam));
             0
+        }
+        // Windows drops the window's ask for a paint as a menu of the window
+        // closes: asked again, the page goes on moving while the window is
+        // moved with the keys ("Move" in that menu). The loop asks again too,
+        // but only once the move is over (`Loop::ask_again_for_a_lost_frame`).
+        WM_EXITMENULOOP => {
+            let answer: isize = hand_on(message, wparam, lparam);
+            // SAFETY: the live window this message is for.
+            unsafe { RedrawWindow(hwnd, std::ptr::null(), 0, RDW_INTERNALPAINT) };
+            answer
         }
         WM_DPICHANGED => {
             TOO_HIGH.store(-systems_frame(hwnd, (wparam & 0xFFFF) as u32).top, Ordering::Relaxed);
