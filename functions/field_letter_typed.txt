@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 53b5be5c58b3685021dc4eb7c86657c2abc3c5dc: instructions by function, 7181698 in all.
+# `field_letter_typed` at commit 81d1fb7864cdf19d5dc9ea7bd253dac3cfca62f2: instructions by function, 7181694 in all.
 # A function's own code only: what it calls is counted at the called function.
 778452 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -89,7 +89,7 @@
 4227 <gogo_ui::page::Page>::kind_default::{closure#0}
 4160 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 4116 <parley::resolve::ResolveContext>::resolve_property::<()>
-4091 __memcmp_avx2_movbe
+4087 __memcmp_avx2_movbe
 4032 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>

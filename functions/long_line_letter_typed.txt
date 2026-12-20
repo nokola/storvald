@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 53b5be5c58b3685021dc4eb7c86657c2abc3c5dc: instructions by function, 195830198 in all.
+# `long_line_letter_typed` at commit 81d1fb7864cdf19d5dc9ea7bd253dac3cfca62f2: instructions by function, 195830202 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 32274368 <gogo_ui::document::PiecesOut>::push
@@ -54,7 +54,7 @@
 151371 <gogo_ui::document::edit::DocumentRows>::read_line
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-124079 __memcmp_avx2_movbe
+124083 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113030 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 112554 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
