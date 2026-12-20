@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use crate::ai_files::{path_text, persons_level};
 use crate::project_setup::copy_missing;
 use crate::skills::Skill;
-use crate::system_set::{RULES, SKILLS, carried_path};
+use crate::system_set::{SETS, carried_path};
 
 /// The folder of the set, from the Storvald repository's.
 const SET_FOLDER: &str = "crates/storvald/system";
@@ -131,7 +131,7 @@ impl OwnFile {
 
     /// The text this version carries under the same name.
     pub fn carried(&self) -> Option<&'static str> {
-        let set: &[(&str, &'static str)] = if self.kind == OwnKind::Skill { SKILLS } else { RULES };
+        let set: &[(&str, &'static str)] = if self.kind == OwnKind::Skill { SETS.skills() } else { SETS.rules() };
         set.iter().find(|(name, _)| *name == self.name).map(|(_, text)| *text)
     }
 
@@ -374,6 +374,7 @@ fn has_name(words: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system_set::{RULES, SKILLS};
 
     /// A folder of the test's own with `files` in it.
     fn place(name: &str, files: &[(&str, &str)]) -> PathBuf {

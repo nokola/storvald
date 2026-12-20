@@ -9,6 +9,10 @@
 //! is downloaded on the same thread, its size and SHA-256 checked, and it waits
 //! beside the running one (`OwnProgram::prepare`): the title bar shows Update.
 //!
+//! The same look takes the release's rules and skills (`system.json`, signed
+//! as the list is) when they are newer than the ones in use
+//! (`system_set::Sets::take`, docs/todo-updates.md/UP7).
+//!
 //! A program built by a person carries no number and takes no update: one
 //! would throw away their changes. Nor does one whose own sources are open,
 //! which builds itself (`own_build`).
@@ -20,9 +24,11 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::session_watch::Wake;
+use crate::system_set::{self, Sets};
 use crate::update::OwnProgram;
 
 /// The number of the GitHub build this program is: `None` for one a person
@@ -41,6 +47,7 @@ const FILE_NAME: &str = "updates.json";
 
 /// The largest list and program a download takes: more is a mistake.
 const LONGEST_LIST: u64 = 64 * 1024;
+const LONGEST_SET: u64 = 4 * 1024 * 1024;
 const LONGEST_PROGRAM: u64 = 512 * 1024 * 1024;
 
 /// What `latest.json` says.
@@ -87,9 +94,17 @@ pub fn own_build() -> Option<u64> {
 ///
 /// Returns what it says; or why it is not taken.
 pub fn checked_list(list: &[u8], signature: &[u8]) -> Result<Published, String> {
+    checked(list, signature, "latest.json")
+}
+
+/// Reads the file `name`, `bytes`, when `signature` is the signature of
+/// Storvald's key over it.
+///
+/// Returns what it says; or why it is not taken.
+fn checked<T: DeserializeOwned>(bytes: &[u8], signature: &[u8], name: &str) -> Result<T, String> {
     use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
-    UnparsedPublicKey::new(&ED25519, &PUBLIC_KEY).verify(list, signature).map_err(|_| "its signature is not Storvald's".to_string())?;
-    serde_json::from_slice(list).map_err(|e| format!("latest.json: {e}"))
+    UnparsedPublicKey::new(&ED25519, &PUBLIC_KEY).verify(bytes, signature).map_err(|_| format!("{name}: its signature is not Storvald's"))?;
+    serde_json::from_slice(bytes).map_err(|e| format!("{name}: {e}"))
 }
 
 /// The SHA-256 of `bytes`, as hex.
@@ -141,6 +156,8 @@ pub struct UpdateCheck {
     ready: Mutex<Option<u64>>,
     has_news: AtomicBool,
     to_thread: Mutex<Sender<Wanted>>,
+    /// The rules and skills in use, which a look replaces with newer ones.
+    sets: &'static Sets,
 }
 
 impl UpdateCheck {
@@ -150,7 +167,7 @@ impl UpdateCheck {
     /// waits; `own` has a downloaded program wait beside this one.
     pub fn start(own: Arc<dyn OwnProgram>, data: &Path, wanted: Wanted, wake: Option<Wake>) -> Arc<UpdateCheck> {
         let (to_thread, settings): (Sender<Wanted>, Receiver<Wanted>) = mpsc::channel();
-        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread) });
+        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread), sets: &system_set::SETS });
         let (looks, data): (Arc<UpdateCheck>, PathBuf) = (check.clone(), data.to_path_buf());
         // An error: the OS has no thread to give, and Storvald looks at the
         // next start.
@@ -176,6 +193,17 @@ impl UpdateCheck {
 
     fn follow(&self, own: &dyn OwnProgram, data: &Path, mut wanted: Wanted, settings: &Receiver<Wanted>, wake: Option<&Wake>) {
         let Some(build) = own_build() else { return };
+        let wake_up = || {
+            if let Some(wake) = wake {
+                wake();
+            }
+        };
+        // The rules and skills taken at a start before: the pages show them
+        // once they are read.
+        self.sets.read_kept(data);
+        if self.sets.changes().is_some() {
+            wake_up();
+        }
         let file: PathBuf = data.join(FILE_NAME);
         let mut is_changed: bool = false;
         loop {
@@ -185,13 +213,16 @@ impl UpdateCheck {
             if wanted.gets_updates && (is_changed || since >= LOOK_EVERY) {
                 // An error: no look is kept, and the next start looks again.
                 let _ = crate::settings::write_whole(&file, &Looked { at: now });
+                match self.look_for_set(data, channel_of(wanted), REPOSITORY) {
+                    Ok(true) => wake_up(),
+                    Ok(false) => {}
+                    Err(why) => log::info!("STORVALD_UPDATE no new rules or skills: {why}"),
+                }
                 match self.look(own, data, wanted, build, REPOSITORY) {
                     Ok(Some(ready)) => {
                         *self.ready.lock().unwrap_or_else(PoisonError::into_inner) = Some(ready);
                         self.has_news.store(true, Ordering::Release);
-                        if let Some(wake) = wake {
-                            wake();
-                        }
+                        wake_up();
                     }
                     Ok(None) => {}
                     // With no network too: it looks again later, and says
@@ -214,7 +245,7 @@ impl UpdateCheck {
     /// Returns its build; `None` when there is none newer, or it waits
     /// already.
     fn look(&self, own: &dyn OwnProgram, data: &Path, wanted: Wanted, build: u64, repository: &str) -> Result<Option<u64>, String> {
-        let channel: &str = if wanted.gets_early_versions { "edge" } else { "stable" };
+        let channel: &str = channel_of(wanted);
         let list: Vec<u8> = download(&address(repository, channel, "latest.json"), LONGEST_LIST)?;
         let signature: Vec<u8> = download(&address(repository, channel, "latest.json.sig"), LONGEST_LIST)?;
         let published: Published = checked_list(&list, &signature)?;
@@ -237,6 +268,22 @@ impl UpdateCheck {
         let _ = std::fs::remove_file(&downloaded);
         prepared.map(|()| Some(published.build))
     }
+
+    /// Looks once in the release `channel` of the repository at `repository`
+    /// for rules and skills newer than the ones in use, and takes them, kept
+    /// in the data folder `data`.
+    ///
+    /// Returns whether it took them; or why not, with no network too.
+    fn look_for_set(&self, data: &Path, channel: &str, repository: &str) -> Result<bool, String> {
+        let set: Vec<u8> = download(&address(repository, channel, "system.json"), LONGEST_SET)?;
+        let signature: Vec<u8> = download(&address(repository, channel, "system.json.sig"), LONGEST_LIST)?;
+        self.sets.take(data, checked(&set, &signature, "system.json")?)
+    }
+}
+
+/// The release the settings name: `edge` with "Early versions" on.
+fn channel_of(wanted: Wanted) -> &'static str {
+    if wanted.gets_early_versions { "edge" } else { "stable" }
 }
 
 #[cfg(test)]
@@ -358,7 +405,7 @@ mod tests {
         let release = |program: &[u8]| vec![("stable/latest.json".to_string(), include_bytes!("../tests/updates/latest.json").to_vec()), ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()), (format!("stable/{name}"), program.to_vec())];
         let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
         let own: Prepared = Prepared::default();
-        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0) };
+        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())) };
 
         let github: String = serve(release(b"a program"));
         assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(Some(7)));
@@ -369,6 +416,36 @@ mod tests {
         let changed: String = serve(release(b"a progrAm"));
         assert!(check.look(&own, &data, wanted, 3, &changed).is_err());
         assert_eq!(own.0.lock().unwrap().len(), 1, "it never waits");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A look takes the release's rules and skills, signed, once; a set
+    /// changed after it was signed is never taken.
+    ///
+    /// Red when a set signed with no key of Storvald's is taken, or the same
+    /// one is taken again.
+    #[test]
+    fn newer_rules_and_skills_are_checked_and_taken() {
+        let data: PathBuf = std::env::temp_dir().join(format!("storvald_update_set_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let (set, signature): (&[u8], &[u8]) = (include_bytes!("../tests/updates/system.json"), include_bytes!("../tests/updates/system.json.sig"));
+        let release = |set: &[u8]| vec![("edge/system.json".to_string(), set.to_vec()), ("edge/system.json.sig".to_string(), signature.to_vec())];
+        let sets: &'static Sets = Box::leak(Box::new(Sets::new()));
+        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets };
+
+        let mut changed: Vec<u8> = set.to_vec();
+        let at: usize = changed.windows(5).position(|word| word == b"short").expect("a word to change");
+        changed[at] = b'S';
+        assert!(check.look_for_set(&data, "edge", &serve(release(&changed))).is_err());
+        assert_eq!(sets.version(), system_set::CARRIED_VERSION, "nothing taken");
+
+        let github: String = serve(release(set));
+        assert_eq!(check.look_for_set(&data, "edge", &github), Ok(true));
+        assert_eq!(sets.version(), 4102444800);
+        assert_eq!(sets.rules().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["plain-words.md"]);
+        assert_eq!(check.look_for_set(&data, "edge", &github), Ok(false), "the set in use");
+        assert!(check.look_for_set(&data, "stable", &github).is_err(), "a release with no set");
         let _ = std::fs::remove_dir_all(&data);
     }
 }

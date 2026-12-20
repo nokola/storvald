@@ -28,6 +28,7 @@ use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
 use crate::own_build::BuildLook;
 use crate::project_page::ProjectPage;
+use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 
 /// Key the box under the strip keeps Home's page under. A project's
@@ -44,6 +45,9 @@ pub struct ShellPage {
     /// The window closes for an update: Update was pressed, and nothing
     /// said no since.
     is_update_asked: bool,
+    /// The version of Storvald's rules and skills at the last frame
+    /// (`Sets::version`). `None` before the first.
+    set_version: Option<u64>,
 }
 
 /// What the Update button says for a new program with `changes` files changed.
@@ -221,14 +225,24 @@ impl Page<AppState> for ShellPage {
     }
 
     /// Shows what Storvald's own build, or the look for a new version, did
-    /// since the last frame, and hears
-    /// again the chats a keeper ran while Storvald restarted.
+    /// since the last frame, hears again the chats a keeper ran while
+    /// Storvald restarted, and writes the rules again when another set is in
+    /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
             ShellPage::show_updates(host);
         }
         host.app.hear_kept_chats();
+        // Rules taken from GitHub, or taken back: a session started in an
+        // editor gets them too, at its start.
+        let set_version: u64 = SETS.version();
+        if self.set_version.replace(set_version).is_some_and(|before| before != set_version)
+            && let Some(claude_folder) = &host.app.claude_folder
+        {
+            // An error: Storvald writes them when it starts a session.
+            let _ = write_rules_again(claude_folder);
+        }
     }
 
     /// Esc keeps the window open.

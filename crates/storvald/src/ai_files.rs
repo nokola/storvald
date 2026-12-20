@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::offer::OwnFile;
 use crate::project_files::is_in;
-use crate::system_set::{RULES, carried_rules, carried_skills};
+use crate::system_set::{SETS, UPDATES_PATH, carried_rules, carried_skills};
 
 /// The project's own folder of them, from the project's folder.
 const PROJECT_FOLDER: &str = ".claude";
@@ -132,6 +132,9 @@ pub struct AiFiles {
     /// person's own and one that this version of Storvald carries have one
     /// name (`said_beside`).
     pub beside: Vec<(String, &'static str)>,
+    /// What the rules and skills Storvald took from GitHub changed: a row
+    /// over every project's ("2 skills updated"). `None`: it took none.
+    pub updated: Option<AiFile>,
 }
 
 impl AiFiles {
@@ -152,7 +155,8 @@ impl AiFiles {
         let mut system: AiLevel = folders.system.as_deref().map(persons_level).unwrap_or_default();
         let beside: Vec<(String, &'static str)> = folders.system.as_deref().map(|claude_folder| said_beside(claude_folder, &system)).unwrap_or_default();
         add_carried(&mut system);
-        AiFiles { project, system, private, beside }
+        let updated: Option<AiFile> = SETS.changes().map(|changes| AiFile { path: UPDATES_PATH.to_string(), name: changes.title.clone() });
+        AiFiles { project, system, private, beside, updated }
     }
 
     /// Whether a change of `key`, a path from the project's folder, can
@@ -204,7 +208,7 @@ fn add_carried(system: &mut AiLevel) {
     let mut group_of_rules: AiGroup = AiGroup { folder: "rules/storvald".to_string(), title: "Storvald's".to_string(), files: carried_rules() };
     if let Some(at) = system.rules.groups.iter().position(|group| group.folder == group_of_rules.folder) {
         let copies: AiGroup = system.rules.groups.remove(at);
-        group_of_rules.files.extend(copies.files.into_iter().filter(|file| !RULES.iter().any(|(name, _)| *name == file.name)));
+        group_of_rules.files.extend(copies.files.into_iter().filter(|file| !SETS.rules().iter().any(|(name, _)| *name == file.name)));
     }
     system.rules.groups.push(group_of_rules);
     sort_groups(&mut system.rules.groups);
@@ -330,6 +334,7 @@ fn grouped(folder: &Path, key: &str, part: &str) -> AiPart {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system_set::RULES;
 
     /// Writes empty `files` into a folder of the test's own.
     fn folder_with(name: &str, files: &[&str]) -> PathBuf {

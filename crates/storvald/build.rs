@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 /// Writes `system_set.rs` for `src/system_set.rs`: the name and the text of
 /// every rule (`system/rules/<name>.md`) and every skill
-/// (`system/skills/<name>/SKILL.md`), by name.
+/// (`system/skills/<name>/SKILL.md`), by name, and their version.
 ///
 /// Needed so a file put there is all it takes: what a person offers to
 /// Storvald is one file more in that folder, with no list to change.
@@ -36,7 +36,12 @@ fn list_the_system_set() {
     };
     let rules = names_in("rules").into_iter().map(|name| (name.clone(), folder.join("rules").join(name))).collect();
     let skills = names_in("skills").into_iter().map(|name| (name.clone(), folder.join("skills").join(name).join("SKILL.md"))).collect();
-    let text: String = list("RULES", "Every rule this version carries, by its file's name.", rules) + &list("SKILLS", "The `SKILL.md` of every skill this version carries, whole, by the skill's name.", skills);
+    // GitHub's build gives the commit's time (scripts/publish-system.sh).
+    println!("cargo:rerun-if-env-changed=STORVALD_SET_VERSION");
+    let version: u64 = std::env::var("STORVALD_SET_VERSION").ok().and_then(|version| version.trim().parse().ok()).unwrap_or(0);
+    let text: String = list("RULES", "Every rule this version carries, by its file's name.", rules)
+        + &list("SKILLS", "The `SKILL.md` of every skill this version carries, whole, by the skill's name.", skills)
+        + &format!("/// The version of `RULES` and `SKILLS`: the time of the commit GitHub built\n/// this program from, 0 for a program a person built.\npub const CARRIED_VERSION: u64 = {version};\n");
     let out: String = std::env::var("OUT_DIR").expect("cargo names the folder of what a build script writes");
     std::fs::write(Path::new(&out).join("system_set.rs"), text).expect("the list can be written");
 }

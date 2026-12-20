@@ -1,0 +1,43 @@
+# Publishes Storvald's rules and skills into the `edge` release at each push
+# to main that changes one, with no build and no wait for the program's tests:
+# every Storvald with "Early versions" on takes them while it runs
+# (scripts/publish-system.sh, docs/todo-updates.md/UP7). `stable` gets them
+# with the next copy of `edge`.
+name: system
+
+on:
+  push:
+    branches: [main]
+    paths: ['crates/storvald/system/**']
+
+permissions:
+  contents: write
+
+# Not the program's group: a publish waiting there would be cancelled by this
+# one. The program's publish keeps a newer set it finds on the release.
+concurrency:
+  group: publish-system
+  cancel-in-progress: false
+
+jobs:
+  system:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORVALD_UPDATE_KEY: ${{ secrets.STORVALD_UPDATE_KEY }}
+        run: |
+          set -eu
+          if [ -z "$STORVALD_UPDATE_KEY" ]; then
+              echo "::notice::No STORVALD_UPDATE_KEY secret: nothing is published"
+              exit 0
+          fi
+          if ! gh release view edge > /dev/null 2>&1; then
+              echo "::notice::No edge release yet: the program's publish brings the set"
+              exit 0
+          fi
+          if [ "$(sh scripts/publish-system.sh edge dist)" = new ]; then
+              gh release upload edge dist/system.json dist/system.json.sig --clobber
+          fi

@@ -5,16 +5,29 @@
 //! The person changes one by making it their own (`copy_to_own`): a rule or a
 //! skill of theirs with the same name takes its place, and Claude gets theirs
 //! alone (docs/todo-claude.md/CL54).
+//!
+//! A newer set comes from GitHub while Storvald runs, and takes the place of
+//! the one it carries (`Sets::take`, docs/todo-updates.md/UP7).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
+
+use serde::{Deserialize, Serialize};
+use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use crate::ai_files::{AiFile, path_text};
 use crate::offer::{OwnFile, OwnKind, own_versions};
 use crate::skills::Skill;
 
-// `RULES` and `SKILLS`: what lies in `system/`, listed by `build.rs`.
+// `RULES` and `SKILLS`: what lies in `system/`, listed by `build.rs`, and
+// `CARRIED_VERSION`.
 include!(concat!(env!("OUT_DIR"), "/system_set.rs"));
+
+/// The path of the page that says what the set taken from GitHub changed
+/// (`Sets::changes`), among the paths of open files.
+pub const UPDATES_PATH: &str = "storvald:/updated.md";
 
 /// What the path of a file Storvald carries begins with, among the paths of
 /// open files (`storvald:/rules/ui-text.md`). No file's path does: `:` comes
@@ -22,17 +35,22 @@ include!(concat!(env!("OUT_DIR"), "/system_set.rs"));
 const PATH_START: &str = "storvald:/";
 
 /// What lies behind the path of a file Storvald carries: a rule's name and its
-/// text, or a skill's name and its `SKILL.md`.
+/// text, a skill's name and its `SKILL.md`, or what the set taken from GitHub
+/// changed (`None`: no set was taken).
 enum Carried {
     Rule(&'static str, &'static str),
     Skill(&'static str, &'static str),
+    Updates(Option<&'static Changes>),
 }
 
 fn carried_at(path: &str) -> Option<Carried> {
+    if path == UPDATES_PATH {
+        return Some(Carried::Updates(SETS.changes()));
+    }
     let (part, name): (&str, &str) = path.strip_prefix(PATH_START)?.split_once('/')?;
     match part {
-        "rules" => RULES.iter().find(|(rule, _)| *rule == name).map(|(rule, text)| Carried::Rule(rule, text)),
-        "skills" => SKILLS.iter().find(|(skill, _)| name.strip_suffix("/SKILL.md") == Some(skill)).map(|(skill, text)| Carried::Skill(skill, text)),
+        "rules" => SETS.rules().iter().find(|(rule, _)| *rule == name).map(|(rule, text)| Carried::Rule(rule, text)),
+        "skills" => SETS.skills().iter().find(|(skill, _)| name.strip_suffix("/SKILL.md") == Some(skill)).map(|(skill, text)| Carried::Skill(skill, text)),
         _ => None,
     }
 }
@@ -59,12 +77,12 @@ fn rows_of(kind: OwnKind, set: &[(&str, &str)]) -> Vec<AiFile> {
 /// Needed apart from the copies Claude Code reads (`write_rules`): those are
 /// there only once a session was started, and a person could change them.
 pub fn carried_rules() -> Vec<AiFile> {
-    rows_of(OwnKind::Rule, RULES)
+    rows_of(OwnKind::Rule, SETS.rules())
 }
 
 /// Every skill Storvald carries, as `carried_rules` has its rules.
 pub fn carried_skills() -> Vec<AiFile> {
-    rows_of(OwnKind::Skill, SKILLS)
+    rows_of(OwnKind::Skill, SETS.skills())
 }
 
 /// Whether Storvald carries a file at `path` (`storvald:/rules/ui-text.md`).
@@ -82,6 +100,8 @@ pub fn carried_text(path: &str) -> Option<String> {
             Ok(skill) => format!("> {}\n\n{}", skill.description, skill.text),
             Err(_) => file.to_string(),
         },
+        Carried::Updates(Some(changes)) => changes.text.clone(),
+        Carried::Updates(None) => "# Rules and skills\n\nClaude gets the ones that came with this version of Storvald.\n".to_string(),
     })
 }
 
@@ -89,6 +109,8 @@ pub fn carried_text(path: &str) -> Option<String> {
 /// the person has one of the same name (`own_version`).
 pub fn carried_words(path: &str, is_replaced: bool) -> Option<String> {
     Some(match carried_at(path)? {
+        Carried::Updates(Some(_)) => "Storvald took these from GitHub. Claude gets them in its next session.".to_string(),
+        Carried::Updates(None) => "Part of Storvald.".to_string(),
         _ if is_replaced => "Part of Storvald. Claude uses yours in its place.".to_string(),
         Carried::Rule(..) => "Part of Storvald. Claude follows it in every session.".to_string(),
         Carried::Skill(name, _) => format!("Part of Storvald. Claude uses it when it fits, or when you type /storvald:{name}."),
@@ -114,6 +136,7 @@ pub fn copy_to_own(claude_folder: &Path, path: &str) -> Result<String, String> {
     let (key, text): (String, &str) = match carried_at(path).ok_or_else(|| format!("Storvald carries no `{path}`."))? {
         Carried::Rule(name, text) => (format!("rules/human/{name}"), text),
         Carried::Skill(name, text) => (format!("skills/{name}/SKILL.md"), text),
+        Carried::Updates(_) => return Err("Storvald's list of updates is no rule and no skill.".to_string()),
     };
     let file: PathBuf = claude_folder.join(key);
     let folder: &Path = file.parent().unwrap_or(claude_folder);
@@ -152,7 +175,7 @@ fn delete_if_there(file: &Path) -> Result<(), String> {
 /// Returns why one could not be written.
 pub fn write_rules(claude_folder: &Path) -> Result<(), String> {
     let own: Vec<OwnFile> = own_versions(claude_folder);
-    RULES.iter().try_for_each(|(name, text)| {
+    SETS.rules().iter().try_for_each(|(name, text)| {
         let file: PathBuf = claude_folder.join("rules").join("storvald").join(name);
         if own.iter().any(|own| own.kind == OwnKind::Rule && own.name == *name) { delete_if_there(&file) } else { write_if_changed(&file, text) }
     })
@@ -172,8 +195,11 @@ pub fn write_rules_again(claude_folder: &Path) -> Result<(), String> {
 }
 
 /// Writes the skills as a plugin of Claude Code into a folder of this
-/// version in `data_folder`, Storvald's own. A skill the person has one of
-/// their own for, in `claude_folder`, is left out.
+/// version and of the set in use in `data_folder`, Storvald's own. A skill the
+/// person has one of their own for, in `claude_folder`, is left out.
+///
+/// A folder of each set, so a session that runs keeps the skills it started
+/// with.
 ///
 /// Needed as a plugin: its skills are called `/storvald:doc`, so nobody takes
 /// them for the person's.
@@ -183,10 +209,10 @@ pub fn write_rules_again(claude_folder: &Path) -> Result<(), String> {
 pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>) -> Result<PathBuf, String> {
     let own: Vec<OwnFile> = claude_folder.map(own_versions).unwrap_or_default();
     let version: &str = env!("CARGO_PKG_VERSION");
-    let folder: PathBuf = data_folder.join("shipped").join(version);
+    let folder: PathBuf = data_folder.join("shipped").join(format!("{version}-{}", SETS.version()));
     let about = serde_json::json!({ "name": "storvald", "version": version, "description": "The system skills Storvald carries." });
     write_if_changed(&folder.join(".claude-plugin").join("plugin.json"), &format!("{about:#}\n"))?;
-    for (name, text) in SKILLS {
+    for (name, text) in SETS.skills() {
         let file: PathBuf = folder.join("skills").join(name).join("SKILL.md");
         if own.iter().any(|own| own.kind == OwnKind::Skill && own.name == *name) {
             delete_if_there(&file)?;
@@ -195,6 +221,258 @@ pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>) -> Result<
         }
     }
     Ok(folder)
+}
+
+/// A set of rules and skills as GitHub publishes it beside the program,
+/// `system.json` (scripts/system-set.py): each rule's text and each skill's
+/// `SKILL.md`, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Published {
+    /// The time of the commit it was made from: a set with a larger one is
+    /// newer.
+    pub version: u64,
+    pub rules: BTreeMap<String, String>,
+    pub skills: BTreeMap<String, String>,
+}
+
+impl Published {
+    /// The set this program carries.
+    fn carried() -> Published {
+        Published { version: CARRIED_VERSION, rules: map_of(RULES), skills: map_of(SKILLS) }
+    }
+
+    /// The set kept in `file`, when it holds one.
+    fn read(file: &Path) -> Option<Published> {
+        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    }
+
+    fn write(&self, file: &Path) -> Result<(), String> {
+        let text: Vec<u8> = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        std::fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
+    }
+}
+
+fn map_of(part: &[(&str, &str)]) -> BTreeMap<String, String> {
+    part.iter().map(|(name, text)| (name.to_string(), text.to_string())).collect()
+}
+
+/// A set in use in place of the one this program carries.
+struct Taken {
+    version: u64,
+    rules: Vec<(&'static str, &'static str)>,
+    skills: Vec<(&'static str, &'static str)>,
+    changes: Changes,
+}
+
+impl Taken {
+    /// `set` in use, with what it changed against `before`.
+    ///
+    /// Leaked: every page reads the set in use as `&'static str`, as it reads
+    /// the one the program carries, and holds no lock while it does. A set
+    /// comes a few times a day at most.
+    fn leak(set: Published, before: &Published) -> &'static Taken {
+        let changes: Changes = Changes::between(before, &set);
+        let leak = |part: BTreeMap<String, String>| -> Vec<(&'static str, &'static str)> { part.into_iter().map(|(name, text)| (&*name.leak(), &*text.leak())).collect() };
+        Box::leak(Box::new(Taken { version: set.version, rules: leak(set.rules), skills: leak(set.skills), changes }))
+    }
+
+    fn published(&self) -> Published {
+        Published { version: self.version, rules: map_of(&self.rules), skills: map_of(&self.skills) }
+    }
+}
+
+/// What a set taken from GitHub changed against the set before it.
+#[derive(Debug)]
+pub struct Changes {
+    /// What its row in the side pane says: "2 skills updated".
+    pub title: String,
+    /// The Markdown its page shows: the lines of each rule and each skill
+    /// that changed.
+    pub text: String,
+}
+
+impl Changes {
+    fn between(before: &Published, now: &Published) -> Changes {
+        let mut text: String = String::new();
+        let rules: usize = write_changes(&mut text, "Rule", &before.rules, &now.rules);
+        let skills: usize = write_changes(&mut text, "Skill", &before.skills, &now.skills);
+        let count = |count: usize, one: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            _ => Some(format!("{count} {one}s")),
+        };
+        let counted: Vec<String> = [count(rules, "rule"), count(skills, "skill")].into_iter().flatten().collect();
+        let title: String = if counted.is_empty() { "Rules and skills updated".to_string() } else { format!("{} updated", counted.join(" and ")) };
+        Changes { text: format!("# {title}\n{text}"), title }
+    }
+}
+
+/// Writes into `text` what changed in one part of a set from `before` to
+/// `now`: a heading for each rule or skill (`kind`) that changed, with its
+/// lines.
+///
+/// Returns how many changed.
+fn write_changes(text: &mut String, kind: &str, before: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> usize {
+    let names: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    let mut count: usize = 0;
+    for name in names {
+        let (old, new): (Option<&String>, Option<&String>) = (before.get(name), now.get(name));
+        if old == new {
+            continue;
+        }
+        count += 1;
+        text.push_str(&format!("\n## {kind} `{name}`\n\n"));
+        match (old, new) {
+            (Some(old), Some(new)) => text.push_str(&format!("```diff\n{}```\n", changed_lines(old, new))),
+            (None, _) => text.push_str("New.\n"),
+            (_, None) => text.push_str("Removed.\n"),
+        }
+    }
+    count
+}
+
+/// The lines that differ between `old` and `new`: `- ` before each line `new`
+/// takes out, `+ ` before each one it puts in.
+fn changed_lines(old: &str, new: &str) -> String {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let mut out: String = String::new();
+    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
+        let (taken_out, put_in): (&[&str], &[&str]) = match op {
+            DiffOp::Equal { .. } => continue,
+            DiffOp::Delete { old_index, old_len, .. } => (&old[old_index..old_index + old_len], &[]),
+            DiffOp::Insert { new_index, new_len, .. } => (&[], &new[new_index..new_index + new_len]),
+            DiffOp::Replace { old_index, old_len, new_index, new_len } => (&old[old_index..old_index + old_len], &new[new_index..new_index + new_len]),
+        };
+        for (mark, lines) in [("- ", taken_out), ("+ ", put_in)] {
+            for line in lines {
+                out.push_str(mark);
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// The rules and the skills Claude gets: the ones this program carries, or a
+/// newer set it took from GitHub while it ran (`take`).
+///
+/// Needed as one value that the thread that looks for updates and every page
+/// share: the thread takes a set, and the pages read the one in use.
+pub struct Sets {
+    taken: RwLock<Option<&'static Taken>>,
+}
+
+/// The program's rules and skills.
+pub static SETS: Sets = Sets::new();
+
+/// The newest version the person took back, kept in `kept`; 0 for none.
+fn refused(kept: &Path) -> u64 {
+    std::fs::read_to_string(kept.join("refused")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Where Storvald keeps a set it took, in its data folder: the one in use
+/// (`now.json`), the one before it (`before.json`), and the version the person
+/// took back (`refused`).
+const KEPT: &str = "system-set";
+
+impl Default for Sets {
+    fn default() -> Sets {
+        Sets::new()
+    }
+}
+
+impl Sets {
+    /// The set this program carries.
+    pub const fn new() -> Sets {
+        Sets { taken: RwLock::new(None) }
+    }
+
+    fn taken(&self) -> Option<&'static Taken> {
+        *self.taken.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn put(&self, taken: Option<&'static Taken>) {
+        *self.taken.write().unwrap_or_else(PoisonError::into_inner) = taken;
+    }
+
+    /// Every rule in use, by its file's name.
+    pub fn rules(&self) -> &'static [(&'static str, &'static str)] {
+        self.taken().map_or(RULES, |taken| &taken.rules)
+    }
+
+    /// The `SKILL.md` of every skill in use, by the skill's name.
+    pub fn skills(&self) -> &'static [(&'static str, &'static str)] {
+        self.taken().map_or(SKILLS, |taken| &taken.skills)
+    }
+
+    /// The version of the set in use. Another one once a set is taken, or
+    /// taken back: a page that shows the set looks at it again then.
+    pub fn version(&self) -> u64 {
+        self.taken().map_or(CARRIED_VERSION, |taken| taken.version)
+    }
+
+    /// What the set in use changed, when it came from GitHub.
+    pub fn changes(&self) -> Option<&'static Changes> {
+        self.taken().map(|taken| &taken.changes)
+    }
+
+    /// Uses the set taken from GitHub at a start before, kept in
+    /// `data_folder`, when it is newer than the one this program carries.
+    ///
+    /// WARNING: reads two files: call it once, after the first frame.
+    pub fn read_kept(&self, data_folder: &Path) {
+        let kept: PathBuf = data_folder.join(KEPT);
+        let Some(now) = Published::read(&kept.join("now.json")).filter(|now| now.version > CARRIED_VERSION) else { return };
+        let before: Published = Published::read(&kept.join("before.json")).filter(|before| before.version > CARRIED_VERSION).unwrap_or_else(Published::carried);
+        self.put(Some(Taken::leak(now, &before)));
+    }
+
+    /// Takes `set` in place of the set in use, when it is newer and not one
+    /// the person took back, and keeps it in `data_folder` with the set
+    /// before it.
+    ///
+    /// Returns whether it was taken, or why it could not be kept.
+    pub fn take(&self, data_folder: &Path, set: Published) -> Result<bool, String> {
+        let kept: PathBuf = data_folder.join(KEPT);
+        if set.version <= self.version() || set.version <= refused(&kept) {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(&kept).map_err(|e| format!("{}: {e}", kept.display()))?;
+        let before: Published = self.taken().map_or_else(Published::carried, Taken::published);
+        if before.version > CARRIED_VERSION {
+            before.write(&kept.join("before.json"))?;
+        } else {
+            delete_if_there(&kept.join("before.json"))?;
+        }
+        set.write(&kept.join("now.json"))?;
+        self.put(Some(Taken::leak(set, &before)));
+        Ok(true)
+    }
+
+    /// Goes back to the set before the one taken from GitHub, and never
+    /// takes that one again: a newer one is taken as before.
+    ///
+    /// Returns why it could not.
+    pub fn take_back(&self, data_folder: &Path) -> Result<(), String> {
+        let Some(taken) = self.taken() else { return Ok(()) };
+        let kept: PathBuf = data_folder.join(KEPT);
+        std::fs::create_dir_all(&kept).map_err(|e| format!("{}: {e}", kept.display()))?;
+        let refused: u64 = taken.version.max(refused(&kept));
+        std::fs::write(kept.join("refused"), refused.to_string()).map_err(|e| format!("{}: {e}", kept.display()))?;
+        match Published::read(&kept.join("before.json")).filter(|before| before.version > CARRIED_VERSION) {
+            Some(before) => {
+                before.write(&kept.join("now.json"))?;
+                delete_if_there(&kept.join("before.json"))?;
+                self.put(Some(Taken::leak(before, &Published::carried())));
+            }
+            None => {
+                delete_if_there(&kept.join("now.json"))?;
+                self.put(None);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -293,5 +571,51 @@ mod tests {
         write_plugin(&data, Some(&claude)).expect("written");
         assert_eq!(are_storvalds(), (true, true));
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A newer set is taken, says what it changed, and comes back at the next
+    /// start. A set no newer, or one the person took back, is not taken;
+    /// taking back goes to the set before, then to the one the program
+    /// carries.
+    #[test]
+    fn a_newer_set_is_taken_kept_and_taken_back() {
+        let data: PathBuf = std::env::temp_dir().join(format!("storvald_sets_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut set: Published = Published::carried();
+        set.version = CARRIED_VERSION + 10;
+        let ui_text: String = set.rules["ui-text.md"].replace("Active voice, one person", "Use the active voice, one person");
+        set.rules.insert("ui-text.md".to_string(), ui_text);
+        set.rules.insert("plain-words.md".to_string(), "# Plain words\n".to_string());
+        set.skills.remove("make-todo");
+        let sets: Sets = Sets::new();
+        assert_eq!((sets.version(), sets.rules().len()), (CARRIED_VERSION, RULES.len()));
+        assert_eq!(sets.take(&data, set.clone()), Ok(true));
+        assert_eq!(sets.version(), set.version);
+        assert!(sets.rules().iter().any(|(name, _)| *name == "plain-words.md") && !sets.skills().iter().any(|(name, _)| *name == "make-todo"));
+        let changes: &Changes = sets.changes().expect("what it changed");
+        assert_eq!(changes.title, "2 rules and 1 skill updated");
+        for part in ["# 2 rules and 1 skill updated\n", "\n## Rule `plain-words.md`\n\nNew.\n", "\n## Skill `make-todo`\n\nRemoved.\n", "\n```diff\n- Active voice, one person to another.", "\n+ Use the active voice, one person to another."] {
+            assert!(changes.text.contains(part), "{part:?} in {}", changes.text);
+        }
+        assert_eq!(sets.take(&data, set.clone()), Ok(false), "the set in use");
+        let next_start: Sets = Sets::new();
+        next_start.read_kept(&data);
+        assert_eq!((next_start.version(), next_start.changes().map(|changes| changes.title.as_str())), (set.version, Some("2 rules and 1 skill updated")));
+
+        let mut newer: Published = set.clone();
+        newer.version += 10;
+        newer.rules.remove("plain-words.md");
+        assert_eq!(sets.take(&data, newer.clone()), Ok(true));
+        assert_eq!(sets.changes().map(|changes| changes.title.as_str()), Some("1 rule updated"), "against the set before");
+        sets.take_back(&data).expect("taken back");
+        assert_eq!(sets.version(), set.version);
+        assert_eq!(sets.take(&data, newer.clone()), Ok(false), "the person took it back");
+        sets.take_back(&data).expect("taken back");
+        assert_eq!((sets.version(), sets.changes().is_none(), sets.rules().len()), (CARRIED_VERSION, true, RULES.len()));
+        assert_eq!(sets.take(&data, newer), Ok(false), "still taken back");
+        let next_start: Sets = Sets::new();
+        next_start.read_kept(&data);
+        assert_eq!(next_start.version(), CARRIED_VERSION);
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

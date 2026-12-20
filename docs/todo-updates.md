@@ -302,6 +302,27 @@ started again.
   - A skill tells an AI what to do on a person's PC. It is signed and checked as
     a program is (UP9).
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): `scripts/system-set.py` packs `crates/storvald/system`
+    into one file, `system.json`, whose version is the commit's time; it is
+    signed with the program's key and published into `edge` by
+    `.github/workflows/system.yml` at each push that changes it, with no build,
+    and by every publish of the program, which keeps a newer set it finds on
+    the release (`scripts/publish-system.sh`). `stable` gets it with its copy
+    of `edge`. A program GitHub built carries the same number
+    (`STORVALD_SET_VERSION`, `system_set::CARRIED_VERSION`); its look for
+    updates downloads the set, checks the signature and takes a newer one
+    (`system_set::Sets::take`), kept in the data folder's `system-set/` with
+    the one before it. Every page reads the set in use (`SETS`): the side pane,
+    a session's rules and plugin (a folder of each set, so a session that runs
+    keeps its skills), "Offer to Storvald". Under "Skills & rules", System: a
+    row "1 rule and 2 skills updated", whose page shows the lines that changed,
+    with "Take the version before"; a set taken back never comes again, a newer
+    one does. Checks: `a_newer_set_is_taken_kept_and_taken_back`,
+    `newer_rules_and_skills_are_checked_and_taken`,
+    `rules_taken_from_github_say_what_changed_and_can_be_taken_back`.
+    PENDING: a first real publish, once `STORVALD_UPDATE_KEY` is a secret of
+    the repository; the folders of old sets' plugins are never deleted (a few
+    KB each); a program a person built takes no set, as it takes no program.
 
 - P2 · <span style='color:red'>TODO</span> · **UP8: Every `.gogo` change shows live, in the released program too.**
   Today a debug build run from the repository follows its pages' files, and only

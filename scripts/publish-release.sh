@@ -3,12 +3,13 @@
 # number `$2`: with `latest.json`, which says each program's size and SHA-256,
 # and its signature `latest.json.sig`. Every Storvald reads these two to
 # find its updates (crates/storvald/src/update_check.rs,
-# docs/todo-updates.md/UP2, UP9).
+# docs/todo-updates.md/UP2, UP9). The rules and skills go in too
+# (`system.json`, scripts/publish-system.sh).
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
-# `openssl` 3, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY (the PEM
-# text of an ed25519 key; the program carries its public half). With no key
-# it publishes nothing: an unsigned release is one no Storvald takes.
+# `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
+# (scripts/sign.sh). With no key it publishes nothing: an unsigned release is
+# one no Storvald takes.
 #
 # A release with a build of the same number or a newer one stays: a push
 # whose tests ended later than the next one's publishes nothing.
@@ -49,10 +50,9 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
     printf '}}'
 } > dist/latest.json
 
-key=$(mktemp)
-printf '%s\n' "$STORVALD_UPDATE_KEY" > "$key"
-openssl pkeyutl -sign -inkey "$key" -rawin -in dist/latest.json -out dist/latest.json.sig
-rm -f "$key"
+sh scripts/sign.sh dist/latest.json
+# The rules and skills too, which a release made again would lose.
+sh scripts/publish-system.sh "$channel" dist
 
 gh release delete "$channel" --yes --cleanup-tag 2>/dev/null || true
 gh release create "$channel" dist/* --target "$GITHUB_SHA" --prerelease \

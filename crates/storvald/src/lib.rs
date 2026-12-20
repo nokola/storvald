@@ -127,7 +127,6 @@ use session_watch::Wake;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, write_whole};
 use shell_page::ShellPage;
-use skills::Skill;
 use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::SizeEpx;
@@ -168,8 +167,6 @@ type KeptChats = Arc<Mutex<Vec<(PathBuf, String)>>>;
 
 /// Program-wide state, reached by every page.
 pub struct AppState {
-    /// System skills this program carries, in list order.
-    pub skills: Vec<Skill>,
     /// What is kept between runs: the recent projects, the music
     /// switch's side.
     pub settings: Settings,
@@ -274,7 +271,7 @@ impl AppState {
 
     /// Line with this version and count of skills carried.
     pub fn carried_line(&self) -> String {
-        let count: usize = self.skills.len();
+        let count: usize = system_set::SETS.skills().len();
         format!("storvald {} carries {count} {}", env!("CARGO_PKG_VERSION"), if count == 1 { "skill" } else { "skills" })
     }
 
@@ -761,7 +758,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_build: None, update_check: None, kept_chats: Arc::default(), is_beside: start.is_beside };
+    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_build: None, update_check: None, kept_chats: Arc::default(), is_beside: start.is_beside };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

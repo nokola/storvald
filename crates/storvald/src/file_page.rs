@@ -33,7 +33,7 @@ use crate::kept_typing::Kept;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
 use crate::sessions::stamp_now;
-use crate::system_set::{carried_text, copy_to_own, is_carried, own_version, write_rules_again};
+use crate::system_set::{SETS, UPDATES_PATH, carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 use completing::Completing;
@@ -865,9 +865,16 @@ impl FilePage {
     /// Shows the bar over a rule, a fact or a skill for every project on the PC,
     /// as it is before a press. Over one of the person's own: "Offer to
     /// Storvald", or which of the two Claude uses when this version carries one
-    /// of the same name. Over one of Storvald's: "Change it".
+    /// of the same name. Over one of Storvald's: "Change it". Over what the
+    /// rules and skills taken from GitHub changed: "Take the version before".
     fn show_offer_bar(&mut self, host: &mut Host<AppState>) {
         self.offer = None;
+        if self.path == UPDATES_PATH {
+            host.ui.set_visible(NAMES.offer_bar, SETS.changes().is_some());
+            self.say_in_offer_bar(host, "", "");
+            host.ui.set_visible(NAMES.take_before, true);
+            return;
+        }
         let claude_folder: Option<&Path> = host.app.claude_folder.as_deref().filter(|_| is_carried(&self.path));
         if let Some(claude_folder) = claude_folder {
             let is_replaced: bool = own_version(claude_folder, &self.path).is_some();
@@ -913,6 +920,19 @@ impl FilePage {
         }
     }
 
+    /// Goes back to the rules and skills Storvald had before it took the ones
+    /// from GitHub (`Sets::take_back`), and shows what those changed.
+    fn take_before(&mut self, host: &mut Host<AppState>) {
+        let Some(data_folder) = host.app.data_folder.clone() else { return };
+        match SETS.take_back(&data_folder) {
+            Ok(()) => {
+                self.is_read_due = true;
+                self.show_offer_bar(host);
+            }
+            Err(why) => self.say_in_offer_bar(host, &format!("Storvald could not go back. {why}"), ""),
+        }
+    }
+
     /// Opens the person's own file that Claude uses in place of this one.
     fn open_own(&mut self, host: &mut Host<AppState>) {
         let Some(own) = host.app.claude_folder.as_deref().and_then(|claude_folder| own_version(claude_folder, &self.path)) else { return };
@@ -926,7 +946,7 @@ impl FilePage {
         host.ui.set_markdown(NAMES.offer_words, words);
         host.ui.set_scroll(NAMES.offer_words, PointEpx::ZERO);
         host.ui.set_text(NAMES.offer_about, about);
-        for button in [NAMES.change_it, NAMES.open_own, NAMES.offer, NAMES.copy_offer, NAMES.remove_own, NAMES.close_offer] {
+        for button in [NAMES.change_it, NAMES.take_before, NAMES.open_own, NAMES.offer, NAMES.copy_offer, NAMES.remove_own, NAMES.close_offer] {
             host.ui.set_visible(button, false);
         }
     }
@@ -1295,6 +1315,7 @@ impl Page<AppState> for FilePage {
             Handler::SavedAgain => self.write_again(host),
             Handler::ChangesDropped => self.drop_changes(host),
             Handler::ChangePressed => self.change_carried(host),
+            Handler::TakeBeforePressed => self.take_before(host),
             Handler::OpenOwnPressed => self.open_own(host),
             Handler::OfferPressed => self.ask_to_offer(host),
             Handler::CopyPressed => self.copy_offer(host),

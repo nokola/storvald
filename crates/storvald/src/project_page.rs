@@ -55,7 +55,7 @@ use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_wh
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
-use crate::system_set::{carried_words, is_carried};
+use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
@@ -269,6 +269,9 @@ pub struct ProjectPage {
     /// What an AI agent reads in the project, and where that lies.
     ai_files: AiFiles,
     ai_folders: AiFolders,
+    /// The version of Storvald's rules and skills `ai_files` shows
+    /// (`Sets::version`).
+    set_version: u64,
     /// The sessions Storvald started in the project, the last one first.
     sessions: Vec<Session>,
     /// The sessions of Claude Code that run in it, whoever started them.
@@ -399,6 +402,7 @@ impl ProjectPage {
             rows: Vec::new(),
             files_note: READING_NOTE,
             ai_files: AiFiles::default(),
+            set_version: SETS.version(),
             sessions: Vec::new(),
             live: Vec::new(),
             kept: Vec::new(),
@@ -1830,6 +1834,13 @@ impl Page<AppState> for ProjectPage {
     /// The first frame waits for the first rows, so the page opens with its
     /// tree in it (`WAIT_FOR_ROWS`).
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        // Rules and skills Storvald took from GitHub, or took back.
+        if SETS.version() != self.set_version {
+            self.set_version = SETS.version();
+            self.ai_files = AiFiles::read(&self.ai_folders);
+            self.show_rows(host);
+            self.show_open_files(host);
+        }
         self.follow_naming(host);
         self.follow_question(host);
         self.follow_deletes(host);

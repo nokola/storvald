@@ -373,6 +373,7 @@ pub fn ai_rows(files: &AiFiles, is_private_ignored: bool) -> Vec<SideRow> {
     }
     if !files.system.is_empty() {
         out.push(SideRow::holder(RowKey::Group("system".to_string()), 1, "System", None));
+        file_rows(files.updated.as_slice(), 2, &mut out);
         level_rows(&files.system, "system", &mut out);
     }
     for row in &mut out {
@@ -487,5 +488,9 @@ mod tests {
         let beside: Vec<(String, &'static str)> = vec![("storvald:/skills/doc/SKILL.md".to_string(), "yours is used")];
         let files: AiFiles = AiFiles { system: AiLevel { skills, ..AiLevel::default() }, beside, ..AiFiles::default() };
         assert_eq!(lines(&ai_rows(&files, true)), ["> Skills & rules", "  > System", "    > Skills 3", "      > Yours 2", "        doc", "        land", "      > Storvald's 1", "        doc [yours is used]"]);
+        // Rules and skills taken from GitHub say so first.
+        let updated: Option<AiFile> = Some(AiFile { path: crate::system_set::UPDATES_PATH.to_string(), name: "2 skills updated".to_string() });
+        let files: AiFiles = AiFiles { updated, ..files };
+        assert_eq!(lines(&ai_rows(&files, true))[..4], ["> Skills & rules", "  > System", "    2 skills updated", "    > Skills 3"]);
     }
 }
