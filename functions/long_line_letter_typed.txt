@@ -1,11 +1,11 @@
-# `long_line_letter_typed` at commit e0410d6624bfbedb43c084ee5554a346aae6f0b3: instructions by function, 196182306 in all.
+# `long_line_letter_typed` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 196182317 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 32274368 <gogo_ui::document::PiecesOut>::push
 26105960 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-7736047 __memcpy_avx_unaligned_erms
+7736059 __memcpy_avx_unaligned_erms
 6384736 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2431110 parley::shape::shape_text::<()>
@@ -55,7 +55,7 @@
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
-124087 __memcmp_avx2_movbe
+124083 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 112554 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 112504 <parley::builder::RangedBuilder<()>>::build_into::<&str>
@@ -187,10 +187,10 @@
 280 gogo_ui::font_style::split_style
 270 <fontique::collection::query::QueryState>::clear
 268 <parley::context::LayoutContext<()>>::ranged_builder
+262 <turbodot::program::Program<storvald_perf::AppState>>::frame
 260 <gogo_ui::runtime::Runtime>::tick
 260 <parlance::generic_family::GenericFamily>::parse
 260 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
-259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 257 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 255 <parley_engine::shape::shaper::Shaper>::font_metrics
 244 parley::analysis::analyze_text::<()>
@@ -413,7 +413,7 @@
 38 <gogo_ui::runtime::Runtime>::start_editing
 38 core::ptr::drop_glue::<gogo_ui::rich::RichText>
 37 gogo_ui::document::edit::edit_key
-36 0x00000000051ce680
+36 0x00000000051cf680
 36 <gogo_edit::edit::Editing>::finish
 35 <alloc::vec::Vec<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#2}>, <gogo_ui::document::DocumentView>::show_carets::{closure#3}>>>::from_iter
 35 <alloc::vec::Vec<core::ops::range::Range<usize>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::ops::range::Range<usize>, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<alloc::vec::into_iter::IntoIter<usize>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#0}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#1}>, <gogo_edit::edit::TextEdit>::take_spaced_lines::{closure#2}>>>::from_iter

@@ -1,11 +1,11 @@
-# `open_code_page` at commit e0410d6624bfbedb43c084ee5554a346aae6f0b3: instructions by function, 121810071 in all.
+# `open_code_page` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 121568996 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875100 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13892317 __memcmp_avx2_movbe
-5710107 __memcpy_avx_unaligned_erms
-3239829 core::slice::memchr::memchr_aligned
+13651209 __memcmp_avx2_movbe
+5710163 __memcpy_avx_unaligned_erms
+3239803 core::slice::memchr::memchr_aligned
 2375802 gogo_ui::document::read_start_of_code_line
 2054496 <gogo_ui::document::DocumentView>::guess
 1988323 <gogo_ui::document::DocumentView>::fix_tops
@@ -166,7 +166,7 @@
 450 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 448 <harfrust::buffer::Buffer>::set_glyph_flags
 441 <alloc::boxed::Box<[harfrust::ot::lookup::coverage::Coverage]> as core::iter::traits::collect::FromIterator<harfrust::ot::lookup::coverage::Coverage>>::from_iter::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>
-440 0x00000000051ce680
+440 0x00000000051cf680
 426 <gogo_ui::tree::PlacedTree>::build
 423 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
 420 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
@@ -204,8 +204,8 @@
 306 gogo_ui::runtime::declared_value
 303 <turbodot::program::Program<storvald_perf::AppState>>::make
 297 <fontique::font::FontInfo>::synthesis
+296 <turbodot::program::Program<storvald_perf::AppState>>::frame
 295 gogo_ui::runtime::deref
-293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 291 <parley::resolve::ResolveContext>::resolve_font_family
 286 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 286 <fontique::source_cache::SourceCache>::get

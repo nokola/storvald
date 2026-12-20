@@ -1,4 +1,4 @@
-# `many_carets_down` at commit e0410d6624bfbedb43c084ee5554a346aae6f0b3: instructions by function, 2837321833 in all.
+# `many_carets_down` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 2837156360 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -23,7 +23,7 @@
 41966112 <fontique::charmap::Charmap>::map::<char>
 37509488 __memset_avx2_unaligned_erms
 33930048 <parley::layout::run::Run<u16>>::line_slice
-30793523 __memcpy_avx_unaligned_erms
+30628055 __memcpy_avx_unaligned_erms
 28572672 <harfrust::buffer::Buffer>::push
 27398152 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 27202103 <gogo_ui::document::edit::DocumentRows>::nearest
@@ -118,7 +118,7 @@
 24753 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 24753 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 24530 core::unicode::unicode_data::conversions::to_lower
-24133 __memcmp_avx2_movbe
+24125 __memcmp_avx2_movbe
 23861 <harfrust::shaper_font::ShaperFont>::new
 22969 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 22746 <str>::trim_matches::<<char>::is_whitespace>
@@ -225,7 +225,7 @@
 2104 <gogo_ui::runtime::Resolved>::prop_by_id
 2064 __rustc::__rust_alloc
 2021 <gogo_ui::runtime::Resolved>::override_of_by_id
-1918 0x00000000051ce680
+1918 0x00000000051cf680
 1784 <parley::resolve::ResolveContext>::variations
 1408 <gogo_ui::runtime::Runtime>::frame_retained
 1375 <alloc::vec::Vec<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#2}>, <gogo_ui::document::DocumentView>::show_carets::{closure#3}>>>::from_iter
@@ -251,8 +251,8 @@
 489 <gogo_ui::runtime::Resolved>::written_from
 446 <std::time::Instant>::now
 391 core::slice::memchr::memrchr_aligned
+262 <turbodot::program::Program<storvald_perf::AppState>>::frame
 260 <gogo_ui::runtime::Runtime>::tick
-259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 230 <gogo_ui::runtime::Resolved>::follow
 227 <gogo_ui::input::Input>::tick
 223 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::caret_places

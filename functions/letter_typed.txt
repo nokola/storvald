@@ -1,6 +1,6 @@
-# `letter_typed` at commit e0410d6624bfbedb43c084ee5554a346aae6f0b3: instructions by function, 822384 in all.
+# `letter_typed` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 822365 in all.
 # A function's own code only: what it calls is counted at the called function.
-107721 __memcpy_avx_unaligned_erms
+107709 __memcpy_avx_unaligned_erms
 64521 <gogo_ui::blocks::Blocks>::splice_lines
 64386 <gogo_ui::blocks::SourceMap>::splice_lines
 35817 parley_engine::analysis::analyze_text
@@ -83,7 +83,7 @@
 1321 <gogo_ui::document::DocumentView>::put_lines::{closure#2}
 1169 core::slice::memchr::memchr_aligned
 1109 parley::analysis::analyze_text::<u16>
-1087 __memcmp_avx2_movbe
+1077 __memcmp_avx2_movbe
 1071 <gogo_text::parley_parts::ParleyParts>::places
 1056 free
 1003 gogo_ui::runtime::resolve_into
@@ -170,11 +170,11 @@
 286 fontique::matching::match_font
 270 <fontique::collection::query::QueryState>::clear
 268 <parley::context::LayoutContext<()>>::ranged_builder
+262 <turbodot::program::Program<storvald_perf::AppState>>::frame
 261 <parley::layout::line_break::BreakLines<u16>>::reset_line
 260 <gogo_ui::runtime::Runtime>::tick
 260 <parlance::generic_family::GenericFamily>::parse
 260 <parley::resolve::ResolvedStyle<()> as core::cmp::PartialEq>::eq
-259 <turbodot::program::Program<storvald_perf::AppState>>::frame
 256 core::ptr::drop_glue::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<parley::style::StyleProperty<u16>>, 6>>>
 247 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 244 parley::analysis::analyze_text::<()>
@@ -425,7 +425,7 @@
 26 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 26 gogo_ui::layout::scroll_axes_of
 25 gogo_edit::letters::next_letter
-24 0x00000000051ce680
+24 0x00000000051cf680
 24 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter

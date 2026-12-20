@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit e0410d6624bfbedb43c084ee5554a346aae6f0b3: instructions by function, 8275059 in all.
+# `first_frame_of_list_page_again` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 8275053 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,7 +6,7 @@
 894444 <gogo_ui::runtime::Resolved>::prop_by_id
 687284 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-262456 __memcpy_avx_unaligned_erms
+262454 __memcpy_avx_unaligned_erms
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 162357 gogo_ui::runtime::resolve_into
 128855 <gogo_ui::layout::Lay>::size_at_flag'2
@@ -98,7 +98,7 @@
 520 __rustc::__rust_realloc
 495 __rustc::__rust_no_alloc_shim_is_unstable_v2
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
-389 <turbodot::program::Program<storvald_perf::AppState>>::frame
+392 <turbodot::program::Program<storvald_perf::AppState>>::frame
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
@@ -119,7 +119,7 @@
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-166 0x00000000051ce680
+166 0x00000000051cf680
 166 gogo_ui::runtime::kind_visual_default
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::pages::PageUi>::frame
@@ -135,11 +135,11 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
-111 __memcmp_avx2_movbe
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 107 <gogo_ui::input::Input>::tell_kept
 105 gogo_ui::draw::walk::{closure#1}
+104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 102 <gogo_ui::input::Input>::tick
