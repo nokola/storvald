@@ -222,6 +222,7 @@ fn a_click_opens_the_list_and_a_click_on_a_row_picks_it() {
     fx.click(on_it);
     let on_row: PointEpx = fx.middle_of_row("Small");
     assert!(fx.click(on_row).is_empty() && !fx.rt.is_menu_open());
+    assert_eq!(fx.plain(Key::Down), ["SizePicked 1"], "a press on a row leaves the keyboard with the box");
 }
 
 #[test]
@@ -305,6 +306,7 @@ fn keys_pick_while_it_is_closed() {
     assert!(fx.rt.has(fx.node("size"), FOCUSED));
     fx.plain(Key::Tab);
     assert!(fx.rt.has(fx.node("after"), FOCUSED), "its rows are no stops of Tab");
+    assert!(fx.page.nodes[fx.node("size").index()].focusable && !fx.page.nodes[fx.node("small").index()].focusable);
 }
 
 #[test]
@@ -385,6 +387,10 @@ fn rows_from_code_are_the_rows_of_a_repeat() {
     fx.rt.set_items(&mut fx.page, rows, &lines(1, 0)).unwrap();
     fx.frame();
     assert!(fx.words("colors") == "Red row 0" && fx.rect("colors").w < narrow);
+    // The same pick beside a wider row: the box's words stay, its width grows.
+    fx.rt.set_items(&mut fx.page, rows, &lines(12, 0)).unwrap();
+    fx.frame();
+    assert!(fx.words("colors") == "Red row 0" && fx.rect("colors").w > narrow);
     fx.rt.set_items(&mut fx.page, rows, &[]).unwrap();
     fx.frame();
     assert_eq!(fx.words("colors"), "");
@@ -569,6 +575,11 @@ fn code_picks_a_row_and_hides_the_box_by_one_name() {
     fx.rt.pick(size, Size::Large);
     fx.frame();
     assert_eq!(fx.words("size"), "Large");
+    // Another row gets longer words: the box is as wide as they are.
+    let (small, before): (NodeId, Epx) = (fx.node("small"), fx.rect("size").w);
+    fx.rt.set_text(&mut fx.page, small, "Smaller than all the others");
+    fx.frame();
+    assert!(fx.words("size") == "Large" && fx.rect("size").w > before);
     assert_eq!(fx.page.nodes[size.index()].kind, Kind::DropDown);
     fx.rt.set_visible(&mut fx.page, size, false);
     fx.frame();
