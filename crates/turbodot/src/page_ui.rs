@@ -881,13 +881,8 @@ impl PageUi {
     /// as broken.
     ///
     /// `Slider` or `Toggle` under mouse takes the wheel first, as gogo's
-    /// `Input::wheel` has it. Otherwise nearest `Scroll`, `List`, `Tabs`
-    /// or `Document` around the node under mouse moves along the way it
-    /// pans: up or down, and sideways for a strip (a `List` or a `Tabs`
-    /// laid as a row, a `Scroll allow=horizontal`). A box that pans both
-    /// ways moves sideways with Shift held. gogo holds the far end on
-    /// next frame. An `Input` of many lines with more words than it shows
-    /// moves them.
+    /// `Input::wheel` has it. Otherwise what scrolls there moves
+    /// (`scroll_by_wheel`).
     ///
     /// Returns events of a control that took the wheel: none when a
     /// `Scroll`, a `List` or a `Document` moved, or when mouse is over a
@@ -900,15 +895,41 @@ impl PageUi {
         // The page's own place of `at`: `self.hit` below maps it itself.
         let on_page: PointEpx = self.to_page(at);
         let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), on_page, notches, mods);
-        if !events.is_empty() {
+        if !events.is_empty() || self.scroll_by_wheel(at, notches, mods) {
             return Some(events);
         }
+        // A press here would be this page's: so is the turn.
+        self.hit(at).map(|_| events)
+    }
+
+    /// Scrolls what is under `at`, a point of the window, by `notches` of the
+    /// wheel, and steps no control there: the nearest `Scroll`, `List`,
+    /// `Tree`, `Tabs` or `Document` with more than it shows moves along the
+    /// way it pans, up or down, and sideways for a strip (a `List` or a `Tabs`
+    /// laid as a row, a `Scroll allow=horizontal`). A box that pans both ways
+    /// moves sideways with `mods.shift`. An `Input` of many lines with more
+    /// words than it shows moves them.
+    ///
+    /// Needed apart from `wheel` by a page that lies over another and takes
+    /// its mouse (a tool that points at boxes): the wheel still scrolls the
+    /// page under it.
+    ///
+    /// Finds its box as a finger does: a box that takes no input (an empty
+    /// `Layers` over the whole page) is passed over. A list with nothing to
+    /// scroll leaves the turn to the one around it; one at its end keeps it.
+    /// gogo holds the far end on next frame.
+    ///
+    /// Returns whether one was there to scroll.
+    pub fn scroll_by_wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
+        if !self.kept.is_laid_out() {
+            return false;
+        }
+        let Some(mut node) = self.hit_by_wheel(at) else { return false };
         let look: &Resolved = self.kept.look();
-        let mut node: NodeId = gogo_ui::hit(&self.page, self.kept.frame(), on_page, true)?;
         while node != NO_NODE {
             // An `Input` of many lines with more words than it shows.
             if self.page.nodes[node.index()].kind == gogo_ui::Kind::Input && self.runtime.scroll_input(&mut self.page, node, -notches * WHEEL_NOTCH_EPX) {
-                return Some(events);
+                return true;
             }
             if self.page.nodes[node.index()].kind.is_scroller() {
                 let offset: PointEpx = self.runtime.scroll_of(node);
@@ -917,15 +938,17 @@ impl PageUi {
                 // allow=horizontal`) pans sideways under a plain turn; a
                 // box that pans both ways does with Shift held.
                 let is_sideways: bool = pans_sideways && (!pans_down || mods.shift);
-                let step: Epx = notches * WHEEL_NOTCH_EPX;
-                let to: PointEpx = if is_sideways { PointEpx { x: (offset.x - step).max(Epx::ZERO), y: offset.y } } else { PointEpx { x: offset.x, y: (offset.y - step).max(Epx::ZERO) } };
-                self.runtime.set_scroll(node, to);
-                return Some(events);
+                let range: PointEpx = self.kept.scroll_range(&self.page, node);
+                if if is_sideways { range.x } else { range.y } > Epx::ZERO {
+                    let step: Epx = notches * WHEEL_NOTCH_EPX;
+                    let to: PointEpx = if is_sideways { PointEpx { x: (offset.x - step).max(Epx::ZERO), y: offset.y } } else { PointEpx { x: offset.x, y: (offset.y - step).max(Epx::ZERO) } };
+                    self.runtime.set_scroll(node, to);
+                    return true;
+                }
             }
             node = look.placed_parent(&self.page, node);
         }
-        // A press here would be this page's: so is the turn.
-        self.hit(at).map(|_| events)
+        false
     }
 }
 

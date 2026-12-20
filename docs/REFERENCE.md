@@ -1836,7 +1836,12 @@ with **no input tuning**:
   nearest `Scroll`, `List`, `Tabs`, `Tree` or `Document` under the
   mouse along the way it pans: up and down, and sideways for a strip (a `List` or a
   `Tabs` laid as a row, a `Scroll allow=horizontal`). A box that pans
-  both ways moves sideways with Shift held.
+  both ways moves sideways with Shift held. The wheel finds its box as a
+  finger does, so a box that takes no input (an empty `Layers` over the
+  page) does not stop it. A list that shows all it has leaves the turn to
+  the one around it; one at its end keeps it. From code:
+  `host.ui.scroll_by_wheel(at, notches, mods)`, for a page that lies over
+  another and takes its mouse.
 - **Content takes the viewport** (D94): an unkeyed axis on the Scroll's child
   sizes to the viewport and scrolls past it when its minimum is larger — the
   WPF ScrollViewer reading, and the one CONTAINER case of the free-fill
@@ -4792,7 +4797,7 @@ View settings {
 | event | fires | value |
 |---|---|---|
 | `activate` | the node's OWN trigger gesture completed — Button: a completed tap or Enter/Space; List: tap or Enter/Space on a row; MenuItem: picked, or its `keys=` pressed. Never fires disabled | — (List: the event's node is the row; `Runtime::item_key` gives its key) |
-| `double_click` | a second tap or click in a row on the same node, within 0.35 seconds: right after its `activate`. The first one's `activate` is not held back, so the page hears `activate`, `activate`, `double_click`: let the first do what is right for both (show a file), and the double click the rest (keep its tab). On whatever raises `activate` (G0072 on another kind): for a `List` or a `Tree` two clicks on one row, for a `Tabs` or a `Dock` on one tab. A click with Ctrl or Shift that only picks a row counts for none. No key raises it: give the keyboard another way to the same thing | as `activate`: the row's key, the tab |
+| `double_click` | a second tap or click in a row on the same node: right after its `activate`. Two clicks of the mouse may be as far apart as the system's own setting says (half a second, where it says nothing), a finger's two taps 0.35 seconds. The first one's `activate` is not held back, so the page hears `activate`, `activate`, `double_click`: let the first do what is right for both (show a file), and the double click the rest (keep its tab). On whatever raises `activate` (G0072 on another kind): for a `List` or a `Tree` two clicks on one row, for a `Tabs` or a `Dock` on one tab. A click with Ctrl or Shift that only picks a row counts for none. No key raises it: give the keyboard another way to the same thing | as `activate`: the row's key, the tab |
 | `press` / `release` | a finger landed on a press surface, a Slider or the root of a widget with a `behavior` line, and that gesture ended — `release` fires exactly once per `press`, as its last event (after the press's `change`, `activate` and `double_click`), however the gesture ends (lift inside or out, cancel, a Scroll taking it, a second finger giving it to a box with `on:pointer_multi=` around it, the node disabling under the finger) | — |
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, a Document that is typed in nothing (the keyboard left it and its text is another: `source_of` has it), `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
@@ -6092,7 +6097,8 @@ glide freezes mid-flight until the next input.
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |
 | `Event::on(&page, node, kind)` | An event made in code (a test's tap, a host handing one on), with the action the file wires to it, as the input gives it: a widget's routing reads that action, so an event made with none raises none of the widget's signals. |
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
-| `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. |
+| `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. `gogo_ui::hit_under_splitters(&page, frame, at, any, reach)`: the same with no place beside a `Splitter` counted, for the wheel over a scroll bar that runs along one. |
+| `input.set_double_click_time(time)` | How far apart two presses of the mouse may land and still be a double click: the person's own setting in the system. Half a second until said. A host says it before a press; TurboDot does (`DeviceFacts::double_click_time`). A finger's two taps keep gogo's own time. |
 | `gogo_ui::boxes_at(&page, frame, at, &mut out)` | Every box drawn at a point of the last frame, the one on top first: those that take no input too, and none hidden or cut off there. A tool that picks boxes with the mouse goes from one to the next with it. |
 | `gogo_ui::shows_itself(&page, frame, id)` | Whether a box shows something of its own: words, a picture, a control, a plate or a border. False for one that only places others (a `Layers` that covers the page to hold a button in its corner) and for one that is see-through. A tool that picks boxes with the mouse starts with the top one that does. In a page: `host.ui.shows_itself(id)`. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |

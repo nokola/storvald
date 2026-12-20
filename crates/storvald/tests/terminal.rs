@@ -174,11 +174,13 @@ fn copy_paste_and_links() {
     program.key(ctrl_c.0, ctrl_c.1);
     assert_eq!((asks(&mut program), shell.take_heard().as_str()), (vec![], "\x03"), "nothing is selected any more: it stops the program");
 
-    // Two presses take a word, three a line; the right button copies.
+    // Two presses take a word, three a line, as slow as the system lets a
+    // double click be (`DeviceFacts::double_click_time`); the right button
+    // copies.
     for presses in [(2, "three"), (3, "one two three\n")] {
         let (at, t): (PointEpx, f64) = (letter(&program, 9, 0), program_clock());
         for press in 0..presses.0 {
-            press_at(&mut program, t + 0.1 * f64::from(press), Buttons::PRIMARY, at, at, Mods::NONE);
+            press_at(&mut program, t + 0.45 * f64::from(press), Buttons::PRIMARY, at, at, Mods::NONE);
         }
         drag(&mut program, Buttons::SECONDARY, at, at, Mods::NONE);
         assert_eq!(asks(&mut program), copied(presses.1), "{} presses", presses.0);

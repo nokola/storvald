@@ -33,6 +33,7 @@ use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::edit::{EditKey, caret_of, edit_key};
 use gogo_edit::{Caret, EditCommand, Indent, MonospaceRows, Move, SourceByte, TextEdit, letter_start, word_around};
 use std::ops::Range;
+use std::time::Duration;
 use crate::document::{PressCarets, SelectAsk, SelectUnit};
 use crate::field::LineMove;
 use crate::prop::{Bars, PropValue};
@@ -457,9 +458,13 @@ impl Mods {
     pub const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
 }
 
-/// Seconds two presses may sit apart and still read as a double click
-/// (word select in a field).
-const DOUBLE_CLICK_S: f64 = 0.35;
+/// How far apart two presses of the mouse may land and still be a double
+/// click, until the host says what the system has
+/// (`Input::set_double_click_time`): what Windows and macOS start with.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// As `DOUBLE_CLICK`, for a finger's or a pen's two taps.
+const DOUBLE_TAP: Duration = Duration::from_millis(350);
 
 /// Seconds a still finger press in a field takes to mature into
 /// word-select + the edit bar (the touch door to copy/paste — a phone
@@ -1423,11 +1428,14 @@ pub struct Input {
     /// another place.
     range_anchor: Option<(NodeId, ItemKey)>,
     /// The last press that landed in a field (time, node) — a second
-    /// press there within `DOUBLE_CLICK_S` selects the word under it.
+    /// press there in a row (`is_in_a_row`) selects the word under it.
     last_field_press: Option<(f64, NodeId)>,
     /// The last tap, when its node wires `on:double_click=`: a second one
-    /// on it within `DOUBLE_CLICK_S` is a double click.
+    /// on it in a row (`is_in_a_row`) is a double click.
     last_tap: Option<LastTap>,
+    /// How far apart two presses of the mouse may land and still be a double
+    /// click (`set_double_click_time`). `None`: nobody said, `DOUBLE_CLICK`.
+    double_click_time: Option<Duration>,
     /// Seconds the current field press has held still — at LONG_PRESS_S
     /// it matures (word-select + the edit bar). Reset on Down.
     hold: f32,
@@ -1443,9 +1451,8 @@ pub struct Input {
     /// The live selection was born of touch (long-press, double-tap,
     /// the bar's All) — published as `Runtime::sel_handles`.
     touch_sel: bool,
-    /// How many presses in a row landed on one Document, each within
-    /// `DOUBLE_CLICK_S` of the one before: 1 selects a letter's place, 2
-    /// a word, 3 a block.
+    /// How many presses in a row (`is_in_a_row`) landed on one Document: 1
+    /// selects a letter's place, 2 a word, 3 a block.
     clicks: u8,
     /// The pointer whose press on a Document selects its words: the
     /// mouse's, a finger's after its long press, a handle's. `None`
@@ -2414,6 +2421,25 @@ impl Input {
     /// this. A host says it when it lays the page out.
     pub fn set_px_per_epx(&mut self, px_per_epx: PxPerEpx) {
         self.px_per_epx = px_per_epx;
+    }
+
+    /// Says how far apart two presses of the mouse may land and still be a
+    /// double click. Half a second until said.
+    ///
+    /// Needed because people set it for their own hand in the system's
+    /// settings: with a shorter time here, a double click that works in every
+    /// other program is two clicks in this one. A finger's two taps keep
+    /// gogo's own time.
+    pub fn set_double_click_time(&mut self, time: Duration) {
+        self.double_click_time = Some(time);
+    }
+
+    /// Whether a press of the pointer `id` at `t` follows the one at `before`
+    /// fast enough to be the second of a double click. Both are when a press
+    /// landed (`Touch::t`).
+    fn is_in_a_row(&self, id: u64, before: f64, t: f64) -> bool {
+        let most: Duration = if id == MOUSE_ID { self.double_click_time.unwrap_or(DOUBLE_CLICK) } else { DOUBLE_TAP };
+        t - before < most.as_secs_f64()
     }
 
 
@@ -4833,9 +4859,9 @@ impl Input {
                 if kind == Kind::Input && self.focus == Some(node) {
                     // The press puts the caret where it LANDED (it used
                     // to jump to the end of the text); a second press
-                    // within DOUBLE_CLICK_S selects the word there.
+                    // in a row selects the word there.
                     let idx = index_under(page, rt, res, rects, measure, node, t.at);
-                    let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && t.t - pt < DOUBLE_CLICK_S);
+                    let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && self.is_in_a_row(t.id, pt, t.t));
                     self.last_field_press = Some((t.t, node));
                     if dbl {
                         let (lo, hi) = word_at(input_text(page, rt, node), idx);
@@ -5332,7 +5358,7 @@ impl Input {
             return;
         }
         let key: Option<ItemKey> = rt.item_key(page, p.node).cloned();
-        if before.is_some_and(|tap| tap.node == p.node && tap.key == key && p.began_at - tap.began_at < DOUBLE_CLICK_S) {
+        if before.is_some_and(|tap| tap.node == p.node && tap.key == key && self.is_in_a_row(p.id, tap.began_at, p.began_at)) {
             self.push_event(page, rt, events, p.node, EventKind::DoubleClick, Some(action));
         } else {
             self.last_tap = Some(LastTap { node: p.node, key, began_at: p.began_at });
@@ -5552,7 +5578,7 @@ impl Input {
             return;
         }
         self.selecting = Some(t.id);
-        let is_again: bool = self.last_field_press.is_some_and(|(at, pressed)| pressed == node && t.t - at < DOUBLE_CLICK_S);
+        let is_again: bool = self.last_field_press.is_some_and(|(at, pressed)| pressed == node && self.is_in_a_row(t.id, at, t.t));
         self.clicks = if is_again { self.clicks.saturating_add(1) } else { 1 };
         self.last_field_press = Some((t.t, node));
         let unit: SelectUnit = match self.clicks {

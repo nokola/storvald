@@ -8,6 +8,7 @@ use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{NodeId, Page};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime};
 use gogo_ui::{KeptFrame, PointEpx};
+use std::time::Duration;
 
 /// A page on the frame road a host draws by, and the input that taps it.
 struct Fx {
@@ -51,11 +52,16 @@ impl Fx {
     ///
     /// Returns the handlers the page hears, in order.
     fn click_with(&mut self, node: NodeId, t: f64, mods: Mods) -> Vec<String> {
+        self.press_with(node, t, Touch { id: MOUSE_ID, tool: Tool::Mouse, buttons: Buttons::PRIMARY, mods, ..Touch::PLAIN })
+    }
+
+    /// As `click_with`, of the pointer `by`.
+    fn press_with(&mut self, node: NodeId, t: f64, by: Touch) -> Vec<String> {
         let r: RectEpx = self.kept.rects()[node.index()];
         let at: PointEpx = PointEpx::new(r.x.0 + 5.0, r.y.0 + r.h.0 / 2.0);
         let mut heard: Vec<String> = Vec::new();
         for (phase, t) in [(Phase::Down, t), (Phase::Up, t + 0.05)] {
-            let touch = Touch { phase, at, t, id: MOUSE_ID, tool: Tool::Mouse, buttons: Buttons::PRIMARY, mods, ..Touch::PLAIN };
+            let touch = Touch { phase, at, t, ..by };
             let events = self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, touch);
             for event in events.iter() {
                 assert!(event.kind != EventKind::DoubleClick || event.node == node, "on the node that was clicked");
@@ -100,6 +106,26 @@ fn two_clicks_apart_are_two_clicks() {
     assert_eq!(fx.click(a, 2.2), ["Open"], "`b` was clicked between them");
     assert_eq!(fx.click(b, 3.0), ["Other"]);
     assert_eq!(fx.click(b, 3.1), ["Other"], "`b` wires no double click");
+}
+
+/// The mouse's two clicks may lie half a second apart, as in Windows and
+/// macOS, or as far as the host says the system has it; a finger's two taps
+/// keep gogo's shorter time.
+///
+/// Red when a calm double click, one that works in every other program, is
+/// two clicks here.
+#[test]
+fn a_double_click_is_as_slow_as_the_system_says() {
+    let mut fx = Fx::new(BUTTONS);
+    let a: NodeId = fx.page.find("a").unwrap();
+    assert_eq!((fx.click(a, 1.0), fx.click(a, 1.45)), (vec!["Open".to_string()], vec!["Open".to_string(), "Keep".to_string()]), "nobody said: half a second");
+    fx.input.set_double_click_time(Duration::from_millis(900));
+    assert_eq!((fx.click(a, 3.0).len(), fx.click(a, 3.85).len()), (1, 2), "the person set a longer one");
+    fx.input.set_double_click_time(Duration::from_millis(200));
+    assert_eq!((fx.click(a, 5.0).len(), fx.click(a, 5.25).len(), fx.click(a, 5.4).len()), (1, 1, 2), "or a shorter one");
+    fx.input.set_double_click_time(Duration::from_millis(900));
+    let mut tap = |t: f64| fx.press_with(a, t, Touch::PLAIN).len();
+    assert_eq!((tap(7.0), tap(7.45), tap(7.75)), (1, 1, 2), "a finger's");
 }
 
 /// A `Tree` and a `List` hear it for their rows. A click with Ctrl held

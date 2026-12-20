@@ -1398,6 +1398,19 @@ impl PageUi {
         hit(&self.page, self.kept.frame(), self.to_page(at), false)
     }
 
+    /// The node a turn of the wheel at `at` is for, if any: as `hit`, with no
+    /// place beside a `Splitter` counted.
+    ///
+    /// Needed because a `Splitter` takes a press a little beside its line, and
+    /// the scroll bar of the list there runs along that line: the wheel over
+    /// the bar is the list's.
+    pub(crate) fn hit_by_wheel(&self, at: PointEpx) -> Option<NodeId> {
+        if self.screen.is_some_and(|screen| !screen.contains(at)) {
+            return None;
+        }
+        gogo_ui::hit_under_splitters(&self.page, self.kept.frame(), self.to_page(at), false, Epx::ZERO)
+    }
+
     /// The innermost box drawn under `at`, a point of the window, whether
     /// it takes input or not: a Label, a plate, a Button.
     ///

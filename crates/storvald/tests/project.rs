@@ -2,6 +2,7 @@
 //! folders and files at its left.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use storvald::file_page::FilePage;
@@ -14,7 +15,7 @@ use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page}
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
-use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, Gpu, Picture, PlatformAsk, Program};
+use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, FixedDeviceFacts, Gpu, Picture, PlatformAsk, Program};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
@@ -180,6 +181,21 @@ fn rect(ui: &PageUi, node: impl NodeName) -> RectEpx {
 fn double_tap_file(program: &mut Program<AppState>, path: &str, t: f64) {
     tap_file(program, path, t);
     tap_file(program, path, t + 0.2);
+}
+
+/// A double click of the mouse on the tree's row for `path`, as a calm hand
+/// makes it: the presses `apart` seconds apart, at one place of the window.
+fn double_click_file(program: &mut Program<AppState>, path: &str, t: f64, apart: f64) {
+    let rect: RectEpx = row_of(program, path).1;
+    let at: PointEpx = PointEpx { x: rect.x + Epx(80.0), y: rect.center().y };
+    for t in [t, t + apart] {
+        program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
+        frame(program, 1.0 / 60.0);
+        program.mouse_button(Buttons::PRIMARY, false, at, t + 0.08, Mods::NONE);
+        for _ in 0..8 {
+            frame(program, 1.0 / 60.0);
+        }
+    }
 }
 
 /// Calls `call` with the page of the open file at `path`.
@@ -1049,6 +1065,8 @@ fn an_open_file_shows_what_it_holds() {
 /// A press shows a file in the one temporary pane; a double press keeps it,
 /// and the next file then gets a pane of its own. A double press on the
 /// pane's tab keeps it too, and its name is in italic until then.
+///
+/// Red too when the two clicks must come faster than the system asks for.
 #[test]
 fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     let folder: PathBuf = project("look");
@@ -1064,9 +1082,11 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     assert_eq!(open(&program), both(&["Cargo.toml"], Some("Cargo.toml")), "the same pane");
     assert_eq!(shown_path(&program), Some("Cargo.toml".to_string()));
     assert_eq!(file_shows(&mut program, "Cargo.toml").1, "[package]", "with the new file in it");
-    double_tap_file(&mut program, "Cargo.toml", 4.0);
+    double_click_file(&mut program, "Cargo.toml", 4.0, 0.55);
+    assert_eq!(open(&program), both(&["Cargo.toml"], Some("Cargo.toml")), "two clicks");
+    double_click_file(&mut program, "Cargo.toml", 5.5, 0.45);
     assert_eq!(open(&program), both(&["Cargo.toml"], None));
-    tap_file(&mut program, "readme.md", 5.0);
+    tap_file(&mut program, "readme.md", 7.0);
     assert_eq!(open(&program), both(&["Cargo.toml", "readme.md"], Some("readme.md")));
 
     // The tab of `readme.md`: the one whose title is in italic.
@@ -1082,10 +1102,17 @@ fn a_file_that_is_looked_at_gives_its_pane_to_the_next() {
     let is_italic = |program: &Program<AppState>, name: &str| titles(program).into_iter().find(|(title, ..)| title == name).unwrap_or_else(|| panic!("a tab named {name}: {:?}", titles(program))).1;
     assert!(is_italic(&program, "readme.md") && !is_italic(&program, "Cargo.toml"));
     let tab: PointEpx = titles(&program).into_iter().find(|(title, ..)| title == "readme.md").expect("a tab").2.center();
-    tap_at(&mut program, tab, 6.0);
-    tap_at(&mut program, tab, 6.2);
+    tap_at(&mut program, tab, 8.0);
+    tap_at(&mut program, tab, 8.2);
     assert_eq!(open(&program), both(&["Cargo.toml", "readme.md"], None));
     assert!(!is_italic(&program, "readme.md"));
+
+    // As slow as this person's system lets a double click be.
+    program.set_device(Arc::new(FixedDeviceFacts { double_click_time: Duration::from_millis(900), ..FixedDeviceFacts::DEFAULT }));
+    tap_file(&mut program, "docs", 14.0);
+    read_to_the_end(&mut program);
+    double_click_file(&mut program, "docs/plan.md", 16.0, 0.8);
+    assert_eq!(open(&program), both(&["Cargo.toml", "readme.md", "docs/plan.md"], None));
 }
 
 /// Each group of tabs has a file of its own that was looked at: one opened in
@@ -2689,6 +2716,100 @@ fn ctrl_over_the_page_is_pick() {
     program.set_mods(Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert!(is_picking(&mut program), "its button's");
+}
+
+/// The wheel scrolls a file's page with Pick on too, by its button or with
+/// Ctrl held, and the outline goes to the box that is under the mouse then;
+/// a click there is a first one. No control of the page is stepped. The page's
+/// empty `Layers` stops no turn.
+///
+/// Red when the cover that takes the mouse keeps the wheel, or when the
+/// outline stays on the box that scrolled away.
+#[test]
+fn the_wheel_scrolls_the_page_while_pick_is_on() {
+    let folder: PathBuf = project("pick_wheel");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let path: &str = "ui/long.gogo";
+    let source: &str = "View long {\n    Scroll all allow=vertical {\n        Column {\n            Panel first width=200, height=48, background=#203040\n            Panel second width=200, height=48, background=#304050\n            Slider third width=200, height=48, min=0, max=10, value=5\n            Panel rest width=200, height=3000, background=#405060\n        }\n    }\n    Layers overlay {\n    }\n}\n";
+    std::fs::write(folder.join(path), source).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, path);
+    read_file_to_the_end(&mut program, path);
+    while in_preview(&mut program, path, |preview, _| preview.is_compiling()).expect("the file has a preview") {
+        std::thread::sleep(Duration::from_millis(1));
+        frame(&mut program, 1.0 / 60.0);
+    }
+    frame(&mut program, 1.0 / 60.0);
+    let scroll = |program: &mut Program<AppState>| -> Epx {
+        let mut y: Epx = Epx::ZERO;
+        in_preview(program, path, |_, host| host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| y = host.ui.scroll_of(host.ui.page.find("all").expect("the list")).y));
+        y
+    };
+    let turn = |program: &mut Program<AppState>, at: PointEpx, notches: f32, mods: Mods| {
+        program.wheel(at, notches, mods);
+        for _ in 0..3 {
+            frame(program, 1.0 / 60.0);
+        }
+    };
+    let notch: Epx = Epx(48.0);
+    let first: PointEpx = shown_at(&mut program, path, "first");
+    turn(&mut program, first, -1.0, Mods::NONE);
+    assert_eq!(scroll(&mut program), notch, "Pick off");
+    turn(&mut program, first, 1.0, Mods::NONE);
+    let pick: PointEpx = in_preview(&mut program, path, |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
+    tap_at(&mut program, pick, 2.0);
+    program.mouse_moved(first, 3.0, Mods::NONE);
+    frame(&mut program, 1.0 / 60.0);
+    let under = |program: &mut Program<AppState>| -> Vec<String> { marked(program, path).into_iter().filter(|(_, is_lines)| !is_lines).map(|(name, _)| name).collect() };
+    assert_eq!(under(&mut program), ["first"]);
+    turn(&mut program, first, -1.0, Mods::NONE);
+    assert_eq!((scroll(&mut program), under(&mut program)), (notch, vec!["second".to_string()]), "Pick on");
+    turn(&mut program, first, -1.0, Mods::NONE);
+    assert_eq!((scroll(&mut program), under(&mut program)), (notch * 2.0, vec!["third".to_string()]));
+    turn(&mut program, first, 1.0, Mods::NONE);
+    assert_eq!((scroll(&mut program), under(&mut program)), (notch, vec!["second".to_string()]), "the Slider is not stepped");
+    // Picked, scrolled, picked again at the same place: the box there now,
+    // and no box under it when it is the same tall one.
+    for (t, line) in [(4.0, 5), (5.0, 6), (6.0, 7), (7.0, 7)] {
+        tap_at(&mut program, first, t);
+        assert_eq!(selected_lines(&mut program, path), Some((line, line)));
+        turn(&mut program, first, -1.0, Mods::NONE);
+    }
+    tap_at(&mut program, pick, 8.0);
+    // With Ctrl held.
+    program.set_mods(Mods::CTRL);
+    for step in 0..3 {
+        program.mouse_moved(first + PointEpx { x: Epx(step as f32), y: Epx::ZERO }, 9.0, Mods::CTRL);
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let before: Epx = scroll(&mut program);
+    turn(&mut program, first, -1.0, Mods::CTRL);
+    assert_eq!(scroll(&mut program), before + notch, "with Ctrl held");
+}
+
+/// Two groups of tabs, a file's text in the first: the wheel scrolls the text
+/// up to its edge, where the bar between the groups takes a press.
+///
+/// Red when the outer part of a scroll bar there does not take the wheel.
+#[test]
+fn the_wheel_over_a_scroll_bar_beside_a_splitter_scrolls() {
+    let folder: PathBuf = project("wheel_at_the_edge");
+    std::fs::write(folder.join("long.txt"), "A line\n".repeat(400)).expect("written");
+    let groups: &str = r#","layout":{"panes":{"row":[{"width":300,"tabs":["sidePane"]},{"fill":1,"name":"editors","tabs":["file:long.txt"]},{"fill":1,"tabs":["file:docs/plan.md"]}]}}"#;
+    let mut program: Program<AppState> = started_with(&folder, r#"["long.txt","docs/plan.md"]"#, groups);
+    frame(&mut program, 0.0);
+    read_to_the_end(&mut program);
+    read_file_to_the_end(&mut program, "long.txt");
+    rest(&mut program);
+    let code: RectEpx = in_file(&mut program, "long.txt", |_, host| rect(host.ui, FILE.code));
+    let mut before: Epx = Epx::ZERO;
+    for from_edge in [100.0, 8.0, 3.0, 0.5] {
+        program.wheel(PointEpx { x: code.right() - Epx(from_edge), y: code.center().y }, -1.0, Mods::NONE);
+        frame(&mut program, 1.0 / 60.0);
+        let now: Epx = in_file(&mut program, "long.txt", |_, host| host.ui.scroll_of(FILE.code)).y;
+        assert!(now > before, "{from_edge} from the edge: {now:?}");
+        before = now;
+    }
 }
 
 /// The outline of a line's box is drawn on the screen, at the box's edge.

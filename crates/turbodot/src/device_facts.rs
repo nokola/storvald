@@ -1,12 +1,13 @@
 //! Facts of the device a program runs on, as a page reads them
 //! (`host.device`): today's date, device's language, its memory, its OS,
-//! whether its screen takes fingers.
+//! whether its screen takes fingers, how fast a double click is.
 //!
 //! Needed apart from the loop's device (`device::Device`: these facts and
 //! the OS's calls) so pages built with no window read them too, and a
 //! test hands a program fixed ones (`FixedDeviceFacts`).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use gogo_ui::{Epx, MOUSE_ID, Mods, Phase, PointEpx, PxPerEpx};
@@ -92,6 +93,17 @@ pub trait DeviceFacts: Send + Sync {
     fn is_touch_device(&self) -> bool {
         false
     }
+
+    /// How far apart two presses of the mouse may land and still be a double
+    /// click: the person's own setting, where the OS says it.
+    ///
+    /// Needed so a double click that works in every other program works in
+    /// this one. gogo's own double clicks follow it by themselves
+    /// (`on:double_click=`, a word selected in a text); a page that counts
+    /// presses itself (a terminal) reads it here.
+    fn double_click_time(&self) -> Duration {
+        FixedDeviceFacts::DEFAULT.double_click_time
+    }
 }
 
 /// Facts that are plain values: device of a program with no loop, until
@@ -106,12 +118,14 @@ pub struct FixedDeviceFacts {
     pub system_language: Option<String>,
     pub os: Os,
     pub is_touch_device: bool,
+    pub double_click_time: Duration,
 }
 
 impl FixedDeviceFacts {
     /// 1970-01-01, no memory size, no language (English), the build's
-    /// OS, no fingers: the same every run.
-    pub const DEFAULT: FixedDeviceFacts = FixedDeviceFacts { local_date: LocalDate { year: 1970, month: 1, day: 1 }, system_memory_mb: None, system_language: None, os: Os::current(), is_touch_device: false };
+    /// OS, no fingers, half a second for a double click (what Windows and
+    /// macOS start with): the same every run.
+    pub const DEFAULT: FixedDeviceFacts = FixedDeviceFacts { local_date: LocalDate { year: 1970, month: 1, day: 1 }, system_memory_mb: None, system_language: None, os: Os::current(), is_touch_device: false, double_click_time: Duration::from_millis(500) };
 }
 
 /// Facts of a program no device was handed to. Static, so making a
@@ -327,5 +341,9 @@ impl DeviceFacts for FixedDeviceFacts {
 
     fn is_touch_device(&self) -> bool {
         self.is_touch_device
+    }
+
+    fn double_click_time(&self) -> Duration {
+        self.double_click_time
     }
 }

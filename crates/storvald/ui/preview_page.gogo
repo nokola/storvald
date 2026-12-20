@@ -122,8 +122,9 @@ page {
                 // animation work in it, and none of it reaches code.
                 ChildPage page width=fill, height=fill
                 // Over the page while Pick is on: the mouse points at its
-                // boxes, and presses none of them.
-                Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed
+                // boxes, and presses none of them. The wheel scrolls the page
+                // under it.
+                Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned
             }
             // The bar over the readout: dragged, it gives the page or the
             // readout more room. The height is kept between runs, for

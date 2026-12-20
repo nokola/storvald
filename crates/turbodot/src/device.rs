@@ -557,6 +557,15 @@ impl DeviceFacts for DesktopDevice {
     fn system_memory_mb(&self) -> Option<u32> {
         physical_memory_mb()
     }
+
+    /// Windows' own setting, as it is now. On another OS half a second: winit
+    /// does not say it.
+    #[cfg(windows)]
+    fn double_click_time(&self) -> std::time::Duration {
+        // SAFETY: it takes nothing, and returns a number.
+        let ms: u32 = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
+        std::time::Duration::from_millis(u64::from(ms))
+    }
 }
 
 impl Device for DesktopDevice {

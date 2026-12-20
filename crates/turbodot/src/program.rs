@@ -7,6 +7,7 @@ use std::any::TypeId;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gogo_text::TextEngine;
 use gogo_ui::page::StaticPage;
@@ -1835,6 +1836,11 @@ impl<A: App> Program<A> {
             self.note_dock_use(touch.at, taker);
         }
         let Some(id) = taker else { return false };
+        if touch.phase == Phase::Down && touch.id == MOUSE_ID {
+            // Read at each press: the person may have changed it meanwhile.
+            let time: Duration = self.device().double_click_time();
+            self.stack.get_mut(id).input.set_double_click_time(time);
+        }
         let had: Option<NodeId> = self.stack.get(id).input.focused();
         let events: EventList = self.stack.pointer_to(id, touch, self.px_per_epx, &self.assets);
         let has: Option<NodeId> = self.stack.get(id).input.focused();
@@ -2372,7 +2378,10 @@ impl<A: App> Program<A> {
     /// Needed because a child page is drawn at its box's place in the
     /// parent's file: a button the file writes after the box shows over
     /// the child page, so a press on it is the button's.
-    fn is_child_covered_at(&self, id: PageId, at: PointEpx) -> bool {
+    ///
+    /// `hit`: what takes a press there (`PageUi::hit`), or a turn of the wheel
+    /// (`PageUi::hit_by_wheel`).
+    fn is_child_covered_at(&self, id: PageId, at: PointEpx, hit: fn(&PageUi, PointEpx) -> Option<NodeId>) -> bool {
         let mut page: PageId = id;
         while let Some((parent, node)) = self.parent_of[page.index()] {
             if node == NO_NODE {
@@ -2381,7 +2390,7 @@ impl<A: App> Program<A> {
             let parent_ui: &PageUi = self.stack.get(parent);
             let Some(box_run) = parent_ui.runtime.draw_run(&parent_ui.page, node) else { return true };
             if parent_ui.covers(at) {
-                let hit: Option<NodeId> = parent_ui.hit(at);
+                let hit: Option<NodeId> = hit(parent_ui, at);
                 // A `Splitter` is taken beside its line, over the edge of the
                 // pane a child page fills. Not over a child page that lies
                 // on the panes.
@@ -2472,7 +2481,7 @@ impl<A: App> Program<A> {
             let id: PageId = self.stack.order[place];
             let is_passed: bool = match taken_by {
                 Some(taker) => !self.is_page_around(id, taker),
-                None => self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at),
+                None => self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit),
             };
             if is_passed || self.is_leaving(id) || !self.stack.get(id).covers(at) {
                 continue;
@@ -2518,7 +2527,7 @@ impl<A: App> Program<A> {
                 return false;
             }
             let page: &PageUi = self.stack.get(*id);
-            page.covers(at) && takes(page) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, at))
+            page.covers(at) && takes(page) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(*id, at, PageUi::hit))
         })
     }
 
@@ -2785,7 +2794,7 @@ impl<A: App> Program<A> {
         }
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
-            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at)) {
+            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit_by_wheel)) {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
@@ -4642,7 +4651,7 @@ impl<A: App> Program<A> {
 /// plus one picture's upload and one text (the user's ruling of
 /// 2026-12-07).
 #[cfg(feature = "gpu")]
-const WARM_PIECE_TIME: std::time::Duration = std::time::Duration::from_millis(2);
+const WARM_PIECE_TIME: Duration = Duration::from_millis(2);
 
 /// How far warming of one page got (`Program::warm_piece`).
 #[cfg(feature = "gpu")]

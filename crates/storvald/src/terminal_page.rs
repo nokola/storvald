@@ -16,10 +16,6 @@ use crate::terminal::{Run, Terminal};
 use crate::terminal_keys::MouseAct;
 use crate::ui::terminal_page::{Handler, NAMES, PAGE};
 
-/// Presses on one letter this close in time, in seconds, are presses in a
-/// row: two select a word, three a line.
-const PRESSES_IN_A_ROW: f64 = 0.35;
-
 /// Beside the scroll thumb, how much still counts as a press on it.
 const THUMB_MARGIN: Epx = Epx(6.0);
 
@@ -124,7 +120,8 @@ impl TerminalPage {
         match button {
             0 => {
                 let (count, last, letter): (u32, f64, (usize, usize)) = self.presses;
-                let is_in_a_row: bool = sample.time - last < PRESSES_IN_A_ROW && letter == self.letter;
+                // Two in a row select a word, three a line.
+                let is_in_a_row: bool = sample.time - last < host.device.double_click_time().as_secs_f64() && letter == self.letter;
                 self.presses = (if is_in_a_row { count % 3 + 1 } else { 1 }, sample.time, self.letter);
                 self.terminal.select_from(at, self.presses.0);
                 Some(Press::Select)

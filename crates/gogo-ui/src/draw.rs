@@ -1878,7 +1878,7 @@ pub fn hit_reaching(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: E
 ///
 /// Needed by the wheel: it turns the list the mouse is over, up to the
 /// list's very edge, where a press takes the bar.
-pub(crate) fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
+pub fn hit_under_splitters(page: &Page, f: Frame<'_>, at: PointEpx, any: bool, reach: Epx) -> Option<NodeId> {
     with_drawn_places(page, f, at, |res, rects, pts| hit_laid_at(page, res, rects, at, any, reach, pts))
 }
 

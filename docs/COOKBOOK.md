@@ -2873,9 +2873,11 @@ fn show(&mut self, host: &mut Host<AppState>) {
 }
 ```
 
-`host.device` answers five facts: today's date (`local_date`), the
+`host.device` answers six facts: today's date (`local_date`), the
 device's language (`system_language`), its memory (`system_memory_mb`),
-its OS (`os`) and whether its screen takes fingers (`is_touch_device`).
+its OS (`os`), whether its screen takes fingers (`is_touch_device`) and
+how far apart the two presses of a double click may be
+(`double_click_time`; gogo's own double clicks follow it by themselves).
 Each call asks the device, so a page keeps no copy: a program left open
 past midnight names tomorrow's note with tomorrow's date.
 

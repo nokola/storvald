@@ -758,6 +758,12 @@ pub struct PreviewPage {
     /// While Ctrl is held over the page and Pick is not on yet: where the
     /// mouse was when that began, and for how many seconds (`follow_ctrl`).
     ctrl_held: Option<(PointEpx, f32)>,
+    /// The wheel scrolled the page with Pick on since the last `frame`: the
+    /// frame that follows lays it out there.
+    is_page_scrolled: bool,
+    /// That frame was made: another box may be under the mouse, and no hover
+    /// says so.
+    is_hovered_stale: bool,
     /// The box the first click at the mouse's place picks, while Pick is on.
     hovered: Option<NodeId>,
     /// Where the last click with Pick on was, in the window: a click again
@@ -806,7 +812,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -1108,6 +1114,16 @@ impl PreviewPage {
         }
     }
 
+    /// The outline goes to the box that is under the mouse since the page was
+    /// scrolled, a frame after it: a box's place is known once it is laid out.
+    fn follow_scroll(&mut self, host: &mut Host<AppState>) {
+        let is_stale: bool = std::mem::replace(&mut self.is_hovered_stale, std::mem::take(&mut self.is_page_scrolled));
+        if is_stale && self.picking != Picking::Off {
+            self.hovered = host.device.mouse_at().and_then(|at| self.first_pick(host, at)).map(|(node, _)| node);
+            self.mark_boxes(host);
+        }
+    }
+
     /// `key`, a file or a folder of the project, changed on the disk ("":
     /// anything may have): the page is compiled again when that is the
     /// file or one it `uses`. The file's page calls it, which hears of the
@@ -1303,6 +1319,7 @@ impl Page<AppState> for PreviewPage {
         self.follow_file(host, wait);
         self.follow_held(host, dt_sec);
         self.follow_ctrl(host, dt_sec);
+        self.follow_scroll(host);
         // What was typed is in no file of this page.
         if self.are_marks_due && !self.is_behind(host.app) {
             self.are_marks_due = false;
@@ -1313,7 +1330,7 @@ impl Page<AppState> for PreviewPage {
     /// The typing is asked for too: a file's page may have changed its text in
     /// this frame after this one looked.
     fn needs_frames(&self, app: &AppState) -> bool {
-        self.is_behind(app) || self.ctrl_held.is_some()
+        self.is_behind(app) || self.ctrl_held.is_some() || self.is_page_scrolled || self.is_hovered_stale
     }
 
     /// The page shown beside the file was laid out, or this pane was: the
@@ -1408,6 +1425,16 @@ impl Page<AppState> for PreviewPage {
                 let Some(at) = host.ui.link_url(NAMES.why, link).and_then(place_of_link) else { return };
                 self.pick = Some(at);
                 host.emit(Signal::Picked);
+            }
+            // The page under the cover scrolls: another box is under the mouse,
+            // so a click at the same place is a first one.
+            Handler::PickTurned => {
+                let EventKind::Wheel { at, notches, mods } = event.kind else { return };
+                let at: PointEpx = picker_origin(host) + at;
+                host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| self.is_page_scrolled |= host.ui.scroll_by_wheel(at, notches, mods));
+                if self.is_page_scrolled {
+                    self.last_click = None;
+                }
             }
             // A click: the box it is on is picked, and a click again at the
             // same place picks the box under it. Pick stays on until it is

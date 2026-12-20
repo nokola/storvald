@@ -797,3 +797,60 @@ fn the_cpu_draws_a_line_through_struck_words() {
         .unwrap_or(0);
     assert!(longest_red_row * 10 > (right - left) * 7, "a line through the run: {longest_red_row} of {} pixels", right - left);
 }
+
+/// A page whose long list lies under an empty `Layers`, as a page with a
+/// button in its corner is often written. In the list: a short list, a strip
+/// that pans sideways, and one that shows all it has.
+const UNDER_AN_OVERLAY: &str = r#"
+View page {
+    Scroll all allow=vertical {
+        Column {
+            Scroll short allow=vertical, width=200, height=50 {
+                Panel low width=100, height=20
+            }
+            Scroll strip allow=horizontal, width=200, height=50 {
+                Panel wide width=900, height=50
+            }
+            Scroll fits allow=horizontal, width=200, height=50 {
+                Panel narrow width=100, height=50
+            }
+            Panel tall width=200, height=900
+        }
+    }
+    Layers overlay {
+        Button corner text="Back", width=60, height=40, halign=right, valign=bottom
+    }
+}
+"#;
+
+/// The wheel scrolls the box a finger would, up to its edges: a box that
+/// takes no input, drawn over it, is passed over. One with nothing to scroll
+/// leaves the turn to the one around it, one at its end keeps it. A control
+/// over the list keeps the turn, and nothing moves.
+///
+/// Red when a page with an empty `Layers` over its list does not scroll, or
+/// when a short list in a long page stops the wheel.
+#[test]
+fn the_wheel_scrolls_what_a_finger_would() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(UNDER_AN_OVERLAY)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let mut turned = |x: f32, y: f32, notches: f32| -> (Epx, Epx) {
+        assert!(stack.get_mut(id).wheel(PointEpx::new(x, y), notches, Mods::NONE).is_some(), "the turn is the page's");
+        stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+        let of = |name: &str| stack.get(id).scroll_of(node(&stack, id, name));
+        (of("all").y, of("strip").x)
+    };
+    let notch: Epx = Epx(48.0);
+    assert_eq!(turned(300.0, 200.0, -1.0), (notch, Epx::ZERO), "under the empty box");
+    assert_eq!(turned(399.0, 200.0, 1.0), (Epx::ZERO, Epx::ZERO), "at its edge, over its bar");
+    assert_eq!(turned(100.0, 25.0, -1.0), (notch, Epx::ZERO), "over a list that shows all it has");
+    assert_eq!(turned(300.0, 200.0, 1.0), (Epx::ZERO, Epx::ZERO));
+    assert_eq!(turned(100.0, 125.0, -1.0), (notch, Epx::ZERO), "over a strip that does");
+    assert_eq!(turned(300.0, 200.0, 1.0), (Epx::ZERO, Epx::ZERO));
+    assert_eq!(turned(100.0, 75.0, -1.0), (Epx::ZERO, notch), "over a strip with more");
+    assert_eq!(turned(100.0, 75.0, -100.0), (Epx::ZERO, Epx(700.0)), "to its end");
+    assert_eq!(turned(100.0, 75.0, -1.0), (Epx::ZERO, Epx(700.0)), "which keeps the turn");
+    assert_eq!(turned(380.0, 280.0, -1.0), (Epx::ZERO, Epx(700.0)), "over a Button");
+}
