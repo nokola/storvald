@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,7 @@ use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, PageWithFiles};
 
 use crate::AppState;
+use crate::gogo_names::GogoNames;
 use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::{folder_of, is_in};
 use crate::typed_gogo::{Texts, TypedGogo};
@@ -271,17 +273,26 @@ struct Preview {
     has_repeats: bool,
     /// Where each word of the page's boxes is written (`WordLines`).
     words: Words,
+    /// Where the names the file says lead, with a mistake in it too; `None`
+    /// for a file that cannot be read.
+    names: Option<Arc<GogoNames>>,
 }
 
 impl Preview {
     /// A compile that brought no page: `problem` says why.
     fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
-        Preview { page: None, problem: Some(problem), code: None, uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default() }
+        Preview { page: None, problem: Some(problem), code: None, uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default(), names: None }
     }
 
     /// This preview, its problem a mistake of code `code` (`G2028`).
     fn with_code(mut self, code: &str) -> Preview {
         self.code = Some(code.to_string());
+        self
+    }
+
+    /// This preview, of a file with the names `names`.
+    fn with_names(mut self, names: Arc<GogoNames>) -> Preview {
+        self.names = Some(names);
         self
     }
 }
@@ -641,25 +652,34 @@ fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool
     let options = || CompileOptions { source_name: name, assets: Some(&read_asset), keeps_word_lines: true, ..CompileOptions::default() };
     let mut compiled: Compiled = compile_with(&text, &loader, options());
     let mistake: Option<(String, String)> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(|diag| (problem_text(diag, path, &asked.borrow()), diag.code.clone()));
+    // Those the file itself says: the page made of its widgets is another text.
+    let names: Arc<GogoNames> = Arc::new(GogoNames {
+        written: std::mem::take(&mut compiled.written_names),
+        asked: asked.borrow().clone(),
+        folder: folder.to_path_buf(),
+        path: path.to_string(),
+        res_folders: res_folders.to_vec(),
+        has_mistake: mistake.is_some(),
+    });
     // A file of widgets: its own widgets, each one under another.
     let is_widgets: bool = mistake.is_none() && compiled.page.nodes.is_empty();
     if is_widgets {
         let own: Vec<&WidgetInfo> = compiled.widgets.iter().filter(|widget| declares(&text, &widget.name)).collect();
         if own.is_empty() {
-            return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish());
+            return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish()).with_names(names);
         }
         let (shown, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, &own);
         compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let problem: String = widget_problem(diag, &parts, path, name, &text, &asked.borrow());
-            return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish()).with_code(&diag.code);
+            return Preview::without_page(problem, uses.into_inner(), stamp.into_inner().finish()).with_code(&diag.code).with_names(names);
         }
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
     if let Some((mistake, code)) = mistake {
-        return Preview::without_page(mistake, uses, stamp.finish()).with_code(&code);
+        return Preview::without_page(mistake, uses, stamp.finish()).with_code(&code).with_names(names);
     }
     if has_longer_texts {
         compiled.page.lengthen_texts();
@@ -693,7 +713,7 @@ fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool
         problem = Some(Diagnostic { file, ..refused.clone() }.to_text(""));
         code = Some(refused.code.clone());
     }
-    Preview { page: Some(page), problem, code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words }
+    Preview { page: Some(page), problem, code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words, names: Some(names) }
 }
 
 /// Why a file is to be compiled.
@@ -799,6 +819,8 @@ pub struct PreviewPage {
     has_longer_texts: bool,
     /// Where each word of the page that shows is written.
     words: Words,
+    /// Where the names of the file lead, as the last compile found them.
+    names: Option<Arc<GogoNames>>,
     /// The readout's height this page wrote last from the settings
     /// (`Settings::why_panel_height`).
     why_height: Option<u32>,
@@ -812,7 +834,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, are_marks_due: false, picking: Picking::Off, ctrl_held: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -876,6 +898,13 @@ impl PreviewPage {
     /// takes it when the preview says `picked`.
     pub fn take_pick(&mut self) -> Option<BoxLine> {
         self.pick.take()
+    }
+
+    /// Where the names of the file lead, as the last compile found them: the
+    /// file's page takes them when the preview says `names_found`. `None`
+    /// before the first.
+    pub fn names(&self) -> Option<Arc<GogoNames>> {
+        self.names.clone()
     }
 
     /// Lists the page's arrangements and theme variants on the toolbar,
@@ -1191,12 +1220,16 @@ impl PreviewPage {
         }
         let Some((compiling, why)) = &self.compiling else { return };
         let is_typed: bool = *why == Due::Typed;
-        let preview: Preview = match compiling.recv_timeout(wait) {
+        let mut preview: Preview = match compiling.recv_timeout(wait) {
             Ok(preview) => preview,
             Err(RecvTimeoutError::Timeout) => return,
             Err(RecvTimeoutError::Disconnected) => Preview::without_page(internal_error("the compile ended with no answer"), Vec::new(), 0),
         };
         self.compiling = None;
+        if let Some(names) = preview.names.take() {
+            self.names = Some(names);
+            host.emit(Signal::NamesFound);
+        }
         if is_typed && preview.page.is_none() && self.shown_stamp.is_some() {
             self.uses.clone_from(&preview.uses);
             self.held = Some((preview, MISTAKE_AFTER_SECS));

@@ -1944,14 +1944,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         match k {
             W::Named(NamedKey::Escape) | W::Named(NamedKey::GoBack) | W::Named(NamedKey::BrowserBack) => self.back_key(),
-            // The desktop's door of the developer's switch (the phone's
-            // is the four-finger tap).
-            W::Named(NamedKey::F12) => self.with_hooks(|h, cx| h.debug_switch(cx)),
             W::Named(named) => {
                 if let Some(key) = gogo_key(named, mods) {
                     self.key(key, mods);
                 } else if let Some(key) = key_no_control_takes(named) {
-                    self.menu_key(key, mods);
+                    self.spare_key(key, mods);
                 }
             }
             W::Character(s) => {
@@ -1967,6 +1964,21 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A key no control takes (`key_no_control_takes`): a menu's, else a
+    /// shortcut of the program's pages (`Page::shortcut`). F12 that no page
+    /// took is the desktop's way to the developer's switch (the phone's is the
+    /// four-finger tap).
+    fn spare_key(&mut self, key: gogo_ui::Key, mods: Mods) {
+        if self.menu_key(key, mods) {
+            return;
+        }
+        if self.ui.stack.focused().is_none() && self.ui.program.shortcut(key, mods) {
+            self.after_program_input();
+        } else if key == gogo_ui::Key::F(12) {
+            self.with_hooks(|h, cx| h.debug_switch(cx));
         }
     }
 
@@ -3888,9 +3900,10 @@ pub(crate) mod tests {
     }
 
     /// The loop's test page with code that notes what it hears: its Surface's
-    /// keys, the pasted text, and whether Back or a shortcut came.
+    /// keys, the pasted text, and whether Back or a shortcut came. It takes one
+    /// shortcut.
     #[derive(Default)]
-    struct HearsKeys(Arc<std::sync::Mutex<Vec<String>>>);
+    struct HearsKeys(Arc<std::sync::Mutex<Vec<String>>>, Option<gogo_ui::Key>);
 
     impl HearsKeys {
         fn note(&self, heard: String) {
@@ -3913,7 +3926,7 @@ pub(crate) mod tests {
 
         fn shortcut(&mut self, _host: &mut crate::Host<'_, ()>, key: gogo_ui::Key, _mods: Mods) -> bool {
             self.note(format!("shortcut {key:?}"));
-            false
+            self.1 == Some(key)
         }
 
         fn back(&mut self, _host: &mut crate::Host<'_, ()>) -> crate::Back {
@@ -3965,6 +3978,44 @@ pub(crate) mod tests {
         assert_eq!(device.clipboard_get().as_deref(), Some("a text"));
         app.key_raw(WinitKey::Character("v".into()));
         assert_eq!(take(), ["Ctrl+Char('v')", "pasted Some(\"a text\")"]);
+    }
+
+    /// Counts the turns of the developer's switch.
+    #[derive(Default)]
+    struct CountsSwitch(u32);
+
+    impl Hooks<()> for CountsSwitch {
+        type GpuStart = NoParts;
+
+        fn gpu_start(&mut self) -> NoParts {
+            NoParts
+        }
+
+        fn debug_switch(&mut self, _cx: &mut Cx<'_, ()>) {
+            self.0 += 1;
+        }
+    }
+
+    /// A function key is offered to the pages, and F12 turns the developer's
+    /// switch when no page takes it.
+    ///
+    /// Red when a page's F12 never comes, or turns the switch too.
+    #[test]
+    fn a_page_hears_a_function_key_before_the_developers_switch() {
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        for (takes, switches) in [(None, 1), (Some(gogo_ui::Key::F(12)), 0)] {
+            let page: HearsKeys = HearsKeys(Arc::default(), takes);
+            let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+            let program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+            let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+            let mut app: Loop<(), CountsSwitch> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, CountsSwitch::default());
+            app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+            for key in [NamedKey::F5, NamedKey::F12, NamedKey::Insert] {
+                app.key_raw(WinitKey::Named(key));
+            }
+            assert_eq!(*heard.lock().unwrap(), ["shortcut F(5)", "shortcut F(12)"]);
+            assert_eq!(app.hooks.0, switches, "{takes:?}");
+        }
     }
 
     /// A device that notes what the loop asks of the on-screen keyboard

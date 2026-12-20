@@ -2585,6 +2585,19 @@ View home {
   `widget_depth(node)` in how many widgets' bodies a box's own line is:
   with the two, Pick goes from a tile's label to the line of the View
   that places the tile.
+- **Where a name is written.** The same switch keeps
+  `Compiled::written_names`, also for a file with a mistake:
+  `written_names.at(text, byte)` says what the name at that place of the
+  file's text leads to, as `LeadsTo::Line { file, line, name }` (a `$value`,
+  a `.Style`, a widget, an `anim`, an arrangement, a signal, a box), a
+  `.gogo` file (`uses`, `page=`) or a picture or font file. `file` is `""`
+  for the file itself, else the name its `uses` line has. Of two of one name
+  the one that counts at that line is taken: a widget's own `$label` before
+  the theme's. A line that writes a name leads nowhere, nor does a name that
+  nothing writes. `name_in_line(line, name)` finds the name in the line it
+  leads to. `written_names.colors()` says what color each `$value` and each
+  palette word is. Storvald's Ctrl+click and the squares beside its colors
+  read them.
 
 ### Surface
 
@@ -5819,6 +5832,22 @@ host.frame(0.0);
   the selection's color at half its strength, so a place both
   highlighted and selected shows stronger than the others. They stay
   until the next call (an empty list takes them away) or a new text.
+- **A square of its color beside each color** that a text of code says:
+  `Runtime::show_colors(node, Some(colors))`. `colors` is yours: the trait
+  `ColorsInLine` is asked which colors a line holds, and at which byte each
+  starts, so the squares work for any language. `Compiled::written_names`
+  has one for `.gogo` (`colors()`): `#5B8CFF`, `$accent`, `black/0.5`. The
+  text keeps its letters: a square stands in room between two of them
+  (`LetterRoom`), and a caret, a selection and a copy know nothing of it.
+  Call it again when a name stands for another color; only the lines that
+  say it are laid out again.
+- **A link for a while.** `Runtime::letter_at(..)` says which letter of the
+  text shows at a point, and `Runtime::link_place(node, Some((places, link)))`
+  makes letters a link: a line under them, the hand over them, and a press
+  sends `on:run_activate=` and moves no caret. `None`, or an edit of the text,
+  takes it away. In TurboDot `host.letter_at(NAMES.code, at)` with
+  `host.device.mouse_at()` and `host.device.mods()`, in `Page::frame`: so
+  Storvald makes the name under the mouse a link while Ctrl is held.
 - **A picture alone in its paragraph is a block**, as wide as the text at
   most, where its text theme's `picture halign=` puts it (left
   unwritten). Its height is guessed from its size once known. One that

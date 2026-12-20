@@ -585,8 +585,8 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
         self.text.rich_index_at(shown, at)
     }
 
-    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
-        self.text.caret_places(text, font_size, width, font, places);
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, rooms: &[gogo_ui::LetterRoom], places: &mut gogo_ui::field::CaretPlaces) {
+        self.text.caret_places(text, font_size, width, font, rooms, places);
     }
 
     fn rich_word_at(&self, shown: gogo_ui::layout::ShownRich<'_>, at: gogo_ui::PointEpx) -> std::ops::Range<usize> {

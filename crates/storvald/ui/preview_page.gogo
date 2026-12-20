@@ -18,7 +18,9 @@ text_theme CardText spacing=6 {
 page {
     // A box of the page was picked with the Pick tool: the file's page
     // takes it (`PreviewPage::take_pick`) and shows its line.
-    signal picked
+    // A compile found the names the file says: the file's page takes them
+    // (`PreviewPage::names`).
+    signal picked, names_found
 
     View previewPage background=$back {
         Column width=fill, height=fill {

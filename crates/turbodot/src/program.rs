@@ -2713,19 +2713,19 @@ impl<A: App> Program<A> {
         })
     }
 
-    /// Offers a key held with Ctrl or Alt to the pages as a shortcut
-    /// (`Page::shortcut`): the page that has the keyboard first, then
-    /// each page that holds it, out to the first one. With the keyboard on
-    /// no page, the topmost page drawn starts.
+    /// Offers a key held with Ctrl or Alt, or a function key (F12), to the
+    /// pages as a shortcut (`Page::shortcut`): the page that has the keyboard
+    /// first, then each page that holds it, out to the first one. With the
+    /// keyboard on no page, the topmost page drawn starts.
     ///
     /// Needed before the control that has the keyboard hears the key: a
     /// press in a text gives the text the keyboard, and Ctrl+F there is
     /// its page's.
     ///
-    /// Returns whether a page took it. A key with neither Ctrl nor Alt
+    /// Returns whether a page took it. Another key with neither Ctrl nor Alt
     /// asks no page.
     pub fn shortcut(&mut self, key: Key, mods: Mods) -> bool {
-        if !(mods.ctrl || mods.alt) {
+        if !(mods.ctrl || mods.alt || matches!(key, Key::F(_))) {
             return false;
         }
         let mut at: Option<PageId> = self.stack.focused().or_else(|| self.stack.order.iter().rev().copied().find(|id| !is_set(&self.is_asleep, *id) && self.stack.get(*id).kept.is_laid_out()));

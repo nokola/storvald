@@ -33,7 +33,7 @@ use swash::FontRef;
 
 use gogo_ui::field::{CaretPlace, CaretPlaces};
 use gogo_ui::{Epx, PxPerEpx};
-use gogo_ui::{FontKey, FormatId, Px, RichStr, SizePx};
+use gogo_ui::{FontKey, FormatId, LetterRoom, Px, RichStr, SizePx};
 
 use gogo_ui::font_style::BOLD_SUFFIX;
 
@@ -262,14 +262,15 @@ enum RichRooms<'a> {
     Gaps(&'a [RoomGap]),
 }
 
-/// Room put after a space: what a word keeps past its own letters, after
-/// the space that follows it (`ParleyParts::fill_room_gaps`), and what a
-/// tab is wider than a space (`with_tab_rooms`).
+/// Room put after a letter: what a word keeps past its own letters, after
+/// the space that follows it (`ParleyParts::fill_room_gaps`), what a tab is
+/// wider than a space, and what the rich text leaves after its letters
+/// (`with_rooms_of`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RoomGap {
-    /// The byte of that space, or of the tab, in the rich text's letters.
+    /// The byte of that letter in the rich text's letters.
     at: usize,
-    /// How many bytes the space is.
+    /// How many bytes the letter is.
     letter_bytes: usize,
     /// The room, in device pixels. A word's is what it is wider by in the
     /// look whose room it keeps: less than 0 for one that is narrower
@@ -943,6 +944,9 @@ pub(crate) fn rich_keys(rich: &RichInLabel<'_>, faces: &HashMap<String, Face>, d
     for line_box in rich.rich.boxes() {
         (line_box.at, line_box.size.w.0.to_bits(), line_box.size.h.0.to_bits(), line_box.is_centered, line_box.task.is_some()).hash(&mut laid);
     }
+    for room in rich.rich.rooms() {
+        (room.at, room.room.0.to_bits()).hash(&mut laid);
+    }
     for format in rich.rich.formats() {
         let face_key: Option<&str> = rich.face_of(format);
         face_key.unwrap_or("").hash(&mut laid);
@@ -1031,12 +1035,12 @@ fn ends_group(paragraph: &[u8]) -> bool {
     hasher.finish() % GROUP_END_ODDS_BYTES < paragraph.len() as u64
 }
 
-/// `gaps`, and the room of each tab of `rich` (`tab_rooms`), in text order:
-/// a tab's width is counted in the spaces of its own format's face and
-/// size.
+/// `gaps`, the room of each tab of `rich` (`tab_rooms`) and those it has after
+/// its letters (`RichStr::rooms`), in text order: a tab's width is counted in
+/// the spaces of its own format's face and size.
 ///
 /// A word's room may come after a tab: the two are one gap then.
-fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&Face>, format_faces: &[Option<&Face>]) -> Vec<RoomGap> {
+fn with_rooms_of(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&Face>, format_faces: &[Option<&Face>]) -> Vec<RoomGap> {
     let mut all: Vec<RoomGap> = gaps.to_vec();
     for (at, more) in tab_rooms(rich.rich.text()) {
         let id = rich.rich.format_at(at);
@@ -1045,6 +1049,10 @@ fn with_tab_rooms(gaps: &[RoomGap], rich: &RichInLabel<'_>, label_face: Option<&
         let room: f32 = more as f32 * face.map_or(0.25, |face| face.space_ems) * rich.size_of(format).font_size.0;
         all.push(RoomGap { at, letter_bytes: 1, room });
     }
+    all.extend(rich.rich.rooms().iter().map(|room| {
+        let at: usize = room.at as usize;
+        RoomGap { at, letter_bytes: rich.rich.text()[at..].chars().next().map_or(0, char::len_utf8), room: (room.room * rich.scale * rich.px_per_epx).0 }
+    }));
     all.sort_by_key(|gap| gap.at);
     all.dedup_by(|next, kept| {
         let is_same: bool = next.at == kept.at;
@@ -1068,7 +1076,7 @@ const ISOLATE_MARKS_BYTES: usize = 6;
 /// `text_of` and a copy hold no mark, and the bidi rules still keep a
 /// value's direction apart from the words around it, as HTML's `<bdi>`
 /// does. A tab is a space as in a plain text (`build`), and its room is put
-/// after it (`with_tab_rooms`).
+/// after it (`with_rooms_of`).
 fn laid_out_letters<'s>(rich: RichStr<'s>, scratch: &'s mut String) -> &'s str {
     let text: &'s str = rich.text();
     if !rich.formats().iter().any(|format| format.is_isolated) && !text.contains('\t') {
@@ -1815,10 +1823,10 @@ impl ParleyParts {
         // A letter followed by a word's room (`room_gaps`): a style of
         // its own, its format's with the room after the letter.
         let gaps: &[RoomGap] = if let RichRooms::Gaps(gaps) = rooms { gaps } else { &[] };
-        let with_tabs: Vec<RoomGap>;
-        let gaps: &[RoomGap] = if rich.rich.text().contains('\t') {
-            with_tabs = with_tab_rooms(gaps, rich, label_face, &format_faces);
-            &with_tabs
+        let with_its_own: Vec<RoomGap>;
+        let gaps: &[RoomGap] = if !rich.rich.rooms().is_empty() || rich.rich.text().contains('\t') {
+            with_its_own = with_rooms_of(gaps, rich, label_face, &format_faces);
+            &with_its_own
         } else {
             gaps
         };
@@ -2095,6 +2103,40 @@ fn space_ems(data: &[u8], index: u32) -> f32 {
 /// A tab goes to the next of these columns: 4 letters apart, as VS Code
 /// shows a file that says nothing else.
 const TAB_COLUMNS: usize = 4;
+
+/// Adds each letter run of `layout`, a paragraph whose first line is line
+/// `first_line` of its text, to `starts`: its first byte, its line and how far
+/// right its start is, in the order of their bytes. Adds each line's width to
+/// `widths`.
+///
+/// Returns where a caret after its last letter stands: its line, and how far
+/// right.
+fn note_letters<B: Brush>(layout: &Layout<B>, first_line: u32, px_per_epx: PxPerEpx, starts: &mut Vec<(usize, u32, f32)>, widths: &mut Vec<Epx>) -> (u32, f32) {
+    let mut end: (u32, f32) = (first_line, 0.0);
+    let is_rtl: bool = layout.is_rtl();
+    for (line, number) in layout.lines().zip(first_line..) {
+        let width: f32 = line_width(&line);
+        // The spaces a right-to-left line ends with hang out at its left
+        // (`line_start`).
+        let mut x: f32 = if is_rtl { width - line.metrics().advance } else { 0.0 };
+        for run in line.runs() {
+            for cluster in run.visual_clusters() {
+                let wide: f32 = cluster.advance();
+                starts.push((cluster.text_range().start, number, if cluster.is_rtl() { x + wide } else { x }));
+                x += wide;
+            }
+        }
+        end = (number, if is_rtl { 0.0 } else { width });
+        widths.push(Px(width) / px_per_epx);
+    }
+    // A caret after a space at the text's end stands after it.
+    if !is_rtl && let Some(line) = layout.lines().last() {
+        end.1 = line.metrics().advance;
+    }
+    // Right-to-left letters came in the order they are drawn.
+    starts.sort_unstable_by_key(|(byte, _, _)| *byte);
+    end
+}
 
 /// Each tab of `text` that is wider than one space: its byte, and how many
 /// spaces more.
@@ -3150,7 +3192,11 @@ impl TextEngine {
     ///
     /// A letter that shares its glyphs with the ones before it (an accent
     /// written apart, the parts of an emoji) has the place of the first.
-    pub fn caret_places(&mut self, text: &str, size: TextPx, max_width: Px, font: Option<&str>, px_per_epx: PxPerEpx, out: &mut CaretPlaces) {
+    ///
+    /// `rooms`: those the text is drawn with after its letters
+    /// (`RichStr::rooms`), by their places in `text`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn caret_places(&mut self, text: &str, size: TextPx, max_width: Px, font: Option<&str>, px_per_epx: PxPerEpx, rooms: &[LetterRoom], out: &mut CaretPlaces) {
         let font: Option<&str> = laid_key(&self.faces, &self.default_face, font);
         let metrics: FaceMetrics = face_in(&self.faces, &self.default_face, font).map_or(FaceMetrics::FALLBACK, |face| face.metrics);
         (out.pitch, out.line_height) = (metrics.line_height(size) / px_per_epx, metrics.font_height(size.font_size) / px_per_epx);
@@ -3160,9 +3206,18 @@ impl TextEngine {
         // Each letter run of a paragraph: its first byte, its line, and how
         // far right its start is.
         let mut starts: Vec<(usize, u32, f32)> = Vec::new();
+        let mut own_rooms: Vec<LetterRoom> = Vec::new();
+        let mut paragraph_start: usize = 0;
+        // Those of this paragraph and the ones after it.
+        let mut rooms: &[LetterRoom] = rooms;
         for paragraph in text.split('\n') {
+            own_rooms.clear();
+            let paragraph_end: usize = paragraph_start + paragraph.len();
+            own_rooms.extend(rooms.iter().take_while(|room| (room.at as usize) < paragraph_end).map(|room| LetterRoom { at: room.at - paragraph_start as u32, ..*room }));
+            rooms = &rooms[rooms.partition_point(|room| room.at as usize <= paragraph_end)..];
+            paragraph_start = paragraph_end + 1;
             if let Some(pitch) = pitch.filter(|_| crate::fixed_pitch::is_counted(paragraph)) {
-                crate::fixed_pitch::add_places(paragraph, pitch, max_width, px_per_epx, out);
+                crate::fixed_pitch::add_places(paragraph, pitch, max_width, px_per_epx, &own_rooms, out);
                 continue;
             }
             let first_line: u32 = out.line_widths.len() as u32;
@@ -3170,32 +3225,18 @@ impl TextEngine {
             let mut end: (u32, f32) = (first_line, 0.0);
             if !paragraph.is_empty() {
                 let started: Instant = Instant::now();
-                self.lay_out(paragraph, size, Some(max_width), font, direction, None);
+                end = if own_rooms.is_empty() {
+                    self.lay_out(paragraph, size, Some(max_width), font, direction, None);
+                    note_letters(&self.parley.layout, first_line, px_per_epx, &mut starts, &mut out.line_widths)
+                } else {
+                    let runs: [gogo_ui::TextRun; 1] = [gogo_ui::TextRun { len: paragraph.len() as u32, format: gogo_ui::FormatId::FIRST }];
+                    let plain: RichStr<'_> = RichStr::new(paragraph, &runs, &[gogo_ui::TextFormat::PLAIN]).expect("one run over the whole text").with_rooms(&own_rooms);
+                    let rich: RichInLabel<'_> = RichInLabel { rich: plain, size, font, px_per_epx, scale: 1.0 };
+                    self.lay_out(paragraph, size, Some(max_width), font, direction, Some(&rich));
+                    note_letters(&self.parley.rich_layout, first_line, px_per_epx, &mut starts, &mut out.line_widths)
+                };
                 self.work.texts_laid_out += 1;
                 self.work.seconds_laying_out += started.elapsed().as_secs_f32();
-                let layout = &self.parley.layout;
-                let is_rtl: bool = layout.is_rtl();
-                for (line, number) in layout.lines().zip(first_line..) {
-                    let width: f32 = line_width(&line);
-                    // The spaces a right-to-left line ends with hang out at
-                    // its left (`line_start`).
-                    let mut x: f32 = if is_rtl { width - line.metrics().advance } else { 0.0 };
-                    for run in line.runs() {
-                        for cluster in run.visual_clusters() {
-                            let wide: f32 = cluster.advance();
-                            starts.push((cluster.text_range().start, number, if cluster.is_rtl() { x + wide } else { x }));
-                            x += wide;
-                        }
-                    }
-                    end = (number, if is_rtl { 0.0 } else { width });
-                    out.line_widths.push(Px(width) / px_per_epx);
-                }
-                // A caret after a space at the text's end stands after it.
-                if !is_rtl && let Some(line) = layout.lines().last() {
-                    end.1 = line.metrics().advance;
-                }
-                // Right-to-left letters came in the order they are drawn.
-                starts.sort_unstable_by_key(|(byte, _, _)| *byte);
             }
             if out.line_widths.len() as u32 == first_line {
                 out.line_widths.push(Epx::ZERO);

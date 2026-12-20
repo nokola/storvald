@@ -91,6 +91,21 @@ impl Syntax {
     }
 }
 
+/// Tells the colors that lines of code say, for the squares a Document shows
+/// beside them (`Runtime::show_colors`): `written::ColorNames` those of a
+/// `.gogo` file.
+///
+/// Needed apart from the Document: what says a color, and what a name stands
+/// for, is each language's own (`#5B8CFF`, `$accent`, CSS's `rebeccapurple`).
+pub trait ColorsInLine: std::fmt::Debug + Send + Sync {
+    /// Calls `each` with the byte each color of `line` starts at and the color,
+    /// in their order.
+    ///
+    /// WARNING: asked for every line that comes into view, and twice: it must
+    /// find the same in the same line.
+    fn colors_in(&self, line: &str, each: &mut dyn FnMut(usize, Color_Straight_Srgb_4xU8_RGBA));
+}
+
 /// The look of each kind of word of code, by its place in `CodeWord`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodeColors {

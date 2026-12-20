@@ -45,9 +45,9 @@ impl TextMeasure for Counting {
         self.asks.set(self.asks.get() + 1);
         FixedAdvance.rich_range_rects(shown, ranges, rects);
     }
-    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, rooms: &[gogo_ui::LetterRoom], places: &mut gogo_ui::field::CaretPlaces) {
         self.asks.set(self.asks.get() + 1);
-        FixedAdvance.caret_places(text, font_size, width, font, places);
+        FixedAdvance.caret_places(text, font_size, width, font, rooms, places);
     }
 }
 
@@ -1228,4 +1228,34 @@ fn editable_is_a_documents_word() {
     assert!(codes("View v { Document d height=100, editable=true }").is_empty());
     assert_eq!(codes("View v { Label l text=\"a\", editable=true }"), ["G2002"]);
     assert_eq!(codes("View v { Document d height=100, editable=maybe }"), ["G0078"]);
+}
+
+/// Finds `@` in a line, a color that code can change.
+#[derive(Debug)]
+struct OwnColor(Color_Straight_Srgb_4xU8_RGBA);
+
+impl gogo_ui::ColorsInLine for OwnColor {
+    fn colors_in(&self, line: &str, each: &mut dyn FnMut(usize, Color_Straight_Srgb_4xU8_RGBA)) {
+        line.match_indices('@').for_each(|(at, _)| each(at, self.0));
+    }
+}
+
+/// A color that stands for another one now (`Runtime::show_colors`) costs the
+/// lines that say it: the others are not measured again.
+///
+/// Red when a letter typed in a theme lays out every line in view.
+#[test]
+fn another_color_measures_the_lines_that_say_it() {
+    let mut fx: Fx = Fx::new("one\ntwo @\nthree\nfour\n");
+    let doc: NodeId = fx.doc();
+    let mut asks_with = |color: u32| -> u32 {
+        fx.text.asks.set(0);
+        fx.rt.show_colors(doc, Some(std::sync::Arc::new(OwnColor(Color_Straight_Srgb_4xU8_RGBA::opaque(color)))));
+        fx.frame();
+        fx.text.asks.get()
+    };
+    let _ = asks_with(0x111111);
+    assert_eq!(asks_with(0x111111), 0, "the same color");
+    let asks: u32 = asks_with(0x222222);
+    assert!((1..=3).contains(&asks), "{asks} texts laid out for one line");
 }

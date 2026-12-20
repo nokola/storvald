@@ -64,10 +64,11 @@ pub mod toolbar;
 pub mod tree;
 pub mod units;
 pub mod widget;
+pub mod written;
 
 pub use choice::{Choice, PickName};
 pub use document::{ReadText, TextReader};
-pub use syntax::{CodeColors, CodeWord, LineState, Syntax};
+pub use syntax::{CodeColors, CodeWord, ColorsInLine, LineState, Syntax};
 pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use draw::{ClipText, Draw, DrawnShift, Fit, GradientKind, Sampling, Side, TextAlign, boxes_at, cut_path, draw, drawn_shift, hit, hit_under_splitters, shows_itself};
@@ -87,9 +88,10 @@ pub use popup::{PopupAlign, PopupSide};
 pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use tabs::{TabName, TabsName};
 pub use blocks::{BlockKind, Blocks, PictureBox, SourceByte, TaskLook};
-pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TaskMark, TaskToggle, TextFormat, TextRun, picture_box_size};
+pub use rich::{FormatId, LetterRoom, LineBox, LinkId, RichStr, RichText, Tap, TaskMark, TaskToggle, TextFormat, TextRun, picture_box_size};
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
+pub use written::{ColorNames, LeadsTo, NameInText, WrittenNames, name_in_line};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
 use std::path::{Path, PathBuf};

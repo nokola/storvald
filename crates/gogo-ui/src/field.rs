@@ -148,7 +148,7 @@ impl FieldView {
             self.text.push_str(text);
             (self.font_size, self.font, self.identity) = (font_size, font, identity);
             self.laid.clear();
-            measure.caret_places(text, font_size, words.w, font_name, &mut self.laid);
+            measure.caret_places(text, font_size, words.w, font_name, &[], &mut self.laid);
         }
         let is_room_new: bool = self.words != words;
         self.words = words;
@@ -373,14 +373,14 @@ pub(crate) fn push_draws(page: &Page, res: &Resolved, view: &FieldView, rect: Re
 }
 
 /// `TextMeasure::caret_places` of a measure that only knows how wide a
-/// letter is (`width_of`): a line ends at a line break, and before a word
-/// that would go past `width`.
-pub(crate) fn places_by_letters(text: &str, width: Epx, out: &mut CaretPlaces, width_of: impl Fn(&str) -> Epx) {
+/// letter is (`width_of`, of the letter at a byte): a line ends at a line
+/// break, and before a word that would go past `width`.
+pub(crate) fn places_by_letters(text: &str, width: Epx, out: &mut CaretPlaces, mut width_of: impl FnMut(usize, &str) -> Epx) {
     let mut at: CaretPlace = CaretPlace { line: 0, x: Epx::ZERO };
     // Where the word the letters are in starts.
     let mut word: usize = 0;
     let mut letters: [u8; 4] = [0; 4];
-    for letter in text.chars() {
+    for (byte, letter) in text.char_indices() {
         if letter == '\n' {
             out.places.push(at);
             out.line_widths.push(at.x);
@@ -388,7 +388,7 @@ pub(crate) fn places_by_letters(text: &str, width: Epx, out: &mut CaretPlaces, w
             word = out.places.len();
             continue;
         }
-        let wide: Epx = width_of(letter.encode_utf8(&mut letters));
+        let wide: Epx = width_of(byte, letter.encode_utf8(&mut letters));
         let word_x: Epx = out.places.get(word).map_or(at.x, |place| place.x);
         if letter != ' ' && at.x + wide > width && word_x > Epx::ZERO {
             // The word goes to the next line whole.

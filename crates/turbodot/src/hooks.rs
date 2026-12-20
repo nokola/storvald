@@ -178,8 +178,8 @@ pub trait Hooks<A: App>: 'static {
         cx.program.ask_device(crate::PlatformAsk::MoveToBackground);
     }
 
-    /// The developer's switch: F12 on a PC, four fingers down at once on a
-    /// phone while `is_four_finger_tap_on` says so.
+    /// The developer's switch: F12 on a PC when no page takes the key
+    /// (`Page::shortcut`), four fingers down at once on a phone while `is_four_finger_tap_on` says so.
     ///
     /// Used to show or hide an app's debug overlay. The four fingers'
     /// touch reaches no page: the fingers already down get a Cancel, so a

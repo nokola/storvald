@@ -139,6 +139,7 @@ impl FilePage {
         if let Some(find) = &mut self.find {
             find.are_places_stale = true;
         }
+        self.forget_link(host);
         self.tell_unsaved(host);
         if self.is_listed_unsaved {
             self.keep_in_secs.get_or_insert(KEEP_AFTER_SECS);

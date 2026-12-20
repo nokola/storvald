@@ -2180,10 +2180,11 @@ text the keyboard, so a key goes to the text, and the text does nothing
 with Ctrl+F.
 
 In TurboDot a page answers such a key in `Page::shortcut(host, key,
-mods)`: return `true` for a key it takes. A key held with Ctrl or Alt is
-offered there before the control that has the keyboard hears it: first
-to the page that has the keyboard, then to each page that holds it in a
-`ChildPage` box, out to the first page. So a file's page takes Ctrl+F
+mods)`: return `true` for a key it takes. A key held with Ctrl or Alt,
+and a function key (`Key::F(12)`), is offered there before the control
+that has the keyboard hears it: first to the page that has the keyboard,
+then to each page that holds it in a `ChildPage` box, out to the first
+page. So a file's page takes Ctrl+F
 over its own text, and the page that holds the files takes Ctrl+P from
 any of them. With the keyboard on no page, the topmost page drawn is
 asked first.

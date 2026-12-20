@@ -47,7 +47,7 @@ use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
-use crate::rich::{FormatId, LineBox, RichStr};
+use crate::rich::{FormatId, LetterRoom, LineBox, RichStr};
 use crate::runtime::{ResolveChanges, Resolved, RowWindowLook, WindowRowLook};
 use crate::tree::Children;
 
@@ -175,10 +175,14 @@ pub trait TextMeasure {
     /// Needed by an Input of many lines (`crate::field`): Up, Down, a
     /// press and the selection are read from these places.
     ///
+    /// `rooms`: what `RichStr::rooms` says, for a text drawn with rooms
+    /// after its letters.
+    ///
     /// This default measures each letter alone and folds between words. A
     /// measure that shapes text answers from its own line breaker.
-    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut crate::field::CaretPlaces) {
-        crate::field::places_by_letters(text, width, places, |letter| self.measure(letter, font_size, None, font).w);
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, rooms: &[LetterRoom], places: &mut crate::field::CaretPlaces) {
+        let mut rooms = rooms.iter().peekable();
+        crate::field::places_by_letters(text, width, places, |at, letter| self.measure(letter, font_size, None, font).w + rooms.next_if(|room| room.at as usize == at).map_or(Epx::ZERO, |room| room.room));
         let line: Epx = self.measure("", font_size, None, font).h;
         (places.pitch, places.line_height) = (line, line);
     }

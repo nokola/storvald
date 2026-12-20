@@ -161,6 +161,19 @@ impl PageUi {
         self.runtime.link_url(&self.page, node, link)
     }
 
+    /// As `Runtime::show_colors`: a small square of its color beside each
+    /// color `colors` finds in the text code wrote on the Document `node`.
+    pub fn show_colors(&mut self, node: impl NodeName, colors: Option<Arc<dyn gogo_ui::ColorsInLine>>) {
+        self.runtime.show_colors(node, colors);
+    }
+
+    /// As `Runtime::link_place`: letters of the text code wrote on the
+    /// Document `node` are a link, until another call or an edit. Which letter
+    /// the mouse is on: `Host::letter_at`.
+    pub fn link_place(&mut self, node: impl NodeName, link: Option<(std::ops::Range<gogo_ui::SourceByte>, LinkId)>) {
+        self.runtime.link_place(node, link);
+    }
+
     /// As `Runtime::selected_places`: where the selection of the Document
     /// `node` starts and ends in the text code wrote on it.
     pub fn selected_places(&self, node: impl NodeName) -> Option<std::ops::Range<gogo_ui::SourceByte>> {

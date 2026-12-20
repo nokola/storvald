@@ -81,10 +81,13 @@ View filePage background=$back {
                             text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed
                         // Any other text, a line a line, each with its number,
                         // and a Markdown file as it is written. Typed in here,
-                        // and saved when the keyboard leaves it.
+                        // and saved when the keyboard leaves it. In a `.gogo`
+                        // file the name under the mouse is a link while Ctrl is
+                        // held (`src/file_page/names.rs`).
                         Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
                             font_size=13, font_color=$ink, line_numbers=true, editable=true, scroll_past_end=true,
-                            visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft
+                            visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft,
+                            on:run_activate=NamePressed
                         // Over a Markdown file, at its right: "Edit" shows it as
                         // it is written, "Done" as it reads. Ctrl+Shift+V too.
                         Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,
@@ -93,7 +96,7 @@ View filePage background=$back {
                 }
                 Splitter split color=$rule, visibility=gone
                 ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
-                    on:picked=BoxPicked
+                    on:picked=BoxPicked, on:names_found=NamesFound
             }
             // A picture, or what a file is that shows as no text and no
             // picture. Over it, just under the file's tab, for a file of a

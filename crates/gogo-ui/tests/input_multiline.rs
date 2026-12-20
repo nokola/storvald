@@ -34,9 +34,9 @@ impl TextMeasure for Counting {
     fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         FixedAdvance.measure(text, font_size, max_width, font)
     }
-    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut CaretPlaces) {
+    fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, rooms: &[gogo_ui::LetterRoom], places: &mut CaretPlaces) {
         self.asks.set(self.asks.get() + 1);
-        FixedAdvance.caret_places(text, font_size, width, font, places);
+        FixedAdvance.caret_places(text, font_size, width, font, rooms, places);
     }
 }
 

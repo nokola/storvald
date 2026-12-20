@@ -27,6 +27,7 @@
 //! - [`ai_files`]: the rules, the memory and the skills an AI agent reads
 //!   there.
 //! - [`side_rows`]: the rows of a project page's side pane.
+//! - [`gogo_names`]: where the names in a `.gogo` file lead.
 //! - [`claude_code`]: Claude Code's sessions, and how one is started.
 //! - [`agent`]: an AI agent at work in a chat, behind one trait; Claude Code
 //!   is the one there is.
@@ -70,6 +71,7 @@ pub mod claude_code;
 pub mod conversations;
 pub mod file_names;
 pub mod file_page;
+pub mod gogo_names;
 pub mod home_page;
 pub mod kept_typing;
 pub mod merge;

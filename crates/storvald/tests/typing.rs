@@ -152,6 +152,66 @@ impl Open {
         frame(&mut self.program);
     }
 
+    /// A point on the second letter of `words`, which the text of `path` has
+    /// once, in view.
+    fn point_of(&mut self, path: &str, words: &str) -> PointEpx {
+        let text: String = self.text(path);
+        assert_eq!(text.matches(words).count(), 1, "`{words}`");
+        let letter: SourceByte = SourceByte(text.find(words).expect("just counted") + 1);
+        let code: RectEpx = self.rect(path, FILE.code);
+        self.in_file(path, |_, host| {
+            let points = (0..code.h.0 as usize / 6).flat_map(|row| (0..code.w.0 as usize / 2).map(move |column| PointEpx { x: code.x + Epx(column as f32 * 2.0), y: code.y + Epx(row as f32 * 6.0) }));
+            points.filter(|at| host.letter_at(FILE.code, *at) == Some(letter)).nth(3).expect("the letter shows")
+        })
+    }
+
+    /// The mouse goes to `at` with `mods` held, and a frame after it.
+    fn hover(&mut self, at: PointEpx, mods: Mods) {
+        self.program.set_mods(mods);
+        self.program.mouse_moved(at, 9.0, mods);
+        frame(&mut self.program);
+        frame(&mut self.program);
+    }
+
+    /// A click at `at` with `mods` held.
+    fn click(&mut self, at: PointEpx, mods: Mods) {
+        self.hover(at, mods);
+        self.program.mouse_button(Buttons::PRIMARY, true, at, 20.0, mods);
+        self.program.mouse_button(Buttons::PRIMARY, false, at, 20.1, mods);
+        self.program.set_mods(Mods::NONE);
+        frames_asked_for(&mut self.program);
+    }
+
+    /// The lines under letters of the text of `path`: a link's.
+    fn underlines(&mut self, path: &str) -> usize {
+        let code: RectEpx = self.rect(path, FILE.code);
+        self.in_file(path, |_, host| host.ui.draws.iter().filter(|draw| matches!(draw, Draw::Line { rect, .. } if code.contains(rect.center()))).count())
+    }
+
+    /// The colors of the squares in the text of `path`, from the top.
+    fn squares(&mut self, path: &str) -> Vec<String> {
+        let code: RectEpx = self.rect(path, FILE.code);
+        self.in_file(path, |_, host| {
+            let squares = host.ui.draws.iter().filter_map(|draw| match draw {
+                Draw::Quad { rect, color, corner, border, .. } if rect.w == rect.h && *corner > Epx::ZERO && *border > Epx::ZERO && code.contains(rect.center()) => Some(color.0.iter().map(|part| format!("{part:02X}")).collect::<String>()),
+                _ => None,
+            });
+            squares.collect()
+        })
+    }
+
+    /// What is selected in the text of `path`.
+    fn selected(&mut self, path: &str) -> String {
+        self.in_file(path, |_, host| host.ui.selected_source(FILE.code).unwrap_or_default().to_string())
+    }
+
+    /// The open files, by the order of their panes.
+    fn open_files(&mut self) -> Vec<String> {
+        let mut files: Vec<String> = Vec::new();
+        self.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, _| files = project.open_files().to_vec());
+        files
+    }
+
     /// The names of the boxes with an outline on the page that the `.gogo`
     /// file at `path` makes.
     fn outlined(&mut self, path: &str) -> Vec<String> {
@@ -981,6 +1041,154 @@ fn a_mistake_waits_until_the_typing_stops() {
     assert_eq!(problem(&mut open), "", "in {}", open.text("menu.gogo"));
 }
 
+const LOOK_FILE: &str = "theme {\n    $accent = #5B8CFF\n}\nstyle Card thickness=4\n";
+const MENU_FILE: &str = "uses \"look.gogo\"\nstyle Own thickness=8\nView menu {\n    Column {\n    Divider one .Own,\n        color=$accent\n    Divider two .Card,\n        color=#FF8000\n    }\n}\n";
+
+/// With Ctrl held, the name under the mouse is a link, and a click on it goes
+/// to the line that writes it, in this file or in another, with the name
+/// selected and the keyboard there. The file it was pressed in stays open, its
+/// typing saved. F12 goes there from the caret.
+///
+/// Red when a name leads to another line, when a click with no Ctrl goes
+/// anywhere, when the file left gives its pane to the other one, or when what
+/// was typed there is lost.
+#[test]
+fn a_name_leads_to_where_it_is_written() {
+    let mut open: Open = Open::with("typing_names", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE)]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let own: PointEpx = open.point_of("menu.gogo", ".Own");
+    open.hover(own, Mods::NONE);
+    assert_eq!(open.underlines("menu.gogo"), 0, "no Ctrl");
+    open.hover(own, Mods::CTRL);
+    assert_eq!(open.underlines("menu.gogo"), 1);
+    // A word that leads nowhere.
+    let thickness: PointEpx = open.point_of("menu.gogo", "thickness");
+    open.hover(thickness, Mods::CTRL);
+    assert_eq!(open.underlines("menu.gogo"), 0);
+    open.hover(own, Mods::CTRL);
+    open.hover(own, CTRL_SHIFT);
+    assert_eq!(open.underlines("menu.gogo"), 0, "another key with it");
+    open.click(own, Mods::NONE);
+    assert_eq!(open.selected("menu.gogo"), "", "a caret");
+    open.click(own, Mods::CTRL);
+    assert_eq!(open.selected("menu.gogo"), "Own");
+    assert_eq!(open.in_file("menu.gogo", |_, host| host.ui.selected_places(FILE.code)), Some(SourceByte(23)..SourceByte(26)), "on its line");
+    // The keyboard is there: a letter takes its place, and is taken back.
+    open.type_words("x");
+    assert!(open.text("menu.gogo").contains("style x thickness"), "{}", open.text("menu.gogo"));
+    open.key(Key::Char('z'), Mods::CTRL);
+    // Typed long enough ago to be kept for the next start, and typed on since.
+    open.type_at_start("menu.gogo", "//");
+    frames_asked_for(&mut open.program);
+    open.until_kept(&[("menu.gogo", &format!("//{MENU_FILE}"))]);
+    open.type_words(" ");
+    open.program.key(Key::Enter, Mods::NONE);
+    frame(&mut open.program);
+    // In another file, which opens beside this one.
+    let accent: PointEpx = open.point_of("menu.gogo", "$accent");
+    open.click(accent, Mods::CTRL);
+    open.read("look.gogo");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.open_files(), ["menu.gogo", "look.gogo"]);
+    assert_eq!(open.selected("look.gogo"), "$accent");
+    assert!(String::from_utf8_lossy(&open.on_disk("menu.gogo")).starts_with("// \nuses"), "saved: {}", String::from_utf8_lossy(&open.on_disk("menu.gogo")));
+    assert_eq!(open.bar("menu.gogo"), "", "no one else wrote it");
+    open.type_words("$");
+    assert!(open.text("look.gogo").contains("    $ = #5B8CFF"), "the keyboard is there: {}", open.text("look.gogo"));
+    open.key(Key::Char('z'), Mods::CTRL);
+    // F12, from right after the name, to a file that is open.
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    let after: usize = open.text("menu.gogo").find(".Card").expect("there") + ".Card".len();
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(after)..SourceByte(after)));
+    frame(&mut open.program);
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected("look.gogo"), "Card");
+    assert!(open.rect("look.gogo", FILE.code).h > Epx::ZERO, "its tab shows");
+    // The file itself.
+    open.show("menu.gogo");
+    let file: PointEpx = open.point_of("menu.gogo", "look.gogo");
+    open.click(file, Mods::CTRL);
+    assert!(open.rect("look.gogo", FILE.code).h > Epx::ZERO);
+}
+
+/// The name of a picture leads to the picture, and one that no file has leads
+/// nowhere. F12 in a file with no names is left to others.
+///
+/// Red when the link is there with no file behind it.
+#[test]
+fn a_pictures_name_leads_to_the_picture() {
+    const PAGE: &str = "View menu {\n  Image one source=\"res://dot.svg\"\n  Image two source=\"res://gone.svg\"\n}\n";
+    let svg: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8H0z\"/></svg>";
+    let mut open: Open = Open::with("typing_name_picture", &[("dot.svg", svg), ("menu.gogo", PAGE), ("notes.txt", "dot.svg\n")]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let gone: PointEpx = open.point_of("menu.gogo", "gone.svg");
+    open.hover(gone, Mods::CTRL);
+    assert_eq!(open.underlines("menu.gogo"), 0);
+    let dot: PointEpx = open.point_of("menu.gogo", "dot.svg");
+    open.click(dot, Mods::CTRL);
+    open.read("dot.svg");
+    assert_eq!(open.open_files(), ["menu.gogo", "dot.svg"]);
+    open.show("notes.txt");
+    open.press("notes.txt", FILE.code);
+    assert!(!open.program.shortcut(Key::F(12), Mods::NONE));
+}
+
+/// A square of its color stands beside each color of a `.gogo` file, also for
+/// a name, whose color comes from a file it `uses`; it follows the typing
+/// there. A mistake half typed keeps the squares, also one that hides the
+/// file's theme from the compiler, and a Markdown file has none.
+///
+/// Red when the squares go away with each half word, or keep a color that the
+/// theme has no more.
+#[test]
+fn colors_show_beside_their_words() {
+    let mut open: Open = Open::with("typing_squares", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("notes.md", "Blue is #5B8CFF.\n"), ("own.gogo", "\ntheme {\n  $own = #112233\n}\nView v {\n  Panel p background=$own\n}\n")]);
+    open.show("look.gogo");
+    open.type_at_start("look.gogo", " ");
+    open.key(Key::Char('z'), Mods::CTRL);
+    open.show("menu.gogo");
+    assert_eq!(open.squares("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
+    open.dock_beside("menu.gogo");
+    assert_eq!(open.squares("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
+    assert_eq!(open.squares("look.gogo"), ["5B8CFFFF"]);
+    // Another color, typed in the other file: `#5B8CFF` to `#5B8C00`.
+    open.press("look.gogo", FILE.code);
+    let end: usize = LOOK_FILE.find("FF\n").expect("there");
+    open.in_file("look.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(end)..SourceByte(end + 2)));
+    open.type_words("00");
+    frames_asked_for(&mut open.program);
+    assert_eq!((open.squares("look.gogo"), open.squares("menu.gogo")), (vec!["5B8C00FF".to_string()], vec!["5B8C00FF".to_string(), "FF8000FF".to_string()]));
+    // Half a line above them: the file does not compile.
+    open.press("menu.gogo", FILE.code);
+    let at: usize = MENU_FILE.find("    Divider one").expect("there");
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(at)..SourceByte(at)));
+    for letter in "theme { ".chars() {
+        open.program.key(Key::Char(letter), Mods::NONE);
+        for _ in 0..6 {
+            frame(&mut open.program);
+            assert_eq!(open.squares("menu.gogo"), ["5B8C00FF", "FF8000FF"], "after `{letter}`");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+    open.show("notes.md");
+    open.press("notes.md", FILE.edit_toggle);
+    assert!(open.squares("notes.md").is_empty());
+    // Three quotes make the whole file a text, its own theme too.
+    open.show("own.gogo");
+    frames_asked_for(&mut open.program);
+    open.press("own.gogo", FILE.code);
+    open.key(Key::Home, Mods::CTRL);
+    for letter in "$a = \"\"\"".chars() {
+        open.program.key(Key::Char(letter), Mods::NONE);
+        frames_asked_for(&mut open.program);
+        assert_eq!(open.squares("own.gogo"), ["112233FF", "112233FF"], "after `{letter}`");
+    }
+}
+
 /// A file's words have the colors of its language, known by its name, and
 /// keep them while it is typed in; Ctrl+/ puts that language's comment. A
 /// Markdown file being edited has its headings in color; a file of no language
@@ -1066,6 +1274,22 @@ fn typing_is_drawn() {
         frame(&mut open.program);
     }
     draw(&mut open, "gogo");
+}
+
+/// Draws a `.gogo` file with a square beside each color and a name that is a
+/// link, for a person to look at (`target/pictures/names_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn names_and_colors_are_drawn() {
+    const PAGE: &str = "theme {\n    $accent = #5B8CFF\n    $ink = #E8E8EC\n    $night = #101114\n}\n\nstyle Card corner_radius=8, background=$night, border_color=$accent/0.5\n\nView menu background=#17181C {\n    Column .Card, padding=24, spacing=12 {\n        Label title text=\"Color\", font_color=$ink, font_size=24\n        Button play text=\"Play\", background=$accent, font_color=white\n        Divider line color=#FF8000/0.6\n        Label note text=\"red is a word here\", font_color=red\n    }\n    Gradient behind angle=90, stops=[$night@0, black/0@1]\n}\n";
+    let mut open: Open = Open::with("typing_names_drawn", &[("menu.gogo", PAGE)]);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let card: PointEpx = open.point_of("menu.gogo", ".Card");
+    open.hover(card, Mods::CTRL);
+    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/names_gogo.png"));
+    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
 }
 
 /// Draws a file of each of many languages, for a person to look at their

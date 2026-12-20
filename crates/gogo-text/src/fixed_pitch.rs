@@ -8,7 +8,7 @@
 //! and the rest is adding up (docs/todo-richtext.md/RT8.14).
 
 use gogo_ui::field::{CaretPlace, CaretPlaces};
-use gogo_ui::{Epx, Px, PxPerEpx};
+use gogo_ui::{Epx, LetterRoom, Px, PxPerEpx};
 use icu_segmenter::LineSegmenter;
 use icu_segmenter::options::LineBreakOptions;
 
@@ -49,12 +49,13 @@ pub(crate) fn is_counted(paragraph: &str) -> bool {
 }
 
 /// Adds the places of `paragraph` to `out`, as `TextEngine::caret_places` does:
-/// each letter is `pitch` pixels wide, and a row holds `max_width`.
+/// each letter is `pitch` pixels wide, and a row holds `max_width`. `rooms`:
+/// those after its letters, by their places in it.
 ///
 /// Gotcha: the widths are added up letter by letter, as `parley` does.
 /// `pitch * count` is another number in its last digits, and a row that is
 /// just full would end a letter apart.
-pub(crate) fn add_places(paragraph: &str, pitch: f32, max_width: Px, px_per_epx: PxPerEpx, out: &mut CaretPlaces) {
+pub(crate) fn add_places(paragraph: &str, pitch: f32, max_width: Px, px_per_epx: PxPerEpx, rooms: &[LetterRoom], out: &mut CaretPlaces) {
     let letters: &[u8] = paragraph.as_bytes();
     let first: usize = out.places.len();
     out.places.reserve(letters.len() + 1);
@@ -62,8 +63,12 @@ pub(crate) fn add_places(paragraph: &str, pitch: f32, max_width: Px, px_per_epx:
     let mut ends = None;
     let (mut line, mut row_start, mut word_start): (u32, usize, usize) = (out.line_widths.len() as u32, 0, 0);
     let (mut at, mut x): (usize, f32) = (0, 0.0);
+    // The room of the next letter that has one: a row that starts again takes
+    // its letters' rooms again.
+    let mut room_at: usize = 0;
     while at < letters.len() {
-        let next: f32 = x + pitch;
+        let room: Option<&LetterRoom> = rooms.get(room_at).filter(|room| room.at as usize == at);
+        let next: f32 = x + room.map_or(pitch, |room| pitch + (room.room * px_per_epx).0);
         // A space goes over the edge, and a row has one letter at least.
         if next > max_width.0 && letters[at] != b' ' && at > row_start {
             let ends = ends.get_or_insert_with(|| LineSegmenter::new_for_non_complex_scripts(LineBreakOptions::default()).segment_latin1(letters).peekable());
@@ -77,10 +82,12 @@ pub(crate) fn add_places(paragraph: &str, pitch: f32, max_width: Px, px_per_epx:
             out.line_widths.push(width);
             out.places.truncate(first + start);
             (line, row_start, at, x) = (line + 1, start, start, 0.0);
+            room_at = rooms.partition_point(|room| (room.at as usize) < start);
             continue;
         }
         out.places.push(CaretPlace { line, x: Px(x) / px_per_epx });
         (at, x) = (at + 1, next);
+        room_at += usize::from(room.is_some());
     }
     out.line_widths.push(Px(x) / px_per_epx);
     out.places.push(CaretPlace { line, x: Px(x) / px_per_epx });

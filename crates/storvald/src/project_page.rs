@@ -45,7 +45,7 @@ use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_se
 use crate::conversations::{Kept, file_of};
 use crate::file_icons::icon_of;
 use crate::file_names::Made;
-use crate::file_page::{FilePage, PlaceLeft};
+use crate::file_page::{FilePage, LineToShow, PlaceLeft};
 use crate::home_page::project_name;
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
@@ -349,7 +349,7 @@ pub struct ProjectPage {
     file_in_use: Option<String>,
     /// A file whose page is to be made with this line of its text selected
     /// (`open_at_line`), until its pane shows.
-    line_due: Option<(String, u32)>,
+    line_due: Option<(String, LineToShow)>,
     /// A file whose pane was picked before its page was made: the page
     /// takes the keyboard (`FilePage::take_keyboard`).
     keyboard_due: Option<String>,
@@ -1154,7 +1154,7 @@ impl ProjectPage {
             }
             if let Some(content) = ProjectPage::box_of(host, path).filter(|(pane, _)| host.ui.is_pane_shown(*pane)).map(|(_, content)| content) {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
-                let line: Option<u32> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
+                let line: Option<LineToShow> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
                 let is_keyboard_due: bool = self.keyboard_due.take_if(|due| due == path).is_some();
                 let is_typing_due: bool = self.typing_due.take_if(|due| due == path).is_some();
                 if let Some(id) = terminal_of_path(path) {
@@ -1362,12 +1362,13 @@ impl ProjectPage {
         self.file_in_use = Some(path);
     }
 
-    /// Opens the file at `path`, when the project has it, with line `line`
-    /// of its text selected and in view.
+    /// Opens the file at `path`, when the project has it, with `line` of its
+    /// text selected and in view: a line, or a name on it.
     ///
     /// Needed for a box picked in a `.gogo` file's page that a widget of
     /// another file brings: its line is in that file.
-    pub fn open_at_line(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
+    pub fn open_at_line(&mut self, host: &mut Host<AppState>, path: String, line: impl Into<LineToShow>) {
+        let line: LineToShow = line.into();
         if !self.folder.join(&path).is_file() {
             return;
         }
@@ -1379,6 +1380,24 @@ impl ProjectPage {
             None => self.line_due = Some((path, line)),
         }
         self.show_file_pages(host, false);
+    }
+
+    /// Opens the file at `path`, at `line` when there is one, and gives it the
+    /// keyboard: where a name in another file leads.
+    pub fn go_to_line(&mut self, host: &mut Host<AppState>, path: String, line: Option<LineToShow>) {
+        if !self.can_open(&path) {
+            return;
+        }
+        let has_page: bool = self.files_with_page.contains(&path);
+        // A page made now takes it as it is made.
+        self.keyboard_due = (!has_page).then(|| path.clone());
+        match line {
+            Some(line) => self.open_at_line(host, path.clone(), line),
+            None => self.open_file(host, path.clone()),
+        }
+        if has_page {
+            self.give_keyboard(host, &path);
+        }
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when

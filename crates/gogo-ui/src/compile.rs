@@ -17,6 +17,7 @@ use crate::runtime::{DISABLED, LEAF, SELECTED};
 use crate::parser::parse;
 use crate::placement::PlacementSlip;
 use crate::units::*;
+use crate::written::{ColorNames, WrittenNames};
 
 /// Reads a `uses "path"` file relative to the current one; `None` = not found.
 pub type Loader<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -80,7 +81,8 @@ pub struct CompileOptions<'a> {
     /// rebuild. `None` at build time.
     pub built_widget_code: Option<&'a [(&'a str, &'a str)]>,
     /// Keep the line each word of a box is written on, and each
-    /// `when`'s file (`Compiled::word_lines`).
+    /// `when`'s file (`Compiled::word_lines`), and where each name is
+    /// written (`Compiled::written_names`).
     ///
     /// Needed by a tool that shows where a box's words come from: its
     /// line, a style in another file, a `when`. Off by default: a build
@@ -1270,6 +1272,9 @@ pub struct Compiler<'a> {
     /// The line each box's words are written on
     /// (`CompileOptions::keeps_word_lines`).
     word_lines: WordLines,
+    /// Where the names of the files read so far are written
+    /// (`CompileOptions::keeps_word_lines`).
+    written_names: WrittenNames,
     /// Top-level property rules (`transition commandBar.opacity
     /// duration=0.4`), compiled at finish — they name nodes.
     deferred_prop_transitions: Vec<AstNode>,
@@ -1459,6 +1464,12 @@ pub struct Compiler<'a> {
     built_widget_anims: Vec<(StrId, Vec<String>)>,
 }
 
+/// Whether a property holds a color, or a list of them: a bare word given to
+/// it is one of the palette's. `font_color=` counts (GPAR30).
+pub(crate) fn is_color_key(key: PropKey) -> bool {
+    matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+}
+
 /// A value as the file spells it, for a message.
 /// The `keys` words of a `KEYS_*` mask, for messages: `arrows, home_end`.
 fn key_group_words(mask: u8) -> String {
@@ -1552,6 +1563,11 @@ pub struct Compiled {
     /// The line each word of a box is written on, and each `when`'s
     /// file; empty unless `CompileOptions::keeps_word_lines` asked.
     pub word_lines: WordLines,
+    /// Where the names of the file and of those it `uses` are written, and
+    /// the colors its words stand for; empty unless
+    /// `CompileOptions::keeps_word_lines` asked. Of a file with a mistake
+    /// too.
+    pub written_names: WrittenNames,
 }
 
 impl Compiled {
@@ -1770,6 +1786,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         deferred_whens: Vec::new(),
         unused_keys_names: Vec::new(),
         word_lines: WordLines::default(),
+        written_names: WrittenNames::default(),
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
         style_wearers: HashMap::new(),
@@ -1887,11 +1904,13 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         })
         .collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut word_lines: WordLines = c.word_lines;
     if c.options.keeps_word_lines {
-        word_lines.files = c.uses_read.clone();
+        c.word_lines.files = c.uses_read.clone();
+        c.written_names.files = c.uses_read.clone();
+        let colors: ColorNames = c.color_names();
+        c.written_names.set_colors(colors);
     }
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -2650,6 +2669,7 @@ impl<'a> Compiler<'a> {
     /// `is_main`: the file whose root becomes the page (a `uses` file only
     /// contributes directives).
     fn document(&mut self, doc: &Document, is_main: bool) {
+        let whole: &Document = doc;
         let without_page_block: Option<Document> = self.page_block_taken_out(doc, is_main);
         let doc: &Document = without_page_block.as_ref().unwrap_or(doc);
         collect_posed_sizes(&doc.items, None, &mut self.posed_sizes);
@@ -2746,6 +2766,10 @@ impl<'a> Compiler<'a> {
             }
         }
         self.declared_here = declared_outside;
+        // After the files it uses, which are read at their lines above.
+        if self.options.keeps_word_lines {
+            self.written_names.read(whole, self.origin);
+        }
         if !is_main {
             return;
         }
@@ -5879,11 +5903,17 @@ impl<'a> Compiler<'a> {
         PropKey::from_word(key).unwrap_or_else(|| PropKey::Other(self.intern(key)))
     }
 
-    /// A key whose bare words are palette lookups. `font_color=` counts
-    /// (GPAR30 — `font_color=accent` used to fall through to the white
-    /// default with a clean build).
-    fn is_color_key(key: PropKey) -> bool {
-        matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+    /// The colors the file's words stand for, in the theme with no variant
+    /// on: each `$value` that is a color, and each word of the palette as the
+    /// `theme` blocks changed it.
+    fn color_names(&self) -> ColorNames {
+        let values = self.page.theme.iter().filter(|entry| entry.variant == NO_STR).filter_map(|entry| match crate::runtime::deref(&self.page, NO_STR, entry.value) {
+            Value::VColor(color) => Some((self.page.str(entry.name).to_string(), color)),
+            _ => None,
+        });
+        let words = self.palette.keys().chain(self.palette_links.keys()).chain(self.mode_palette.keys()).map(String::as_str).chain(PALETTE_ALIASES.iter().map(|(alias, _)| *alias));
+        let words: HashSet<&str> = words.collect();
+        ColorNames { values: values.collect(), words: words.into_iter().filter_map(|word| Some((word.to_string(), self.palette_lookup(word, false)?))).collect() }
     }
 
     /// A palette word's bytes for one mode, following override links and
@@ -6153,7 +6183,7 @@ impl<'a> Compiler<'a> {
             // bare word names nothing else on `source=` (a path is quoted).
             AstValue::Ident { word, .. } if key == Some(PropKey::Source) => Value::VImage(self.atlas_slice(word, None, line)),
             AstValue::Ident { word, opacity, pos } => {
-                let color_position = key.map(Self::is_color_key).unwrap_or(false);
+                let color_position = key.map(is_color_key).unwrap_or(false);
                 if color_position {
                     if key == Some(PropKey::Stops) && word == "transparent" {
                         // A stop is written as a color. Stops mix

@@ -12,6 +12,7 @@
 //! (`editing`).
 
 mod editing;
+mod names;
 mod replace;
 
 use std::path::{Path, PathBuf};
@@ -35,6 +36,7 @@ use crate::system_set::{carried_text, copy_to_own, is_carried, own_version, writ
 use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 use editing::Trouble;
+use names::Names;
 use replace::{GoToLine, line_places};
 
 pub use editing::OnDisk;
@@ -406,6 +408,37 @@ pub struct PlaceLeft {
     top: Option<SourceByte>,
 }
 
+/// What of a file's text to select and bring into view: a line, or a name on
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineToShow {
+    /// From 1.
+    line: u32,
+    name: Option<String>,
+}
+
+impl From<u32> for LineToShow {
+    fn from(line: u32) -> LineToShow {
+        LineToShow { line, name: None }
+    }
+}
+
+impl LineToShow {
+    /// The name `name` on line `line`.
+    pub fn name_on(line: u32, name: String) -> LineToShow {
+        LineToShow { line, name: Some(name) }
+    }
+
+    /// Its place in `text`: the whole line when the name is not on it, as after
+    /// an edit the preview has not seen yet.
+    fn places(&self, text: &str) -> std::ops::Range<SourceByte> {
+        let line: std::ops::Range<SourceByte> = line_places(text, self.line as usize);
+        let start: usize = line.start.0;
+        let name = self.name.as_ref().and_then(|name| turbodot::gogo::name_in_line(&text[start..line.end.0], name));
+        name.map_or(line, |name| SourceByte(start + name.start)..SourceByte(start + name.end))
+    }
+}
+
 /// The page of one open file.
 pub struct FilePage {
     /// The project's folder.
@@ -456,7 +489,9 @@ pub struct FilePage {
     /// not.
     find: Option<Find>,
     /// A line to select once the text shows (`show_line`).
-    line_due: Option<u32>,
+    line_due: Option<LineToShow>,
+    /// The names in a `.gogo` file.
+    names: Names,
     /// The file's pane was picked while its text did not show yet: the
     /// text takes the keyboard once it does (`take_keyboard`).
     is_keyboard_due: bool,
@@ -481,7 +516,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -561,25 +596,27 @@ impl FilePage {
         host.focus(node);
     }
 
-    /// The page of the file, with line `line` of its text selected and in
-    /// view once it shows (`show_line`).
-    pub fn at_line(mut self, line: Option<u32>) -> FilePage {
+    /// The page of the file, with `line` of its text selected and in view once
+    /// it shows (`show_line`).
+    pub fn at_line(mut self, line: Option<LineToShow>) -> FilePage {
         self.line_due = line;
         self
     }
 
-    /// Selects line `line` of the file's text, from 1, and scrolls it into
+    /// Selects a line of the file's text, or a name on it, and scrolls it into
     /// view: now when the text shows, else once it does.
     ///
     /// Needed so a box picked in a `.gogo` file's page lands on the line
-    /// that wrote it, in this file or in the widget's file it `uses`.
-    pub fn show_line(&mut self, host: &mut Host<AppState>, line: u32) {
+    /// that wrote it, in this file or in the widget's file it `uses`, and a
+    /// name on the one that writes it.
+    pub fn show_line(&mut self, host: &mut Host<AppState>, line: impl Into<LineToShow>) {
+        let line: LineToShow = line.into();
         if self.is_reading() {
             self.line_due = Some(line);
             return;
         }
         let Some(text) = host.ui.runtime.source_of(NAMES.code) else { return };
-        let places: std::ops::Range<SourceByte> = line_places(text, line as usize);
+        let places: std::ops::Range<SourceByte> = line.places(text);
         host.ui.runtime.select_places(NAMES.code, places);
     }
 
@@ -1021,6 +1058,9 @@ impl FilePage {
             }
             FileContent::Text(read, _) => {
                 host.ui.set_read_text(NAMES.code, read);
+                if is_preview {
+                    self.show_colors(host);
+                }
                 self.is_text_focus_due |= std::mem::take(&mut self.is_typing_due);
                 if let Some(line) = self.line_due.take() {
                     self.show_line(host, line);
@@ -1080,6 +1120,7 @@ impl Page<AppState> for FilePage {
         let wait: Duration = self.waits_until.take().map_or(Duration::ZERO, |until| until.saturating_duration_since(Instant::now()));
         self.follow_file(host, wait);
         self.find_again(host);
+        self.follow_ctrl(host);
         self.keep_in_time(host, dt_sec);
     }
 
@@ -1114,8 +1155,12 @@ impl Page<AppState> for FilePage {
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
     /// goes to a line, Ctrl+S saves, Ctrl+Shift+V turns a Markdown file to its
-    /// text as it is written and back.
+    /// text as it is written and back. F12 goes to where the name at the caret
+    /// is written, in a `.gogo` file.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if key == Key::F(12) && mods == Mods::NONE && self.shows_text {
+            return self.go_to_name_at_caret(host);
+        }
         let Key::Char(letter) = key else { return false };
         if !mods.ctrl || mods.alt || !self.shows_text {
             return false;
@@ -1238,6 +1283,8 @@ impl Page<AppState> for FilePage {
                     host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| preview.show_line(host, line));
                 }
             }
+            Handler::NamesFound => self.take_names(host),
+            Handler::NamePressed(_) => self.go_to_name_under_mouse(host),
             // A box was picked in the preview: its line, here or in the
             // widget's file it comes from.
             Handler::BoxPicked => {

@@ -6021,6 +6021,65 @@ impl Runtime {
         self.dirty = true;
     }
 
+    /// Shows a small square of its color beside each color that `colors` finds
+    /// in the text of the Document `node`, from the next frame on: in a text
+    /// that shows as it is written (`set_text`, `TextReader::read_code`). With
+    /// `None`, no squares. A new text keeps them.
+    ///
+    /// Needed so a person sees the color that `#5B8CFF` and `$accent` are. The
+    /// text's letters stay as they are: the square stands in room left before
+    /// the color.
+    ///
+    /// Call it again with another value when a name stands for another color;
+    /// only the lines that say it are drawn again.
+    ///
+    /// Does nothing on a node that has no text from code.
+    pub fn show_colors(&mut self, node: impl NodeName, colors: Option<Arc<dyn crate::syntax::ColorsInLine>>) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        kept.colors = colors;
+        self.dirty = true;
+    }
+
+    /// Makes the letters `place` of the text of the Document `node` a link, in
+    /// place of the one it made before: a line shows under them, the mouse is a
+    /// hand over them, and a press on them sends the Document's
+    /// `on:run_activate=` handler the link's id and selects nothing. `None`: no
+    /// link. An edit of the text takes it away.
+    ///
+    /// Needed for what leads somewhere only while a key is held: a name in code
+    /// with Ctrl (`letter_at` says which one the mouse is on).
+    ///
+    /// Does nothing on a node that has no text from code.
+    pub fn link_place(&mut self, node: impl NodeName, link: Option<(std::ops::Range<SourceByte>, LinkId)>) {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
+        let len: usize = kept.text().len();
+        let link = link.map(|(place, link)| (SourceByte(place.start.0.min(len)), SourceByte(place.end.0.min(len)), link));
+        if link == kept.link {
+            return;
+        }
+        kept.link = link;
+        kept.is_link_owed = true;
+        self.dirty = true;
+    }
+
+    /// The letter of the Document `node`'s text that shows at `at`, a point of
+    /// the page, by its last layout (`rects`): its place in the text.
+    ///
+    /// Returns `None` for a point beside the letters, over a picture, and for a
+    /// node with no text from code.
+    pub fn letter_at(&self, page: &Page, rects: &[RectEpx], node: impl NodeName, at: PointEpx, text: &dyn TextMeasure) -> Option<SourceByte> {
+        let node: NodeId = node.node();
+        let view = page.documents.iter().find(|view| view.node == node)?;
+        let rect: RectEpx = *rects.get(node.index())?;
+        if !rect.contains(at) {
+            return None;
+        }
+        let (font, _, _, _): (StrId, Epx, Epx, Epx) = view.rows_look();
+        view.letter_at(at - rect.origin(), (font != NO_STR).then(|| &*page.strings[font]), &page.rich_texts, text)
+    }
+
     /// The `on:select` events of the Documents whose selection the last
     /// layout changed, each Document once, with its line's action carried
     /// out first, as an input call does.
@@ -6346,7 +6405,7 @@ impl Runtime {
                 }
             };
             let view: &mut crate::document::DocumentView = &mut page.documents[at];
-            if view.set_looks(looks) {
+            if view.set_looks(looks) | view.set_colors(kept.colors.as_ref()) {
                 self.resolve_changes.rewritten.push(kept.node);
             }
             // Blocks read on another thread (`set_read_text`) show as they
@@ -6575,7 +6634,7 @@ impl Runtime {
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
             if let Some(editing) = editing.as_deref_mut().filter(|editing| editing.is_reveal_owed) {
-                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).with_colors(view.colors.as_ref());
                 caret = Some(view.caret_row(&editing.text, &mut rows));
                 moves_by = rows.rows_height(editing.text.text(), std::mem::take(&mut editing.rows_to_move));
                 editing.is_reveal_owed = false;
@@ -6611,7 +6670,7 @@ impl Runtime {
             // the blocks shown now, then the marks of its words.
             if let Some(editing) = editing.as_deref_mut() {
                 if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && !kept.asks.is_empty()) {
-                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).with_colors(view.colors.as_ref());
                     view.press_carets(&kept.asks, editing, &mut rows);
                     kept.asks.clear();
                 }
@@ -6655,6 +6714,11 @@ impl Runtime {
                 view.light(&at, &page.rich_texts, text);
                 is_changed = true;
             }
+            if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && kept.is_link_owed) {
+                kept.is_link_owed = false;
+                view.set_link(kept.link);
+            }
+            is_changed |= view.place_link(laid.is_changed, &at, &page.rich_texts, text);
             if laid.scroll != scroll {
                 self.scroll[node].y = laid.scroll;
                 // One sum a Document: a drag or a glide that hears of the
@@ -9726,6 +9790,7 @@ fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentVie
     if changes.is_empty() {
         return false;
     }
+    kept.is_link_owed |= kept.link.take().is_some();
     // What the lines after its colored part start inside of is not known.
     kept.is_owed |= kept.is_start;
     if !kept.is_owed {
@@ -9739,7 +9804,7 @@ fn read_edits(kept: &mut DocumentSource, view: &mut crate::document::DocumentVie
 /// last lay-out folded it.
 fn rows_of<'a>(page: &'a Page, view: &crate::document::DocumentView, measure: &'a dyn TextMeasure) -> DocumentRows<'a> {
     let (font, font_size, width, height): (StrId, Epx, Epx, Epx) = view.rows_look();
-    DocumentRows::new(measure, (font != NO_STR).then(|| &*page.strings[font]), font_size, width, height)
+    DocumentRows::new(measure, (font != NO_STR).then(|| &*page.strings[font]), font_size, width, height).with_colors(view.colors.as_ref())
 }
 
 /// `rows_of` the Document `node`; with a width that folds nothing before its
@@ -9793,6 +9858,12 @@ struct DocumentSource {
     /// `highlights` changed since the last frame, or the text did: the
     /// frame maps them to its blocks again.
     are_highlights_owed: bool,
+    /// The letters code made a link (`Runtime::link_place`), and whether the
+    /// next frame is to hear of it.
+    link: Option<(SourceByte, SourceByte, LinkId)>,
+    is_link_owed: bool,
+    /// What tells the colors of its lines (`Runtime::show_colors`).
+    colors: Option<crate::document::squares::Colors>,
     /// Blocks read on another thread (`Runtime::set_read_text`), for the
     /// next frame to show in place of a read of `source`.
     read: Option<crate::document::ReadBlocks>,
@@ -9840,6 +9911,9 @@ impl DocumentSource {
             top: None,
             highlights: Vec::new(),
             are_highlights_owed: false,
+            link: None,
+            is_link_owed: false,
+            colors: None,
             read,
         }
     }
@@ -9870,6 +9944,7 @@ impl DocumentSource {
         self.asks.clear();
         self.are_highlights_owed |= !self.highlights.is_empty();
         self.highlights.clear();
+        self.is_link_owed |= self.link.take().is_some();
     }
 }
 

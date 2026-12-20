@@ -297,6 +297,19 @@ impl<'a, A: 'static> Host<'a, A> {
         self.nav.is_keyboard_taken = true;
     }
 
+    /// The letter of the text code wrote on the Document `node` that shows at
+    /// `at`, a point of the window, as last laid out: its place in that text.
+    ///
+    /// Needed by a page that does something with the word under the mouse
+    /// (`host.device.mouse_at()`) with nothing pressed.
+    ///
+    /// Returns `None` for a point beside the letters.
+    pub fn letter_at(&self, node: impl gogo_ui::NodeName, at: gogo_ui::PointEpx) -> Option<gogo_ui::SourceByte> {
+        let ui: &PageUi = self.ui;
+        let measure = gogo_text::EpxMeasure { engine: self.fonts.text, px_per_epx: ui.laid_out_px_per_epx(), font: None, images: self.assets.images.sizes() };
+        ui.runtime.letter_at(&ui.page, ui.kept.rects(), node, at, &measure)
+    }
+
     /// Calls `call` now with child page in box `node` of this page, when
     /// its struct is a `P`. Allocates nothing.
     ///
@@ -975,10 +988,10 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
-    /// A key held with Ctrl or Alt (Ctrl+F, Alt+Left), offered before the
-    /// control that has the keyboard: first to the page that has it, then
-    /// to each page that holds that page, out to the first one; with the
-    /// keyboard on no page, from the topmost page drawn.
+    /// A key held with Ctrl or Alt (Ctrl+F, Alt+Left), or a function key
+    /// (F12), offered before the control that has the keyboard: first to the
+    /// page that has it, then to each page that holds that page, out to the
+    /// first one; with the keyboard on no page, from the topmost page drawn.
     ///
     /// Needed so a page has shortcuts of its own while one of its controls
     /// or a page it holds has the keyboard: a press in a text gives the

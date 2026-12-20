@@ -8,10 +8,10 @@
 
 use std::cell::RefCell;
 
-use gogo_text::{EpxMeasure, GlyphQuad, TextEngine, TextPx};
+use gogo_text::{EpxMeasure, GlyphQuad, RichInLabel, RunRect, TextEngine, TextPx};
 use gogo_ui::field::CaretPlaces;
 use gogo_ui::layout::TextMeasure;
-use gogo_ui::{Epx, Px, PxPerEpx};
+use gogo_ui::{Epx, FormatId, LetterRoom, Px, PxPerEpx, RichStr, TextFormat, TextRun};
 
 const ROBOTO: &str = "assets/Fonts/Roboto Regular.ttf";
 const ROBOTO_MONO: &str = "assets/Fonts/Roboto Mono Regular.ttf";
@@ -33,7 +33,7 @@ fn engine_of(font: &str) -> TextEngine {
 fn places(engine: &RefCell<TextEngine>, text: &str, width: Epx) -> (CaretPlaces, Epx) {
     let measure: EpxMeasure<'_> = EpxMeasure { engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO.to_string()), images: &[] };
     let mut out: CaretPlaces = CaretPlaces::default();
-    measure.caret_places(text, FONT_SIZE, width, None, &mut out);
+    measure.caret_places(text, FONT_SIZE, width, None, &[], &mut out);
     (out, measure.measure(text, FONT_SIZE, Some(width), None).h)
 }
 
@@ -125,7 +125,7 @@ fn places_that_are_counted_are_where_the_letters_are_drawn() {
         let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] };
         let mut found: CaretPlaces = CaretPlaces::default();
         engine.borrow_mut().take_work();
-        measure.caret_places(&text, FONT_SIZE, width, None, &mut found);
+        measure.caret_places(&text, FONT_SIZE, width, None, &[], &mut found);
         assert_eq!((found.places.len(), engine.borrow().work().texts_laid_out), (text.len() + 1, 0), "{text:?}");
         let mut quads: Vec<GlyphQuad> = Vec::new();
         engine.borrow_mut().shape_into(&text, size, Some(width * PX_PER_EPX), Some(ROBOTO_MONO), Px(0.0), Px(0.0), width * PX_PER_EPX, 0, &mut quads);
@@ -152,7 +152,52 @@ fn places_that_are_counted_are_where_the_letters_are_drawn() {
     // A tab goes to the next of the columns 4 letters apart.
     let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] };
     let mut found: CaretPlaces = CaretPlaces::default();
-    measure.caret_places("a\tbcdef", FONT_SIZE, Epx(1000.0), None, &mut found);
+    measure.caret_places("a\tbcdef", FONT_SIZE, Epx(1000.0), None, &[], &mut found);
     let x = |place: usize| found.places[place].x;
     assert!((x(2) - x(1) * 4.0).abs() < Epx(0.1) && (x(6) - x(1) * 8.0).abs() < Epx(0.1), "{:?}", found.places);
+}
+
+/// A text with rooms after some of its letters (`LetterRoom`) has its places
+/// where its letters are drawn, in a code font, where they are counted, and in
+/// one that is shaped: the squares beside the colors of a code stand in such
+/// rooms.
+///
+/// Red when a caret's place and the letter after it are a room apart, or when a
+/// row ends at another letter than the drawn one.
+#[test]
+fn places_with_rooms_are_where_the_letters_are_drawn() {
+    let size: TextPx = TextPx::from_epx(FONT_SIZE, PX_PER_EPX);
+    let words: [&str; 10] = ["background=", "#5B8CFF", "$accent,", "{", "caf\u{e9}", "a_long_name_that_goes_in_no_row_of_it", "\"x\"", "=", "[white@0,", "\t"];
+    for font in [ROBOTO_MONO, ROBOTO] {
+        let engine: RefCell<TextEngine> = RefCell::new(engine_of(font));
+        let mut seed: usize = 11;
+        let mut next = |count: usize| {
+            seed = seed.wrapping_mul(48_271) % 2_147_483_647;
+            seed % count
+        };
+        let (mut room_count, mut row_count): (usize, usize) = (0, 0);
+        for _ in 0..120 {
+            let text: String = (0..1 + next(12)).map(|_| format!("{}{}", words[next(words.len())], ["", " "][next(2)])).collect();
+            let rooms: Vec<LetterRoom> = text.char_indices().filter(|_| next(7) == 0).map(|(at, _)| LetterRoom { at: at as u32, room: Epx(16.0) }).collect();
+            let width: Epx = [Epx(90.0), Epx(200.0), Epx(1.0e6)][next(3)];
+            let measure: EpxMeasure<'_> = EpxMeasure { engine: &engine, px_per_epx: PX_PER_EPX, font: Some(font.to_string()), images: &[] };
+            let mut found: CaretPlaces = CaretPlaces::default();
+            measure.caret_places(&text, FONT_SIZE, width, None, &rooms, &mut found);
+            let (runs, formats): ([TextRun; 1], [TextFormat; 1]) = ([TextRun { len: text.len() as u32, format: FormatId::FIRST }], [TextFormat::PLAIN]);
+            let rich: RichStr<'_> = RichStr::new(&text, &runs, &formats).expect("one run over the text").with_rooms(&rooms);
+            let mut quads: Vec<GlyphQuad> = Vec::new();
+            let mut rects: Vec<RunRect> = Vec::new();
+            engine.borrow_mut().shape_rich_into(RichInLabel { rich, size, font: Some(font), px_per_epx: PX_PER_EPX, scale: 1.0 }, Some(width * PX_PER_EPX), Px(0.0), Px(0.0), width * PX_PER_EPX, 0, &mut quads, &mut rects);
+            let drawn: Vec<(usize, char)> = text.chars().enumerate().filter(|(_, letter)| !letter.is_whitespace()).collect();
+            assert_eq!(quads.len(), drawn.len(), "{text:?}");
+            for (quad, (index, letter)) in quads.iter().zip(drawn) {
+                let place = found.places[index];
+                let (x, top): (f32, f32) = ((place.x * PX_PER_EPX).0, (found.pitch * place.line as f32 * PX_PER_EPX).0);
+                assert!((-2.0..6.0).contains(&(quad.x.0 - x)), "{font}: letter {index} `{letter}` of {text:?} with {rooms:?} at {width:?} is drawn at {:?}, its place is {x}", quad.x);
+                assert!(quad.y.0 >= top - 1.0 && quad.y.0 < top + (found.pitch * PX_PER_EPX).0, "{font}: letter {index} `{letter}` of {text:?} with {rooms:?} at {width:?} is drawn at {:?}, its row starts at {top}", quad.y);
+            }
+            (room_count, row_count) = (room_count + rooms.len(), row_count + found.line_widths.len());
+        }
+        assert!(room_count > 300 && row_count > 250, "{room_count} rooms, {row_count} rows");
+    }
 }
