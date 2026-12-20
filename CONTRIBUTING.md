@@ -1,8 +1,13 @@
 # Contributing to Storvald
 
-You can work on Storvald from inside Storvald: run it from its sources, ask
-Claude for a change in it, and see its pages change as soon as you or Claude
-save them.
+You can work on Storvald from inside Storvald: ask Claude for a change, see
+the pages change as soon as they are saved, and take Claude's builds with
+one press, without losing your session.
+
+> Being built ([docs/todo-updates.md](docs/todo-updates.md)): the
+> **Update** button, **Open beside**, and sessions that outlive a restart.
+> Until then, run `cargo run -p storvald` (a debug build, which follows the
+> page files) and start it again after a change to Rust code.
 
 ## Set up
 
@@ -15,33 +20,35 @@ save them.
   `~/.local/bin`.
 - Clone the repository: `git clone https://github.com/nokola/storvald`.
 
-## Run Storvald from its sources
+## Run Storvald
 
-- In the clone, run `cargo run -p storvald`. It builds and starts
-  `target/debug/storvald`. The first build takes a while: the crates
-  Storvald uses are built optimized. After a small change a build takes
-  about ten seconds. Use this debug build: a release build does not follow
-  the page files.
-- On Home, press **Open Existing** and pick the clone's folder. The
-  repository opens in a tab of its own.
+- In the clone, run `cargo run --release -p storvald`. The first build takes
+  a while; you build this way only once.
+- On Home, press **Open Existing** and pick the clone's folder. Storvald
+  knows its own sources: from now on it follows its page files, and builds
+  itself.
+
+## Ask Claude for a change
+
 - Under **Working on**, press **+ New session** and type your prompt.
-  Claude works in the repository and follows its rules in `.claude/`. The
+- Claude works in the repository and follows its rules in `.claude/`. The
   first time, Storvald asks where Claude keeps its memory for the project:
   either answer works.
 
-## See your changes
+## See the change
 
-- Save a `.gogo` file in `crates/storvald/ui/`, yourself or through Claude.
-  The running Storvald shows a changed color, size, style or place at once.
-  A file with an error is refused, and the window keeps the page it has.
-- For a box added or removed, or a change to Rust code, close Storvald and
-  run `cargo run -p storvald` again. Storvald opens as you left it.
-- Closing Storvald ends the Claude session inside it; Storvald asks first
-  while Claude is at work. To go on with it, press the session under
-  **Working on** > **Earlier**.
-- Coming next ([docs/todo-updates.md](docs/todo-updates.md), UP5 and UP6):
-  a **Build and restart** button in the title bar, and Claude sessions that
-  keep running across the restart.
+- A `.gogo` file saved in `crates/storvald/ui/`, by you or by Claude, shows
+  at once in the running Storvald, a box added or removed too. A file with
+  an error is refused, and the window keeps the page it has.
+- After a change to Rust code, Claude builds Storvald (8 to 26 seconds). An
+  **Update** button lights up in the title bar: "3 changes built". Press it
+  when it suits you. Storvald restarts in a blink and opens as you left it,
+  your Claude session and your terminals still running.
+- If the build fails, you and Claude see its errors, with a link to each
+  line. Nothing restarts.
+- To try a risky change, press **Open beside**: the new build opens in a
+  second window, on a copy of your data, and the Storvald you work in stays
+  as it is.
 
 ## Before you send a change
 

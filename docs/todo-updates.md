@@ -306,6 +306,15 @@ started again.
   UP2 to UP9 already.
   - DECIDED 2026-12-20 (the user): the keeper (UP6), and a restart button that
     waits for a press after a build of Claude's, not a restart by itself.
+  - DECIDED 2026-12-20 (Claude's, a name, for review): it is the same
+    **Update** button as for a version from GitHub, in the accent color, and
+    says what it brings ("3 changes built"). One button, one place, one word.
+  - The user, 2026-12-20, of `CONTRIBUTING.md`: "goal of contributing.md is
+    for someone to follow the steps and end up with storvald.exe they can
+    run, have a prompt in, and have it restart/update as AI makes changes
+    with update button and gogo hot reload", then "describe the ideal
+    end-state, we'll build it soon". Written so, with a note of what is
+    still being built and how to work until then.
   - **Flow 1, `.gogo` files.** A debug build already follows its pages'
     files (`Reloader`, on only with `debug_assertions`). A program knows the
     folder it was built from (`Built::folder`), so a release `storvald.exe`
@@ -394,8 +403,9 @@ a build in one of your terminals. If the build fails, you see its errors
 with a link to each line, and nothing restarts.
 
 You can also ask Claude: "change the tab's color, build it, show me". When
-Claude has built a change, the button says so ("Restart: 3 changes built").
-Storvald restarts only when you press it, never in the middle of your work.
+Claude has built a change, an **Update** button lights up in the title bar
+("3 changes built"). Storvald restarts only when you press it, never in the
+middle of your work.
 
 **Change a page and see it at once**
 
