@@ -1,7 +1,7 @@
-# `line_typed` at commit a704017cb2c060ed5dee4b112899b64792ddc593: instructions by function, 1461657 in all.
+# `line_typed` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 1461645 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
-228070 __memcpy_avx_unaligned_erms
+228058 __memcpy_avx_unaligned_erms
 64521 <gogo_ui::blocks::Blocks>::splice_lines
 64386 <gogo_ui::blocks::SourceMap>::splice_lines
 26820 parley::shape::shape_text::<()>
