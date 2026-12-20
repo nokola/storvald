@@ -14,7 +14,7 @@ use storvald::conversations::folder_of_project;
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
-use storvald::terminal::terminal_of_path;
+use storvald::terminal::{Run, terminal_of_path};
 use storvald::ui::{project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
@@ -482,4 +482,9 @@ pub fn start_session_by(program: &mut Program<AppState>, row: &RowKey, name: &st
     frame(program);
     frame(program);
     assert!(!is_shown(program, PROJECT.new_session), "the box is gone");
+    // A terminal's program starts on a thread.
+    until(program, |program| {
+        let folder: PathBuf = page(program).folder().to_path_buf();
+        program.app().terminals_of(&folder).all(|terminal| terminal.run() != Run::Starts)
+    });
 }
