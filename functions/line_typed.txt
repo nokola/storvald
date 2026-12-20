@@ -1,4 +1,4 @@
-# `line_typed` at commit 84ea4ad61d2a2cbe3a1d35e1ed81423f5787e0dd: instructions by function, 1462861 in all.
+# `line_typed` at commit 1515dd52b724d531cafbff8d5ae7d04812cffad8: instructions by function, 1462861 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
 228060 __memcpy_avx_unaligned_erms
