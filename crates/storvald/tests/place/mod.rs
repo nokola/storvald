@@ -281,9 +281,19 @@ impl StandIn {
         self.chats.lock().unwrap()[at].clone()
     }
 
-    /// The program in the terminal started at `at`.
+    /// The program in the terminal started at `at`, once its thread has started
+    /// it.
+    #[track_caller]
     pub fn console(&self, at: usize) -> ConsoleProgram {
-        self.started.lock().unwrap()[at].clone()
+        let asked: std::time::Instant = std::time::Instant::now();
+        loop {
+            let started: Vec<ConsoleProgram> = self.started.lock().unwrap().clone();
+            if let Some(program) = started.get(at) {
+                return program.clone();
+            }
+            assert!(asked.elapsed() < std::time::Duration::from_secs(20), "{} of {at} + 1 started", started.len());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     /// What follows `word` in the call of the program in the terminal started

@@ -11,13 +11,13 @@ use std::time::Duration;
 use place::*;
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use storvald::claude_code::ProgramStart;
-use storvald::open_tabs::OpenTabs;
+use storvald::kept_terminals::OpenTerminal;
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::session_watch::Wake;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
-use storvald::terminal::{Terminal, terminal_path};
+use storvald::terminal::{Begin, Run, Terminal, terminal_path};
 use storvald::ui::terminal_page;
 use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
@@ -143,11 +143,6 @@ fn a_terminal_is_a_pane_that_hears_every_key() {
     let after: (u16, u16) = *shell.sizes.lock().unwrap().last().expect("a size");
     assert!(after.0 < before.0 && after.1 < before.1 && shell.sizes.lock().unwrap().len() == 2, "one size for a new window: {before:?} {after:?}");
     frame(&mut program);
-
-    // It is no file: the next start does not look for it.
-    program.quitting();
-    let kept: OpenTabs = OpenTabs::read(&place.data.join("tabs.json"));
-    assert!(kept.projects[0].open_files.is_empty(), "{:?}", kept.projects[0].open_files);
 
     shell.end("");
     until(&mut program, |program| of_terminals(program).is_empty());
@@ -548,6 +543,119 @@ fn a_program_that_ends_with_trouble_says_why() {
     until(&mut program, |program| program.app().terminals.len() == 1);
 }
 
+/// Storvald closed and started again has the terminals it had: each pane where
+/// it was, with its last lines and their colors over a new shell. One behind
+/// another tab begins as its tab is picked, and what the person types before
+/// the shell is there reaches it. One that was closed is gone, with its lines
+/// (the user, 2026-12-20: "terminal windows are not restored").
+///
+/// Red when a start runs a shell nobody sees, or a terminal opened after it
+/// gets the number of one that came back.
+#[test]
+fn terminals_come_back_at_the_next_start() {
+    let place: Place = Place::new("terminal_back", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "\x1b[32mone\x1b[0m> ", "one>");
+    program.key(Key::Char('x'), Mods::NONE);
+    write(&mut program, &shell, "x\r\nsaid by one\r\none> ", "said by one");
+    for at in 1..3 {
+        tap(&mut program, &RowKey::NewTerminal);
+        place.programs.console(at).write("just looked at> ");
+        until(&mut program, |program| terminal(program, at as u32).text().contains("looked"));
+    }
+    close_last_tab(&mut program);
+    let rows: Vec<String> = of_terminals(&program);
+    let lines = |id: u32| place.data.join(format!("terminals/{id}.txt"));
+    std::fs::create_dir_all(place.data.join("terminals")).expect("the folder can be made");
+    std::fs::write(lines(2), "of the one that was closed").expect("the file can be written");
+    tap(&mut program, &RowKey::Terminal(0));
+    program.quitting();
+    drop(program);
+    assert_eq!([0, 1, 2].map(|id| lines(id).exists()), [true, false, false], "of the one that was used alone");
+
+    let mut again: Program<AppState> = place.start();
+    let is_in_view = |program: &Program<AppState>, id: u32| {
+        let ui: &PageUi = content(program);
+        ui.is_pane_shown(ui.row_for_key(PROJECT.panes, &ItemKey::from(terminal_path(id).as_str())).expect("it has a pane"))
+    };
+    assert_eq!(page(&again).open_files(), [terminal_path(0), terminal_path(1)]);
+    assert_eq!([0, 1].map(|id| is_in_view(&again, id)), [true, false], "the tab that was picked");
+    assert_eq!(of_terminals(&again), rows);
+    assert_eq!(content(&again).selected_keys(PROJECT.lists), [ItemKey::from(&RowKey::Terminal(0))]);
+    let shell: ConsoleProgram = place.programs.console(3);
+    assert_eq!(shell.start.folder.file_name(), place.folder.file_name());
+    write(&mut again, &shell, "new> ", "new>");
+    let shown: String = terminal(&again, 0).text();
+    let shown: Vec<&str> = shown.lines().collect();
+    assert!(matches!(shown[..], ["one> x", "said by one", "one>", says, "new>"] if says.starts_with("I kept the lines above from 20") && says.ends_with(". The shell below is new.")), "{shown:?}");
+    let green = turbodot::gogo::Color_Straight_Srgb_4xU8_RGBA([0x7F, 0xC9, 0x7F, 0xFF]);
+    let ui: &PageUi = terminal_ui(&again, 0);
+    assert!(ui.page.surface_commands(TERMINAL.grid).iter().any(|draw| matches!(draw, Draw::Text { text, color, .. } if ui.page.str(*text) == "one" && *color == green)));
+    assert_eq!((terminal(&again, 1).run(), place.programs.started.lock().unwrap().len()), (Run::Waits, 4), "nobody sees the other one");
+
+    // Typed before its program is there.
+    let holds = place.programs.started.lock().unwrap();
+    tap(&mut again, &RowKey::Terminal(1));
+    again.key(Key::Char('h'), Mods::NONE);
+    again.key(Key::Char('i'), Mods::NONE);
+    assert_eq!(terminal(&again, 1).run(), Run::Starts);
+    drop(holds);
+    let second: ConsoleProgram = place.programs.console(4);
+    until(&mut again, |program| terminal(program, 1).run() == Run::Runs);
+    assert_eq!(second.take_heard(), "hi");
+    tap(&mut again, &RowKey::NewTerminal);
+    assert_eq!(shown_terminal(&again), Some(2), "the next number");
+}
+
+/// What was kept of a terminal stays as it is until the person uses it again:
+/// no greeting of a shell is added at each start.
+#[test]
+fn a_terminal_nobody_used_comes_back_as_it_was() {
+    let place: Place = Place::new("terminal_unused", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    program.key(Key::Enter, Mods::NONE);
+    write(&mut program, &shell, "first> \r\nsecond> ", "second>");
+    program.focus_lost();
+    let file = place.data.join("terminals/0.txt");
+    let kept = || std::fs::read_to_string(&file).expect("its lines are kept");
+    assert_eq!(kept(), "first>\r\nsecond>");
+    write(&mut program, &shell, "ls\r\nthird> ", "third>");
+    program.focus_lost();
+    assert_eq!(kept(), "first>\r\nsecond> ls\r\nthird>");
+    program.quitting();
+    for start in 1..3 {
+        let mut again: Program<AppState> = place.start();
+        place.programs.console(start).write("hello> ");
+        until(&mut again, |program| terminal(program, 0).text().contains("hello>"));
+        again.quitting();
+        assert_eq!(kept(), "first>\r\nsecond> ls\r\nthird>", "start {start}");
+    }
+}
+
+/// A session's terminal comes back on the same conversation, as its tab is
+/// picked. Until then its session is an earlier one, whose row leads there.
+#[test]
+fn a_sessions_terminal_comes_back_on_its_conversation() {
+    let place: Place = Place::new("terminal_session_back", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    start_session(&mut program, "Boss fight");
+    let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
+    place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    program.quitting();
+    drop(program);
+
+    let mut again: Program<AppState> = place.start();
+    assert_eq!((shown_terminal(&again), working_on(&again)), (None, vec!["  Earlier".to_string(), "    Boss fight".to_string()]));
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "nobody sees it");
+    tap(&mut again, &RowKey::Group("working/earlier".to_string()));
+    tap(&mut again, &RowKey::EarlierSession(place.sessions()[0].clone()));
+    assert_eq!(shown_terminal(&again), Some(0), "the pane it had");
+    assert_eq!(place.programs.arg_after(1, "--resume"), Some(id));
+    until(&mut again, |program| working_on(program) == ["  Boss fight [starting]"]);
+    assert!(!place.data.join("terminals/0.txt").exists(), "Claude Code shows its talk again itself");
+}
+
 /// A session the person started by typing `claude` in a terminal here is
 /// found in it.
 #[test]
@@ -573,13 +681,13 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     let folder: std::path::PathBuf = std::env::temp_dir().join(format!("storvald_console_{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("the folder can be made");
     let start: ProgramStart = ProgramStart { program: shell.into(), args: Vec::new(), folder: folder.clone(), left_out: Vec::new() };
-    let programs: OsPrograms = OsPrograms::default();
+    let programs: Arc<dyn Programs> = Arc::new(OsPrograms::default());
     let wakes: Arc<AtomicUsize> = Arc::default();
     let counted: Arc<AtomicUsize> = wakes.clone();
     let wake: Wake = Arc::new(move || {
         counted.fetch_add(1, Ordering::Relaxed);
     });
-    let open = || -> Arc<Terminal> { Terminal::new(folder.clone(), 0, start.clone(), "shell", String::new(), None, Some(wake.clone())) };
+    let open = || -> Arc<Terminal> { Terminal::new(folder.clone(), OpenTerminal::default(), Begin::with(start.clone())) };
     let wait = |what: &str, is_it: &dyn Fn() -> bool| {
         let started: std::time::Instant = std::time::Instant::now();
         while !is_it() {
@@ -589,7 +697,8 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     };
     let terminal: Arc<Terminal> = open();
     assert_eq!(terminal.pid(), None, "not before it is shown");
-    terminal.fit(&programs, SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0));
+    terminal.fit(&programs, Some(&wake), SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0));
+    wait("it runs", &|| terminal.pid().is_some());
     let pid: u32 = terminal.pid().expect("it runs");
     wait("it says who it is", &|| !terminal.text().is_empty());
     let typed = |words: &str| words.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
@@ -604,7 +713,8 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
 
     let closed: Arc<Terminal> = open();
-    closed.fit(&programs, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0));
+    closed.fit(&programs, None, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0));
+    wait("it runs", &|| closed.pid().is_some());
     let pid: u32 = closed.pid().expect("it runs");
     closed.close();
     wait("it is gone", &|| programs.programs_over(pid).is_empty());
@@ -628,8 +738,8 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
     const LINES: usize = 30;
     let (shell, counts): (&str, String) = if cfg!(windows) { ("cmd.exe", format!("for /l %i in (1,1,{LINES}) do @echo line %i.\r")) } else { ("sh", format!("i=1; while [ $i -le {LINES} ]; do echo line $i.; i=$((i+1)); done\r")) };
     let start: ProgramStart = ProgramStart { program: shell.into(), args: Vec::new(), folder: std::env::temp_dir(), left_out: Vec::new() };
-    let programs: OsPrograms = OsPrograms::default();
-    let terminal: Arc<Terminal> = Terminal::new(std::env::temp_dir(), 0, start, "shell", String::new(), None, None);
+    let programs: Arc<dyn Programs> = Arc::new(OsPrograms::default());
+    let terminal: Arc<Terminal> = Terminal::new(std::env::temp_dir(), OpenTerminal::default(), Begin::with(start));
     let wait = |what: &str, is_it: &dyn Fn() -> bool| {
         let started: std::time::Instant = std::time::Instant::now();
         while !is_it() {
@@ -638,7 +748,7 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
         }
     };
     let pane = |columns: usize, lines: usize| SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32);
-    let fit = |size: SizeEpx| terminal.fit(&programs, size, PxPerEpx(1.0));
+    let fit = |size: SizeEpx| terminal.fit(&programs, None, size, PxPerEpx(1.0));
     // As its page does in the frames after a drag.
     let comes_to_rest = || {
         wait("it has its pane's size", &|| terminal.follow_pane() || !terminal.is_behind_its_pane());

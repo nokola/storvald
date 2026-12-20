@@ -22,6 +22,8 @@
 //!   between runs too.
 //! - [`kept_typing`]: what was typed into files and is not saved, kept for
 //!   the next start.
+//! - [`kept_terminals`]: the terminals that were open, and their last lines,
+//!   kept for the next start.
 //! - [`project_files`]: what lies in a project's folder, read on a
 //!   thread.
 //! - [`ai_files`]: the rules, the memory and the skills an AI agent reads
@@ -54,7 +56,7 @@
 //! command shows that program in one.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use turbodot::{AppHost, IntoPage, Program};
@@ -73,6 +75,7 @@ pub mod file_names;
 pub mod file_page;
 pub mod gogo_names;
 pub mod home_page;
+pub mod kept_terminals;
 pub mod kept_typing;
 pub mod merge;
 pub mod offer;
@@ -105,16 +108,17 @@ turbodot::built_pages!();
 
 use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
+use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use open_tabs::{OpenProject, OpenTabs};
-use programs::Programs;
+use programs::{Programs, shell_in};
 use session_watch::Wake;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, write_whole};
 use shell_page::ShellPage;
 use skills::Skill;
 use system_set::{write_plugin, write_rules};
-use terminal::Terminal;
+use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::SizeEpx;
 use typed_gogo::TypedGogo;
 
@@ -178,8 +182,8 @@ pub struct AppState {
     /// Needed here, not in a terminal's page: one at work goes on while its
     /// tab is closed.
     pub terminals: Vec<Arc<Terminal>>,
-    /// How many were opened in this run of Storvald: the next one's number.
-    terminals_opened: u32,
+    /// The number of the next one.
+    next_terminal: u32,
     /// The chats that were opened, of every project.
     ///
     /// Needed here, not in a chat's page: one goes on while its tab is
@@ -208,10 +212,12 @@ impl turbodot::App for AppState {
     /// own end, or by force, gets no other call.
     fn focus_lost(host: &mut AppHost<'_, AppState>) {
         host.app.write_tabs();
+        host.app.keep_terminals();
     }
 
     fn quitting(host: &mut AppHost<'_, AppState>) {
         host.app.write_tabs();
+        host.app.keep_terminals();
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
     }
@@ -276,10 +282,45 @@ impl AppState {
     pub fn open_terminal(&mut self, project: &Path, start: ProgramStart, title: &str, session: Option<String>) -> Arc<Terminal> {
         let stamp: String = stamp_now();
         let opened: String = format!("{}:{}", &stamp[11..13], &stamp[13..15]);
-        let terminal: Arc<Terminal> = Terminal::new(project.to_path_buf(), self.terminals_opened, start, title, opened, session, self.wake.clone());
-        self.terminals_opened += 1;
+        let open: OpenTerminal = OpenTerminal { id: self.next_terminal, title: title.to_string(), opened, session };
+        let terminal: Arc<Terminal> = Terminal::new(project.to_path_buf(), open, Begin::with(start));
+        self.next_terminal += 1;
         self.terminals.push(terminal.clone());
         terminal
+    }
+
+    /// Brings back the terminals that were open as Storvald was closed. None of
+    /// them begins, and no file of theirs is read, before a pane shows it.
+    fn bring_terminals_back(&mut self) {
+        if self.programs.is_none() {
+            return;
+        }
+        for project in &self.tabs.projects {
+            for open in &project.terminals {
+                let folder: PathBuf = project.folder.clone();
+                let find: FindStart = match open.session.clone() {
+                    Some(session) => {
+                        let starter: ClaudeStarter = self.claude_starter();
+                        Box::new(move || starter.go_on(&folder, &session))
+                    }
+                    None => Box::new(move || Ok(shell_in(&folder))),
+                };
+                let kept: Option<KeptText> = self.data_folder.as_deref().map(|data| KeptText::of(data, open.id));
+                self.terminals.push(Terminal::new(project.folder.clone(), open.clone(), Begin { find, is_of_earlier_run: true, kept }));
+                self.next_terminal = self.next_terminal.max(open.id + 1);
+            }
+        }
+    }
+
+    /// Writes the last lines of the terminals for the next start, and deletes
+    /// those of terminals that are gone.
+    fn keep_terminals(&self) {
+        let Some(data) = &self.data_folder else { return };
+        let open: Vec<u32> = self.tabs.projects.iter().flat_map(|project| &project.terminals).map(|terminal| terminal.id).collect();
+        for terminal in self.terminals.iter().filter(|terminal| open.contains(&terminal.id)) {
+            KeptText::of(data, terminal.id).keep(terminal);
+        }
+        kept_terminals::forget_others(data, &open);
     }
 
     /// The chats of the project in `folder` that were opened.
@@ -298,38 +339,14 @@ impl AppState {
         chat
     }
 
-    /// The start of `claude` on `conversation` of `session`, of the project in
-    /// `project`.
-    ///
-    /// Storvald's own rules and skills are written first, where `claude`
-    /// reads them (`system_set`), and the session's settings into its folder.
-    ///
-    /// Refuses a conversation that is open in another program: two that
-    /// write one conversation lose messages of it. Asking takes a fifth of a
-    /// second, once at each start.
-    ///
-    /// Returns why it cannot start, in words for the person.
+    /// What starts `claude`, for a thread to have.
+    fn claude_starter(&self) -> ClaudeStarter {
+        ClaudeStarter { programs: self.programs.clone(), claude_folder: self.claude_folder.clone(), data_folder: self.data_folder.clone() }
+    }
+
+    /// As `ClaudeStarter::start`.
     pub fn claude_start(&self, project: &Path, session: &Session, conversation: Conversation<'_>, shown_in: ShownIn) -> Result<ProgramStart, String> {
-        let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
-        let claude: PathBuf = programs.claude().ok_or(NO_CLAUDE_NOTE)?;
-        if let Conversation::GoOn(id) = conversation
-            && let Some(elsewhere) = programs.sessions().unwrap_or_default().into_iter().find(|live| live.id == id && live.runs_in != RunsIn::Storvald)
-        {
-            return Err(format!("\u{201C}{}\u{201D} is open in {}. Go on with it there, or close it there first: two programs on one conversation lose messages.", session.title(), elsewhere.runs_in.name()));
-        }
-        if let Some(folder) = &self.claude_folder {
-            write_rules(folder)?;
-        }
-        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(|data| write_plugin(data, self.claude_folder.as_deref())).transpose()?;
-        let folder: PathBuf = session.path(project);
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
-        let settings: PathBuf = write_settings(&folder, &storvald)?;
-        let start_of = match shown_in {
-            ShownIn::Chat => session_in_chat,
-            ShownIn::Terminal => session_in_terminal,
-        };
-        Ok(start_of(&claude, project, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref()))
+        self.claude_starter().start(project, session, conversation, shown_in)
     }
 
     /// Has Claude Code answer in `chat`, when it does not yet: on its
@@ -341,7 +358,7 @@ impl AppState {
         if chat.is_running() {
             return Ok(());
         }
-        let session: Session = sessions_of(&chat.project).into_iter().find(|session| session.folder == chat.session).ok_or_else(|| format!("{} has no session any more.", chat_path(&chat.session)))?;
+        let session: Session = session_in(&chat.project, &chat.session)?;
         let id: &str = session.conversation().ok_or_else(|| format!("{} names no conversation to go on with.", chat_path(&chat.session)))?;
         // Its file says whether something was said in it before. Read already,
         // but for a message in the page's first moment.
@@ -450,6 +467,69 @@ impl AppState {
     }
 }
 
+/// What starts `claude` (`AppState::claude_starter`).
+struct ClaudeStarter {
+    programs: Option<Arc<dyn Programs>>,
+    claude_folder: Option<PathBuf>,
+    data_folder: Option<PathBuf>,
+}
+
+impl ClaudeStarter {
+    /// The start of `claude` on `conversation` of `session`, of the project in
+    /// `project`.
+    ///
+    /// Storvald's own rules and skills are written first, where `claude`
+    /// reads them (`system_set`), and the session's settings into its folder.
+    ///
+    /// Refuses a conversation that is open in another program: two that
+    /// write one conversation lose messages of it. Asking takes a fifth of a
+    /// second, once at each start.
+    ///
+    /// Returns why it cannot start, in words for the person.
+    fn start(&self, project: &Path, session: &Session, conversation: Conversation<'_>, shown_in: ShownIn) -> Result<ProgramStart, String> {
+        // Every start writes the same files, and the threads of two terminals
+        // may each have one.
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
+        let claude: PathBuf = programs.claude().ok_or(NO_CLAUDE_NOTE)?;
+        if let Conversation::GoOn(id) = conversation
+            && let Some(elsewhere) = programs.sessions().unwrap_or_default().into_iter().find(|live| live.id == id && live.runs_in != RunsIn::Storvald)
+        {
+            return Err(format!("\u{201C}{}\u{201D} is open in {}. Go on with it there, or close it there first: two programs on one conversation lose messages.", session.title(), elsewhere.runs_in.name()));
+        }
+        if let Some(folder) = &self.claude_folder {
+            write_rules(folder)?;
+        }
+        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(|data| write_plugin(data, self.claude_folder.as_deref())).transpose()?;
+        let folder: PathBuf = session.path(project);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
+        let settings: PathBuf = write_settings(&folder, &storvald)?;
+        let start_of = match shown_in {
+            ShownIn::Chat => session_in_chat,
+            ShownIn::Terminal => session_in_terminal,
+        };
+        Ok(start_of(&claude, project, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref()))
+    }
+
+    /// The start of `claude` in a terminal on the last conversation of the
+    /// session in the folder `session` of the project in `project`.
+    ///
+    /// Returns why it cannot start, in words for the person.
+    fn go_on(&self, project: &Path, session: &str) -> Result<ProgramStart, String> {
+        let session: Session = session_in(project, session)?;
+        self.start(project, &session, session.to_go_on(project, self.claude_folder.as_deref())?, ShownIn::Terminal)
+    }
+}
+
+/// The session in the folder `session` of the project in `project`.
+///
+/// Returns that there is none any more, in words for the person.
+fn session_in(project: &Path, session: &str) -> Result<Session, String> {
+    sessions_of(project).into_iter().find(|kept| kept.folder == session).ok_or_else(|| format!("{} has no session any more.", chat_path(session)))
+}
+
 /// How a program of Storvald's pages starts (`program`).
 #[derive(Clone, Default)]
 pub struct Start {
@@ -497,7 +577,8 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
+    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
+    app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

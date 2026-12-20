@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use turbodot::gogo::SavedLayout;
 
+use crate::kept_terminals::OpenTerminal;
+
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
 
@@ -81,6 +83,9 @@ pub struct OpenProject {
     /// were opened.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub temporary_files: Vec<String>,
+    /// Its terminals. The pane of one is among `open_files`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub terminals: Vec<OpenTerminal>,
     /// Where the side pane was scrolled to. `None`: to its top.
     pub top_row: Option<TopRow>,
     /// What the person changed of the page's layout: where each pane is,

@@ -42,11 +42,12 @@ use crate::ai_files::{AiFiles, AiFolders, path_text};
 use crate::chat::Chat;
 use crate::chat_page::ChatPage;
 use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_session_id};
-use crate::conversations::{Kept, file_of};
+use crate::conversations::Kept;
 use crate::file_icons::icon_of;
 use crate::file_names::Made;
 use crate::file_page::{FilePage, LineToShow, PlaceLeft};
 use crate::home_page::project_name;
+use crate::kept_terminals::OpenTerminal;
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::programs::shell_in;
@@ -269,8 +270,11 @@ pub struct ProjectPage {
     kept: Vec<Kept>,
     /// Follows them, while the page shows and "Working on" is open.
     watch: Option<SessionWatch>,
-    /// The project's terminals that run, as the rows show them.
+    /// The project's terminals that run or wait for a pane, as the rows show
+    /// them.
     terminals: Vec<Arc<Terminal>>,
+    /// How many of them are asleep (`Terminal::is_asleep`).
+    asleep_terminals: usize,
     /// The project's chats that run, by their sessions' folders, as the rows
     /// show them: what each does.
     chats: Vec<(String, &'static str)>,
@@ -390,6 +394,7 @@ impl ProjectPage {
             kept: Vec::new(),
             watch: None,
             terminals: Vec::new(),
+            asleep_terminals: 0,
             chats: Vec::new(),
             is_in_view: false,
             shows_folder_names: false,
@@ -584,7 +589,7 @@ impl ProjectPage {
     fn show_rows(&mut self, host: &mut Host<AppState>) {
         let mut rows: Vec<SideRow> = Vec::new();
         if host.app.programs.is_some() {
-            let running: Vec<&str> = self.terminals.iter().filter_map(|terminal| terminal.session.as_deref()).collect();
+            let running: Vec<&str> = self.terminals.iter().filter(|terminal| !terminal.is_asleep()).filter_map(|terminal| terminal.session.as_deref()).collect();
             rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }));
             rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str()))));
         }
@@ -720,8 +725,10 @@ impl ProjectPage {
     /// that ended plainly goes with it; one that ended with trouble keeps
     /// its pane, which says why.
     fn follow_terminals(&mut self, host: &mut Host<AppState>) {
+        let asleep: usize = self.terminals.iter().filter(|terminal| terminal.is_asleep()).count();
+        let has_woken: bool = std::mem::replace(&mut self.asleep_terminals, asleep) != asleep;
         let is_same: bool = host.app.terminals_of(&self.folder).map(|terminal| terminal.id).eq(self.terminals.iter().map(|terminal| terminal.id));
-        if is_same {
+        if is_same && !has_woken {
             return;
         }
         let now: Vec<Arc<Terminal>> = host.app.terminals_of(&self.folder).cloned().collect();
@@ -990,6 +997,11 @@ impl ProjectPage {
         !was_used || (self.watch.is_some() && self.live.iter().any(|live| live.pid == pid && live.status == "idle"))
     }
 
+    /// The terminal that was opened for the session in the folder `session`.
+    fn terminal_for(&self, session: &str) -> Option<u32> {
+        self.terminals.iter().find(|terminal| terminal.session.as_deref() == Some(session)).map(|terminal| terminal.id)
+    }
+
     /// The terminal here that the session of Claude Code `live` runs in: one
     /// that was opened for it, or one whose shell the person typed `claude`
     /// into.
@@ -1063,7 +1075,7 @@ impl ProjectPage {
             RowKey::Session(id) => {
                 let live: Option<LiveSession> = self.live.iter().find(|live| live.id == *id).cloned();
                 // Claude Code may not list it yet.
-                let started_for_it = self.terminals.iter().find(|terminal| session.is_some_and(|session| terminal.session.as_ref() == Some(&session.folder))).map(|terminal| terminal.id);
+                let started_for_it: Option<u32> = session.and_then(|session| self.terminal_for(&session.folder));
                 if let Some(terminal) = started_for_it.or_else(|| self.terminal_of(host, live.as_ref()?)) {
                     self.show_terminal(host, terminal);
                 } else if let Some(live) = live {
@@ -1072,15 +1084,13 @@ impl ProjectPage {
             }
             RowKey::EarlierSession(folder) => {
                 let Some(session) = self.sessions.iter().find(|session| session.folder == *folder).cloned() else { return };
-                // Claude Code has none when nothing was said in it, and deletes
-                // one that nobody used for a month: a new one starts, with the
-                // session's name and its notes.
-                let is_kept = |id: &str| host.app.claude_folder.as_deref().is_none_or(|claude_folder| file_of(claude_folder, &self.folder, id).is_some());
-                let started: Result<(), String> = match session.conversation() {
-                    Some(id) => self.open_session(host, &session, if is_kept(id) { Conversation::GoOn(id) } else { Conversation::New(id) }),
-                    None => Err(format!("{} names no conversation to go on with.", session.path(&self.folder).display())),
-                };
-                if let Err(why) = started {
+                // Its terminal came back, and no pane has shown it yet.
+                if let Some(terminal) = self.terminal_for(&session.folder) {
+                    self.show_terminal(host, terminal);
+                    return;
+                }
+                let conversation = session.to_go_on(&self.folder, host.app.claude_folder.as_deref());
+                if let Err(why) = conversation.and_then(|conversation| self.open_session(host, &session, conversation)) {
                     self.say(host, &why);
                 }
             }
@@ -1681,9 +1691,10 @@ impl ProjectPage {
         let mut todo_files: Vec<String> = if ProjectPage::is_open(host, &RowKey::List(List::Todos)) { self.todo_paths().into_iter().cloned().collect() } else { Vec::new() };
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
-        // A terminal ends with Storvald.
-        let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none()).cloned().collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
+        let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
+        // One that ended with trouble keeps its pane until it is closed.
+        let open_files: Vec<String> = self.open_files.iter().filter(|path| terminal_of_path(path).is_none_or(|id| terminals.iter().any(|terminal| terminal.id == id))).cloned().collect();
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files, terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout() });
     }
 
     /// Whether the open folder at `path` is among the rows, or lies under
@@ -1711,6 +1722,8 @@ impl Page<AppState> for ProjectPage {
         self.ai_folders.system = host.app.claude_folder.clone();
         // Those that ended while the project's tab was closed.
         host.app.terminals.retain(|terminal| terminal.project != self.folder || !terminal.has_ended());
+        self.terminals = host.app.terminals_of(&self.folder).cloned().collect();
+        self.asleep_terminals = self.terminals.iter().filter(|terminal| terminal.is_asleep()).count();
         let mut asked_about: Vec<String> = Vec::new();
         if let Some(left) = &self.left {
             let lists: Vec<RowKey> = left.open_lists.as_ref().map_or_else(|| vec![RowKey::List(List::WorkingOn), RowKey::List(List::Files)], |lists| lists.iter().filter_map(|key| RowKey::of_text(key)).collect());
@@ -1719,8 +1732,12 @@ impl Page<AppState> for ProjectPage {
             host.ui.restore_layout(&left.layout);
             // Those that are gone close once the thread that reads the rows
             // says so (`close_gone`). Not a chat: its page would begin anew.
-            self.open_files = left.open_files.iter().filter(|path| session_of_chat(path).is_none() || self.can_open(path)).cloned().collect();
-            asked_about = self.open_files.iter().filter(|path| !is_carried(path) && session_of_chat(path).is_none()).cloned().collect();
+            let is_there = |path: &String| match terminal_of_path(path) {
+                Some(id) => self.terminals.iter().any(|terminal| terminal.id == id),
+                None => session_of_chat(path).is_none() || self.can_open(path),
+            };
+            self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
+            asked_about = self.open_files.iter().filter(|path| !is_carried(path) && session_of_chat(path).is_none() && terminal_of_path(path).is_none()).cloned().collect();
             // One that is gone too: what was typed in it is all there is.
             let unsaved: Vec<String> = host.app.unsaved_in(&self.folder).map(str::to_string).collect();
             for path in &unsaved {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::claude_code::is_made_up;
+use crate::claude_code::{Conversation, is_made_up};
 use crate::conversations::file_of;
 use crate::settings::write_whole;
 
@@ -80,6 +80,19 @@ impl Session {
     /// The conversation it goes on with: its last.
     pub fn conversation(&self) -> Option<&str> {
         self.conversations.last().map(String::as_str)
+    }
+
+    /// The conversation a terminal goes on with, in the project in `project`.
+    ///
+    /// Claude Code has none when nothing was said in it, and deletes one that
+    /// nobody used for a month: a new one starts then, with the session's name
+    /// and its notes.
+    ///
+    /// Returns why there is none, in words for the person.
+    pub fn to_go_on(&self, project: &Path, claude_folder: Option<&Path>) -> Result<Conversation<'_>, String> {
+        let id: &str = self.conversation().ok_or_else(|| format!("{} names no conversation to go on with.", self.path(project).display()))?;
+        let is_kept: bool = claude_folder.is_none_or(|claude_folder| file_of(claude_folder, project, id).is_some());
+        Ok(if is_kept { Conversation::GoOn(id) } else { Conversation::New(id) })
     }
 
     /// Its folder, in the project in `project`.

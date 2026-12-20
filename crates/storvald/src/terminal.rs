@@ -6,8 +6,12 @@
 //! view. `terminal_draw` draws them, and `terminal_keys` says what the program
 //! hears of the keys and the mouse.
 //!
-//! A thread reads what the program writes, so one that writes much does not
-//! hold up the window. The terminal goes on while no pane shows it.
+//! A thread starts the program and reads what it writes, so neither a slow
+//! start nor one that writes much holds up the window. The terminal goes on
+//! while no pane shows it.
+//!
+//! One of an earlier run comes back with its last lines over a new program
+//! (`kept_terminals`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +29,7 @@ use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
 use turbodot::prelude::{Epx, PxPerEpx};
 
 use crate::claude_code::ProgramStart;
+use crate::kept_terminals::{KeptText, OpenTerminal};
 use crate::programs::{Console, ConsoleSize, FromConsole, Programs};
 use crate::session_watch::Wake;
 use crate::terminal_draw::{PAD, console_size, draw, letter_size, numbered, thumb};
@@ -90,12 +95,35 @@ impl Dimensions for ConsoleSize {
     }
 }
 
+/// Finds the program of a terminal. Called on a thread: it may look through
+/// folders, and ask another program.
+///
+/// Returns why there is none to start, in words for the person.
+pub type FindStart = Box<dyn FnOnce() -> Result<ProgramStart, String> + Send>;
+
+/// What a terminal begins with once a pane shows it.
+pub struct Begin {
+    pub find: FindStart,
+    /// It was open as Storvald was closed.
+    pub is_of_earlier_run: bool,
+    /// What it showed then.
+    pub kept: Option<KeptText>,
+}
+
+impl Begin {
+    /// With the program `start`, and no line yet.
+    pub fn with(start: ProgramStart) -> Begin {
+        Begin { find: Box::new(move || Ok(start)), is_of_earlier_run: false, kept: None }
+    }
+}
+
 /// How the program of a terminal is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Run {
     /// It starts once a pane shows the terminal: a program draws itself for
     /// the size it starts with.
     Waits,
+    Starts,
     Runs,
     /// It has ended, or did not start. Not empty: why, when that was no plain
     /// end.
@@ -103,6 +131,8 @@ pub enum Run {
 }
 
 struct State {
+    /// `None` once it has begun.
+    begin: Option<Begin>,
     lines: Lines<Asks>,
     asks: Receiver<Event>,
     console: Option<Box<dyn Console>>,
@@ -116,6 +146,13 @@ struct State {
     /// How large a letter is on the screen that shows it.
     letter: SizeEpx,
     run: Run,
+    /// What the person typed before the program had started: its first words.
+    typed_early: Vec<u8>,
+    /// The person typed into it: only then are its lines worth keeping. A shell
+    /// they only looked at would come back with one more greeting each time.
+    is_used: bool,
+    /// Its lines changed since they were kept last (`lines_to_keep`).
+    is_keep_due: bool,
     /// A text the program put on the clipboard.
     copied: Option<String>,
     /// The wheel's turn that was not yet a whole line.
@@ -139,20 +176,34 @@ pub struct Terminal {
     /// The folder's name of the session it was opened for (`Session`).
     /// `None`: a terminal of the person's own.
     pub session: Option<String>,
-    start: ProgramStart,
     state: Mutex<State>,
     /// What it shows changed since `take_news`.
     has_news: AtomicBool,
-    wake: Option<Wake>,
 }
 
 impl Terminal {
-    /// A terminal for `start`, which begins once a pane shows it (`fit`).
-    pub fn new(project: PathBuf, id: u32, start: ProgramStart, title: &str, opened: String, session: Option<String>, wake: Option<Wake>) -> Arc<Terminal> {
+    /// The terminal `open` of the project in the folder `project`. It begins
+    /// with `begin` once a pane shows it (`fit`).
+    pub fn new(project: PathBuf, open: OpenTerminal, begin: Begin) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let state: State = State { lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, copied: None, turned: 0.0, wrote_at: None };
-        Arc::new(Terminal { project, id, title: title.to_string(), opened, session, start, state: Mutex::new(state), has_news: AtomicBool::new(false), wake })
+        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None };
+        let OpenTerminal { id, title, opened, session } = open;
+        Arc::new(Terminal { project, id, title, opened, session, state: Mutex::new(state), has_news: AtomicBool::new(false) })
+    }
+
+    /// What is kept of it for the next run, but for its lines.
+    pub fn as_open(&self) -> OpenTerminal {
+        OpenTerminal { id: self.id, title: self.title.clone(), opened: self.opened.clone(), session: self.session.clone() }
+    }
+
+    /// Its last `most` lines, when the person used it and they changed since
+    /// the last call; `None` when what was kept of it still holds.
+    ///
+    /// None of a session's either: Claude Code shows its talk again itself.
+    pub fn lines_to_keep(&self, most: usize) -> Option<String> {
+        let mut state = self.state();
+        (self.session.is_none() && std::mem::take(&mut state.is_keep_due)).then(|| state.lines.written(most))
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -162,6 +213,11 @@ impl Terminal {
     /// How its program is.
     pub fn run(&self) -> Run {
         self.state().run.clone()
+    }
+
+    /// Whether it was open in an earlier run, and no pane has shown it since.
+    pub fn is_asleep(&self) -> bool {
+        self.state().begin.as_ref().is_some_and(|begin| begin.is_of_earlier_run)
     }
 
     pub fn has_ended(&self) -> bool {
@@ -180,37 +236,64 @@ impl Terminal {
     }
 
     /// Fits the letters into a Surface of the size `size` on a screen with
-    /// `px_per_epx` pixels per epx, and starts the program when it has not
-    /// started yet.
+    /// `px_per_epx` pixels per epx, and has it begin when it has not yet:
+    /// `wake` is called as it shows something new.
     ///
     /// Returns whether anything changed.
-    pub fn fit(self: &Arc<Terminal>, programs: &dyn Programs, size: SizeEpx, px_per_epx: PxPerEpx) -> bool {
+    pub fn fit(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>, size: SizeEpx, px_per_epx: PxPerEpx) -> bool {
         let letter: SizeEpx = letter_size(px_per_epx);
         let size: ConsoleSize = console_size(size, letter);
         let mut state = self.state();
         let is_letter_new: bool = std::mem::replace(&mut state.letter, letter) != letter;
         state.fits = size;
-        if state.run != Run::Waits {
-            return state.follow_pane() || is_letter_new;
-        }
+        let Some(begin) = state.begin.take() else { return state.follow_pane() || is_letter_new };
         state.size = size;
         state.lines.resize(size);
+        // Closed before any pane showed it.
+        if state.run != Run::Waits {
+            return true;
+        }
+        state.run = Run::Starts;
+        let (terminal, programs, wake): (Arc<Terminal>, Arc<dyn Programs>, Option<Wake>) = (self.clone(), programs.clone(), wake.cloned());
+        if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.live(begin, &*programs, wake.as_ref())) {
+            state.run = Run::Ended(why.to_string());
+        }
+        true
+    }
+
+    /// Shows the lines of an earlier run, starts the program, and reads what it
+    /// writes until it ends.
+    fn live(&self, begin: Begin, programs: &dyn Programs, wake: Option<&Wake>) {
+        if let Some(text) = begin.kept.and_then(KeptText::read) {
+            self.state().lines.put_back(&text);
+            self.tell(wake);
+        }
         let (to_reader, heard) = mpsc::sync_channel(PIECES_AHEAD);
         let hear = Box::new(move |said: FromConsole| {
             // An error: the thread that reads is gone.
             let _ = to_reader.send(said);
         });
-        match programs.start_on_console(&self.start, size, hear) {
-            Ok(console) => {
-                (state.pid, state.console, state.run) = (Some(console.pid()), Some(console), Run::Runs);
-                let terminal: Arc<Terminal> = self.clone();
-                if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.follow(&heard)) {
-                    (state.console, state.run) = (None, Run::Ended(why.to_string()));
-                }
-            }
-            Err(why) => state.run = Run::Ended(why),
+        let size: ConsoleSize = self.state().size;
+        let started: Result<Box<dyn Console>, String> = (begin.find)().and_then(|start| programs.start_on_console(&start, size, hear));
+        let has_started: bool = self.state().take_console(started, size);
+        self.tell(wake);
+        if has_started {
+            self.follow(&heard, wake);
         }
-        true
+    }
+
+    /// Says that what it shows changed.
+    ///
+    /// Needed once for all that comes until the next frame, which shows all of
+    /// it. The end is said by itself: where no pane shows the terminal, nobody
+    /// took the news before it.
+    fn tell(&self, wake: Option<&Wake>) {
+        let is_news: bool = !self.has_news.swap(true, Ordering::AcqRel);
+        if (is_news || self.has_ended())
+            && let Some(wake) = wake
+        {
+            wake();
+        }
     }
 
     /// Gives the program the size its pane has by now (`fit`), when that had to
@@ -232,7 +315,7 @@ impl Terminal {
     /// Gotcha: a program can ask that nothing shows before it has drawn all
     /// of a picture. `alacritty_terminal` then holds what comes until the end
     /// of it; when none comes in time, this has it show what there is.
-    fn follow(&self, heard: &Receiver<FromConsole>) {
+    fn follow(&self, heard: &Receiver<FromConsole>, wake: Option<&Wake>) {
         loop {
             let until: Option<Instant> = self.state().lines.held_until();
             let said: Result<FromConsole, RecvTimeoutError> = match until {
@@ -245,6 +328,7 @@ impl Terminal {
                 Ok(FromConsole::Wrote(bytes)) => {
                     state.wrote_at = Some(Instant::now());
                     state.lines.read(&bytes);
+                    state.is_keep_due |= state.is_used;
                     state.hear_answer(&bytes);
                 }
                 Ok(FromConsole::Ended(why)) => {
@@ -260,15 +344,7 @@ impl Terminal {
             state.answer();
             let has_ended: bool = matches!(state.run, Run::Ended(_));
             drop(guard);
-            // One frame shows all that came until it. The end has one of its
-            // own: where no pane shows the terminal, nobody took the news
-            // before it.
-            let is_news: bool = !self.has_news.swap(true, Ordering::AcqRel);
-            if (is_news || has_ended)
-                && let Some(wake) = &self.wake
-            {
-                wake();
-            }
+            self.tell(wake);
             if has_ended {
                 return;
             }
@@ -502,6 +578,31 @@ impl State {
         *self.lines.term().mode()
     }
 
+    /// Takes the console `started`, whose program began `size` large, and hands
+    /// it what came meanwhile: the pane's new size, and what was typed.
+    ///
+    /// Returns whether its program runs: not when the terminal was closed since.
+    fn take_console(&mut self, started: Result<Box<dyn Console>, String>, size: ConsoleSize) -> bool {
+        if self.run != Run::Starts {
+            return false;
+        }
+        let console: Box<dyn Console> = match started {
+            Ok(console) => console,
+            Err(why) => {
+                self.run = Run::Ended(why);
+                return false;
+            }
+        };
+        if self.size != size {
+            console.resize(self.size);
+        }
+        if !self.typed_early.is_empty() {
+            console.write(std::mem::take(&mut self.typed_early));
+        }
+        (self.pid, self.console, self.run) = (Some(console.pid()), Some(console), Run::Runs);
+        true
+    }
+
     /// Makes the program's screen as large as its pane has room for. Returns
     /// whether it did: not while the console still shows its screen again for
     /// the size before.
@@ -552,7 +653,12 @@ impl State {
     fn type_in(&mut self, bytes: Vec<u8>) {
         self.lines.select(None);
         self.lines.show_end();
-        self.write(bytes);
+        self.is_used |= !bytes.is_empty();
+        if matches!(self.run, Run::Waits | Run::Starts) {
+            self.typed_early.extend(bytes);
+        } else {
+            self.write(bytes);
+        }
     }
 
     /// Carries out what the program asked the terminal for.

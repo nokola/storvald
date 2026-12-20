@@ -10,17 +10,21 @@
 //! first while what is written fits. A taller pane shows lines that scrolled
 //! away in place of the blank ones all the same, by being scrolled up
 //! (`spare`).
+//!
+//! The same has the lines of an earlier run in view over a new program's
+//! (`put_back`): for its console they have scrolled away.
 
+use std::fmt::Write;
 use std::time::Instant;
 
 use alacritty_terminal::Term;
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
-use alacritty_terminal::index::Line;
+use alacritty_terminal::grid::{Dimensions, Grid, GridCell, Scroll};
+use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::selection::Selection;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, TermMode};
-use alacritty_terminal::vte::ansi::Processor;
+use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor};
 
 use crate::programs::ConsoleSize;
 
@@ -94,18 +98,52 @@ impl<E: EventListener> Lines<E> {
     /// A view at rest stays at rest. One that is scrolled back keeps its first
     /// line, as far as the new width folds it at the same letter.
     pub fn resize(&mut self, size: ConsoleSize) {
-        // A program that fills the screen has one of its own, and the other is
-        // out of reach until they are swapped. Swapped back, it would be blank.
-        let filled: Option<Grid<Cell>> = self.fills_the_screen().then(|| self.term.grid().clone());
-        if filled.is_some() {
-            self.term.swap_alt();
+        self.with_own_screen(|lines| lines.resize_screen(size));
+    }
+
+    /// Does `act` with the screen whose lines scroll away in reach: a program
+    /// that fills the screen has another one.
+    fn with_own_screen<T>(&mut self, act: impl FnOnce(&mut Lines<E>) -> T) -> T {
+        if !self.fills_the_screen() {
+            return act(self);
         }
-        self.resize_screen(size);
-        if let Some(mut screen) = filled {
-            self.term.swap_alt();
-            screen.resize(false, size.screen_lines(), size.columns());
-            *self.term.grid_mut() = screen;
-        }
+        // Blank once the two are swapped back.
+        let mut filled: Grid<Cell> = self.term.grid().clone();
+        self.term.swap_alt();
+        let out: T = act(self);
+        self.term.swap_alt();
+        filled.resize(false, self.term.screen_lines(), self.term.columns());
+        *self.term.grid_mut() = filled;
+        out
+    }
+
+    /// The last `most` lines with their colors, as a program would write them:
+    /// what `put_back` takes in another run. "" when there is no letter.
+    pub fn written(&mut self, most: usize) -> String {
+        self.with_own_screen(|lines| {
+            let grid: &Grid<Cell> = lines.term.grid();
+            let last: Line = last_line(grid);
+            let first: Line = begin_of_line(grid, (last - (most - 1)).max(grid.topmost_line()));
+            let mut out: String = String::new();
+            for line in first.0..=last.0 {
+                write_line(grid, Line(line), &mut out);
+            }
+            let letters: usize = out.trim_end().len();
+            out.truncate(letters);
+            out
+        })
+    }
+
+    /// Puts `written`, of an earlier run, over a screen nothing was written to
+    /// yet: its lines have scrolled away, and are in view over the first ones
+    /// the program writes.
+    pub fn put_back(&mut self, written: &str) {
+        self.reader.advance(&mut self.term, written.as_bytes());
+        self.reader.advance(&mut self.term, b"\x1b[m\r\n");
+        let grid: &mut Grid<Cell> = self.term.grid_mut();
+        move_down(grid, grid.cursor.point.line.0);
+        self.spare = blank_lines(grid).min(grid.history_size());
+        self.show_end();
     }
 
     fn resize_screen(&mut self, size: ConsoleSize) {
@@ -221,6 +259,57 @@ impl Place {
         }
         line
     }
+}
+
+/// Adds the letters of `line` to `out` with what gives them their looks, and
+/// the line's end when it has one there.
+fn write_line(grid: &Grid<Cell>, line: Line, out: &mut String) {
+    let row = &grid[line];
+    let is_folded: bool = goes_on(grid, line);
+    let end: usize = if is_folded { grid.columns() } else { (0..grid.columns()).rfind(|column| !row[Column(*column)].is_empty()).map_or(0, |last| last + 1) };
+    let plain: String = look_of(&Cell::default());
+    let mut look: String = plain.clone();
+    for cell in (0..end).map(|column| &row[Column(column)]).filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)) {
+        let now: String = look_of(cell);
+        if now != look {
+            *out += &now;
+            look = now;
+        }
+        out.push(if cell.c == '\t' { ' ' } else { cell.c });
+        out.extend(cell.zerowidth().into_iter().flatten());
+    }
+    // Before the line's end: the next one would be filled with the color.
+    if look != plain {
+        *out += &plain;
+    }
+    if !is_folded {
+        *out += "\r\n";
+    }
+}
+
+/// What a program writes so that its next letters look as `cell` does.
+fn look_of(cell: &Cell) -> String {
+    const MARKS: [(Flags, &str); 7] = [(Flags::BOLD, "1"), (Flags::DIM, "2"), (Flags::ITALIC, "3"), (Flags::ALL_UNDERLINES, "4"), (Flags::INVERSE, "7"), (Flags::HIDDEN, "8"), (Flags::STRIKEOUT, "9")];
+    let mut out: String = "\x1b[0".to_string();
+    for (_, mark) in MARKS.iter().filter(|(flag, _)| cell.flags.intersects(*flag)) {
+        out += ";";
+        out += mark;
+    }
+    // Its ink and what is behind it.
+    for (color, own, from) in [(cell.fg, NamedColor::Foreground, 30), (cell.bg, NamedColor::Background, 40)] {
+        // Writing into a text has no error.
+        let _ = match color {
+            Color::Spec(rgb) => write!(out, ";{};2;{};{};{}", from + 8, rgb.r, rgb.g, rgb.b),
+            Color::Indexed(at) => write!(out, ";{};5;{at}", from + 8),
+            Color::Named(name) if name == own => Ok(()),
+            Color::Named(name) => match name as usize {
+                at @ 0..8 => write!(out, ";{}", from + at),
+                at @ 8..16 => write!(out, ";{}", from + 60 + at - 8),
+                _ => Ok(()),
+            },
+        };
+    }
+    out + "m"
 }
 
 /// Whether `line` goes on in the one under it.
@@ -450,6 +539,36 @@ mod tests {
         show_again(&mut lines);
         assert_eq!((seen(&lines)[19].as_str(), seen(&lines)[0].as_str()), (">", "line 22"));
         assert_eq!(all(&lines).into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>(), before);
+    }
+
+    /// What was written in an earlier run is in view over a new program's first
+    /// lines, with its colors and its long lines whole, at another width too.
+    /// The console, which knows nothing of it, writes none of it over.
+    #[test]
+    fn lines_of_an_earlier_run_come_back() {
+        let long: String = "=".repeat(45);
+        let words: String = format!("\x1b[1;32mgreen\x1b[0m and \x1b[48;2;1;2;3mdark\x1b[0m \x1b[38;5;200;4;9mpink\x1b[0m\r\n{long}\r\n\r\n\u{6F22} e\u{301}\r\n{}", numbered(20));
+        let mut before = with(30, 12, &words);
+        let written: String = before.written(1000);
+        let mut lines = with(40, 12, "");
+        lines.put_back(&written);
+        assert_eq!(lines.written(1000), written, "the same again");
+        assert_eq!(all(&lines)[..6], ["green and dark pink", &*"=".repeat(40), "=====", "", "\u{6F22}  e", "line 1"]);
+        let cells: Vec<Cell> = lines.term().grid()[lines.term().topmost_line()].into_iter().cloned().collect();
+        let of_before: Vec<Cell> = before.term().grid()[before.term().topmost_line()].into_iter().cloned().collect();
+        assert_eq!(cells[..19], of_before[..19], "each letter with its colors");
+        // The new program's console begins at its first line.
+        assert_eq!((seen(&lines)[11].as_str(), seen(&lines)[10].as_str(), lines.term().grid().cursor.point.line), ("", ">", Line(0)));
+        lines.read(b"new 1\r\nnew 2\r\n>");
+        assert_eq!(seen(&lines)[8..], [">", "new 1", "new 2", ">"]);
+        resize(&mut lines, 40, 5);
+        resize(&mut lines, 40, 12);
+        assert_eq!(seen(&lines)[6..], ["line 19", "line 20", ">", "new 1", "new 2", ">"]);
+        // Some of it, and from a program that fills the screen.
+        lines.read(b"\x1b[?1049h\x1b[Hfull");
+        assert_eq!(lines.written(3), "new 1\r\nnew 2\r\n>");
+        assert_eq!(seen(&lines)[0], "full");
+        assert_eq!(with(30, 12, "").written(5), "");
     }
 
     /// Letters under the cursor, such as the foot of a question, stay as the
