@@ -2196,6 +2196,14 @@ layout takes no keyboard. `host.focus` makes every other page let go of
 the keyboard too, so the keys typed reach the field and not the text a
 page below it still held.
 
+A key with nothing held is the text's: Enter is a new line there. A page
+that shows a list beside the text asks for such keys as long as the list
+is open: after `host.ui.hear_first(&[Key::Up, Key::Down, Key::Enter])`
+each of them comes to `Page::shortcut` first, and goes on to the text
+when that returns `false`. `hear_first(&[])` gives them back. Storvald's
+list of words that fit at the caret does so
+(`src/file_page/completing.rs`).
+
 Back (Esc on a PC) closes the field: a page under the page on top is
 asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`

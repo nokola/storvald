@@ -15,12 +15,13 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::ast::{AstItem, AstNode, AstValue, Document};
+use crate::compile::spell;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey};
 use crate::syntax::{CodeWord, ColorInLine, ColorsInLine, LineState, gogo_words};
 
 /// What a name stands for. Names of two kinds may be the same word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NameKind {
+pub(crate) enum NameKind {
     /// `$accent = #5B8CFF` of a theme, `$label=""` of a widget, the `$task`
     /// of a `repeat tasks as $task`.
     Value,
@@ -37,9 +38,14 @@ enum NameKind {
 
 /// A name, and where it is written.
 #[derive(Clone, Debug)]
-struct Name {
-    kind: NameKind,
-    name: String,
+pub(crate) struct Name {
+    pub kind: NameKind,
+    pub name: String,
+    /// What its line says of it: a value's value (`8`, `#5B8CFF`), the kind a
+    /// style is for, the kind or the widget of a box. Empty for the others.
+    pub says: String,
+    /// The `$task` of a `repeat tasks as $task`, which stands for a row.
+    pub is_item: bool,
     /// 0: the file compiled, k: `WrittenNames::files[k - 1]`.
     file: u16,
     line: u32,
@@ -57,11 +63,32 @@ pub struct WrittenNames {
     /// In the order the compiler takes them: of two of one name, the later is
     /// the one that counts.
     names: Vec<Name>,
+    /// The widgets of those files, in the same order.
+    widgets: Vec<WidgetWords>,
     /// The files `uses` read, as the loader was asked for them
     /// (`Compiled::uses`).
     pub(crate) files: Vec<String>,
     /// The colors the file's words stand for.
     pub(crate) colors: Arc<ColorNames>,
+}
+
+/// What the line that places a widget takes.
+#[derive(Clone, Debug)]
+pub(crate) struct WidgetWords {
+    pub name: String,
+    /// The kind or the widget that its box is.
+    pub root: String,
+    /// Its parameters with their defaults: `label` with `""`.
+    pub params: Vec<(String, String)>,
+    pub signals: Vec<String>,
+}
+
+impl Name {
+    /// Whether only some lines can say it: a widget's parameter, a repeat's
+    /// item, a name in a widget's block.
+    pub fn is_of_lines(&self) -> bool {
+        self.inside.is_some()
+    }
 }
 
 /// A name in a text, and what it leads to (`WrittenNames::at`).
@@ -99,7 +126,7 @@ impl WrittenNames {
         for (at, item) in doc.items.iter().enumerate() {
             let next: u32 = doc.items.get(at + 1).map_or(u32::MAX, line_of);
             match item {
-                AstItem::Assign { key, dollar: true, line, .. } => self.push(NameKind::Value, key, file, *line, None),
+                AstItem::Assign { key, dollar: true, value, line } => self.push(NameKind::Value, key, file, *line, None).says = spell(value),
                 AstItem::Assign { .. } => {}
                 AstItem::Node(node) => self.read_node(node, file, next.saturating_sub(1).max(node.line)),
             }
@@ -112,9 +139,9 @@ impl WrittenNames {
         let kind: NameKind = match node.type_word.as_str() {
             "theme" => {
                 for item in &node.children {
-                    if let AstItem::Assign { key, dollar: true, line, .. } = item {
-                        self.push(NameKind::Value, key, file, *line, None);
-                        self.names.last_mut().expect("just pushed").is_of_variant = node.name.is_some();
+                    if let AstItem::Assign { key, dollar: true, value, line } = item {
+                        let name: &mut Name = self.push(NameKind::Value, key, file, *line, None);
+                        (name.says, name.is_of_variant) = (spell(value), node.name.is_some());
                     }
                 }
                 return;
@@ -137,11 +164,14 @@ impl WrittenNames {
             }
         };
         if let Some(name) = &node.name {
-            self.push(kind, name, file, node.line, None);
+            self.push(kind, name, file, node.line, None).says = style_is_for(node);
+            if kind == NameKind::Widget {
+                self.widgets.push(widget_words(name, node));
+            }
         }
         if kind == NameKind::Widget && file == 0 {
             for param in &node.params {
-                self.push(NameKind::Value, &param.key, file, param.line, Some((node.line, last)));
+                self.push(NameKind::Value, &param.key, file, param.line, Some((node.line, last))).says = spell(&param.value);
             }
             self.read_inside(node, file, last, Some((node.line, last)));
         }
@@ -155,7 +185,7 @@ impl WrittenNames {
             return;
         }
         if let Some(name) = &node.name {
-            self.push(NameKind::Box, name, file, node.line, inside);
+            self.push(NameKind::Box, name, file, node.line, inside).says = node.type_word.clone();
         }
         self.read_inside(node, file, last, inside);
     }
@@ -183,27 +213,57 @@ impl WrittenNames {
                 "when" | "transition" | "theme" | "gap" | "skip" | "state" | "state_builtin" | "keys" | "code" | "behavior" => continue,
                 "repeat" => {
                     let binding: &str = child.clauses.iter().find_map(|(word, value)| if let (true, AstValue::Ref { name, .. }) = (word == "as", value) { Some(name.as_str()) } else { None }).unwrap_or("item");
-                    self.push(NameKind::Value, binding, file, child.line, Some((child.line, last)));
+                    self.push(NameKind::Value, binding, file, child.line, Some((child.line, last))).is_item = true;
                     None
                 }
                 "template" => {
                     for param in &child.params {
-                        self.push(NameKind::Value, &param.key, file, param.line, Some((child.line, last)));
+                        self.push(NameKind::Value, &param.key, file, param.line, Some((child.line, last))).says = spell(&param.value);
                     }
                     None
                 }
                 _ => None,
             };
             match (of_kind, &child.name) {
-                (Some(kind), Some(name)) => self.push(kind, name, file, child.line, inside),
+                (Some(kind), Some(name)) => self.push(kind, name, file, child.line, inside).says = style_is_for(child),
                 (Some(_), None) => {}
                 (None, _) => self.read_box(child, file, last, inside),
             }
         }
     }
 
-    fn push(&mut self, kind: NameKind, name: &str, file: u16, line: u32, inside: Option<(u32, u32)>) {
-        self.names.push(Name { kind, name: name.to_string(), file, line, inside, is_of_variant: false });
+    /// Adds a name that says nothing more yet, and returns it.
+    fn push(&mut self, kind: NameKind, name: &str, file: u16, line: u32, inside: Option<(u32, u32)>) -> &mut Name {
+        self.names.push(Name { kind, name: name.to_string(), says: String::new(), is_item: false, file, line, inside, is_of_variant: false });
+        self.names.last_mut().expect("just pushed")
+    }
+
+    /// The names of `kind` that line `line` of the file compiled can say, each
+    /// once, as `find` finds it: the file's own first, then those of the files
+    /// it uses.
+    pub(crate) fn said(&self, kind: NameKind, line: u32) -> Vec<&Name> {
+        let mut said: Vec<&Name> = Vec::new();
+        for is_own in [true, false] {
+            for name in self.names.iter().filter(|name| name.kind == kind && (name.file == 0) == is_own) {
+                if !said.iter().any(|listed| listed.name == name.name)
+                    && let Some(found) = self.find(kind, &name.name, line)
+                {
+                    said.push(found);
+                }
+            }
+        }
+        said
+    }
+
+    /// The file that writes `name`, as `uses` names it; `""` for the file
+    /// compiled.
+    pub(crate) fn file_of(&self, name: &Name) -> &str {
+        usize::from(name.file).checked_sub(1).and_then(|at| self.files.get(at)).map_or("", String::as_str)
+    }
+
+    /// The widget `name`: of two of one name, the later.
+    pub(crate) fn widget(&self, name: &str) -> Option<&WidgetWords> {
+        self.widgets.iter().rev().find(|widget| widget.name == name)
     }
 
     /// The name at byte `at` of `text`, the file compiled, and what it leads
@@ -238,6 +298,34 @@ impl WrittenNames {
         self.names.iter().filter(is_said).max_by_key(|found| (found.inside.map(|(first, _)| first), !found.is_of_variant))
     }
 
+    /// These names, and of `before` those that none here has: an earlier
+    /// compile of the same file.
+    ///
+    /// Needed while a file is typed in: half a line may hide the lines after it
+    /// from the compiler, and what they name would be offered no more until the
+    /// line is whole.
+    pub fn filled_from(&self, before: &WrittenNames) -> WrittenNames {
+        let mut all: WrittenNames = self.clone();
+        let is_new = |name: &&Name| !self.names.iter().any(|now| now.kind == name.kind && now.name == name.name);
+        for name in before.names.iter().filter(is_new) {
+            // The file's place among those of this compile.
+            let file: u16 = match before.file_of(name) {
+                "" => 0,
+                file => match all.files.iter().position(|listed| listed == file) {
+                    Some(at) => at as u16 + 1,
+                    None => {
+                        all.files.push(file.to_string());
+                        all.files.len() as u16
+                    }
+                },
+            };
+            all.names.push(Name { file, ..name.clone() });
+        }
+        all.widgets.extend(before.widgets.iter().filter(|widget| self.widget(&widget.name).is_none()).cloned());
+        all.colors = Arc::new(self.colors.filled_from(&before.colors));
+        all
+    }
+
     /// The colors the file's words stand for. Shared, for
     /// `Runtime::show_colors`.
     pub fn colors(&self) -> &Arc<ColorNames> {
@@ -259,6 +347,25 @@ pub fn name_in_line(line: &str, name: &str) -> Option<Range<usize>> {
     let is_word = |byte: Option<&u8>| byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
     let bytes: &[u8] = line.as_bytes();
     line.match_indices(name).map(|(at, _)| at..at + name.len()).find(|found| !is_word(bytes.get(found.end)) && !found.start.checked_sub(1).is_some_and(|before| is_word(bytes.get(before))))
+}
+
+/// What a widget's line and its block say to the line that places it.
+fn widget_words(name: &str, widget: &AstNode) -> WidgetWords {
+    let mut words: WidgetWords = WidgetWords { name: name.to_string(), root: String::new(), params: widget.params.iter().map(|param| (param.key.clone(), spell(&param.value))).collect(), signals: Vec::new() };
+    for item in &widget.children {
+        let AstItem::Node(line) = item else { continue };
+        if line.type_word == "signal" {
+            words.signals.extend(line.args.iter().filter_map(|signal| if let AstValue::Ident { word, .. } | AstValue::Call { name: word, .. } = signal { Some(word.clone()) } else { None }));
+        } else if line.type_word.starts_with(|first: char| first.is_ascii_uppercase()) || line.type_word == "choice" {
+            words.root = line.type_word.clone();
+        }
+    }
+    words
+}
+
+/// The kind or the widget that `node`, when it is a style, is for.
+fn style_is_for(node: &AstNode) -> String {
+    node.props.iter().find(|prop| prop.key == "for" && node.type_word == "style").and_then(|prop| prop.value.as_ident()).unwrap_or("").to_string()
 }
 
 /// The line an item starts on.
@@ -391,6 +498,11 @@ impl ColorNames {
     /// The color of the palette that `word` names: `red`, `surface`.
     pub fn word(&self, word: &str) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
         ColorNames::find(&self.words, word)
+    }
+
+    /// The colors of the palette, each with its word.
+    pub fn words(&self) -> impl Iterator<Item = (&str, Color_Straight_Srgb_4xU8_RGBA)> {
+        self.words.iter().map(|(word, color)| (word.as_str(), *color))
     }
 
     /// These colors, and of `before` the ones whose name has none here.

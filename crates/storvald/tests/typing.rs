@@ -52,7 +52,9 @@ impl Open {
     fn with(name: &str, files: &[(&str, &str)]) -> Open {
         let place: Place = Place::new(name, &[]);
         for (path, text) in files {
-            std::fs::write(place.folder.join(path), text).expect("the file can be written");
+            let path: PathBuf = place.folder.join(path);
+            std::fs::create_dir_all(path.parent().expect("a file is in a folder")).expect("the folder can be made");
+            std::fs::write(path, text).expect("the file can be written");
         }
         let program: Program<AppState> = place.start();
         Open { place, program }
@@ -198,6 +200,70 @@ impl Open {
     /// How many lines a link's are.
     fn underlines(&mut self, path: &str) -> usize {
         self.lines_under_letters(path, Epx(1.0)).len()
+    }
+
+    /// A press in the text of `path`, then the caret right after the first
+    /// `words` of it, at the end of what is written there.
+    fn caret_after(&mut self, path: &str, words: &str) {
+        self.press(path, FILE.code);
+        let at: usize = self.text(path).find(words).unwrap_or_else(|| panic!("no `{words}`")) + words.len();
+        self.in_file(path, |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(at)..SourceByte(at)));
+        frames_asked_for(&mut self.program);
+    }
+
+    /// The rows in view of the list under the caret of `path`, each as
+    /// "word note", the one that Tab writes after a `>`. None: no list shows.
+    fn offered(&mut self, path: &str) -> Vec<String> {
+        frames_asked_for(&mut self.program);
+        let list: RectEpx = self.rect(path, FILE.word_rows);
+        self.in_file(path, |_, host| {
+            let ui: &PageUi = host.ui;
+            let picked: Option<RectEpx> = ui.selected_keys(FILE.word_rows).first().and_then(|key| ui.row_for_key(FILE.word_rows, key)).zip(ui.layout()).map(|(row, layout)| layout.rect(row));
+            let mut rows: Vec<(RectEpx, String)> = Vec::new();
+            for draw in &ui.draws {
+                let Draw::Text { rect, text, .. } = draw else { continue };
+                let word: &str = ui.page.str(*text);
+                if !list.contains(rect.center()) || word.is_empty() {
+                    continue;
+                }
+                match rows.last_mut().filter(|(row, _)| (row.center().y - rect.center().y).0.abs() < 8.0) {
+                    Some((_, words)) => *words += &format!(" {word}"),
+                    None => rows.push((*rect, word.to_string())),
+                }
+            }
+            rows.sort_by(|(a, _), (b, _)| a.y.0.total_cmp(&b.y.0));
+            rows.into_iter().map(|(rect, words)| if picked.is_some_and(|picked| picked.contains(rect.center())) { format!("> {words}") } else { words }).collect()
+        })
+    }
+
+    /// What the lit row of that list does, as the list says it.
+    fn explained(&mut self, path: &str) -> String {
+        if self.rect(path, FILE.word_says).h > Epx::ZERO { self.words(path, FILE.word_says_text) } else { String::new() }
+    }
+
+    /// The line of the text of `path` that has the caret, with a `|` there.
+    fn line(&mut self, path: &str) -> String {
+        let text: String = self.text(path);
+        let caret: usize = self.in_file(path, |_, host| host.ui.lone_caret(FILE.code)).expect("one caret").0;
+        let start: usize = text[..caret].rfind('\n').map_or(0, |end| end + 1);
+        let end: usize = text[caret..].find('\n').map_or(text.len(), |length| caret + length);
+        format!("{}|{}", &text[start..caret], &text[caret..end])
+    }
+
+    /// Where a caret right after the first `words` of the text of `path` shows.
+    fn place_box(&mut self, path: &str, words: &str) -> RectEpx {
+        let at: usize = self.text(path).find(words).unwrap_or_else(|| panic!("no `{words}`")) + words.len();
+        self.in_file(path, |_, host| host.place_box(FILE.code, SourceByte(at))).expect("it is in view")
+    }
+
+    /// Waits until the page of `path` was made of the text as it is now.
+    fn until_names(&mut self, path: &str) {
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            frame(&mut self.program);
+        }
+        frames_asked_for(&mut self.program);
+        self.press(path, FILE.code);
     }
 
     /// The colors of the bars in the text of `path`, from the top.
@@ -1194,6 +1260,237 @@ fn colors_show_under_their_words() {
     }
 }
 
+/// The text of a page with an empty line in its Column, and a file it uses.
+const WORDS_FILE: &str = "uses \"look.gogo\"\nView menu {\n    Column main {\n        Label title text=\"Hello\"\n        \n    }\n}\n";
+
+/// The file those tests type in, and the end of the line before the empty one.
+const WORDS: &str = "menu.gogo";
+const WORDS_LINE: &str = "text=\"Hello\"\n        ";
+
+/// No list shows.
+const NONE: [&str; 0] = [];
+
+/// `WORDS_FILE`, with the caret on its empty line.
+fn words_open(name: &str) -> Open {
+    let mut open: Open = Open::with(name, &[("look.gogo", LOOK_FILE), (WORDS, WORDS_FILE)]);
+    open.show(WORDS);
+    frames_asked_for(&mut open.program);
+    open.caret_after(WORDS, WORDS_LINE);
+    open
+}
+
+/// Two letters of a word open a list of the words that fit, under the word;
+/// Down and Up go through it, Tab and Enter write the lit one, and what comes
+/// next opens at once. One Ctrl+Z takes a pick back.
+///
+/// Red when a key of the list moves the caret too, when a pick is written
+/// twice, or when the text is not typed in on after it.
+#[test]
+fn a_word_is_picked_from_the_list() {
+    let mut open: Open = words_open("typing_words");
+    assert_eq!(open.offered(WORDS), NONE);
+    open.type_words("L");
+    assert_eq!(open.offered(WORDS), NONE, "one letter");
+    open.type_words("a");
+    assert_eq!(open.offered(WORDS), ["> Layers", "Label"]);
+    assert_eq!(open.explained(WORDS), "Boxes over each other, each where its line says.");
+    // Under the line, the words of the rows under the word typed.
+    let (list, text): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.rect(WORDS, FILE.code));
+    let word: RectEpx = open.place_box(WORDS, "\"Hello\"\n        La");
+    assert!((list.y - word.bottom()).0.abs() < 1.0 && list.right() <= text.right() && list.x < word.x, "{list:?} under {word:?}");
+    open.key(Key::Down, Mods::NONE);
+    assert_eq!(open.offered(WORDS), ["Layers", "> Label"]);
+    assert_eq!(open.explained(WORDS), "Words to read.");
+    open.key(Key::Down, Mods::NONE);
+    assert_eq!(open.offered(WORDS), ["> Layers", "Label"], "around");
+    open.key(Key::Up, Mods::NONE);
+    open.key(Key::Tab, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Label|".to_string(), vec![]));
+    // All at once, as in a frame that took long.
+    open.type_words(" ok ha");
+    assert_eq!(open.offered(WORDS), ["> halign left, center, right"]);
+    open.key(Key::Tab, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Label ok halign=|");
+    assert_eq!(open.offered(WORDS), ["> left", "center", "right"]);
+    assert_eq!(open.explained(WORDS), "Where it is from left to right.");
+    open.key(Key::Down, Mods::NONE);
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Label ok halign=center|".to_string(), vec![]));
+    // The comma that is missing is written with it, and both go at one Ctrl+Z.
+    open.type_words(" font_co");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Label ok halign=center, font_color=|");
+    assert_eq!(open.offered(WORDS).first().map(String::as_str), Some("> $accent look.gogo"), "what comes next, with no letter");
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!(open.line(WORDS), "        Label ok halign=center font_co|");
+    assert_eq!(open.offered(WORDS), ["> font_color a color"], "as before the pick");
+    open.program.back();
+    open.key(Key::Char('z'), Mods::CTRL);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Label ok halign=center|".to_string(), vec![]), "taking back opens none");
+}
+
+/// The list goes away by Esc, by an arrow to the side, by a click, at a whole
+/// word's Enter, and with the keyboard; Ctrl+Space brings it back. Closed, its
+/// keys are the text's.
+///
+/// Red when the list stays with nothing typed, or keeps Down or Enter.
+#[test]
+fn the_list_of_words_closes() {
+    let mut open: Open = words_open("typing_words_close");
+    open.type_words("Pan");
+    assert_eq!(open.offered(WORDS), ["> Panel"]);
+    open.program.back();
+    assert_eq!(open.offered(WORDS), NONE, "Esc");
+    open.key(Key::Char(' '), Mods::CTRL);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Pan|".to_string(), vec!["> Panel".to_string()]), "no space is typed");
+    open.key(Key::Left, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Pa|n".to_string(), vec![]));
+    // The rest of the word after the caret goes too.
+    open.key(Key::Char(' '), Mods::CTRL);
+    open.key(Key::Tab, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Panel|");
+    // Backspace follows the word, and closes the list before two letters.
+    open.key(Key::Backspace, Mods::NONE);
+    open.key(Key::Backspace, Mods::NONE);
+    assert_eq!(open.offered(WORDS), NONE, "it opens none");
+    open.type_words("e");
+    assert_eq!(open.offered(WORDS), ["> Panel"]);
+    open.key(Key::Backspace, Mods::NONE);
+    open.key(Key::Backspace, Mods::NONE);
+    assert_eq!(open.offered(WORDS), ["> Panel", "ChildPage"]);
+    open.key(Key::Backspace, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        P|".to_string(), vec![]));
+    // A word that is whole, with others that go on from it: Enter is a new line.
+    open.key(Key::Backspace, Mods::NONE);
+    open.type_words("Tab");
+    open.key(Key::Char(' '), Mods::CTRL);
+    assert_eq!(open.offered(WORDS), ["> Tabs"]);
+    open.type_words("s");
+    assert_eq!(open.offered(WORDS), NONE, "the only one, typed whole");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        |");
+    open.type_words("List");
+    assert_eq!(open.offered(WORDS), NONE);
+    open.key(Key::Enter, Mods::NONE);
+    open.type_words("Panel width=8, corner_radius");
+    open.key(Key::Char(' '), Mods::CTRL);
+    assert_eq!(open.offered(WORDS).first().map(String::as_str), Some("> corner_radius a number"));
+    // With nothing open, Down and Up go through the text.
+    open.program.back();
+    open.key(Key::Up, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        List|");
+    // The keyboard goes to the find bar.
+    open.key(Key::Char(' '), Mods::CTRL);
+    open.key(Key::Backspace, Mods::NONE);
+    open.key(Key::Char(' '), Mods::CTRL);
+    assert_eq!(open.offered(WORDS).first().map(String::as_str), Some("> List"));
+    open.key(Key::Char('f'), Mods::CTRL);
+    assert_eq!(open.offered(WORDS), NONE, "the keyboard is elsewhere");
+}
+
+/// A press on a row writes its word: the text has the keyboard again, and the
+/// file is not saved, as nobody left it.
+///
+/// Red when the press saves half a line, or the next letter goes nowhere.
+#[test]
+fn a_word_is_picked_with_the_mouse() {
+    let mut open: Open = words_open("typing_words_mouse");
+    open.type_words("La");
+    assert_eq!(open.offered(WORDS), ["> Layers", "Label"]);
+    let at: PointEpx = {
+        let list: RectEpx = open.rect(WORDS, FILE.word_rows);
+        PointEpx { x: list.x + Epx(30.0), y: list.y + Epx(36.0) }
+    };
+    open.click(at, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Label|".to_string(), vec![]));
+    assert_eq!(open.unsaved(), [WORDS]);
+    open.type_words(" title2");
+    assert_eq!(open.line(WORDS), "        Label title2|", "typed in on");
+    // A press beside it closes it.
+    open.type_words(" wi");
+    assert_eq!(open.offered(WORDS), ["> width a number, fill, hug", "min_width a number", "max_width a number, fill"]);
+    let first: PointEpx = open.point_of(WORDS, "uses");
+    open.click(first, Mods::NONE);
+    assert_eq!(open.offered(WORDS), NONE);
+}
+
+/// The names of the file and of those it uses, also while a line half typed
+/// hides them from the compiler; the files of the project in quotes.
+///
+/// Red when a color shows no square, or a pick writes a path the page does
+/// not find.
+#[test]
+fn names_and_files_are_picked_from_the_list() {
+    let svg: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8H0z\"/></svg>";
+    let mut open: Open = Open::with("typing_words_names", &[("look.gogo", LOOK_FILE), (WORDS, WORDS_FILE), ("dot.svg", svg), ("art/play.svg", svg), ("notes.txt", "Pa\n")]);
+    open.show(WORDS);
+    frames_asked_for(&mut open.program);
+    open.caret_after(WORDS, WORDS_LINE);
+    open.type_words("Label a font_color=");
+    assert!(open.offered(WORDS).is_empty() || open.offered(WORDS)[0].contains("accent"), "{:?}", open.offered(WORDS));
+    open.type_words("$");
+    assert_eq!(open.offered(WORDS), ["> accent look.gogo"]);
+    assert_eq!(open.explained(WORDS), "#5B8CFF");
+    open.key(Key::Tab, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Label a font_color=$accent|");
+    open.key(Key::Enter, Mods::NONE);
+    open.type_words("Image b source=\"");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.offered(WORDS), ["> art/play.svg", "dot.svg"]);
+    open.type_words("pl");
+    open.key(Key::Tab, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Image b source=\"res://art/play.svg\"|");
+    open.until_names(WORDS);
+    let play: PointEpx = open.point_of(WORDS, "play.svg");
+    open.hover(play, Mods::CTRL);
+    assert_eq!(open.underlines(WORDS), 1, "the page finds it");
+    // A file that is no `.gogo` file has no list, with Ctrl+Space neither.
+    open.show("notes.txt");
+    open.press("notes.txt", FILE.code);
+    open.key(Key::End, Mods::CTRL);
+    open.type_words("La");
+    open.key(Key::Char(' '), Mods::CTRL);
+    assert_eq!(open.offered("notes.txt"), NONE);
+}
+
+/// Words that were pasted open no list, nor do the words of a text. Over the
+/// line where there is no room under it.
+#[test]
+fn where_the_list_of_words_shows() {
+    let mut open: Open = words_open("typing_words_where");
+    open.program.paste("Lab");
+    frames_asked_for(&mut open.program);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Lab|".to_string(), vec![]), "pasted");
+    open.type_words("e");
+    assert_eq!(open.offered(WORDS), ["> Label"]);
+    open.type_words("l x text=\"wi");
+    assert_eq!(open.offered(WORDS), NONE, "the words of a text");
+    let lines: String = (0..60).map(|line| format!("        Label line{line} text=\"Line\"\n")).collect();
+    let page: String = WORDS_FILE.replacen("        \n", &format!("        \n{lines}"), 1);
+    let mut open: Open = Open::with("typing_words_over", &[("look.gogo", LOOK_FILE), (WORDS, &page)]);
+    open.show(WORDS);
+    frames_asked_for(&mut open.program);
+    open.caret_after(WORDS, "Label line21 text=\"Line\"");
+    open.type_words(" ma");
+    assert!(open.offered(WORDS).len() > 5);
+    let (list, word): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.place_box(WORDS, "line21 text=\"Line\""));
+    assert!((list.bottom() - word.y).0.abs() < 1.0 && list.y >= open.rect(WORDS, FILE.code).y, "{list:?} over {word:?}");
+    // It goes with its line as the text scrolls, and away when that is out of
+    // view.
+    let middle: PointEpx = open.rect(WORDS, FILE.code).center();
+    open.program.mouse_moved(middle, 30.0, Mods::NONE);
+    open.program.wheel(middle, -1.0, Mods::NONE);
+    frames_asked_for(&mut open.program);
+    let (list, word): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.place_box(WORDS, "line21 text=\"Line\""));
+    assert!(!open.offered(WORDS).is_empty() && ((list.bottom() - word.y).0.abs() < 1.0 || (list.y - word.bottom()).0.abs() < 1.0), "{list:?} at {word:?}");
+    let bottom: PointEpx = PointEpx { x: middle.x, y: open.rect(WORDS, FILE.code).bottom() - Epx(8.0) };
+    for _ in 0..12 {
+        open.program.wheel(bottom, -3.0, Mods::NONE);
+        frames_asked_for(&mut open.program);
+    }
+    assert_eq!(open.offered(WORDS), NONE);
+}
+
 /// A file's words have the colors of its language, known by its name, and
 /// keep them while it is typed in; Ctrl+/ puts that language's comment. A
 /// Markdown file being edited has its headings in color; a file of no language
@@ -1294,6 +1591,31 @@ fn names_and_colors_are_drawn() {
     open.hover(card, Mods::CTRL);
     let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/names_gogo.png"));
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+}
+
+/// Draws the list under the caret, for a person to look at it
+/// (`target/pictures/words_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn the_list_of_words_is_drawn() {
+    let lines: String = (0..40).map(|line| format!("        Label line{line} text=\"Line {line}\"\n")).collect();
+    let page: String = WORDS_FILE.replacen("        \n", &format!("        \n{lines}        \n"), 1).replacen("\"Line 21\"\n", "\"Line 21\"\n        \n", 1);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let typed: [(&str, &str, &str); 4] = [
+        ("kinds", "text=\"Hello\"\n        ", "Pa"),
+        ("properties", "text=\"Hello\"\n        ", "Label font_size=12 co"),
+        ("colors", "text=\"Hello\"\n        ", "Label font_color=$"),
+        ("over", "text=\"Line 21\"\n        ", "Label ma"),
+    ];
+    for (name, after, words) in typed {
+        let mut open: Open = Open::with(&format!("typing_words_{name}"), &[("look.gogo", LOOK_FILE), ("menu.gogo", &page)]);
+        open.show("menu.gogo");
+        open.caret_after("menu.gogo", after);
+        open.type_words(words);
+        assert!(!open.offered("menu.gogo").is_empty(), "{name}");
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("words_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    }
 }
 
 /// Draws a file of each of many languages, for a person to look at their

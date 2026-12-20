@@ -120,7 +120,7 @@ pub(crate) fn is_event_word(word: &str) -> bool {
 /// Events of a pointer as the device reports it, for a box the program's
 /// code handles itself. Each needs `interactive=true` on the same node
 /// (G0073) and goes on a passive box (G0072).
-const RAW_POINTER_EVENTS: &[&str] = &["pointer", "pointer_multi", "hover", "wheel"];
+pub(crate) const RAW_POINTER_EVENTS: &[&str] = &["pointer", "pointer_multi", "hover", "wheel"];
 
 /// The extensions the build embeds (`build_pages` collects every literal
 /// carrying one) — a literal naming one must write the `res://` scheme
@@ -130,7 +130,7 @@ pub(crate) const IMAGE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg", ".svg"];
 pub(crate) const FONT_EXTS: &[&str] = &[".ttf", ".otf"];
 /// The pictures an `atlas` cuts into slices: ones made of pixels. An SVG
 /// has none until it is drawn, at the size it is shown.
-const ATLAS_PICTURE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg"];
+pub(crate) const ATLAS_PICTURE_EXTS: &[&str] = &[".png", ".jpg", ".jpeg"];
 
 /// Which of the three `atlas` forms a line is: a grid (`cell=`), named
 /// slices (a block or a `from=` import), or the whole picture.
@@ -1507,7 +1507,7 @@ struct PendingSentence {
     line: u32,
 }
 
-fn spell(v: &AstValue) -> String {
+pub(crate) fn spell(v: &AstValue) -> String {
     let suffixes = |opacity: &Option<f32>, pos: &Option<f32>| {
         let mut s = String::new();
         if let Some(o) = opacity {
@@ -1521,7 +1521,8 @@ fn spell(v: &AstValue) -> String {
     match v {
         AstValue::Bool(b) => b.to_string(),
         AstValue::Num { value, unit } => format!("{value}{unit}"),
-        AstValue::Color { rgba, opacity, pos } => format!("#{:02X}{:02X}{:02X}{:02X}{}", rgba[0], rgba[1], rgba[2], rgba[3], suffixes(opacity, pos)),
+        AstValue::Color { rgba: [r, g, b, 255], opacity, pos } => format!("#{r:02X}{g:02X}{b:02X}{}", suffixes(opacity, pos)),
+        AstValue::Color { rgba: [r, g, b, a], opacity, pos } => format!("#{r:02X}{g:02X}{b:02X}{a:02X}{}", suffixes(opacity, pos)),
         AstValue::Str { text, .. } => format!("\"{text}\""),
         AstValue::Rich { text, .. } => format!("rich\"{text}\""),
         AstValue::Ref { name, opacity, pos } => format!("${name}{}", suffixes(opacity, pos)),

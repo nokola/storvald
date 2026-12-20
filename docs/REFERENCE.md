@@ -2611,6 +2611,17 @@ View home {
   leads to. `written_names.colors()` says what color each `$value` and each
   palette word is. Storvald's Ctrl+click and the bars under its colors read
   them.
+- **What fits at a place.** `written_names.completions(text, byte, files)`
+  is the list an editor opens under the caret: the kinds and the words that
+  start a line there, the properties of the line's kind, a property's words,
+  the file's own styles, values, anims and boxes, and the files a text in
+  quotes can name (`files` gives them: gogo looks in no folder). Each
+  `Completion` has its `word`, a `note`, one sentence of what it does
+  (`explained`), and what a pick writes; `edits(row)` is that as changes of
+  the text, with the comma that is missing before a property. The text may
+  be half a line, as a person types it. The names are those of the last
+  compile: `filled_from(before)` keeps the ones that a mistake hides. `None`
+  in a comment, a number and the words of a `text=`.
 
 ### Surface
 
@@ -5939,6 +5950,12 @@ host.frame(0.0);
   takes it away. In TurboDot `host.letter_at(NAMES.code, at)` with
   `host.device.mouse_at()` and `host.device.mods()`, in `Page::frame`: so
   Storvald makes the name under the mouse a link while Ctrl is held.
+- **A box at a word.** `Runtime::lone_caret(node)` says where the caret of a
+  text that is typed in is, and `Runtime::place_box(..)` where a place of the
+  text shows, as high as its row, `None` out of view. In TurboDot
+  `host.ui.lone_caret(NAMES.code)` and `host.place_box(NAMES.code, place)`,
+  in `Page::after_layout`: so Storvald puts the list of words that fit under
+  the word typed.
 - **A picture alone in its paragraph is a block**, as wide as the text at
   most, where its text theme's `picture halign=` puts it (left
   unwritten). Its height is guessed from its size once known. One that

@@ -1905,6 +1905,13 @@ ideas, and what the code says:
     Against `221b52a`, the last push before the squares, no count rose by
     more than 0.4 %. PENDING - nothing to repair; a look at `matches_with` in
     PF17's pass.
+  - RED 2026-12-20, GitHub's run of `a74fb9a` (gogo's `DropDown`), against
+    `8192bb7`: 14 counts, a scroll step +0.94 % (3,319,153 to 3,350,411), the
+    first frame of the list page +0.67 % (16,950,111 to 17,064,052), a text
+    changed +0.68 %. The cause: `Resolved::prop_by_id` (+7 %) and
+    `kind_default_of`, which ask at each look-up whether the box is a row of
+    a `DropDown` (`Node::themed_kind`). To try in PF17's pass: the node keeps
+    that kind as a field, written once when the page is made.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

@@ -5974,6 +5974,18 @@ impl Runtime {
         Some(SourceByte(kept.selected()?.0.0.min(kept.text().len())))
     }
 
+    /// Where the caret of the Document `node` is in its text, when it is
+    /// typed in with one caret and nothing selected.
+    ///
+    /// Needed by code that offers what fits there: with words selected, or
+    /// with several carets, one place says nothing of the others.
+    pub fn lone_caret(&self, node: impl NodeName) -> Option<SourceByte> {
+        let node: NodeId = node.node();
+        let editing: &crate::document::edit::Editing = self.document_sources.iter().find(|kept| kept.node == node)?.edit.as_deref()?;
+        let [caret] = editing.text.carets() else { return None };
+        (!editing.has_selection()).then(|| caret.head())
+    }
+
     /// Selects the text between `places` in the Document `node` and
     /// brings it into view: where it shows when it shows whole, else a
     /// third down from the view's top. On the next frame's layout, which
@@ -6118,6 +6130,21 @@ impl Runtime {
         }
         let (font, _, _, _): (StrId, Epx, Epx, Epx) = view.rows_look();
         view.letter_at(at - rect.origin(), (font != NO_STR).then(|| &*page.strings[font]), &page.rich_texts, text)
+    }
+
+    /// Where a caret at `place` of the text of the Document `node`, which is
+    /// typed in, shows in the page, by its last layout (`rects`).
+    ///
+    /// Returns `None` while that is scrolled out of view.
+    pub fn place_box(&self, page: &Page, rects: &[RectEpx], node: impl NodeName, place: SourceByte, text: &dyn TextMeasure) -> Option<RectEpx> {
+        let node: NodeId = node.node();
+        let editing: &crate::document::edit::Editing = self.document_sources.iter().find(|kept| kept.node == node)?.edit.as_deref()?;
+        let view = page.documents.iter().find(|view| view.node == node)?;
+        let rect: RectEpx = *rects.get(node.index())?;
+        let (font, _, _, _): (StrId, Epx, Epx, Epx) = view.rows_look();
+        let shown: RectEpx = view.place_rect(editing.text.text(), place, (font != NO_STR).then(|| &*page.strings[font]), text)?;
+        let shown: RectEpx = RectEpx { x: rect.x + shown.x, y: rect.y + shown.y, ..shown };
+        (shown.bottom() > rect.y && shown.y < rect.bottom()).then_some(shown)
     }
 
     /// The `on:select` events of the Documents whose selection the last

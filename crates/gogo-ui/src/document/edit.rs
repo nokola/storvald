@@ -709,6 +709,18 @@ impl DocumentView {
         CaretRow { block: self.block_of(caret.row_place()), y, h }
     }
 
+    /// Where a caret at `place` of `text`, the Document's, shows, in the
+    /// Document's own space by the last lay-out. `font`: the Document's, by
+    /// its key. `None` when its line is not among those shown.
+    pub(crate) fn place_rect(&self, text: &str, place: SourceByte, font: Option<&str>, measure: &dyn TextMeasure) -> Option<RectEpx> {
+        let place: RowPlace = RowPlace::new(place);
+        let line: usize = self.block_of(place);
+        let words: RectEpx = self.shown.iter().find(|shown| shown.index as usize == line)?.words;
+        let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line), Epx::ZERO);
+        let rect: RectEpx = rows.caret_rect(text, place);
+        Some(RectEpx { x: self.text_origin.x + words.x + rect.x, y: self.text_origin.y - self.scroll + words.y + rect.y, ..rect })
+    }
+
     /// Marks what the carets of `editing` select in the lines shown, and
     /// places the carets and the line under the letters being composed. The
     /// carets show when `are_carets_shown`.

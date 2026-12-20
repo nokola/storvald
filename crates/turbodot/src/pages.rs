@@ -903,6 +903,9 @@ pub struct PageUi {
     /// The boxes of this page that say their child page's size class, with
     /// that class (`set_child_page_class`).
     child_classes: Vec<(NodeId, ScreenClass)>,
+    /// The keys the page hears before the control that has the keyboard
+    /// (`hear_first`).
+    pub(crate) first_keys: Vec<gogo_ui::Key>,
     /// The boxes of this page whose child page's layouts it hears of
     /// (`hear_layouts_of`).
     heard: Vec<NodeId>,
@@ -1041,6 +1044,7 @@ impl PageUi {
             screen: None,
             child_sizes: Vec::new(),
             child_classes: Vec::new(),
+            first_keys: Vec::new(),
             heard: Vec::new(),
             marks: Vec::new(),
             explained: None,
@@ -1277,6 +1281,19 @@ impl PageUi {
     pub fn child_page_class(&self, node: impl NodeName) -> Option<ScreenClass> {
         let node: NodeId = node.node();
         self.child_classes.iter().find(|(of, _)| *of == node).map(|(_, class)| *class)
+    }
+
+    /// From now on the page hears each of `keys`, pressed with no Ctrl, Alt or
+    /// Shift, before the control of it that has the keyboard, as a shortcut
+    /// (`Page::shortcut`): one it returns false for goes on to the control.
+    /// `&[]`: none any more.
+    ///
+    /// Needed by a page that shows a list beside a text while it is typed in:
+    /// Down and Enter are the list's as long as it is open, every letter stays
+    /// the text's.
+    pub fn hear_first(&mut self, keys: &[gogo_ui::Key]) {
+        self.first_keys.clear();
+        self.first_keys.extend_from_slice(keys);
     }
 
     /// Marks each box of `marks`: a line around it and a tint over it, as

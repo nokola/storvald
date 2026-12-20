@@ -35,6 +35,7 @@ mod check_look;
 mod child_page;
 mod choice_picks;
 mod code_links;
+mod completion;
 mod diag_file;
 mod divider;
 mod document_edit;

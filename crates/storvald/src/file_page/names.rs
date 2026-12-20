@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use turbodot::gogo::{ColorNames, LinkId, Mods, SourceByte};
+use turbodot::gogo::{ColorNames, FileSort, LinkId, Mods, SourceByte};
 use turbodot::prelude::*;
 
 use super::{FilePage, NAMES};
@@ -54,6 +54,7 @@ impl FilePage {
             self.names.colors = colors;
             self.show_colors(host);
         }
+        self.take_completion_names(&found);
         self.names.found = Some(found);
         self.forget_link(host);
     }
@@ -109,6 +110,18 @@ impl FilePage {
             self.go_to_name(host, place);
         }
         true
+    }
+
+    /// The files of the project of `sort` that a line of `text`, the file's,
+    /// can name, as it writes them. None until the project was looked through.
+    pub(super) fn files_to_name(&self, host: &mut Host<AppState>, sort: FileSort, text: &str) -> Vec<String> {
+        let mut named: Vec<String> = Vec::new();
+        host.with_parent_page(|project: &mut ProjectPage, _| {
+            if let Some((found, files)) = self.names.found.as_ref().zip(project.every_file()) {
+                named = found.files_to_name(sort, text, files);
+            }
+        });
+        named
     }
 
     /// Selects the name on the line that writes it, or opens the file it names,

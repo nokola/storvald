@@ -11,6 +11,7 @@
 //! A text is typed in where it shows, a Markdown file after "Edit"
 //! (`editing`).
 
+mod completing;
 mod editing;
 mod names;
 mod replace;
@@ -35,6 +36,7 @@ use crate::sessions::stamp_now;
 use crate::system_set::{carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
+use completing::Completing;
 use editing::Trouble;
 use names::Names;
 use replace::{GoToLine, line_places};
@@ -492,6 +494,8 @@ pub struct FilePage {
     line_due: Option<LineToShow>,
     /// The names in a `.gogo` file.
     names: Names,
+    /// The list of words that fit at its caret.
+    completing: Completing,
     /// The file's pane was picked while its text did not show yet: the
     /// text takes the keyboard once it does (`take_keyboard`).
     is_keyboard_due: bool,
@@ -516,7 +520,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1121,16 +1125,20 @@ impl Page<AppState> for FilePage {
         self.follow_file(host, wait);
         self.find_again(host);
         self.follow_ctrl(host);
+        // The text may have scrolled under it.
+        self.place_words(host);
         self.keep_in_time(host, dt_sec);
     }
 
     /// Another tab or another page shows in its place.
     fn covered(&mut self, host: &mut Host<AppState>) {
+        self.close_words(host);
         self.save(host);
     }
 
     /// Another program has the keyboard.
     fn focus_lost(&mut self, host: &mut Host<AppState>) {
+        self.close_words(host);
         self.save(host);
     }
 
@@ -1155,9 +1163,13 @@ impl Page<AppState> for FilePage {
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
     /// goes to a line, Ctrl+S saves, Ctrl+Shift+V turns a Markdown file to its
-    /// text as it is written and back. F12 goes to where the name at the caret
-    /// is written, in a `.gogo` file.
+    /// text as it is written and back. In a `.gogo` file F12 goes to where the
+    /// name at the caret is written, and Ctrl+Space shows what fits there; the
+    /// list that shows hears its keys here.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if mods == Mods::NONE && self.key_in_words(host, key) {
+            return true;
+        }
         if key == Key::F(12) && mods == Mods::NONE && self.shows_text {
             return self.go_to_name_at_caret(host);
         }
@@ -1173,13 +1185,18 @@ impl Page<AppState> for FilePage {
                 self.save(host);
             }
             ('v', true) if self.is_markdown_file => self.show_source(host, self.is_markdown),
+            (' ', false) => return self.ask_for_words(host),
             _ => return false,
         }
         true
     }
 
-    /// Back (Esc) closes "Go to line", then the find bar.
+    /// Back (Esc) closes the list of words at the caret, then "Go to line",
+    /// then the find bar.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.close_words(host) {
+            return Back::Stay;
+        }
         if self.close_go_to_line(host, false) {
             return Back::Stay;
         }
@@ -1207,10 +1224,13 @@ impl Page<AppState> for FilePage {
             go_to_line.is_focus_due = false;
             host.focus(NAMES.line_text);
         }
-        let Some(find) = self.find.as_mut().filter(|find| find.is_focus_due) else { return };
-        find.is_focus_due = false;
-        host.focus(NAMES.find_text);
-        host.ui.input.select_all(&host.ui.page, &mut host.ui.runtime);
+        if let Some(find) = self.find.as_mut().filter(|find| find.is_focus_due) {
+            find.is_focus_due = false;
+            host.focus(NAMES.find_text);
+            host.ui.input.select_all(&host.ui.page, &mut host.ui.runtime);
+        }
+        // Last: a field above may have taken the keyboard.
+        self.follow_caret(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -1258,12 +1278,19 @@ impl Page<AppState> for FilePage {
                     self.close_go_to_line(host, true);
                 }
             }
-            Handler::CodeTyped => self.text_changed(host),
+            Handler::CodeTyped => {
+                self.text_changed(host);
+                self.note_typed();
+            }
             // The keyboard left the text: for another tab, another pane, a
             // chat with Claude.
             Handler::CodeLeft => {
-                self.save(host);
+                if !self.is_mouse_on_words(host) {
+                    self.close_words(host);
+                    self.save(host);
+                }
             }
+            Handler::WordPressed(word) => self.word_pressed(host, &word),
             Handler::EditToggled => self.show_source(host, self.is_markdown),
             Handler::MineKept => self.answer(host, Keep::Mine),
             Handler::TheirsTaken => self.answer(host, Keep::Theirs),
@@ -1278,6 +1305,7 @@ impl Page<AppState> for FilePage {
             // The selection of the text moved: the preview outlines the
             // boxes its line makes.
             Handler::CodeSelected => {
+                self.follow_caret(host);
                 if self.has_preview {
                     let line: Option<u32> = FilePage::selected_line(host);
                     host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| preview.show_line(host, line));

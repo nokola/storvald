@@ -117,7 +117,7 @@ sub-line.
 | id | What the person gets | Status |
 |---|---|---|
 | GT21 | **The preview follows the typing**, 0.15 s after a key, unsaved text of the files it `uses` too. An error waits for 1.5 s with no key, so the `But` of `Button` is no news; a text that is right again shows at once (panel:778) | <span style='color:orange'>LATER</span> |
-| GT22 | **Completion** that knows the place: a kind's own properties first, then the rest; a property's words; the file's own styles, colors and animations; file names in `uses` (assist:555) | <span style='color:red'>TODO</span> DECIDED 2026-12-20 (the user: "yes" to all four questions), after GT72 and GT71: the design is [below](#completion-gt22-the-design-for-review). Was LATER; the user, 2026-12-19: "design for 3" |
+| GT22 | **Completion** that knows the place: a kind's own properties first, then the rest; a property's words; the file's own styles, colors and animations; file names in `uses` (assist:555) | <span style='color:orange'>PENDING</span> - the user's eyes on it. BUILT 2026-12-20, steps GT22.1 to GT22.4, as designed below; what came out otherwise is listed under "In steps". gogo `WrittenNames::completions`, `Runtime::lone_caret`, `Runtime::place_box`; TurboDot `PageUi::hear_first`, `Host::place_box`; Storvald `src/file_page/completing.rs`. Checks: `crates/gogo-ui/tests/completion.rs` (every word offered is put in a file and the compiler takes it, and each says what it does), `a_word_is_picked_from_the_list` and the four tests after it in `crates/storvald/tests/typing.rs`; pictures `target/pictures/words_*.png`. DECIDED 2026-12-20 (the user: "yes" to all four questions), after GT72 and GT71: the design is [below](#completion-gt22-the-design-for-review). Was LATER; the user, 2026-12-19: "design for 3" |
 | GT23 | **A color picker** that writes into the text as the color was written: a name stays a name when its opacity alone changes, and a whole drag is one undo. The file's own colors are beside it (panel:2276) | <span style='color:orange'>LATER</span> |
 | GT24 | **Format** moves the starts of lines only, at each save and paste. What was lined up by hand inside a line stays (`editor/gogo_format.gd`) | <span style='color:orange'>LATER</span> |
 | GT25 | **Apply a fix** an error offers, as one undo (panel:4153) | <span style='color:orange'>LATER</span> |
@@ -128,8 +128,7 @@ sub-line.
 ## Completion (GT22): the design, for review
 
 <span style='color:deepskyblue'>DECIDED</span> 2026-12-20 (the user, of the four questions below: "yes"). Written
-2026-12-19 (the user: "do 1, 2, design for 3"). Nothing of it is built but
-the list of names it reads, which came with GT16 and GT17.
+2026-12-19 (the user: "do 1, 2, design for 3"). Built 2026-12-20.
 
 ### What the person sees
 
@@ -240,10 +239,32 @@ for every kind into a file, and the compiler must take each one.
 
 | id | What | Status |
 |---|---|---|
-| GT22.1 | The list, its keys, and the names: `$`, `.`, `go(`, `play(`, the words of a property | <span style='color:red'>TODO</span> |
-| GT22.2 | Kinds, widgets, properties and events, with the `=` and the missing comma | <span style='color:red'>TODO</span> |
-| GT22.3 | Files in quotes | <span style='color:red'>TODO</span> |
-| GT22.4 | The line that explains the row picked, and a sentence for each word that has none | <span style='color:red'>TODO</span> |
+| GT22.1 | The list, its keys, and the names: `$`, `.`, `go(`, `play(`, the words of a property | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+| GT22.2 | Kinds, widgets, properties and events, with the `=` and the missing comma | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+| GT22.3 | Files in quotes | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+| GT22.4 | The line that explains the row picked, and a sentence for each word that has none | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+
+Otherwise than designed, for the user's review:
+
+- How well a word fits comes before its group: `Label a wi` gives `width`,
+  then `min_width`. By group first, a part of `font_size` came before the
+  whole start of `size`. A word typed whole is the first of all, so Enter
+  after `$ink` never writes `$ink_dim`.
+- Letters in order (`fsz`) need three letters and the word's own first one:
+  two letters are in most words.
+- Right after a kind (`Button ok`) a name may be typed, so only words that
+  begin with the letters are offered there.
+- The line that explains is a sentence of a list of its own
+  (`crates/gogo-ui/src/completion/explained.rs`), one for each word of
+  gogo's: the first sentence of a card is a paragraph long. Under the words
+  of a property (`left`, `center`) is what the property does.
+- The list is a box of the file's page, not a `Popup`: it stands on the line
+  where there is no room under it, and Esc closes it before the find bar.
+- A value of a widget's own `$parameter`, and a color, say themselves at the
+  row's right or under the list, whichever the file's name leaves free.
+- In quotes `uses` and `page=` start at the project's `ui` folder around the
+  file, and `res://` where the file's other pictures are found from. Files
+  that git ignores are not offered.
 
 Not in it: whole lines made for you (a `Button` with its `text=` and
 `on:activate=`), and other languages. The list, its keys and its looks would

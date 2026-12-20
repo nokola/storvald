@@ -145,6 +145,12 @@ impl PageUi {
         self.runtime.source_of(node)
     }
 
+    /// As `Runtime::lone_caret`: where the caret of the Document `node` is in
+    /// its text, when it has one caret and nothing selected.
+    pub fn lone_caret(&self, node: impl NodeName) -> Option<gogo_ui::SourceByte> {
+        self.runtime.lone_caret(node)
+    }
+
     /// As `Runtime::edit_text`: changes places of the text of the Document
     /// `node`, in one step of undo. The places are of `source_of`, in any
     /// order.

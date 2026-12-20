@@ -2725,8 +2725,14 @@ impl<A: App> Program<A> {
     /// its page's.
     ///
     /// Returns whether a page took it. Another key with neither Ctrl nor Alt
-    /// asks no page.
+    /// asks no page, but for one that the page with the keyboard hears first
+    /// (`PageUi::hear_first`).
     pub fn shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        if let Some(id) = self.stack.focused().filter(|id| mods == Mods::NONE && self.stack.get(*id).first_keys.contains(&key)) {
+            let is_taken: bool = self.call(id, |page, host| page.shortcut(host, key, mods));
+            self.carry_out_requests();
+            return is_taken;
+        }
         if !(mods.ctrl || mods.alt || matches!(key, Key::F(_))) {
             return false;
         }

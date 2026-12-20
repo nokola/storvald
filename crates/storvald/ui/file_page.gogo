@@ -9,6 +9,12 @@ text_theme FileText {
     link font_color=$accent
 }
 
+// A word of the list at the caret: the lit one is the one Tab writes.
+style WordRow for=ListItem, padding_left=8, padding_right=8, corner_radius=4 {
+    when hovered background=$hover
+    when selected background=$pick
+}
+
 View filePage background=$back {
     Column width=fill, height=fill {
         // Over a rule, a fact or a skill for every project on the PC
@@ -92,6 +98,32 @@ View filePage background=$back {
                         // it is written, "Done" as it reads. Ctrl+Shift+V too.
                         Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,
                             halign=right, valign=top, margin_top=8, margin_right=20, visibility=gone, on:activate=EditToggled
+                        // At the caret of a `.gogo` file while a word is
+                        // typed, the words that fit there, and what the lit
+                        // one does: Up and Down go through them, Tab or Enter
+                        // writes the lit one, a press any. The code places it
+                        // (`src/file_page/completing.rs`).
+                        Column wordBox width=380, padding=5, halign=left, valign=top, background=$side,
+                            border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
+                            List wordRows select=one, row_height=24, width=fill, height=hug, max_height=240 {
+                                empty { }
+                                repeat words as $row by $row.word {
+                                    ListItem .WordRow, on:press=WordPressed {
+                                        Row width=fill, height=fill, spacing=8 {
+                                            Rectangle 10x10, color=$row.color, corner_radius=2, valign=center, visibility=$row.shows_color
+                                            Label text=$row.word, font="res://assets/Roboto Mono Regular.ttf", font_size=13, font_color=$ink, valign=center
+                                            Label text=$row.note, width=fill, clip_text=end, horizontal_alignment=right, font_size=12, font_color=$dim, valign=center
+                                        }
+                                    }
+                                }
+                            }
+                            Column wordSays width=fill, padding_top=5, visibility=gone {
+                                Rectangle width=fill, height=1, color=$rule
+                                Panel width=fill, padding=8, padding_top=6, padding_bottom=4 {
+                                    Label wordSaysText text="", width=fill, wrap=true, font_size=12, font_color=$dim
+                                }
+                            }
+                        }
                     }
                 }
                 Splitter split color=$rule, visibility=gone

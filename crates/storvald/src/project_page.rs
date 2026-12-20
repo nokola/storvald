@@ -430,6 +430,12 @@ impl ProjectPage {
         }
     }
 
+    /// Every file of the project but what git ignores, by its path. `None`
+    /// until the project was looked through.
+    pub(crate) fn every_file(&self) -> Option<&HashSet<String>> {
+        self.todo_files.as_ref().map(|found| &found.every_file)
+    }
+
     /// Shows the Ctrl+P box, empty, with the files opened last.
     fn open_go_to(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.go_to_text, "");

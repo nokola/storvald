@@ -310,6 +310,19 @@ impl<'a, A: 'static> Host<'a, A> {
         ui.runtime.letter_at(&ui.page, ui.kept.rects(), node, at, &measure)
     }
 
+    /// Where a caret at `place` of the text of the Document `node`, which is
+    /// typed in, shows in the page, as last laid out: as high as its row.
+    ///
+    /// Needed by a page that shows a box under a word of the text: the words
+    /// that fit there.
+    ///
+    /// Returns `None` while that is scrolled out of view.
+    pub fn place_box(&self, node: impl gogo_ui::NodeName, place: gogo_ui::SourceByte) -> Option<gogo_ui::RectEpx> {
+        let ui: &PageUi = self.ui;
+        let measure = gogo_text::EpxMeasure { engine: self.fonts.text, px_per_epx: ui.laid_out_px_per_epx(), font: None, images: self.assets.images.sizes() };
+        ui.runtime.place_box(&ui.page, ui.kept.rects(), node, place, &measure)
+    }
+
     /// Calls `call` now with child page in box `node` of this page, when
     /// its struct is a `P`. Allocates nothing.
     ///
@@ -996,6 +1009,9 @@ pub trait Page<A = ()>: Sized + 'static {
     /// Needed so a page has shortcuts of its own while one of its controls
     /// or a page it holds has the keyboard: a press in a text gives the
     /// text the keyboard, and Ctrl+F there is the page's.
+    ///
+    /// A key that the page asked to hear first (`PageUi::hear_first`) comes
+    /// here too, with nothing held, and to this page alone.
     ///
     /// Returns whether the page took the key: no other page hears it, and
     /// no control. Unless a page writes it, none does.
