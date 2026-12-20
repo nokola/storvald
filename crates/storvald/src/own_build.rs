@@ -30,6 +30,10 @@ const QUIET: Duration = Duration::from_secs(2);
 /// How many lines of a failed build's errors are kept.
 const ERROR_LINES: usize = 20;
 
+/// Where Storvald's page files are in its sources: a release build follows
+/// them too, once the sources are open (`Files::follow_page_files`).
+pub const PAGE_FILES: &str = "crates/storvald/ui";
+
 /// Whether `folder` holds Storvald's own sources: the manifest of its crate.
 ///
 /// WARNING: reads a file: call it once, not at each frame.

@@ -507,6 +507,18 @@ impl Follows {
     pub(crate) fn of_built(built: &StaticPage) -> Follows {
         Follows { built_at: built as *const StaticPage as usize, ..Follows::default() }
     }
+
+    /// Has the page's next `refresh` compare it with its file, though no
+    /// change was counted since its last.
+    ///
+    /// Needed by a host that hands its open pages to a new reloader, of
+    /// another folder: that one counts its changes from the start again,
+    /// so a page may hold the very count it is at, and would miss the
+    /// other folder's text.
+    pub fn compare_again(&mut self) {
+        // 0: never compared. A reloader's count starts at 1.
+        self.seen = 0;
+    }
 }
 
 /// Where a reload reads `.gogo` text from.

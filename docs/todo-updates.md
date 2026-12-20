@@ -315,6 +315,18 @@ started again.
   - icons and colors the same way.
   With it nearly all of the work on how Storvald looks needs no build at all.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): the first point. With Storvald's sources open, any
+    build follows their page files from then on, a release build too: a page
+    shows what its file says there at once, and each save
+    (`host.files.follow_page_files`, `Program::follow_page_files_in` in
+    TurboDot). A start with no sources open reads no page file. Checks:
+    `storvalds_page_files_show_as_saved_once_its_sources_are_open`,
+    `a_program_follows_a_folder_it_is_handed_while_it_runs`; red checks went
+    red. PENDING: a box added, removed or moved (the save is refused, and shows
+    after the next Update); a new picture; a save that cannot be shown says why
+    only in the console, which a release build has none of. A save of a page
+    file also starts a build, since the pages are inside the program: Update
+    then offers it, though it shows already.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the

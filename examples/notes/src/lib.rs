@@ -1083,6 +1083,38 @@ mod tests {
         panic!("the save did not show within five seconds: the title reads {:?}", program.ui().text_of(HOME.title));
     }
 
+    /// A program that followed no file, then follows a folder, then another
+    /// (`Program::follow_page_files_in`): its open page shows what each
+    /// folder's file says at the next frame, with no save.
+    ///
+    /// Needed by a program that finds its pages' files while it runs.
+    #[test]
+    fn a_program_follows_a_folder_it_is_handed_while_it_runs() {
+        let copy = |name: &str, title: &str| -> std::path::PathBuf {
+            let folder = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")).join(name);
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).expect("a folder for the pages' files");
+            for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/ui")).expect("the pages' folder") {
+                let path = entry.expect("a file").path();
+                std::fs::copy(&path, folder.join(path.file_name().expect("a file name"))).expect("the file is copied");
+            }
+            let file = folder.join("home_page.gogo");
+            let text: String = std::fs::read_to_string(&file).expect("the home page's file").replace("text=\"Notes\"", &format!("text=\"{title}\""));
+            std::fs::write(&file, text).expect("the change");
+            folder
+        };
+        let (first, second) = (copy("notes_pages_handed_first", "First notes"), copy("notes_pages_handed_second", "Second notes"));
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HomePage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        assert_eq!(program.ui().text_of(HOME.title), Some("Notes"));
+        program.follow_page_files_in(&first);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(HOME.title), Some("First notes"));
+        program.follow_page_files_in(&second);
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(HOME.title), Some("Second notes"), "the second folder's file, though nothing was saved there");
+    }
+
     /// Page whose file names no anim for its root is in place at once
     /// and gone at once, on back and when another page takes its place.
     /// Page under it does not move.

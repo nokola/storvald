@@ -1916,9 +1916,13 @@ impl Page<AppState> for ProjectPage {
     /// What git ignores costs a look at its name: a build writes thousands
     /// of files nobody sees.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
-        // The watch has begun: Storvald's own sources are built from now on.
+        // The watch has begun: Storvald's own sources are built from now on,
+        // and each save of a page file of theirs shows at once.
         if changed.contains(&self.folder) {
             host.app.follow_own_sources(&self.folder);
+            if host.app.own_build_of(&self.folder).is_some() {
+                host.files.follow_page_files(self.folder.join(crate::own_build::PAGE_FILES));
+            }
         }
         if let Some(build) = host.app.own_build_of(&self.folder) {
             build.changed(changed);

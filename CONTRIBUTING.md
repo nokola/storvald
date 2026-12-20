@@ -3,9 +3,8 @@
 Work on Storvald from inside Storvald: ask Claude for a change, hot reload
 UI changes, quick, in-place update for code changes.
 
-> Being built ([docs/todo-updates.md](docs/todo-updates.md)): page files
-> followed by a release build. Until then, `cargo run -p storvald` (a debug
-> build) follows the page files.
+> Being built ([docs/todo-updates.md](docs/todo-updates.md)): a box added or
+> removed in a `.gogo` file shows after **Update**, not at once.
 
 ## Set up
 

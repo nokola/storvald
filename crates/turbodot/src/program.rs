@@ -242,6 +242,14 @@ pub struct Program<A = ()> {
     on_their_way: Vec<PageOnItsWay>,
     nav: Nav<A>,
     reload: Reloader,
+    /// The build's tables: a reloader made later (`follow_page_files_in`)
+    /// compiles pages against them.
+    tables: &'static BuildTables<'static>,
+    /// The folder pages follow their files in; None: they follow none.
+    page_folder: Option<PathBuf>,
+    /// What wakes the loop at a save (`on_page_file_saved`), kept for a
+    /// reloader made later.
+    page_file_wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// True once host said the screen's facts
     /// (`set_screen_and_insets`): `frame` then leaves them alone.
     is_screen_from_host: bool,
@@ -413,7 +421,7 @@ impl<A: App> Program<A> {
     ///
     /// Returns why pages cannot show: no page names a font.
     pub fn new<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
-        Program::with_reloader(built, app, first, Reloader::off())
+        Program::with_page_folder(built, app, first, None)
     }
 
     /// As `new`, and pages follow their `.gogo` files while program runs:
@@ -426,8 +434,8 @@ impl<A: App> Program<A> {
     /// A save can change a node's look and place. Node added or removed:
     /// build program again.
     pub fn following_page_files<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P) -> Result<Program<A>, String> {
-        let reloader: Reloader = if cfg!(debug_assertions) && Path::new(built.folder).is_dir() { Reloader::new(built.tables, Sources::dir(built.folder)) } else { Reloader::off() };
-        Program::with_reloader(built, app, first, reloader)
+        let folder: Option<PathBuf> = (cfg!(debug_assertions) && Path::new(built.folder).is_dir()).then(|| PathBuf::from(built.folder));
+        Program::with_page_folder(built, app, first, folder)
     }
 
     /// As `following_page_files`, for files in `folder`, which need not
@@ -437,10 +445,10 @@ impl<A: App> Program<A> {
     /// Needed on a phone: its pages' files are where a PC pushes each
     /// save, and its build is not a debug build.
     pub fn following_page_files_in<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, folder: &Path) -> Result<Program<A>, String> {
-        Program::with_reloader(built, app, first, Reloader::new(built.tables, Sources::dir(folder)))
+        Program::with_page_folder(built, app, first, Some(folder.to_path_buf()))
     }
 
-    fn with_reloader<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, reload: Reloader) -> Result<Program<A>, String> {
+    fn with_page_folder<P: IntoPage<A, Kind>, Kind>(built: &'static Built, app: A, first: P, page_folder: Option<PathBuf>) -> Result<Program<A>, String> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
@@ -448,7 +456,8 @@ impl<A: App> Program<A> {
         images.set_loads(&built.loads);
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -1000,9 +1009,41 @@ impl<A: App> Program<A> {
     ///
     /// Needed because a window that draws nothing while pages are still
     /// would miss a save: `wake` brings its loop back, next `frame` shows
-    /// the save. Does nothing for a program that follows no file.
-    pub fn on_page_file_saved(&mut self, wake: impl Fn() + Send + 'static) {
-        self.reload.on_change(wake);
+    /// the save. Kept for a program that follows no file yet
+    /// (`follow_page_files_in`).
+    pub fn on_page_file_saved(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let given: Arc<dyn Fn() + Send + Sync> = wake.clone();
+        self.reload.on_change(move || given());
+        self.page_file_wake = Some(wake);
+    }
+
+    /// Pages follow their `.gogo` files in `folder` from now on, as
+    /// `following_page_files_in` has them, in any build with cargo
+    /// feature `hot-reload`: an open page whose file there says something
+    /// else than the page shows changes at the next frame, and so does
+    /// one at each save. A page asks it with `host.files.follow_page_files`.
+    ///
+    /// Needed by a program that finds its pages' files while it runs, a
+    /// release build too: it follows them from then on, and a start that
+    /// finds none reads no file.
+    ///
+    /// Nothing when pages follow `folder` already.
+    ///
+    /// WARNING: the next frame reads the file of each open page.
+    pub fn follow_page_files_in(&mut self, folder: &Path) {
+        if self.page_folder.as_deref() == Some(folder) {
+            return;
+        }
+        self.reload = Reloader::new(self.tables, Sources::dir(folder));
+        if let Some(wake) = &self.page_file_wake {
+            let wake: Arc<dyn Fn() + Send + Sync> = wake.clone();
+            self.reload.on_change(move || wake());
+        }
+        self.page_folder = Some(folder.to_path_buf());
+        for (_, page_ui) in self.stack.iter_mut() {
+            page_ui.page.follows.compare_again();
+        }
     }
 
     /// Calls `wake`, from another thread, each time a picture a text
@@ -1126,6 +1167,9 @@ impl<A: App> Program<A> {
     fn frame_after_size(&mut self, dt: f32) -> bool {
         if self.languages.is_stale {
             self.follow_language();
+        }
+        if let Some(folder) = self.files_asks.page_files.take() {
+            self.follow_page_files_in(&folder);
         }
         for (id, page_ui) in self.stack.iter_mut() {
             match page_ui.refresh(&mut self.reload) {

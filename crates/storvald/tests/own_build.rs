@@ -144,7 +144,8 @@ fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
 
     press(&mut program, SHELL.open_beside);
     let beside: Vec<(PathBuf, PathBuf)> = build.beside.lock().unwrap().clone();
-    assert_eq!(beside, [(place.folder.join("target/release-incremental/storvald.exe"), place.data.join("beside"))]);
+    let built: String = format!("target/release-incremental/storvald{}", std::env::consts::EXE_SUFFIX);
+    assert_eq!(beside, [(place.folder.join(built), place.data.join("beside"))]);
     let tabs: String = std::fs::read_to_string(place.data.join("beside/data/tabs.json")).expect("the window beside has the tabs");
     assert!(tabs.contains("Moon Lander"), "{tabs}");
     assert_eq!(build.swapped.load(Ordering::Relaxed), 0);
@@ -170,6 +171,41 @@ fn a_failed_build_opens_in_a_terminal() {
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     let args: Vec<String> = place.programs.console(0).start.args;
     assert_eq!(args, ["build", "--profile", "release-incremental", "-p", "storvald", "--target-dir", "target"]);
+}
+
+/// With Storvald's sources open, the window shows its page files as they
+/// are there, and each save of one at once, before any build: in a release
+/// build too, which followed no page file at its start.
+///
+/// Red when the window keeps the pages it was built with.
+#[test]
+fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let mut place: Place = Place::new("own_pages", &[]);
+    let pages: PathBuf = place.folder.join(storvald::own_build::PAGE_FILES);
+    std::fs::create_dir_all(&pages).expect("the pages' folder can be made");
+    std::fs::write(place.folder.join("crates/storvald/Cargo.toml"), "[package]\nname = \"storvald\"\n").expect("the manifest can be written");
+    for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/ui")).expect("Storvald's pages") {
+        let path: PathBuf = entry.expect("a file").path();
+        if path.extension().is_some_and(|extension| extension == "gogo") {
+            std::fs::copy(&path, pages.join(path.file_name().expect("a name"))).expect("a page file is copied");
+        }
+    }
+    let shell: PathBuf = pages.join("shell_page.gogo");
+    let as_built: String = std::fs::read_to_string(&shell).expect("the window's page");
+    assert!(as_built.contains("text=\"Test window\""), "the test changes this text");
+    std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Changed before\"")).expect("a change");
+    place.own_program = Some(build.clone());
+    let mut program: Program<AppState> = place.start();
+    frame(&mut program);
+    assert_eq!(text(&program, SHELL.beside_note), "Test window", "no page file is read before the sources are open");
+
+    program.files_changed(std::slice::from_ref(&place.folder));
+    frame(&mut program);
+    frame(&mut program);
+    assert_eq!(text(&program, SHELL.beside_note), "Changed before", "the file as it is when the sources open");
+    std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Saved after\"")).expect("a save");
+    until(&mut program, |program| text(program, SHELL.beside_note) == "Saved after");
 }
 
 /// A project that is not Storvald's sources builds nothing.

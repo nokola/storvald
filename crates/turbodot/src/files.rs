@@ -58,6 +58,19 @@ impl Files<'_> {
         let (asks, caller): (&mut FilesAsks, PageId) = (&mut *self.asks, self.caller);
         asks.stop(|page, watched| page == caller && watched == folder.as_ref());
     }
+
+    /// Every page of the program follows its `.gogo` file in `folder` from
+    /// the next frame on: what the file says there shows, and so does each
+    /// save (`Program::follow_page_files_in`).
+    ///
+    /// Needed by a program that changes its own pages: it finds the folder
+    /// they are in while it runs, a release build too.
+    ///
+    /// Gotcha: a build without the cargo feature `hot-reload` follows
+    /// nothing.
+    pub fn follow_page_files(&mut self, folder: impl AsRef<Path>) {
+        self.asks.page_files = Some(folder.as_ref().to_path_buf());
+    }
 }
 
 /// The program's asks about the disk the host has not taken yet, and who
@@ -69,6 +82,10 @@ pub(crate) struct FilesAsks {
     pub(crate) to_take: Vec<FilesAsk>,
     /// Each page that asked, with its folder.
     watched: Vec<(PageId, PathBuf)>,
+    /// The folder the program's pages follow their files in from the next
+    /// frame (`Files::follow_page_files`), which the program takes, not the
+    /// host.
+    pub(crate) page_files: Option<PathBuf>,
 }
 
 impl FilesAsks {
