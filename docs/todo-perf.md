@@ -2108,6 +2108,10 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
     hinting at first were tried and turned down by eye (PF18).
   - The user, 2026-12-19: "Ok with five file perf for now, may revisit
     later". No trial was built.
+  - Measured again 2026-12-20, after `DropDown`, "Layout" and the list of
+    words, against `c6b3b37` in turns, 2 times 8 starts each: a `.gogo` file
+    80 ms against 79, five files 96 against 96, one tiny file 50. No change;
+    the PC gives both more than it did on 2026-12-19.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
