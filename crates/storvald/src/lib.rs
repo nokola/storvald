@@ -54,6 +54,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use turbodot::{AppHost, IntoPage, Program};
 
@@ -164,6 +165,8 @@ pub struct AppState {
     /// The programs beside Storvald's window. `None`: there are none, as in
     /// a test; a project's page then has no "Working on" and no Terminals.
     pub programs: Option<Arc<dyn Programs>>,
+    /// `Start::longest_wait`.
+    pub longest_wait: Option<Duration>,
     /// Has the window draw a frame, from any thread. `None` with no window.
     pub wake: Option<Wake>,
     /// The terminals of every project: those that run, and those whose pane
@@ -212,6 +215,12 @@ impl turbodot::App for AppState {
 }
 
 impl AppState {
+    /// How long a page that is made waits for its file: `usual`, or what a
+    /// test asked for (`Start::longest_wait`).
+    pub(crate) fn wait_for_file(&self, usual: Duration) -> Duration {
+        self.longest_wait.unwrap_or(usual)
+    }
+
     /// The files of the project in `folder` with changes that are not on the
     /// disk: the open ones, then those of an earlier run whose pages were not
     /// made yet.
@@ -458,6 +467,12 @@ pub struct Start {
     /// The programs beside the window (`programs::OsPrograms`). `None`:
     /// none, so a test starts no program.
     pub programs: Option<Arc<dyn Programs>>,
+    /// How long the first frame with an open file waits for what it shows.
+    /// `None`: a few milliseconds, and what takes longer shows later.
+    ///
+    /// Needed by a test of what is in that frame: on a machine busy with
+    /// other tests a read takes longer than a person would wait.
+    pub longest_wait: Option<Duration>,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -479,7 +494,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
+    let app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), terminals_opened: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
         if program.add_fallback_font_file(&file) {

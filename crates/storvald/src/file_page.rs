@@ -1062,10 +1062,11 @@ impl Page<AppState> for FilePage {
         if self.own.is_some() || is_carried(&self.path) {
             self.show_offer_bar(host);
         }
+        let wait: Duration = host.app.wait_for_file(WAIT_FOR_FILE);
         if self.is_with_others {
-            self.waits_until = Some(Instant::now() + WAIT_FOR_FILE);
+            self.waits_until = Some(Instant::now() + wait);
         }
-        self.follow_file(host, if self.is_with_others { Duration::ZERO } else { WAIT_FOR_FILE });
+        self.follow_file(host, if self.is_with_others { Duration::ZERO } else { wait });
         // Its page is made while the window is. Not from what the disk holds
         // when something else was typed: that would show first.
         if self.is_with_others && is_gogo(&self.path) && !self.waits_for_typing {

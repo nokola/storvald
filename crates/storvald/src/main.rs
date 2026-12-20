@@ -58,7 +58,7 @@ fn window() -> Result<(), String> {
     // An error: the folder cannot be made or used, which its first write
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())) };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())), longest_wait: None };
     let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, KeepWaker)
 }

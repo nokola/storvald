@@ -2008,6 +2008,18 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
       and too much for the rest. What is left over one tiny file: the
       letters' first drawing, about 20 ms; the page with 25 tabs and its open
       folders, 5; the five texts, 7.
+  - ASKED 2026-12-19 (the user): "5 files - how can we get first paint under
+    60ms? Or is first paint unde already?" Not yet: 88 ms, where one small
+    file takes 57 (15 starts each). Five tiny files side by side took 58.
+    PROPOSED (Claude's; estimates, none was tried):
+    - A: the drawn letters are kept on the disk between starts, about 75 ms;
+      nothing looks different. The user skipped it on 2026-12-19.
+    - B: the picked file's text first, the others after, 65 to 70 ms.
+    - C: the window, its tabs and the side pane first, every file's text
+      about 30 ms after, about 58 ms.
+    - A and C: 58 ms, the texts 15 to 20 ms after.
+    Recommended: A, and C only if the user likes the look, each tried in a
+    program of its own first. PENDING - the user's pick.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the

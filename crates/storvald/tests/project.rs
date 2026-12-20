@@ -2,6 +2,7 @@
 //! folders and files at its left.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use storvald::file_page::FilePage;
 use storvald::preview_page::PreviewPage;
@@ -35,6 +36,10 @@ const PREVIEW: preview_page::Names = preview_page::NAMES;
 /// whatever is under the tool's empty place. The narrow toolbar has its own
 /// test.
 const TEST_WINDOW_EPX: SizeEpx = SizeEpx::new(2400.0, WINDOW_SIZE_EPX.h.0);
+
+/// For a test of what the first frame has in it (`Start::longest_wait`): long
+/// enough for a machine busy with every other test.
+const LONG_WAIT: Option<Duration> = Some(Duration::from_secs(60));
 
 /// One frame at `TEST_WINDOW_EPX`, `dt` seconds after last.
 fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
@@ -1211,7 +1216,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     let folder: PathBuf = project("back");
     let data: PathBuf = folder.parent().expect("a folder of the test's own").join("data");
     let start = || -> Program<AppState> {
-        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), longest_wait: LONG_WAIT, ..Start::default() }).expect("the pages can be shown");
         frame(&mut program, 0.0);
         program
     };
@@ -1219,11 +1224,8 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     std::fs::create_dir_all(&data).expect("the folder can be made");
     let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["Cargo.toml","readme.md"],"temporary_files":["readme.md"]}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
-    // Several starts: a page waits 10 ms for its file, and on a machine busy
-    // with other tests one read can take longer.
-    let has_words_at_once = |program: &mut Program<AppState>| !in_file(program, "Cargo.toml", |file, _| file.is_reading());
-    assert!((0..20).any(|_| has_words_at_once(&mut start())), "in the first frame");
     let mut program: Program<AppState> = start();
+    assert!(!in_file(&mut program, "Cargo.toml", |file, _| file.is_reading()), "in the first frame");
     assert_eq!(shown_path(&program), Some("Cargo.toml".to_string()));
     read_file_to_the_end(&mut program, "Cargo.toml");
     assert_eq!(file_shows(&mut program, "Cargo.toml").1, "[package]");
@@ -1231,6 +1233,7 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
     assert!(!has_page(&mut program, "readme.md"), "no page, and nothing read: it is behind a tab");
     read_to_the_end(&mut program);
     tap_file(&mut program, "readme.md", 2.0);
+    assert!(!in_file(&mut program, "readme.md", |file, _| file.is_reading()), "its words come with its pane");
     assert_eq!(file_shows(&mut program, "readme.md").1, "# Moon Lander");
     program.quitting();
     let mut program: Program<AppState> = start();
@@ -1243,9 +1246,8 @@ fn open_files_come_back_and_the_one_in_view_is_read() {
 /// Files left side by side are read at the same time, and the first frame
 /// waits for them: all show in it.
 ///
-/// Red when the program waits for one file before it reads the next. A first
-/// frame that does not wait is red only where the files take longer to read
-/// than the frame takes to make.
+/// Red when the program waits for one file before it reads the next, or when a
+/// file is not in the first frame.
 #[test]
 fn files_side_by_side_are_read_together_and_are_there_in_the_first_frame() {
     let folder: PathBuf = project("together");
@@ -1261,15 +1263,12 @@ fn files_side_by_side_are_read_together_and_are_there_in_the_first_frame() {
     let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["one.md","two.rs","three.json"],"layout":{{"panes":{{"row":[{{"width":300,"tabs":["sidePane"]}},{groups}]}}}}}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
     let are_read = |program: &mut Program<AppState>| files.map(|file| !in_file(program, file, |file, _| file.is_reading()));
-    // Several starts: a machine busy with other tests reads for longer than the
-    // frame waits.
-    let is_whole_at_once = |_: i32| {
-        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data.clone()), ..Start::default() }).expect("the pages can be shown");
-        assert_eq!(are_read(&mut program), [false; 3], "nobody waited for one of them");
-        frame(&mut program, 0.0);
-        are_read(&mut program) == [true; 3]
-    };
-    assert!((0..20).any(is_whole_at_once), "in the first frame");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(data), longest_wait: LONG_WAIT, ..Start::default() }).expect("the pages can be shown");
+    // One of them may be read by now, on a machine that lets its thread go
+    // first.
+    assert_ne!(are_read(&mut program), [true; 3], "nobody waited for them");
+    frame(&mut program, 0.0);
+    assert_eq!(are_read(&mut program), [true; 3], "in the first frame");
 }
 
 /// A start on the project in `folder` with `open_files` open, as JSON, and
@@ -1280,7 +1279,7 @@ fn started_with(folder: &Path, open_files: &str, more: &str) -> Program<AppState
     std::fs::create_dir_all(&data).expect("the folder can be made");
     let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":{open_files}{more}}}]}}"#, folder.display().to_string());
     std::fs::write(data.join("tabs.json"), tabs).expect("the file can be written");
-    storvald::program(Start { data_folder: Some(data), ..Start::default() }).expect("the pages can be shown")
+    storvald::program(Start { data_folder: Some(data), longest_wait: LONG_WAIT, ..Start::default() }).expect("the pages can be shown")
 }
 
 /// A `.gogo` file that comes back at a start is compiled while the window is
@@ -1291,13 +1290,12 @@ fn started_with(folder: &Path, open_files: &str, more: &str) -> Program<AppState
 fn a_preview_is_compiled_before_the_first_frame() {
     let folder: PathBuf = project("early_preview");
     write(&folder, "ui/first.gogo", "View first {\n    Label a text=\"one\"\n}\n");
-    let shows_at_once = |_: i32| {
-        let mut program: Program<AppState> = started_with(&folder, r#"["ui/first.gogo"]"#, "");
-        assert_eq!(in_preview(&mut program, "ui/first.gogo", |preview, _| preview.is_compiling()), Some(true), "before any frame");
-        frame(&mut program, 0.0);
-        in_preview(&mut program, "ui/first.gogo", |preview, _| preview.is_compiling()) == Some(false) && in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.preview).w > Epx::ZERO)
-    };
-    assert!((0..20).any(shows_at_once), "in the first frame");
+    let mut program: Program<AppState> = started_with(&folder, r#"["ui/first.gogo"]"#, "");
+    // The preview's page starts the compile when it is made.
+    assert!(in_preview(&mut program, "ui/first.gogo", |_, _| ()).is_some(), "before any frame");
+    frame(&mut program, 0.0);
+    assert_eq!(in_preview(&mut program, "ui/first.gogo", |preview, _| preview.is_compiling()), Some(false), "in the first frame");
+    assert!(in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.preview).w > Epx::ZERO));
 }
 
 /// A file that was open and is deleted since has no tab at the next start,
