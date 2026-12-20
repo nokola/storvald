@@ -13,7 +13,7 @@ use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp
 use crate::blocks::SourceByte;
 use crate::document::edit::{DocumentRows, Editing};
 use crate::document::{SelectAsk, Selection};
-use crate::choice::{Choice, PickName};
+use crate::drop_down::PickOne;
 use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, RectEpx, ShownRich, TextMeasure};
 use crate::locale::{KeyName, Locale};
@@ -1294,7 +1294,10 @@ pub struct Runtime {
     auto_glides: Vec<AutoGlide>,
     /// Per node: a Radio's `choice` group (`NO_CHOICE` elsewhere) — a
     /// code write of `selected` clears the group like a tap (GP37).
-    radio_choice: Vec<u16>,
+    pub(crate) radio_choice: Vec<u16>,
+    /// A row of a DropDown was picked or has other words: the next frame
+    /// writes the boxes again (`settle_drop_downs`).
+    pub(crate) are_drop_downs_due: bool,
     /// Per node: is it a Toggle — its `selected` and value derive from
     /// each other on code writes (GP37).
     toggle: Vec<bool>,
@@ -1472,7 +1475,7 @@ pub struct Runtime {
     resolve_changes: ResolveChanges,
     /// Nodes whose text `set_text` rewrote in place since the last
     /// resolve — moved into `resolve_changes.rewritten` there.
-    pending_rewrites: Vec<NodeId>,
+    pub(crate) pending_rewrites: Vec<NodeId>,
     /// The retained layout and draw list (B36-DES stage 3):
     /// `layout_retained`, `draw_retained`.
     pub(crate) retained_layout: LayoutCache,
@@ -1548,6 +1551,7 @@ impl Runtime {
             // baked value; drivers move it.
             auto_rest: page.drivers.iter().filter(|d| d.state == NO_STR).map(|d| (d.node, baked_frac(page, d.node))).collect(),
             auto_glides: Vec::new(),
+            are_drop_downs_due: !page.drop_downs.is_empty(),
             radio_choice: page.nodes.iter().map(|n| if n.kind == Kind::Radio { n.choice } else { NO_CHOICE }).collect(),
             toggle: page.nodes.iter().map(|n| n.kind == Kind::Toggle).collect(),
             knobs: page.node_ids().filter(|n| draws_own_knob(page, *n)).collect(),
@@ -1789,6 +1793,7 @@ impl Runtime {
             // Reset — rebuilt from the new page by `new`.
             arrangement_count: _,
             radio_choice: _,
+            are_drop_downs_due: _,
             toggle: _,
             knobs: _,
             auto_rest: _,
@@ -4868,6 +4873,7 @@ impl Runtime {
 
     /// The `empty { }` content shows exactly at zero rows.
     fn show_empties(&mut self, page: &mut Page, pi: usize, zero: bool) {
+        self.are_drop_downs_due |= !page.drop_downs.is_empty();
         for k in 0..self.pools[pi].empties.len() {
             let e = self.pools[pi].empties[k];
             self.set_visible(page, e, zero);
@@ -5368,6 +5374,7 @@ impl Runtime {
             PropKey::Level => self.is_tree_stale = true,
             // A Dock's pane: whether it is hidden is the Dock's to keep.
             PropKey::Visibility if !self.docks.is_empty() && self.hide_dock_pane(node, value != crate::prop::PropValue::into_value(Visibility::Visible)) => return,
+            PropKey::Text | PropKey::Visibility => self.note_radio(node),
             key if key.is_touch_margin() => self.is_touch_margin_written_by_code = true,
             _ => {}
         }
@@ -5509,6 +5516,9 @@ impl Runtime {
         self.writes.retain(|(n, p)| !(*n == node && p.key == key));
         if self.writes.len() != before {
             self.dirty = true;
+            if matches!(key, PropKey::Text | PropKey::Visibility) {
+                self.note_radio(node);
+            }
             // A row's level is back to its line's: the Trees fold again.
             if key == PropKey::Level {
                 self.is_tree_stale = true;
@@ -7299,6 +7309,8 @@ impl Runtime {
     /// nothing per node is rewritten). `None` = literals as written.
     pub fn set_locale(&mut self, locale: Option<Arc<Locale>>) {
         self.locale = locale;
+        // The widest row may be another one in this language.
+        self.are_drop_downs_due = true;
         self.sentence_words += 1;
         self.dirty = true;
     }
@@ -7549,8 +7561,8 @@ impl Runtime {
         self.set_state_by_id(node.node(), bit, on)
     }
 
-    /// Picks `pick` in `choice`: its Radio turns on, the choice's other
-    /// radios off. Reports nothing: a pick code writes is no tap.
+    /// Picks `pick` in `choice`, a `choice` or a `DropDown`: its Radio turns
+    /// on, the choice's other radios off. Reports nothing: a pick code writes is no tap.
     ///
     /// Needed so code writes a pick by the choice's own enum
     /// (`rt.pick(self.names.mode, PaintModeRowMode::Rainbow)`), never by
@@ -7558,7 +7570,7 @@ impl Runtime {
     ///
     /// Touches the choice's own radios only: in a repeat's row, that
     /// row's.
-    pub fn pick<P: PickName, const N: usize>(&mut self, choice: Choice<P, N>, pick: P) {
+    pub fn pick<C: PickOne>(&mut self, choice: C, pick: C::Pick) {
         let picked: NodeId = choice.radio(pick);
         for radio in choice.radios() {
             if *radio != picked {
@@ -7620,6 +7632,7 @@ impl Runtime {
         if *s != before {
             self.dirty = true;
             if bit == SELECTED {
+                self.note_radio(node);
                 // GP37: a Radio picked from code behaves like a tap — the
                 // old pick clears, silently (this pick's flip is the one
                 // genuine transition, the shipped code-write-reports read).
@@ -7983,6 +7996,8 @@ impl Runtime {
     /// What `set_theme_text` does, by the name's id.
     fn set_theme_text_by_id(&mut self, page: &mut Page, name: StrId, text: &str) {
         assert!(page.theme.iter().any(|entry| entry.name == name), "`set_theme_text` writes a page value the page has (`${} = \"…\"`)", page.str(name));
+        // A row's words may be this value.
+        self.are_drop_downs_due = true;
         match self.theme_texts.iter().find(|(written, _)| *written == name) {
             Some(&(_, slot)) => {
                 if page.strings[slot] == text {
@@ -8783,6 +8798,7 @@ impl Runtime {
         if self.menu.is_some() {
             self.fill_menu(page);
         }
+        self.settle_drop_downs(page);
         let mut are_rows_changed: bool = !self.rows_changed.is_empty();
         if !self.docks.is_empty() {
             are_rows_changed |= self.settle_docks(page);
@@ -8824,6 +8840,8 @@ impl Runtime {
         // A Toolbar whose cut moved: its tools sit where the cut says, in
         // this frame.
         is_again |= !page.toolbar_mores.is_empty() && self.settle_toolbars(page);
+        // The open list of a DropDown, at the row Enter takes.
+        is_again |= self.menu.is_some() && self.scroll_to_menu_item(page, rects);
         is_again |= !self.row_reveals.is_empty() && self.reveal_rows(page, rects);
         is_again |= !self.rows_changed.is_empty() && self.bring_offsets_into_range(page, rects);
         if self.has_windows {
@@ -8897,9 +8915,6 @@ impl Runtime {
     pub(crate) fn popup_hold(&self, page: &Page, popup: NodeId) -> Option<PopupHold> {
         if self.resolved.gone(page, popup) || self.resolved.hidden(page, popup) {
             return None;
-        }
-        if page.nodes[popup].kind == Kind::Menu {
-            return Some(PopupHold::Menu);
         }
         // A write from code wins over every `when`.
         if self.writes.iter().any(|(node, prop)| *node == popup && prop.key == PropKey::Visibility) {
@@ -9234,7 +9249,7 @@ fn static_nodes(page: &Page, from: usize) -> Vec<bool> {
 /// answers once the override walk finds nothing. For the tables a static
 /// node's skipped loops read from.
 fn declared_value(page: &Page, variant: StrId, node: NodeId, key: PropKey) -> Option<Value> {
-    let raw = page.prop(node, key).or_else(|| page.kind_default(page.nodes[node].kind, key, variant))?;
+    let raw = page.prop(node, key).or_else(|| page.kind_default(page.nodes[node].themed_kind(), key, variant))?;
     Some(shown_for_key(page, variant, raw, key))
 }
 
@@ -9483,8 +9498,6 @@ pub(crate) enum PopupHold {
     Code,
     /// A `when selected` of this control writes its `visibility=`.
     Selected(NodeId),
-    /// It is a `Menu`: a right click showed it (`Runtime::close_menu`).
-    Menu,
     /// The file's own line, or a `when` of a state back does not end
     /// (`held`, a screen class, an arrangement).
     NotBacks,
@@ -10296,7 +10309,7 @@ impl Resolved {
         let raw = self
             .override_of(node, key)
             .or_else(|| page.prop(node, key))
-            .or_else(|| page.kind_default(page.nodes[node].kind, key, self.variant))?;
+            .or_else(|| page.kind_default(page.nodes[node].themed_kind(), key, self.variant))?;
         Some(shown_for_key(page, self.variant, raw, key))
     }
 
@@ -10567,7 +10580,7 @@ impl Resolved {
     /// The theme's default of `key` for `node`'s kind (a `theme { }`
     /// block's defaults are kept on Label too).
     fn kind_default_of(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
-        page.kind_default(page.nodes[node].kind, key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| shown_for_key(page, self.variant, v, key))
+        page.kind_default(page.nodes[node].themed_kind(), key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| shown_for_key(page, self.variant, v, key))
     }
 
     /// `font_size=`: own, inherited, or the kind default.
@@ -11198,7 +11211,7 @@ fn set_motion_word(m: &mut Motion, key: PropKey, value: Value) {
 fn kind_visual_default(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Option<Value> {
     match key {
         PropKey::Opacity => Some(Value::VNum(1.0)),
-        PropKey::Background if page.nodes[node].kind == Kind::Button => Some(Value::VColor(crate::draw::DEFAULT_BUTTON_BACKGROUND)),
+        PropKey::Background if matches!(page.nodes[node].kind, Kind::Button | Kind::DropDown) => Some(Value::VColor(crate::draw::DEFAULT_BUTTON_BACKGROUND)),
         // The ink a text shows when its node wrote no `font_color`: the
         // one a box above it or the theme gives, else gogo's own. Needed
         // so a timed `when held font_color=…` slides from it and back to

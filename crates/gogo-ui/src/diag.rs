@@ -273,6 +273,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G7030", "a `Divider` out of a Row, a Column or a Toolbar, or a size written across it"),
     ("G7031", "a `Menu` that cannot work: what it holds, an item with no words or no `on:activate=`, a second one in one node, a `MenuItem` out of a Menu"),
     ("G7032", "`keys=` on a `MenuItem` that names no key, or one that is taken"),
+    ("G7033", "a `DropDown` that cannot work: what it holds, a row with no words, or a pick that nothing hears"),
     ("G8001", "a translation key carries different English"),
     ("G8002", "displayed text with no translation key (`CompileOptions::require_keys`)"),
     ("G8003", "`allow` takes one word: `allow untranslated`"),

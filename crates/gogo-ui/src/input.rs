@@ -2626,14 +2626,15 @@ impl Input {
     /// showed), or `None` when it hid nothing: the back request is the
     /// page's.
     pub fn hide_top_popup(&self, page: &Page, rt: &mut Runtime) -> Option<EventList> {
+        // Over any Popup: the list of a DropDown may be one of a box in it.
+        if rt.is_menu_open() {
+            rt.close_menu();
+            return Some(EventList::new());
+        }
         for at in (0..page.popups.len()).rev() {
             let popup: NodeId = page.popups[at];
             match rt.popup_hold(page, popup) {
                 None | Some(crate::runtime::PopupHold::NotBacks) => {}
-                Some(crate::runtime::PopupHold::Menu) => {
-                    rt.close_menu();
-                    return Some(EventList::new());
-                }
                 Some(crate::runtime::PopupHold::Code) => {
                     if let Some(gone) = PropKey::Visibility.word_value("gone") {
                         rt.set_prop_raw(popup, PropKey::Visibility, gone);
@@ -2940,10 +2941,17 @@ impl Input {
                 }
                 return events;
             }
+            _ if focus_kind == Some(Kind::DropDown) && self.is_drop_down_key(k, mods) => {
+                let f = self.focus.unwrap();
+                if hears_keys(page, rt, f) {
+                    self.key_on_drop_down(page, rt, rects, f, k, mods, &mut events);
+                }
+                return events;
+            }
             Key::Enter | Key::Char(' ') if matches!(focus_kind, Some(kk) if kk.is_press_surface()) => {
                 let f = self.focus.unwrap();
                 if hears_keys(page, rt, f) {
-                    self.activate_focused(page, rt, res, f, &mut events);
+                    self.activate_focused(page, rt, res, rects, f, &mut events);
                 }
                 return events;
             }
@@ -3425,7 +3433,7 @@ impl Input {
     /// Enter/Space on the focused control — the completions a finished
     /// tap runs (`change` first, then `activate`, the toggling-surface
     /// order), so a key accept and a tap are one law.
-    fn activate_focused(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, f: NodeId, events: &mut EventList) {
+    fn activate_focused(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], f: NodeId, events: &mut EventList) {
         // `tap_pulse=true`: the press feedback plays on the completed tap
         // (the shipped `button.Pressed += Fx.TapPulse` hook — Godot's
         // `pressed` fires on release), a turnstile swing here
@@ -3454,25 +3462,35 @@ impl Input {
                 self.set_toggle(page, rt, res, f, !was, events);
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
-            Kind::Radio => {
-                let already = rt.has(f, SELECTED);
-                let choice = page.nodes[f].choice;
-                let mut change_action: Option<Action> = None;
-                if choice != NO_CHOICE {
-                    for (i, n) in page.nodes.iter().enumerate() {
-                        if n.kind == Kind::Radio && n.choice == choice {
-                            rt.set_state(NodeId::from_index(i), SELECTED, NodeId::from_index(i) == f);
-                        }
-                    }
-                    change_action = page.choices[choice as usize].action;
+            Kind::Radio => self.pick_radio(page, rt, f, events),
+            Kind::DropDown => {
+                if let Some(info) = page.drop_down(f) {
+                    rt.open_drop_down(page, info, rects);
                 }
-                if !already {
-                    self.push_event(page, rt, events, f, EventKind::Change(Value::VPick(page.nodes[f].choice_place)), change_action);
-                }
-                self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
             _ => {}
         }
+    }
+
+    /// Picks `radio`, for a tap and for Enter alike: one of N across its whole
+    /// `choice` (nested Rows included); every Radio has one, a lone Radio is
+    /// refused at build (G0069). `change` first, then the Radio's own
+    /// `activate`. The one picked already stays picked, and reports no
+    /// `change`.
+    pub(super) fn pick_radio(&mut self, page: &Page, rt: &mut Runtime, radio: NodeId, events: &mut EventList) {
+        let was_picked: bool = rt.has(radio, SELECTED);
+        let choice: u16 = page.nodes[radio].choice;
+        let mut change_action: Option<Action> = None;
+        if choice != NO_CHOICE {
+            for node in page.node_ids().filter(|node| page.nodes[*node].kind == Kind::Radio && page.nodes[*node].choice == choice) {
+                rt.set_state(node, SELECTED, node == radio);
+            }
+            change_action = page.choices[usize::from(choice)].action;
+        }
+        if !was_picked {
+            self.push_event(page, rt, events, radio, EventKind::Change(Value::VPick(page.nodes[radio].choice_place)), change_action);
+        }
+        self.push_event(page, rt, events, radio, EventKind::Activate, event_action(page, radio, "activate"));
     }
 
     /// A finished tap, or Enter, on a List's or a Tree's row.
@@ -4579,7 +4597,9 @@ impl Input {
                     return events;
                 }
             }
-            if !page.toolbar_mores.is_empty() {
+            // A press in the open list of a DropDown is in no Toolbar's list,
+            // and may be one of a tool in it.
+            if !page.toolbar_mores.is_empty() && !rt.is_menu_open() {
                 crate::toolbar::close_lists_beside(page, rt, rects, t.at);
             }
             rt.scroll_bars.is_thin = t.tool == Tool::Finger && t.id != MOUSE_ID;
@@ -4851,9 +4871,9 @@ impl Input {
                 // to nothing otherwise (GPAR112 — the focus-loss commit
                 // door: Enter, blur; once per genuine change).
                 //
-                // A press in a Menu leaves it where it is: what its item does
-                // goes on from there.
-                if !matches!(kind, Kind::Menu | Kind::MenuItem) {
+                // A press in an open Menu or a DropDown's list leaves it where
+                // it is: what its item does goes on from there.
+                if !menu::is_in_open_menu(page, rt, node) {
                     self.grant(page, rt, res, rects, Some(node).filter(|n| rt.takes_keys(page, *n)), false, &mut events);
                 }
                 if kind == Kind::Input && self.focus == Some(node) {
@@ -4906,6 +4926,14 @@ impl Input {
                         self.start_autorepeat(page, res, node, t.id);
                     }
                 }
+                // The mouse opens a list as its button goes down, so a press,
+                // a drag onto a row and a lift pick it in one go. A finger
+                // opens it as it lifts: it may be about to scroll.
+                let opens_list: bool = pressed && kind == Kind::DropDown && t.id == MOUSE_ID;
+                if opens_list && let Some(info) = page.drop_down(node) {
+                    rt.open_drop_down(page, info, rects);
+                }
+                let scroll: Option<NodeId> = if opens_list { None } else { scroll };
                 if kind == Kind::Toggle {
                     value_from = if rt.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::Value) { value_of(rt, res, page, node) } else if rt.has(node, SELECTED) { 1.0 } else { 0.0 };
                 }
@@ -5113,6 +5141,10 @@ impl Input {
                     }
                     apply_accum(rt, rects, scroll, range, axes, &mut p.accum);
                 }
+                if p.kind == Kind::DropDown && rt.is_menu_open() {
+                    let over: Option<NodeId> = self.over_with_menu(page, rt, hit(page, f, t.at, false));
+                    self.light_menu_item(page, rt, over);
+                }
                 if p.kind.is_press_surface() && p.kind != Kind::Toggle && !p.panning && !p.caught_fling {
                     // Slide-off clears the press, slide-back re-arms it. The
                     // node's OWN rect decides, not the top-most hit — a
@@ -5277,27 +5309,10 @@ impl Input {
                         }
                         self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
                     }
-                    Kind::Radio if inside => {
-                        // One of N across the whole `choice` scope (nested
-                        // Rows included) — every Radio has one, a lone Radio
-                        // is refused at build (G0069). Re-tapping the current
-                        // pick stays pressed and reports nothing.
-                        let already = rt.has(p.node, SELECTED);
-                        let choice = page.nodes[p.node].choice;
-                        let mut change_action: Option<Action> = None;
-                        if choice != NO_CHOICE {
-                            for (i, n) in page.nodes.iter().enumerate() {
-                                if n.kind == Kind::Radio && n.choice == choice {
-                                    rt.set_state(NodeId::from_index(i), SELECTED, NodeId::from_index(i) == p.node);
-                                }
-                            }
-                            change_action = page.choices[choice as usize].action;
-                        }
-                        if !already {
-                            self.push_event(page, rt, &mut events, p.node, EventKind::Change(Value::VPick(page.nodes[p.node].choice_place)), change_action);
-                        }
-                        self.push_event(page, rt, &mut events, p.node, EventKind::Activate, event_action(page, p.node, "activate"));
-                    }
+                    // A row of the open list of a DropDown: the list closes.
+                    Kind::Radio if inside && page.nodes[p.node].is_drop_row => self.pick_menu_item(page, rt, p.node, &mut events),
+                    Kind::Radio if inside => self.pick_radio(page, rt, p.node, &mut events),
+                    Kind::DropDown => self.let_go_of_drop_down(page, rt, f, &p, t.at, inside, &mut events),
                     // A lift on the link the press took, a finger's reach
                     // around its words, as a `Run`'s.
                     Kind::Label | Kind::Document => {

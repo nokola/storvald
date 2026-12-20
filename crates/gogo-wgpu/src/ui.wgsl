@@ -243,13 +243,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return pm * clamp(0.5 - ring, 0.0, 1.0) * dash_cov;
     }
     if (kind == 9.0) {
-        // A check mark: two strokes of `thickness` through three points
-        // at shares of the quad, down to the middle one, then up. The
-        // points are gogo-ui's `draw::CHECK_MARK_POINTS`: keep the two
-        // the same.
-        let a = vec2<f32>(0.22, 0.52) * in.size;
-        let b = vec2<f32>(0.42, 0.72) * in.size;
-        let c = vec2<f32>(0.78, 0.30) * in.size;
+        // A mark: two strokes of `thickness` through three points at
+        // shares of the quad, which come with it (`mark_quad`).
+        let a = in.band.xy * in.size;
+        let b = in.band.zw * in.size;
+        let c = vec2<f32>(in.params.y, in.params.w) * in.size;
         let stroke = min(segment_distance(in.local, a, b), segment_distance(in.local, b, c)) - in.params.x * 0.5;
         let pm = vec4<f32>(in.color.rgb * in.color.a, in.color.a);
         return pm * clamp(0.5 - stroke, 0.0, 1.0);

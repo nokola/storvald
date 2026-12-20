@@ -43,6 +43,7 @@ mod double_clicks;
 mod draw_run;
 mod draw_subtree;
 mod draws_nothing;
+mod drop_down;
 mod embed_paths;
 mod frame_road;
 mod godot_anim;

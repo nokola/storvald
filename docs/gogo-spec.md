@@ -2012,6 +2012,15 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   and Shift+F10 open it too; a press beside it closes it and does nothing
   else. The node it is open for is in the state `menu_opened`. gogo
   builds a row's Menu once for all the rows.
+- **`DropDown`** — a `choice` in the room of one (design:
+  docs/todo-gogo-tools.md, "Drop-down (GT72)"). Its box shows the words of
+  the `Radio` picked and is as wide as the widest, a press opens the list
+  of all of them over the page. Its name, `value=`, `on:change=` and enum
+  are a `choice`'s; a row is a `Radio` with `text=` and no body, and the
+  rows may come from a `repeat` (G7033). With no `on:change=` each row's
+  own `on:activate=` hears its pick. Closed, Up, Down, Home, End and a
+  letter pick; open, they go from row to row and Enter picks. While the
+  list is open the box is in the state `menu_opened`.
 - **`Splitter`** — the bar between two panes of a Row or a Column, which
   the person drags (design: docs/todo-splitter.md). It moves the pane
   whose size is a number; between two `fill` panes it trades their
@@ -2190,7 +2199,7 @@ Sizes are epx. `accent` and `gray` are the palette's words.
 - **Check** — a 20 box (smaller in a smaller Check), edged 1.5 in the
   Check's text color, so it shows on a light plate as on a dark one;
   selected, the box is all `accent` with a white check mark in it
-  (`Draw::CheckMark`; decided 2026-12-13, docs/todo-richtext.md RT25).
+  (`Draw::Mark`; decided 2026-12-13, docs/todo-richtext.md RT25).
   Mark, then 8 of air, then the text.
 - **Radio** — a 20 ring, edged 1.5 in the Radio's text color as a
   Check's box is; selected, the ring is `accent` around an `accent` 10

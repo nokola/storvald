@@ -656,7 +656,7 @@ fn the_cpu_draws_a_tasks_box_with_its_check_mark_once_done() {
 /// with a white check mark through its lower middle.
 ///
 /// Red when the CPU leaves out a Check's check mark
-/// (`Draw::CheckMark`).
+/// (`Draw::Mark`).
 #[cfg(all(feature = "gpu", target_os = "windows"))]
 #[test]
 fn the_cpu_draws_a_checked_checks_check_mark() {
@@ -853,4 +853,36 @@ fn the_wheel_scrolls_what_a_finger_would() {
     assert_eq!(turned(100.0, 75.0, -100.0), (Epx::ZERO, Epx(700.0)), "to its end");
     assert_eq!(turned(100.0, 75.0, -1.0), (Epx::ZERO, Epx(700.0)), "which keeps the turn");
     assert_eq!(turned(380.0, 280.0, -1.0), (Epx::ZERO, Epx(700.0)), "over a Button");
+}
+
+/// A drop-down of forty rows over a page that scrolls.
+fn long_drop_down() -> String {
+    let rows: String = (0..40).map(|at| format!("Radio row{at} text=\"Row {at}\"\n")).collect();
+    format!("View page {{\n Scroll all allow=vertical {{\n Column {{\n DropDown rows value=row0, halign=left, on:change=RowPicked {{\n{rows}}}\n Panel tall width=200, height=900\n }} }} }}\n")
+}
+
+/// While the list of a drop-down is open, the wheel over it scrolls it, and
+/// the page under it stays, also with the wheel beside the list.
+///
+/// Red when a list longer than the window cannot be scrolled with the mouse,
+/// or the page moves away under it.
+#[test]
+fn the_wheel_scrolls_an_open_drop_down_and_nothing_under_it() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(&long_drop_down())));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let at: PointEpx = PointEpx::new(20.0, 10.0);
+    stack.pointer_to(id, Touch::mouse(Phase::Down, at, 1.0, Buttons::PRIMARY), EPX, &assets);
+    stack.pointer_to(id, Touch::mouse(Phase::Up, at, 1.1, Buttons::NONE), EPX, &assets);
+    assert!(stack.get(id).runtime.is_menu_open());
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let list: NodeId = stack.get(id).page.drop_downs[0].scroll;
+    let mut turned = |x: f32, y: f32| -> (Epx, Epx) {
+        stack.get_mut(id).wheel_in_menu(PointEpx::new(x, y), -1.0);
+        stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+        (stack.get(id).scroll_of(list).y, stack.get(id).scroll_of(node(&stack, id, "all")).y)
+    };
+    assert_eq!(turned(30.0, 100.0), (Epx(48.0), Epx::ZERO), "over the list");
+    assert_eq!(turned(390.0, 100.0), (Epx(48.0), Epx::ZERO), "beside it");
 }

@@ -3310,6 +3310,38 @@ View page {
 }
 ```
 
+## G7033 — a `DropDown` that cannot work
+
+A `DropDown` is a `choice` in the room of one: it shows the words of the
+row that is picked, and a press opens the list of all of them. So it
+holds its rows, a `Radio` each with its words (`text=`) and no body,
+`Divider`s between them, and a `repeat` of `Radio`s. Its name names the
+enum its pick comes as, as a `choice`'s does. Without `on:change=` each
+row says what it does with an `on:activate=`, and then the DropDown
+needs no name.
+
+Wrong:
+
+```gogo error=G7033
+View page {
+    DropDown size value=small, on:change=SizePicked {
+        Radio small { Label text="Small" }
+        Radio large { Label text="Large" }
+    }
+}
+```
+
+Fix: write the words on the row.
+
+```gogo
+View page {
+    DropDown size value=small, on:change=SizePicked {
+        Radio small text="Small"
+        Radio large text="Large"
+    }
+}
+```
+
 ## G8001 — a translation key carries different English
 
 One key, one English string, across the whole build — the message

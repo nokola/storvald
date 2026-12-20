@@ -24,6 +24,7 @@
 //! - **The keys** of its items (`keys=`) are heard while it is closed too, by
 //!   the node that has the keyboard and each node that one is written in.
 
+use crate::drop_down::DropDownInfo;
 use crate::input::{Key, Mods};
 use crate::layout::RectEpx;
 use crate::page::{BindSite, Kind, NO_NODE, NodeId, NodeName, Page, PropKey, RepeatInfo, Value, Visibility};
@@ -195,11 +196,22 @@ pub(crate) struct OpenedMenu {
     item: Option<Item>,
     /// They are (`Runtime::fill_menu`).
     is_filled: bool,
+    /// The item Enter takes is to be scrolled into view, in the list of a
+    /// DropDown (`Runtime::scroll_to_menu_item`).
+    pub is_item_owed: bool,
     /// Where it was opened, in the page.
     pub at: PointEpx,
     pub is_shown: bool,
     /// The one Enter takes (`FOCUSED`), or `NO_NODE`.
     pub current: NodeId,
+}
+
+impl OpenedMenu {
+    /// The list of the DropDown `info`: it reads no row's item, and its place
+    /// is its DropDown's (`crate::drop_down::drop_corner`).
+    pub(crate) fn of_drop_down(info: DropDownInfo) -> OpenedMenu {
+        OpenedMenu { menu: info.list, host: info.node, key: None, row: None, item: None, is_filled: true, is_item_owed: false, at: PointEpx::ZERO, is_shown: true, current: NO_NODE }
+    }
 }
 
 /// Where the top left corner of a menu of `size` opened at `at` goes: right
@@ -291,12 +303,20 @@ impl Runtime {
     /// `None` it is made ready for a key of one of its items, and stays
     /// closed.
     pub(crate) fn open_menu(&mut self, page: &Page, place: usize, host: NodeId, at: Option<PointEpx>) {
-        self.close_menu();
         let info: MenuInfo = page.menus[place];
         let item: Option<Item> = if info.sites.1 > 0 { self.item_over(page, host).cloned() } else { None };
-        self.menu = Some(OpenedMenu { menu: info.menu, host, key: self.item_key(page, host).cloned(), row: self.row_of(page, host), item, is_filled: false, at: at.unwrap_or(PointEpx::ZERO), is_shown: at.is_some(), current: NO_NODE });
-        if at.is_some() {
-            self.set_prop_raw(info.menu, PropKey::Visibility, Value::VWord(Visibility::Visible as u8));
+        let opened: OpenedMenu = OpenedMenu { menu: info.menu, host, key: self.item_key(page, host).cloned(), row: self.row_of(page, host), item, is_filled: false, is_item_owed: false, at: at.unwrap_or(PointEpx::ZERO), is_shown: at.is_some(), current: NO_NODE };
+        self.show_menu(opened);
+    }
+
+    /// Makes `opened` the Menu that was opened last, in place of the one
+    /// before, and shows it from the next frame on if it is shown.
+    pub(crate) fn show_menu(&mut self, opened: OpenedMenu) {
+        self.close_menu();
+        let (menu, host, is_shown): (NodeId, NodeId, bool) = (opened.menu, opened.host, opened.is_shown);
+        self.menu = Some(opened);
+        if is_shown {
+            self.set_prop_raw(menu, PropKey::Visibility, Value::VWord(Visibility::Visible as u8));
             self.set_state(host, MENU_OPENED, true);
         }
     }
@@ -344,6 +364,15 @@ impl Runtime {
         }
     }
 
+    /// Asks that the item Enter takes is scrolled into view: a key moved to it,
+    /// or the list just opened. Not for the mouse: the row it is over shows.
+    pub(crate) fn reveal_menu_item(&mut self) {
+        if let Some(opened) = self.menu.as_mut() {
+            opened.is_item_owed = true;
+            self.dirty = true;
+        }
+    }
+
     /// The item of the open Menu to go to from the one Enter takes now: the
     /// next one, or the one before (`is_back`), around its ends; with
     /// `from_end` the first or the last.
@@ -361,15 +390,16 @@ impl Runtime {
         next.copied().unwrap_or(NO_NODE)
     }
 
-    /// The items of `menu` that show, top to bottom.
-    fn shown_menu_items(&self, page: &Page, menu: NodeId) -> Vec<NodeId> {
+    /// The items of `menu` that show, top to bottom: the rows of a DropDown
+    /// for its list.
+    pub(crate) fn shown_menu_items(&self, page: &Page, menu: NodeId) -> Vec<NodeId> {
         let mut items: Vec<NodeId> = Vec::new();
         for node in page.descendants(menu) {
             // A `repeat`'s rows are no descendants: they were copied after
             // the page was built.
             if page.nodes[node].kind == Kind::Repeat {
-                items.extend(self.rows_shown(node).into_iter().filter(|row| page.nodes[*row].kind == Kind::MenuItem));
-            } else if page.nodes[node].kind == Kind::MenuItem {
+                items.extend(self.rows_shown(node).into_iter().filter(|row| page.nodes[*row].is_menu_line()));
+            } else if page.nodes[node].is_menu_line() {
                 items.push(node);
             }
         }

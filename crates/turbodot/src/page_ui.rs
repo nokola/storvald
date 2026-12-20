@@ -915,6 +915,14 @@ impl PageUi {
         self.hit(at).map(|_| events)
     }
 
+    /// The wheel while a `Menu` or the list of a `DropDown` is open on this
+    /// page: the list under `at` scrolls, and nothing beside it does.
+    pub fn wheel_in_menu(&mut self, at: PointEpx, notches: f32) {
+        if self.kept.is_laid_out() && gogo_ui::Input::is_over_menu(&self.page, &self.runtime, self.kept.frame(), self.to_page(at)) {
+            self.scroll_by_wheel(at, notches, Mods::NONE);
+        }
+    }
+
     /// Scrolls what is under `at`, a point of the window, by `notches` of the
     /// wheel, and steps no control there: the nearest `Scroll`, `List`,
     /// `Tree`, `Tabs` or `Document` with more than it shows moves along the

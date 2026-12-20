@@ -489,10 +489,11 @@ fn page_handlers(page: &Page, code: &WidgetCode<'_>, pages: &[(String, Vec<Signa
         // A `TreeItem`'s name is its row's key, when its file writes the
         // row out: its press is heard by an `on:activate=`, the row's own
         // or its Tree's.
-        // A `MenuItem` writes its `on:activate=`, always.
+        // A `MenuItem` writes its `on:activate=`, always. A `DropDown`'s name
+        // is its `choice`'s, which reports the pick.
         // A box the build made (a Toolbar's "…" button, `tools#more`) is
         // no page's to hear: its name has a `#`, which no file writes.
-        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem | Kind::MenuItem);
+        let is_named_press: bool = node.kind.is_press_surface() && !matches!(node.kind, Kind::Run | Kind::Tab | Kind::TreeItem | Kind::MenuItem | Kind::DropDown);
         if (is_named_press || value_control) && node.name != NO_STR && !page.str(node.name).contains('/') && !page.str(node.name).contains('#') {
             let lines = &page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize];
             // A Radio is named for its pick (`Size::Phone`), which its
@@ -822,7 +823,8 @@ pub enum NameEntry {
     /// does not compile.
     ChildPage(NodeId, String),
     /// A named `choice`, typed `gogo_ui::Choice<Pick, N>`: its radios in
-    /// the order the file writes them.
+    /// the order the file writes them. A `DropDown` is typed
+    /// `gogo_ui::DropDown<Pick, N>`, which is its box too.
     ///
     /// Needed so code writes a pick by the choice's enum
     /// (`rt.pick(self.names.mode, PaintModeRowMode::Rainbow)`), and the
@@ -858,7 +860,7 @@ pub struct TabsShape {
     pub lines: Vec<(String, String, bool)>,
 }
 
-/// What a named `choice` gives its level's names.
+/// What a named `choice` gives its level's names, a `DropDown`'s too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChoiceShape {
     /// The pick enum as a page's module writes it
@@ -875,6 +877,11 @@ pub struct ChoiceShape {
     pub locals: Vec<String>,
     /// Each Radio's variant (`Color`), by place.
     pub variants: Vec<String>,
+    /// The box of the `DropDown` whose rows its radios are.
+    pub drop_down: Option<NodeId>,
+    /// That box is the root of a widget's body: it has the name of the line
+    /// that places the widget, not the choice's.
+    pub is_root: bool,
 }
 
 /// The names of one row of a `repeat`, read from its hidden template.
@@ -1214,6 +1221,11 @@ fn name_entries(page: &Page, prefix: &str) -> Result<Vec<(String, NameEntry)>, S
         if local.contains('/') || local.contains('#') || local.is_empty() {
             continue;
         }
+        // A DropDown that reports its pick: the entry of its choice, which has
+        // the same name, names its box too.
+        if n.kind == Kind::DropDown && n.widget == NO_STR && page.choices.iter().any(|choice| choice.path == n.name) {
+            continue;
+        }
         let field = field_name(local);
         let id: NodeId = NodeId::from_index(i);
         let entry = if n.widget != NO_STR {
@@ -1272,7 +1284,8 @@ fn choice_shape(page: &Page, index: usize, prefix: &str) -> Result<ChoiceShape, 
     let pick: String = pick_type(page, index).expect("a named choice");
     let mut by_place: Vec<(u16, NodeId)> = page.nodes.iter().enumerate().filter(|(_, n)| n.kind == Kind::Radio && usize::from(n.choice) == index).map(|(i, n)| (n.choice_place, NodeId::from_index(i))).collect();
     by_place.sort_by_key(|(place, _)| *place);
-    let mut shape = ChoiceShape { owner: repeat_owner(page, page.str(c.path)).map(|(w, _)| w.to_string()).unwrap_or_default(), name: page.str(c.name).to_string(), pick, radios: Vec::new(), locals: Vec::new(), variants: Vec::new() };
+    let drop_down: Option<NodeId> = by_place.first().and_then(|(_, radio)| page.drop_downs.iter().find(|info| page.is_under(*radio, info.list))).map(|info| info.node);
+    let mut shape = ChoiceShape { drop_down, is_root: drop_down.is_some_and(|node| page.nodes[node].widget != NO_STR), owner: repeat_owner(page, page.str(c.path)).map(|(w, _)| w.to_string()).unwrap_or_default(), name: page.str(c.name).to_string(), pick, radios: Vec::new(), locals: Vec::new(), variants: Vec::new() };
     for (_, radio) in by_place {
         let full: &str = page.str(page.nodes[radio].name);
         let local: &str = if prefix.is_empty() { full } else { full.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')).unwrap_or(full) };
@@ -1426,7 +1439,7 @@ fn entry_type(e: &NameEntry) -> String {
         NameEntry::ChildPage(_, module) => format!("gogo_ui::ChildPageBox<super::{module}::Handler>"),
         NameEntry::Instance { widget, .. } => format!("super::{}", widget_struct(widget)),
         NameEntry::Repeat { row, .. } => format!("gogo_ui::RepeatNames<{}>", row_type(row)),
-        NameEntry::Choice(shape) => format!("gogo_ui::Choice<{}, {}>", shape.pick, shape.radios.len()),
+        NameEntry::Choice(shape) => format!("gogo_ui::{}<{}, {}>", if shape.drop_down.is_some() { "DropDown" } else { "Choice" }, shape.pick, shape.radios.len()),
         NameEntry::Tabs(shape) => format!("gogo_ui::TabsName<{}>", shape.tab),
     }
 }
@@ -1463,20 +1476,23 @@ fn entry_value(e: &NameEntry, indent: usize) -> String {
         }
         NameEntry::Choice(shape) => {
             let radios: Vec<String> = shape.radios.iter().map(|r| format!("{r:?}")).collect();
-            format!("gogo_ui::Choice::from_build([{}])", radios.join(", "))
+            match shape.drop_down {
+                Some(node) => format!("gogo_ui::DropDown::from_build({node:?}, [{}])", radios.join(", ")),
+                None => format!("gogo_ui::Choice::from_build([{}])", radios.join(", ")),
+            }
         }
         NameEntry::Tabs(shape) => format!("gogo_ui::TabsName::from_build({:?})", shape.node),
     }
 }
 
 /// The node an entry names: a Surface's node, an instance's root, a
-/// repeat's node, a choice's first Radio.
+/// repeat's node, a DropDown's box, any other choice's first Radio.
 fn entry_node(e: &NameEntry) -> NodeId {
     match e {
         NameEntry::Node(id) | NameEntry::Surface(id, _) | NameEntry::ChildPage(id, _) => *id,
         NameEntry::Instance { root, .. } => *root,
         NameEntry::Repeat { node, .. } => *node,
-        NameEntry::Choice(shape) => shape.radios[0],
+        NameEntry::Choice(shape) => shape.drop_down.unwrap_or(shape.radios[0]),
         NameEntry::Tabs(shape) => shape.node,
     }
 }
@@ -1538,7 +1554,12 @@ fn bind_expr(entry: &NameEntry, local: &str, base: &str) -> String {
         // Each Radio by its own name under the level, not the choice's.
         NameEntry::Choice(shape) => {
             let radios: Vec<String> = shape.locals.iter().map(|radio| format!("format!(\"{{{base}}}/{radio}\").as_str()")).collect();
-            format!("gogo_ui::Choice::bind(page, [{}])?", radios.join(", "))
+            let radios: String = radios.join(", ");
+            match shape.drop_down {
+                Some(_) if shape.is_root => format!("gogo_ui::DropDown::bind(page, {base}, [{radios}])?"),
+                Some(_) => format!("gogo_ui::DropDown::bind(page, {path}, [{radios}])?"),
+                None => format!("gogo_ui::Choice::bind(page, [{radios}])?"),
+            }
         }
         NameEntry::Tabs(shape) if shape.is_root => format!("gogo_ui::TabsName::bind(page, {base})?"),
         NameEntry::Tabs(_) => format!("gogo_ui::TabsName::bind(page, {path})?"),
@@ -1893,6 +1914,7 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
     out.push_str(&format!("            menus: {},\n", slice(&page.menus)));
     out.push_str(&format!("            toolbar_mores: {},\n", slice(&page.toolbar_mores)));
+    out.push_str(&format!("            drop_downs: {},\n", slice(&page.drop_downs)));
     out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
     out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
     out.push_str(&format!("            docks: {},\n", slice(&page.docks)));

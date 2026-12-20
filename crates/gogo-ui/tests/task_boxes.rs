@@ -250,7 +250,7 @@ fn a_labels_tasks_are_checks_in_their_lines() {
         assert!(at.x >= label.x && at.right() <= label.right() && at.y >= label.y && at.bottom() <= label.bottom(), "in the Label: {at:?} in {label:?}");
     }
     let marks: Vec<RectEpx> = fx.draws.iter().filter_map(|draw| match draw {
-        Draw::CheckMark { rect, .. } => Some(*rect),
+        Draw::Mark { rect, .. } => Some(*rect),
         _ => None,
     }).collect();
     assert_eq!(marks, vec![rects[checks[0].index()]], "the done task's Check alone is checked");
@@ -262,7 +262,7 @@ impl LabelFx {
     /// The rects of the check marks drawn.
     fn marks(&self) -> Vec<RectEpx> {
         self.draws.iter().filter_map(|draw| match draw {
-            Draw::CheckMark { rect, .. } => Some(*rect),
+            Draw::Mark { rect, .. } => Some(*rect),
             _ => None,
         }).collect()
     }
@@ -396,7 +396,7 @@ View v {
         assert!(at.y >= words.y && at.bottom() <= words.bottom(), "in its line: {at:?} in {words:?}");
     }
     let document: RectEpx = fx.kept.frame().rects()[doc.index()];
-    let marks: usize = fx.draws.iter().filter(|draw| matches!(draw, Draw::CheckMark { rect, .. } if rect.bottom() > document.y && rect.y < document.bottom())).count();
+    let marks: usize = fx.draws.iter().filter(|draw| matches!(draw, Draw::Mark { rect, .. } if rect.bottom() > document.y && rect.y < document.bottom())).count();
     assert!(marks >= 3, "the done tasks in view are checked: {marks}");
     fx.rt.set_scroll(doc, PointEpx { x: Epx::ZERO, y: Epx(300.0) });
     fx.frame();

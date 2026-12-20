@@ -23,6 +23,7 @@
 
 use crate::anim::Motion;
 use crate::frame::Frame;
+use crate::drop_down::{ARROW_EPX, ARROW_GAP, ARROW_LINE, ROW_MARK_EPX, ROW_MARK_LINE};
 use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
@@ -139,10 +140,10 @@ pub enum Draw {
     /// ends where the edge starts: an edge of a clear color leaves a
     /// smaller disc with the same middle (a picked Radio's dot).
     Circle { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, border: Epx, border_color: Color_Straight_Srgb_4xU8_RGBA },
-    /// A check mark across `rect` in `color`, its strokes `thickness`
-    /// wide: two strokes through `CHECK_MARK_POINTS`. A checked `Check`
-    /// draws one in its box.
-    CheckMark { rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, thickness: Epx },
+    /// A mark across `rect` in `color`, its strokes `thickness` wide: two
+    /// strokes through the points of `mark`. A checked `Check` draws a check
+    /// mark in its box, a `DropDown` an arrow at its right.
+    Mark { rect: RectEpx, mark: Mark, color: Color_Straight_Srgb_4xU8_RGBA, thickness: Epx },
     /// `image` is the build-wide image id (`source=`); the renderer
     /// indexes its texture slots by it. `window` is the texture rectangle
     /// shown (`window=`, texture pixels; `None` = all of it) — the fit
@@ -257,7 +258,7 @@ impl Draw {
             Draw::Line { rect, color, side } => Draw::Line { rect: mv(rect), color: fade(color), side: *side },
             Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: mv(rect), color: fade(color), from: *from, sweep: *sweep, thickness: *thickness, dash: *dash },
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: mv(rect), color: fade(color), border: *border, border_color: fade(border_color) },
-            Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: mv(rect), color: fade(color), thickness: *thickness },
+            Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: mv(rect), mark: *mark, color: fade(color), thickness: *thickness },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
@@ -299,7 +300,7 @@ impl Draw {
             Draw::Line { rect, color, side } => Draw::Line { rect: r(rect), color: *color, side: *side },
             Draw::Arc { rect, color, from, sweep, thickness, dash } => Draw::Arc { rect: r(rect), color: *color, from: *from, sweep: *sweep, thickness: *thickness * scale, dash: *dash },
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: r(rect), color: *color, border: *border * scale, border_color: *border_color },
-            Draw::CheckMark { rect, color, thickness } => Draw::CheckMark { rect: r(rect), color: *color, thickness: *thickness * scale },
+            Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: r(rect), mark: *mark, color: *color, thickness: *thickness * scale },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
@@ -337,7 +338,7 @@ impl Draw {
         let clear = |c: &Color_Straight_Srgb_4xU8_RGBA| c.0[3] == 0;
         match self {
             Draw::Quad { color, border, border_color, .. } | Draw::QuadCorners { color, border, border_color, .. } | Draw::Circle { color, border, border_color, .. } => clear(color) && (*border <= Epx(0.0) || clear(border_color)),
-            Draw::Line { color, .. } | Draw::Arc { color, .. } | Draw::CheckMark { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
+            Draw::Line { color, .. } | Draw::Arc { color, .. } | Draw::Mark { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } => clear(color),
             Draw::Image { tint, .. } => clear(tint),
             _ => false,
         }
@@ -373,12 +374,32 @@ pub const MARK_BORDER_EPX: Epx = Epx(1.5);
 /// The Radio's inner dot when selected.
 pub const RADIO_DOT_EPX: Epx = Epx(10.0);
 
-/// A check mark's three points (`Draw::CheckMark`), as shares of its
-/// box's width and height: a short stroke down to the middle one, then a
-/// long one up.
-///
-/// Needed by every renderer, so a check mark looks the same on the first
-/// frame (drawn on the CPU) and every frame after.
+/// What a `Draw::Mark` draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The check mark of a checked `Check`, and of a `DropDown`'s row that is
+    /// picked.
+    Check,
+    /// The arrow down of a `DropDown`.
+    Arrow,
+}
+
+impl Mark {
+    /// The three points its two strokes go through, as shares of its
+    /// rectangle's width and height.
+    ///
+    /// Needed by every renderer, so a mark looks the same on the first frame
+    /// (drawn on the CPU) and every frame after.
+    pub const fn points(self) -> [[f32; 2]; 3] {
+        match self {
+            Mark::Check => CHECK_MARK_POINTS,
+            Mark::Arrow => crate::drop_down::ARROW_POINTS,
+        }
+    }
+}
+
+/// A check mark's three points (`Mark::Check`): a short stroke down to the
+/// middle one, then a long one up.
 pub const CHECK_MARK_POINTS: [[f32; 2]; 3] = [[0.22, 0.52], [0.42, 0.72], [0.78, 0.30]];
 
 /// A check mark's strokes, as a share of its box's side: a 20 box's
@@ -1077,7 +1098,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // a plain box costs no quad. The kinds listed paint their own plate
     // (a Button's default chrome, a Slider's track, an Input's dark box)
     // or ARE their fill (Rectangle, Circle, Gradient).
-    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::Menu | Kind::MenuItem | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
+    let paints_own_plate = matches!(node.kind, Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::Menu | Kind::MenuItem | Kind::Rectangle | Kind::Circle | Kind::Gradient | Kind::Slider | Kind::Input);
     if !paints_own_plate {
         if let Some(bg) = tinted(page, res, id, PropKey::Background, opacity) {
             plate_quad(out, rect, bg, border, border_color);
@@ -1086,6 +1107,12 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
     }
 
+    // The node's words on one line, from the left of `rect`.
+    let line_of_words = |out: &mut Vec<Draw>, rect: RectEpx, clip: ClipText| {
+        if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+            push_shown(out, Draw::Text { rect, text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip });
+        }
+    };
     match node.kind {
         Kind::View | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot => {
             // The plate: View/Panel start on the blank slate — transparent
@@ -1095,6 +1122,27 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             } else if border > Epx(0.0) {
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
+        }
+        // The row picked, and an arrow: its list opens.
+        Kind::DropDown => {
+            let plate: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity));
+            plate_quad(out, rect, plate, border, border_color);
+            let arrow = RectEpx { x: text_rect.right() - ARROW_EPX, y: text_rect.y + (text_rect.h - ARROW_EPX) / 2.0, w: ARROW_EPX, h: ARROW_EPX };
+            push_shown(out, Draw::Mark { rect: arrow, mark: Mark::Arrow, color: text_color(), thickness: ARROW_LINE });
+            line_of_words(out, text_rect.inset(EdgesEpx { right: ARROW_EPX + ARROW_GAP, ..EdgesEpx::ZERO }), ClipText::End);
+        }
+        // A row of a DropDown's list: a check mark at the picked one.
+        Kind::Radio if node.is_drop_row => {
+            if let Some(plate) = tinted(page, res, id, PropKey::Background, opacity) {
+                plate_quad(out, rect, plate, border, border_color);
+            } else if border > Epx(0.0) {
+                plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
+            }
+            if state & SELECTED != 0 {
+                let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - ROW_MARK_EPX) / 2.0, w: ROW_MARK_EPX, h: ROW_MARK_EPX };
+                push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: text_color(), thickness: ROW_MARK_LINE });
+            }
+            line_of_words(out, text_rect.inset(EdgesEpx { left: ROW_MARK_EPX + MARK_TEXT_GAP, ..EdgesEpx::ZERO }), ClipText::NoClip);
         }
         Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
             // Only a Button has a plate by default; a native mark draws its
@@ -1136,7 +1184,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
                         push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: Epx(2.0), border: MARK_BORDER_EPX, border_color: edge });
                         if selected {
-                            push_shown(out, Draw::CheckMark { rect: mark, color: white, thickness: Epx(mark.w.0 * CHECK_MARK_LINE_SHARE) });
+                            push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: white, thickness: Epx(mark.w.0 * CHECK_MARK_LINE_SHARE) });
                         }
                     }
                     Kind::Radio => {
@@ -2989,7 +3037,7 @@ impl DrawCache {
 /// every word of the node's own.
 fn corner_set(page: &Page, res: &Resolved, id: NodeId, uniform: Epx) -> [Epx; 4] {
     let node = &page.nodes[id];
-    let of_kind: Epx = if uniform > Epx::ZERO { page.kind_default(node.kind, PropKey::CornerRadius, res.variant).and_then(|value| crate::runtime::shown_for_key(page, res.variant, value, PropKey::CornerRadius).as_len()).unwrap_or(Epx::ZERO) } else { Epx::ZERO };
+    let of_kind: Epx = if uniform > Epx::ZERO { page.kind_default(node.themed_kind(), PropKey::CornerRadius, res.variant).and_then(|value| crate::runtime::shown_for_key(page, res.variant, value, PropKey::CornerRadius).as_len()).unwrap_or(Epx::ZERO) } else { Epx::ZERO };
     let mut c: [Epx; 4] = [of_kind; 4];
     let apply = |c: &mut [Epx; 4], key: PropKey, value: Value| {
         // The key first: most of a node's properties are no corner, and

@@ -4214,6 +4214,47 @@ under it. That is a page (`PageKind::Overlay`), opened with
 
 (`examples/notes` has this menu on its first page, under "More".)
 
+## How do I let a person pick one of many?
+
+Two to four that fit in a row: a `choice` of `Radio`s, all in view. More,
+or where the room is short: a `DropDown`, which shows the one picked and
+opens the rest.
+
+```gogo
+View page {
+    Column spacing=8, width=fill, height=fill {
+        DropDown textSize value=normal, halign=left, on:change=TextSizePicked {
+            Radio small text="Small letters"
+            Radio normal text="Normal letters"
+            Radio large text="Large letters"
+        }
+        Document sample width=fill, height=fill
+    }
+}
+```
+
+```rust
+                Handler::TextSizePicked(size) => {
+                    let letters: Epx = match size {
+                        TextSize::Small => Epx(13.0),
+                        TextSize::Normal => Epx(16.0),
+                        TextSize::Large => Epx(20.0),
+                    };
+                    host.ui.runtime.set_prop(NAMES.sample, prop::FONT_SIZE, letters);
+                }
+```
+
+- Code picks one with
+  `host.ui.runtime.pick(NAMES.text_size, TextSize::Large)`, which reports
+  nothing.
+- Going from one to the other is one word in the file: `DropDown` in place
+  of `choice`. The handler and the enum stay.
+- Rows your code knows (printers, files) are a `repeat` of `Radio`s, each
+  with `selected=$item.is_picked` and its own `on:activate=`: the handler
+  gets the row.
+
+The tour's text page (`examples/tour/ui/text_page.gogo`) has this one.
+
 ## How do I open a menu with a right click?
 
 Write a `Menu` inside what it is about. Each kind of row has its own, in

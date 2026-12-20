@@ -634,13 +634,14 @@ pub mod help {
 /// my app's look", "How do I show a long text or a file", "How do I show
 /// a reply as it arrives", "How do I let the reader select and quote",
 /// "How do I handle a link in Markdown myself" and "How do I let the
-/// reader tick a task": the text page (`ui/text_page.gogo`).
+/// reader tick a task", and "How do I let a person pick one of many": the
+/// text page (`ui/text_page.gogo`).
 pub mod text {
     use turbodot::prelude::*;
 
     use crate::AppState;
     use crate::settings::SettingsPage;
-    use crate::ui::text_page::{Handler, NAMES, PAGE};
+    use crate::ui::text_page::{Handler, NAMES, PAGE, TextSize};
 
     /// A Markdown file with every part a text shows (`ui/text_sample.md`).
     pub const SAMPLE: &str = include_str!("../ui/text_sample.md");
@@ -724,6 +725,16 @@ pub mod text {
                     if task.write_into(&mut text) {
                         host.ui.set_markdown(NAMES.sample, &text);
                     }
+                }
+                // A row of the drop-down: the sample's letters in its size.
+                // The headings keep the size their text theme says.
+                Handler::TextSizePicked(size) => {
+                    let letters: Epx = match size {
+                        TextSize::Small => Epx(13.0),
+                        TextSize::Normal => Epx(16.0),
+                        TextSize::Large => Epx(20.0),
+                    };
+                    host.ui.runtime.set_prop(NAMES.sample, prop::FONT_SIZE, letters);
                 }
                 // A pick of a spacing: the page's file turns the picked
                 // Radio's words bold, with no code.
@@ -2943,6 +2954,25 @@ mod tests {
         }));
     }
 
+    /// A tap on the text page's drop-down opens its list over the page, and a
+    /// tap on a row writes the sample's letters in that size.
+    ///
+    /// Red when the list does not open, its row is not under the finger, or
+    /// the pick reaches the page as another size.
+    #[test]
+    fn a_row_of_the_text_pages_drop_down_sizes_the_letters() {
+        let mut program: Program<AppState> = on_the_text_page();
+        program.tap(TEXT.text_size, 2.0);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<TextPage>(|_, host| assert!(host.ui.runtime.is_menu_open())));
+        program.tap(TEXT.large, 3.0);
+        frame(&mut program, 0.016);
+        assert!(program.with_page::<TextPage>(|_, host| {
+            assert!(!host.ui.runtime.is_menu_open());
+            assert_eq!(host.ui.runtime.resolved().font_size(&host.ui.page, TEXT.sample), Some(Epx(20.0)));
+        }));
+    }
+
     /// A reply arrives on the text page a word at a time, then stops
     /// asking for frames.
     ///
@@ -3064,8 +3094,8 @@ mod tests {
 
     /// The text page drawn light and dark, its plate in gogo's `surface`
     /// color of each. Leaves pictures at `target/pictures/text_page.png`,
-    /// `text_page_dark.png` and `text_page_end.png` (its table and its
-    /// picture), for a look by eye.
+    /// `text_page_dark.png`, `text_page_sizes.png` (its drop-down open) and
+    /// `text_page_end.png` (its table and its picture), for a look by eye.
     ///
     /// Red when the dark variant leaves the page's plate light, the page
     /// draws nothing, or a picture the build holds that only a text names
@@ -3087,6 +3117,13 @@ mod tests {
             let_the_slides_end(&mut program);
             program.frame(WINDOW_EPX, 0.5);
         }
+        program.tap(TEXT.text_size, 10.0);
+        for _ in 0..2 {
+            program.frame(WINDOW_EPX, 0.016);
+        }
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        picture.save_png(&std::path::Path::new(pictures).join("text_page_sizes.png")).expect("the picture is saved");
+        program.close_menu();
         // The sample's end, light again: its table and its picture.
         assert!(program.with_page::<TextPage>(|_, host| host.ui.set_scroll(TEXT.sample, PointEpx::new(0.0, 100_000.0))));
         for _ in 0..3 {

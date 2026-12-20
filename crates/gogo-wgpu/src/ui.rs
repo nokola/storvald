@@ -20,7 +20,7 @@ use crate::timings::{PrepareStage, PrepareTimings};
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Sampling, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
+use gogo_ui::draw::{ClipText, Draw, Fit, GradientKind, Mark, Sampling, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::{Epx, PointEpx, Px, PxPerEpx, RectEpx, RectPx, TaskMark, WholeSizePx};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, NodeId, Page};
@@ -89,7 +89,8 @@ struct Quad {
     params: [f32; 4],
     /// Glyph/image: u0, v0, u1, v1. Gradient: its table row, the slot
     /// count, the tiling period's start and length. Arc: the dash offset,
-    /// dash and period. A rect with per-corner radii: the four radii.
+    /// dash and period. A rect with per-corner radii: the four radii. A mark:
+    /// its first two points.
     uv: [f32; 4],
     /// sin, cos of the rotation and its center (device px); `[0, 1, 0, 0]` = none.
     rot: [f32; 4],
@@ -101,6 +102,16 @@ struct Quad {
     swing: [f32; 4],
     /// The swing's camera: on x, y (device px) — the swung node's center.
     eye: [f32; 4],
+}
+
+/// The quad of `mark` across `rect`, its strokes `thickness` wide
+/// (`Draw::Mark`, a task done in Markdown), not turned and not masked.
+///
+/// The mark's three points (`Mark::points`) go with it: two in `uv`, the
+/// third in the two numbers of `params` this kind has no other use for.
+fn mark_quad(rect: [f32; 4], mark: Mark, color: [f32; 4], thickness: f32) -> Quad {
+    let [a, b, c]: [[f32; 2]; 3] = mark.points();
+    Quad { rect, color, border_color: [0.0; 4], params: [thickness, c[0], KIND_MARK, c[1]], uv: [a[0], a[1], b[0], b[1]], rot: NO_ROT, wedge: NO_WEDGE, swing: NO_SWING, eye: NO_EYE }
 }
 
 const NO_ROT: [f32; 4] = [0.0, 1.0, 0.0, 0.0];
@@ -522,9 +533,8 @@ const KIND_ARC: f32 = 7.0;
 /// the radii are sent in the uv slot (unused for untextured quads).
 const KIND_RECT4: f32 = 8.0;
 const KIND_IMAGE: f32 = 5.0;
-/// A check mark across its quad (`Draw::CheckMark`, a task done in
-/// Markdown), its strokes' thickness in `params[0]`.
-const KIND_CHECK: f32 = 9.0;
+/// A mark across its quad (`mark_quad`): two strokes through three points.
+const KIND_MARK: f32 = 9.0;
 const NO_UV: [f32; 4] = [0.0; 4];
 
 /// One triangle over all of the viewport, at depth 1.0, the far end. The
@@ -1473,8 +1483,8 @@ impl UiRenderer {
                 Draw::Circle { rect, color, border, border_color } => {
                     self.push_quad(current, Quad { rect: px(rect), color: color.to_f32(), border_color: border_color.to_f32(), params: [0.0, to_px(*border), KIND_CIRCLE, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                 }
-                Draw::CheckMark { rect, color, thickness } => {
-                    self.push_quad(current, Quad { rect: px_box(rect), color: color.to_f32(), border_color: [0.0; 4], params: [to_px(*thickness), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                Draw::Mark { rect, mark, color, thickness } => {
+                    self.push_quad(current, Quad { rot, wedge, swing, eye, ..mark_quad(px_box(rect), *mark, color.to_f32(), to_px(*thickness)) });
                 }
                 Draw::Gradient { rect, kind, angle, corner, period, stops } => {
                     let count: usize = *stops as usize;
@@ -1629,7 +1639,7 @@ impl UiRenderer {
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
                             self.push_quad(current, Quad { rect: box_rect, color: [0.0; 4], border_color: ink, params: [to_px(line_box.corner) * *scale, line, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, swing, eye });
                             if mark == TaskMark::Done {
-                                self.push_quad(current, Quad { rect: box_rect, color: ink, border_color: [0.0; 4], params: [(run_rect.w.0 * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0), 0.0, KIND_CHECK, 0.0], uv: NO_UV, rot, wedge, swing, eye });
+                                self.push_quad(current, Quad { rot, wedge, swing, eye, ..mark_quad(box_rect, Mark::Check, ink, (run_rect.w.0 * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0)) });
                             }
                         }
                     }

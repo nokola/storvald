@@ -1,14 +1,14 @@
 //! How a `Menu` is opened, picked from and closed (`crate::menu`): the
 //! mouse's right button, a finger held still, the menu key, and the keys its
-//! items say.
+//! items say. The open list of a `DropDown` is one too (`crate::drop_down`).
 
 use super::{DeadZone, EventKind, EventList, Input, Key, LONG_PRESS_S, MOUSE_ID, Mods, Touch, event_action, hit, pointer_wire};
-use super::{Buttons, Phase, Tool};
+use super::{Buttons, Phase, Press, Tool};
 use crate::frame::Frame;
 use crate::layout::RectEpx;
 use crate::menu::MenuKeys;
 use crate::page::{Kind, NO_NODE, NodeId, Page, PropKey};
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, SELECTED};
 use crate::units::PointEpx;
 
 /// A finger that landed where a Menu opens, and lies still.
@@ -19,7 +19,7 @@ pub(super) struct MenuHold {
 }
 
 /// Whether `node` is in the open Menu.
-fn is_in_open_menu(page: &Page, rt: &Runtime, node: NodeId) -> bool {
+pub(super) fn is_in_open_menu(page: &Page, rt: &Runtime, node: NodeId) -> bool {
     rt.menu_place().is_some_and(|(menu, _)| page.is_under(node, menu))
 }
 
@@ -32,7 +32,7 @@ impl Input {
     /// to the item it is on.
     pub(super) fn press_for_menu(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, t: &Touch, events: &mut EventList) -> bool {
         self.menu_hold = None;
-        if page.menus.is_empty() {
+        if page.menus.is_empty() && page.drop_downs.is_empty() {
             return false;
         }
         let is_primary: bool = t.buttons.has(Buttons::PRIMARY);
@@ -108,18 +108,74 @@ impl Input {
     }
 
     /// The mouse moved onto `over`: an item of the open Menu under it is the
-    /// one Enter takes.
+    /// one Enter takes. Beside the rows of a DropDown's list it stays as it
+    /// was: the picked row, as the list opens under the mouse.
     pub(super) fn light_menu_item(&self, page: &Page, rt: &mut Runtime, over: Option<NodeId>) {
-        if rt.is_menu_open() {
-            rt.set_menu_item(over.filter(|node| page.nodes[*node].kind == Kind::MenuItem && !rt.disabled(page, *node)).unwrap_or(NO_NODE));
+        let Some((menu, _)) = rt.menu_place() else { return };
+        match over.filter(|node| page.nodes[*node].is_menu_line() && !rt.disabled(page, *node)) {
+            Some(item) => rt.set_menu_item(item),
+            None if page.drop_down_of_list(menu).is_some() => {}
+            None => rt.set_menu_item(NO_NODE),
         }
     }
 
-    /// `item` of a Menu is picked: the Menu closes, then the item's
-    /// `on:activate=` is heard.
+    /// `item` of a Menu, or a row of a DropDown's list, is picked: the Menu
+    /// closes, then the pick is heard.
     pub(super) fn pick_menu_item(&mut self, page: &Page, rt: &mut Runtime, item: NodeId, events: &mut EventList) {
         rt.close_menu();
-        self.push_event(page, rt, events, item, EventKind::Activate, event_action(page, item, "activate"));
+        if page.nodes[item].is_drop_row {
+            self.pick_radio(page, rt, item, events);
+        } else {
+            self.push_event(page, rt, events, item, EventKind::Activate, event_action(page, item, "activate"));
+        }
+    }
+
+    /// The press `p` of a DropDown's box ends at `at`: on a row of its open
+    /// list it picks that row; on the box itself a finger opens the list, and
+    /// the mouse, which opened it as it went down, leaves it open; anywhere
+    /// else it closes.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn let_go_of_drop_down(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, p: &Press, at: PointEpx, is_inside: bool, events: &mut EventList) {
+        let over: Option<NodeId> = self.over_with_menu(page, rt, hit(page, f, at, false)).filter(|_| rt.is_menu_open());
+        match over {
+            Some(node) if page.nodes[node].is_drop_row && !rt.disabled(page, node) => self.pick_menu_item(page, rt, node, events),
+            Some(_) => {}
+            None if is_inside => {
+                if !rt.is_menu_open() && p.id != MOUSE_ID && let Some(info) = page.drop_down(p.node) {
+                    rt.open_drop_down(page, info, f.rects());
+                }
+            }
+            None => rt.close_menu(),
+        }
+    }
+
+    /// Whether a closed DropDown has a use for the key `k` (`key_on_drop_down`):
+    /// Enter and Space are those of any box that is pressed.
+    pub(super) fn is_drop_down_key(&self, k: Key, mods: Mods) -> bool {
+        match k {
+            Key::Up | Key::Down => !(mods.ctrl || mods.shift),
+            Key::Home | Key::End => mods == Mods::NONE,
+            Key::Char(letter) => letter != ' ' && !(mods.ctrl || mods.alt),
+            _ => false,
+        }
+    }
+
+    /// The key `k` on the closed DropDown `drop_down`: Alt with Down or Up opens
+    /// its list; Up, Down, Home and End pick the row they go to, a letter the
+    /// next row that starts with it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn key_on_drop_down(&mut self, page: &Page, rt: &mut Runtime, rects: &[RectEpx], drop_down: NodeId, k: Key, mods: Mods, events: &mut EventList) {
+        let Some(info) = page.drop_down(drop_down) else { return };
+        if mods.alt {
+            return rt.open_drop_down(page, info, rects);
+        }
+        let row: Option<NodeId> = match k {
+            Key::Char(letter) => rt.drop_row_of_letter(page, info.list, rt.picked_row(page, info.list).unwrap_or(NO_NODE), letter),
+            _ => rt.drop_row_beside(page, info.list, matches!(k, Key::Up | Key::Home), matches!(k, Key::Home | Key::End)),
+        };
+        if let Some(row) = row.filter(|row| !rt.has(*row, SELECTED)) {
+            self.pick_radio(page, rt, row, events);
+        }
     }
 
     /// Whether a right click at `at`, or a finger held still there, opens a
@@ -131,6 +187,14 @@ impl Input {
         !page.menus.is_empty() && hit(page, f, at, true).is_some_and(|node| rt.menu_over(page, node).is_some())
     }
 
+    /// Whether `at` is over the open Menu, or the open list of a `DropDown`.
+    ///
+    /// Needed by a host that turns the wheel: a long list scrolls, and nothing
+    /// beside it does while it is open.
+    pub fn is_over_menu(page: &Page, rt: &Runtime, f: Frame<'_>, at: PointEpx) -> bool {
+        rt.is_menu_open() && hit(page, f, at, false).is_some_and(|node| is_in_open_menu(page, rt, node))
+    }
+
     /// Offers the key `k` to the page's menus alone: to the open Menu, which
     /// takes every key, or to the keys of the items (`keys=`) of the Menus
     /// around the node that has the keyboard.
@@ -140,7 +204,7 @@ impl Input {
     ///
     /// Returns `None` when no Menu takes it.
     pub fn menu_key(&mut self, page: &mut Page, rt: &mut Runtime, f: Frame<'_>, k: Key, mods: Mods) -> Option<EventList> {
-        if page.menus.is_empty() || self.takes_every_key(page) && !rt.is_menu_open() {
+        if !rt.is_menu_open() && (page.menus.is_empty() || self.takes_every_key(page)) {
             return None;
         }
         self.follow_runtime(page, rt);
@@ -151,23 +215,37 @@ impl Input {
     pub(super) fn key_in_open_menu(&mut self, page: &Page, rt: &mut Runtime, k: Key, mods: Mods) -> EventList {
         let mut events: EventList = EventList::new();
         let Some((menu, current)) = rt.menu.as_ref().map(|opened| (opened.menu, opened.current)) else { return events };
-        match k {
-            Key::Escape | Key::Menu => rt.close_menu(),
-            Key::Down | Key::Tab => rt.set_menu_item(rt.menu_item_beside(page, false, false)),
-            Key::Up | Key::TabBack => rt.set_menu_item(rt.menu_item_beside(page, true, false)),
-            Key::Home | Key::PageUp => rt.set_menu_item(rt.menu_item_beside(page, false, true)),
-            Key::End | Key::PageDown => rt.set_menu_item(rt.menu_item_beside(page, true, true)),
+        let is_drop_list: bool = page.drop_down_of_list(menu).is_some();
+        let next: NodeId = match k {
+            Key::Escape | Key::Menu => {
+                rt.close_menu();
+                return events;
+            }
+            // The keys that open a DropDown's list close it.
+            Key::Down | Key::Up if is_drop_list && mods.alt => {
+                rt.close_menu();
+                return events;
+            }
+            Key::Down | Key::Tab => rt.menu_item_beside(page, false, false),
+            Key::Up | Key::TabBack => rt.menu_item_beside(page, true, false),
+            Key::Home | Key::PageUp => rt.menu_item_beside(page, false, true),
+            Key::End | Key::PageDown => rt.menu_item_beside(page, true, true),
             Key::Enter | Key::Char(' ') if mods == Mods::NONE => {
                 if current != NO_NODE {
                     self.pick_menu_item(page, rt, current, &mut events);
                 }
+                return events;
             }
+            Key::Char(letter) if is_drop_list && !(mods.ctrl || mods.alt) => rt.drop_row_of_letter(page, menu, current, letter).unwrap_or(current),
             _ => {
                 if let Some(item) = rt.menu_item_of_keys(page, menu, MenuKeys::pressed(k, mods)) {
                     self.pick_menu_item(page, rt, item, &mut events);
                 }
+                return events;
             }
-        }
+        };
+        rt.set_menu_item(next);
+        rt.reveal_menu_item();
         events
     }
 

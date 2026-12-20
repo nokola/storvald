@@ -644,6 +644,10 @@ pub enum Kind {
     /// `MenuItem`: a line of a `Menu`, pressed as a Button is: its words, and
     /// at the right the keys that do the same (`keys=`).
     MenuItem,
+    /// `DropDown`: a `choice` in the room of one (`crate::drop_down`): a box
+    /// that shows the row picked, and opens the list of all of them. Its
+    /// rows are `Radio`s.
+    DropDown,
 }
 
 /// `automatic=` on a slot line, solved at compile time (no code-behind
@@ -846,6 +850,7 @@ pub struct ValueFollow {
 pub use crate::dock::{DockPane, DockPart, DockPlan};
 pub use crate::splitter::SplitBar;
 pub use crate::menu::MenuInfo;
+pub use crate::drop_down::DropDownInfo;
 pub use crate::toolbar::ToolbarMore;
 
 /// Every node-type word and its kind, in the order the docs list them.
@@ -886,6 +891,7 @@ pub const KIND_WORDS: &[(&str, Kind)] = &[
     ("Toggle", Kind::Toggle),
     ("Radio", Kind::Radio),
     ("choice", Kind::Choice),
+    ("DropDown", Kind::DropDown),
     ("List", Kind::List),
     ("ListItem", Kind::ListItem),
     ("Tabs", Kind::Tabs),
@@ -928,13 +934,13 @@ impl Kind {
     pub(crate) fn stands_on_a_line(self) -> bool {
         matches!(
             self,
-            Kind::Label | Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::Input | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Slider | Kind::Surface | Kind::Divider | Kind::AdBanner
+            Kind::Label | Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::Input | Kind::DropDown | Kind::Image | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Slider | Kind::Surface | Kind::Divider | Kind::AdBanner
         )
     }
 
     /// Children place freely (halign/valign + margins).
     pub fn is_free(self) -> bool {
-        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Menu | Kind::AdBanner | Kind::Pane)
+        matches!(self, Kind::View | Kind::Layers | Kind::Panel | Kind::Button | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slot | Kind::Seat | Kind::Empty | Kind::Popup | Kind::Menu | Kind::AdBanner | Kind::Pane)
     }
 
     /// A box that scrolls what it holds: a Scroll, a List, a Tabs, a
@@ -945,7 +951,7 @@ impl Kind {
 
     /// A press surface: `held` / `activate` live here.
     pub fn is_press_surface(self) -> bool {
-        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run | Kind::MenuItem)
+        matches!(self, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Run | Kind::MenuItem | Kind::DropDown)
     }
 
     /// A box of a List's family: it scrolls itself along its layout,
@@ -1935,6 +1941,8 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // `spacing=`: the room between its items.
         Kind::Menu => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::MenuItem => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Keys]],
+        // `value=` is its `choice`'s: the line is read before a property is.
+        Kind::DropDown => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Value]],
         // A plate behind the ad, and padding around it. `height=` is
         // refused where the line is read: the ad says it.
         Kind::AdBanner => SHARED,
@@ -1963,6 +1971,9 @@ fn left_out(kind: Kind, key: PropKey) -> bool {
         Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle => key == PropKey::ClipText,
         // Its words start at the left, its keys end at the right.
         Kind::MenuItem => matches!(key, PropKey::ClipText | PropKey::Wrap | PropKey::TextHalign | PropKey::TextValign),
+        // Its words are those of the row picked, from its left edge, on one
+        // line.
+        Kind::DropDown => matches!(key, PropKey::Text | PropKey::ClipText | PropKey::Wrap | PropKey::TextHalign | PropKey::TextValign),
         // Where it is and whether it shows is gogo's.
         Kind::Menu => matches!(key, PropKey::Halign | PropKey::Valign | PropKey::Overlay | PropKey::Visibility | PropKey::SeatOf | PropKey::Margin | PropKey::MarginLeft | PropKey::MarginTop | PropKey::MarginRight | PropKey::MarginBottom),
         // An Input's text starts at its left edge: one line, or many that
@@ -2786,6 +2797,9 @@ pub struct Node {
     /// Needed so a pick reports `Value::VPick(place)`, the variant of the
     /// choice's enum, in a repeat's row as on the template.
     pub choice_place: u16,
+    /// A `Radio` of a `DropDown`: a line of its list (`crate::drop_down`),
+    /// drawn and pressed as a `MenuItem` is.
+    pub is_drop_row: bool,
     /// Keyboard-reachable (GP26), baked at compile: a press surface,
     /// Slider or Input, or a control root whose contract declares
     /// `state_builtin focused`; `keyboard_target=off` opts out.
@@ -2819,6 +2833,22 @@ impl Node {
     pub const BOLD_ROOM: u8 = 2;
     /// As `BOLD_ROOM`, for `italic=`.
     pub const ITALIC_ROOM: u8 = 4;
+
+    /// The kind whose line in a `theme { }` holds for this box: its own, and
+    /// `MenuItem` for a row of a `DropDown`.
+    ///
+    /// Needed so `theme { Menu … MenuItem … }` says how every list over a
+    /// page looks, and a page's `Radio` line says nothing about those rows,
+    /// which show no round mark.
+    pub fn themed_kind(&self) -> Kind {
+        if self.is_drop_row { Kind::MenuItem } else { self.kind }
+    }
+
+    /// Whether this is a line of a list over the page that a press or Enter
+    /// picks: a `MenuItem`, or a row of a `DropDown`.
+    pub fn is_menu_line(&self) -> bool {
+        self.is_drop_row || self.kind == Kind::MenuItem
+    }
 }
 
 /// A font key of a page with its three styled keys (`styled_key`):
@@ -2980,6 +3010,7 @@ impl Node {
         initial_states: 0,
         choice: NO_CHOICE,
         choice_place: 0,
+        is_drop_row: false,
         focusable: false,
         text_styles: 0,
         has_touch_margin: false,
@@ -3096,6 +3127,8 @@ pub struct StaticPage {
     pub menus: &'static [MenuInfo],
     /// See `Page::toolbar_mores`.
     pub toolbar_mores: &'static [ToolbarMore],
+    /// See `Page::drop_downs`.
+    pub drop_downs: &'static [DropDownInfo],
     /// See `Page::box_labels`.
     pub box_labels: &'static [NodeId],
     /// See `Page::splitters`.
@@ -3211,6 +3244,9 @@ pub struct Page {
     /// Needed as a list so a page with no such Toolbar pays one length
     /// check where a frame reads the cuts, and no walk of its nodes.
     pub toolbar_mores: Vec<ToolbarMore>,
+    /// Each `DropDown` of the file with the boxes the build made for its
+    /// list (`crate::drop_down`), and those of the rows a `repeat` made.
+    pub drop_downs: Vec<DropDownInfo>,
     /// Every Label that holds a child that is no `Run`, in the order the
     /// compiler placed them, then those of rows cloned since.
     ///
@@ -3633,6 +3669,7 @@ impl Page {
             popups: s.popups.to_vec(),
             menus: s.menus.to_vec(),
             toolbar_mores: s.toolbar_mores.to_vec(),
+            drop_downs: s.drop_downs.to_vec(),
             box_labels: s.box_labels.to_vec(),
             splitters: s.splitters.to_vec(),
             docks: s.docks.to_vec(),
@@ -3823,7 +3860,7 @@ impl Page {
             for when in &self.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
                 note(when.props, true, &mut is_counted);
             }
-            for default in self.kind_defaults.iter().filter(|default| default.kind == node.kind) {
+            for default in self.kind_defaults.iter().filter(|default| default.kind == node.themed_kind()) {
                 note(default.props, false, &mut is_counted);
             }
         }
@@ -3864,7 +3901,7 @@ impl Page {
             for when in &self.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize] {
                 note(when.props, &mut is_counted);
             }
-            for default in self.kind_defaults.iter().filter(|default| default.kind == node.kind) {
+            for default in self.kind_defaults.iter().filter(|default| default.kind == node.themed_kind()) {
                 note(default.props, &mut is_counted);
             }
         }
@@ -3912,6 +3949,7 @@ impl Page {
             || self.popups.iter().any(|node| *node >= first)
             || self.menus.iter().any(|menu| menu.menu >= first || menu.host >= first)
             || self.toolbar_mores.iter().any(|more| more.toolbar >= first)
+            || self.drop_downs.iter().any(|drop_down| drop_down.node >= first)
             || self.box_labels.iter().any(|node| *node >= first)
             || self.splitters.iter().any(|split| split.bar >= first)
             || self.docks.iter().any(|plan| plan.dock >= first)
@@ -4200,6 +4238,11 @@ impl Page {
         if !self.toolbar_mores.is_empty() {
             let mores: Vec<ToolbarMore> = self.toolbar_mores.iter().filter(|more| more.toolbar >= src && more.toolbar < end).map(|more| ToolbarMore { toolbar: shift(more.toolbar), more: shift(more.more), list: shift(more.list), column: shift(more.column), away: shift(more.away) }).collect();
             self.toolbar_mores.extend(mores);
+        }
+        // Its DropDowns have a list of their own each, likewise.
+        if !self.drop_downs.is_empty() {
+            let drop_downs: Vec<DropDownInfo> = self.drop_downs.iter().filter(|info| info.node >= src && info.node < end).map(|info| DropDownInfo { node: shift(info.node), list: shift(info.list), scroll: shift(info.scroll) }).collect();
+            self.drop_downs.extend(drop_downs);
         }
         // A cloned row's Labels that hold a box are listed like the
         // template's, with the same one compare for a page with none.

@@ -141,7 +141,8 @@ fn align_of(page: &Page, look: &Resolved, popup: NodeId) -> PopupAlign {
 /// the wrong parent.
 ///
 /// `menu`: the open `Menu` and where it was opened; a Menu goes there
-/// (`crate::menu::menu_corner`), not against a node.
+/// (`crate::menu::menu_corner`), not against a node, and the list of a
+/// DropDown under its box (`crate::drop_down::drop_corner`).
 pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, PointEpx)>, viewport: RectEpx, rects: &mut [RectEpx]) {
     let bounds: RectEpx = viewport.inset(look.safe);
     for at in 0..page.popups.len() {
@@ -152,6 +153,7 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, Po
         }
         let own: RectEpx = rects[popup.index()];
         let corner: PointEpx = match menu.filter(|(menu, _)| *menu == popup) {
+            Some(_) if page.drop_down_of_list(popup).is_some() => crate::drop_down::drop_corner(rects[parent.index()], own.size(), bounds),
             Some((_, at)) => crate::menu::menu_corner(at, own.size(), bounds),
             None => popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds),
         };

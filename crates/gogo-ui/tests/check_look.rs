@@ -82,7 +82,7 @@ fn marks_in(draws: &[Draw], rect: RectEpx) -> Vec<(Color_Straight_Srgb_4xU8_RGBA
     draws
         .iter()
         .filter_map(|draw| match draw {
-            Draw::CheckMark { rect: at, color, thickness } if at.x >= rect.x && at.y >= rect.y && at.right() <= rect.right() && at.bottom() <= rect.bottom() => Some((*color, *thickness, *at)),
+            Draw::Mark { rect: at, color, thickness, .. } if at.x >= rect.x && at.y >= rect.y && at.right() <= rect.right() && at.bottom() <= rect.bottom() => Some((*color, *thickness, *at)),
             _ => None,
         })
         .collect()

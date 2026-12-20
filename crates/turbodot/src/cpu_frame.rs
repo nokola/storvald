@@ -23,7 +23,7 @@
 //! frame.
 
 use gogo_text::{Atlas, GlyphQuad, RichInLabel, RunRect, RunRectKind, TextEngine, TextPx};
-use gogo_ui::draw::{ClipText, Draw, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
+use gogo_ui::draw::{ClipText, Draw, Mark, TextAlign, area_px_box, cut_path, line_px_box, stroke_px};
 use gogo_ui::locale::Locale;
 use gogo_ui::page::{NO_STR, Page};
 use gogo_ui::{Px, PxPerEpx, RectEpx, TaskMark, WholeSizePx};
@@ -364,7 +364,7 @@ impl CpuRenderer {
                             let line: f32 = (run_rect.w.0 * TaskMark::LINE_SHARE).max(1.0);
                             self.fill_box(box_rect, [line_box.corner.0 * scale * *format_scale; 4], [0; 4], line, ink, text);
                             if mark == TaskMark::Done {
-                                self.draw_check(box_rect, ink, (box_rect[2] * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0));
+                                self.draw_mark(box_rect, Mark::Check, ink, (box_rect[2] * gogo_ui::draw::CHECK_MARK_LINE_SHARE).max(1.0));
                             }
                         }
                     }
@@ -397,10 +397,10 @@ impl CpuRenderer {
                     self.add_letter(quad, tint.0, clip, true);
                 }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
-                Draw::CheckMark { rect, color, thickness } => {
+                Draw::Mark { rect, mark, color, thickness } => {
                     let r: [f32; 4] = px(rect, scale);
                     self.before_box(r, text);
-                    self.draw_check(r, color.0, thickness.0 * scale);
+                    self.draw_mark(r, *mark, color.0, thickness.0 * scale);
                 }
                 Draw::Arc { .. } => self.facts.not_drawn.arcs += 1,
                 Draw::TextStretch { .. } => self.facts.not_drawn.stretched_texts += 1,
@@ -490,14 +490,14 @@ impl CpuRenderer {
         }
     }
 
-    /// A check mark across `r` in `color`, its strokes `thickness` wide
-    /// (`Draw::CheckMark`, a task done in Markdown), as the GPU's renderer
-    /// draws it: two strokes through `CHECK_MARK_POINTS`.
+    /// `mark` across `r` in `color`, its strokes `thickness` wide
+    /// (`Draw::Mark`, a task done in Markdown), as the GPU's renderer draws
+    /// it: two strokes through its points.
     #[cold]
     #[inline(never)]
-    fn draw_check(&mut self, r: [f32; 4], color: [u8; 4], thickness: f32) {
+    fn draw_mark(&mut self, r: [f32; 4], mark: Mark, color: [u8; 4], thickness: f32) {
         let mut path: BezPath = BezPath::new();
-        for (index, [x, y]) in gogo_ui::draw::CHECK_MARK_POINTS.into_iter().enumerate() {
+        for (index, [x, y]) in mark.points().into_iter().enumerate() {
             let point = ((r[0] + x * r[2]) as f64, (r[1] + y * r[3]) as f64);
             if index == 0 { path.move_to(point) } else { path.line_to(point) }
         }

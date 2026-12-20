@@ -2790,7 +2790,8 @@ impl<A: App> Program<A> {
             self.hand_to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
             return true;
         }
-        if self.page_with_menu().is_some() {
+        if let Some(id) = self.page_with_menu() {
+            self.stack.get_mut(id).wheel_in_menu(at, notches);
             return true;
         }
         for i in (0..self.stack.order.len()).rev() {

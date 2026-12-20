@@ -1618,6 +1618,7 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
 | `Toggle` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `text`, `font_size`, `font_color`, `bold`, `italic`, `wrap`, `horizontal_alignment`, `vertical_alignment`, `tap_pulse`, `selected`, `value` |
 | `Radio` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `text`, `font_size`, `font_color`, `bold`, `italic`, `wrap`, `horizontal_alignment`, `vertical_alignment`, `tap_pulse`, `selected` |
 | `choice` | `value`, `spacing` |
+| `DropDown` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `font_size`, `font_color`, `bold`, `italic`, `tap_pulse`, `value` |
 | `List` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `select`, `spacing`, `bars`, `layout`, `row_height` |
 | `ListItem` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `tap_pulse`, `selected`, `type` |
 | `Tabs` | `background`, `corner_radius`, `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`, `border_thickness`, `border_color`, `border_dash`, `clip_contents`, `padding`, `padding_left`, `padding_top`, `padding_right`, `padding_bottom`, `spacing`, `bars`, `layout` |
@@ -1686,6 +1687,28 @@ A `TreeItem` takes these less `valign`, `aspect`, `overlay`.
   `Other`, and `PropKey::word` is never folded into its callers: a word
   in the middle, and that function folded into the check of a list's
   rows, each cost 0.2 to 0.4 % of a list's open in instructions.
+
+### Added 2026-12-20 (user): `DropDown`, a `choice` in the room of one
+
+- **The `choice`'s own words.** gogo had a word for "one of several", so
+  the new one says only how it shows: `DropDown` in place of `choice`, and
+  the file, the enum, the handler and `rt.pick` stay as they are. Not
+  built: `Option` rows, a second word for what a `Radio` says, and a
+  widget of one program's own, which would write the keys, the width and
+  the closing again.
+- **Built from lines.** The build writes the DropDown's rows into a
+  `choice` in a Scroll in a `Menu` box (`compile/drop_down.rs`), so
+  nothing about a pick is written twice. The list opens, closes and takes
+  the keys on the Menu's road (`Runtime::menu`); it belongs to its
+  DropDown, so a `repeat`'s row has its own, where a right click's Menu is
+  one for all rows.
+- **As wide as its widest row**, not as the one picked: a pick would move
+  what is beside it.
+- **The box's words are written, not drawn from the row**
+  (`Runtime::settle_drop_downs`), and only after a pick or a row changed:
+  a frame of a page at rest looks at no row.
+- **A closed one picks with each key**, as in a web page, and goes around
+  no end: Down held would pick all rows again. The wheel picks nothing.
 
 ### Added 2026-12-19 (user): `Menu` and `MenuItem`, what a right click opens
 

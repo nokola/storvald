@@ -2,10 +2,10 @@
 //! items stack in, and for a Menu of a `repeat`'s rows one Menu at the page's
 //! root in place of one a row (`crate::menu`).
 
-use super::{Compiler, TmpNode, WhenTmp, kind_name, root_and_host};
-use crate::ast::{AstItem, AstNode, AstProp, AstValue};
+use super::{Compiler, TmpNode, kind_name, root_and_host};
+use crate::ast::{AstItem, AstNode, AstProp};
 use crate::menu::{MenuInfo, MenuKeys};
-use crate::page::{BindSite, Kind, NO_KEY, NO_NODE, NodeId, Prop, PropKey, RepeatInfo, State, Value, Visibility};
+use crate::page::{BindSite, Kind, NO_KEY, NO_NODE, NodeId, Prop, PropKey, RepeatInfo, Value, Visibility};
 
 /// The flag on a Menu whose lines are read (`Compiler::menu_lines`). No flag
 /// a file writes has a `#`.
@@ -14,6 +14,12 @@ const READ: &str = "#read";
 /// Whether a Menu's lines are read already.
 pub(super) fn is_read(n: &AstNode) -> bool {
     n.flags.iter().any(|flag| flag == READ)
+}
+
+/// `n`, a Menu the build made, with its lines read.
+pub(super) fn as_read(mut n: AstNode) -> AstNode {
+    n.flags.push(READ.to_string());
+    n
 }
 
 /// The place in `Page::menus` the build wrote on a node, if it opens a Menu
@@ -40,8 +46,7 @@ impl Compiler<'_> {
     ///
     /// Returns the lines to build in its place.
     pub(super) fn menu_lines(&mut self, n: &AstNode) -> AstNode {
-        let mut out: AstNode = n.clone();
-        out.flags.push(READ.to_string());
+        let mut out: AstNode = as_read(n.clone());
         let mut own: Vec<AstItem> = Vec::new();
         let mut items: Vec<AstItem> = Vec::new();
         for item in std::mem::take(&mut out.children) {
@@ -107,8 +112,7 @@ impl Compiler<'_> {
             tmp.props.push(Prop { key: PropKey::Visibility, value: Value::VWord(Visibility::Gone as u8) });
             return;
         }
-        let accent: Value = self.value(&AstValue::Ident { word: "accent".to_string(), opacity: None, pos: None }, line, Some(PropKey::Background));
-        tmp.whens.insert(0, WhenTmp { origin: crate::ast::ORIGIN_UNSET, state: State::Focused, line, props: vec![Prop { key: PropKey::Background, value: accent }], descendants: Vec::new(), host: false, styled: true, template: false, to_row: false });
+        tmp.whens.insert(0, self.lit_row_look(line));
         if self.menu_depth == 0 {
             self.error("G7031", line, "a `MenuItem` is a line of a `Menu` — write it in one: `Menu { MenuItem text=\"Rename\", on:activate=RenameFile }`; anywhere else, a `Button` is what is pressed");
         }
@@ -152,6 +156,11 @@ impl Compiler<'_> {
         let mut taken: Vec<TmpNode> = Vec::new();
         let mut kept: Vec<TmpNode> = Vec::with_capacity(node.children.len());
         for mut child in std::mem::take(&mut node.children) {
+            // The list of a DropDown is its own, one in each row.
+            if child.is_drop_list(&self.page) {
+                kept.push(child);
+                continue;
+            }
             if child.node.kind != Kind::Menu {
                 let is_row: bool = is_in_row || (node.node.kind == Kind::Repeat && child.node.kind != Kind::Empty);
                 taken.extend(self.number_menus(&mut child, is_row));

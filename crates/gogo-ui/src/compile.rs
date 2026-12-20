@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 mod dock;
+mod drop_down;
 mod menu;
 mod toolbar;
 
@@ -1068,12 +1069,14 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
     // A kind with words of its own and neither a fill nor a plate: a
     // seat, a Grid's `row`, a choice.
     let draws_nothing = !legal(kind, PropKey::Background) && !legal(kind, PropKey::Color) && kind != Kind::Gradient && !kind_words(kind).is_empty();
-    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::ListItem | Kind::Tab | Kind::TreeItem);
+    let is_press = matches!(kind, Kind::Button | Kind::Check | Kind::Radio | Kind::Toggle | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem);
     match key {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         // Its text is code's, as long as a file: `text=` would be a
         // Label's text, laid out whole.
         PropKey::Text | PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), and its lines wrap at its width; a short text a file writes is a Label's"),
+        PropKey::Text if kind == Kind::DropDown => "`text=` on a DropDown — it shows the words of the row that is picked (`Radio small text=\"Small\"`), so it has none of its own".to_string(),
+        PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::DropDown => format!("`{word}=` on a DropDown — it shows the row picked on one line, from its left edge, cut where the box ends"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
         PropKey::Bold | PropKey::Italic => format!("`{word}=` is a word of a box that shows text (a Label, a Button, an Input, a Check, a Radio, a Toggle) and of a Run — a {name} shows none; write it on the box whose words it turns"),
         PropKey::Underline => format!("`{word}=` is a Run's word, for the words a Label's `text=rich\"…\"` marks with `[words](name)`"),
@@ -1404,6 +1407,9 @@ pub struct Compiler<'a> {
     row_level: Option<usize>,
     /// How many `Menu`s the line being built is in.
     menu_depth: u32,
+    /// Who hears the pick, while a DropDown is built: its Radios are rows of
+    /// its list (`compile/drop_down.rs`).
+    drop_rows: Option<drop_down::DropRows>,
     /// Above 0 while a `when` response compiles: G2004 (invisible
     /// pigment) guards STATIC pigment only — a `when` endpoint keeps its
     /// alpha-0 value (fading a color out is the point).
@@ -1824,6 +1830,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         repeat_binding: None,
         row_level: None,
         menu_depth: 0,
+        drop_rows: None,
         in_when: 0,
         declared_here: Vec::new(),
         theme_entry_kinds: Vec::new(),
@@ -1891,6 +1898,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
     c.page.mark_text_styles();
     c.page.mark_touch_margins();
     c.page.list_toolbar_mores();
+    c.page.list_drop_downs();
     c.page.note_file_fonts();
     // Last, once every pass has seen them as nodes.
     c.page.detach_task_tail();
@@ -7751,6 +7759,11 @@ impl<'a> Compiler<'a> {
             return self.menu_node(&lines, parent_kind, instance);
         }
 
+        // A DropDown's lines, its rows in a list over the page.
+        if n.type_word == "DropDown" && !drop_down::is_read(n) {
+            return self.drop_down_node(n, parent_kind, instance);
+        }
+
         // A Dock's lines: its panes, and the pools its boxes come from.
         if n.type_word == "Dock" && !dock::is_read(n) {
             let lines: AstNode = self.dock_lines(n);
@@ -7922,7 +7935,7 @@ impl<'a> Compiler<'a> {
         if kind == Kind::Check && self.choice_depth > 0 {
             self.error_in(n.origin, "G0068", n.line, "independent toggles don't join exclusive groups — inside `choice`, use Radio (`Check` is standalone on/off)");
         }
-        if kind == Kind::Radio && self.choice_depth > 0 && n.name.is_none() {
+        if kind == Kind::Radio && self.choice_depth > 0 && n.name.is_none() && self.drop_rows != Some(drop_down::DropRows::HeardEach) {
             self.error_in(n.origin, "G0069", n.line, "Radio needs a name — the choice reports the chosen NAME (`Radio medium text=\"Medium\"`)");
         }
         // `overlay=true` cuts the box's upward size contribution;
@@ -8023,7 +8036,9 @@ impl<'a> Compiler<'a> {
         // writer (GP40 step 3): every later style and prop out-ranks it
         // by the later-wins read. The entry line's own prop keys are
         // filtered out of it (the line out-ranks its style).
-        let wear_word = instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str());
+        // A row of a DropDown wears what the theme says of a MenuItem, as its
+        // list wears what it says of a Menu (`Node::themed_kind`).
+        let wear_word = if kind == Kind::Radio && self.drop_rows.is_some() { Kind::MenuItem.word() } else { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) };
         let entry_line_keys: Vec<String> = self.entry_styles.get(wear_word).map(|e| e.1.clone()).unwrap_or_default();
         let styles: Vec<(String, bool, bool)> = self.entry_styles.get(wear_word).map(|e| e.0.clone()).unwrap_or_default().into_iter().map(|s| (s, instance.is_some(), true)).chain(n.styles.iter().map(|s| (s.clone(), false, false))).chain(instance.iter().flat_map(|i| i.styles.iter().map(|s| (s.clone(), true, false)))).collect();
         for (s, from_instance, from_entry) in &styles {
@@ -8042,7 +8057,7 @@ impl<'a> Compiler<'a> {
                     // An instance-worn style is worn by the INSTANCE
                     // (`Fader f .Thin`) — the body root underneath
                     // keeps its own kind word.
-                    let worn_on = if *from_instance { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) } else { n.type_word.as_str() };
+                    let worn_on = if *from_entry { wear_word } else if *from_instance { instance.map_or(n.type_word.as_str(), |i| i.type_word.as_str()) } else { n.type_word.as_str() };
                     if target != worn_on {
                         self.error_in(n.origin, "G3006", n.line, format!("style `{s}` is for {target} — applied here to {worn_on}"));
                     }
@@ -8736,7 +8751,8 @@ impl<'a> Compiler<'a> {
                         self.intern(&level)
                     };
                     if let Some(level) = self.wirings.last() {
-                        if !has_line {
+                        // Each row of a DropDown may say what it does.
+                        if !has_line && self.drop_rows != Some(drop_down::DropRows::HeardEach) {
                             let widget: String = level.widget.clone();
                             let shown: String = c.name.clone().map_or("a choice".to_string(), |n| format!("`choice {n}`"));
                             self.warning_in(c.origin, "G5009", c.line, format!("{shown} in widget `{widget}` sends nothing: it has no `on:change=` line — raise a signal of the widget (`on:change=emit(<signal>)`), or in a widget with code name its handler (`on:change=<Name>`)"));
@@ -8886,7 +8902,7 @@ impl<'a> Compiler<'a> {
         // `padding=0` means 0 on all four, and `padding_left=9` moves the
         // text 9 from the left and keeps the air on the other three, as
         // the same word written from code does.
-        if kind == Kind::Button && tmp.children.is_empty() {
+        if (kind == Kind::Button && tmp.children.is_empty()) || kind == Kind::DropDown {
             for side in 0..4 {
                 if !padding_written[side] {
                     tmp.node.placement.padding[side] = crate::layout::BUTTON_PADDING[side];
@@ -8895,6 +8911,9 @@ impl<'a> Compiler<'a> {
         }
         if matches!(kind, Kind::Menu | Kind::MenuItem) {
             self.menu_looks(&mut tmp, padding_written);
+        }
+        if kind == Kind::Radio && self.drop_rows.is_some() {
+            self.drop_row_looks(&mut tmp, padding_written);
         }
         tmp
     }
@@ -9723,7 +9742,9 @@ impl<'a> Compiler<'a> {
         // it for Ctrl+A and a copy of its selection. A Surface takes it
         // when its code hears the keys (`on:key=`).
         let hears_keys: bool = node.kind == Kind::Surface && handlers.iter().any(|handler| self.page.str(handler.event) == "key");
-        node.focusable = (node.focusable || hears_keys || matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document))
+        // A row of a DropDown's list is reached through its DropDown.
+        let is_reached: bool = matches!(node.kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Slider | Kind::Splitter | Kind::Input | Kind::Document) && !node.is_drop_row;
+        node.focusable = (node.focusable || hears_keys || is_reached)
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
         if let Some((root, min, max, state)) = driver {
@@ -9935,6 +9956,9 @@ impl<'a> Compiler<'a> {
             }
             "open" if !matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu) => {
                 self.error("G0072", line, format!("`on:open` is a Tree's: a row that is no `leaf` raises it when it opens or closes, with its new side (and a `Menu`'s: it is about to show) — a {kind:?} never emits it"));
+            }
+            "activate" | "double_click" if kind == Kind::DropDown => {
+                self.error("G0072", line, format!("`on:{event}` on a DropDown — a press opens its list; what it reports is the pick, with `on:change=`, or a row's own `on:activate=`"));
             }
             "activate" | "double_click" if !kind.is_press_surface() && !kind.holds_rows() && kind != Kind::Dock => {
                 self.error("G0072", line, format!("`on:{event}` fires only on a press surface (Button, Check, Toggle, Radio, ListItem) or the List that owns them — a {kind:?} never emits it"));
@@ -12093,7 +12117,7 @@ impl<'a> Compiler<'a> {
         // or style) replaces it, the D122 per-state doctrine; `Input` is
         // untouched — its caret is the focus look.
         for i in 0..self.page.nodes.len() {
-            if !matches!(self.page.nodes[i].kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio) {
+            if !matches!(self.page.nodes[i].kind, Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio | Kind::DropDown) {
                 continue;
             }
             let (w0, wc) = self.page.nodes[i].whens;

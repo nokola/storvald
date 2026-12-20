@@ -1,7 +1,7 @@
 // Recipes about text: a sentence with a link, Markdown on a Label and on
 // a Document, a text theme with a dark look of its own, a reply that
 // arrives a word at a time, the reader's selection, tasks the reader
-// ticks, and words that turn bold when picked.
+// ticks, words that turn bold when picked, and a drop-down.
 uses "look.gogo"
 
 // `surface`, `text` and `border` are gogo's colors that turn with the
@@ -67,6 +67,12 @@ View textPage background=surface, padding=16 {
             Button quoteSelection .Plain text="Quote the selection"
             Toggle darkLook on:change=darkChanged
             Label text="Dark", font_color=text, valign=center
+            // One of three in the room of one: the sample's letters.
+            DropDown textSize .Plain value=normal, valign=center, on:change=TextSizePicked {
+                Radio small text="Small letters"
+                Radio normal text="Normal letters"
+                Radio large text="Large letters"
+            }
         }
         Row spacing=16 {
             choice spacing value=cozy {

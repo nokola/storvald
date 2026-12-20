@@ -47,6 +47,7 @@ use crate::page::*;
 use crate::prop::{self, Allow, Bars, Cells, ClipText, Layout, PropValue};
 use crate::frame::Frame;
 use crate::draw::TextAlign;
+use crate::drop_down::{ARROW_EPX, ARROW_GAP, ROW_MARK_EPX};
 use crate::rich::{FormatId, LineBox, RichStr};
 use crate::runtime::{ResolveChanges, Resolved, RowWindowLook, WindowRowLook};
 use crate::tree::Children;
@@ -1833,6 +1834,25 @@ impl<'a> Lay<'a> {
         true
     }
 
+    /// The least size of what the DropDown `id` shows: its arrow, and the words
+    /// of the widest row of its list, in its own font.
+    ///
+    /// Needed so it is as wide with any row picked: a pick moves nothing that
+    /// is beside it.
+    #[cold]
+    #[inline(never)]
+    fn drop_down_min(&self, id: NodeId) -> (Epx, Epx) {
+        // Its own words alone are as high as any row's, also with none.
+        let (mut w, mut h): (Epx, Epx) = self.text_extent(id, self.shown_text(id), None, Epx::ZERO);
+        if let Some(info) = self.page.drop_down(id) {
+            for row in self.res.tree.subtree(info.list).filter(|node| self.page.nodes[*node].is_drop_row && !self.gone(*node)) {
+                let (row_w, row_h): (Epx, Epx) = self.text_extent(id, self.shown_text(row), None, Epx::ZERO);
+                (w, h) = (w.max(row_w), h.max(row_h));
+            }
+        }
+        (w + ARROW_GAP + ARROW_EPX, h.max(ARROW_EPX))
+    }
+
     fn content_min(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
         let node = self.node(id);
         let inset = self.inner_inset(id);
@@ -1880,6 +1900,13 @@ impl<'a> Lay<'a> {
                 };
                 let gap: Epx = if keys_w > Epx::ZERO { crate::menu::MENU_KEYS_GAP } else { Epx::ZERO };
                 (w + gap + keys_w, h.max(keys_h))
+            }
+            Kind::DropDown => self.drop_down_min(id),
+            // Its mark's room, picked or not: the words of all rows stand in
+            // one line down the list.
+            Kind::Radio if node.is_drop_row => {
+                let (w, h): (Epx, Epx) = self.text_extent(id, self.shown_text(id), None, Epx::ZERO);
+                (ROW_MARK_EPX + MARK_TEXT_GAP + w, h.max(ROW_MARK_EPX))
             }
             Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
                 // The native mark (spec "Default look"); a templated one (a
@@ -2346,7 +2373,7 @@ impl<'a> Lay<'a> {
         let kind: Kind = self.laying_kind(id);
         let (default_align, mark_w): (TextAlign, Epx) = match kind {
             Kind::Label => (TextAlign::Start, Epx::ZERO),
-            Kind::Button | Kind::Input => (TextAlign::Center, Epx::ZERO),
+            Kind::Button | Kind::Input | Kind::DropDown => (TextAlign::Center, Epx::ZERO),
             Kind::Check | Kind::Radio => (TextAlign::Center, CHECK_BOX_EPX + MARK_TEXT_GAP),
             Kind::Toggle => (TextAlign::Center, TOGGLE_PILL.w + MARK_TEXT_GAP),
             _ => return h,

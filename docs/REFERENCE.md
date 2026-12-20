@@ -40,6 +40,7 @@ WPF spelling is an unknown type: G7011, with the nearest gogo names):
 | `Surface` | a box the program's code draws: a picture it hands over, draw commands it writes, or GPU draw calls of its own (see Surface) |
 | `Button` | press / toggle |
 | `Radio` | one-of-N inside `choice { }`; a body makes it TEMPLATED (see choice) |
+| `DropDown` | a `choice` in the room of one: shows the row picked, opens the list of all of them (see DropDown) |
 | `Check` | independent on/off; a body makes it TEMPLATED (see choice) |
 | `Slider` | value drag |
 | `Splitter` | the bar between two panes of a `Row` or a `Column`, dragged to give one more room (Properties § Splitter) |
@@ -2278,13 +2279,13 @@ View page {
 - **One Menu for all rows.** gogo builds it once, not once per row, so a
   Tree of thousands of files costs nothing for it. The names in it are
   the page's, not the row's: from code, `NAMES.<name>`.
-- Not built: an icon in an item, a Menu in a Menu, a Menu of a
-  `choice`'s kind (a check mark before the picked one).
+- Not built: an icon in an item, a Menu in a Menu. A list with a check
+  mark before the one picked is a [DropDown](#dropdown).
 
 ### Toolbar
 
 A row of tools, as over a text editor or a painting: buttons, a switch,
-a few `Radio`s in a `choice`, a line between groups.
+a few `Radio`s in a `choice`, a `DropDown`, a line between groups.
 
 ```gogo
 View page {
@@ -2918,6 +2919,82 @@ choice size value=medium {
   Scopes don't nest. In a `repeat`, a choice inside the row is each row's
   own (a pick in one row leaves the others as they are); a choice around
   the repeat is one group across its rows.
+- Too many for their row? Write `DropDown` in place of `choice` (next).
+
+### DropDown
+
+One of several in the room of one: a box that shows the row picked, and
+opens the list of all of them.
+
+```gogo
+View page {
+    DropDown paper value=a4, on:change=PaperPicked {
+        Radio a3 text="A3"
+        Radio a4 text="A4"
+        Radio letter text="Letter"
+        Divider
+        Radio custom text="Custom size…"
+    }
+}
+```
+
+- **It is a `choice`**, and all of a [choice](#choice--one-of-n) holds:
+  `value=` is the row picked at the start, `on:change=` hears a pick as
+  the choice's enum (`Handler::PaperPicked(Paper::Letter)`), each Radio
+  is named by its variant. With no `on:change=` a named one on a page
+  reports to the handler of its own name.
+- **What it holds** (G7033): its rows, a `Radio` each with `text=` and no
+  body; `Divider`s between them; a `repeat` of `Radio`s, for rows from
+  code. A `Menu` in it is what a right click on the box opens. A row with
+  `disabled=true` shows and cannot be picked.
+- **What the box shows**: the words of the row picked, on one line from
+  its left edge, and an arrow. It has no `text=` of its own (G2002). With
+  no row picked it shows no words.
+- **How wide it is**: its widest row, so a pick moves nothing beside it.
+  In a Column it fills the width, as a Button does. Narrower, by its
+  `width=`, its words are cut with a "…".
+- **What opens it.** The mouse as its button goes down, so a press, a drag
+  onto a row and a lift pick in one go; a finger as it lifts; Enter,
+  Space, Alt+Down.
+- **The list** lies over the page under the box, or over the box where the
+  page has more room there. It is as wide as the box at least. A list
+  longer than that room scrolls, and opens at the row picked, which has a
+  check mark.
+- **What closes it.** A row that is picked, a press beside it or on the
+  box, Escape, Alt+Up, Back, or `Runtime::close_menu`. A press beside it
+  does nothing else.
+- **The keys.** Closed: Up, Down, Home and End pick the row they go to,
+  and a letter the next row that starts with it. Open: the same keys go
+  from row to row and pick nothing until Enter or Space; Escape leaves the
+  pick as it was. The wheel over a closed one does nothing, so a page that
+  is scrolled changes no setting.
+- **Rows from code** are a `repeat` of `Radio`s. `selected=$item.<field>`
+  says which one is picked. Their pick is heard by their own
+  `on:activate=`, which gets the row as any handler in a `repeat` does:
+
+  ```gogo
+  DropDown printers {
+      repeat rows by $item.name {
+          Radio text=$item.name, selected=$item.is_picked, on:activate=PrinterPicked
+      }
+  }
+  ```
+
+  With an `on:activate=` on each row and no `on:change=`, neither the
+  DropDown nor its rows need a name, and there is no enum.
+- **In code** one name is the box and its rows: `NAMES.paper` is a
+  `gogo_ui::DropDown<Paper, 4>`. `rt.pick(NAMES.paper, Paper::Letter)`
+  picks, and reports nothing; `rt.set_visible(&mut page, NAMES.paper,
+  false)` hides the box. Without `on:change=` it is a plain node.
+- **Its look** is a Button's: `background=`, `corner_radius=`,
+  `border_color=`, `padding=`, `font_size=`, `font_color=`. `when
+  menu_opened` is its look while the list is open.
+- **The list's look** is a Menu's and its rows' a MenuItem's, so one theme
+  has both: `theme { Menu background=#FFFFFF  MenuItem font_size=13 }`. The
+  font is not the box's: say it there too. A row of its own takes
+  `background=`, `font_color=` and `padding=`, and `when focused` for the
+  lit one: the accent color when not written.
+- Not built: a row with a picture, a field in the box to search the rows.
 
 ## Repeat (lists from data)
 
@@ -3991,7 +4068,7 @@ scope, and dotted names descend from that scope*:
 | view | `arrangement expanded` | `Runtime::go` / `go()` / `toggle()` | props + placement — **exclusive**, one active |
 | node | built-in `held` `hovered` `focused` `focus_within` `selected` `disabled` | input | props — they **stack** |
 | a Tree's row | `opened` `leaf` | a tap or a key, the row's `leaf=` | props — they stack with the ones above |
-| what a Menu is in | `menu_opened` | its `Menu` opened and closed | props — they stack with the ones above |
+| what a Menu is in, a `DropDown` | `menu_opened` | its `Menu` or its list opened and closed | props — they stack with the ones above |
 
 Timing is a separate concern: [`transition` rules](#transitions). A press
 highlight sits on top of whatever arrangement the screen is in.

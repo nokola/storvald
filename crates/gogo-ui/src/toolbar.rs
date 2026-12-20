@@ -84,7 +84,9 @@ pub(crate) fn close_list_of(page: &Page, rt: &mut Runtime, node: NodeId) {
                 rt.set_state(more.more, SELECTED, false);
                 break;
             }
-            at = rt.resolved.placed_parent(page, at);
+            // The list of a DropDown sits on the page's root: what it belongs
+            // to is the box it is written in.
+            at = if page.nodes[at].kind == Kind::Menu { page.declared_parent(at) } else { rt.resolved.placed_parent(page, at) };
         }
     }
 }
