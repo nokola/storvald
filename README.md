@@ -21,6 +21,8 @@ Traditional game engines assume a person working in a visual editor. They presen
 
 Because of these choices, Storvald does not try to be another IDE. You can read and edit every text file in it, with the keys you know from VS Code, and see a `.gogo` page change as you type. For git diff, debugging or refactoring, use any tool of your preference. Storvald focuses on UIs and workflow for improving outcomes when using AI.
 
+To build Storvald from its sources and work on it, with Claude inside it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 
 # TurboDot
 
