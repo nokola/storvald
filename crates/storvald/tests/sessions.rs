@@ -87,6 +87,8 @@ fn what_claude_code_says_of_a_session_is_kept() {
     place.keep_conversation("after-clear", &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     place.programs.console(0).end("");
     place.programs.set_live(&[]);
+    // A terminal that still runs at the close comes back at the next start.
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    Fix the menu"]);
     program.quitting();
 
     let mut again: Program<AppState> = place.start();
