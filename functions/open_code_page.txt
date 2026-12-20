@@ -1,10 +1,10 @@
-# `open_code_page` at commit efeb4ea64ee4e0118a2afbaaf69d7972e6b3d4e5: instructions by function, 121760821 in all.
+# `open_code_page` at commit a704017cb2c060ed5dee4b112899b64792ddc593: instructions by function, 121993041 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875046 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13552549 __memcmp_avx2_movbe
-5709715 __memcpy_avx_unaligned_erms
+13784788 __memcmp_avx2_movbe
+5709759 __memcpy_avx_unaligned_erms
 3239809 core::slice::memchr::memchr_aligned
 2439781 gogo_ui::document::read_start_of_code_line
 2054496 <gogo_ui::document::DocumentView>::guess
@@ -16,13 +16,13 @@
 358652 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 342642 <gogo_ui::document::DocumentView>::end_read
 229611 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-214976 __memset_avx2_unaligned_erms
+214969 __memset_avx2_unaligned_erms
 192198 <gogo_ui::blocks::Blocks>::push_words
 162240 <gogo_ui::rich::RichText>::push_with
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 103020 gogo_text::parley_parts::rich_keys
 98668 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-96773 _int_malloc
+96744 _int_malloc
 95403 <gogo_ui::rich::RichText>::push_run
 30641 <alloc::raw_vec::RawVecInner>::finish_grow
 25746 realloc
@@ -52,7 +52,7 @@
 6647 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 6615 <parley::layout::line_break::BreakLines<u16>>::break_next
 6458 _int_free_maybe_trim
-6329 unlink_chunk.isra.0
+6301 unlink_chunk.isra.0
 5815 <gogo_ui::page::Page>::kind_default::{closure#0}
 5593 gogo_ui::document::push_draws
 5446 <parley_engine::shape::shaped_text::ShapedText>::push_run
@@ -240,11 +240,11 @@
 212 <icu_properties::enum_values::GeneralCategory as core::convert::TryFrom<u8>>::try_from
 210 <read_fonts::tables::gsub::Gsub>::feature_list
 209 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
+208 <turbodot::pages::PageUi>::new
 208 core::ptr::drop_glue::<gogo_ui::syntax::CodeColors>
 208 parley::layout::line_break::hanging_whitespace::<()>
 208 parley::layout::line_break::hanging_whitespace::<u16>
 207 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
-207 <turbodot::pages::PageUi>::new
 206 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 204 <gogo_ui::layout::Lay>::stack_min
 204 <gogo_ui::markdown::MarkdownFormats>::new

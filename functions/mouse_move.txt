@@ -1,4 +1,4 @@
-# `mouse_move` at commit efeb4ea64ee4e0118a2afbaaf69d7972e6b3d4e5: instructions by function, 116481 in all.
+# `mouse_move` at commit a704017cb2c060ed5dee4b112899b64792ddc593: instructions by function, 116489 in all.
 # A function's own code only: what it calls is counted at the called function.
 16220 gogo_ui::runtime::resolve_into
 15429 gogo_ui::draw::walk'2
@@ -82,13 +82,13 @@
 66 gogo_ui::draw::hit_reaching
 64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 64 <gogo_ui::runtime::Resolved>::num_by_id
+63 __memcmp_avx2_movbe
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
-55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>

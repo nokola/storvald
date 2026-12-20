@@ -1,11 +1,11 @@
-# `long_line_letter_typed` at commit efeb4ea64ee4e0118a2afbaaf69d7972e6b3d4e5: instructions by function, 196102353 in all.
+# `long_line_letter_typed` at commit a704017cb2c060ed5dee4b112899b64792ddc593: instructions by function, 196102241 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 32274368 <gogo_ui::document::PiecesOut>::push
 25993963 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-7736131 __memcpy_avx_unaligned_erms
+7736069 __memcpy_avx_unaligned_erms
 6384736 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2431110 parley::shape::shape_text::<()>
@@ -55,7 +55,7 @@
 151308 <gogo_ui::document::edit::DocumentRows>::read_line
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-124118 __memcmp_avx2_movbe
+124068 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 112554 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 112504 <parley::builder::RangedBuilder<()>>::build_into::<&str>

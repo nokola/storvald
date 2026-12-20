@@ -1,6 +1,6 @@
-# `letter_typed` at commit efeb4ea64ee4e0118a2afbaaf69d7972e6b3d4e5: instructions by function, 821190 in all.
+# `letter_typed` at commit a704017cb2c060ed5dee4b112899b64792ddc593: instructions by function, 821142 in all.
 # A function's own code only: what it calls is counted at the called function.
-107719 __memcpy_avx_unaligned_erms
+107721 __memcpy_avx_unaligned_erms
 64521 <gogo_ui::blocks::Blocks>::splice_lines
 64386 <gogo_ui::blocks::SourceMap>::splice_lines
 35817 parley_engine::analysis::analyze_text
@@ -82,9 +82,9 @@
 1338 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 1321 <gogo_ui::document::DocumentView>::put_lines::{closure#2}
 1169 core::slice::memchr::memchr_aligned
-1116 __memcmp_avx2_movbe
 1109 parley::analysis::analyze_text::<u16>
 1071 <gogo_text::parley_parts::ParleyParts>::places
+1066 __memcmp_avx2_movbe
 1056 free
 1003 gogo_ui::runtime::resolve_into
 984 <harfrust::buffer::Buffer>::sync
