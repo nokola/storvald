@@ -1,4 +1,4 @@
-# `mouse_move` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 116483 in all.
+# `mouse_move` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 116481 in all.
 # A function's own code only: what it calls is counted at the called function.
 16220 gogo_ui::runtime::resolve_into
 15429 gogo_ui::draw::walk'2
@@ -9,7 +9,7 @@
 5352 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3724 gogo_ui::draw::hit_walk::<false, false>
-2964 __memcpy_avx_unaligned_erms
+2962 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1740 gogo_ui::draw::hit_under_splitters
 1638 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -69,14 +69,14 @@
 93 <gogo_ui::runtime::Runtime>::root_pose
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 86 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-82 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
+83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
 82 gogo_ui::runtime::compose_anim
 80 <gogo_ui::runtime::Resolved>::slider_value
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
-73 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
+71 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 gogo_ui::draw::hit_reaching
@@ -107,7 +107,7 @@
 40 gogo_ui::layout::scroll_axes_of
 38 <gogo_ui::scroll_bar::ScrollBars>::tick::<<gogo_ui::input::Input>::tick::{closure#0}>::{closure#0}
 38 <turbodot::program::Program<storvald_perf::AppState>>::hand_hover_events
-35 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
+36 storvald_perf::counts::counted::<storvald_perf::scenarios::mouse_move::{closure#0}>::{closure#0}
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 29 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <gogo_ui::scroll_bar::ScrollBars>::is_moving

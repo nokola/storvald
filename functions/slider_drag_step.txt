@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 62153 in all.
+# `slider_drag_step` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 62187 in all.
 # A function's own code only: what it calls is counted at the called function.
 13941 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3303 __memcpy_avx_unaligned_erms
+3279 __memcpy_avx_unaligned_erms
 2341 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1509 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
@@ -18,11 +18,11 @@
 453 gogo_ui::runtime::settle_seats
 345 <gogo_ui::runtime::Runtime>::tick
 343 <gogo_ui::input::Input>::tell_kept
+337 __memcmp_avx2_movbe
 325 <gogo_ui::input::Input>::touch_press
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 301 <gogo_ui::runtime::Resolved>::follow
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
-281 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 211 <gogo_ui::input::Input>::tick
 210 <gogo_ui::runtime::Runtime>::frame_retained
@@ -52,8 +52,8 @@
 102 <gogo_ui::runtime::Runtime>::write_prop_by_id
 100 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+96 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 96 gogo_ui::draw::push_shown
-94 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 94 gogo_ui::layout::mark_differing
 93 <gogo_ui::runtime::Runtime>::root_pose
 89 <turbodot::pages::PageStack>::pointer_to

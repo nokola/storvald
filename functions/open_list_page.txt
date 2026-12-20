@@ -1,7 +1,7 @@
-# `open_list_page` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 1802653 in all.
+# `open_list_page` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 1802398 in all.
 # A function's own code only: what it calls is counted at the called function.
 247657 _int_malloc
-170199 __memcpy_avx_unaligned_erms
+170193 __memcpy_avx_unaligned_erms
 159330 <gogo_ui::runtime::Watchers>::extend
 115837 <gogo_ui::runtime::Runtime>::write_prop_by_id
 74974 <gogo_ui::page::Page>::clone_subtree
@@ -14,8 +14,8 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32801 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
+32551 __memcmp_avx2_movbe
 32500 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -97,7 +97,7 @@
 442 <gogo_ui::input::Input>::tell_kept
 360 <gogo_ui::input::Input>::touch
 336 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-329 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+332 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 321 gogo_ui::draw::hit_under_splitters
 321 gogo_ui::draw::hit_walk::<false, false>
 297 <turbodot::program::Program<storvald_perf::AppState>>::make
@@ -143,9 +143,9 @@
 79 <gogo_ui::runtime::Runtime>::state_active_by_id
 76 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId), core::iter::adapters::copied::Copied<core::iter::adapters::chain::Chain<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>, core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::NodeId)>>>>>::from_iter
 74 <turbodot::program::Program<storvald_perf::AppState>>::open
-73 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 72 <alloc::raw_vec::RawVec<(u32, usize, usize)>>::grow_one
 72 <gogo_ui::input::Input>::follow_runtime
+71 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 70 core::slice::sort::shared::pivot::median3_rec::<u64, <[u64]>::sort_unstable_by<<gogo_ui::runtime::Runtime>::take_items::{closure#5}>::{closure#0}>
 65 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 63 <gogo_ui::runtime::Runtime>::disabled::<gogo_ui::page::NodeId>

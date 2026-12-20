@@ -1,25 +1,25 @@
-# `compile_controls_page` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 3234393 in all.
+# `compile_controls_page` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 3239813 in all.
 # A function's own code only: what it calls is counted at the called function.
-284036 _int_malloc
-268774 __memcpy_avx_unaligned_erms
-256203 <gogo_ui::compile::Compiler>::node_inner'2
+285881 _int_malloc
+269037 __memcpy_avx_unaligned_erms
+256441 <gogo_ui::compile::Compiler>::node_inner'2
 207894 <gogo_ui::page::PropKey>::from_word
 170758 gogo_ui::lexer::lex
-156205 _int_free_merge_chunk
-129646 __memcmp_avx2_movbe
+156234 _int_free_merge_chunk
+129802 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 110126 free
 81919 <gogo_ui::page::Page>::intern
 77745 gogo_ui::page::legal
 71968 <gogo_ui::compile::Compiler>::prop_checked
-71503 malloc
+71519 malloc
 69362 <gogo_ui::compile::Compiler>::finish
 64458 <gogo_ui::lexer::Lexer>::word
 59355 <alloc::string::String as core::clone::Clone>::clone
 47066 _int_free_maybe_trim
-45793 __libc_malloc2
+45747 __libc_malloc2
 44816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-41918 unlink_chunk.isra.0
+42030 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 33332 _int_free_chunk
@@ -27,7 +27,7 @@
 30181 <gogo_ui::parser::Parser>::value_one
 26728 <gogo_ui::lexer::Tok as core::cmp::PartialEq>::eq
 26314 <gogo_ui::compile::Compiler>::push_slot
-25436 <gogo_ui::compile::Compiler>::place_children'2
+26056 <gogo_ui::compile::Compiler>::place_children'2
 25071 <gogo_ui::compile::Compiler>::value
 24963 <gogo_ui::lexer::Lexer>::dotted_word
 24116 <gogo_ui::lexer::Lexer>::digits
@@ -54,7 +54,7 @@
 7872 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 7812 <gogo_ui::lexer::Lexer>::opacity_suffix
 7812 <gogo_ui::lexer::Lexer>::pos_suffix
-7576 _int_realloc
+7564 _int_realloc
 7276 <core::iter::adapters::chain::Chain<core::iter::adapters::chain::Chain<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<alloc::string::String>, <gogo_ui::compile::Compiler>::node_inner::{closure#51}>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::string::String>, <gogo_ui::compile::Compiler>::node_inner::{closure#52}>>, core::iter::adapters::flatten::FlatMap<core::option::Iter<&gogo_ui::ast::AstNode>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::string::String>, <gogo_ui::compile::Compiler>::node_inner::{closure#53}::{closure#0}>, <gogo_ui::compile::Compiler>::node_inner::{closure#53}>> as core::iter::traits::iterator::Iterator>::next
 6488 <gogo_ui::page::Placement>::write
 6417 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
@@ -64,7 +64,7 @@
 5687 <&str as core::str::pattern::Pattern>::is_contained_in
 5592 <alloc::raw_vec::RawVec<gogo_ui::page::Prop>>::grow_one
 5577 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
-5165 alloc_perturb
+5155 alloc_perturb
 4819 <alloc::vec::Vec<(gogo_ui::page::StrId, u32)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::StrId, u32), core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<gogo_ui::page::Node>, core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::compile::Compiler>::finish::{closure#32}::{closure#0}>, <gogo_ui::compile::Compiler>::finish::{closure#32}>>>::from_iter
 4761 gogo_ui::placement::size_of
 4562 gogo_ui::compile::collect_posed_sizes'2
@@ -86,11 +86,12 @@
 3174 <gogo_ui::page::PropKey>::is_bool
 3145 gogo_ui::page::left_out
 2987 <alloc::vec::into_iter::IntoIter<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::compile::TmpNode>)> as core::ops::drop::Drop>::drop
-2867 <gogo_ui::compile::Compiler>::node_inner
+2887 <gogo_ui::compile::Compiler>::node_inner
 2725 <gogo_ui::page::PropKey>::closed_words
 2420 core::ptr::drop_glue::<gogo_ui::lexer::Tok>
-2320 gogo_ui::compile::compile_keeping_numbers
+2324 gogo_ui::compile::compile_keeping_numbers
 2216 <alloc::vec::Vec<core::option::Option<gogo_ui::compile::WhenTmp>> as core::ops::drop::Drop>::drop
+2204 <gogo_ui::compile::Compiler>::widget_depth
 1975 <gogo_ui::page::Page>::note_font
 1860 gogo_ui::runtime::deref
 1802 <gogo_ui::page::Page>::mark_touch_margins
@@ -103,7 +104,7 @@
 1479 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#26}>>>::from_iter
 1446 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
 1346 core::ptr::drop_glue::<gogo_ui::ast::AstNode>
-1279 <gogo_ui::compile::Compiler>::document
+1284 <gogo_ui::compile::Compiler>::document
 1197 <gogo_ui::compile::Compiler>::compile_anim_decl
 1190 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::page::Page>::mark_toolbar_tools::{closure#0}>>>::from_iter
 1137 <gogo_ui::compile::Compiler>::document'2
@@ -117,9 +118,9 @@
 801 <gogo_ui::ast::AstNode as core::clone::Clone>::clone'2
 801 core::fmt::write
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
-792 <alloc::raw_vec::RawVec<gogo_ui::compile::TmpNode>>::grow_one
+792 <alloc::raw_vec::RawVec<gogo_ui::runtime::Before>>::grow_one
 757 gogo_ui::page::palette_color
-703 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 676 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
@@ -130,9 +131,9 @@
 528 <alloc::raw_vec::RawVec<gogo_ui::atlas::Frame>>::grow_one
 527 <gogo_ui::page::Page>::detach_task_tail
 510 <alloc::vec::Vec<(alloc::string::String, gogo_ui::ast::AstValue)> as core::clone::Clone>::clone
-497 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 481 <hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), std::hash::random::RandomState>::{closure#0}>
 474 <gogo_ui::compile::Compiler>::easing_spec
+465 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 460 core::ptr::drop_glue::<gogo_ui::compile::StyleDef>
 423 <gogo_ui::anim::Channel>::parse
 420 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone
@@ -145,10 +146,10 @@
 356 <gogo_ui::anim::Easing>::parse
 338 <gogo_ui::ast::AstNode>::stamp_origin
 330 <gogo_ui::compile::Compiler>::palette_lookup
+324 <gogo_ui::compile::Compiler>::place_children
 321 <gogo_ui::parser::Parser>::call
 318 <alloc::vec::Vec<gogo_ui::ast::AstNode> as core::clone::Clone>::clone
 318 <gogo_ui::compile::Compiler>::anim_ref
-318 <gogo_ui::compile::Compiler>::place_children
 305 <gogo_ui::compile::Compiler>::anim
 304 <gogo_ui::page::Page>::note_file_fonts
 302 <core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, u32, u32)>, gogo_ui::compile::compile_keeping_numbers::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<(alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA)), <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA))>>::extend<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, u32, u32)>, gogo_ui::compile::compile_keeping_numbers::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -169,7 +170,7 @@
 201 <gogo_ui::compile::Compiler>::when
 192 <gogo_ui::compile::Compiler>::flush_deferred
 192 alloc::str::join_generic_copy::<str, u8, &str>
-186 0x00000000051b9680
+190 0x00000000051b9680
 182 core::slice::memchr::memrchr_aligned
 180 core::ptr::drop_glue::<gogo_ui::compile::AnimSt>
 162 <alloc::vec::Vec<gogo_ui::ast::AstNode> as alloc::vec::spec_extend::SpecExtend<gogo_ui::ast::AstNode, alloc::vec::into_iter::IntoIter<gogo_ui::ast::AstNode>>>::spec_extend
@@ -217,10 +218,10 @@
 48 std::sys::random::linux::getrandom
 46 gogo_ui::compile::collect_posed_sizes::{closure#0}
 42 getrandom_vdso
+41 core::ptr::drop_glue::<gogo_ui::compile::WordLines>
 40 core::ptr::drop_glue::<gogo_ui::locale::Keys>
 39 core::ptr::drop_glue::<gogo_ui::page::Images>
 38 <gogo_ui::compile::Compiler>::state_from_word
-38 core::ptr::drop_glue::<gogo_ui::compile::WordLines>
 34 __set_vma_name
 31 <alloc::vec::Vec<alloc::string::String> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::string::String, core::iter::adapters::map::Map<core::option::Iter<(&str, u32)>, <gogo_ui::compile::Compiler>::task_template::{closure#0}>>>::from_iter
 30 gogo_ui::placement::length_of

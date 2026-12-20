@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 535408 in all.
+# `dock_drag_step` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 535410 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -48,7 +48,7 @@
 108 <gogo_ui::runtime::Runtime>::resolve_retained
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
-94 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+96 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 90 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
 89 <turbodot::pages::PageStack>::pointer_to
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>

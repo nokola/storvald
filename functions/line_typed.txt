@@ -1,4 +1,4 @@
-# `line_typed` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 1461657 in all.
+# `line_typed` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 1461707 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
 228070 __memcpy_avx_unaligned_erms
@@ -50,8 +50,8 @@
 2368 <gogo_ui::runtime::Resolved>::prop_by_id
 2322 <gogo_ui::runtime::Resolved>::override_of_by_id
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
+2200 __memcmp_avx2_movbe
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2150 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2036 <gogo_ui::document::DocumentView>::splice

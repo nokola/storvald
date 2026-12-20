@@ -1,13 +1,13 @@
-# `dock_drop` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 2202487 in all.
+# `dock_drop` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 2210994 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 165688 gogo_ui::runtime::resolve_into
 146673 <gogo_ui::runtime::Resolved>::prop_by_id
+124349 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
 119340 __memcpy_avx_unaligned_erms
-115844 __memcmp_avx2_movbe
 45964 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -143,8 +143,8 @@
 98 <gogo_ui::runtime::Runtime>::scroll_into_view_along
 98 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+95 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 93 <gogo_ui::dock::Dock>::give_nodes
-93 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 90 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>'2
 89 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>

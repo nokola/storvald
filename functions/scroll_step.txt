@@ -1,4 +1,4 @@
-# `scroll_step` at commit a9e1a565999f533c07348744cc0ed271b7ddf3a3: instructions by function, 3319195 in all.
+# `scroll_step` at commit 3d1ed50ff66ea14bb51d1bcf8f9dd1e012251311: instructions by function, 3319173 in all.
 # A function's own code only: what it calls is counted at the called function.
 684738 gogo_ui::draw::walk'2
 636840 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 383793 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63882 __memcpy_avx_unaligned_erms
+63858 __memcpy_avx_unaligned_erms
 42999 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -72,7 +72,7 @@
 108 <gogo_ui::runtime::Runtime>::resolve_retained
 98 gogo_ui::draw::walk::{closure#1}
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-94 <turbodot::program::Program<storvald_perf::AppState>>::pointer
+96 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 93 <gogo_ui::runtime::Runtime>::root_pose
 89 <gogo_ui::layout::LayoutCache>::remember_part
 89 <turbodot::pages::PageStack>::pointer_to
