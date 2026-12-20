@@ -1890,6 +1890,21 @@ ideas, and what the code says:
     makes 1 allocation more (`Compiled::written_names`). Eighteen counts fell,
     the most a still frame, by 2.7 %. PENDING - `#[inline]` on `bar_of_pane`,
     measured, with the rises above.
+    - GONE 2026-12-20, GitHub's run of `8db3e1d`: 7,581,951 and 8,431,336,
+      the counts of `221b52a` again. They go back and forth with changes
+      elsewhere in the crate, so the `#[inline]` is still worth a measure.
+  - RED 2026-12-20, GitHub's run of `8db3e1d` (bars under colors in place of
+    squares, marks with a tint), against `81d1fb7`: Down with many carets
+    +0.73 % (2,816,665,247 to 2,837,334,459) and a letter typed in a field
+    +0.65 % (7,181,694 to 7,228,409). The text engine went back to its code
+    of `221b52a`, as the room beside a letter is gone, and to its counts:
+    2,837,170,127 and 7,228,627 there. What the squares' push had won by
+    chance is `fontique`'s `matches_with` inside `shape_text`; it is a
+    function of its own again, 80,360,640 of the first count. `color_code`
+    +0.50 % is `memcmp` alone: every other function has the same count.
+    Against `221b52a`, the last push before the squares, no count rose by
+    more than 0.4 %. PENDING - nothing to repair; a look at `matches_with` in
+    PF17's pass.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
