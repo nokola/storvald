@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 8147355 in all.
+# `first_frame_of_list_page_again` at commit 221b52aa585cd51c1d29c579274c34c1f1a39673: instructions by function, 8147341 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -119,7 +119,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 166 gogo_ui::runtime::kind_visual_default
-164 0x00000000051b9680
+164 0x00000000051ba680
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::pages::PageUi>::frame
 149 <gogo_ui::runtime::Runtime>::compose_motion
@@ -132,13 +132,13 @@
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
 119 <gogo_ui::anim::Player>::apply_at
-118 __memcmp_avx2_movbe
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 107 <gogo_ui::input::Input>::tell_kept
 105 gogo_ui::draw::walk::{closure#1}
+104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 102 <gogo_ui::input::Input>::tick

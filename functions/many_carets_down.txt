@@ -1,4 +1,4 @@
-# `many_carets_down` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 2837155949 in all.
+# `many_carets_down` at commit 221b52aa585cd51c1d29c579274c34c1f1a39673: instructions by function, 2837170127 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -23,7 +23,7 @@
 41966112 <fontique::charmap::Charmap>::map::<char>
 37509488 __memset_avx2_unaligned_erms
 33930048 <parley::layout::run::Run<u16>>::line_slice
-30628053 __memcpy_avx_unaligned_erms
+30640945 __memcpy_avx_unaligned_erms
 28572672 <harfrust::buffer::Buffer>::push
 27398152 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 27202103 <gogo_ui::document::edit::DocumentRows>::nearest
@@ -35,7 +35,7 @@
 21429504 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 20554225 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 19954352 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
-18718262 <gogo_ui::document::edit::DocumentRows>::read_line
+18718308 <gogo_ui::document::edit::DocumentRows>::read_line
 16101564 <parley::layout::data::LayoutData<()>>::process_shaped_run
 15833440 <harfrust::buffer::Buffer>::set_glyph_flags
 12556751 <parley::builder::RangedBuilder<()>>::build_into::<&str>
@@ -43,7 +43,7 @@
 8239774 <gogo_text::parley_parts::ParleyParts>::is_settled
 7143168 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 6960284 <parley::layout::line_break::BreakLines<()>>::start_new_line
-6839528 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
+6839771 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 6250272 <harfrust::buffer::GlyphInfo>::init_unicode_props
 4756812 core::slice::memchr::memchr_aligned
 4457273 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::place_in_row
@@ -118,14 +118,14 @@
 24753 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 24753 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 24530 core::unicode::unicode_data::conversions::to_lower
-24125 __memcmp_avx2_movbe
+24132 __memcmp_avx2_movbe
 23861 <harfrust::shaper_font::ShaperFont>::new
 22969 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 22746 <str>::trim_matches::<<char>::is_whitespace>
 21854 <parley::resolve::ResolveContext>::resolve_property::<()>
 21408 <fontique::family_name::FamilyNameMap>::get
-21080 <gogo_ui::document::edit::DocumentRows>::caret_rect
-20982 <gogo_ui::document::DocumentView>::show_carets
+21404 <gogo_ui::document::DocumentView>::show_carets
+21235 <gogo_ui::document::edit::DocumentRows>::caret_rect
 20962 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 20070 <fontique::collection::query::QueryState>::clear
 19624 ceilf
@@ -217,18 +217,18 @@
 3791 harfrust::ot::gpos::position_finish_offsets
 3345 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 3345 <read_fonts::model::font::Font>::normalized_coords
+3144 floorf
 3122 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
-3122 floorf
-2963 <gogo_ui::page::Page>::kind_default::{closure#0}
+3027 <gogo_ui::page::Page>::kind_default::{closure#0}
 2752 __rustc::__rust_dealloc
-2422 <gogo_ui::page::Page>::prop_by_id
+2482 <gogo_ui::page::Page>::prop_by_id
 2064 __rustc::__rust_alloc
-1978 <gogo_ui::runtime::Resolved>::override_of_by_id
-1920 <gogo_ui::runtime::Resolved>::prop_by_id
-1918 0x00000000051b9680
+2021 <gogo_ui::runtime::Resolved>::override_of_by_id
+1976 <gogo_ui::runtime::Resolved>::prop_by_id
+1918 0x00000000051ba680
 1784 <parley::resolve::ResolveContext>::variations
 1375 <alloc::vec::Vec<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#2}>, <gogo_ui::document::DocumentView>::show_carets::{closure#3}>>>::from_iter
-1352 <gogo_ui::runtime::Runtime>::frame_retained
+1369 <gogo_ui::runtime::Runtime>::frame_retained
 1338 harfrust::plan::features_equivalent
 1080 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 1003 gogo_ui::runtime::resolve_into
@@ -239,8 +239,8 @@
 892 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>
 892 <parley::resolve::ResolveContext>::features
 892 <parley_engine::analyzer::Analyzer>::analyze
+857 <gogo_ui::document::DocumentView>::lay_out
 840 gogo_ui::draw::walk'2
-788 <gogo_ui::document::DocumentView>::lay_out
 756 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 741 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 688 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -293,6 +293,7 @@
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 86 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 83 gogo_ui::runtime::settle_seats
+82 <gogo_ui::document::DocumentView>::lay_out::{closure#10}
 77 gogo_ui::draw::clips
 74 <gogo_edit::edit::TextEdit>::put_carets
 74 <gogo_ui::draw::DrawCache>::run

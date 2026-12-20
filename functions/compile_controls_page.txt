@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 3239912 in all.
+# `compile_controls_page` at commit 221b52aa585cd51c1d29c579274c34c1f1a39673: instructions by function, 3239894 in all.
 # A function's own code only: what it calls is counted at the called function.
 285881 _int_malloc
-269033 __memcpy_avx_unaligned_erms
+269037 __memcpy_avx_unaligned_erms
 256441 <gogo_ui::compile::Compiler>::node_inner'2
 207894 <gogo_ui::page::PropKey>::from_word
 170758 gogo_ui::lexer::lex
-156234 _int_free_merge_chunk
-129937 __memcmp_avx2_movbe
+156243 _int_free_merge_chunk
+129854 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 110126 free
 81919 <gogo_ui::page::Page>::intern
@@ -19,7 +19,7 @@
 47066 _int_free_maybe_trim
 45747 __libc_malloc2
 44816 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-42030 unlink_chunk.isra.0
+42087 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 33332 _int_free_chunk
@@ -120,7 +120,7 @@
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 792 <alloc::raw_vec::RawVec<gogo_ui::runtime::Before>>::grow_one
 757 gogo_ui::page::palette_color
-703 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 676 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
@@ -170,7 +170,7 @@
 201 <gogo_ui::compile::Compiler>::when
 192 <gogo_ui::compile::Compiler>::flush_deferred
 192 alloc::str::join_generic_copy::<str, u8, &str>
-190 0x00000000051b9680
+190 0x00000000051ba680
 182 core::slice::memchr::memrchr_aligned
 180 core::ptr::drop_glue::<gogo_ui::compile::AnimSt>
 162 <alloc::vec::Vec<gogo_ui::ast::AstNode> as alloc::vec::spec_extend::SpecExtend<gogo_ui::ast::AstNode, alloc::vec::into_iter::IntoIter<gogo_ui::ast::AstNode>>>::spec_extend
@@ -264,5 +264,5 @@
 6 munmap
 4 gogo_ui::diag::has_errors
 3 getrandom
-2 0x00000000051b96f0
+2 0x00000000051ba6f0
 1 storvald_perf_measured

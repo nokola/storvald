@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 7582083 in all.
+# `splitter_drag_step` at commit 221b52aa585cd51c1d29c579274c34c1f1a39673: instructions by function, 7582085 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -16,7 +16,7 @@
 72475 <gogo_ui::layout::Lay>::inner_inset
 68159 <gogo_ui::layout::Lay>::content_min'2
 65553 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-64665 __memcpy_avx_unaligned_erms
+64653 __memcpy_avx_unaligned_erms
 64573 <gogo_ui::runtime::Resolved>::kind_default_of
 60046 gogo_ui::layout::star_split
 58455 <gogo_ui::layout::Lay>::size_at_flag
@@ -89,7 +89,7 @@
 402 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-333 __memcmp_avx2_movbe
+347 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
 280 parley::layout::alignment::align::<u16>

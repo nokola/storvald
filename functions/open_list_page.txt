@@ -1,7 +1,7 @@
-# `open_list_page` at commit e50a1521f809c5d38fc79d66e5142847674204a4: instructions by function, 1803248 in all.
+# `open_list_page` at commit 221b52aa585cd51c1d29c579274c34c1f1a39673: instructions by function, 1802991 in all.
 # A function's own code only: what it calls is counted at the called function.
 247608 _int_malloc
-170301 __memcpy_avx_unaligned_erms
+170355 __memcpy_avx_unaligned_erms
 159330 <gogo_ui::runtime::Watchers>::extend
 115837 <gogo_ui::runtime::Runtime>::write_prop_by_id
 74974 <gogo_ui::page::Page>::clone_subtree
@@ -13,7 +13,7 @@
 42199 free
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
-33436 __memcmp_avx2_movbe
+33125 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
@@ -115,7 +115,7 @@
 187 <turbodot::pages::PageStack>::get
 180 gogo_ui::draw::shows_a_part
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-170 0x00000000051b9680
+170 0x00000000051ba680
 161 <gogo_ui::runtime::Runtime>::play_action
 152 gogo_ui::input::is_out_of_sight
 146 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
@@ -220,8 +220,8 @@
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x00000000051b9430
-2 0x00000000051b94c0
+2 0x00000000051ba430
+2 0x00000000051ba4c0
 2 <gogo_ui::runtime::Runtime>::play_entrances
 2 <turbodot::page::Plain<storvald_perf::pages::CodePage, storvald_perf::ui::code_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::keeps_state
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
