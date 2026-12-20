@@ -1869,6 +1869,15 @@ ideas, and what the code says:
     5,420 are `Compiler::widget_depth`, asked for each box though only a
     tool reads it. No allocation count moved. PENDING - the `memcmp`
     callers, with the rises above.
+  - RED 2026-12-19, GitHub's run of `a704017` (a double click as slow as the
+    system allows, the wheel under empty layers), against `efeb4ea`: leaving
+    a page and coming back +0.46 % (109,044 to 109,543), glibc's freeing of
+    memory +394 and `memcmp` +105; a dock drop +0.26 % (2,210,994 to
+    2,216,685), `memcmp` +5,656; a slide frame +7 instructions (+0.25 %,
+    2,856 to 2,863), `memcmp` too. The push's own code in them: +7
+    instructions in a dock drop, where each press of the mouse reads the
+    system's double click time (`Program::pointer`). No allocation count
+    moved. PENDING - the `memcmp` callers, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
