@@ -1408,6 +1408,9 @@ pub enum PropKey {
     /// `editable=true` on a Document: its plain text or its code is typed in,
     /// with the keys of a code editor.
     Editable,
+    /// `scroll_past_end=true` on a Document: its text goes on scrolling past
+    /// its end, until its last line is at the top of the view.
+    ScrollPastEnd,
     /// `highlight_color=` on a Document: the color under the words code
     /// highlighted (`Runtime::highlight_places`). Unset: the selection's
     /// color at half its strength.
@@ -1572,6 +1575,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("type", PropKey::RowType),
     ("line_numbers", PropKey::LineNumbers),
     ("editable", PropKey::Editable),
+    ("scroll_past_end", PropKey::ScrollPastEnd),
     ("highlight_color", PropKey::HighlightColor),
     ("unused_keys_to", PropKey::UnusedKeysTo),
     ("multiline", PropKey::Multiline),
@@ -1610,7 +1614,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1914,7 +1918,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::HighlightColor]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],

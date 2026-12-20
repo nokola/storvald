@@ -5806,6 +5806,12 @@ host.frame(0.0);
   line's first row, in a margin as wide as the largest number: the words
   move right by it, and a press, a selection and its highlight follow
   them. A Markdown text has no lines to number and shows none.
+- **`scroll_past_end=true`** lets the text scroll on past its end, as a
+  code editor's does, until its last line is at the top of the view (of a
+  Markdown text its last block): the line a person works in can be in the
+  middle of the screen. For a Document with a height of its own
+  (`height=fill`). Without it the last words stop at the bottom, as a
+  chat's should.
 - **Code highlights places of the text** with
   `Runtime::highlight_places(node, &places)`, each place a range of the
   text it wrote, as `select_places` takes one: every place a search
@@ -5927,7 +5933,10 @@ View filePage {
   another than when the keyboard came. A program saves the file there.
 - **The carets** are drawn in the text's color while the Document has the
   keyboard, and do not blink: a still page draws no frame. A key brings
-  the caret added last into view.
+  the caret added last into view. One that moves it to another row keeps
+  four rows in view beyond it, on the side it goes to (fewer in a low
+  view): with Down the text scrolls while four lines still show under the
+  caret. A letter typed in the view's last row moves nothing.
 - **A finger** puts the caret with a tap and selects a word when it is held;
   the edit bar then has Cut and Paste too.
 - **Letters that are composed** (Japanese, an accent typed before its

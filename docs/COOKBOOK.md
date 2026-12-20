@@ -4753,7 +4753,8 @@ Write `editable=true` on the `Document` that shows it:
 ```gogo
 View filePage {
     Document file width=fill, height=fill, padding=12, line_numbers=true,
-        editable=true, on:edit=fileChanged, on:change=saveFile
+        editable=true, scroll_past_end=true, on:edit=fileChanged,
+        on:change=saveFile
 }
 ```
 
@@ -4782,6 +4783,9 @@ let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
   start show the file as it was with `set_text`, and put the typing back with
   `edit_text`: Ctrl+Z still takes it out.
 - Ctrl+Tab still goes to the next tab; Tab indents.
+- **`scroll_past_end=true`** lets the last line come up to the top of the
+  view, as VS Code does. Leave it out for a log or a chat, whose newest
+  words belong at the bottom.
 
 ## How do I show pictures and tables in Markdown?
 

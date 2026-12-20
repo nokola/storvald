@@ -573,6 +573,80 @@ fn a_reply_that_grows_at_the_end_keeps_its_end_in_view() {
     assert!(newest.y + newest.h <= view.y + view.h + Epx(0.5), "in the view: {newest:?} {view:?}");
 }
 
+/// A Document with `scroll_past_end=true` scrolls on until its last line, or
+/// the last block of a Markdown text, is at the top of the view; without the
+/// word, until it is at the bottom. A short text scrolls on too.
+///
+/// Red when the text stops with its last words at the bottom, or scrolls
+/// away whole.
+#[test]
+fn a_document_scrolls_past_its_end_when_its_file_says_so() {
+    let lines: String = (0..60).map(|line| format!("line {line}\n")).collect::<String>().trim_end().to_string();
+    let shown_at = |more: &str, is_markdown: bool, text: &str, last: &str| -> (Epx, Epx) {
+        let mut fx: Fx = Fx::new(&format!("View v {{ Column col valign=top {{ Document doc height=300, font_size=20{more} }} }}"));
+        let doc: NodeId = fx.id("doc");
+        if is_markdown { fx.rt.set_markdown(&mut fx.page, doc, text) } else { fx.rt.set_text(&mut fx.page, doc, text) }
+        fx.frame();
+        fx.scroll_to(1.0e6);
+        for _ in 0..4 {
+            fx.frame();
+        }
+        let rect: RectEpx = fx.rect_of(last).expect("the last words show");
+        (rect.y, rect.bottom())
+    };
+    let past: &str = ", scroll_past_end=true";
+    assert_eq!(shown_at("", false, &lines, "line 59").1, Epx(300.0), "at the bottom");
+    assert_eq!(shown_at(past, false, &lines, "line 59").0, Epx::ZERO, "at the top");
+    assert_eq!(shown_at("", true, &paragraphs(60), "Paragraph 59 ").1, Epx(300.0));
+    assert_eq!(shown_at(past, true, &paragraphs(60), "Paragraph 59 ").0, Epx::ZERO);
+    assert_eq!(shown_at("", false, "one\ntwo\nthree", "three").0, Epx(64.0), "a short text stays");
+    assert_eq!(shown_at(past, false, "one\ntwo\nthree", "three").0, Epx::ZERO, "a short text too");
+    assert_eq!(shown_at(past, false, "one", "one").0, Epx::ZERO, "one line has nowhere to go");
+}
+
+/// A text that another program writes while the reader is past its end: what
+/// is added shows in the empty room, and nothing moves until it is full; then
+/// the newest words stay in view. A text that got shorter than where it was
+/// scrolled to shows its end.
+///
+/// Red when an added line moves what the reader looks at, when the words added
+/// later are under the view, or when a file made short shows nothing.
+#[test]
+fn a_text_changes_while_its_reader_is_past_its_end() {
+    for past in [", scroll_past_end=true", ""] {
+        let mut fx: Fx = Fx::new(&format!("View v {{ Column col valign=top {{ Document doc height=320, font_size=20{past} }} }}"));
+        let doc: NodeId = fx.id("doc");
+        // 32 a line (`TALLER`): ten show.
+        let text = |lines: usize| -> String { (0..lines).map(|line| format!("line {line}.\n")).collect::<String>().trim_end().to_string() };
+        let write = |fx: &mut Fx, lines: usize| {
+            fx.rt.set_text(&mut fx.page, doc, &text(lines));
+            fx.frame();
+            fx.frame();
+        };
+        write(&mut fx, 60);
+        if !past.is_empty() {
+            // To its end, then four lines back.
+            for lines_back in [None, Some(4.0)] {
+                fx.scroll_to(lines_back.map_or(1.0e6, |lines: f32| fx.rt.scroll_of(doc).y.0 - lines * 32.0));
+                for _ in 0..4 {
+                    fx.frame();
+                }
+            }
+            assert_eq!(fx.rect_of("line 55.").map(|rect| rect.y), Some(Epx::ZERO));
+            write(&mut fx, 64);
+            assert_eq!((fx.rect_of("line 55.").map(|rect| rect.y), fx.rect_of("line 63.").map(|rect| rect.y)), (Some(Epx::ZERO), Some(Epx(8.0 * 32.0))), "in the empty room");
+            write(&mut fx, 80);
+            assert_eq!(fx.rect_of("line 79.").map(|rect| rect.bottom()), Some(Epx(320.0)), "the newest words");
+        }
+        fx.scroll_to(40.0 * 32.0);
+        fx.frame();
+        fx.frame();
+        write(&mut fx, 20);
+        let last: RectEpx = fx.rect_of("line 19.").unwrap_or_else(|| panic!("its end shows: {:?}", fx.texts()));
+        assert!(if past.is_empty() { last.bottom() == Epx(320.0) } else { last.y == Epx::ZERO }, "{past}: {last:?}");
+    }
+}
+
 /// A Document's text theme gives its headings their format.
 ///
 /// Red when a Document's part takes gogo's format over its text theme's.

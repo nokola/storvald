@@ -2766,6 +2766,34 @@ For goal 5, PROPOSED by Claude, not agreed:
     - Left as it is: a letter typed at 100,000 carets in 7 MB reads the whole
       file again, 0.1 s.
 
+    **RT8.15 A file scrolls on past its end** (ASKED 2026-12-19, the user:
+    "I'd like to be able to scroll docs one screen past ending like VS code
+    does").
+    - SHIPPED 2026-12-19 (Claude): `scroll_past_end=true` on a `Document`, off
+      where it is not written (a chat stops at its newest words). Storvald has
+      it on a file's text and on a Markdown file as it reads, as VS Code does:
+      the last line, of Markdown the last block, comes up to the top of the
+      pane. A file that another program adds to fills the empty room first and
+      moves the text after that; one that got shorter than where it was
+      scrolled to shows its end (it showed nothing before, in every Document).
+      Page Down and Ctrl+End stop at the last words, four empty rows under
+      them. Checks: `a_document_scrolls_past_its_end_when_its_file_says_so`,
+      `a_text_changes_while_its_reader_is_past_its_end`,
+      `the_caret_at_the_texts_end_has_room_under_it`,
+      `a_file_scrolls_on_past_its_end`.
+
+    **RT8.16 The arrows move the text before the caret is at the edge** (ASKED
+    2026-12-19, the user: "up/down arrows in document scroll not at top of
+    screen but 4 lines away").
+    - SHIPPED 2026-12-19 (Claude): a key that moves the caret to another row
+      keeps four rows in view beyond it, on the side it goes to; fewer in a
+      view of less than nine rows. Claude's choices, for review: it holds for
+      every key that changes the row (Enter, a paste, undo, Ctrl+Home), in
+      every `Document` that is typed in; a letter typed, or Left and Right in
+      one row, moves nothing, and neither does a click or a step away from the
+      edge. Checks: `an_arrow_keeps_four_rows_before_the_views_edge`,
+      `the_view_follows_the_caret`.
+
 - P2 · <span style='color:red'>TODO</span> · **RT9: Markdown and other text made at run time.**
   USER SEES: Storvald's own window shows a Markdown file and an AI's
   reply with their stars and pound signs.

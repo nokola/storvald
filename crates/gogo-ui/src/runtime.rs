@@ -6589,6 +6589,7 @@ impl Runtime {
                 folder: folder.as_deref(),
                 view_height: inner.h,
                 scroll,
+                scrolls_past_end: res.bool(page, node, PropKey::ScrollPastEnd).unwrap_or(false),
                 text_top,
                 task_checks,
                 is_numbered,

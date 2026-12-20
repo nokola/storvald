@@ -628,6 +628,7 @@ keys! {
     DEPTH: bool = Depth;
     LINE_NUMBERS: bool = LineNumbers;
     EDITABLE: bool = Editable;
+    SCROLL_PAST_END: bool = ScrollPastEnd;
     MULTILINE: bool = Multiline;
     COMMIT_ON_ENTER: bool = CommitOnEnter;
     // Colors.

@@ -21,6 +21,7 @@ pub(crate) mod edit;
 mod pieces;
 
 use std::cell::Cell;
+use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
@@ -103,6 +104,13 @@ const LAY_OUT_ROUNDS: usize = 4;
 /// How near the end of its range a Document's offset counts as at its
 /// end: a scroll bar dragged to the bottom lands within it.
 const END_SLACK: Epx = Epx(0.5);
+
+/// How many rows stay in view beyond a caret that a key moved to another row,
+/// on the side it moves to.
+///
+/// Needed so a person who goes through a text with the arrows reads on before
+/// the caret comes to the view's edge.
+const ROWS_BEYOND_CARET: f32 = 4.0;
 
 /// How much of the text's color a quote's bar and a rule keep, of 255.
 const LINE_SHARE: u32 = 77;
@@ -352,6 +360,8 @@ pub(crate) struct ViewPlace<'a> {
     pub(crate) view_height: Epx,
     /// How far the Document's content moved up.
     pub(crate) scroll: Epx,
+    /// The text scrolls on past its end (`scroll_past_end=true`).
+    pub(crate) scrolls_past_end: bool,
     /// Where the text starts below the top of the content: under the
     /// Document's statics.
     pub(crate) text_top: Epx,
@@ -494,8 +504,12 @@ pub(crate) struct DocumentView {
     /// The offset the shown blocks were placed for: the draw reads this,
     /// not the look's offset, which learns of a correction a frame later.
     pub(crate) scroll: Epx,
-    /// How far the content can move up: its height less the view's.
+    /// How far the content can move up: to `words_end`, and on with
+    /// `scroll_past_end=true` (`range_for`).
     pub(crate) scroll_range: Epx,
+    /// The offset that has the text's last words at the bottom of the view; 0
+    /// for a text that fits its view.
+    words_end: Epx,
     /// The height of the content: the statics, the room after them, the
     /// text.
     pub(crate) content_height: Epx,
@@ -561,6 +575,9 @@ pub(crate) struct DocumentView {
     /// The caret added last, when it is in view: where a window shows the
     /// list of choices for the letters being composed.
     newest_caret: Option<RectEpx>,
+    /// The row that caret was in when it was last in view. A key that moved it
+    /// to another row since then moves the view earlier (`room_beyond`).
+    newest_caret_row: Option<edit::CaretRow>,
     /// Where an edit's lines came from, beside `before`, which holds their
     /// words meanwhile (`edit::splice`).
     fresh_sources: SourceMap,
@@ -601,6 +618,7 @@ impl DocumentView {
             is_numbered: false,
             scroll: Epx::ZERO,
             scroll_range: Epx::ZERO,
+            words_end: Epx::ZERO,
             content_height: Epx::ZERO,
             sources: SourceMap::default(),
             marks: Vec::new(),
@@ -622,6 +640,7 @@ impl DocumentView {
             brackets: Vec::new(),
             composed: Vec::new(),
             newest_caret: None,
+            newest_caret_row: None,
             fresh_sources: SourceMap::default(),
         }
     }
@@ -853,20 +872,24 @@ impl DocumentView {
         // corrected near the end, or a reply that grew, does not leave
         // the last words below the view. Only for a text that scrolled:
         // one that fit its view keeps its start in view as it grows.
-        let range_before: Epx = self.scroll_range;
-        let is_at_end: bool = n > 0 && range_before > Epx::ZERO && at.scroll >= range_before - END_SLACK;
+        let (range_before, end_before): (Epx, Epx) = (self.scroll_range, self.words_end);
+        let is_at_end: bool = n > 0 && end_before > Epx::ZERO && at.scroll >= end_before - END_SLACK;
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
         // it that is corrected moves nothing the reader sees. A text that
         // fit its view keeps its start in view here too: an empty file that
         // gets its first lines shows them, not the blank line at its end.
-        let moved: Epx = self.moved.take().filter(|_| range_before > Epx::ZERO).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
+        let moved: Epx = self.moved.take().filter(|_| end_before > Epx::ZERO || at.scroll > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
         self.text_top = at.text_top;
         let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
         let is_at_end: bool = is_at_end && at.caret.is_none();
         if at.moves_by != Epx::ZERO {
-            view_top = (view_top + at.moves_by).min(self.tops[n] - at.view_height).max(Epx::ZERO);
+            // No further than the last words, unless the view is past them.
+            let furthest: Epx = (self.tops[n] - at.view_height).max(view_top);
+            view_top = (view_top + at.moves_by).min(furthest).max(Epx::ZERO);
         }
+        // As far as the view goes down.
+        let last_top: Epx = self.range_for(at) - at.text_top;
         // A part code selected: its block in view, where it shows now if
         // it shows whole, else a third down from the view's top.
         let is_at_end: bool = match self.reveal.take().filter(|_| n > 0) {
@@ -874,7 +897,7 @@ impl DocumentView {
                 let block: usize = self.blocks.block_of_letter(letter).min(n - 1);
                 let (top, bottom): (Epx, Epx) = (self.tops[block], self.tops[block] + self.heights[block]);
                 if top < view_top || bottom > view_top + at.view_height {
-                    view_top = (top - at.view_height / 3.0).min(self.tops[n] - at.view_height).max(Epx::ZERO);
+                    view_top = (top - at.view_height / 3.0).min(last_top).max(Epx::ZERO);
                 }
                 false
             }
@@ -882,25 +905,30 @@ impl DocumentView {
         };
         // A place code put at the view's top.
         let top_block: Option<usize> = self.top_block.take().filter(|(block, _)| *block < n).map(|(block, over)| {
-            view_top = if (block, over) == (0, 0.0) { -at.text_top } else { (self.tops[block] + self.heights[block] * over).min(self.tops[n] - at.view_height).max(Epx::ZERO) };
+            view_top = if (block, over) == (0, 0.0) { -at.text_top } else { (self.tops[block] + self.heights[block] * over).min(last_top).max(Epx::ZERO) };
             block
         });
         let is_at_end: bool = is_at_end && top_block.is_none();
-        // A caret that moved out of view: as little as shows its row, or to
-        // the middle of the view when it is far.
+        // A caret that moved out of view: as little as shows its row and the
+        // rows beyond it (`room_beyond`), or to the middle of the view when it
+        // is far.
         let caret: Option<edit::CaretRow> = at.caret.filter(|caret| caret.block < n);
         if let Some(row) = caret {
             let (top, bottom): (Epx, Epx) = (self.tops[row.block] + row.y, self.tops[row.block] + row.y + row.h);
-            let wanted: Epx = if top < view_top {
-                top
-            } else if bottom > view_top + at.view_height {
-                bottom - at.view_height
+            let (above, below): (Epx, Epx) = self.room_beyond(row, at.view_height);
+            let wanted: Epx = if top - above < view_top {
+                (top - above).max(-at.text_top).min(view_top)
+            } else if bottom + below > view_top + at.view_height {
+                (bottom + below - at.view_height).min(last_top).max(view_top)
             } else {
                 view_top
             };
             if wanted != view_top {
                 let is_far: bool = (wanted - view_top).abs() > at.view_height;
-                view_top = if is_far { (top - (at.view_height - row.h) / 2.0).min(self.tops[n] - at.view_height).max(Epx::ZERO) } else { wanted };
+                // Near the text's end no further than it must: the last words
+                // and not half a view of nothing.
+                let furthest: Epx = (self.tops[n] - at.view_height).max(wanted);
+                view_top = if is_far { (top - (at.view_height - row.h) / 2.0).min(furthest).max(Epx::ZERO) } else { wanted };
             }
         }
         let anchor: Option<(usize, Epx)> = if let Some(row) = caret
@@ -911,7 +939,7 @@ impl DocumentView {
             Some((row.block, self.tops[row.block]))
         } else if let Some(block) = top_block.filter(|_| view_top > Epx::ZERO) {
             Some((block, self.tops[block]))
-        } else if !is_at_end && n > 0 && view_top > Epx::ZERO {
+        } else if (!is_at_end || at.scrolls_past_end) && n > 0 && view_top > Epx::ZERO {
             let first: usize = self.block_at(view_top);
             let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
             let anchor: usize = laid_out.unwrap_or(first);
@@ -919,14 +947,27 @@ impl DocumentView {
         } else {
             None
         };
-        let mut top: Epx = view_top;
+        // The view's top with the heights as they stand.
+        let top_now = |view: &DocumentView| -> Epx {
+            let end: Epx = view.words_end_for(at);
+            let mut top: Epx = match anchor {
+                Some((anchor, was_at)) => view_top + (view.tops[anchor] - was_at),
+                None if is_at_end => view_top + (end - end_before),
+                None => view_top,
+            };
+            if is_at_end && at.scrolls_past_end {
+                // Past its end: what was added shows in the room there, and
+                // moves the text once it is full.
+                top = top.max(end - at.text_top);
+            }
+            // A text that got shorter than where it was scrolled to. A finger
+            // that pulls it past its end is further than it goes already.
+            let range: Epx = view.range_for(at);
+            if range < range_before && at.scroll <= range_before + END_SLACK { top.min(range - at.text_top) } else { top }
+        };
         for _ in 0..LAY_OUT_ROUNDS {
             self.fix_tops();
-            if is_at_end {
-                top = view_top + (self.range_for(at) - range_before);
-            } else if let Some((anchor, was_at)) = anchor {
-                top = view_top + (self.tops[anchor] - was_at);
-            }
+            let top: Epx = top_now(self);
             let from: Epx = (top - at.view_height * AROUND_VIEW).max(Epx::ZERO);
             let to: Epx = top + at.view_height * (1.0 + AROUND_VIEW);
             let mut has_laid_out: bool = false;
@@ -951,13 +992,10 @@ impl DocumentView {
             is_changed = true;
         }
         self.fix_tops();
-        if is_at_end {
-            top = view_top + (self.range_for(at) - range_before);
-        } else if let Some((anchor, was_at)) = anchor {
-            top = view_top + (self.tops[anchor] - was_at);
-        }
+        let top: Epx = top_now(self);
         let scroll: Epx = top + at.text_top;
         self.content_height = at.text_top + self.tops[n];
+        self.words_end = self.words_end_for(at);
         self.scroll_range = self.range_for(at);
         is_changed |= scroll != self.scroll;
         self.scroll = scroll;
@@ -980,10 +1018,44 @@ impl DocumentView {
         LaidOut { scroll, is_changed }
     }
 
-    /// How far the content can move up with the heights as they stand: its
-    /// height less the view's.
-    fn range_for(&self, at: &ViewPlace<'_>) -> Epx {
+    /// How far the content moves up until its last words are at the bottom of
+    /// the view, with the heights as they stand: its height less the view's.
+    fn words_end_for(&self, at: &ViewPlace<'_>) -> Epx {
         (at.text_top + self.tops[self.blocks.len()] - at.view_height).max(Epx::ZERO)
+    }
+
+    /// How far the content can move up with the heights as they stand: until
+    /// its last words are at the bottom of the view, and with
+    /// `scroll_past_end=true` on until the last row of plain text, or the last
+    /// block of Markdown, is at the top of it.
+    fn range_for(&self, at: &ViewPlace<'_>) -> Epx {
+        let end: Epx = self.words_end_for(at);
+        match self.blocks.len().checked_sub(1) {
+            Some(last) if at.scrolls_past_end => {
+                let height: Epx = self.heights[last];
+                let rows: f32 = if self.blocks.kind(last) == BlockKind::Line { (height / (at.measure.font_size * GUESS_LINE_EM)).round().max(1.0) } else { 1.0 };
+                (at.text_top + self.tops[last] + height - height / rows).max(end)
+            }
+            _ => end,
+        }
+    }
+
+    /// How much of the text above the caret's row `row` and below it stays in
+    /// view with it: `ROWS_BEYOND_CARET` rows on the side it moved to since it
+    /// was last in view, fewer in a low view.
+    ///
+    /// Nothing for a caret that is in the row it was in: a letter typed in the
+    /// view's last row does not move the text. And nothing on the side it
+    /// comes from: Down in the view's first row does not move the text down.
+    fn room_beyond(&self, row: edit::CaretRow, view_height: Epx) -> (Epx, Epx) {
+        let Some(was) = self.newest_caret_row else { return (Epx::ZERO, Epx::ZERO) };
+        let rows: f32 = ((view_height / row.h - 1.0) / 2.0).floor().clamp(0.0, ROWS_BEYOND_CARET);
+        let room: Epx = row.h * rows;
+        match (row.block, row.y).partial_cmp(&(was.block, was.y)) {
+            Some(Ordering::Less) => (room, Epx::ZERO),
+            Some(Ordering::Greater) => (Epx::ZERO, room),
+            _ => (Epx::ZERO, Epx::ZERO),
+        }
     }
 
     /// Lists the blocks the view from `top` shows (`shown`): a block shown
@@ -1986,6 +2058,7 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
         folder: None,
         view_height: cap,
         scroll: Epx::ZERO,
+        scrolls_past_end: false,
         text_top,
         is_numbered,
     };
@@ -2456,6 +2529,7 @@ mod tests {
             folder: None,
             view_height: Epx(300.0),
             scroll: Epx::ZERO,
+            scrolls_past_end: false,
             text_top: Epx::ZERO,
         };
         let (mut rich_texts, mut scratch, mut found): (Vec<RichText>, RichText, Vec<(FormatId, RectEpx)>) = (Vec::new(), RichText::new(), Vec::new());
@@ -2501,6 +2575,7 @@ mod tests {
                 folder: None,
                 view_height: Epx(600.0),
                 scroll: Epx::ZERO,
+                scrolls_past_end: false,
                 text_top: Epx::ZERO,
             }
         }

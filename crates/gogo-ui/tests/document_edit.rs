@@ -480,8 +480,9 @@ fn up_and_down_go_by_rows() {
 }
 
 /// A caret that a key moves out of view brings the view with it: as little
-/// as shows its row, or its row in the middle when it is far. Page Down
-/// moves both. A press moves nothing.
+/// as shows its row and the next (a view of four rows has no room for more),
+/// or its row in the middle when it is far. Page Down moves both. A press
+/// moves nothing.
 ///
 /// Red when the caret is typed at out of view, or the view jumps further
 /// than it must.
@@ -490,12 +491,12 @@ fn the_view_follows_the_caret() {
     let text: String = (0..200).map(|line| format!("line {line}\n")).collect();
     let mut fx: Fx = Fx::at(&text, 0);
     let scroll = |fx: &Fx| fx.rt.scroll_of(fx.doc()).y;
-    for _ in 0..3 {
+    for _ in 0..2 {
         fx.key(Key::Down, Mods::NONE);
     }
-    assert_eq!((scroll(&fx), fx.caret_cells()), (Epx::ZERO, vec![(3, 0)]), "the last row in view");
+    assert_eq!((scroll(&fx), fx.caret_cells()), (Epx::ZERO, vec![(2, 0)]), "the last row but one");
     fx.key(Key::Down, Mods::NONE);
-    assert_eq!((scroll(&fx), fx.caret_cells()), (Epx(25.0), vec![(3, 0)]), "one row further");
+    assert_eq!((scroll(&fx), fx.caret_cells()), (Epx(25.0), vec![(2, 0)]), "one row further");
     fx.key(Key::End, Mods::CTRL);
     assert_eq!(scroll(&fx), Epx(201.0 * 25.0 - 100.0), "the text's end");
     fx.key(Key::Home, Mods::CTRL);
@@ -517,6 +518,103 @@ fn the_view_follows_the_caret() {
     fx.frame();
     fx.key(Key::Char('x'), Mods::NONE);
     assert_eq!(scroll(&fx), Epx(50.0 * 25.0 - 37.5), "line 50 in the middle of 100");
+}
+
+/// `PAGE` with a view of twelve rows; `more`: words for the Document's line.
+fn tall(more: &str, text: &str) -> Fx {
+    let mut fx: Fx = Fx::of(&PAGE.replace("height=100,", &format!("height=300, {more}")));
+    let doc: NodeId = fx.doc();
+    fx.rt.set_text(&mut fx.page, doc, text);
+    fx.frame();
+    fx
+}
+
+/// An arrow moves the view while the caret still has four rows before the
+/// view's edge, on the side it goes to. What stays in its row moves nothing,
+/// and neither does a step away from an edge the caret was clicked at.
+///
+/// Red when the caret goes to the edge before the view moves, when a letter
+/// typed in the last row moves the text, or when Down in the first row moves
+/// it the wrong way.
+#[test]
+fn an_arrow_keeps_four_rows_before_the_views_edge() {
+    let text: String = (0..60).map(|line| format!("line {line}\n")).collect();
+    let mut fx: Fx = tall("", &text);
+    // The rows scrolled away, and the caret's row in the view.
+    let place = |fx: &Fx| (fx.rt.scroll_of(fx.doc()).y / Epx(25.0), fx.caret_cells()[0].0);
+    let go = |fx: &mut Fx, key: Key, times: usize| {
+        for _ in 0..times {
+            fx.key(key, Mods::NONE);
+        }
+    };
+    fx.click(0, 0, Mods::NONE);
+    go(&mut fx, Key::Down, 7);
+    assert_eq!(place(&fx), (0.0, 7), "four rows under it");
+    go(&mut fx, Key::Down, 1);
+    assert_eq!(place(&fx), (1.0, 7), "and still four");
+    go(&mut fx, Key::Down, 20);
+    assert_eq!(place(&fx), (21.0, 7));
+    go(&mut fx, Key::Up, 3);
+    assert_eq!(place(&fx), (21.0, 4), "four over it");
+    go(&mut fx, Key::Up, 2);
+    assert_eq!(place(&fx), (19.0, 4));
+    // Clicked at an edge.
+    fx.click(11, 2, Mods::NONE);
+    assert_eq!(place(&fx), (19.0, 11), "a press moves nothing");
+    fx.type_text("ab");
+    go(&mut fx, Key::Left, 1);
+    assert_eq!(place(&fx), (19.0, 11), "nor do a letter and a step in its row");
+    go(&mut fx, Key::Up, 1);
+    assert_eq!(place(&fx), (19.0, 10), "nor a step away from the edge");
+    go(&mut fx, Key::Down, 1);
+    assert_eq!(place(&fx), (23.0, 7), "towards it: four rows again");
+    fx.click(0, 0, Mods::NONE);
+    go(&mut fx, Key::Down, 1);
+    assert_eq!(place(&fx), (23.0, 1), "away from the first row");
+    go(&mut fx, Key::Up, 1);
+    assert_eq!(place(&fx), (19.0, 4));
+    // A new line is a step down.
+    fx.click(11, 2, Mods::NONE);
+    go(&mut fx, Key::Enter, 1);
+    assert_eq!(place(&fx), (24.0, 7), "Enter");
+    // The text's own ends.
+    fx.key(Key::End, Mods::CTRL);
+    assert_eq!(place(&fx), (50.0, 11), "the last row at the bottom: there is nothing under it");
+    fx.key(Key::Home, Mods::CTRL);
+    assert_eq!(place(&fx), (0.0, 0));
+}
+
+/// With `scroll_past_end=true` the last row has four empty ones under it once
+/// the caret is there, and Page Down goes no further. A view the reader
+/// scrolled past the end stays there.
+///
+/// Red when a key leaves the caret at the view's last row at the text's end,
+/// Page Down leaves a view with nothing in it, or a letter typed in the last
+/// line pulls the view back.
+#[test]
+fn the_caret_at_the_texts_end_has_room_under_it() {
+    let text: String = (0..60).map(|line| format!("line {line}\n")).collect::<String>().trim_end().to_string();
+    let mut fx: Fx = tall("scroll_past_end=true,", &text);
+    let place = |fx: &Fx| (fx.rt.scroll_of(fx.doc()).y / Epx(25.0), fx.caret_cells()[0].0);
+    fx.click(0, 0, Mods::NONE);
+    fx.key(Key::End, Mods::CTRL);
+    assert_eq!(place(&fx), (52.0, 7));
+    fx.key(Key::Home, Mods::CTRL);
+    assert_eq!(place(&fx), (0.0, 0));
+    for _ in 0..9 {
+        fx.key(Key::PageDown, Mods::NONE);
+    }
+    assert_eq!(place(&fx), (52.0, 7));
+    let doc: NodeId = fx.doc();
+    fx.rt.set_scroll(doc, PointEpx::new(0.0, 1.0e6));
+    fx.frame();
+    fx.frame();
+    assert_eq!(place(&fx), (59.0, 0), "the last row at the top");
+    fx.type_text("!");
+    fx.key(Key::PageDown, Mods::NONE);
+    assert_eq!(place(&fx), (59.0, 0), "where the reader scrolled to");
+    fx.key(Key::Up, Mods::NONE);
+    assert_eq!(place(&fx), (54.0, 4));
 }
 
 /// Commands run from their keys: one of each family, so a key that lost its
@@ -703,7 +801,7 @@ fn markdown_is_read() {
 /// Red when a selection over blank lines looks as if it had holes.
 #[test]
 fn a_selected_blank_line_shows_a_mark() {
-    let mut fx: Fx = Fx::new("ab\n\ncd\n\n");
+    let mut fx: Fx = tall("", "ab\n\ncd\n\n");
     fx.drag((0, 0), (2, 2), Mods::NONE);
     let rows: Vec<i32> = fx.marks().iter().map(|mark| (mark.y.0 / 25.0).round() as i32).collect();
     assert_eq!(rows, [0, 1, 2]);

@@ -746,6 +746,8 @@ impl DocumentView {
                 self.carets.push(rect);
                 if caret.is_same_place(&newest) {
                     self.newest_caret = Some(rect);
+                    let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), caret.row_place());
+                    self.newest_caret_row = Some(CaretRow { block: line, y, h });
                 }
             }
         }
@@ -876,6 +878,7 @@ mod tests {
                 folder: None,
                 view_height: Epx(120.0),
                 scroll,
+                scrolls_past_end: false,
                 text_top: Epx::ZERO,
                 is_numbered: true,
             }

@@ -1167,6 +1167,51 @@ fn each_group_of_tabs_has_a_file_that_is_looked_at() {
     assert_eq!(open(&program), both(&["Cargo.toml", "docs/plan.md", "readme.md", "notes.txt"], &["readme.md"]), "the one opened last gave its place, the other is kept");
 }
 
+/// A file's text scrolls on until its last line is at the top of its pane, and
+/// a Markdown file as it reads until its last words are, as in VS Code. The
+/// arrows move the text while four lines still show beyond the caret.
+///
+/// Red when the last line stops at the bottom of the pane, or the caret goes to
+/// the pane's edge before the text moves.
+#[test]
+fn a_file_scrolls_on_past_its_end() {
+    let folder: PathBuf = project("past_the_end");
+    let long: String = (0..200).map(|line| format!("line {line}\n\n")).collect::<String>().trim_end().to_string();
+    for file in ["long.txt", "long.md"] {
+        std::fs::write(folder.join(file), &long).expect("the file can be written");
+    }
+    let mut program: Program<AppState> = opened(&folder);
+    for (path, node, t) in [("long.txt", FILE.code, 2.0), ("long.md", FILE.markdown, 3.0)] {
+        tap_file(&mut program, path, t);
+        read_file_to_the_end(&mut program, path);
+        let view: RectEpx = in_file(&mut program, path, |_, host| rect(host.ui, node));
+        // A guess of a height is corrected on the way.
+        for _ in 0..4 {
+            program.wheel(view.center(), -10_000.0, Mods::NONE);
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let top: usize = in_file(&mut program, path, |_, host| host.ui.place_at_top(node)).expect("a text").0;
+        assert_eq!(&long[top..], "line 199", "{path}");
+    }
+    tap_file(&mut program, "long.txt", 4.0);
+    read_file_to_the_end(&mut program, "long.txt");
+    in_file(&mut program, "long.txt", |_, host| host.ui.set_scroll(FILE.code, PointEpx::ZERO));
+    frame(&mut program, 1.0 / 60.0);
+    let view: RectEpx = in_file(&mut program, "long.txt", |_, host| rect(host.ui, FILE.code));
+    tap_at(&mut program, PointEpx { x: view.center().x, y: view.y + Epx(24.0) }, 5.0);
+    let caret = |program: &mut Program<AppState>| -> RectEpx { in_file(program, "long.txt", |_, host| host.ui.page.caret_box(FILE.code, host.ui.kept.rects())).expect("a caret in view") };
+    let line: Epx = caret(&mut program).h;
+    for (key, times) in [(Key::Down, 100), (Key::Up, 60)] {
+        for _ in 0..times {
+            program.key(key, Mods::NONE);
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let caret: RectEpx = caret(&mut program);
+        let beyond: f32 = if key == Key::Down { view.bottom() - Epx(16.0) - caret.bottom() } else { caret.y - view.y - Epx(16.0) } / line;
+        assert!((4.0..6.0).contains(&beyond), "{key:?}: {beyond} lines beyond the caret");
+    }
+}
+
 /// A file saved by another program shows what it says now, with nothing
 /// pressed, and the reader's place in it stays. One behind a tab is read
 /// when its tab is picked, one that is deleted says so and comes back.

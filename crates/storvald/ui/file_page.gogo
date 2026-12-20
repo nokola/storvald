@@ -75,15 +75,16 @@ View filePage background=$back {
                         Label lineCount text="", width=fill, font_size=12, font_color=$dim, valign=center
                     }
                     Layers width=fill, height=fill {
-                        // A Markdown file, as it reads.
+                        // A Markdown file, as it reads. It scrolls on until its
+                        // last words are at the top, as the code does.
                         Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
-                            text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
+                            text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed
                         // Any other text, a line a line, each with its number,
                         // and a Markdown file as it is written. Typed in here,
                         // and saved when the keyboard leaves it.
                         Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
-                            font_size=13, font_color=$ink, line_numbers=true, editable=true, visibility=gone,
-                            on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft
+                            font_size=13, font_color=$ink, line_numbers=true, editable=true, scroll_past_end=true,
+                            visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft
                         // Over a Markdown file, at its right: "Edit" shows it as
                         // it is written, "Done" as it reads. Ctrl+Shift+V too.
                         Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,
