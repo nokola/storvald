@@ -56,4 +56,12 @@ jobs:
       # TurboDot's `sound` feature plays through ALSA on Linux, and its
       # build reads ALSA's headers.
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
-      - run: sh scripts/test-packages.sh
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target
+          sh scripts/test-packages.sh 2>&1 | tee target/package-output.txt
+      # As in the job above: says on the run which test failed.
+      - if: failure()
+        shell: bash
+        run: sh scripts/name-test-failures.sh target/package-output.txt

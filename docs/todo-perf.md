@@ -1829,6 +1829,16 @@ ideas, and what the code says:
       Storvald's preview, where it is far under 0.1 ms.
     - To try at the pass: no second walk over a page with no `Menu`.
     - PENDING - that try, with the rises above.
+  - RED 2026-12-19, GitHub's run of `3d1ed50` (Pick's first click, sessions
+    looked at like files, "Done" by percent), against `a9e1a56`: a dock
+    drop +0.39 % (2,202,487 to 2,210,994), all of it `memcmp` (+8,505), and
+    a slide frame +7 instructions (+0.25 %, 2,849 to 2,856), `memcmp` too
+    (85 to 92): the same two as at `fe9b965` and `24ffe10`, whose sizes
+    come and go with where the program's data lies. None of the push's code
+    runs in either. A page's compile +0.17 %, under the bar: 2,204 of its
+    5,420 are `Compiler::widget_depth`, asked for each box though only a
+    tool reads it. No allocation count moved. PENDING - the `memcmp`
+    callers, with the rises above.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
