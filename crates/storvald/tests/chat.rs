@@ -247,7 +247,9 @@ fn a_recorded_talk_shows_and_is_kept() {
     assert_eq!(talk(&again, &session), said);
     assert_eq!(place.programs.chats.lock().unwrap().len(), 1, "nothing starts with Storvald");
     assert_eq!(working_on(&again), ["  Earlier", "    Notes"]);
-    assert!(chat_ui(&again, &session).scroll_of(CHAT.talk).y > Epx::ZERO, "it opens at its end");
+    // It opens at its end, once its text is laid out: a frame later on a busy
+    // machine.
+    until(&mut again, |program| chat_ui(program, &session).scroll_of(CHAT.talk).y > Epx::ZERO);
     press(&mut again, &session, CHAT.prompt);
     say(&mut again, "And now?");
     let claude: ChatProgram = place.programs.chat(1);
@@ -791,6 +793,7 @@ fn a_program_is_spoken_with_in_lines() {
     let run = |start: ProgramStart, lines: &[&str]| -> Vec<FromProgram> {
         let (say, said) = std::sync::mpsc::channel();
         let to_program = OsPrograms::default().start_piped(
+            "chat",
             start,
             Box::new(move |what| {
                 let _ = say.send(what);

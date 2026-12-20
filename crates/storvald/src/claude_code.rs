@@ -149,8 +149,9 @@ pub fn find_claude() -> Option<PathBuf> {
     on_path.into_iter().chain(of_installer).flat_map(|folder| names.iter().map(move |name| folder.join(name))).find(|program| program.is_file())
 }
 
-/// A program as Storvald starts it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A program as Storvald starts it. Sent as JSON to the keeper, which starts
+/// it in Storvald's place (`keeper`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramStart {
     pub program: PathBuf,
     pub args: Vec<String>,

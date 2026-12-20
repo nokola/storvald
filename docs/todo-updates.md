@@ -138,6 +138,20 @@ started again.
   Check: with stand-in programs: the swap while one runs, a new program whose
   `--check` fails, a folder that cannot be written in.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): `crates/storvald/src/update.rs`. The new program
+    waits as `storvald.new.exe`, checked with `storvald self-check` (named
+    so, not `--check`: it makes the pages with no data, lays them out twice
+    and prints `storvald <version> starts`; 0.6 s for the first build's
+    program). `ReplaceFileW` swaps it in and keeps `storvald.old.exe`, while
+    the old one runs; the new file keeps the time it was built. A press on
+    **Update** closes the window as its X does (same question while Claude
+    or a command is at work: "Update anyway?"), and `main` starts the new
+    program once the window has written how it was left. Tests:
+    `update::tests` (the OS's `PING.EXE` stands in for a running program;
+    one that does not say it starts is refused), `tests/own_build.rs`.
+    PENDING - "Go back to the version before" in Settings and the old
+    program's delete a day later (with UP4); a folder Storvald cannot write
+    in; how long the window is gone between the two programs, measured.
 
 - P1 · <span style='color:red'>TODO</span> · **UP4: Look for an update after the first picture, a few times a day.**
   Nothing of it runs before the window is drawn and at rest: not even the file
@@ -180,6 +194,25 @@ started again.
   USER SEES: a press, the build's seconds, the window as it was with the change
   in it.
   DESIGN, confidence high.
+  - SHIPPED (2026-12-20): `crates/storvald/src/own_build.rs`, profile
+    `release-incremental` in the workspace's `Cargo.toml`. No button to
+    build: with Storvald's sources open as a project, a change under
+    `crates/` or to the workspace's `Cargo.toml` or `Cargo.lock` is built 2 s
+    after the last one, `cargo build --profile release-incremental -p
+    storvald --target-dir target`, below normal priority. The profile's own
+    folder in `target` keeps it from waiting for a build in a terminal. The
+    title bar says "Building…", then **Open beside** and **Update: N changes
+    built** (N: the files cargo lists for the program, written after the
+    running one was), or **Build failed**, which opens the same build in a
+    terminal, its errors with links. A first look at the folder builds only
+    sources built before: the first build took 3 min and 2.5 GB.
+    **Open beside**: the build in a window of its own, `storvald
+    --data-folder <data>\beside\data`, on a copy of the settings and the tabs
+    (no terminals); its title bar says "Test window", it never builds
+    itself, and a second press ends the one before.
+    PENDING - the build's time after a one-line change, measured in
+    Storvald; Claude's own words that it built (UP13: "Claude builds
+    Storvald").
 
 - P1 · <span style='color:red'>TODO</span> · **UP6: Terminals and Claude's sessions outlive the window.**
   The gap in "Storvald develops itself": the Claude that changes Storvald runs
@@ -202,6 +235,31 @@ started again.
   Check: a program in a terminal that counts, a restart, no number missing.
   DESIGN, confidence medium: the largest piece here, and the one that makes the
   rest worth it.
+  - SHIPPED (2026-12-20): `crates/storvald/src/keeper.rs` (the keeper),
+    `keeper_link.rs` (the window's `Programs`, `KeptPrograms`). The window and
+    the keeper talk over a TCP connection on 127.0.0.1, which only a program
+    that read the token in `keeper.json` (in the data folder) may use: std
+    alone, the same on the three systems. Each program has a key
+    (`terminal:<id>`, `chat:<project>|<session>`). The keeper keeps a
+    terminal's last 1 MB of output, and a chat's lines since its turn began;
+    the window tells it each line it took in (`Heard`), and a note of what the
+    lines do not say (Claude at work, words waiting, questions answered). The
+    next window hears those lines again (`FromProgram::Again`): what Claude
+    does shows again, nothing is written twice, an answered question does not
+    ask again, a reply's first words join the rest. A terminal reads its 1 MB
+    again, with what the console asked in it left unanswered, then Windows'
+    console draws its screen again at the pane's size. **Update** asks
+    nothing while programs outlive the restart; the window's X still asks,
+    and ends the keeper with every program. A keeper no window comes back to
+    ends after 60 s (10 s with no program). A second update while the keeper
+    runs from the old file renames that file aside (`storvald.old.1.exe`),
+    deleted at a later start. Tests: `tests/keeper.rs` (a real keeper on a
+    thread, real programs, two windows one after the other),
+    `chat::tests::a_turn_goes_on_through_a_restart`, `update::tests`.
+    PENDING - a keeper of another version (`PROTOCOL`) is not reached: its
+    programs end 60 s after the update that changes it; two windows on one
+    data folder take the keeper from each other; the restart tried by hand
+    in the real program.
 
 - P2 · <span style='color:red'>TODO</span> · **UP7: Skills and rules update by themselves, while Storvald runs.**
   They are files, so they need no new program. `latest.json` names their own

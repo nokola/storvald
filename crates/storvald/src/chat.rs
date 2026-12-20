@@ -4,6 +4,10 @@
 //! It goes on whether its page shows or not: the agent is heard on a thread
 //! of its own, which writes what it says here and wakes the window. The page
 //! (`chat_page`) shows what is new at its next frame.
+//!
+//! Its agent goes on while Storvald restarts for an update, when a keeper runs
+//! it (`keeper`): the next window hears it again (`Chat::reattach`), with what
+//! it did in its turn so far, and what this one noted of it (`ChatNote`).
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -12,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, ClaudeAgent, Question, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, ClaudeAgent, Hear, Heard, Question, ToolCall};
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{Talk, file_of, talk_in};
@@ -133,6 +137,27 @@ struct State {
     is_nameless: bool,
     /// A page shows it.
     has_page: bool,
+    /// The words of a reply heard again after a restart (`Heard::Again`)
+    /// that has not ended yet: they show once all of it was heard again.
+    unfinished: String,
+    /// The questions of this turn the person answered: Claude Code asked them
+    /// in lines a restart hears again.
+    answered: Vec<String>,
+    /// The note kept last (`Agent::keep_note`).
+    noted: Option<serde_json::Value>,
+}
+
+/// What a chat keeps for a window after a restart, beside its agent's own
+/// lines: what those do not say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct ChatNote {
+    is_working: bool,
+    is_stopping: bool,
+    waiting: Vec<String>,
+    said: String,
+    is_nameless: bool,
+    name: Option<String>,
+    answered: Vec<String>,
 }
 
 /// What a page shows of a chat, from the last look on.
@@ -173,6 +198,66 @@ impl Chat {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What its agent's program is known by (`Programs::start_piped`).
+    pub fn keeper_key(&self) -> String {
+        format!("chat:{}|{}", self.project.display(), self.session)
+    }
+
+    /// What hears its agent's program number `program`.
+    fn hearer(self: &Arc<Self>, program: u32) -> Hear {
+        // Weak: the program ends once nobody keeps the chat.
+        let chat: Weak<Chat> = Arc::downgrade(self);
+        Box::new(move |event, heard| {
+            if let Some(chat) = chat.upgrade() {
+                chat.hear(program, event, heard);
+            }
+        })
+    }
+
+    /// Hears again the agent an earlier window started, when a keeper ran it
+    /// on while Storvald restarted: what it did in its turn so far, then what
+    /// it does. Reads its file first.
+    ///
+    /// Returns whether it did: false when no keeper runs it.
+    ///
+    /// WARNING: reads the disk, and waits for the keeper: call it on a thread.
+    pub fn reattach(self: &Arc<Self>, programs: &Arc<dyn Programs>) -> bool {
+        self.load();
+        let mut state = self.state();
+        if state.agent.is_some() {
+            return true;
+        }
+        state.program += 1;
+        let Some((agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
+        let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
+        state.agent = Some(Box::new(agent));
+        (state.is_working, state.is_stopping, state.waiting, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.waiting, note.said, note.is_nameless, note.answered);
+        state.name = note.name.or(state.name.take());
+        if state.is_working {
+            state.doing = if state.is_stopping { STOPPING } else { THINKING }.to_string();
+        }
+        self.keep_note(&mut state);
+        drop(state);
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+        true
+    }
+
+    /// Keeps what a window after a restart needs to know of this chat, when
+    /// it changed.
+    fn keep_note(&self, state: &mut State) {
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone() };
+        let Ok(note) = serde_json::to_value(note) else { return };
+        if state.noted.as_ref() == Some(&note) {
+            return;
+        }
+        if let Some(agent) = &mut state.agent {
+            agent.keep_note(note.clone());
+        }
+        state.noted = Some(note);
     }
 
     /// All that was said, as Markdown: read from its file at the first call,
@@ -284,7 +369,7 @@ impl Chat {
     /// Has `start` (`claude_code::session_in_chat`) answer in this chat. Does
     /// nothing when its program runs. `is_nameless`: the person gave the
     /// session no name, so Claude Code names it after what is said first.
-    pub fn start(self: &Arc<Self>, programs: &dyn Programs, start: ProgramStart, is_nameless: bool) {
+    pub fn start(self: &Arc<Self>, programs: &Arc<dyn Programs>, start: ProgramStart, is_nameless: bool) {
         // Held until the agent is in its place: a program that ends at once is
         // heard after that.
         let mut state = self.state();
@@ -292,21 +377,11 @@ impl Chat {
             return;
         }
         state.program += 1;
-        let program: u32 = state.program;
-        // Weak: the program ends once nobody keeps the chat.
-        let chat: Weak<Chat> = Arc::downgrade(self);
-        let agent: ClaudeAgent = ClaudeAgent::start(
-            programs,
-            start,
-            Box::new(move |event| {
-                if let Some(chat) = chat.upgrade() {
-                    chat.hear(program, event);
-                }
-            }),
-        );
+        let agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
         state.agent = Some(Box::new(agent));
         state.is_nameless = is_nameless;
         self.say_what_waits(&mut state);
+        self.keep_note(&mut state);
     }
 
     /// Says `words`, the person's, to Claude: now, or once its turn is over.
@@ -315,6 +390,7 @@ impl Chat {
         let mut state = self.state();
         state.waiting.push(words.to_string());
         self.say_what_waits(&mut state);
+        self.keep_note(&mut state);
     }
 
     /// Says what waits, all of it at once, when Claude waits for the person.
@@ -345,6 +421,8 @@ impl Chat {
         {
             agent.answer(&question, answer);
         }
+        state.answered.push(id.to_string());
+        self.keep_note(&mut state);
     }
 
     /// Has Claude stop what it does. What it asked needs no answer then.
@@ -362,6 +440,8 @@ impl Chat {
             }
             agent.stop();
         }
+        state.answered.extend(questions.into_iter().map(|question| question.id));
+        self.keep_note(&mut state);
     }
 
     /// A page shows it (`true`), or its tab is closed. A chat with no page
@@ -379,11 +459,25 @@ impl Chat {
     }
 
     /// Takes in what the agent did, as the program number `program` said it,
-    /// and wakes the window.
-    fn hear(&self, program: u32, event: AgentEvent) {
+    /// and wakes the window. What a window before this one heard already is
+    /// taken in as where the agent is (`hear_again`).
+    fn hear(&self, program: u32, event: AgentEvent, heard: Heard) {
         let mut state = self.state();
         if state.program != program || state.agent.is_none() {
             return;
+        }
+        if heard == Heard::Again {
+            self.hear_again(&mut state, event);
+            return;
+        }
+        // The words of a reply that has not ended yet show now, before what is
+        // new.
+        let unfinished: String = std::mem::take(&mut state.unfinished);
+        if !unfinished.is_empty() {
+            let State { markdown, last, .. } = &mut *state;
+            begin(markdown, last, Author::Claude);
+            state.arriving = Some(state.markdown.len());
+            state.markdown.push_str(&unfinished);
         }
         match event {
             AgentEvent::Thinks => state.doing = THINKING.to_string(),
@@ -423,6 +517,10 @@ impl Chat {
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
+                state.answered.clear();
+                if let Some(agent) = &mut state.agent {
+                    agent.turn_over();
+                }
                 if let Some(why) = why {
                     self.keep(&mut state, Author::Storvald, format!("Claude Code could not go on: {why}"));
                 } else if was_stopped {
@@ -451,10 +549,47 @@ impl Chat {
                     state.waiting.insert(0, said);
                 }
             }
+            // Shown above: the words of a reply that has not ended yet.
+            AgentEvent::CaughtUp => {}
         }
+        self.keep_note(&mut state);
         drop(state);
         if let Some(wake) = &self.wake {
             wake();
+        }
+    }
+
+    /// Takes in what the agent did before a restart, which an earlier window
+    /// kept already: where it is in its turn. Nothing is written, and no word
+    /// shows before all of it was heard again (`AgentEvent::CaughtUp`).
+    ///
+    /// Whether it works comes from the earlier window's note: a turn the
+    /// person began after these lines does not show in them.
+    fn hear_again(&self, state: &mut State, event: AgentEvent) {
+        match event {
+            AgentEvent::Thinks => state.doing = THINKING.to_string(),
+            AgentEvent::Words(words) => {
+                state.doing = WRITING.to_string();
+                state.unfinished.push_str(&words);
+            }
+            AgentEvent::Said(_) => state.unfinished.clear(),
+            AgentEvent::Uses(id, call) => {
+                state.doing = doing(&call, &self.project);
+                state.uses.insert(id, call);
+            }
+            AgentEvent::Used(id, _) => {
+                state.uses.remove(&id);
+                state.doing = state.uses.values().next().map_or_else(|| THINKING.to_string(), |call| doing(call, &self.project));
+            }
+            AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
+            AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
+            AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::TurnEnded(_) => {
+                state.unfinished.clear();
+                state.uses.clear();
+                state.questions.clear();
+            }
+            AgentEvent::Asks(_) | AgentEvent::Ended(_) | AgentEvent::Forgot | AgentEvent::CaughtUp => {}
         }
     }
 
@@ -526,4 +661,131 @@ fn ends_a_line(file: &mut std::fs::File) -> std::io::Result<bool> {
 /// The date and the time now, as a piece has them.
 fn now() -> String {
     jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claude_code::LiveSession;
+    use crate::programs::{Console, ConsoleSize, FromProgram, HearConsole, HearProgram};
+    use serde_json::json;
+    use std::sync::mpsc::{self, Receiver, Sender};
+
+    /// A keeper's programs, as a test says: the one chat's agent runs on, and
+    /// says `lines` when heard again.
+    struct Kept {
+        lines: Mutex<Vec<FromProgram>>,
+        note: serde_json::Value,
+        to_program: Mutex<Option<Receiver<String>>>,
+    }
+
+    impl Programs for Kept {
+        fn claude(&self) -> Option<PathBuf> {
+            None
+        }
+
+        fn sessions(&self) -> Result<Vec<LiveSession>, String> {
+            Ok(Vec::new())
+        }
+
+        fn start_on_console(&self, _key: &str, _start: &ProgramStart, _size: ConsoleSize, _hear: HearConsole) -> Result<Box<dyn Console>, String> {
+            Err("no console here".to_string())
+        }
+
+        fn programs_over(&self, _pid: u32) -> Vec<u32> {
+            Vec::new()
+        }
+
+        fn has_started_any(&self, _pid: u32) -> bool {
+            false
+        }
+
+        fn show_window(&self, _pid: u32, _folder: &Path) -> bool {
+            false
+        }
+
+        fn start_piped(&self, _key: &str, _start: ProgramStart, _hear: HearProgram) -> Sender<String> {
+            mpsc::channel().0
+        }
+
+        fn has_bin(&self, _place: &Path) -> bool {
+            false
+        }
+
+        fn put_in_bin(&self, _place: &Path) -> Result<(), String> {
+            Err(String::new())
+        }
+
+        fn delete_for_good(&self, _place: &Path) -> Result<(), String> {
+            Err(String::new())
+        }
+
+        /// Its lines come on a thread, after the answer, as a keeper's do.
+        fn attach_piped(&self, _key: &str, mut hear: HearProgram) -> Option<(Sender<String>, serde_json::Value)> {
+            let lines: Vec<FromProgram> = std::mem::take(&mut *self.lines.lock().unwrap());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                lines.into_iter().for_each(&mut hear);
+            });
+            let (to_program, said): (Sender<String>, Receiver<String>) = mpsc::channel();
+            *self.to_program.lock().unwrap() = Some(said);
+            Some((to_program, self.note.clone()))
+        }
+    }
+
+    fn line(value: serde_json::Value) -> String {
+        value.to_string()
+    }
+
+    /// A chat in the middle of Claude's turn as Storvald restarts: what the
+    /// window before kept stays as it was, once; what Claude does shows again;
+    /// a question the person answered does not come back; the words of a reply
+    /// that had not ended go on where they were.
+    ///
+    /// Red when a piece is written twice, an answered question asks again, or
+    /// the reply's first words are lost.
+    #[test]
+    fn a_turn_goes_on_through_a_restart() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_chat_restart_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file: PathBuf = folder.join(FILE_NAME);
+        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string() }).unwrap();
+        std::fs::write(&file, [kept(Author::You, "Why is the boss slow?"), kept(Author::Claude, "Looking."), kept(Author::Tool, "Read `boss.rs`")].join("\n") + "\n").unwrap();
+        let ask = |id: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "ls" } } }));
+        let again: Vec<FromProgram> = [
+            line(json!({ "type": "system", "subtype": "init" })),
+            line(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Looking." }] } })),
+            line(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t1", "name": "Read", "input": { "file_path": "boss.rs" } }] } })),
+            line(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "fn boss() {}" }] } })),
+            ask("answered"),
+            ask("asks"),
+            line(json!({ "type": "stream_event", "event": { "delta": { "text": "Found it" } } })),
+        ].into_iter().map(FromProgram::Again).collect();
+        let new: Vec<FromProgram> = vec![FromProgram::CaughtUp, FromProgram::Line(line(json!({ "type": "stream_event", "event": { "delta": { "text": ": the speed" } } }))), FromProgram::Line(line(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Found it: the speed." }] } })))];
+        let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, answered: vec!["answered".to_string()], ..ChatNote::default() }).unwrap();
+        let programs: Arc<dyn Programs> = Arc::new(Kept { lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
+
+        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, None);
+        assert!(chat.reattach(&programs), "its agent runs on in the keeper");
+        let began: std::time::Instant = std::time::Instant::now();
+        while !chat.state().newest.as_ref().is_some_and(|piece| piece.text == "Found it: the speed.") {
+            assert!(began.elapsed() < std::time::Duration::from_secs(10), "the reply ends");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let written: Vec<String> = pieces_in(&std::fs::read_to_string(&file).unwrap()).into_iter().map(|piece| piece.text).collect();
+        assert_eq!(written, ["Why is the boss slow?", "Looking.", "Read `boss.rs`", "Found it: the speed."], "each piece once");
+        let look: Look = chat.look(0);
+        assert_eq!(look.markdown_count("Found it"), 1, "{}", look.more);
+        assert!(look.is_working, "the note says Claude works");
+        assert_eq!(look.question.map(|question| question.id).as_deref(), Some("asks"));
+        assert_eq!(look.more_questions, 0, "the answered one does not ask again");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    impl Look {
+        fn markdown_count(&self, words: &str) -> usize {
+            self.more.matches(words).count()
+        }
+    }
 }

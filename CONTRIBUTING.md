@@ -3,10 +3,9 @@
 Work on Storvald from inside Storvald: ask Claude for a change, hot reload
 UI changes, quick, in-place update for code changes.
 
-> Being built ([docs/todo-updates.md](docs/todo-updates.md)): the
-> **Update** button, **Open beside**, sessions that outlive a restart. Until
-> then, run `cargo run -p storvald` (a debug build follows the page files)
-> and start it again after a change to Rust code.
+> Being built ([docs/todo-updates.md](docs/todo-updates.md)): page files
+> followed by a release build. Until then, `cargo run -p storvald` (a debug
+> build) follows the page files.
 
 ## Set up
 

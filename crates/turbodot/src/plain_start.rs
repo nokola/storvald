@@ -62,7 +62,7 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
     #[cfg(not(target_os = "android"))]
     {
         let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
-        let data_dir: PathBuf = app_data_dir(&options.title);
+        let data_dir: PathBuf = options.data_folder.clone().unwrap_or_else(|| app_data_dir(&options.title));
         let _ = std::fs::create_dir_all(&data_dir);
         Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, hooks).run(event_loop);
     }

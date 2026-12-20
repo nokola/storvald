@@ -8,8 +8,15 @@ pub const SESSION_NOTES: &str = "session-notes";
 /// What one call of the command asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
-    /// A bare `storvald`: open the window.
-    Window,
+    /// A bare `storvald`: open the window. With `--data-folder <folder>`:
+    /// on the data in that folder, not in Storvald's own (`update::DATA_FOLDER`).
+    Window(Option<PathBuf>),
+    /// `self-check`: make the pages with no window, lay them out, and say
+    /// that this program starts (`update::SELF_CHECK`).
+    SelfCheck,
+    /// `keeper <data folder>`: run the programs of the window whose data is
+    /// in that folder, so they outlive it (`keeper`).
+    Keeper(PathBuf),
     /// `--help`, `-h`, `--version` or `-V`: say what this version is.
     Note,
     /// `session-notes <folder>`: print what Claude is told of the session
@@ -27,15 +34,17 @@ impl Call {
     /// did nothing.
     pub fn parse(args: &[String]) -> Call {
         if args.is_empty() {
-            return Call::Window;
+            return Call::Window(None);
         }
         if args.iter().all(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V")) {
             return Call::Note;
         }
-        if let [name, folder] = args
-            && name == SESSION_NOTES
-        {
-            return Call::SessionNotes(PathBuf::from(folder));
+        match args {
+            [name, folder] if name == SESSION_NOTES => return Call::SessionNotes(PathBuf::from(folder)),
+            [name, folder] if name == crate::update::DATA_FOLDER => return Call::Window(Some(PathBuf::from(folder))),
+            [name] if name == crate::update::SELF_CHECK => return Call::SelfCheck,
+            [name, folder] if name == crate::keeper::KEEPER => return Call::Keeper(PathBuf::from(folder)),
+            _ => {}
         }
         Call::Unknown(args.join(" "))
     }
@@ -54,7 +63,20 @@ mod tests {
     /// here: a test machine may have no screen.
     #[test]
     fn a_bare_call_asks_for_the_window() {
-        assert_eq!(call(&[]), Call::Window);
+        assert_eq!(call(&[]), Call::Window(None));
+        assert_eq!(call(&["--data-folder", "C:/d"]), Call::Window(Some(PathBuf::from("C:/d"))));
+        assert_eq!(call(&["--data-folder"]), Call::Unknown("--data-folder".to_string()), "which folder?");
+    }
+
+    #[test]
+    fn a_new_program_is_asked_whether_it_starts() {
+        assert_eq!(call(&["self-check"]), Call::SelfCheck);
+    }
+
+    #[test]
+    fn a_keeper_is_started_for_a_data_folder() {
+        assert_eq!(call(&["keeper", "C:/d"]), Call::Keeper(PathBuf::from("C:/d")));
+        assert_eq!(call(&["keeper"]), Call::Unknown("keeper".to_string()));
     }
 
     #[test]

@@ -12,6 +12,11 @@
 //! typed in a file cannot be saved (`at_work`): a question over the page,
 //! which a second press on the X answers with yes, and a pick of a tab with
 //! no.
+//!
+//! With Storvald's own sources open as a project, the title bar says what
+//! their build does (`own_build`). A press on Update puts the new program in
+//! place (`update`) and closes the window as the X does, asking the same
+//! question; the new program then opens it again as it was left.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +26,7 @@ use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
+use crate::own_build::BuildLook;
 use crate::project_page::ProjectPage;
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 
@@ -35,6 +41,14 @@ const HOME_KEY: i64 = 0;
 pub struct ShellPage {
     /// The question before the window closes, while it shows.
     question: Option<Question>,
+    /// The window closes for an update: Update was pressed, and nothing
+    /// said no since.
+    is_update_asked: bool,
+}
+
+/// What the Update button says for a new program with `changes` files changed.
+fn update_words(changes: usize) -> String {
+    format!("Update: {changes} {} built", if changes == 1 { "change" } else { "changes" })
 }
 
 /// The question whether to close over what is at work.
@@ -97,8 +111,55 @@ impl ShellPage {
     /// Hides the question, and the window stays as it was.
     fn keep_open(&mut self, host: &mut Host<AppState>) {
         self.question = None;
+        self.is_update_asked = false;
         host.ui.set_visible(NAMES.closing, false);
         host.with_child_page(NAMES.content, |page: &mut ProjectPage, host| page.take_keyboard(host));
+    }
+}
+
+impl ShellPage {
+    /// Shows in the title bar what Storvald's own build has to say: that it
+    /// builds, that it failed, or that a new program waits.
+    fn show_own_build(host: &mut Host<AppState>) {
+        let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
+        host.ui.set_visible(NAMES.building, look.is_building);
+        host.ui.set_visible(NAMES.build_failed, look.failed.is_some() && !look.is_building);
+        host.ui.set_text(NAMES.build_failed, "Build failed");
+        host.ui.set_visible(NAMES.open_beside, look.ready.is_some());
+        host.ui.set_visible(NAMES.update, look.ready.is_some());
+        if let Some(changes) = look.ready {
+            host.ui.set_text(NAMES.update, &update_words(changes));
+        }
+    }
+
+    /// Puts the new program in this one's place, and has it start once the
+    /// window has closed.
+    ///
+    /// Returns whether it is in place. When not, the title bar says why, and
+    /// the window stays.
+    fn swap_in(&mut self, host: &mut Host<AppState>) -> bool {
+        self.is_update_asked = false;
+        let Some(own) = host.app.own_program.clone() else { return false };
+        match own.swap_in() {
+            Ok(()) => {
+                crate::update::restart_when_closed();
+                true
+            }
+            Err(why) => {
+                log::warn!("STORVALD_UPDATE the new version is not in place: {why}");
+                host.ui.set_text(NAMES.build_failed, "Update failed");
+                host.ui.set_visible(NAMES.build_failed, true);
+                false
+            }
+        }
+    }
+
+    /// Shows the project of Storvald's own sources, with a terminal that builds
+    /// them: what went wrong shows there.
+    fn open_own_build(&mut self, host: &mut Host<AppState>) {
+        let Some(folder) = host.app.own_build.as_ref().map(|build| build.folder.clone()) else { return };
+        self.show_project(host, &folder);
+        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_own_build(host));
     }
 }
 
@@ -113,6 +174,7 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_visible(NAMES.beside_note, host.app.is_beside);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -136,18 +198,35 @@ impl Page<AppState> for ShellPage {
     /// question in view, is a yes.
     fn may_close(&mut self, host: &mut Host<AppState>) -> bool {
         ShellPage::save_shown_project(host);
-        let at_work: AtWork = AtWork::of(host.app);
+        // An update stops no program that outlives the restart.
+        let at_work: AtWork = if self.is_update_asked && host.app.programs.as_ref().is_some_and(|programs| programs.outlive_a_restart()) { AtWork::default() } else { AtWork::of(host.app) };
         let is_kept: bool = host.app.unsaved_files.is_empty() || host.app.kept_typing.settle();
         if self.question.is_some() || (at_work.is_nothing() && is_kept) {
-            return true;
+            return !self.is_update_asked || self.swap_in(host);
         }
         self.question = Some(Question { is_focus_due: true });
         let names: Vec<&str> = host.app.unsaved_files.iter().filter(|_| !is_kept).map(|file| file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path)).collect();
         let work: Vec<String> = [at_work.in_words(), unsaved_in_words(&names)].into_iter().filter(|words| !words.is_empty()).collect();
         host.ui.set_text(NAMES.closing_work, &work.join(" "));
-        host.ui.set_text(NAMES.closing_ask, if at_work.claudes > 0 { "Close Storvald anyway? You can continue the conversation later." } else { "Close Storvald anyway?" });
+        let ask: &str = match (self.is_update_asked, at_work.claudes > 0) {
+            (true, true) => "Update anyway? You can continue the conversation after the restart.",
+            (true, false) => "Update anyway?",
+            (false, true) => "Close Storvald anyway? You can continue the conversation later.",
+            (false, false) => "Close Storvald anyway?",
+        };
+        host.ui.set_text(NAMES.closing_ask, ask);
+        host.ui.set_text(NAMES.close_anyway, if self.is_update_asked { "Update anyway" } else { "Close anyway" });
         host.ui.set_visible(NAMES.closing, true);
         false
+    }
+
+    /// Shows what Storvald's own build did since the last frame, and hears
+    /// again the chats a keeper ran while Storvald restarted.
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        if host.app.own_build.as_ref().is_some_and(|build| build.take_news()) {
+            ShellPage::show_own_build(host);
+        }
+        host.app.hear_kept_chats();
     }
 
     /// Esc keeps the window open.
@@ -170,8 +249,29 @@ impl Page<AppState> for ShellPage {
         match event.handler {
             Handler::Minimized => host.platform.minimize_window(),
             Handler::MaximizedOrRestored => host.platform.maximize_or_restore_window(),
-            Handler::WindowClosed => host.platform.ask_to_close_window(),
+            Handler::WindowClosed => {
+                self.is_update_asked = false;
+                host.platform.ask_to_close_window();
+            }
+            // With the question in view: yes.
+            Handler::ClosedAnyway if self.is_update_asked => {
+                if self.swap_in(host) {
+                    host.platform.close_window();
+                }
+            }
             Handler::ClosedAnyway => host.platform.close_window(),
+            Handler::Updated => {
+                self.is_update_asked = true;
+                host.platform.ask_to_close_window();
+            }
+            Handler::OpenedBeside => {
+                if let Err(why) = host.app.open_beside() {
+                    log::warn!("STORVALD_UPDATE no window beside: {why}");
+                    host.ui.set_text(NAMES.build_failed, "Open beside failed");
+                    host.ui.set_visible(NAMES.build_failed, true);
+                }
+            }
+            Handler::BuildFailedOpened => self.open_own_build(host),
             Handler::KeptOpen => self.keep_open(host),
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.

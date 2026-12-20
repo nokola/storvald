@@ -10,8 +10,9 @@
 //! start nor one that writes much holds up the window. The terminal goes on
 //! while no pane shows it.
 //!
-//! One of an earlier run comes back with its last lines over a new program
-//! (`kept_terminals`).
+//! One of an earlier run comes back with its program, when a keeper ran it
+//! while Storvald restarted (`keeper`): what it wrote last is read again. Else
+//! with its last lines over a new program (`kept_terminals`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +31,7 @@ use turbodot::prelude::{Epx, PxPerEpx};
 
 use crate::claude_code::ProgramStart;
 use crate::kept_terminals::{KeptText, OpenTerminal};
-use crate::programs::{Console, ConsoleSize, FromConsole, Programs};
+use crate::programs::{Console, ConsoleSize, FromConsole, HearConsole, Programs};
 use crate::session_watch::Wake;
 use crate::terminal_draw::{PAD, console_size, draw, letter_size, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
@@ -159,6 +160,11 @@ struct State {
     turned: f32,
     /// When the program wrote last.
     wrote_at: Option<Instant>,
+    /// A pane gave it a size (`fit`).
+    has_pane_size: bool,
+    /// What comes next is what the program wrote before a restart, read again:
+    /// what it asked then was answered then.
+    is_reading_again: bool,
 }
 
 /// A terminal Storvald opened. Shared by the pane that shows it and the
@@ -187,9 +193,14 @@ impl Terminal {
     pub fn new(project: PathBuf, open: OpenTerminal, begin: Begin) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None };
+        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, has_pane_size: false, is_reading_again: false };
         let OpenTerminal { id, title, opened, session } = open;
         Arc::new(Terminal { project, id, title, opened, session, state: Mutex::new(state), has_news: AtomicBool::new(false) })
+    }
+
+    /// What its program is known by in a keeper (`Programs::attach_console`).
+    pub fn keeper_key(&self) -> String {
+        format!("terminal:{}", self.id)
     }
 
     /// What is kept of it for the next run, but for its lines.
@@ -245,37 +256,71 @@ impl Terminal {
         let size: ConsoleSize = console_size(size, letter);
         let mut state = self.state();
         let is_letter_new: bool = std::mem::replace(&mut state.letter, letter) != letter;
-        state.fits = size;
+        (state.fits, state.has_pane_size) = (size, true);
         let Some(begin) = state.begin.take() else { return state.follow_pane() || is_letter_new };
         state.size = size;
         state.lines.resize(size);
+        self.begin_with(&mut state, begin, programs, wake);
+        true
+    }
+
+    /// Has a terminal of an earlier run whose program a keeper ran while
+    /// Storvald restarted go on, with no pane yet: it goes on reading what
+    /// that program writes.
+    pub fn go_on(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>) {
+        let mut state = self.state();
+        if let Some(begin) = state.begin.take() {
+            self.begin_with(&mut state, begin, programs, wake);
+        }
+    }
+
+    /// Begins with `begin` on a thread, unless it was closed before.
+    fn begin_with(self: &Arc<Terminal>, state: &mut State, begin: Begin, programs: &Arc<dyn Programs>, wake: Option<&Wake>) {
         // Closed before any pane showed it.
         if state.run != Run::Waits {
-            return true;
+            return;
         }
         state.run = Run::Starts;
         let (terminal, programs, wake): (Arc<Terminal>, Arc<dyn Programs>, Option<Wake>) = (self.clone(), programs.clone(), wake.cloned());
         if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.live(begin, &*programs, wake.as_ref())) {
             state.run = Run::Ended(why.to_string());
         }
-        true
     }
 
-    /// Shows the lines of an earlier run, starts the program, and reads what it
-    /// writes until it ends.
+    /// Goes on with the program of an earlier run when a keeper ran it on;
+    /// else shows the lines of that run, starts the program anew. Then reads
+    /// what it writes until it ends.
     fn live(&self, begin: Begin, programs: &dyn Programs, wake: Option<&Wake>) {
-        if let Some(text) = begin.kept.and_then(KeptText::read) {
-            self.state().lines.put_back(&text);
-            self.tell(wake);
-        }
         let (to_reader, heard) = mpsc::sync_channel(PIECES_AHEAD);
-        let hear = Box::new(move |said: FromConsole| {
-            // An error: the thread that reads is gone.
-            let _ = to_reader.send(said);
-        });
-        let size: ConsoleSize = self.state().size;
-        let started: Result<Box<dyn Console>, String> = (begin.find)().and_then(|start| programs.start_on_console(&start, size, hear));
-        let has_started: bool = self.state().take_console(started, size);
+        let hear = || -> HearConsole {
+            let to_reader = to_reader.clone();
+            Box::new(move |said: FromConsole| {
+                // An error: the thread that reads is gone.
+                let _ = to_reader.send(said);
+            })
+        };
+        let kept: Option<(Box<dyn Console>, ConsoleSize)> = if begin.is_of_earlier_run { programs.attach_console(&self.keeper_key(), hear()) } else { None };
+        let has_started: bool = match kept {
+            Some((console, size)) => {
+                let mut state = self.state();
+                // Read again at the size it was written for; a pane's own
+                // comes after (`follow_pane`).
+                let fits: ConsoleSize = if state.has_pane_size { state.fits } else { size };
+                (state.size, state.fits, state.is_reading_again) = (size, fits, true);
+                state.lines.resize(size);
+                state.take_console(Ok(console), size)
+            }
+            None => {
+                if let Some(text) = begin.kept.and_then(KeptText::read) {
+                    self.state().lines.put_back(&text);
+                    self.tell(wake);
+                }
+                let size: ConsoleSize = self.state().size;
+                let started: Result<Box<dyn Console>, String> = (begin.find)().and_then(|start| programs.start_on_console(&self.keeper_key(), &start, size, hear()));
+                self.state().take_console(started, size)
+            }
+        };
+        drop(to_reader);
         self.tell(wake);
         if has_started {
             self.follow(&heard, wake);
@@ -325,6 +370,14 @@ impl Terminal {
             let mut guard = self.state();
             let state: &mut State = &mut guard;
             match said {
+                // What it wrote before a restart, read again: its questions
+                // were answered then.
+                Ok(FromConsole::Wrote(bytes)) if std::mem::take(&mut state.is_reading_again) => {
+                    state.lines.read(&bytes);
+                    state.lines.show_held();
+                    while state.asks.try_recv().is_ok() {}
+                    state.follow_pane();
+                }
                 Ok(FromConsole::Wrote(bytes)) => {
                     state.wrote_at = Some(Instant::now());
                     state.lines.read(&bytes);

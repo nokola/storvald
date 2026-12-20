@@ -1,0 +1,479 @@
+//! The window's side of the keeper (`keeper`): Storvald's terminals and chats
+//! run their programs there, and a window after a restart finds them again.
+//!
+//! `KeptPrograms` is the window's `Programs`. What starts a program goes to the
+//! keeper; the rest is this PC's own (`OsPrograms`). The keeper starts with the
+//! first program, as `storvald keeper <data folder>`, and is found again by
+//! `keeper.json` in that folder.
+//!
+//! A chat's lines are counted: the keeper hears each one the window took in
+//! (`ToKeeper::Heard`). The next window hears those again, as
+//! `FromProgram::Again`, to know where Claude is, and writes none of them a
+//! second time.
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::claude_code::{LiveSession, ProgramStart};
+use crate::keeper::{FILE_NAME, FromKeeper, KEEPER, KeeperFile, KeptRun, PROTOCOL, ToKeeper, read_frame, write_frame};
+use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, OsPrograms, Programs};
+
+/// How long a window waits for the keeper's answer.
+const LONGEST_ANSWER: Duration = Duration::from_secs(10);
+
+/// How long a keeper may take to start and say where it listens.
+const LONGEST_KEEPER_START: Duration = Duration::from_secs(10);
+
+/// What a window that lost its keeper tells its programs.
+const KEEPER_GONE: &str = "Storvald's keeper of programs ended";
+
+/// What waits for one answer of the keeper.
+type Waiter<T> = Mutex<HashMap<String, Sender<T>>>;
+
+/// A hearer, locked while it hears.
+///
+/// Needed apart from the list of them: a terminal that closes takes its own
+/// out of the list while the link's thread hands it what was written, and
+/// would wait for that thread else.
+type Shared<T> = Arc<Mutex<T>>;
+
+/// A program with lines, as the window hears it.
+struct Piped {
+    hear: HearProgram,
+    /// The lines before this number an earlier window took in. `u64::MAX`
+    /// until the keeper said (`FromKeeper::Attached`).
+    heard_before: u64,
+}
+
+/// One connection with the keeper.
+struct Link {
+    to_keeper: Mutex<TcpStream>,
+    keeper_pid: u32,
+    consoles: Mutex<HashMap<String, Shared<HearConsole>>>,
+    piped: Mutex<HashMap<String, Shared<Piped>>>,
+    /// The number of the next line of each program with lines.
+    next_line: Mutex<HashMap<String, u64>>,
+    starts: Waiter<Result<Option<u32>, String>>,
+    attaches: Waiter<Option<(Option<u32>, ConsoleSize, Value)>>,
+    lists: Mutex<Option<Sender<Vec<KeptRun>>>>,
+    /// The window left: nothing more is sent, and no line is heard.
+    has_left: AtomicBool,
+    /// The keeper is gone.
+    is_lost: AtomicBool,
+    /// Held while a line is handed on, and while the window leaves: every
+    /// line it heard is counted by then.
+    handing: Mutex<()>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Link {
+    fn console(&self, key: &str) -> Option<Shared<HearConsole>> {
+        locked(&self.consoles).get(key).cloned()
+    }
+
+    fn piped(&self, key: &str) -> Option<Shared<Piped>> {
+        locked(&self.piped).get(key).cloned()
+    }
+
+    /// Tells the program `key` of its end, and forgets it.
+    fn tell_end(&self, key: &str, why: &str) {
+        let console: Option<Shared<HearConsole>> = locked(&self.consoles).remove(key);
+        if let Some(hear) = console {
+            (locked(&hear))(FromConsole::Ended(why.to_string()));
+        }
+        let piped: Option<Shared<Piped>> = locked(&self.piped).remove(key);
+        if let Some(piped) = piped {
+            (locked(&piped).hear)(FromProgram::Ended(why.to_string()));
+        }
+    }
+
+    /// Connects to the keeper `keeper.json` in `data` names.
+    ///
+    /// Returns why not: there is none, or it does not answer.
+    fn connect(data: &Path) -> Result<Arc<Link>, String> {
+        let bytes: Vec<u8> = std::fs::read(data.join(FILE_NAME)).map_err(|e| e.to_string())?;
+        let file: KeeperFile = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        if file.protocol != PROTOCOL {
+            return Err(format!("a keeper of another version ({})", file.protocol));
+        }
+        let address: SocketAddr = (Ipv4Addr::LOCALHOST, file.port).into();
+        let mut stream: TcpStream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).map_err(|e| e.to_string())?;
+        let _ = stream.set_nodelay(true);
+        write_frame(&mut stream, &ToKeeper::Hello { token: file.token, protocol: PROTOCOL }, &[]).map_err(|e| e.to_string())?;
+        stream.set_read_timeout(Some(LONGEST_ANSWER)).map_err(|e| e.to_string())?;
+        let keeper_pid: u32 = match read_frame::<FromKeeper>(&mut stream).map_err(|e| e.to_string())? {
+            (FromKeeper::Welcome { pid, .. }, _) => pid,
+            (other, _) => return Err(format!("the keeper said {other:?}")),
+        };
+        stream.set_read_timeout(None).map_err(|e| e.to_string())?;
+        let reader: TcpStream = stream.try_clone().map_err(|e| e.to_string())?;
+        let link: Arc<Link> = Arc::new(Link { to_keeper: Mutex::new(stream), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), next_line: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
+        let hearing: Arc<Link> = link.clone();
+        std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(reader)).map_err(|e| e.to_string())?;
+        Ok(link)
+    }
+
+    /// Sends `ask` to the keeper, unless the window left.
+    fn send(&self, ask: &ToKeeper, body: &[u8]) {
+        if self.has_left.load(Ordering::Acquire) {
+            return;
+        }
+        if write_frame(&mut *locked(&self.to_keeper), ask, body).is_err() {
+            self.is_lost.store(true, Ordering::Release);
+        }
+    }
+
+    /// Hears the keeper until it is gone.
+    fn hear(&self, mut from: TcpStream) {
+        while let Ok((says, body)) = read_frame::<FromKeeper>(&mut from) {
+            self.take(says, body);
+        }
+        self.is_lost.store(true, Ordering::Release);
+        if self.has_left.load(Ordering::Acquire) {
+            return;
+        }
+        let keys: Vec<String> = locked(&self.consoles).keys().chain(locked(&self.piped).keys()).cloned().collect();
+        for key in keys {
+            self.tell_end(&key, KEEPER_GONE);
+        }
+    }
+
+    /// Takes in one thing the keeper said.
+    fn take(&self, says: FromKeeper, body: Vec<u8>) {
+        match says {
+            FromKeeper::Welcome { .. } => {}
+            FromKeeper::Started { key, pid } => {
+                if let Some(waiter) = locked(&self.starts).remove(&key) {
+                    let _ = waiter.send(Ok(pid));
+                }
+            }
+            FromKeeper::NotStarted { key, why } => {
+                // A console's start hears why from its waiter alone.
+                locked(&self.consoles).remove(&key);
+                let waiter: Option<Sender<Result<Option<u32>, String>>> = locked(&self.starts).remove(&key);
+                match waiter {
+                    Some(waiter) => drop(waiter.send(Err(why))),
+                    None => self.tell_end(&key, &why),
+                }
+            }
+            FromKeeper::Wrote { key } => {
+                if let Some(hear) = self.console(&key) {
+                    (locked(&hear))(FromConsole::Wrote(body));
+                }
+            }
+            FromKeeper::Ended { key, why } => self.tell_end(&key, &why),
+            FromKeeper::Line { key, index, line } => self.hand_on(&key, index, line),
+            FromKeeper::Attached { key, pid, columns, lines, heard, note } => {
+                if let Some(piped) = self.piped(&key) {
+                    locked(&piped).heard_before = heard;
+                }
+                if let Some(waiter) = locked(&self.attaches).remove(&key) {
+                    let _ = waiter.send(Some((pid, ConsoleSize { columns, lines }, note)));
+                }
+            }
+            FromKeeper::CaughtUp { key } => {
+                if let Some(piped) = self.piped(&key) {
+                    (locked(&piped).hear)(FromProgram::CaughtUp);
+                }
+            }
+            FromKeeper::NotKept { key } => {
+                locked(&self.consoles).remove(&key);
+                locked(&self.piped).remove(&key);
+                if let Some(waiter) = locked(&self.attaches).remove(&key) {
+                    let _ = waiter.send(None);
+                }
+            }
+            FromKeeper::Kept { programs } => {
+                if let Some(waiter) = locked(&self.lists).take() {
+                    let _ = waiter.send(programs);
+                }
+            }
+        }
+    }
+
+    /// Hands the line with the number `index` of the program `key` to its
+    /// hearer, and tells the keeper it was taken in.
+    fn hand_on(&self, key: &str, index: u64, line: String) {
+        let _handing = locked(&self.handing);
+        if self.has_left.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(piped) = self.piped(key) else { return };
+        locked(&self.next_line).insert(key.to_string(), index + 1);
+        let mut piped = locked(&piped);
+        if index < piped.heard_before {
+            (piped.hear)(FromProgram::Again(line));
+        } else {
+            (piped.hear)(FromProgram::Line(line));
+            self.send(&ToKeeper::Heard { key: key.to_string(), through: index + 1 }, &[]);
+        }
+    }
+
+    /// Asks the keeper and waits for its answer, `LONGEST_ANSWER` at most.
+    fn ask<T>(&self, waiters: &Waiter<T>, key: &str, ask: &ToKeeper) -> Option<T> {
+        let (waiter, answer): (Sender<T>, Receiver<T>) = mpsc::channel();
+        locked(waiters).insert(key.to_string(), waiter);
+        self.send(ask, &[]);
+        answer.recv_timeout(LONGEST_ANSWER).ok()
+    }
+
+    /// Forwards what is said to the program `key` on `lines`, and ends it once
+    /// they end: when its chat lets go of it, not when the window leaves.
+    fn forward(self: &Arc<Link>, key: String, lines: Receiver<String>) {
+        let link: Arc<Link> = self.clone();
+        // An error: the OS has no thread to give, and nothing said reaches it.
+        let _ = std::thread::Builder::new().name("storvald-to-keeper".to_string()).spawn(move || {
+            for line in lines {
+                link.send(&ToKeeper::Say { key: key.clone(), line }, &[]);
+            }
+            link.send(&ToKeeper::Close { key }, &[]);
+        });
+    }
+}
+
+/// A console in the keeper.
+struct KeptConsole {
+    key: String,
+    pid: u32,
+    link: Arc<Link>,
+}
+
+impl Console for KeptConsole {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        self.link.send(&ToKeeper::Write { key: self.key.clone() }, &bytes);
+    }
+
+    fn resize(&self, size: ConsoleSize) {
+        self.link.send(&ToKeeper::Resize { key: self.key.clone(), columns: size.columns, lines: size.lines }, &[]);
+    }
+
+    fn shows_itself_again(&self) -> bool {
+        cfg!(windows)
+    }
+}
+
+impl Drop for KeptConsole {
+    /// Ends the program, unless the window left: then the next one goes on
+    /// with it.
+    fn drop(&mut self) {
+        locked(&self.link.consoles).remove(&self.key);
+        self.link.send(&ToKeeper::Close { key: self.key.clone() }, &[]);
+    }
+}
+
+/// How a window finds its keeper when there is none yet.
+pub enum KeeperStart {
+    /// Starts this program as `storvald keeper <data folder>`.
+    ThisProgram,
+    /// Starts none: a test runs one (`keeper::run`) itself.
+    None,
+}
+
+/// The programs of a window whose terminals and chats run in a keeper.
+pub struct KeptPrograms {
+    os: Arc<OsPrograms>,
+    data: PathBuf,
+    starts_keeper: KeeperStart,
+    link: Mutex<Option<Arc<Link>>>,
+}
+
+impl KeptPrograms {
+    /// For the window whose data is in `data`.
+    pub fn new(data: &Path, starts_keeper: KeeperStart) -> KeptPrograms {
+        KeptPrograms { os: Arc::new(OsPrograms::default()), data: data.to_path_buf(), starts_keeper, link: Mutex::new(None) }
+    }
+
+    /// The connection with the keeper: the one there is, else a new one to
+    /// the keeper there is, else to a new keeper when `may_start`.
+    ///
+    /// Returns why there is none.
+    fn link(&self, may_start: bool) -> Result<Arc<Link>, String> {
+        let mut link = locked(&self.link);
+        if let Some(kept) = link.as_ref().filter(|kept| !kept.is_lost.load(Ordering::Acquire)) {
+            return Ok(kept.clone());
+        }
+        let connected: Arc<Link> = match Link::connect(&self.data) {
+            Ok(connected) => connected,
+            Err(_) if may_start => self.start_keeper()?,
+            Err(why) => return Err(why),
+        };
+        self.os.count_in_storvald(connected.keeper_pid);
+        *link = Some(connected.clone());
+        Ok(connected)
+    }
+
+    /// Ends the keeper there is, and every program in it, when there is one.
+    ///
+    /// Needed before a window beside is opened again: its keeper runs from the
+    /// program file the new one takes the place of.
+    pub fn end_kept(&self) {
+        if let Ok(link) = Link::connect(&self.data) {
+            link.send(&ToKeeper::Goodbye { ends_all: true }, &[]);
+        }
+    }
+
+    /// Starts a keeper and connects to it.
+    fn start_keeper(&self) -> Result<Arc<Link>, String> {
+        if let KeeperStart::ThisProgram = self.starts_keeper {
+            let program: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = |is_on_its_own: bool| {
+                let mut command: std::process::Command = std::process::Command::new(&program);
+                command.arg(KEEPER).arg(&self.data).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+                on_its_own(&mut command, is_on_its_own);
+                command
+            };
+            // A job that lets no program out refuses the first: the keeper then
+            // ends with it, as the window's programs did before.
+            command(true).spawn().or_else(|_| command(false).spawn()).map_err(|e| format!("{}: {e}", program.display()))?;
+        }
+        let began: Instant = Instant::now();
+        loop {
+            match Link::connect(&self.data) {
+                Ok(link) => return Ok(link),
+                Err(why) if began.elapsed() > LONGEST_KEEPER_START => return Err(format!("Storvald's keeper of programs did not start: {why}")),
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
+}
+
+/// Has the keeper's process stand on its own: no console window, and, when
+/// `leaves_the_job`, out of a job the window is in, which would end it with
+/// the window.
+#[cfg(windows)]
+fn on_its_own(command: &mut std::process::Command, leaves_the_job: bool) {
+    use std::os::windows::process::CommandExt;
+    /// Windows' own names and numbers for them.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | if leaves_the_job { CREATE_BREAKAWAY_FROM_JOB } else { 0 });
+}
+
+#[cfg(not(windows))]
+fn on_its_own(command: &mut std::process::Command, _leaves_the_job: bool) {
+    use std::os::unix::process::CommandExt;
+    // Its own group: a terminal's Ctrl+C to the window does not reach it.
+    command.process_group(0);
+}
+
+impl Programs for KeptPrograms {
+    fn claude(&self) -> Option<PathBuf> {
+        self.os.claude()
+    }
+
+    fn sessions(&self) -> Result<Vec<LiveSession>, String> {
+        self.os.sessions()
+    }
+
+    fn start_on_console(&self, key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
+        let link: Arc<Link> = self.link(true)?;
+        locked(&link.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
+        let ask: ToKeeper = ToKeeper::StartConsole { key: key.to_string(), start: start.clone(), columns: size.columns, lines: size.lines };
+        let pid: u32 = match link.ask(&link.starts, key, &ask) {
+            Some(Ok(Some(pid))) => pid,
+            Some(Err(why)) => return Err(format!("{}: {why}", start.program.display())),
+            _ => return Err(format!("{}: Storvald's keeper of programs did not answer", start.program.display())),
+        };
+        Ok(Box::new(KeptConsole { key: key.to_string(), pid, link }))
+    }
+
+    fn programs_over(&self, pid: u32) -> Vec<u32> {
+        self.os.programs_over(pid)
+    }
+
+    fn has_started_any(&self, pid: u32) -> bool {
+        self.os.has_started_any(pid)
+    }
+
+    fn show_window(&self, pid: u32, folder: &Path) -> bool {
+        self.os.show_window(pid, folder)
+    }
+
+    fn start_piped(&self, key: &str, start: ProgramStart, mut hear: HearProgram) -> Sender<String> {
+        let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
+        match self.link(true) {
+            Ok(link) => {
+                locked(&link.piped).insert(key.to_string(), Arc::new(Mutex::new(Piped { hear, heard_before: 0 })));
+                link.send(&ToKeeper::StartPiped { key: key.to_string(), start }, &[]);
+                link.forward(key.to_string(), lines);
+            }
+            Err(why) => hear(FromProgram::Ended(why)),
+        }
+        to_program
+    }
+
+    fn has_bin(&self, place: &Path) -> bool {
+        self.os.has_bin(place)
+    }
+
+    fn put_in_bin(&self, place: &Path) -> Result<(), String> {
+        self.os.put_in_bin(place)
+    }
+
+    fn delete_for_good(&self, place: &Path) -> Result<(), String> {
+        self.os.delete_for_good(place)
+    }
+
+    fn outlive_a_restart(&self) -> bool {
+        true
+    }
+
+    fn kept(&self) -> Vec<KeptRun> {
+        let Ok(link) = self.link(false) else { return Vec::new() };
+        let (waiter, answer): (Sender<Vec<KeptRun>>, Receiver<Vec<KeptRun>>) = mpsc::channel();
+        *locked(&link.lists) = Some(waiter);
+        link.send(&ToKeeper::List, &[]);
+        answer.recv_timeout(LONGEST_ANSWER).unwrap_or_default()
+    }
+
+    fn attach_console(&self, key: &str, hear: HearConsole) -> Option<(Box<dyn Console>, ConsoleSize)> {
+        let link: Arc<Link> = self.link(false).ok()?;
+        locked(&link.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
+        let (pid, size, _) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string() }).flatten()?;
+        Some((Box::new(KeptConsole { key: key.to_string(), pid: pid.unwrap_or_default(), link }), size))
+    }
+
+    fn attach_piped(&self, key: &str, hear: HearProgram) -> Option<(Sender<String>, Value)> {
+        let link: Arc<Link> = self.link(false).ok()?;
+        locked(&link.piped).insert(key.to_string(), Arc::new(Mutex::new(Piped { hear, heard_before: u64::MAX })));
+        let (_, _, note) = link.ask(&link.attaches, key, &ToKeeper::Attach { key: key.to_string() }).flatten()?;
+        let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
+        link.forward(key.to_string(), lines);
+        Some((to_program, note))
+    }
+
+    fn keep_note(&self, key: &str, note: Value) {
+        if let Some(link) = locked(&self.link).as_ref() {
+            link.send(&ToKeeper::Note { key: key.to_string(), note }, &[]);
+        }
+    }
+
+    fn turn_over(&self, key: &str) {
+        if let Some(link) = locked(&self.link).as_ref() {
+            let before: u64 = locked(&link.next_line).get(key).copied().unwrap_or_default();
+            link.send(&ToKeeper::Trim { key: key.to_string(), before }, &[]);
+        }
+    }
+
+    fn leave(&self, ends_all: bool) {
+        let Some(link) = locked(&self.link).clone() else { return };
+        let _handing = locked(&link.handing);
+        link.send(&ToKeeper::Goodbye { ends_all }, &[]);
+        link.has_left.store(true, Ordering::Release);
+    }
+}

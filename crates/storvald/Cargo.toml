@@ -24,6 +24,11 @@ ignore = "0.4.35"
 # The time a session was started, on the PC's own clock: its folder is named
 # by it. Version: the one TurboDot uses.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
+# Says what went wrong where the window has no room for it: a new version
+# that did not take the running one's place (`shell_page`). And
+# `examples/start_lines.rs` prints TurboDot's start lines through it, for
+# `scripts/start-times.ps1`. Version: the one TurboDot uses.
+log = "0.4.34"
 # Starts a program on a console of its own, for a terminal (`programs`):
 # ConPTY on Windows, a pseudo-terminal elsewhere.
 portable-pty = "0.9.0"
@@ -45,11 +50,6 @@ turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload", 
 # turns the SVG icons the pages name into outlines.
 [build-dependencies]
 turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, features = ["import"] }
-
-# `examples/start_lines.rs` prints TurboDot's start lines through it, for
-# `scripts/start-times.ps1`. Version: the one TurboDot uses.
-[dev-dependencies]
-log = "0.4.34"
 
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of

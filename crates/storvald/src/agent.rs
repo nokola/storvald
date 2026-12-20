@@ -13,12 +13,13 @@
 //! are in no document of it. How a question with choices is answered is in
 //! the docs of its SDK ("Handle approvals and user input").
 
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use serde_json::{Value, json};
 
 use crate::claude_code::ProgramStart;
-use crate::programs::{FromProgram, Programs};
+use crate::programs::{FromProgram, HearProgram, Programs};
 
 /// What a chat asks of its agent. Each call returns at once: what comes of
 /// it is heard as events.
@@ -35,6 +36,14 @@ pub trait Agent: Send {
 
     /// Has it stop what it does. It hears the next words as before.
     fn stop(&mut self);
+
+    /// Keeps `note` for a window after a restart (`Programs::keep_note`): what
+    /// the chat knows that the agent's own words do not say.
+    fn keep_note(&mut self, note: Value);
+
+    /// Its turn is over: what it said in it is not needed again after a
+    /// restart (`Programs::turn_over`).
+    fn turn_over(&mut self);
 }
 
 /// What the person answers to a `Question`.
@@ -162,10 +171,22 @@ pub enum AgentEvent {
     /// Its program has ended: it was to go on with a conversation it does
     /// not have any more.
     Forgot,
+    /// All it did before a restart was heard again (`Heard::Again`): what
+    /// comes now is new.
+    CaughtUp,
+}
+
+/// Whether an event is news.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    New,
+    /// A window before this one heard it already, before a restart: it says
+    /// where the agent is, and nothing of it is kept a second time.
+    Again,
 }
 
 /// What hears an agent's events, on a thread of its own.
-pub type Hear = Box<dyn FnMut(AgentEvent) + Send>;
+pub type Hear = Box<dyn FnMut(AgentEvent, Heard) + Send>;
 
 /// The numbers of what Storvald itself asks of Claude Code: to stop, and a
 /// name for the chat.
@@ -175,24 +196,42 @@ const NAME_ID: &str = "storvald-name";
 /// Claude Code, as a program that takes and gives lines.
 pub struct ClaudeAgent {
     to_claude: Sender<String>,
+    programs: Arc<dyn Programs>,
+    /// What its program is known by (`Programs::start_piped`).
+    key: String,
+}
+
+/// What hears the lines of Claude Code's program, for `hear`.
+fn hearing(mut hear: Hear) -> HearProgram {
+    Box::new(move |said| match said {
+        FromProgram::Line(line) => read_line(&line, &mut |event| hear(event, Heard::New)),
+        FromProgram::Again(line) => read_line(&line, &mut |event| hear(event, Heard::Again)),
+        FromProgram::CaughtUp => hear(AgentEvent::CaughtUp, Heard::New),
+        FromProgram::Ended(why) if why.contains(NO_CONVERSATION) => hear(AgentEvent::Forgot, Heard::New),
+        FromProgram::Ended(why) => hear(AgentEvent::Ended(why), Heard::New),
+    })
 }
 
 impl ClaudeAgent {
-    /// Starts `start` (`claude_code::session_in_chat`) and calls `hear` with
-    /// what it does. Returns at once: the program starts on a thread, and
-    /// what is said meanwhile waits for it.
+    /// Starts `start` (`claude_code::session_in_chat`), known as `key`, and
+    /// calls `hear` with what it does. Returns at once: the program starts on
+    /// a thread, and what is said meanwhile waits for it.
     ///
     /// The program ends when this is dropped.
-    pub fn start(programs: &dyn Programs, start: ProgramStart, mut hear: Hear) -> ClaudeAgent {
-        let to_claude: Sender<String> = programs.start_piped(
-            start,
-            Box::new(move |said| match said {
-                FromProgram::Line(line) => read_line(&line, &mut hear),
-                FromProgram::Ended(why) if why.contains(NO_CONVERSATION) => hear(AgentEvent::Forgot),
-                FromProgram::Ended(why) => hear(AgentEvent::Ended(why)),
-            }),
-        );
-        ClaudeAgent { to_claude }
+    pub fn start(programs: &Arc<dyn Programs>, key: &str, start: ProgramStart, hear: Hear) -> ClaudeAgent {
+        let to_claude: Sender<String> = programs.start_piped(key, start, hearing(hear));
+        ClaudeAgent { to_claude, programs: programs.clone(), key: key.to_string() }
+    }
+
+    /// Hears again the program an earlier window started as `key`, when it
+    /// runs on in a keeper (`Programs::attach_piped`): `hear` gets what it
+    /// did in its turn as `Heard::Again`, then what is new.
+    ///
+    /// Returns it, with the note the earlier window kept; `None` when no such
+    /// program runs.
+    pub fn attach(programs: &Arc<dyn Programs>, key: &str, hear: Hear) -> Option<(ClaudeAgent, Value)> {
+        let (to_claude, note): (Sender<String>, Value) = programs.attach_piped(key, hearing(hear))?;
+        Some((ClaudeAgent { to_claude, programs: programs.clone(), key: key.to_string() }, note))
     }
 
     /// Hands `line` over. A program that has ended takes none: the chat
@@ -225,6 +264,14 @@ impl Agent for ClaudeAgent {
 
     fn stop(&mut self) {
         self.send(&json!({ "type": "control_request", "request_id": STOP_ID, "request": { "subtype": "interrupt" } }));
+    }
+
+    fn keep_note(&mut self, note: Value) {
+        self.programs.keep_note(&self.key, note);
+    }
+
+    fn turn_over(&mut self) {
+        self.programs.turn_over(&self.key);
     }
 }
 

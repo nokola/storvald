@@ -21,6 +21,13 @@ use gogo_ui::PxPerEpx;
 pub struct StartOptions {
     /// The window's title.
     pub title: String,
+    /// The folder the program keeps its files in: the window's place, the
+    /// pages it had open. `None`: the OS's folder for an app of this title
+    /// (`app_data_dir`).
+    ///
+    /// Needed by a second run of one program that must leave the first
+    /// one's files as they are: a new version tried beside the one in use.
+    pub data_folder: Option<PathBuf>,
     /// The window's size when it opens on a PC, in epx at the screen's
     /// own scale (`UiScale::Density`); None for the system's choice. A
     /// shot's `--size` wins. A phone's window is its screen.
@@ -164,7 +171,7 @@ impl StartOptions {
 
 impl Default for StartOptions {
     /// A window titled "TurboDot" on black, of the system's size and not
-    /// remembered, an epx
+    /// remembered, its files in the OS's folder for its title, an epx
     /// at the screen's density, the engine's backends with GL's debug
     /// calls on and no features of the app's, the CPU drawing until the
     /// GPU's first frame on Windows, no shot, earlier runs heard and no
@@ -172,6 +179,7 @@ impl Default for StartOptions {
     fn default() -> StartOptions {
         StartOptions {
             title: "TurboDot".to_string(),
+            data_folder: None,
             window_size: None,
             remembers_window: false,
             background: wgpu::Color::BLACK,

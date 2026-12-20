@@ -12,12 +12,19 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
+pub use crate::keeper::KeptRun;
 
 /// What a program started with `Programs::start_piped` said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromProgram {
     /// A line it wrote.
     Line(String),
+    /// A line it wrote that a window before this one took in already: heard
+    /// again after a restart (`Programs::attach_piped`), to know where the
+    /// program is, and kept nowhere a second time.
+    Again(String),
+    /// Every line heard again was handed on: what comes now is new.
+    CaughtUp,
     /// It has ended, or never started. Not empty: why, when that was no
     /// plain end.
     Ended(String),
@@ -77,10 +84,11 @@ pub trait Programs: Send + Sync {
 
     /// Starts `start` on a console of its own, `size` large, and calls `hear`
     /// with what it writes and with its end, on a thread. It ends with
-    /// Storvald, however that ends.
+    /// Storvald, however that ends. `key`: what a window after a restart
+    /// knows it by (`attach_console`).
     ///
     /// Returns the console, or why the program did not start.
-    fn start_on_console(&self, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String>;
+    fn start_on_console(&self, key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String>;
 
     /// The ids of the programs over the one with the id `pid`: the one that
     /// started it, the one that started that, and so on.
@@ -100,11 +108,65 @@ pub trait Programs: Send + Sync {
 
     /// Starts `start` with no window, and calls `hear` with each line it
     /// writes and with its end. It ends with Storvald, however that ends.
+    /// `key`: what a window after a restart knows it by (`attach_piped`).
     ///
     /// Returns at once what its lines go to it through: the program starts on
     /// a thread, which can take a tenth of a second. Dropped, the program
     /// hears that no more comes, and ends.
-    fn start_piped(&self, start: ProgramStart, hear: HearProgram) -> Sender<String>;
+    fn start_piped(&self, key: &str, start: ProgramStart, hear: HearProgram) -> Sender<String>;
+
+    /// Whether the programs started here go on while Storvald restarts for an
+    /// update (`keeper`). False: they end with the window.
+    fn outlive_a_restart(&self) -> bool {
+        false
+    }
+
+    /// The programs of an earlier window that run on, by their keys.
+    ///
+    /// WARNING: may wait for another process, a few milliseconds: call it on a
+    /// thread.
+    fn kept(&self) -> Vec<KeptRun> {
+        Vec::new()
+    }
+
+    /// Hears again the program on a console that an earlier window started as
+    /// `key`, and runs on. `hear` gets what it wrote last first: its screen.
+    ///
+    /// Returns its console and its size; `None` when no such program runs.
+    fn attach_console(&self, key: &str, hear: HearConsole) -> Option<(Box<dyn Console>, ConsoleSize)> {
+        let _ = (key, hear);
+        None
+    }
+
+    /// Hears again the program with lines that an earlier window started as
+    /// `key`, and runs on. `hear` gets the lines of its turn that the earlier
+    /// window took in as `FromProgram::Again`, then `FromProgram::CaughtUp`,
+    /// then what is new.
+    ///
+    /// Returns what its lines go to it through, and what the earlier window
+    /// kept of it (`keep_note`); `None` when no such program runs.
+    fn attach_piped(&self, key: &str, hear: HearProgram) -> Option<(Sender<String>, serde_json::Value)> {
+        let _ = (key, hear);
+        None
+    }
+
+    /// Keeps `note` of the program `key` for a window after a restart: what
+    /// this one knows of it that its lines do not say.
+    fn keep_note(&self, key: &str, note: serde_json::Value) {
+        let _ = (key, note);
+    }
+
+    /// The lines the program `key` wrote so far are not needed again: a turn
+    /// is over.
+    fn turn_over(&self, key: &str) {
+        let _ = key;
+    }
+
+    /// The window closes. `ends_all`: for good, and every program ends; else
+    /// for an update, and those that outlive it go on.
+    fn leave(&self, ends_all: bool) {
+        let _ = ends_all;
+    }
 
     /// Whether what is deleted at `place` goes into a recycle bin: the person
     /// is told before they say yes.
@@ -145,6 +207,22 @@ pub struct OsPrograms {
     /// What each session runs in, by its program's id and start: the programs
     /// of the PC are looked through once for each.
     runs_in: Mutex<HashMap<(u32, u64), RunsIn>>,
+    /// The id of the keeper, which starts Storvald's programs in its place
+    /// (`keeper`): one it started runs in Storvald too.
+    keeper: Mutex<Option<u32>>,
+}
+
+impl OsPrograms {
+    /// The programs started by the process `pid` run in Storvald too.
+    pub fn count_in_storvald(&self, pid: u32) {
+        *self.keeper.lock().unwrap_or_else(PoisonError::into_inner) = Some(pid);
+    }
+
+    /// The ids of the processes whose programs run in Storvald: this one, and
+    /// its keeper.
+    fn storvalds(&self) -> [u32; 2] {
+        [std::process::id(), self.keeper.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(std::process::id())]
+    }
 }
 
 impl Programs for OsPrograms {
@@ -171,13 +249,14 @@ impl Programs for OsPrograms {
         let mut sessions: Vec<LiveSession> = parse_sessions(&String::from_utf8_lossy(&output.stdout))?;
         let mut known = self.runs_in.lock().unwrap_or_else(PoisonError::into_inner);
         let mut running: Option<RunningPrograms> = None;
+        let storvalds: [u32; 2] = self.storvalds();
         for session in &mut sessions {
-            session.runs_in = known.entry((session.pid, session.started_ms)).or_insert_with(|| running.get_or_insert_with(RunningPrograms::now).runs_in(session.pid)).clone();
+            session.runs_in = known.entry((session.pid, session.started_ms)).or_insert_with(|| running.get_or_insert_with(RunningPrograms::now).runs_in(session.pid, storvalds)).clone();
         }
         Ok(sessions)
     }
 
-    fn start_on_console(&self, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
+    fn start_on_console(&self, _key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
         OsConsole::start(start, size, hear).map(|console| Box::new(console) as Box<dyn Console>).map_err(|why| format!("{}: {why}", start.program.display()))
     }
 
@@ -190,10 +269,10 @@ impl Programs for OsPrograms {
     }
 
     fn show_window(&self, pid: u32, folder: &Path) -> bool {
-        show_window_of(pid, None) || RunningPrograms::now().editor_of(pid).is_some_and(|(editor, _)| show_window_of(editor, folder.file_name().map(|name| name.to_string_lossy()).as_deref()))
+        show_window_of(pid, None) || RunningPrograms::now().editor_of(pid, self.storvalds()).is_some_and(|(editor, _)| show_window_of(editor, folder.file_name().map(|name| name.to_string_lossy()).as_deref()))
     }
 
-    fn start_piped(&self, start: ProgramStart, mut hear: HearProgram) -> Sender<String> {
+    fn start_piped(&self, _key: &str, start: ProgramStart, mut hear: HearProgram) -> Sender<String> {
         let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
         // An error: the OS has no thread to give. What is said then goes
         // nowhere, as to a program that has ended.
@@ -239,12 +318,12 @@ impl RunningPrograms {
     }
 
     /// The editor `pid` runs in, its topmost program, and what it is called.
-    /// `None`: it runs in Storvald, or in no editor.
+    /// `None`: it runs in Storvald (one of `storvalds`), or in no editor.
     ///
     /// The topmost: VS Code starts a session from a program of its own that
     /// has no window.
-    fn editor_of(&self, pid: u32) -> Option<(u32, &'static str)> {
-        self.over(pid).take_while(|(above, _)| *above != std::process::id()).filter_map(|(above, file)| Some((above, editor_named(file)?))).last()
+    fn editor_of(&self, pid: u32, storvalds: [u32; 2]) -> Option<(u32, &'static str)> {
+        self.over(pid).take_while(|(above, _)| !storvalds.contains(above)).filter_map(|(above, file)| Some((above, editor_named(file)?))).last()
     }
 
     /// Whether a program `pid` started still runs. Windows' own helper of a
@@ -253,11 +332,13 @@ impl RunningPrograms {
         self.0.values().any(|(parent, file)| *parent == pid && !matches!(file.to_lowercase().as_str(), "conhost.exe" | "openconsole.exe"))
     }
 
-    fn runs_in(&self, pid: u32) -> RunsIn {
-        if self.over(pid).any(|(above, _)| above == std::process::id()) {
+    /// What `pid` runs in: Storvald when one of `storvalds`, the window and
+    /// its keeper, is over it.
+    fn runs_in(&self, pid: u32, storvalds: [u32; 2]) -> RunsIn {
+        if self.over(pid).any(|(above, _)| storvalds.contains(&above)) {
             RunsIn::Storvald
         } else {
-            self.editor_of(pid).map_or(RunsIn::Terminal, |(_, name)| RunsIn::Editor(name.to_string()))
+            self.editor_of(pid, storvalds).map_or(RunsIn::Terminal, |(_, name)| RunsIn::Editor(name.to_string()))
         }
     }
 }
@@ -624,10 +705,11 @@ mod tests {
     #[test]
     fn a_session_runs_in_the_program_over_it() {
         let own: u32 = std::process::id();
-        let running = RunningPrograms(programs_in(&format!("    1     0 /sbin/init\n   20     1 /opt/vscode/code\n   21    20 code\n   22    21 claude\n   30     1 zsh\n   31    30 claude\n{own}    20 storvald\n   41 {own} claude\n   51    52 a\n   52    51 b\nnot a program\n")));
-        assert_eq!(running.editor_of(22), Some((20, "VS Code")), "its topmost program has the window");
-        assert_eq!([22, 31, 41, 51, 99].map(|pid| running.runs_in(pid)), [RunsIn::Editor("VS Code".to_string()), RunsIn::Terminal, RunsIn::Storvald, RunsIn::Terminal, RunsIn::Terminal]);
-        assert_eq!(running.editor_of(41), None, "Storvald itself was started in VS Code");
+        let storvalds: [u32; 2] = [own, 60];
+        let running = RunningPrograms(programs_in(&format!("    1     0 /sbin/init\n   20     1 /opt/vscode/code\n   21    20 code\n   22    21 claude\n   30     1 zsh\n   31    30 claude\n{own}    20 storvald\n   41 {own} claude\n   51    52 a\n   52    51 b\n   60     1 storvald\n   61    60 claude\nnot a program\n")));
+        assert_eq!(running.editor_of(22, storvalds), Some((20, "VS Code")), "its topmost program has the window");
+        assert_eq!([22, 31, 41, 51, 99, 61].map(|pid| running.runs_in(pid, storvalds)), [RunsIn::Editor("VS Code".to_string()), RunsIn::Terminal, RunsIn::Storvald, RunsIn::Terminal, RunsIn::Terminal, RunsIn::Storvald]);
+        assert_eq!(running.editor_of(41, storvalds), None, "Storvald itself was started in VS Code");
         assert!(running.has_started_any(30) && !running.has_started_any(31));
         let helper = RunningPrograms(HashMap::from([(8, (7, "conhost.exe".to_string()))]));
         assert!(!helper.has_started_any(7), "Windows' own helper is no work");

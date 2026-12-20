@@ -28,3 +28,15 @@ repository = "https://github.com/nokola/storvald"
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
+
+# The profile Storvald builds itself with, when its own sources are open in
+# it as a project (`crates/storvald/src/own_build.rs`): `release`, with the
+# work of the build before kept for the next one.
+#
+# Needed because a release build after a one-line change took 21 s, and 8 s
+# this way, as long as a debug build, for a program as fast as the release
+# one (docs/todo-updates.md/UP5). GitHub builds what it publishes with
+# `release`, whose code does not depend on the builds before it.
+[profile.release-incremental]
+inherits = "release"
+incremental = true

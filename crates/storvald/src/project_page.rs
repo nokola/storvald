@@ -981,6 +981,15 @@ impl ProjectPage {
         self.show_terminal(host, terminal.id);
     }
 
+    /// Opens a terminal that builds Storvald as its own build does
+    /// (`own_build`): its errors show there in color, each with a link to its
+    /// line.
+    pub fn open_own_build(&mut self, host: &mut Host<AppState>) {
+        let start: ProgramStart = crate::own_build::start_in_terminal(&self.folder);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, "cargo build", None);
+        self.show_terminal(host, terminal.id);
+    }
+
     /// Opens the pane of the terminal with the number `id`, or picks the one
     /// it has, and gives it the keyboard.
     fn show_terminal(&mut self, host: &mut Host<AppState>, id: u32) {
@@ -1907,6 +1916,13 @@ impl Page<AppState> for ProjectPage {
     /// What git ignores costs a look at its name: a build writes thousands
     /// of files nobody sees.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
+        // The watch has begun: Storvald's own sources are built from now on.
+        if changed.contains(&self.folder) {
+            host.app.follow_own_sources(&self.folder);
+        }
+        if let Some(build) = host.app.own_build_of(&self.folder) {
+            build.changed(changed);
+        }
         let mut is_tree_changed: bool = false;
         let mut is_file_gone: bool = false;
         let mut are_ai_files_changed: bool = false;

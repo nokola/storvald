@@ -68,6 +68,19 @@ style WindowClose width=46, height=fill, background=#00000000, corner_radius=0 {
     when held background=#8E1F14
 }
 
+// A button in the window's title bar, beside its tabs: smaller than a
+// QuietButton, so it fits in the bar's height.
+style TitleButton background=$rule, font_color=$ink, font_size=12, padding=4, padding_left=10, padding_right=10, corner_radius=6 {
+    when hovered background=$hover
+    when held background=$pick
+}
+// The one that puts a new version in place, in the accent color: the
+// person sees it among the tabs.
+style UpdateButton background=$accent, font_color=#FFFFFF, font_size=12, padding=4, padding_left=12, padding_right=12, corner_radius=6 {
+    when hovered background=#7AA2FF
+    when held background=$pick
+}
+
 // A tab's close button, around its cross (`close.svg`): no plate until the
 // mouse is on it. It shows on the picked tab and on the one under the mouse;
 // on the others its room is kept, so no tab changes its width.

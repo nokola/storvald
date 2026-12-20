@@ -3,45 +3,23 @@
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
 //! bare `storvald` opens its window as it was left: a first start on Home,
 //! the first of its tabs. `storvald session-notes <folder>` is for Claude
-//! Code, which runs it at the start of a session.
+//! Code, which runs it at the start of a session. `storvald self-check` and
+//! `storvald --data-folder <folder>` are for Storvald itself, when it updates
+//! (`update`), and `storvald keeper <folder>` runs the programs of its
+//! terminals and chats (`keeper`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use storvald::call::Call;
-use storvald::programs::OsPrograms;
-use storvald::{AppState, Start};
+use storvald::keeper_link::{KeeperStart, KeptPrograms};
+use storvald::update::RunningProgram;
+use storvald::{Start, WindowHooks};
 use turbodot::StartOptions;
-use turbodot::hooks::{Cx, GpuStartCx, GpuStartHooks, Hooks, Waker};
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nhttps://github.com/nokola/storvald");
-
-/// Keeps the window's waker in the program's state.
-///
-/// Needed by the threads that follow Claude Code's sessions, hear a chat or
-/// read a terminal: the window waits with no frame until one of them has news.
-struct KeepWaker;
-
-impl Hooks<AppState> for KeepWaker {
-    type GpuStart = KeepWaker;
-
-    fn gpu_start(&mut self) -> KeepWaker {
-        KeepWaker
-    }
-
-    fn started(&mut self, cx: &mut Cx<'_, AppState>) {
-        let waker: Waker = cx.waker();
-        cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
-    }
-}
-
-impl GpuStartHooks for KeepWaker {
-    type Parts = ();
-
-    fn build_parts(&mut self, _gpu: &GpuStartCx<'_>) {}
-}
 
 /// Opens the window as it was left, on Home at a first start, and stays
 /// until it is closed.
@@ -52,15 +30,21 @@ impl GpuStartHooks for KeepWaker {
 /// project's folder, Storvald would run a file of that name there. Windows
 /// also deletes no folder a program works in.
 ///
+/// A window opened on a data folder of its own, `beside`, tries a new build
+/// beside the Storvald in use: it never builds itself.
+///
 /// Returns why pages or window could not show.
-fn window() -> Result<(), String> {
-    let data_folder: PathBuf = storvald::settings::data_folder();
+fn window(beside: Option<PathBuf>) -> Result<(), String> {
+    let is_beside: bool = beside.is_some();
+    let data_folder: PathBuf = beside.unwrap_or_else(storvald::settings::data_folder);
     // An error: the folder cannot be made or used, which its first write
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder), claude_folder: storvald::settings::claude_folder(), programs: Some(Arc::new(OsPrograms::default())), longest_wait: None };
-    let options: StartOptions = StartOptions { remembers_window: true, ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
-    turbodot::start_with_hooks(options, storvald::program(start)?, KeepWaker)
+    let own_program: Option<Arc<dyn storvald::update::OwnProgram>> = if is_beside { None } else { Some(Arc::new(RunningProgram::default())) };
+    let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program, is_beside };
+    let options: StartOptions = StartOptions { remembers_window: true, data_folder: Some(data_folder), ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
+    turbodot::start_with_hooks(options, storvald::program(start)?, WindowHooks)
 }
 
 fn main() -> ExitCode {
@@ -74,12 +58,42 @@ fn main() -> ExitCode {
             println!("{}", storvald::sessions::notes_for_claude(&folder));
             ExitCode::SUCCESS
         }
+        Call::Keeper(data_folder) => {
+            // As the window does (`window`): no library is looked for in a
+            // project's folder.
+            let _ = std::env::set_current_dir(&data_folder);
+            match storvald::keeper::run(&data_folder) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => {
+                    eprintln!("storvald: the keeper did not start: {why}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Call::SelfCheck => match storvald::self_check() {
+            Ok(line) => {
+                println!("{line}");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("storvald: the pages cannot be shown: {why}");
+                ExitCode::FAILURE
+            }
+        },
         Call::Unknown(asked) => {
             eprintln!("{NOTE}");
             eprintln!("storvald: `{asked}` is not a command yet");
             ExitCode::from(2)
         }
-        Call::Window => match window() {
+        Call::Window(beside) => match window(beside) {
+            // A press on Update put a new program in this one's place.
+            Ok(()) if storvald::update::is_restart_asked() => match storvald::update::start_again(&args) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => {
+                    eprintln!("storvald: the new version did not start: {why}");
+                    ExitCode::FAILURE
+                }
+            },
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
                 eprintln!("storvald: the window cannot be shown: {why}");

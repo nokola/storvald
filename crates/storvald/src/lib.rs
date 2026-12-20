@@ -44,6 +44,10 @@
 //!   [`terminal_keys`]: what the program hears of the keys and the mouse;
 //!   [`terminal_page`]: its page (`ui/terminal_page.gogo`).
 //! - [`at_work`]: what ends when the window closes now.
+//! - [`keeper`]: the process that runs the programs of terminals and chats,
+//!   so they outlive a restart; [`keeper_link`]: the window's side of it.
+//! - [`own_build`]: Storvald builds itself, with its own sources open as a
+//!   project; [`update`]: a new program takes the running one's place.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
 //! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
@@ -75,11 +79,14 @@ pub mod file_names;
 pub mod file_page;
 pub mod gogo_names;
 pub mod home_page;
+pub mod keeper;
+pub mod keeper_link;
 pub mod kept_terminals;
 pub mod kept_typing;
 pub mod merge;
 pub mod offer;
 pub mod open_tabs;
+pub mod own_build;
 pub mod file_icons;
 pub mod preview_page;
 pub mod programs;
@@ -103,6 +110,7 @@ mod terminal_signs;
 pub mod text_file;
 pub mod tracker;
 pub mod typed_gogo;
+pub mod update;
 
 turbodot::built_pages!();
 
@@ -111,6 +119,7 @@ use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_i
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use open_tabs::{OpenProject, OpenTabs};
+use own_build::{CargoBuild, OwnBuild};
 use programs::{Programs, shell_in};
 use session_watch::Wake;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
@@ -121,6 +130,7 @@ use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::SizeEpx;
 use typed_gogo::TypedGogo;
+use update::OwnProgram;
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -149,6 +159,10 @@ pub struct UnsavedFile {
     /// Its path, as the project's page has it (`file_page::FilePage::new`).
     pub path: String,
 }
+
+/// The chats a keeper ran while Storvald restarted, by their project's folder
+/// and their session's, until the window hears them again.
+type KeptChats = Arc<Mutex<Vec<(PathBuf, String)>>>;
 
 /// Program-wide state, reached by every page.
 pub struct AppState {
@@ -203,6 +217,18 @@ pub struct AppState {
     pub typed_gogo: TypedGogo,
     /// The tabs as their file holds them.
     written_tabs: OpenTabs,
+    /// What builds Storvald and puts a new program in its place. `None`: this
+    /// program never builds itself, as in a test, or one opened beside.
+    pub own_program: Option<Arc<dyn OwnProgram>>,
+    /// Storvald's own build, once a project of its sources was opened.
+    pub own_build: Option<Arc<OwnBuild>>,
+    /// The chats whose agents an earlier window left running in a keeper, by
+    /// their project's folder and their session's: found on a thread
+    /// (`go_on_with_kept_programs`), heard again at the next frame.
+    kept_chats: KeptChats,
+    /// This window was opened beside another to try a new build
+    /// (`Start::is_beside`).
+    pub is_beside: bool,
 }
 
 impl turbodot::App for AppState {
@@ -220,6 +246,9 @@ impl turbodot::App for AppState {
         host.app.keep_terminals();
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
+        if let Some(programs) = &host.app.programs {
+            programs.leave(!update::is_restart_asked());
+        }
     }
 }
 
@@ -312,6 +341,45 @@ impl AppState {
         }
     }
 
+    /// Goes on with the programs an earlier window left running in a keeper
+    /// while Storvald restarted: its terminals go on reading what theirs
+    /// write, and its chats are heard again at the next frame
+    /// (`hear_kept_chats`). Asks on a thread.
+    pub fn go_on_with_kept_programs(&self) {
+        let Some(programs) = self.programs.clone() else { return };
+        let terminals: Vec<Arc<Terminal>> = self.terminals.clone();
+        let (wake, kept_chats): (Option<Wake>, KeptChats) = (self.wake.clone(), self.kept_chats.clone());
+        // An error: the OS has no thread to give, and they start anew when
+        // shown.
+        let _ = std::thread::Builder::new().name("storvald-kept-programs".to_string()).spawn(move || {
+            let kept: Vec<keeper::KeptRun> = programs.kept();
+            for terminal in terminals.iter().filter(|terminal| kept.iter().any(|run| run.key == terminal.keeper_key())) {
+                terminal.go_on(&programs, wake.as_ref());
+            }
+            let chats: Vec<(PathBuf, String)> = kept.iter().filter_map(|run| run.key.strip_prefix("chat:")?.rsplit_once('|')).map(|(project, session)| (PathBuf::from(project), session.to_string())).collect();
+            if !chats.is_empty() {
+                kept_chats.lock().unwrap_or_else(PoisonError::into_inner).extend(chats);
+                if let Some(wake) = &wake {
+                    wake();
+                }
+            }
+        });
+    }
+
+    /// Hears again the chats a keeper ran on (`go_on_with_kept_programs`), each
+    /// on a thread: each reads its file first.
+    pub fn hear_kept_chats(&mut self) {
+        let Some(programs) = self.programs.clone() else { return };
+        let kept: Vec<(PathBuf, String)> = std::mem::take(&mut *self.kept_chats.lock().unwrap_or_else(PoisonError::into_inner));
+        for (project, session) in kept {
+            let chat: Arc<Chat> = self.chat(&project, &session);
+            let programs: Arc<dyn Programs> = programs.clone();
+            // An error: the OS has no thread to give, and Claude's turn ends
+            // unheard.
+            let _ = std::thread::Builder::new().name("storvald-kept-chat".to_string()).spawn(move || chat.reattach(&programs));
+        }
+    }
+
     /// Writes the last lines of the terminals for the next start, and deletes
     /// those of terminals that are gone.
     fn keep_terminals(&self) {
@@ -366,7 +434,7 @@ impl AppState {
         let conversation: Conversation<'_> = if chat.has_begun() { Conversation::GoOn(id) } else { Conversation::New(id) };
         let start: ProgramStart = self.claude_start(&chat.project, &session, conversation, ShownIn::Chat)?;
         let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
-        chat.start(&**programs, start, session.name.is_none());
+        chat.start(programs, start, session.name.is_none());
         Ok(())
     }
 
@@ -458,6 +526,43 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Builds Storvald from the sources in `folder` after each change, when
+    /// they are Storvald's own and this program builds itself. A second
+    /// folder of them is not followed.
+    ///
+    /// WARNING: reads a file: call it once a project, after the first frame.
+    pub fn follow_own_sources(&mut self, folder: &Path) {
+        let Some(own) = &self.own_program else { return };
+        if self.own_build.is_some() || !own_build::is_storvalds_sources(folder) {
+            return;
+        }
+        self.own_build = Some(OwnBuild::new(folder, own.clone(), self.wake.clone()));
+    }
+
+    /// The build of the sources in `folder`, when Storvald follows them.
+    pub fn own_build_of(&self, folder: &Path) -> Option<&Arc<OwnBuild>> {
+        self.own_build.as_ref().filter(|build| build.folder == folder)
+    }
+
+    /// Opens the program Storvald built last in a window beside this one, on a
+    /// copy of the settings and the tabs: what it changes stays there. Its
+    /// terminals start anew, and none of the copied ones comes back.
+    ///
+    /// Returns why it did not open.
+    pub fn open_beside(&self) -> Result<(), String> {
+        let (Some(own), Some(build), Some(data)) = (&self.own_program, &self.own_build, &self.data_folder) else { return Err("Storvald builds itself only with its own sources open".to_string()) };
+        let beside: PathBuf = data.join("beside");
+        let copy: PathBuf = beside.join("data");
+        std::fs::create_dir_all(&copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+        let mut tabs: OpenTabs = self.tabs.clone();
+        tabs.projects.iter_mut().for_each(|project| project.terminals.clear());
+        write_whole(&copy.join(open_tabs::FILE_NAME), &tabs)?;
+        self.settings.write(&copy.join(settings::FILE_NAME))?;
+        // An error: it opens where a first start does.
+        let _ = std::fs::copy(data.join(WINDOW_FILE), copy.join(WINDOW_FILE));
+        own.open_beside(&CargoBuild::of(&build.folder).program(), &beside)
+    }
+
     /// Writes the settings into their file, when there is one.
     fn write_settings(&self) -> Result<(), String> {
         match &self.data_folder {
@@ -530,6 +635,45 @@ fn session_in(project: &Path, session: &str) -> Result<Session, String> {
     sessions_of(project).into_iter().find(|kept| kept.folder == session).ok_or_else(|| format!("{} has no session any more.", chat_path(session)))
 }
 
+/// What Storvald's window does beside its pages: keeps its waker in the
+/// program's state, goes on with the programs a keeper ran while Storvald
+/// restarted (`AppState::go_on_with_kept_programs`), and deletes programs of
+/// earlier updates (`update::delete_old_programs`).
+///
+/// Needed by the threads that follow Claude Code's sessions, hear a chat or
+/// read a terminal: the window waits with no frame until one of them has news.
+pub struct WindowHooks;
+
+impl turbodot::hooks::Hooks<AppState> for WindowHooks {
+    type GpuStart = WindowHooks;
+
+    fn gpu_start(&mut self) -> WindowHooks {
+        WindowHooks
+    }
+
+    fn started(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {
+        let waker: turbodot::hooks::Waker = cx.waker();
+        cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
+    }
+
+    /// Once the window shows: nothing of it slows the start down.
+    fn first_frame_drawn(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {
+        let app: &mut AppState = cx.program.app_mut();
+        app.go_on_with_kept_programs();
+        if app.own_program.is_some() {
+            // An error: the OS has no thread to give, and they go at a later
+            // start.
+            let _ = std::thread::Builder::new().name("storvald-old-programs".to_string()).spawn(update::delete_old_programs);
+        }
+    }
+}
+
+impl turbodot::hooks::GpuStartHooks for WindowHooks {
+    type Parts = ();
+
+    fn build_parts(&mut self, _gpu: &turbodot::hooks::GpuStartCx<'_>) {}
+}
+
 /// How a program of Storvald's pages starts (`program`).
 #[derive(Clone, Default)]
 pub struct Start {
@@ -556,6 +700,13 @@ pub struct Start {
     /// Needed by a test of what is in that frame: on a machine busy with
     /// other tests a read takes longer than a person would wait.
     pub longest_wait: Option<Duration>,
+    /// What builds Storvald and puts a new program in its place
+    /// (`update::RunningProgram`). `None`: this program never builds itself,
+    /// so a test runs no build.
+    pub own_program: Option<Arc<dyn OwnProgram>>,
+    /// The window was opened beside another, to try a new build: its title
+    /// bar says so.
+    pub is_beside: bool,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -577,7 +728,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default() };
+    let mut app: AppState = AppState { skills: skills::bundled(), settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_build: None, kept_chats: Arc::default(), is_beside: start.is_beside };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
@@ -586,6 +737,25 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
         }
     }
     Ok(program)
+}
+
+/// The file TurboDot keeps the window's place in, in the data folder
+/// (`StartOptions::remembers_window`).
+const WINDOW_FILE: &str = "window.json";
+
+/// Makes the pages with no window and lays them out, as the window's first
+/// frame does, with no data: nothing is read or written.
+///
+/// Needed before a new program takes the place of the one that runs
+/// (`update`): one that cannot start never does.
+///
+/// Returns what `storvald self-check` prints; or why the pages cannot show.
+pub fn self_check() -> Result<String, String> {
+    let mut program: Program<AppState> = program(Start::default())?;
+    for _ in 0..2 {
+        program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
+    }
+    Ok(update::starts_line())
 }
 
 /// Font files of the operating system that have arrows and other signs,

@@ -13,10 +13,12 @@
 //!
 //! Build: `cargo build -p storvald --release --example start_lines`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use storvald::AppState;
-use storvald::programs::{OsPrograms, Programs};
+use storvald::keeper_link::{KeeperStart, KeptPrograms};
+use storvald::programs::Programs;
+use storvald::{AppState, WindowHooks};
 use turbodot::{Program, StartOptions};
 
 /// Prints TurboDot's own lines (`TURBODOT_…`) to stderr, drops the rest.
@@ -45,10 +47,14 @@ fn main() {
     log::set_max_level(log::LevelFilter::Info);
     let args: Vec<String> = std::env::args().collect();
     let is_as_left: bool = args.iter().any(|arg| arg == "--as-left");
-    let start: storvald::Start = storvald::Start { data_folder: is_as_left.then(storvald::settings::data_folder), programs: is_as_left.then(|| Arc::new(OsPrograms::default()) as Arc<dyn Programs>), ..storvald::Start::default() };
+    let data_folder: Option<PathBuf> = is_as_left.then(storvald::settings::data_folder);
+    // As `storvald.exe`'s programs, but a keeper is never started: this
+    // program is no keeper, and a timed start starts none.
+    let programs: Option<Arc<dyn Programs>> = data_folder.as_deref().map(|data| Arc::new(KeptPrograms::new(data, KeeperStart::None)) as Arc<dyn Programs>);
+    let start: storvald::Start = storvald::Start { data_folder: data_folder.clone(), programs, ..storvald::Start::default() };
     let program: Program<AppState> = storvald::program(start).expect("Storvald's pages");
     // `--draw-with gpu` or `--draw-with cpu-then-gpu`: a start timed each
     // way with one program.
-    let options: StartOptions = StartOptions { remembers_window: is_as_left, draw_with: StartOptions::from_args(&args).draw_with, ..StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX) };
-    turbodot::start(options, program).expect("a window");
+    let options: StartOptions = StartOptions { remembers_window: is_as_left, data_folder, draw_with: StartOptions::from_args(&args).draw_with, ..StartOptions::window("Storvald", storvald::WINDOW_SIZE_EPX) };
+    turbodot::start_with_hooks(options, program, WindowHooks).expect("a window");
 }

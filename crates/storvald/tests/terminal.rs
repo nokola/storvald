@@ -757,7 +757,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
 
     let missing: ProgramStart = ProgramStart { program: "storvald-has-no-such-program".into(), ..start.clone() };
     let (to_us, _heard) = mpsc::channel();
-    let why: String = programs.start_on_console(&missing, ConsoleSize { columns: 80, lines: 24 }, Box::new(move |said: FromConsole| drop(to_us.send(said)))).map(|console: Box<dyn Console>| console.pid()).expect_err("there is none");
+    let why: String = programs.start_on_console("terminal:9", &missing, ConsoleSize { columns: 80, lines: 24 }, Box::new(move |said: FromConsole| drop(to_us.send(said)))).map(|console: Box<dyn Console>| console.pid()).expect_err("there is none");
     assert!(why.contains("storvald-has-no-such-program"), "{why}");
     let _ = std::fs::remove_dir_all(&folder);
 }
