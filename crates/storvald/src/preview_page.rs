@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use turbodot::gogo;
 use turbodot::gogo::compile::WidgetInfo;
-use turbodot::gogo::page::When;
+use turbodot::gogo::page::{ScreenClass, When};
 use turbodot::gogo::prop::{self, Sizing};
 use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, Kind, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
@@ -33,7 +33,7 @@ use crate::gogo_names::GogoNames;
 use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::{folder_of, is_in};
 use crate::typed_gogo::{Texts, TypedGogo};
-use crate::ui::preview_page::{Handler, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
+use crate::ui::preview_page::{Handler, LaidOutAs, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 
 /// How each box the caret's line makes shows, and the box picked: as gogo's
 /// Godot plugin showed them (its `gogo_editor_panel.gd`, `RevealFlash`).
@@ -155,16 +155,56 @@ const PICK_AFTER_CTRL_SECS: f32 = 0.2;
 /// the mouse a little.
 const CLICK_AGAIN_EPX: Epx = Epx(4.0);
 
+/// A size class a page is tried in: a row of the preview's "Layout".
+#[derive(Debug, PartialEq)]
+pub struct ClassTried {
+    /// The row that picks it.
+    row: LaidOutAs,
+    /// The class the page is told it has.
+    class: ScreenClass,
+    /// A screen of that class: the page's under Fill. The sizes are those
+    /// of gogo's Godot plugin.
+    screen: SizeEpx,
+}
+
+/// Every class of "Layout", as the list has them.
+const CLASSES: [ClassTried; 5] = [
+    ClassTried { row: LaidOutAs::PortraitSmall, class: ScreenClass::PortraitSmall, screen: SizeEpx::new(320.0, 680.0) },
+    ClassTried { row: LaidOutAs::PortraitMedium, class: ScreenClass::PortraitMedium, screen: SizeEpx::new(360.0, 780.0) },
+    ClassTried { row: LaidOutAs::PortraitLarge, class: ScreenClass::PortraitLarge, screen: SizeEpx::new(600.0, 960.0) },
+    ClassTried { row: LaidOutAs::LandscapeSmall, class: ScreenClass::LandscapeSmall, screen: SizeEpx::new(780.0, 360.0) },
+    ClassTried { row: LaidOutAs::LotsOfSpace, class: ScreenClass::LotsOfSpace, screen: SizeEpx::new(1100.0, 800.0) },
+];
+
+impl ClassTried {
+    /// The class `row` of "Layout" picks; `None` for "off".
+    fn of_row(row: LaidOutAs) -> Option<&'static ClassTried> {
+        CLASSES.iter().find(|tried| tried.row == row)
+    }
+
+    /// The class a settings file keeps by its word
+    /// (`PreviewLook::screen_class`); `None` for a word of none.
+    fn of_word(word: &str) -> Option<&'static ClassTried> {
+        CLASSES.iter().find(|tried| tried.class.word() == word)
+    }
+
+    /// How its screen is held.
+    fn orientation(&self) -> Orientation {
+        if self.screen.w > self.screen.h { Orientation::Landscape } else { Orientation::Portrait }
+    }
+}
+
 /// The screen the page is laid out on for `size` held as `orientation`
 /// says, both picks of the preview's toolbar: a phone's, a tablet's, a
-/// laptop's window; `None`: the pane.
+/// laptop's window; under Fill that of `class`, a pick of "Layout". `None`:
+/// the pane.
 ///
 /// Needed so a page is tried at the sizes it is written for: its `when
 /// screen` lines and its rows that wrap read the screen's size, and a pane
 /// beside a file's text is a size of no screen.
-pub fn screen_of(size: Size, orientation: Orientation) -> Option<SizeEpx> {
+fn screen_of(size: Size, orientation: Orientation, class: Option<&ClassTried>) -> Option<SizeEpx> {
     let screen: SizeEpx = match size {
-        Size::Fill => return None,
+        Size::Fill => return class.map(|tried| tried.screen),
         Size::Phone => SizeEpx::new(412.0, 915.0),
         Size::Tablet => SizeEpx::new(800.0, 1280.0),
         Size::Window => SizeEpx::new(1280.0, 800.0),
@@ -843,13 +883,16 @@ pub struct PreviewPage {
     size: Size,
     /// How the screen picked is held, as picked on the toolbar.
     orientation: Orientation,
+    /// The size class the page is tried in, picked as "Layout"; `None`: "off",
+    /// the class its size has.
+    class_tried: Option<&'static ClassTried>,
 }
 
 impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait }
+        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -882,14 +925,16 @@ impl PreviewPage {
         }
     }
 
-    /// Lays the page out on the screen picked, held as picked, and lights
-    /// the way it is held; under Fill that pick is greyed out.
+    /// Lays the page out on the screen picked, held as picked, in the size
+    /// class picked, and lights the way it is held; under Fill that pick is
+    /// greyed out.
     fn show_screen(&self, host: &mut Host<AppState>) {
         host.ui.runtime.pick(NAMES.orientation, self.orientation);
         for radio in NAMES.orientation.radios() {
             host.ui.runtime.set_state(*radio, gogo::runtime::DISABLED, self.size == Size::Fill);
         }
-        host.ui.set_child_page_size(NAMES.page, screen_of(self.size, self.orientation));
+        host.ui.set_child_page_size(NAMES.page, screen_of(self.size, self.orientation, self.class_tried));
+        host.ui.set_child_page_class(NAMES.page, self.class_tried.map(|tried| tried.class));
     }
 
     /// Keeps a pick of this preview's toolbar, made by `change`, as the way
@@ -922,21 +967,19 @@ impl PreviewPage {
         self.names.clone()
     }
 
-    /// Lists the page's arrangements and theme variants on the toolbar,
-    /// the base and the defaults first, each group shown when the page has
-    /// any, with the picked one lit.
+    /// Lists the page's arrangements and theme variants in the toolbar's two
+    /// drop-downs of them, the base and the defaults first, each shown when
+    /// the page has any, with the picked one picked.
     fn show_names(&self, host: &mut Host<AppState>) {
-        let groups = [(NAMES.arrangements.node(), NAMES.arrangement_tools, &self.arrangements, self.arrangement.as_deref(), "base"), (NAMES.variants.node(), NAMES.variant_tools, &self.variants, self.variant.as_deref(), "default")];
-        for (repeat, group, names, picked, first) in groups {
-            host.ui.set_visible(group, !names.is_empty());
+        let lists = [(NAMES.arrangement, NAMES.arrangements.node(), &self.arrangements, self.arrangement.as_deref(), "Arrangement: base"), (NAMES.variant, NAMES.variants.node(), &self.variants, self.variant.as_deref(), "Theme: default")];
+        for (drop_down, repeat, names, picked, first) in lists {
+            host.ui.set_visible(drop_down, !names.is_empty());
+            let picked: usize = picked.and_then(|picked| names.iter().position(|name| name == picked)).map_or(0, |at| at + 1);
             // The first's name is no gogo name: no name of the file has it.
-            let items: Vec<Item> = std::iter::once(("(first)", first)).chain(names.iter().map(|name| (name.as_str(), name.as_str()))).map(|(name, label)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("label".to_string(), ItemValue::Str(label.to_string()))])).collect();
+            let rows = std::iter::once(("(first)", first)).chain(names.iter().map(|name| (name.as_str(), name.as_str())));
+            let items: Vec<Item> = rows.enumerate().map(|(at, (name, label))| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("label".to_string(), ItemValue::Str(label.to_string())), ("is_picked".to_string(), ItemValue::Bool(at == picked))])).collect();
             // An error: two items of one name, which names of one file are not.
             let _ = host.ui.set_items(repeat, &items);
-            let lit: usize = picked.and_then(|picked| names.iter().position(|name| name == picked)).map_or(0, |at| at + 1);
-            for (at, row) in host.ui.rows(repeat).into_iter().enumerate() {
-                host.ui.set_checked(row, at == lit);
-            }
         }
     }
 
@@ -1083,7 +1126,7 @@ impl PreviewPage {
         // mouse would leave the page. And a readout that comes and goes moves
         // the page under the mouse.
         let node: Option<NodeId> = node.filter(|_| self.picking != Picking::ByCtrl);
-        host.ui.set_visible(NAMES.state_tools, node.is_some());
+        host.ui.set_visible(NAMES.shown_as, node.is_some());
         // Each layout of the page tells why the box has its size; the
         // readout shows it (`show_why`).
         host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| host.ui.explain_size_of(node));
@@ -1338,7 +1381,7 @@ impl PreviewPage {
                 self.arrangements = preview.arrangements;
                 self.variants = preview.variants;
                 self.words = preview.words;
-                host.ui.set_visible(NAMES.row_tools, preview.has_repeats);
+                host.ui.set_visible(NAMES.sample_rows, preview.has_repeats);
                 self.show_names(host);
             }
             // Its lines may no longer be the file's: no marks.
@@ -1370,12 +1413,14 @@ impl Page<AppState> for PreviewPage {
         let look: PreviewLook = host.app.settings.preview.clone();
         self.size = Size::from(look.size);
         self.orientation = Orientation::from(look.orientation);
+        self.class_tried = look.screen_class.as_deref().and_then(ClassTried::of_word);
         self.sample_rows = count_of(rows_of(look.sample_rows));
         self.has_longer_texts = look.has_longer_texts;
         self.variant = look.variant;
         self.reveals_line = look.reveals_line;
         host.ui.set_checked(NAMES.reveal, self.reveals_line);
         host.ui.runtime.pick(NAMES.size, self.size);
+        host.ui.runtime.pick(NAMES.laid_out_as, self.class_tried.map_or(LaidOutAs::ItsSize, |tried| tried.row));
         host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
         host.ui.set_checked(NAMES.longer_texts, self.has_longer_texts);
         self.show_screen(host);
@@ -1422,7 +1467,7 @@ impl Page<AppState> for PreviewPage {
         match event.handler {
             Handler::SizePicked(size) => {
                 self.size = size;
-                self.orientation = own_orientation(size);
+                self.orientation = self.class_tried.map_or_else(|| own_orientation(size), ClassTried::orientation);
                 self.show_screen(host);
                 let orientation: PreviewOrientation = PreviewOrientation::from(self.orientation);
                 Self::keep_look(host, |look| (look.size, look.orientation) = (PreviewSize::from(size), orientation));
@@ -1431,6 +1476,15 @@ impl Page<AppState> for PreviewPage {
                 self.orientation = orientation;
                 self.show_screen(host);
                 Self::keep_look(host, |look| look.orientation = PreviewOrientation::from(orientation));
+            }
+            // A class is of a screen upright or on its side: the screen turns
+            // with it. "Layout: off" leaves the screen as it is held.
+            Handler::LayoutPicked(row) => {
+                self.class_tried = ClassTried::of_row(row);
+                self.orientation = self.class_tried.map_or(self.orientation, ClassTried::orientation);
+                self.show_screen(host);
+                let (orientation, class): (PreviewOrientation, Option<String>) = (PreviewOrientation::from(self.orientation), self.class_tried.map(|tried| tried.class.word().to_string()));
+                Self::keep_look(host, |look| (look.orientation, look.screen_class) = (orientation, class));
             }
             Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
             Handler::RevealToggled(is_on) => {

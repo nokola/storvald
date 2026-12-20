@@ -713,6 +713,12 @@ impl PagePlatform {
         }
     }
 
+    /// This one with the size class `class` in place of its own; `None`
+    /// changes nothing (`PageUi::set_child_page_class`).
+    pub(crate) fn in_class(self, class: Option<ScreenClass>) -> PagePlatform {
+        PagePlatform { class: class.unwrap_or(self.class), ..self }
+    }
+
     /// The platform for a child page laid out at `rect` inside `window`,
     /// both in epx: at each edge, the part of the inset that the distance
     /// from `rect` to the window's edge does not already cover.
@@ -894,6 +900,9 @@ pub struct PageUi {
     /// The boxes of this page that give their child page a size of its
     /// own, with that size (`set_child_page_size`).
     child_sizes: Vec<(NodeId, SizeEpx)>,
+    /// The boxes of this page that say their child page's size class, with
+    /// that class (`set_child_page_class`).
+    child_classes: Vec<(NodeId, ScreenClass)>,
     /// The boxes of this page whose child page's layouts it hears of
     /// (`hear_layouts_of`).
     heard: Vec<NodeId>,
@@ -1031,6 +1040,7 @@ impl PageUi {
             fit: None,
             screen: None,
             child_sizes: Vec::new(),
+            child_classes: Vec::new(),
             heard: Vec::new(),
             marks: Vec::new(),
             explained: None,
@@ -1241,6 +1251,32 @@ impl PageUi {
     pub fn child_page_size(&self, node: impl NodeName) -> Option<SizeEpx> {
         let node: NodeId = node.node();
         self.child_sizes.iter().find(|(of, _)| *of == node).map(|(_, size)| *size)
+    }
+
+    /// Says the size class of the child page of box `node`: its `when
+    /// screen.<class>` lines hold whatever its size, and no other class's.
+    /// `None`: the class its size has. Upright or on its side stays what its
+    /// size says.
+    ///
+    /// Needed by a tool that shows each look a page has, also one that no
+    /// size the tool gives it would bring (`set_child_page_size`).
+    pub fn set_child_page_class(&mut self, node: impl NodeName, class: Option<ScreenClass>) {
+        let node: NodeId = node.node();
+        let was: Option<ScreenClass> = self.child_page_class(node);
+        self.child_classes.retain(|(of, _)| *of != node);
+        if let Some(class) = class {
+            self.child_classes.push((node, class));
+        }
+        if was != class {
+            self.runtime.dirty = true;
+        }
+    }
+
+    /// The size class box `node` says its child page has
+    /// (`set_child_page_class`); `None`: the one its size has.
+    pub fn child_page_class(&self, node: impl NodeName) -> Option<ScreenClass> {
+        let node: NodeId = node.node();
+        self.child_classes.iter().find(|(of, _)| *of == node).map(|(_, class)| *class)
     }
 
     /// Marks each box of `marks`: a line around it and a tint over it, as

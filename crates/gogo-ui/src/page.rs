@@ -2297,7 +2297,7 @@ const EPSILON: Epx = Epx(0.1);
 
 impl ScreenClass {
     /// The word as written in a `when screen.<class>`.
-    pub(crate) const fn word(self) -> &'static str {
+    pub const fn word(self) -> &'static str {
         match self {
             ScreenClass::PortraitSmall => "portraitSmall",
             ScreenClass::PortraitMedium => "portraitMedium",

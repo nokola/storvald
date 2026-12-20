@@ -2002,21 +2002,22 @@ impl<A: App> Program<A> {
     /// `rect`, and says where it is drawn: in the box, moved and faded
     /// with it; or, when the box gives it a size of its own
     /// (`PageUi::set_child_page_size`), at that size as on a device of it,
-    /// drawn smaller to fit the box (`PageFit`).
+    /// drawn smaller to fit the box (`PageFit`). A size class the box says
+    /// (`PageUi::set_child_page_class`) takes the place of its size's.
     ///
     /// Returns true while something of the page moves.
     #[allow(clippy::too_many_arguments)]
     fn frame_child_page(&mut self, id: PageId, parent: PageId, node: NodeId, rect: RectEpx, window: RectEpx, dt: f32, size_px: WholeSizePx) -> bool {
         let parent_ui: &PageUi = self.stack.get(parent);
         let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
-        let size: Option<SizeEpx> = if node == NO_NODE { None } else { parent_ui.child_page_size(node) };
+        let (size, class): (Option<SizeEpx>, Option<ScreenClass>) = if node == NO_NODE { (None, None) } else { (parent_ui.child_page_size(node), parent_ui.child_page_class(node)) };
         let page: &mut PageUi = self.stack.get_mut(id);
         let moves: bool = match size {
             None => {
                 page.viewport = Some(rect);
                 page.fit = None;
                 page.screen = None;
-                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect), &self.assets);
+                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.residual(window, rect).in_class(class), &self.assets);
                 page.pose = PagePose::both(node_pose, page.root_pose());
                 moves
             }
@@ -2029,7 +2030,7 @@ impl<A: App> Program<A> {
                 let corner: PointEpx = fit.to_window(PointEpx { x: rect.x, y: rect.y });
                 let (dx, dy): (Epx, Epx) = node_pose.map_or((Epx::ZERO, Epx::ZERO), |pose| (pose.offset_x, pose.offset_y));
                 page.screen = Some(RectEpx { x: corner.x + dx, y: corner.y + dy, w: size.w * fit.scale, h: size.h * fit.scale });
-                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size), &self.assets);
+                let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size).in_class(class), &self.assets);
                 // The root's own slide is in the page's size: smaller with it.
                 let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
                 page.pose = PagePose::both(node_pose, root_pose);

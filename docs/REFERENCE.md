@@ -2553,6 +2553,11 @@ View home {
   window shows a point of its layout, `to_page` the other way, and
   `fit()` the scale and the place (`turbodot::PageFit`). A child page
   of that page, in a box of its own, is not made smaller with it.
+- **A size class of its own.** On TurboDot,
+  `host.ui.set_child_page_class(NAMES.page, Some(ScreenClass::LotsOfSpace))`
+  says which `when screen.<class>` lines of the child page hold, whatever
+  its size. Upright or on its side stays what its size says. `None` gives
+  it the class of its size again.
 - **Marks over a page.** On TurboDot,
   `host.ui.set_marks(&[(node, look)])` marks boxes of a page, over the
   page and its child pages: a line around the box and a see-through

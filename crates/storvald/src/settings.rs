@@ -64,6 +64,9 @@ pub struct PreviewLook {
     pub size: PreviewSize,
     /// How that screen is held.
     pub orientation: PreviewOrientation,
+    /// The size class the page is tried in, by gogo's word for it
+    /// (`portraitSmall`); `None`: the class its size has.
+    pub screen_class: Option<String>,
     /// How many made-up rows each `repeat` of the page shows: 0, 3 or 10.
     pub sample_rows: usize,
     /// The page's texts are made longer, as other languages make them.
@@ -80,7 +83,7 @@ pub struct PreviewLook {
 /// own theme, the caret's line shown on the page.
 impl Default for PreviewLook {
     fn default() -> PreviewLook {
-        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true }
+        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, screen_class: None, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true }
     }
 }
 
@@ -180,7 +183,7 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false } };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false } };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

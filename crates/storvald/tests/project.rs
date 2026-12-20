@@ -13,6 +13,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::skills::Skill;
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
+use turbodot::gogo::page::ScreenClass;
 use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, SizeEpx, Value};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, FixedDeviceFacts, Gpu, Picture, PlatformAsk, Program};
@@ -2089,6 +2090,67 @@ fn a_preview_tries_its_page_on_a_phone() {
     assert_eq!(turn(&mut program, PREVIEW.landscape, 4.5), (pane.w, pane.h), "a press turns nothing");
 }
 
+/// "Layout" tries a page in one of gogo's size classes: its `when
+/// screen.<class>` lines hold, whatever size is picked. Under Fill the page
+/// gets a size of that class; a size picked stays, and turns the way a screen
+/// of the class is held. "Layout: off" gives the page the class its size has.
+///
+/// Red when a class picked holds no line of its own, changes a size that is
+/// picked, or stays after "off".
+#[test]
+fn layout_tries_a_page_in_a_size_class() {
+    let folder: PathBuf = project("preview_layout");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let classes: [&str; 5] = ["portraitSmall", "portraitMedium", "portraitLarge", "landscapeSmall", "lotsOfSpace"];
+    // A class is told by how high it makes the Label.
+    let whens: String = classes.iter().enumerate().map(|(at, class)| format!("    when screen.{class} {{\n        hello.height = {}\n    }}\n", 30 + at)).collect();
+    std::fs::write(folder.join("ui/menu.gogo"), format!("View menu {{\n    Label hello text=\"Hello\"\n{whens}}}\n")).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    let path: &str = "ui/menu.gogo";
+    // The class whose line holds, the page's size, and whether the toolbar
+    // says that it lies on its side.
+    let seen = |program: &mut Program<AppState>| -> (&str, (f32, f32), bool) {
+        in_preview(program, path, |_, host| {
+            let (mut class, mut size): (&str, (f32, f32)) = ("none", (0.0, 0.0));
+            host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+                let (root, hello): (RectEpx, RectEpx) = (rect(host.ui, NodeId::new(0)), rect(host.ui, host.ui.page.find("hello").expect("the page has its Label")));
+                size = (root.w.0, root.h.0);
+                class = classes.get((hello.h.0 - 30.0) as usize).copied().unwrap_or("none");
+            });
+            (class, size, host.ui.is_checked(PREVIEW.landscape))
+        })
+        .expect("the file has a preview")
+    };
+    assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Hello".to_string())));
+    let (own, pane, _) = seen(&mut program);
+    let rows = [PREVIEW.portrait_small, PREVIEW.portrait_medium, PREVIEW.portrait_large, PREVIEW.landscape_small, PREVIEW.lots_of_space];
+    let sizes: [(f32, f32); 5] = [(320.0, 680.0), (360.0, 780.0), (600.0, 960.0), (780.0, 360.0), (1100.0, 800.0)];
+    for (at, (row, size)) in rows.into_iter().zip(sizes).enumerate() {
+        pick_tool(&mut program, path, PREVIEW.laid_out_as, row, 2.0 + at as f64);
+        assert_eq!(seen(&mut program), (classes[at], size, at > 2), "under Fill: a size of the class");
+    }
+    // A size picked stays; the screen is held as one of the class.
+    let phone: PointEpx = tool_at(&mut program, path, PREVIEW.phone);
+    tap_at(&mut program, phone, 8.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(seen(&mut program), ("lotsOfSpace", (915.0, 412.0), true), "a phone on its side, with the lines of another class");
+    pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.portrait_small, 9.0);
+    assert_eq!(seen(&mut program), ("portraitSmall", (412.0, 915.0), false), "turned upright");
+    pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.its_size, 10.0);
+    assert_eq!(seen(&mut program), ("portraitMedium", (412.0, 915.0), false), "off: the class a phone has");
+    let fill: PointEpx = tool_at(&mut program, path, PREVIEW.fill);
+    tap_at(&mut program, fill, 11.0);
+    frame(&mut program, 1.0 / 60.0);
+    let (class, size, _) = seen(&mut program);
+    assert_eq!((class, size), (own, pane), "the pane's size and the window's class");
+    // A class said for a page that fills its box changes no size.
+    in_preview(&mut program, path, |_, host| host.ui.set_child_page_class(PREVIEW.page, Some(ScreenClass::PortraitSmall))).expect("the file has a preview");
+    frame(&mut program, 1.0 / 60.0);
+    let (class, size, _) = seen(&mut program);
+    assert_eq!((class, size), ("portraitSmall", pane));
+}
+
 /// A page with a red screen and a green box wider than a phone's, one a
 /// press finds.
 const PAST_THE_SCREEN: &str = "View menu background=#FA1414 {\n    Label hello text=\"Red\"\n    Panel past width=900, height=60, background=#14FA14, interactive=true\n}\n";
@@ -2187,6 +2249,40 @@ fn a_page_tried_on_a_phone_is_drawn_smaller() {
     assert!(!is_green(beside), "the wide box not past the screen's edge: {beside:?} beside {shown:?}");
 }
 
+/// The open list of "Layout" lies over the page under the toolbar. Run with
+/// `--include-ignored` on a machine with a GPU; the picture is kept in
+/// `target/pictures/preview_layout.png`.
+///
+/// Red when the page covers the list.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn the_list_of_layout_is_drawn_over_the_page() {
+    let folder: PathBuf = project("preview_layout_drawn");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), PAST_THE_SCREEN).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    let path: &str = "ui/menu.gogo";
+    assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Red".to_string())));
+    pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.portrait_medium, 2.0);
+    let closed: PointEpx = tool_at(&mut program, path, PREVIEW.laid_out_as);
+    tap_at(&mut program, closed, 3.0);
+    frame(&mut program, 1.0 / 60.0);
+    let gpu: Gpu = Gpu::new().expect("this test needs a GPU adapter");
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    picture.save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join("preview_layout.png")).expect("the picture is saved");
+    let px: f32 = program.px_per_epx().0;
+    let is_red = |x: Epx, y: Epx| {
+        let [red, green, blue, _] = picture.at((x.0 * px) as u32, (y.0 * px) as u32);
+        red > 200 && green < 60 && blue < 60
+    };
+    let page: RectEpx = in_preview(&mut program, path, |_, host| rect(host.ui, PREVIEW.page)).expect("the file has a preview");
+    let list: RectEpx = in_preview(&mut program, path, |_, host| rect(host.ui, host.ui.page.find("laidOutAs#list").expect("the drop-down's list"))).expect("the file has a preview");
+    assert!(list.h > Epx(100.0) && list.bottom() > page.y + Epx(100.0), "{list:?} over {page:?}");
+    assert!(!is_red(list.x + Epx(3.0), list.bottom() - Epx(3.0)), "the list is over the page");
+    assert!(is_red(page.x + page.w / 2.0, page.bottom() - Epx(60.0)), "the page shows under it");
+}
+
 /// The boxes of the page beside the open `.gogo` file at `path` that are
 /// marked in orange, by their names, each with whether it is the line's or the
 /// one picked, or the one under the mouse while Pick is on (a thinner line).
@@ -2220,6 +2316,17 @@ fn marked_for_input(program: &mut Program<AppState>, path: &str) -> (Vec<(String
 /// at `path`.
 fn tool_at(program: &mut Program<AppState>, path: &str, tool: impl NodeName) -> PointEpx {
     in_preview(program, path, |_, host| rect(host.ui, tool).center()).expect("the file has a preview")
+}
+
+/// Picks `row` of the drop-down `list` on the toolbar of the preview beside
+/// the open `.gogo` file at `path`: a press opens the list, another is on the
+/// row.
+fn pick_tool(program: &mut Program<AppState>, path: &str, list: impl NodeName, row: impl NodeName, t: f64) {
+    for (tool, t) in [(list.node(), t), (row.node(), t + 0.1)] {
+        let at: PointEpx = tool_at(program, path, tool);
+        tap_at(program, at, t);
+        frame(program, 1.0 / 60.0);
+    }
 }
 
 /// Where the window shows the box `node` of the page beside the open
@@ -3056,12 +3163,12 @@ fn posed(program: &mut Program<AppState>, path: &str) -> (bool, bool) {
     .expect("the file has a preview")
 }
 
-/// The preview's toolbar lists a `.gogo` file's arrangements and theme
-/// variants, its base and its defaults first, and a pick moves the page.
-/// A save keeps the picks in the new page from its first frame, while the
-/// file has them; a file with none shows neither group.
+/// The preview's toolbar has a drop-down of a `.gogo` file's arrangements and
+/// one of its theme variants, its base and its defaults first, and a pick
+/// moves the page. A save keeps the picks in the new page from its first
+/// frame, while the file has them; a file with none shows neither.
 ///
-/// Red when a group is missing or shows for a file with none, a pick moves
+/// Red when a list is missing or shows for a file with none, a pick moves
 /// nothing, or a save takes the page back to its base or its defaults.
 #[test]
 fn a_preview_tries_its_arrangements_and_theme_variants() {
@@ -3073,21 +3180,20 @@ fn a_preview_tries_its_arrangements_and_theme_variants() {
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
     assert_eq!(posed(&mut program, "ui/menu.gogo"), (false, false), "its base and its defaults");
-    // The tools of each group, left to right, and whether each is lit.
-    let tools = |program: &mut Program<AppState>| -> Vec<(PointEpx, bool)> {
+    // The rows of each drop-down that shows, and whether each is picked.
+    let lists = |program: &mut Program<AppState>| -> Vec<(Vec<NodeId>, Vec<bool>)> {
         in_preview(program, "ui/menu.gogo", |_, host| {
-            let shown: Vec<NodeId> = [PREVIEW.arrangements.node(), PREVIEW.variants.node()].into_iter().flat_map(|repeat| host.ui.rows(repeat)).filter(|row| rect(host.ui, *row).w > Epx::ZERO).collect();
-            shown.into_iter().map(|row| (rect(host.ui, row).center(), host.ui.is_checked(row))).collect()
+            let shown = [(PREVIEW.arrangement, PREVIEW.arrangements.node()), (PREVIEW.variant, PREVIEW.variants.node())].into_iter().filter(|(list, _)| rect(host.ui, *list).w > Epx::ZERO);
+            shown.map(|(_, repeat)| host.ui.rows(repeat)).map(|rows| (rows.clone(), rows.into_iter().map(|row| host.ui.is_checked(row)).collect())).collect()
         })
         .expect("the file has a preview")
     };
-    let shown: Vec<(PointEpx, bool)> = tools(&mut program);
-    assert_eq!(shown.iter().map(|(_, is_lit)| *is_lit).collect::<Vec<bool>>(), vec![true, false, true, false], "base, open, default, dark: the base and the defaults lit");
-    tap_at(&mut program, shown[1].0, 2.0);
-    tap_at(&mut program, shown[3].0, 3.0);
-    frame(&mut program, 1.0 / 60.0);
+    let shown: Vec<(Vec<NodeId>, Vec<bool>)> = lists(&mut program);
+    assert_eq!(shown.iter().map(|(_, picked)| picked.clone()).collect::<Vec<Vec<bool>>>(), [[true, false], [true, false]], "base and open, default and dark: the base and the defaults picked");
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.arrangement, shown[0].0[1], 2.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.variant, shown[1].0[1], 3.0);
     assert_eq!(posed(&mut program, "ui/menu.gogo"), (true, true), "open, and dark");
-    assert_eq!(tools(&mut program).iter().map(|(_, is_lit)| *is_lit).collect::<Vec<bool>>(), vec![false, true, false, true]);
+    assert_eq!(lists(&mut program).iter().map(|(_, picked)| picked.clone()).collect::<Vec<Vec<bool>>>(), [[false, true], [false, true]]);
     std::fs::write(folder.join("ui/menu.gogo"), text("Saved")).expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
@@ -3095,7 +3201,7 @@ fn a_preview_tries_its_arrangements_and_theme_variants() {
     std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Plain\"\n    Label wide text=\"Wide\"\n}\n").expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Plain".to_string())));
-    assert!(tools(&mut program).is_empty(), "no arrangement and no variant: no group");
+    assert!(lists(&mut program).is_empty(), "no arrangement and no variant: no drop-down");
 }
 
 /// The state of the page beside the open `.gogo` file at `path`: whether
@@ -3159,7 +3265,7 @@ fn a_save_keeps_what_was_done_in_the_page() {
 /// it go; a save of other boxes ends the pick.
 ///
 /// Red when a forced state is lost to the mouse or to a save, or the
-/// state group stays for a page whose boxes changed.
+/// drop-down of states stays for a page whose boxes changed.
 #[test]
 fn a_picked_box_is_shown_in_a_state() {
     let folder: PathBuf = project("force_state");
@@ -3183,7 +3289,7 @@ fn a_picked_box_is_shown_in_a_state() {
         })
         .expect("the file has a preview")
     };
-    let has_states = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.state_tools).w > Epx::ZERO).expect("the file has a preview");
+    let has_states = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.shown_as).w > Epx::ZERO).expect("the file has a preview");
     assert!(!has_states(&mut program), "no box picked: no states");
     let pick: PointEpx = tool(&mut program, PREVIEW.pick);
     tap_at(&mut program, pick, 2.0);
@@ -3192,8 +3298,7 @@ fn a_picked_box_is_shown_in_a_state() {
     program.mouse_button(Buttons::PRIMARY, false, pin, 3.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     assert!(has_states(&mut program), "a box picked: its states");
-    let held: PointEpx = tool(&mut program, PREVIEW.as_held);
-    tap_at(&mut program, held, 4.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.shown_as, PREVIEW.as_held, 4.0);
     assert!(is_held(&mut program), "held with no finger on it");
     let hello: PointEpx = shown_at(&mut program, "ui/menu.gogo", "hello");
     program.mouse_moved(pin, 4.5, Mods::NONE);
@@ -3204,10 +3309,9 @@ fn a_picked_box_is_shown_in_a_state() {
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
     assert!(is_held(&mut program) && has_states(&mut program), "a save of the same boxes keeps it");
-    let rest: PointEpx = tool(&mut program, PREVIEW.as_rest);
-    tap_at(&mut program, rest, 5.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.shown_as, PREVIEW.as_rest, 5.0);
     assert!(!is_held(&mut program), "at rest");
-    tap_at(&mut program, held, 6.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.shown_as, PREVIEW.as_held, 6.0);
     std::fs::write(folder.join("ui/menu.gogo"), text("        Label more text=\"More\"\n")).expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
@@ -3269,8 +3373,7 @@ fn a_picked_box_says_why_it_is_this_size() {
     assert!(why.starts_with("**Button copy** · [menu.gogo:5](line:5)"), "{why}");
     assert!(why.contains("- `padding=` · [look.gogo:1](line:1:ui/look.gogo)"), "{why}");
     assert!(why.contains("- `when hovered` · [look.gogo:2](line:2:ui/look.gogo): `background=`, not now"), "{why}");
-    let hovered: PointEpx = tool(&mut program, PREVIEW.as_hovered);
-    tap_at(&mut program, hovered, 5.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.shown_as, PREVIEW.as_hovered, 5.0);
     let why: String = why_shown(&mut program, "ui/menu.gogo").expect("a box picked: its readout");
     assert!(why.contains("`background=`, now"), "held hovered by the toolbar, in the frame it was asked: {why}");
     std::fs::write(folder.join("ui/menu.gogo"), text(260)).expect("written");
@@ -3404,10 +3507,10 @@ fn task_rows(program: &mut Program<AppState>, path: &str) -> (usize, bool) {
 
 /// A page with a `repeat` shows 3 made-up rows in it, and the toolbar
 /// picks 0, 3 or 10; a save keeps the pick and what was done in the page.
-/// A page with no repeat shows no such tools.
+/// A page with no repeat shows no such drop-down.
 ///
 /// Red when a repeat shows no rows, a pick changes nothing, a save takes
-/// the rows back to 3, or the tools show for a page with no repeat.
+/// the rows back to 3, or the drop-down shows for a page with no repeat.
 #[test]
 fn a_repeat_shows_made_up_rows_in_a_preview() {
     let folder: PathBuf = project("sample_rows");
@@ -3418,11 +3521,9 @@ fn a_repeat_shows_made_up_rows_in_a_preview() {
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("One".to_string())));
     assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (3, false), "3 rows from the first frame");
-    let is_shown = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.row_tools).w > Epx::ZERO).expect("the file has a preview");
-    assert!(is_shown(&mut program), "a repeat: the rows tools");
-    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
-    let ten: PointEpx = tool(&mut program, PREVIEW.ten_rows.node());
-    tap_at(&mut program, ten, 2.0);
+    let is_shown = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.sample_rows).w > Epx::ZERO).expect("the file has a preview");
+    assert!(is_shown(&mut program), "a repeat: how many rows it shows");
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.sample_rows, PREVIEW.ten_rows, 2.0);
     assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (10, false));
     let pin: PointEpx = shown_at(&mut program, "ui/menu.gogo", "pin");
     tap_at(&mut program, pin, 3.0);
@@ -3430,13 +3531,12 @@ fn a_repeat_shows_made_up_rows_in_a_preview() {
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Saved".to_string())));
     assert_eq!(task_rows(&mut program, "ui/menu.gogo"), (10, true), "a save keeps the pick and the Button");
-    let none: PointEpx = tool(&mut program, PREVIEW.no_rows.node());
-    tap_at(&mut program, none, 4.0);
+    pick_tool(&mut program, "ui/menu.gogo", PREVIEW.sample_rows, PREVIEW.no_rows, 4.0);
     assert_eq!(task_rows(&mut program, "ui/menu.gogo").0, 0);
     std::fs::write(folder.join("ui/menu.gogo"), "View menu {\n    Label hello text=\"Plain\"\n}\n").expect("written");
     assert!(program.files_changed(&[folder.join("ui/menu.gogo")]));
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Plain".to_string())));
-    assert!(!is_shown(&mut program), "no repeat: no rows tools");
+    assert!(!is_shown(&mut program), "no repeat: nothing to pick");
 }
 
 /// "Longer text" shows the page in a made-up language, every text about
@@ -3614,13 +3714,10 @@ fn a_rows_widget_shows_as_rows_of_a_list() {
     })
     .expect("the file has a preview");
     assert!(tall.0 >= Epx(72.0) && tall.1 >= Epx(72.0), "the 3 rows show whole: {tall:?}");
-    let tool = |program: &mut Program<AppState>, tool: NodeId| in_preview(program, "ui/rows.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
-    let ten: PointEpx = tool(&mut program, PREVIEW.ten_rows.node());
-    tap_at(&mut program, ten, 2.0);
-    assert_eq!(rows(&mut program), (10, 10), "the rows tool's 10");
-    let none: PointEpx = tool(&mut program, PREVIEW.no_rows.node());
-    tap_at(&mut program, none, 3.0);
-    assert_eq!(rows(&mut program), (0, 0), "the rows tool's 0");
+    pick_tool(&mut program, "ui/rows.gogo", PREVIEW.sample_rows, PREVIEW.ten_rows, 2.0);
+    assert_eq!(rows(&mut program), (10, 10), "\"10 rows\"");
+    pick_tool(&mut program, "ui/rows.gogo", PREVIEW.sample_rows, PREVIEW.no_rows, 3.0);
+    assert_eq!(rows(&mut program), (0, 0), "\"0 rows\"");
 }
 
 /// The look of a control (`widget Dot for=Radio`) shows as the body of
@@ -3700,10 +3797,10 @@ fn a_widgets_wrapping_text_wraps_at_the_previews_width() {
     assert!(about.h > Epx(40.0), "on more than one line: {about:?}");
 }
 
-/// A size, a turn, a count of rows, "Longer text", Reveal and a theme variant
-/// picked in one file's preview start the next preview opened, and the
-/// next run's; a preview already open keeps its own. A pick in a file
-/// with no theme variant keeps the variant picked.
+/// A size, a turn, a size class ("Layout"), a count of rows, "Longer text",
+/// Reveal and a theme variant picked in one file's preview start the next
+/// preview opened, and the next run's; a preview already open keeps its own. A
+/// pick in a file with no theme variant keeps the variant picked.
 ///
 /// Red when a new preview starts on the pane's size, upright, with 3 rows
 /// or the texts as written, a pick in one preview changes another one
@@ -3760,18 +3857,22 @@ fn a_new_preview_starts_as_the_last_was_picked() {
     assert_eq!(previewed(&mut program, "ui/a.gogo", "hello"), (None, Some("Hello".to_string())));
     let (screen, lit, rows, _) = tried(&mut program, "ui/a.gogo");
     assert!(screen != picked.0 && lit == [false; 4] && rows == 3, "a first run: the pane's size, upright, 3 rows");
-    for (tool, t) in [(PREVIEW.phone, 2.0), (PREVIEW.landscape, 3.0), (PREVIEW.ten_rows.node(), 4.0), (PREVIEW.longer_texts, 5.0)] {
-        let at: PointEpx = in_preview(&mut program, "ui/a.gogo", |_, host| rect(host.ui, tool).center()).expect("the file has a preview");
+    for (tool, t) in [(PREVIEW.phone, 2.0), (PREVIEW.landscape, 3.0), (PREVIEW.longer_texts, 4.0)] {
+        let at: PointEpx = tool_at(&mut program, "ui/a.gogo", tool);
         tap_at(&mut program, at, t);
         frame(&mut program, 1.0 / 60.0);
     }
+    pick_tool(&mut program, "ui/a.gogo", PREVIEW.sample_rows, PREVIEW.ten_rows, 5.0);
     assert_eq!(tried(&mut program, "ui/a.gogo"), picked, "picked in a's preview");
-    let dark: PointEpx = in_preview(&mut program, "ui/a.gogo", |_, host| rect(host.ui, host.ui.rows(PREVIEW.variants.node())[1]).center()).expect("the file has a preview");
-    tap_at(&mut program, dark, 5.5);
-    frame(&mut program, 1.0 / 60.0);
+    let dark: NodeId = in_preview(&mut program, "ui/a.gogo", |_, host| host.ui.rows(PREVIEW.variants.node())[1]).expect("the file has a preview");
+    pick_tool(&mut program, "ui/a.gogo", PREVIEW.variant, dark, 5.5);
     assert!(is_dark(&mut program), "dark picked in a's preview");
+    let class = |program: &mut Program<AppState>, path: &str| in_preview(program, path, |_, host| host.ui.child_page_class(PREVIEW.page)).expect("the file has a preview");
+    assert_eq!(class(&mut program, "ui/a.gogo"), None, "a first run: the class the size has");
+    pick_tool(&mut program, "ui/a.gogo", PREVIEW.laid_out_as, PREVIEW.lots_of_space, 5.8);
     open(&mut program, "ui/b.gogo");
     assert_eq!(tried(&mut program, "ui/b.gogo"), picked, "b's new preview starts as a's was picked");
+    assert_eq!(class(&mut program, "ui/b.gogo"), Some(ScreenClass::LotsOfSpace), "in the class picked too");
     let portrait: PointEpx = in_preview(&mut program, "ui/b.gogo", |_, host| rect(host.ui, PREVIEW.portrait).center()).expect("the file has a preview");
     tap_at(&mut program, portrait, 6.0);
     frame(&mut program, 1.0 / 60.0);
@@ -3786,6 +3887,7 @@ fn a_new_preview_starts_as_the_last_was_picked() {
     assert!(!reveals(&mut next), "a next run keeps Reveal off");
     let upright = ((Epx(412.0), Epx(915.0)), [true, false, true, true], 10, Some("Héllöhé".to_string()));
     assert_eq!(tried(&mut next, "ui/a.gogo"), upright, "a next run starts as picked last");
+    assert_eq!(class(&mut next, "ui/a.gogo"), Some(ScreenClass::LotsOfSpace));
     assert!(is_dark(&mut next), "the variant picked in a, kept through a pick in b, which has none");
 }
 
