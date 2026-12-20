@@ -2747,6 +2747,10 @@ For goal 5, PROPOSED by Claude, not agreed:
     - What is left is the side pane's rows (17 ms) and the five texts' own
       lines.
       - Timed part by part the same day: `docs/todo-perf.md`, PF19.
+      - NOW 2026-12-19, after PF19: one tiny file 60 ms, the five files 88,
+        with three folders open and 20 tabs behind them 97. Every case is in
+        the first table of `docs/todo-perf.md`; the five files under 60 ms
+        are LATER there (PF20).
 
     **RT8.14 Many thousand carets at once** (ASKED 2026-12-19, the user: "Fix
     the 28000 carpets perf too"): Ctrl+Shift+L in one line of 1 MB puts

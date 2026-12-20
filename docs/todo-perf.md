@@ -56,6 +56,35 @@ it costs today.
 
 ## Where a start's time goes today
 
+**Now: every case, measured 2026-12-19** at `5bc2ae5`, release, 1600 x 1000
+at 150 %, the user's PC (RTX 4070, Direct3D 12), with
+`scripts/start-times.ps1 -AsLeft`. In ms from the moment Windows made the
+process; the median of 10 starts, with the least and the most. "Before" is
+the same day's first round, before PF19's changes, on a PC that was about
+5 ms faster that hour (one tiny file): compare the steps over it.
+
+| Open | On screen | Over one tiny file | Before: on screen | Before: over it | The GPU's first frame |
+|---|---|---|---|---|---|
+| one tiny file | 60 (57 to 62) | | 55 | | 426 |
+| Todos and "Done" open, 57 todo files | 61 (56 to 63) | 1 | not measured | | 425 |
+| a picture of 4.2 MB | 61 (59 to 62) | 1 | 57 | 2 | 432 |
+| five tiny files side by side | 63 (60 to 67) | 3 | 58 | 3 | 426 |
+| 605 KB of Rust | 73 (68 to 76) | 13 | 67 | 12 | 426 |
+| 1 MB of JSON in one line | 75 (71 to 79) | 15 | 67, its text often later | 12 | 430 |
+| Markdown of 154 KB | 76 (74 to 80) | 16 | 70 | 15 | 433 |
+| a `.gogo` file beside its preview | 76 (71 to 81) | 16 | 82 | 27 | 430 |
+| five files side by side: the picture, the Rust, the JSON, the Markdown and the `.gogo` file | 88 (84 to 94) | 28 | 92 | 37 | 442 |
+| and three folders open in the side pane | 96 (90 to 99) | 36 | 100 | 45 | 444 |
+| and 20 tabs behind them | 97 (93 to 100) | 37 | 111 | 56 | 448 |
+
+- The picture itself shows about 40 ms after the window: it is read on a
+  thread (`docs/todo-richtext.md`, RT8.13).
+- One tiny file is no slower than before. Old and new in turns, the same
+  hour: 64 and 61 ms for PF19's changes, 58 and 57 for those after it.
+- The goal of the user's five files under 60 ms: PF20.
+
+The older measures:
+
 **Measured 2026-12-09 with `scripts/start-times.ps1` (PF1)**, release
 builds, the user's PC (RTX 4070, Direct3D 12). Every time is in ms from
 the moment Windows made the process; the median of 9 starts, with the
@@ -194,7 +223,8 @@ What is NOT the cost, by the same measures: a page's start is about
 | PF12: The first frames on Windows' software adapter, the graphics card's after | P1 | <span style='color:gray'>CUT</span> the user 2026-12-10, after trying it: "software adapter drag is super slow, stick to card"; was TODO the user's idea 2026-12-09; tried 2026-12-10: the page at 206 ms on the software adapter, 483 on the card; the switch is not built | DESIGN | no page until the card's driver has made its device, 240 ms and more |
 | PF17: Small rises in GitHub's perf counts, kept for the end of a round | P3 | <span style='color:red'>TODO</span> found 2026-12-12; kept for one pass at the end of a round (the user 2026-12-12: "add the item to tracker to review later and continue with next features") | MEASURE | nothing a user sees: a still frame 18 instructions slower, a page's open 267 |
 | PF18: Laying out a Markdown file with a table takes 6 ms at its first show | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-16: measured (the letters' hinting first, then the Markdown read); the read moved to the file's thread (`TextReader`, `set_read_text`); unhinted letters and letters on threads tried and CUT by the user | MEASURE | a project with such a file open comes on screen later, and a click on the file answers later |
-| PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-19: 17 ms sooner, the preview and the first screen of a long file in the first frame; the letters stay as they are (the user: "no, skip - ok as-is for now") | DESIGN | a window with many files open shows twice as late as one with a small file |
+| PF19: Five files and 20 tabs come on screen at 111 ms | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-19: 17 ms sooner, the preview and the first screen of a long file in the first frame; the letters stay as they are (the user: "no, skip - ok as-is for now"). What is left: PF20 | DESIGN | a window with many files open shows twice as late as one with a small file |
+| PF20: Five large files side by side come on screen at 88 ms, not under 60 | P3 | <span style='color:orange'>LATER</span> (the user, 2026-12-19: "Ok with five file perf for now, may revisit later") | DESIGN | a window with five large files shows 28 ms later than one with a small file |
 
 ## The pasted ideas, each checked against TurboDot
 
@@ -2008,18 +2038,33 @@ Read 2026-12-09 and found to be as fast as the pasted advice asks:
       and too much for the rest. What is left over one tiny file: the
       letters' first drawing, about 20 ms; the page with 25 tabs and its open
       folders, 5; the five texts, 7.
-  - ASKED 2026-12-19 (the user): "5 files - how can we get first paint under
-    60ms? Or is first paint unde already?" Not yet: 88 ms, where one small
-    file takes 57 (15 starts each). Five tiny files side by side took 58.
-    PROPOSED (Claude's; estimates, none was tried):
+  - Every case timed again, 2026-12-19: the first table of "Where a start's
+    time goes today". What is left is PF20.
+
+- P3 · <span style='color:orange'>LATER</span> · **PF20: Five large files side by side come on screen at 88 ms, not under 60.**
+  The user, 2026-12-19: "5 files - how can we get first paint under 60ms? Or
+  is first paint unde already?" Not yet: 88 ms, where one small file takes 60
+  and five tiny ones 63 (the first table of "Where a start's time goes
+  today").
+  Of the 28 ms: drawing each letter's shape for the first time about 20, the
+  five texts about 7, the rest not looked into.
+  USER SEES: a window with five large files shows 28 ms later than one with a
+  small file.
+  Check: the same timing, before and after.
+  DESIGN, confidence high for the times, low for the estimates below.
+  - PROPOSED 2026-12-19 (Claude's; estimates, none was tried):
     - A: the drawn letters are kept on the disk between starts, about 75 ms;
-      nothing looks different. The user skipped it on 2026-12-19.
+      nothing looks different. The file is thrown away when a font, a size or
+      the screen's scale changes. The user skipped it on 2026-12-19 (PF19).
     - B: the picked file's text first, the others after, 65 to 70 ms.
     - C: the window, its tabs and the side pane first, every file's text
       about 30 ms after, about 58 ms.
-    - A and C: 58 ms, the texts 15 to 20 ms after.
-    Recommended: A, and C only if the user likes the look, each tried in a
-    program of its own first. PENDING - the user's pick.
+    - A and C: about 58 ms, the texts 15 to 20 ms after.
+    Recommended: A, and C only if the user likes the look; each in a trial
+    program of its own first, timed and tried by eye. Letters without
+    hinting at first were tried and turned down by eye (PF18).
+  - The user, 2026-12-19: "Ok with five file perf for now, may revisit
+    later". No trial was built.
 
 - P2 · <span style='color:lightgreen'>DONE</span> · **PF18: Laying out a Markdown file with a table takes 6 ms at its first show.**
   Found 2026-12-16 with Storvald's open files (the master plan's MP8): the
