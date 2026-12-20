@@ -68,6 +68,7 @@ started again.
 | UP10: Rust that changes with no restart: the ways, and why not now | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | a change to Rust code costs the seconds of a build |
 | UP11: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
+| UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
 
 ## The points
 
@@ -286,3 +287,52 @@ started again.
   - Q4: Do other people get updates with no question, with a switch in Settings?
     Recommended: yes, from `stable`.
   - Q5: The order in UP11?
+
+- P1 · <span style='color:red'>TODO</span> · **UP13: The user's two flows: Storvald changes itself live, others press "Update".**
+  The user, 2026-12-20: "for the auto-update, I like this user flow: 1. for
+  me: run storvald.exe from somewhere. Be able to edit it's gogo files and
+  have the same storvald instant update. Possibly even after AI updates,
+  storvald reloads 2. for others: get storvald.exe e.g. from github or by
+  building rust locally in release. storvald.exe will show "update" button
+  with accent color on top-right, similar to VS code etc with instant update
+  when selected. do these sound reallistic or not really? issues/concerns?"
+  Answered 2026-12-20 (Claude): both are realistic; nearly all of it is
+  UP2 to UP9 already.
+  - **Flow 1, `.gogo` files.** A debug build already follows its pages'
+    files (`Reloader`, on only with `debug_assertions`). A program knows the
+    folder it was built from (`Built::folder`), so a release `storvald.exe`
+    built on this PC can follow it too, from wherever it runs; a downloaded
+    one has no such folder and follows nothing. An AI's save is a save: it
+    shows at once. A box added or removed is UP8; a change to Rust still
+    needs a build and a restart (UP5).
+  - **Flow 1, Rust.** "Build and restart" (UP5): 8 to 26 s for the build,
+    0.1 s for the restart. By itself after each change of the AI is
+    PROPOSED against: a restart in the middle of a sentence. Rather: the
+    button turns into "Restart: 3 changes built" and waits for a press, or
+    for the AI's turn to end.
+  - **Flow 2.** UP2 to UP4 and UP9, with the button in the title bar left
+    of the window's buttons, in the accent color. "Instant": downloaded and
+    checked beforehand, so the press costs the 0.1 s restart.
+  - Concerns, PROPOSED:
+    - A Claude that works inside Storvald ends with a restart: Storvald's
+      programs end with it (a job object). Either the keeper (UP6), or the
+      button asks first, as the window's X does (`at_work`).
+    - Your daily `storvald.exe` should not run from `target\release`: while
+      it runs, every release build fails there (the file is in use). It
+      lives in a folder of its own (`%LOCALAPPDATA%\Programs\Storvald`),
+      and "Build and restart" builds elsewhere and swaps it in (UP3).
+    - A page that compiles but breaks the window (the title bar gone, an
+      empty page) leaves no way to fix it from inside. A key that goes back
+      to the pages the program carries, and "Open beside" (UP5) for trying.
+    - A program built from source by someone else: GitHub's update would
+      throw away their changes. Updates are offered to GitHub's own builds
+      alone (a mark the workflow builds in); a build from source says
+      nothing, or "newer commits on GitHub".
+    - A newer version's files read by an older one, after "Go back": every
+      file Storvald keeps is read as `last_look` is, forgetting what it does
+      not know rather than losing the rest.
+    - Not free everywhere: an unsigned program downloaded on Windows meets
+      SmartScreen once, and Smart App Control refuses it on PCs where it is
+      on; macOS refuses a downloaded program that Apple did not check, and
+      that check costs a paid account (MP18).
+
