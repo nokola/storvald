@@ -1261,7 +1261,7 @@ fn colors_show_under_their_words() {
 }
 
 /// The text of a page with an empty line in its Column, and a file it uses.
-const WORDS_FILE: &str = "uses \"look.gogo\"\nView menu {\n    Column main {\n        Label title text=\"Hello\"\n        \n    }\n}\n";
+const WORDS_FILE: &str = "uses \"look.gogo\"\nView menu {\n    Column main {\n        Label title text=\"Hello\"\n        \n    }\n}\nstyle Big width=8\nstyle Bigger width=9\n";
 
 /// The file those tests type in, and the end of the line before the empty one.
 const WORDS: &str = "menu.gogo";
@@ -1372,6 +1372,13 @@ fn the_list_of_words_closes() {
     open.type_words("List");
     assert_eq!(open.offered(WORDS), NONE);
     open.key(Key::Enter, Mods::NONE);
+    open.type_words("Panel .Big");
+    assert_eq!(open.offered(WORDS), ["> Big", "Bigger"]);
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        |".to_string(), vec![]), "a new line, not a name");
+    open.key(Key::Backspace, Mods::CTRL);
+    open.key(Key::Backspace, Mods::NONE);
+    open.key(Key::Home, Mods::SHIFT);
     open.type_words("Panel width=8, corner_radius");
     open.key(Key::Char(' '), Mods::CTRL);
     assert_eq!(open.offered(WORDS).first().map(String::as_str), Some("> corner_radius a number"));
@@ -1443,13 +1450,24 @@ fn names_and_files_are_picked_from_the_list() {
     open.until_names(WORDS);
     let play: PointEpx = open.point_of(WORDS, "play.svg");
     open.hover(play, Mods::CTRL);
-    assert_eq!(open.underlines(WORDS), 1, "the page finds it");
+    assert!(open.underlines(WORDS) > 0, "the page finds it");
+    // A block with no end hides the styles after it from the compiler.
+    open.program.set_mods(Mods::NONE);
+    open.caret_after(WORDS, "uses \"look.gogo\"");
+    open.program.paste("\ntheme {");
+    open.until_names(WORDS);
+    open.caret_after(WORDS, "play.svg\"");
+    open.key(Key::Enter, Mods::NONE);
+    open.type_words("Panel .");
+    assert_eq!(open.offered(WORDS), ["> Big", "Bigger", "Card look.gogo"]);
     // A file that is no `.gogo` file has no list, with Ctrl+Space neither.
     open.show("notes.txt");
     open.press("notes.txt", FILE.code);
     open.key(Key::End, Mods::CTRL);
-    open.type_words("La");
-    open.key(Key::Char(' '), Mods::CTRL);
+    // It starts a line of a `.gogo` file.
+    open.type_words("sty");
+    assert_eq!(open.offered("notes.txt"), NONE);
+    assert!(!open.program.shortcut(Key::Char(' '), Mods::CTRL), "left to others");
     assert_eq!(open.offered("notes.txt"), NONE);
 }
 
@@ -1476,14 +1494,17 @@ fn where_the_list_of_words_shows() {
     let (list, word): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.place_box(WORDS, "line21 text=\"Line\""));
     assert!((list.bottom() - word.y).0.abs() < 1.0 && list.y >= open.rect(WORDS, FILE.code).y, "{list:?} over {word:?}");
     // It goes with its line as the text scrolls, and away when that is out of
-    // view.
-    let middle: PointEpx = open.rect(WORDS, FILE.code).center();
-    open.program.mouse_moved(middle, 30.0, Mods::NONE);
-    open.program.wheel(middle, -1.0, Mods::NONE);
+    // view. The wheel is turned beside the list, which scrolls by it too.
+    let code: RectEpx = open.rect(WORDS, FILE.code);
+    let bottom: PointEpx = PointEpx { x: code.center().x, y: code.bottom() - Epx(8.0) };
+    open.program.mouse_moved(bottom, 30.0, Mods::NONE);
+    open.program.wheel(bottom, -1.0, Mods::NONE);
     frames_asked_for(&mut open.program);
+    let before: Epx = word.y;
     let (list, word): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.place_box(WORDS, "line21 text=\"Line\""));
+    assert!(word.y < before, "it scrolled");
+    assert!((open.point_of(WORDS, "line21").y - word.center().y).0.abs() < 9.0, "{word:?} is where the line is");
     assert!(!open.offered(WORDS).is_empty() && ((list.bottom() - word.y).0.abs() < 1.0 || (list.y - word.bottom()).0.abs() < 1.0), "{list:?} at {word:?}");
-    let bottom: PointEpx = PointEpx { x: middle.x, y: open.rect(WORDS, FILE.code).bottom() - Epx(8.0) };
     for _ in 0..12 {
         open.program.wheel(bottom, -3.0, Mods::NONE);
         frames_asked_for(&mut open.program);

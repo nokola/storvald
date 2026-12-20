@@ -251,7 +251,7 @@ impl FilePage {
     /// Puts the list under the word typed, its words below each other, or over
     /// that line where there is more room, inside the text. Closes it when the
     /// word is scrolled out of view.
-    pub(super) fn place_words(&mut self, host: &mut Host<AppState>) {
+    fn place_words(&mut self, host: &mut Host<AppState>) {
         let Some(open) = &self.completing.open else { return };
         let place: SourceByte = SourceByte(open.list.bytes.start);
         let Some((word, text)) = host.place_box(NAMES.code, place).zip(host.ui.layout().map(|layout| layout.rect(NAMES.code))) else {

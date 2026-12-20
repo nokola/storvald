@@ -1125,8 +1125,6 @@ impl Page<AppState> for FilePage {
         self.follow_file(host, wait);
         self.find_again(host);
         self.follow_ctrl(host);
-        // The text may have scrolled under it.
-        self.place_words(host);
         self.keep_in_time(host, dt_sec);
     }
 
