@@ -1,4 +1,4 @@
-# `slide_frame` at commit a2b9d6d44883db3c075309311f4cb137f46bd7a5: instructions by function, 2852 in all.
+# `slide_frame` at commit 81876520cfb903cdb7e268d0b7396620074b38b6: instructions by function, 2852 in all.
 # A function's own code only: what it calls is counted at the called function.
 386 <turbodot::program::Program<storvald_perf::AppState>>::frame
 341 <gogo_ui::runtime::Runtime>::tick
