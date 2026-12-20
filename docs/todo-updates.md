@@ -346,101 +346,73 @@ started again.
 
 ## Draft for the docs: how Storvald updates itself
 
-Written 2026-12-20 from the decisions in UP12 and UP13, for the docs of the
-day it is built. Nothing of it is built yet.
+Written 2026-12-20 for the docs of the day it is built; nothing of it is
+built yet. The user, 2026-12-20, of a longer draft: "too complicated", with
+a short version of their own; this is that version, with the Update button
+named.
 
-Storvald is one file, `storvald.exe`. You can bring it up to date in three
-ways: take a new version from GitHub, build your own from Storvald's
-sources, or change one of its pages and see the change at once.
+**How Storvald updates itself**
 
-### Keep storvald.exe in a folder of its own
+Storvald is one file, `storvald.exe`. You can download it from GitHub or
+build your own from Storvald's sources. When a new version is ready, an
+**Update** button appears at the top right. Press it, and Storvald restarts
+as you left it, terminals and Claude sessions included. A Storvald you build
+yourself doesn't show the button.
 
-Put `storvald.exe` where you can write, such as
-`%LOCALAPPDATA%\Programs\Storvald`. Storvald replaces its own file when it
-updates. If it runs from a folder it cannot write to, it tells you so and
-offers to move itself.
+**Skills and rules update on their own**
 
-### Get the new version from GitHub
+Storvald's own skills and rules update in the background, with no restart.
+A Claude session picks them up when it starts, never in the middle of one.
+Under "Skills & rules" you can see what changed and go back to the previous
+version.
 
-Each time a push to Storvald's `main` passes its tests, GitHub builds
-Storvald and puts it on the repository's releases page. You can follow one
-of two channels:
+## Draft for the docs of people who work on Storvald itself
 
-- **Stable**: the versions the maintainer marks as ready. This is the
-  default.
-- **Edge**: every push that passes its tests, about 20 minutes after it.
+Written 2026-12-20, moved out of the page above: what matters to someone who
+changes Storvald (UP5, UP6, UP8). Nothing of it is built yet.
 
-A few seconds after its window shows, at most once every six hours,
-Storvald looks for a new version. It downloads one in the background and
-checks its signature. Then an **Update** button shows in the title bar,
-left of the window's buttons.
+**Run your Storvald from a folder of its own**
 
-Press **Update** when it suits you. Storvald restarts in about a tenth of a
-second and opens as you left it: your tabs, your files, what you typed and
-did not save. Your terminals and your Claude sessions go on where they
-were. If you never press it, your next start is the new version.
+Run your daily `storvald.exe` from a folder of its own, such as
+`%LOCALAPPDATA%\Programs\Storvald`, not from `target\release`: while it runs
+there, every release build fails, because its file is in use.
 
-You can change this in Settings, under Updates:
+**Build Storvald from inside Storvald**
 
-- install updates, only tell you of them, or never look;
-- Stable or Edge;
-- go back to the version before, for a day after an update.
-
-### Build Storvald yourself
-
-Open Storvald's repository as a project. Storvald knows its own sources,
-and its title bar gets two buttons:
+Open Storvald's repository as a project. Storvald recognizes its own
+sources, and its title bar gets two buttons:
 
 - **Build and restart** builds Storvald (8 to 26 seconds after a small
-  change), checks that the new program starts, puts it in the place of the
-  one that runs, and restarts.
-- **Open beside** builds it too, but opens it in a second window, on a copy
+  change). It checks that the new program starts, swaps it in for the
+  running one, and restarts.
+- **Open beside** builds it too, but opens it in a second window with a copy
   of your data. The Storvald you work in stays as it is, so a change that
   breaks something never costs you your editor.
 
-Storvald builds in a folder of its own, so a build in one of your
-terminals is never blocked by the program that runs. If the build fails,
-you see its errors with a link to each line, and nothing restarts.
+Storvald builds in a folder of its own, so the running program never blocks
+a build in one of your terminals. If the build fails, you see its errors
+with a link to each line, and nothing restarts.
 
-You can ask Claude to do it too: "change the tab's color, build it, show
-me". When Claude has built a change, the button says so ("Restart: 3
-changes built"). Storvald restarts when you press it, never in the middle
-of your work.
+You can also ask Claude: "change the tab's color, build it, show me". When
+Claude has built a change, the button says so ("Restart: 3 changes built").
+Storvald restarts only when you press it, never in the middle of your work.
 
-A Storvald you built yourself takes no updates from GitHub: they would
-replace your changes.
-
-### Change a page and see it at once
+**Change a page and see it at once**
 
 With Storvald's repository open, save any `.gogo` file in
-`crates/storvald/ui/`, yourself or through Claude. The Storvald that runs
+`crates/storvald/ui/`, yourself or through Claude. The running Storvald
 shows the change at once, with no build. If the file has an error, Storvald
-keeps the page as it was and shows you the error.
+keeps the page as it was and shows you the error. A change to Rust code
+needs **Build and restart**.
 
-A change to Rust code needs **Build and restart**.
+If a change leaves you no way to fix it from inside Storvald, for example
+the title bar is gone, you can press a key to return to the pages built into
+the program. Which key is still to be decided.
 
-If a change leaves you without a way to fix it (the title bar is gone, a
-page is empty), press a key to go back to the pages built into the program.
-(Which key: to be decided.)
+**Your terminals and Claude sessions survive a restart**
 
-### Your terminals and Claude sessions outlive a restart
-
-With your first terminal or Claude session, Storvald starts a small second
-process, the keeper. It holds your terminals and Claude's sessions. When
-Storvald restarts, for an update or a build, the new window finds the keeper
-and goes on with every terminal, in the middle of a line. When you close
-Storvald for good, it asks first if something is at work, as it does today,
-and the keeper ends with it.
-
-### Skills and rules update on their own
-
-Storvald's own skills and rules update in the background, with no restart.
-A Claude session gets them when it starts, never in the middle of one. Under
-"Skills & rules" you can see what changed, and take the version before.
-
-### What you can do now
-
-- Press **Update** to take a new version in a tenth of a second.
-- Build your own Storvald, and try a change beside the one you work in.
-- Change a page and see it at once, by hand or through Claude.
-- Restart without losing a terminal or a conversation.
+When you open your first terminal or Claude session, Storvald starts a small
+second process, the keeper, which runs them. When Storvald restarts, the new
+window reconnects to the keeper and carries on with every terminal, even
+mid-line. When you close Storvald for good, it first asks if something is
+still at work, and the keeper ends with it.
