@@ -9,34 +9,34 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-21T04:18:25Z, commit [34d8617](https://github.com/nokola/storvald/commit/34d8617042bf56c965d0a35d055e655d7000ca6a), rustc 1.100.1, machine `github-ubuntu26`. 410 runs so far.
+2026-12-21T13:03:26Z, commit [34d8617](https://github.com/nokola/storvald/commit/34d8617042bf56c965d0a35d055e655d7000ca6a), rustc 1.100.1, machine `github-ubuntu26`. 411 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,252,606 | -0.0 % | 3,323 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 788,043 | +0.0 % | 248 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 180,448 | +0.0 % | 69 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,117,404 | -0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,806,750 | +0.0 % | 2,563 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,063,794 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,794,120 | -0.0 % | 2,557 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,252,604 | -0.0 % | 3,323 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 787,921 | -0.0 % | 248 | 6 | 8 |
+| `open_controls_page` | tap that opens the controls page: page is made | 180,384 | -0.0 % | 69 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,117,324 | -0.0 % | 386 | 115 | 192 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,806,686 | -0.0 % | 2,563 | 0 | 0 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,062,978 | -0.0 % | 1,009 | 413 | 710 |
+| `open_list_page_again` | same tap, at page's second open | 1,794,152 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,258,635 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,702,191 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,171 | +0.0 % | 0 | 0 | 0 |
 | `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 117,415 | +0.0 % | 0 | 0 | 0 |
-| `scroll_step` | finger pans the list one step, and the frame after | 3,351,373 | +0.0 % | 0 | 0 | 0 |
+| `scroll_step` | finger pans the list one step, and the frame after | 3,351,349 | -0.0 % | 0 | 0 | 0 |
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 62,480 | +0.0 % | 0 | 0 | 0 |
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,647,103 | +0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,498,195 | -0.0 % | 2 | 436 | 718 |
-| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 539,238 | +0.0 % | 0 | 0 | 0 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,498,195 | +0.0 % | 2 | 436 | 718 |
+| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 539,236 | -0.0 % | 0 | 0 | 0 |
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,214,130 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,903 | +0.0 % | 3 | 0 | 2 |
-| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,836,687 | +0.0 % | 842 | 2 | 4 |
-| `letter_typed` | letter is typed into the middle of that code, and the frame after | 822,701 | -0.0 % | 53 | 0 | 2 |
-| `line_typed` | Enter is pressed there, and the frame after | 1,463,234 | -0.0 % | 50 | 0 | 2 |
+| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,836,637 | -0.0 % | 842 | 2 | 4 |
+| `letter_typed` | letter is typed into the middle of that code, and the frame after | 822,701 | +0.0 % | 53 | 0 | 2 |
+| `line_typed` | Enter is pressed there, and the frame after | 1,463,242 | +0.0 % | 50 | 0 | 2 |
 | `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 196,073,253 | +0.0 % | 109 | 0 | 2 |
 | `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 2,837,156,335 | +0.0 % | 3,020 | 0 | 0 |
-| `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,229,045 | +0.0 % | 117 | 0 | 2 |
+| `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,228,881 | -0.0 % | 117 | 0 | 2 |
 | `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 91,788,659 | +0.0 % | 0 | 0 | 0 |
 | `slide_frame` | frame while the controls page slides in | 2,801 | +0.0 % | 0 | 0 | 0 |
 | `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 108,956 | +0.0 % | 0 | 0 | 0 |

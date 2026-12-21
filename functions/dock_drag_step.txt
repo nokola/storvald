@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit 34d8617042bf56c965d0a35d055e655d7000ca6a: instructions by function, 539238 in all.
+# `dock_drag_step` at commit 34d8617042bf56c965d0a35d055e655d7000ca6a: instructions by function, 539236 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -16,7 +16,7 @@
 8798 <gogo_ui::layout::LookCopy>::follow
 6681 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 6177 gogo_ui::runtime::push_tail
-4180 __memcpy_avx_unaligned_erms
+4178 __memcpy_avx_unaligned_erms
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1758 gogo_ui::runtime::settle_seats
 1728 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
