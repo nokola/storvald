@@ -193,6 +193,12 @@ started again.
     `update_check::tests::a_newer_build_is_downloaded_checked_and_waits`
     (a server on the test's own PC).
     PENDING - the start's time with a real look, once a release exists.
+  - Timed 2026-12-20 (`start_lines`, 4 rounds of 8 starts, turn about), the
+    version before the update work (`92f54e3`) against `8187652` with the
+    keeper, the look for updates and the rules and skills of UP7: on screen
+    with one file 64.0 against 64.3 ms, with five files 96.5 against 95.8,
+    with the kept look 62.8 against 63.0 (round medians, averaged). Within
+    the 2 ms the rounds spread: a start costs the same.
 
 - P1 · <span style='color:red'>TODO</span> · **UP5: Storvald builds itself, and restarts or opens beside.**
   With Storvald's own sources open as a project, Storvald knows them for its
