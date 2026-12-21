@@ -90,7 +90,9 @@ fn with_chat(place: &Place, name: &str) -> (Program<AppState>, String) {
     let mut program: Program<AppState> = place.start_and_look();
     start_session_by(&mut program, &RowKey::NewSession, name);
     let [session] = place.sessions().try_into().expect("one session's folder");
-    until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()));
+    // Its page says so once it has read the chat's file, on a thread: a few
+    // frames later on a busy machine.
+    until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()) && is_there(program, &session, CHAT.nothing_said));
     (program, session)
 }
 
@@ -137,11 +139,12 @@ fn a_new_session_is_a_chat() {
     assert!(is_there(&program, &session, CHAT.nothing_said) && !is_there(&program, &session, CHAT.stop) && !is_there(&program, &session, CHAT.question));
 
     say(&mut program, "Make the boss\nfire rings");
-    assert_eq!(claude.messages(), ["Make the boss\nfire rings"], "Enter sends, Shift+Enter starts a line");
     assert_eq!(talk(&program, &session), "> Make the boss  \n> fire rings");
     assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some(""), "the box is empty again");
     assert!(is_there(&program, &session, CHAT.stop) && !is_there(&program, &session, CHAT.nothing_said));
     assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+    // Enter sends, Shift+Enter starts a line. Claude hears it on a thread.
+    until(&mut program, |_| claude.messages() == ["Make the boss\nfire rings"]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
     say(&mut program, "   ");
     assert_eq!(claude.messages().len(), 1, "nothing to say");
@@ -354,7 +357,7 @@ fn a_message_waits_for_the_turn_to_end() {
     say(&mut program, "Third");
     assert_eq!(label(&program, &session, CHAT.waits), "2 messages go when Claude is done.");
     assert_eq!(talk(&program, &session), "> First\n\nI will");
-    assert_eq!(claude.messages(), ["First"]);
+    until(&mut program, |_| claude.messages() == ["First"]);
     for line in reply("I will do it.") {
         claude.say(line);
     }

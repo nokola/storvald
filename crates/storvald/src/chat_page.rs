@@ -121,14 +121,45 @@ pub struct ChatPage {
     look: Look,
     /// What Claude asks with choices; nothing asked while it asks none.
     choices: Choices,
-    /// The talk's end shows, and stays in view as it grows: the person did
-    /// not scroll back in it.
-    is_at_end: bool,
+    end: TalkEnd,
+    /// The box to write in takes the keyboard after the next layout.
+    is_keyboard_due: bool,
+}
+
+/// Whether a talk's end stays in view as the talk grows: until the person
+/// scrolls back in it.
+struct TalkEnd {
+    is_in_view: bool,
     /// How far the talk was scrolled, and could be, at the frame before.
     scrolled: Epx,
     range: Epx,
-    /// The box to write in takes the keyboard after the next layout.
-    is_keyboard_due: bool,
+}
+
+impl Default for TalkEnd {
+    fn default() -> TalkEnd {
+        TalkEnd { is_in_view: true, scrolled: Epx::ZERO, range: Epx::ZERO }
+    }
+}
+
+impl TalkEnd {
+    /// Takes how far the talk is `scrolled` in this frame, and can be
+    /// (`range`). `has_news`: as `ChatPage::stay_at_end` has it.
+    ///
+    /// Returns whether the talk is to be scrolled to its end.
+    fn is_to_be_shown(&mut self, scrolled: Epx, range: Epx, has_news: bool) -> bool {
+        /// Less than this from the end is at the end.
+        const SLACK: Epx = Epx(2.0);
+        let is_at_end: bool = scrolled >= range - SLACK;
+        // A shorter range moves a talk at its end back too: that was not the
+        // person.
+        let has_gone_back: bool = scrolled < self.scrolled - SLACK && range >= self.range - SLACK;
+        self.is_in_view = is_at_end || (self.is_in_view && !has_gone_back);
+        // Never past the end, where the page itself scrolls to
+        // (`PAST_THE_END`): the layout puts that back, to the start for a talk
+        // not laid out yet, and it would look like the person's doing.
+        (self.scrolled, self.range) = (scrolled.min(range), range);
+        self.is_in_view && (!is_at_end || (has_news && range == Epx::ZERO))
+    }
 }
 
 impl ChatPage {
@@ -136,7 +167,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, reading: None, shown: 0, look: Look::default(), choices: Choices::default(), is_at_end: true, scrolled: Epx::ZERO, range: Epx::ZERO, is_keyboard_due }
+        ChatPage { folder, session, chat: None, reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -212,16 +243,7 @@ impl ChatPage {
     /// it was scrolled there: one whose text fits keeps its start in view, at
     /// the first line too many and when a question takes of its room.
     fn stay_at_end(&mut self, host: &mut Host<AppState>, has_news: bool) {
-        /// Less than this from the end is at the end.
-        const SLACK: Epx = Epx(2.0);
-        let (scrolled, range): (Epx, Epx) = (host.ui.scroll_of(NAMES.talk).y, host.ui.scroll_range(NAMES.talk).y);
-        let is_at_end: bool = scrolled >= range - SLACK;
-        // A shorter range moves a talk at its end back too: that was not the
-        // person.
-        let has_gone_back: bool = scrolled < self.scrolled - SLACK && range >= self.range - SLACK;
-        self.is_at_end = is_at_end || (self.is_at_end && !has_gone_back);
-        (self.scrolled, self.range) = (scrolled, range);
-        if self.is_at_end && (!is_at_end || (has_news && range == Epx::ZERO)) {
+        if self.end.is_to_be_shown(host.ui.scroll_of(NAMES.talk).y, host.ui.scroll_range(NAMES.talk).y, has_news) {
             host.ui.set_scroll(NAMES.talk, PAST_THE_END);
         }
     }
@@ -425,6 +447,33 @@ impl Page<AppState> for ChatPage {
 mod tests {
     use super::*;
     use crate::agent::Choice;
+
+    /// A chat read a moment after its page is there is scrolled to its end
+    /// before it is laid out, which puts it at its start: its end shows once
+    /// it is.
+    ///
+    /// Red when that is taken for the person scrolling back, and the chat
+    /// stays at its start.
+    #[test]
+    fn a_talk_laid_out_late_shows_its_end() {
+        let mut end: TalkEnd = TalkEnd::default();
+        assert!(end.is_to_be_shown(PAST_THE_END.y, Epx::ZERO, true));
+        assert!(end.is_to_be_shown(Epx::ZERO, Epx(500.0), false), "laid out now");
+        assert!(!end.is_to_be_shown(Epx(500.0), Epx(500.0), false), "there");
+        assert!(end.is_to_be_shown(Epx(500.0), Epx(620.0), true), "it grew");
+    }
+
+    /// Red when a chat jumps to its end while the person reads further up, or
+    /// does not stay at it once they are back.
+    #[test]
+    fn a_talk_scrolled_back_stays_where_it_is() {
+        let mut end: TalkEnd = TalkEnd::default();
+        assert!(!end.is_to_be_shown(Epx(500.0), Epx(500.0), false));
+        assert!(!end.is_to_be_shown(Epx(300.0), Epx(500.0), false), "the person scrolled");
+        assert!(!end.is_to_be_shown(Epx(300.0), Epx(620.0), true), "it grew");
+        assert!(!end.is_to_be_shown(Epx(620.0), Epx(620.0), false), "back at the end");
+        assert!(end.is_to_be_shown(Epx(620.0), Epx(700.0), true), "it grew");
+    }
 
     /// Words the person wrote answer what has nothing picked. With something
     /// picked for each question they are told after the last, so none is lost.

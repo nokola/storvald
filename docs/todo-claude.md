@@ -117,6 +117,7 @@ sub-line.
 | CL62 | A shell at rest can count as at work | <span style='color:red'>TODO</span>, small |
 | CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
+| CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 
 ## How Storvald runs Claude Code
 
@@ -1648,6 +1649,23 @@ user's PC:
     `scripts/start-times.ps1` in four rounds of 8: 91, 92, 92, 92 ms before,
     91, 92, 90, 93 after.
   - PENDING - the user's eyes on it.
+
+- <span style='color:lightgreen'>DONE</span> **CL65: A chat can open at its start, not its end.**
+  FOUND 2026-12-20 by GitHub's Windows tests, on a push that changed a
+  tracker alone (run 432, `a_recorded_talk_shows_and_is_kept`); it stopped
+  that build's publish.
+  Why: a chat whose text is read a moment late is scrolled "past the end"
+  before it is laid out, and the page kept that number as the place it had
+  been at. The layout then puts the talk at its start, which looked like the
+  person scrolling back, and the end was never shown.
+  USER SEES: on a busy PC, a chat opened again shows its first words.
+  - FIXED 2026-12-20: the page never keeps a place past the end
+    (`chat_page::TalkEnd`). Tests: `a_talk_laid_out_late_shows_its_end`,
+    `a_talk_scrolled_back_stays_where_it_is`; two red checks went red.
+    The chat tests also looked for a message before the stand-in for Claude
+    had it, and typed before the chat had read its file: they wait now.
+    Under load, four at a time, 14 of 60 runs of `tests/chat.rs` failed
+    before.
 
 ## Questions for the user
 
