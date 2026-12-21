@@ -553,6 +553,19 @@ started again.
     until the next update, not a day (simpler, and always one step back).
     PENDING - a newer build than the one gone back to is offered again at
     the next look; a new key needs a release signed with the old one.
+  - The user asked, 2026-12-20: "should we put the .sig signature in the
+    .json directly? pros/cons?" PROPOSED (Claude): yes, before the first
+    `stable`. The signature as the file's first line, the signed text after
+    it: `latest.json` and `system.json` each one file. Every look then
+    checks what it reads with one download, where today it reads the list
+    unchecked to find nothing new; a list and its signature can't be
+    uploaded out of step (`system.yml` uploads them one after the other);
+    two files fewer on the release. Not a signature field inside the JSON:
+    a signature over JSON needs the same bytes on both sides, which
+    `serde_json` and `printf` don't promise. The files' `sed` reads still
+    work: the first line holds no `"build"`. Cost: the program's read, both
+    publish paths, the test lists signed again; builds 427 and after take
+    no update from a release made so. Asked: go or not.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
