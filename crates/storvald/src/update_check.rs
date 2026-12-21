@@ -1,20 +1,20 @@
 //! Storvald looks for a new version on GitHub (docs/todo-updates.md/UP4, UP9).
 //!
 //! A program GitHub built carries its build's number (`BUILD`). Once its window
-//! shows, and every six hours after, it downloads the list of the newest
-//! version (`latest.json`, under 2 KB) from the release the settings name,
-//! `stable` or `edge`: that alone, when the list names nothing newer than what
-//! runs. Otherwise the list's signature too: a list signed with another key is
-//! thrown away, as the program carries the public half of Storvald's
-//! (`PUBLIC_KEY`). When the list's build is newer, the zip of the program for
-//! this system is downloaded on the same thread, its size and SHA-256 checked,
-//! and the program in it (`unzip`) waits beside the running one
-//! (`OwnProgram::prepare`): the title bar shows Update.
+//! shows, and every six hours after, it downloads the newest numbers
+//! (`latest.version.txt`, 32 bytes) from the release the settings name,
+//! `stable` or `edge`: that alone, when neither is newer than what runs.
+//! Otherwise the release's list too (`latest.jsonl`), signed: one signed with
+//! another key is thrown away, as the program carries the public half of
+//! Storvald's (`PUBLIC_KEY`). When the list's build is newer, the zip of the
+//! program for this system is downloaded on the same thread, its size and
+//! SHA-256 checked, and the program in it (`unzip`) waits beside the running
+//! one (`OwnProgram::prepare`): the title bar shows Update.
 //!
-//! The same look takes the release's rules and skills (`system.json`, signed
-//! as the list is) when the list names a version of them newer than the ones
-//! in use (`system_set::Sets::would_take`, docs/todo-updates.md/UP7). A look's
-//! downloads share one client, and so its connections.
+//! The list holds the release's rules and skills too, and the same look takes
+//! them when they are newer than the ones in use (`system_set::Sets::take`,
+//! docs/todo-updates.md/UP7). A look's downloads share one client, and so its
+//! connections. What writes both files: `scripts/release-list.py`.
 //!
 //! A program built by a person carries no number and takes no update: one
 //! would throw away their changes. Nor does one whose own sources are open,
@@ -29,7 +29,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::session_watch::Wake;
@@ -40,8 +39,8 @@ use crate::update::OwnProgram;
 /// built.
 pub const BUILD: Option<&str> = option_env!("STORVALD_BUILD");
 
-/// The public half of the key `latest.json` is signed with
-/// (`scripts/publish-release.sh`): ed25519.
+/// The public half of the key `latest.jsonl` is signed with
+/// (`scripts/sign.sh`): ed25519.
 const PUBLIC_KEY: [u8; 32] = [0x6d, 0x69, 0x9f, 0x74, 0xf7, 0x13, 0xe5, 0xb0, 0x48, 0x91, 0x65, 0x19, 0x64, 0x99, 0xcd, 0x05, 0x28, 0x1f, 0x13, 0xc6, 0x6e, 0xe6, 0x6e, 0xbb, 0x3b, 0x33, 0x79, 0x22, 0x42, 0xd3, 0x7f, 0xfc];
 
 /// How often Storvald looks, at most: a few times a day.
@@ -50,22 +49,64 @@ const LOOK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// The file in the data folder that says when Storvald looked last.
 const FILE_NAME: &str = "updates.json";
 
-/// The largest list and program a download takes: more is a mistake.
-const LONGEST_LIST: u64 = 64 * 1024;
-const LONGEST_SET: u64 = 4 * 1024 * 1024;
+/// The largest numbers, list and program a download takes: more is a mistake.
+const LONGEST_NEWEST: u64 = 4 * 1024;
+const LONGEST_LIST: u64 = 4 * 1024 * 1024;
 const LONGEST_PROGRAM: u64 = 512 * 1024 * 1024;
 
-/// What `latest.json` says.
+/// The newest numbers of a release, as `latest.version.txt` says them:
+/// `program: 428` and `system: 1797815792`, a line each.
+///
+/// Needed so a look downloads next to nothing while nothing is newer, however
+/// much the list holds. They are not signed: they only say whether the list
+/// is worth a download, and nothing is taken but from the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Newest {
+    build: u64,
+    set_version: u64,
+}
+
+impl Newest {
+    /// Reads `text`. A line with another name is passed over: a later
+    /// release may say more.
+    ///
+    /// Returns the numbers; or which one is missing.
+    fn read(text: &[u8]) -> Result<Newest, String> {
+        let text: String = String::from_utf8_lossy(text).into_owned();
+        let number = |name: &str| -> Result<u64, String> {
+            let said = text.lines().filter_map(|line| line.split_once(':')).find(|(said, _)| *said == name);
+            said.and_then(|(_, number)| number.trim().parse().ok()).ok_or_else(|| format!("latest.version.txt has no number for {name}"))
+        };
+        Ok(Newest { build: number("program")?, set_version: number("system")? })
+    }
+}
+
+/// What `latest.jsonl` says: its first line, and the rules and skills of a
+/// line below it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Published {
     pub version: String,
     pub build: u64,
     pub commit: String,
-    /// The version of the rules and skills in the release's `system.json`.
-    pub set_version: u64,
     /// The zip of the program for each system (`this_system`), the program
     /// alone in it (`scripts/zip-program.py`).
-    pub zips: BTreeMap<String, PublishedFile>,
+    pub programs: BTreeMap<String, PublishedFile>,
+    #[serde(skip)]
+    pub system: Option<system_set::Published>,
+}
+
+/// A line of `latest.jsonl` below the first: the rules and skills, or
+/// something a later release says, which is passed over.
+#[derive(Deserialize)]
+struct FurtherLine {
+    system: Option<system_set::Published>,
+}
+
+/// A line at the end of `latest.jsonl`: a signature, in hex, over every byte
+/// above the first such line.
+#[derive(Deserialize)]
+struct SignatureLine {
+    signature: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -98,21 +139,41 @@ pub fn own_build() -> Option<u64> {
     BUILD?.parse().ok()
 }
 
-/// Reads `list`, when `signature` is the signature of Storvald's key over it.
+/// Reads the list `latest.jsonl`, when one of the signatures at its end is
+/// Storvald's key's over all that stands above them.
+///
+/// More than one signature stands there while the key changes: a program
+/// knows the old key or the new one.
 ///
 /// Returns what it says; or why it is not taken.
-pub fn checked_list(list: &[u8], signature: &[u8]) -> Result<Published, String> {
-    checked(list, signature, "latest.json")
+pub fn checked_list(list: &[u8]) -> Result<Published, String> {
+    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+    // JSON has no line end inside a text, so this is the start of a line.
+    const SIGNATURE: &[u8] = b"\n{\"signature\":";
+    let signed: usize = 1 + list.windows(SIGNATURE.len()).position(|part| part == SIGNATURE).ok_or("latest.jsonl has no signature")?;
+    let (said, signatures): (&[u8], &[u8]) = list.split_at(signed);
+    let is_storvalds = |line: &[u8]| {
+        let signature: Option<Vec<u8>> = serde_json::from_slice(line).ok().and_then(|line: SignatureLine| of_hex(&line.signature));
+        signature.is_some_and(|signature| UnparsedPublicKey::new(&ED25519, &PUBLIC_KEY).verify(said, &signature).is_ok())
+    };
+    if !signatures.split(|&byte| byte == b'\n').any(is_storvalds) {
+        return Err("latest.jsonl: its signature is not Storvald's".to_string());
+    }
+    let wrong = |e: serde_json::Error| format!("latest.jsonl: {e}");
+    let mut lines = said.split(|&byte| byte == b'\n').filter(|line| !line.is_empty());
+    let mut published: Published = serde_json::from_slice(lines.next().unwrap_or_default()).map_err(wrong)?;
+    for line in lines {
+        let further: FurtherLine = serde_json::from_slice(line).map_err(wrong)?;
+        if further.system.is_some() {
+            published.system = further.system;
+        }
+    }
+    Ok(published)
 }
 
-/// Reads the file `name`, `bytes`, when `signature` is the signature of
-/// Storvald's key over it.
-///
-/// Returns what it says; or why it is not taken.
-fn checked<T: DeserializeOwned>(bytes: &[u8], signature: &[u8], name: &str) -> Result<T, String> {
-    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
-    UnparsedPublicKey::new(&ED25519, &PUBLIC_KEY).verify(bytes, signature).map_err(|_| format!("{name}: its signature is not Storvald's"))?;
-    serde_json::from_slice(bytes).map_err(|e| format!("{name}: {e}"))
+/// The bytes `text` writes in hex, two letters each. `None`: it does not.
+fn of_hex(text: &str) -> Option<Vec<u8>> {
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
 }
 
 /// The SHA-256 of `bytes`, as hex.
@@ -292,30 +353,30 @@ impl UpdateCheck {
     }
 
     /// Looks once in the releases of the repository at `repository`, with
-    /// `client`: downloads the list alone when it names nothing newer than
-    /// what runs. Otherwise the list's signature too, and what is newer: the
+    /// `client`: downloads the newest numbers alone when neither is newer
+    /// than what runs. Otherwise the list too, and takes what is newer: the
     /// rules and skills, kept in the data folder `data`, and a program newer
     /// than `build`, which waits beside this one.
     ///
     /// Returns what it found; or why it found nothing, with no network too.
     fn look(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, wanted: Wanted, build: u64, repository: &str) -> Result<Found, String> {
         let channel: &str = channel_of(wanted);
-        let list: Vec<u8> = download(client, &address(repository, channel, "latest.json"), LONGEST_LIST)?;
-        // Read before its signature is checked, only to find nothing new: a
-        // list someone else made can say that, as one who stops the download
-        // can anyway. Anything newer is taken once the signature is checked.
-        let said: Published = serde_json::from_slice(&list).map_err(|e| format!("latest.json: {e}"))?;
-        let has_new_set: bool = self.sets.would_take(data, said.set_version);
-        let has_new_program: bool = said.build > build && self.ready() != Some(said.build);
-        if !has_new_set && !has_new_program {
+        let would_take_build = |newest: u64| newest > build && self.ready() != Some(newest);
+        let newest: Newest = Newest::read(&download(client, &address(repository, channel, "latest.version.txt"), LONGEST_NEWEST)?)?;
+        if !self.sets.would_take(data, newest.set_version) && !would_take_build(newest.build) {
             return Ok(Found { set: Ok(false), program: Ok(None) });
         }
-        let signature: Vec<u8> = download(client, &address(repository, channel, "latest.json.sig"), LONGEST_LIST)?;
-        let published: Published = checked_list(&list, &signature)?;
-        Ok(Found {
-            set: if has_new_set { self.take_set(client, data, channel, repository) } else { Ok(false) },
-            program: if has_new_program { self.take_program(client, own, data, channel, repository, &published) } else { Ok(None) },
-        })
+        let mut published: Published = checked_list(&download(client, &address(repository, channel, "latest.jsonl"), LONGEST_LIST)?)?;
+        // The list's own numbers decide from here on: the ones above are not
+        // signed.
+        let set: Result<bool, String> = match published.system.take() {
+            // Stopped while it looked: the sources' own rules and skills come
+            // with the next build.
+            Some(set) if !self.is_stopped() => self.sets.take(data, set),
+            _ => Ok(false),
+        };
+        let program: Result<Option<u64>, String> = if would_take_build(published.build) { self.take_program(client, own, data, channel, repository, &published) } else { Ok(None) };
+        Ok(Found { set, program })
     }
 
     /// Downloads the program `published` names for this system from the
@@ -325,7 +386,7 @@ impl UpdateCheck {
     /// Returns its build; `None` once Storvald builds itself.
     fn take_program(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, channel: &str, repository: &str, published: &Published) -> Result<Option<u64>, String> {
         let system: &str = this_system().ok_or("no program is published for this system")?;
-        let file: &PublishedFile = published.zips.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
+        let file: &PublishedFile = published.programs.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
         let zip: Vec<u8> = download(client, &address(repository, channel, &file.name), LONGEST_PROGRAM)?;
         check_zip(&zip, file)?;
         let program: Vec<u8> = crate::unzip::only_file(&zip, PROGRAM, LONGEST_PROGRAM)?;
@@ -344,23 +405,6 @@ impl UpdateCheck {
         let _ = std::fs::remove_file(&downloaded);
         prepared.map(|()| Some(published.build))
     }
-
-    /// Downloads the rules and skills of the release `channel` of the
-    /// repository at `repository`, with `client`, and takes them when they
-    /// are newer than the ones in use, kept in the data folder `data`.
-    ///
-    /// Returns whether it took them; or why not, with no network too.
-    fn take_set(&self, client: &ureq::Agent, data: &Path, channel: &str, repository: &str) -> Result<bool, String> {
-        let set: Vec<u8> = download(client, &address(repository, channel, "system.json"), LONGEST_SET)?;
-        let signature: Vec<u8> = download(client, &address(repository, channel, "system.json.sig"), LONGEST_LIST)?;
-        let published: system_set::Published = checked(&set, &signature, "system.json")?;
-        // Stopped while it looked: the sources' own rules and skills come
-        // with the next build.
-        if self.is_stopped() {
-            return Ok(false);
-        }
-        self.sets.take(data, published)
-    }
 }
 
 /// The release the settings name: `edge` with "Early versions" on.
@@ -374,21 +418,55 @@ mod tests {
 
     use super::*;
 
-    /// Red when a list signed with another key, or a list changed after it
-    /// was signed, is taken. The list and its signature were made with
-    /// `openssl` and Storvald's key, as the release's are.
+    /// A release's list as `scripts/release-list.py` writes it, signed with
+    /// `openssl` and Storvald's key as the release's are, with a line this
+    /// Storvald does not know.
+    const LIST: &[u8] = include_bytes!("../tests/updates/latest.jsonl");
+
+    /// Its numbers.
+    const NEWEST: &[u8] = include_bytes!("../tests/updates/latest.version.txt");
+
+    /// Where `part` starts in the list.
+    fn place_of(part: &str) -> usize {
+        LIST.windows(part.len()).position(|word| word == part.as_bytes()).expect("the list has it")
+    }
+
+    /// The list with the byte at `at` changed to `to`.
+    fn list_with(at: usize, to: u8) -> Vec<u8> {
+        let mut list: Vec<u8> = LIST.to_vec();
+        list[at] = to;
+        list
+    }
+
+    /// Red when a list signed with another key, with none, or changed after
+    /// it was signed, is taken; when what stands below its signature is read;
+    /// or when a line of a later release stops the ones below it.
     #[test]
     fn only_a_list_signed_with_storvalds_key_is_taken() {
-        let list: &[u8] = include_bytes!("../tests/updates/latest.json");
-        let signature: &[u8] = include_bytes!("../tests/updates/latest.json.sig");
-        let published: Published = checked_list(list, signature).expect("signed with Storvald's key");
+        let published: Published = checked_list(LIST).expect("signed with Storvald's key");
         assert_eq!(published.build, 7);
-        assert_eq!(published.zips["windows-x64"].name, "storvald-windows-x64.zip");
-        let mut changed: Vec<u8> = list.to_vec();
-        let at: usize = changed.windows(9).position(|word| word == b"\"build\":7").expect("the build's number") + 8;
-        changed[at] = b'9';
-        assert!(checked_list(&changed, signature).is_err(), "a build's number changed");
-        assert!(checked_list(list, &[0; 64]).is_err(), "another signature");
+        assert_eq!(published.programs["windows-x64"].name, "storvald-windows-x64.zip");
+        assert_eq!(published.system.as_ref().map(|set| set.version), Some(4102444800), "below a line this Storvald does not know");
+
+        assert!(checked_list(&list_with(place_of("\"build\":7") + 8, b'9')).is_err(), "a build's number changed");
+        assert!(checked_list(&list_with(place_of("short"), b'S')).is_err(), "a rule changed");
+        let (said, signature): (&[u8], &[u8]) = LIST.split_at(place_of("{\"signature\""));
+        assert!(checked_list(said).is_err(), "no signature");
+        let anothers: String = format!("{{\"signature\":\"{}\"}}\n", "0".repeat(128));
+        assert!(checked_list(&[said, anothers.as_bytes()].concat()).is_err(), "another key's");
+        assert_eq!(checked_list(&[said, anothers.as_bytes(), signature].concat()).as_ref(), Ok(&published), "another key's and Storvald's, while the key changes");
+        let below: &[u8] = b"{\"system\":{\"version\":4102444801,\"rules\":{},\"skills\":{}}}\n";
+        assert_eq!(checked_list(&[LIST, below].concat()), Ok(published), "a line nobody signed");
+    }
+
+    /// Red when a number is read under another's name, or a page that is not
+    /// the numbers is taken for them.
+    #[test]
+    fn the_newest_numbers_are_read_by_their_names() {
+        assert_eq!(Newest::read(NEWEST), Ok(Newest { build: 7, set_version: 4102444800 }));
+        assert_eq!(Newest::read(b"later: 1.2\nsystem: 17\r\nprogram: 428"), Ok(Newest { build: 428, set_version: 17 }));
+        assert!(Newest::read(b"program: 428\n").is_err());
+        assert!(Newest::read(b"<html>not found</html>").is_err());
     }
 
     #[test]
@@ -405,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_releases_address_is_the_repositorys() {
-        assert_eq!(address(REPOSITORY, "edge", "latest.json"), "https://github.com/nokola/storvald/releases/download/edge/latest.json");
+        assert_eq!(address(REPOSITORY, "edge", "latest.jsonl"), "https://github.com/nokola/storvald/releases/download/edge/latest.jsonl");
     }
 
     /// A release's files, served on this PC as GitHub serves them: what was
@@ -502,15 +580,15 @@ mod tests {
         }
     }
 
-    /// A look downloads the list, its signature, the rules and skills it
-    /// names, and the zip of a newer program, which it checks and whose
-    /// program it has wait, over one connection; then the list alone, while
-    /// it names nothing newer. A list signed with no key of Storvald's, or a
-    /// zip that is not the one the list names, never gives a program.
+    /// A look downloads the newest numbers, the list, and the zip of a newer
+    /// program, which it checks and whose program it has wait, over one
+    /// connection; then the numbers alone, while neither is newer. A list
+    /// changed after it was signed, numbers the list doesn't bear out, or a
+    /// zip that is not the one the list names, never give a program.
     ///
     /// Red when a program the list does not name waits to take the running
     /// one's place, an older build is taken, a look that finds nothing newer
-    /// downloads more than the list, or a look's downloads don't share a
+    /// downloads more than the numbers, or a look's downloads don't share a
     /// connection.
     #[test]
     fn a_newer_build_is_downloaded_checked_and_waits() {
@@ -525,41 +603,33 @@ mod tests {
             _ => include_bytes!("../tests/updates/storvald-macos-arm64.zip"),
         };
         let zip_name: String = format!("storvald-{system}.zip");
-        let list: &[u8] = include_bytes!("../tests/updates/latest.json");
-        let release = |list: &[u8], zip: &[u8]| {
-            vec![
-                ("stable/latest.json".to_string(), list.to_vec()),
-                ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()),
-                ("stable/system.json".to_string(), include_bytes!("../tests/updates/system.json").to_vec()),
-                ("stable/system.json.sig".to_string(), include_bytes!("../tests/updates/system.json.sig").to_vec()),
-                (format!("stable/{zip_name}"), zip.to_vec()),
-            ]
-        };
+        let release = |newest: &[u8], list: &[u8], zip: &[u8]| vec![("stable/latest.version.txt".to_string(), newest.to_vec()), ("stable/latest.jsonl".to_string(), list.to_vec()), (format!("stable/{zip_name}"), zip.to_vec())];
         let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
         let own: Prepared = Prepared::default();
         let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())), is_stopped: AtomicBool::new(false) };
         let client: ureq::Agent = ureq::Agent::new_with_defaults();
         let nothing = || Found { set: Ok(false), program: Ok(None) };
 
-        let github: Served = serve(release(list, zip));
+        let github: Served = serve(release(NEWEST, LIST, zip));
         assert_eq!(check.look(&client, &own, &data, wanted, 3, &github.address), Ok(Found { set: Ok(true), program: Ok(Some(7)) }));
         assert_eq!(*own.0.lock().unwrap(), [b"a program".to_vec()]);
-        assert_eq!(github.asked(), ["latest.json", "latest.json.sig", "system.json", "system.json.sig", zip_name.as_str()]);
+        assert_eq!(github.asked(), ["latest.version.txt", "latest.jsonl", zip_name.as_str()]);
         assert_eq!(github.connections.load(Ordering::Acquire), 1, "the look's downloads share a connection");
         assert_eq!(check.look(&client, &own, &data, wanted, 7, &github.address), Ok(nothing()), "the build and the set that run");
-        assert_eq!(github.asked(), ["latest.json"], "the list alone");
+        assert_eq!(github.asked(), ["latest.version.txt"], "the numbers alone");
         assert!(!data.join(PROGRAM).exists(), "the download is not kept");
 
-        let mut forged: Vec<u8> = list.to_vec();
-        let at: usize = forged.windows(9).position(|word| word == b"\"build\":7").expect("the build's number") + 8;
-        forged[at] = b'9';
-        assert!(check.look(&client, &own, &data, wanted, 7, &serve(release(&forged, zip)).address).is_err(), "a list signed with no key of Storvald's");
+        let ahead: Served = serve(release(b"program: 9\nsystem: 4102444801\n", LIST, zip));
+        assert_eq!(check.look(&client, &own, &data, wanted, 7, &ahead.address), Ok(nothing()), "the signed list names nothing newer");
+        assert_eq!(ahead.asked(), ["latest.version.txt", "latest.jsonl"]);
+        let forged: Vec<u8> = list_with(place_of("\"build\":7") + 8, b'9');
+        assert!(check.look(&client, &own, &data, wanted, 7, &serve(release(b"program: 9\nsystem: 1\n", &forged, zip)).address).is_err(), "a list changed after it was signed");
         assert_eq!(own.0.lock().unwrap().len(), 1, "nothing more waits");
 
         let mut changed: Vec<u8> = zip.to_vec();
         let at: usize = changed.windows(PROGRAM.len()).position(|word| word == PROGRAM.as_bytes()).expect("the program's name");
         changed[at] = b'S';
-        let found: Result<Found, String> = check.look(&client, &own, &data, wanted, 3, &serve(release(list, &changed)).address);
+        let found: Result<Found, String> = check.look(&client, &own, &data, wanted, 3, &serve(release(NEWEST, LIST, &changed)).address);
         assert!(matches!(found, Ok(Found { program: Err(_), .. })), "{found:?}");
         assert_eq!(own.0.lock().unwrap().len(), 1, "it never waits");
 
@@ -569,8 +639,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// A look takes the release's rules and skills, signed, once; a set
-    /// changed after it was signed is never taken.
+    /// A look takes the release's rules and skills, signed, once, with no
+    /// newer program too; a set changed after it was signed is never taken.
     ///
     /// Red when a set signed with no key of Storvald's is taken, or the same
     /// one is taken again.
@@ -579,24 +649,23 @@ mod tests {
         let data: PathBuf = std::env::temp_dir().join(format!("storvald_update_set_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
-        let (set, signature): (&[u8], &[u8]) = (include_bytes!("../tests/updates/system.json"), include_bytes!("../tests/updates/system.json.sig"));
-        let release = |set: &[u8]| vec![("edge/system.json".to_string(), set.to_vec()), ("edge/system.json.sig".to_string(), signature.to_vec())];
+        let release = |list: &[u8]| vec![("edge/latest.version.txt".to_string(), NEWEST.to_vec()), ("edge/latest.jsonl".to_string(), list.to_vec())];
         let sets: &'static Sets = Box::leak(Box::new(Sets::new()));
         let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets, is_stopped: AtomicBool::new(false) };
-        let client: ureq::Agent = ureq::Agent::new_with_defaults();
+        let (client, own): (ureq::Agent, Prepared) = (ureq::Agent::new_with_defaults(), Prepared::default());
+        // Build 7, the list's own, runs.
+        let look = |github: &str, gets_early_versions: bool| check.look(&client, &own, &data, Wanted { gets_updates: true, gets_early_versions }, 7, github);
 
-        let mut changed: Vec<u8> = set.to_vec();
-        let at: usize = changed.windows(5).position(|word| word == b"short").expect("a word to change");
-        changed[at] = b'S';
-        assert!(check.take_set(&client, &data, "edge", &serve(release(&changed)).address).is_err());
+        let changed: Vec<u8> = list_with(place_of("short"), b'S');
+        assert!(look(&serve(release(&changed)).address, true).is_err());
         assert_eq!(sets.version(), system_set::CARRIED_VERSION, "nothing taken");
 
-        let github: String = serve(release(set)).address;
-        assert_eq!(check.take_set(&client, &data, "edge", &github), Ok(true));
+        let github: String = serve(release(LIST)).address;
+        assert_eq!(look(&github, true), Ok(Found { set: Ok(true), program: Ok(None) }));
         assert_eq!(sets.version(), 4102444800);
         assert_eq!(sets.rules().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["plain-words.md"]);
-        assert_eq!(check.take_set(&client, &data, "edge", &github), Ok(false), "the set in use");
-        assert!(check.take_set(&client, &data, "stable", &github).is_err(), "a release with no set");
+        assert_eq!(look(&github, true), Ok(Found { set: Ok(false), program: Ok(None) }), "the set in use");
+        assert!(look(&github, false).is_err(), "no such release");
         let _ = std::fs::remove_dir_all(&data);
     }
 }

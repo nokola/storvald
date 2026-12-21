@@ -1,6 +1,7 @@
 # Makes the `edge` release the `stable` one, as it is: the programs' zips,
-# their list (`latest.json`) and its signature. Every Storvald whose "Early
-# versions" setting is off updates from `stable` (docs/todo-updates.md/UP2).
+# their signed list (`latest.jsonl`) and its numbers (`latest.version.txt`).
+# Every Storvald whose "Early versions" setting is off updates from `stable`
+# (docs/todo-updates.md/UP2).
 #
 # Started by hand: Actions, "stable", "Run workflow".
 name: stable
@@ -30,10 +31,12 @@ jobs:
               exit 1
           fi
           gh release download edge --dir dist
-          build=$(sed -n 's/.*"build":\([0-9]*\).*/\1/p' dist/latest.json)
-          commit=$(sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.json)
-          version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' dist/latest.json)
+          build=$(sed -n 's/^program: //p' dist/latest.version.txt)
+          # The first line alone: the rules and skills lie below it.
+          commit=$(sed -n '1s/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.jsonl)
+          version=$(sed -n '1s/^{"version":"\([^"]*\)".*/\1/p' dist/latest.jsonl)
+          python3 scripts/release-list.py notes dist notes.md \
+              "Download the zip for your system and run the program in it. Storvald updates itself from here."
           gh release delete stable --yes --cleanup-tag 2>/dev/null || true
           gh release create stable dist/* --target "$commit" --latest \
-              --title "Storvald $version (build $build)" \
-              --notes "Storvald $version, build $build, from $commit. Download the zip for your system and run the program in it. Storvald updates itself from here."
+              --title "Storvald $version (build $build)" --notes-file notes.md

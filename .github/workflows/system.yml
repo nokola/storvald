@@ -13,7 +13,7 @@ on:
 permissions:
   contents: write
 
-# The program's group: this one writes `latest.json` again, which the
+# The program's group: this one writes `latest.jsonl` again, which the
 # program's publish makes anew. A publish that waits there is cancelled by
 # this one, and the next push's publishes a newer build.
 concurrency:
@@ -35,17 +35,4 @@ jobs:
               echo "::notice::No STORVALD_UPDATE_KEY secret: nothing is published"
               exit 0
           fi
-          if ! gh release view edge > /dev/null 2>&1; then
-              echo "::notice::No edge release yet: the program's publish brings the set"
-              exit 0
-          fi
-          if [ "$(sh scripts/publish-system.sh edge dist)" = new ]; then
-              gh release upload edge dist/system.json dist/system.json.sig --clobber
-              # The list names the set's version: a Storvald downloads the
-              # set only when it is newer.
-              gh release download edge --pattern latest.json --dir dist --clobber
-              set_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' dist/system.json)
-              sed -i "s/\"set_version\":[0-9]*/\"set_version\":$set_version/" dist/latest.json
-              sh scripts/sign.sh dist/latest.json
-              gh release upload edge dist/latest.json dist/latest.json.sig --clobber
-          fi
+          sh scripts/publish-system.sh edge

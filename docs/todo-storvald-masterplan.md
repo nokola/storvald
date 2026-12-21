@@ -1539,6 +1539,10 @@ no folder dialog, no sound, no setting it saves.
   5. "Check again" looks where the installers put programs too: on Windows
      a program keeps the `PATH` it started with, so Storvald doesn't see a
      program installed after it started on the `PATH`.
+  - DECIDED 2026-12-20 (the user): "git is prerequisite for storvald use".
+    So Git is needed on every system, not only for Claude Code on Windows.
+    PROPOSED (Claude): a missing Git says so on Home, once the first
+    picture is drawn: it stops all use, not one place.
   USER SEES: a press that fails with a line of text, or a list that stays
   empty with no word why.
   DESIGN, confidence medium. Asked 2026-12-20: the moments; a line in

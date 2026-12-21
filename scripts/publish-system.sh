@@ -1,26 +1,26 @@
 #!/bin/sh
-# Puts Storvald's rules and skills (crates/storvald/system) into the folder
-# `$2` as one file, `system.json`, signed, for the GitHub release `$1`: the
-# ones of this commit, or the ones the release has when those are newer.
-# Prints `new` for this commit's, `kept` for the release's.
+# Puts this commit's rules and skills (crates/storvald/system) into the list
+# of the GitHub release `$1`, signed again, when they are newer than the
+# release's: every Storvald takes them while it runs, with no new program
+# (docs/todo-updates.md/UP7).
 #
 # Their version is the commit's time: the program carries the ones of the
-# commit it was built from, with the same number (STORVALD_SET_VERSION), and
-# takes a newer set while it runs (docs/todo-updates.md/UP7).
+# commit it was built from, with the same number (STORVALD_SET_VERSION).
 #
-# Run by scripts/publish-release.sh and .github/workflows/system.yml. Needs
-# `gh`, `python3`, GH_TOKEN and STORVALD_UPDATE_KEY (scripts/sign.sh).
+# Run by .github/workflows/system.yml. Needs `gh`, `python3`, GH_TOKEN and
+# STORVALD_UPDATE_KEY (scripts/sign.sh).
 set -eu
 channel=$1
-dir=$2
-version=$(git show -s --format=%ct HEAD)
-mkdir -p "$dir"
-published=$(gh release download "$channel" --pattern system.json --output - 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)
-if [ -n "$published" ] && [ "$published" -ge "$version" ]; then
-    gh release download "$channel" --pattern 'system.json*' --dir "$dir" --clobber
-    echo kept
+before=$(mktemp -d)
+if ! gh release download "$channel" --pattern latest.jsonl --dir "$before"; then
+    echo "::notice::$channel has no list yet: the program's publish brings the rules and skills"
     exit 0
 fi
-python3 scripts/system-set.py "$version" "$dir/system.json"
-sh scripts/sign.sh "$dir/system.json"
-echo new
+mkdir -p dist
+said=$(python3 scripts/release-list.py system dist "$before/latest.jsonl" "$(git show -s --format=%ct HEAD)")
+echo "$said"
+[ "$said" = new ] || exit 0
+sh scripts/sign.sh dist/latest.jsonl
+# The list first: the numbers send a Storvald to it.
+gh release upload "$channel" dist/latest.jsonl --clobber
+gh release upload "$channel" dist/latest.version.txt --clobber

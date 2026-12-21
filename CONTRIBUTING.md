@@ -36,6 +36,8 @@ UI changes, quick, in-place update for code changes.
 - `cargo test --workspace` passes. It compiles the docs' examples too.
 - `cargo clippy --workspace --all-targets`: no new warning in files you
   touched.
+- **If people will notice**: add a line to [CHANGELOG.md](CHANGELOG.md),
+  under this version. Each release shows it.
 - `cargo run -p storvald-perf -- write-expected`: if
   `perf/expected_counts.txt` changes on purpose, commit it with your change
   ([perf/README.md](perf/README.md)).
@@ -94,11 +96,17 @@ yourself takes updates from its own builds only.
 
 By the `publish` job of `.github/workflows/test.yml`, not a workflow of its
 own: after a push to `main` passes every test and builds the three programs,
-it runs `scripts/publish-release.sh`. That script puts each program alone in
-a zip (`storvald.exe` in `storvald-windows-x64.zip`), signs `latest.json` and
-`system.json` with the `STORVALD_UPDATE_KEY` secret (Settings, Secrets and
-variables, Actions, **Repository secrets**) and makes the release again.
-With no such secret it publishes nothing. A push that changes only
-`crates/storvald/system/` updates `edge`'s rules and skills by itself
-(`.github/workflows/system.yml`). The **stable** workflow copies `edge`
-when you run it.
+it runs `scripts/publish-release.sh`, which makes the release again with:
+
+- each program alone in a zip: `storvald.exe` in `storvald-windows-x64.zip`;
+- `latest.jsonl`: each zip's SHA-256, Storvald's rules and skills, and a
+  signature over both, made with the `STORVALD_UPDATE_KEY` secret (Settings,
+  Secrets and variables, Actions, **Repository secrets**). With no such
+  secret nothing is published;
+- `latest.version.txt`: the newest numbers. Every six hours Storvald
+  downloads this alone, and `latest.jsonl` only when a number is newer;
+- `CHANGELOG.md`, whose section for this version is the release's text.
+
+A push that changes only `crates/storvald/system/` updates `edge`'s rules
+and skills by itself (`.github/workflows/system.yml`). The **stable**
+workflow copies `edge` when you run it.

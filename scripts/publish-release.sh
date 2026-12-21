@@ -1,12 +1,12 @@
 #!/bin/sh
 # Publishes the programs in dist/ as the GitHub release `$1` (`edge`), build
 # number `$2`: each in a zip of its own under its plain name, `storvald.exe`
-# in `storvald-windows-x64.zip` (scripts/zip-program.py), with `latest.json`,
-# which says each zip's size and SHA-256, and its signature `latest.json.sig`.
-# Every Storvald reads these two to find its updates
-# (crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9). The
-# rules and skills go in too (`system.json`, scripts/publish-system.sh), and
-# the list names their version: a Storvald downloads them only when newer.
+# in `storvald-windows-x64.zip` (scripts/zip-program.py), with the two files
+# every Storvald finds its updates by (scripts/release-list.py,
+# crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9):
+# `latest.version.txt`, the newest numbers, and `latest.jsonl`, the signed
+# list of the zips, with the rules and skills. `CHANGELOG.md` goes in too,
+# and its section for this version is the release's text on GitHub.
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
 # `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
@@ -43,7 +43,10 @@ for zip in dist/*.zip; do
     rm "$zip"
 done
 
-published=$(gh release download "$channel" --pattern latest.json --output - 2>/dev/null | sed -n 's/.*"build":\([0-9]*\).*/\1/p' || true)
+# The release this one replaces: with none yet, both files are missing.
+before=$(mktemp -d)
+gh release download "$channel" --pattern latest.version.txt --pattern latest.jsonl --dir "$before" 2>/dev/null || true
+published=$(sed -n 's/^program: //p' "$before/latest.version.txt" 2>/dev/null || true)
 if [ -n "$published" ] && [ "$published" -ge "$build" ]; then
     echo "::notice::$channel has build $published already: build $build is not published"
     exit 0
@@ -61,28 +64,11 @@ for program in dist/storvald-*; do
     rm "$program"
 done
 
-# The rules and skills, which a release made again would lose: this commit's,
-# or the release's when those are newer.
-run sh scripts/publish-system.sh "$channel" dist
-set_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' dist/system.json)
-
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-{
-    printf '{"version":"%s","build":%s,"commit":"%s","set_version":%s,"zips":{' "$version" "$build" "$GITHUB_SHA" "$set_version"
-    first=1
-    for zip in dist/storvald-*.zip; do
-        name=$(basename "$zip")
-        system=$(echo "$name" | sed 's/^storvald-//; s/\.zip$//')
-        [ "$first" = 1 ] || printf ','
-        first=0
-        printf '"%s":{"name":"%s","size":%s,"sha256":"%s"}' "$system" "$name" "$(wc -c < "$zip" | tr -d ' ')" "$(sha256sum "$zip" | cut -d ' ' -f 1)"
-    done
-    printf '}}'
-} > dist/latest.json
-
-run sh scripts/sign.sh dist/latest.json
+run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$(git show -s --format=%ct HEAD)"
+run sh scripts/sign.sh dist/latest.jsonl
+run python3 scripts/release-list.py notes dist notes.md \
+    "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Early versions** on in Settings."
 
 gh release delete "$channel" --yes --cleanup-tag 2>&1 || true
 run gh release create "$channel" dist/* --target "$GITHUB_SHA" --prerelease \
-    --title "Edge: build $build" \
-    --notes "Storvald $version, build $build, from $GITHUB_SHA: each push to main whose tests pass. Storvald updates itself from here when \"Early versions\" is on in its settings."
+    --title "Edge: build $build" --notes-file notes.md

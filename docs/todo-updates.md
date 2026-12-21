@@ -70,7 +70,7 @@ started again.
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
 | UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-20, to build next | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
-| UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8 | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
+| UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8; DECIDED: any web server, not only GitHub | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 
 ## The points
 
@@ -628,6 +628,32 @@ started again.
     version file saves about 0.5 KB of 8.2: the gain is one signed file and
     a list that can grow, not the download.
     Asked: go or not; `CHANGELOG.md` or not.
+  - DECIDED 2026-12-20 (the user): "go, build both files and start
+    CHANGELOG.md. I assume the latest.jsonl will contain link or hash for
+    the changelog so it jumps directly to the section needed. and ideally
+    changes also show up in github with the release, like typical software
+    does."
+  - SHIPPED (2026-12-20): `scripts/release-list.py` writes both files,
+    `scripts/sign.sh` adds the signature as the last line. Line 1 has
+    `changes` too: `CHANGELOG.md`, its size, its SHA-256 and `section`
+    ("0.6.0"), the heading to jump to. The changelog is one of the release's
+    files, not downloaded at the commit as proposed above: it is covered by
+    the signature, and any web server can hold it (UP15). A release's text
+    on GitHub is that section, with a link to the page at that heading. One
+    section a version: a build's number is not known when its line is
+    written. Checks:
+    `update_check::tests::only_a_list_signed_with_storvalds_key_is_taken`
+    (another key's, none, a changed byte, two signatures, a line below
+    them), `the_newest_numbers_are_read_by_their_names`,
+    `a_newer_build_is_downloaded_checked_and_waits` (the numbers alone while
+    nothing is newer, numbers the list doesn't bear out),
+    `newer_rules_and_skills_are_checked_and_taken`,
+    `the_changelog_has_a_section_for_this_version`; 8 red checks. The
+    scripts were tried with a stand-in for `gh`: a first release, an older
+    build, rules alone, `stable`, no section, a key that signs nothing.
+    An `edge` build from before asks for `latest.json`, finds none, and
+    stays: download it again. PENDING - the first `edge` made so; a "What
+    changed" button beside Update, with UP14.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
@@ -838,6 +864,19 @@ started again.
   PROPOSED (Claude): after UP14 and UP8, which change these same files.
   Storvald is then the first program to use TurboDot's, with no change
   for the person.
+  - DECIDED 2026-12-20 (the user): "for apps using turbodot - I'd love to
+    support similar update process, changelog potentially yes as well. but
+    they don't have to use github. Will for sure use git though." So:
+    - The program gives the address of a folder on the web, not a GitHub
+      repository. The files in it are the same: `latest.version.txt`,
+      `latest.jsonl`, the zips, `CHANGELOG.md`. They name each other by
+      file name alone, so a GitHub release is one such folder and any web
+      server another.
+    - Publishing fills a folder; uploading it is a step of its own, with
+      GitHub's as the first one written.
+    - Git gives what GitHub gives today: the build's number (`git rev-list
+      --count HEAD` for the run's number), the commit, and the version of
+      the other signed parts (the commit's time).
   USER SEES: a TurboDot game or app is updated by hand, or needs an
   updater of its own.
   DESIGN, confidence medium.

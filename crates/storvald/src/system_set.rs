@@ -223,9 +223,9 @@ pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>) -> Result<
     Ok(folder)
 }
 
-/// A set of rules and skills as GitHub publishes it beside the program,
-/// `system.json` (scripts/system-set.py): each rule's text and each skill's
-/// `SKILL.md`, by name.
+/// A set of rules and skills as a release's list holds it
+/// (`latest.jsonl`, scripts/release-list.py): each rule's text and each
+/// skill's `SKILL.md`, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Published {
     /// The time of the commit it was made from: a set with a larger one is
