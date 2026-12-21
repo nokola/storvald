@@ -6,6 +6,7 @@
 // change of a look or a place shows at once. A node added or taken
 // away needs the program built again.
 uses "look.gogo"
+uses "needed_line.gogo"
 uses "side_switch.gogo"
 
 style RecentRow padding=10, corner_radius=6 {
@@ -43,6 +44,8 @@ View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(men
                     SideSwitch music on:changed=MusicChanged
                 }
                 Label note text="", wrap=true, width=fill, font_size=13, font_color=$dim
+                // Under the menu, so that no button moves as it comes.
+                NeededLine needed visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
             }
             Panel recent width=fill, height=fill, padding=48 {
                 Column spacing=12, width=fill, height=fill {

@@ -1,6 +1,7 @@
 // What the person sets for every project. Back and Esc return to the page it was
 // opened from. A switch takes effect at once and is kept.
 uses "look.gogo"
+uses "needed_line.gogo"
 uses "side_switch.gogo"
 uses "sliding_page.gogo"
 
@@ -35,6 +36,8 @@ View settingsPage .SlidingPage background=$back {
         // itself from them.
         Label sourcesOpen text="Storvald's sources are open, but updates don't come from them. Pick Local build to run your changes.",
             width=520, wrap=true, font_size=13, font_color=$warn, visibility=gone
+        // Local build is picked, and Rust is not on the PC.
+        NeededLine needed width=520, visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
         // While the program an update replaced is kept beside this one.
         Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
         // Why a setting could not be kept.

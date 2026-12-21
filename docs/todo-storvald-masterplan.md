@@ -139,7 +139,7 @@ no folder dialog, no sound, no setting it saves.
 | MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; BUILT 2026-12-17 (Storvald `dbc784b`); the "…" button's look: DECIDED 2026-12-17 (the user: "b"), a `template More` line, written with every `overflow=more`; BUILT 2026-12-17, PENDING - the user's eyes on it |
 | MP28 | Storvald draws its own title bar: the tabs and the window's buttons in one row | <span style='color:orange'>PENDING</span> - the user's eyes and mouse on the real window. Built 2026-12-20, Windows only; macOS and Linux keep the system's bar |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
-| MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:red'>TODO</span> asked 2026-12-20; the moments PROPOSED, the user to decide |
+| MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:lightgreen'>DONE</span> 2026-12-20: a line in place with "Get" and "Check again" |
 | MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 
@@ -1504,7 +1504,7 @@ no folder dialog, no sound, no setting it saves.
     of "Home" on its tab, and at 44 left of "Storvald" on Home, in place of
     the two circles that stood there. PENDING - the user's eyes on them.
 
-- <span style='color:red'>TODO</span> **MP29: A program Storvald needs and can't find: it says so where it's needed, with a way to get it.**
+- <span style='color:lightgreen'>DONE</span> **MP29: A program Storvald needs and can't find: it says so where it's needed, with a way to get it.**
   The user, 2026-12-20: "if git, claude and other prereqs missing, when
   storvald needs them prompt. let's discuss when that happens".
   What Storvald needs from the PC, and for what:
@@ -1554,6 +1554,18 @@ no folder dialog, no sound, no setting it saves.
   empty with no word why.
   DESIGN, confidence medium. Asked 2026-12-20: the moments; a line in
   place or a dialog; the install command typed for them or only a link.
+  - DECIDED 2026-12-20 (the user): "go for all", after the line with the link.
+  - SHIPPED 2026-12-20 (Claude): `ui/needed_line.gogo` and `src/needed.rs`. A
+    look runs on a thread once the window shows (under 6 ms on the user's PC).
+    Home says that Git is missing; a project's page Git, else Claude Code, else
+    Rust when it is Storvald's own sources with Local build picked; Settings
+    Rust, under Updates. "Check again" follows the PC's `PATH` as Windows has
+    it now, so a program installed meanwhile is found with no restart. A session
+    list that comes takes away the line about Claude Code by itself. Local build
+    starts with Rust, and waits for it. Checks: `tests/needed.rs` (three),
+    `needed::tests` (two).
+  - The linker Rust needs has no line of its own: rustup offers Visual Studio's
+    Build Tools on Windows itself, and "Build failed" opens what `cargo` said.
 
 - <span style='color:lightgreen'>DONE</span> **MP30: A page opened from under the title bar stays under it.**
   The user, 2026-12-20: "storvald settings page shows over the top window

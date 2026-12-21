@@ -8,6 +8,7 @@
 uses "look.gogo"
 uses "progress_bar.gogo"
 uses "file_menu.gogo"
+uses "needed_line.gogo"
 
 View projectPage background=$back {
     Dock panes width=fill, height=fill, on:change=PanePicked, on:close=PaneClosed, on:double_click=PaneKept {
@@ -82,6 +83,9 @@ View projectPage background=$back {
                             text=rich"These are Storvald's own sources. To run your changes, [pick Local build](pickLocalBuild) in Settings." {
                             Run pickLocalBuild font_color=$accent, underline=true, on:activate=SettingsOpened
                         }
+                        // Sessions need Git and Claude Code, and Local build of
+                        // Storvald's own sources needs Rust (`src/needed.rs`).
+                        NeededLine needed visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
                         // Why the last press did nothing. Gone with the next.
                         Label notice text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                     }

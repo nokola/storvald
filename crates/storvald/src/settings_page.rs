@@ -9,6 +9,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::about_page::AboutPage;
 use crate::home_page::project_name;
+use crate::needed::{self, Needed};
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
 
@@ -37,7 +38,19 @@ impl SettingsPage {
         host.ui.set_text(NAMES.updates_about, &about);
         let is_elsewhere: bool = host.app.own_sources.is_some() && from != UpdatesFrom::LocalBuild;
         host.ui.set_visible(NAMES.sources_open, is_elsewhere);
+        SettingsPage::show_needed(host);
     }
+
+    /// Says under "Updates" that the picked one needs Rust. The window's page
+    /// calls it when a look for what Storvald needs ended.
+    pub fn show_needed(host: &mut Host<AppState>) {
+        needed::show_line(host, NAMES.needed, needed_for(host.app.updates_from()));
+    }
+}
+
+/// What updates from `from` need on the PC.
+fn needed_for(from: UpdatesFrom) -> &'static [Needed] {
+    if from == UpdatesFrom::LocalBuild { &[Needed::Rust] } else { &[] }
 }
 
 impl Page<AppState> for SettingsPage {
@@ -88,6 +101,8 @@ impl Page<AppState> for SettingsPage {
                 }
                 Err(why) => host.ui.set_text(NAMES.note, &format!("Storvald could not go back: {why}")),
             },
+            Handler::NeededGot => needed::get(host, needed_for(host.app.updates_from())),
+            Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::OpenAbout => host.nav.go(AboutPage),
             Handler::GoBack => host.nav.back(),
         }

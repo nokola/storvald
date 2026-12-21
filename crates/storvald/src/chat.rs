@@ -680,6 +680,10 @@ mod tests {
     }
 
     impl Programs for Kept {
+        fn has(&self, _needed: crate::needed::Needed) -> bool {
+            true
+        }
+
         fn claude(&self) -> Option<PathBuf> {
             None
         }

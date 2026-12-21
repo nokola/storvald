@@ -1,0 +1,16 @@
+// A program Storvald needs and can't find on the PC: what needs it, a button to
+// get it, and one to look for it again. The page's code shows it and writes the
+// words (`needed::show_line`).
+uses "look.gogo"
+
+widget NeededLine {
+    signal get_pressed, check_pressed
+
+    Column width=fill, spacing=8 {
+        Label says text="", width=fill, wrap=true, font_size=12, font_color=$ink
+        Row spacing=8 {
+            Button get .QuietButton, text="", font_size=12, padding=6, on:activate=emit(get_pressed)
+            Button check .QuietButton, text="Check again", font_size=12, padding=6, on:activate=emit(check_pressed)
+        }
+    }
+}

@@ -48,6 +48,7 @@ use crate::file_names::Made;
 use crate::file_page::{FilePage, LineToShow, PlaceLeft};
 use crate::home_page::project_name;
 use crate::kept_terminals::OpenTerminal;
+use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::programs::shell_in;
@@ -711,6 +712,20 @@ impl ProjectPage {
     pub fn show_own_sources(&self, host: &mut Host<AppState>) {
         let is_unused: bool = host.app.own_sources.as_ref() == Some(&self.folder) && host.app.updates_from() != UpdatesFrom::LocalBuild;
         host.ui.set_visible(NAMES.own_sources, is_unused);
+        self.show_needed(host);
+    }
+
+    /// What the project needs on the PC, the one it can do nothing without
+    /// first.
+    fn needed(&self, app: &AppState) -> &'static [Needed] {
+        let builds_storvald: bool = app.own_sources.as_ref() == Some(&self.folder) && app.updates_from() == UpdatesFrom::LocalBuild;
+        if builds_storvald { &[Needed::Git, Needed::ClaudeCode, Needed::Rust] } else { &[Needed::Git, Needed::ClaudeCode] }
+    }
+
+    /// Says under the project's name what of it is missing. The window's page
+    /// calls it when a look ended.
+    pub fn show_needed(&self, host: &mut Host<AppState>) {
+        needed::show_line(host, NAMES.needed, self.needed(host.app));
     }
 
     /// Takes what the project's chats do now, and the name Claude Code gave
@@ -759,6 +774,10 @@ impl ProjectPage {
             }
             if let Some(look) = watch.take() {
                 self.take_look(host, look);
+                // Its answer: it was installed since the last look.
+                if host.app.missing.claude_code {
+                    host.app.look_for_needed(false);
+                }
             }
         }
     }
@@ -2167,6 +2186,8 @@ impl Page<AppState> for ProjectPage {
             // The field's `change`: Enter starts the session.
             Handler::SessionName => {}
             Handler::SettingsOpened => host.nav.go(SettingsPage),
+            Handler::NeededGot => needed::get(host, self.needed(host.app)),
+            Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MemoryKeptInside => self.keep_memory(host),
             Handler::MemoryLeftOutside => {
                 host.ui.set_visible(NAMES.memory_question, false);

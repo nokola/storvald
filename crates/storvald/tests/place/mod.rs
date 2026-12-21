@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use storvald::claude_code::{LiveSession, ProgramStart, RunsIn};
 use storvald::conversations::folder_of_project;
+use storvald::needed::Needed;
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
@@ -62,6 +63,8 @@ pub struct StandIn {
     pub deleted: Mutex<Vec<(String, bool)>>,
     /// Why nothing can be deleted. Empty: it can.
     pub no_delete: Mutex<String>,
+    /// The programs Storvald needs that the PC has not.
+    pub missing: Mutex<Vec<Needed>>,
 }
 
 /// The program in a terminal, as a test sees it.
@@ -213,6 +216,10 @@ impl Programs for StandIn {
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {
         if self.has_claude { Ok(self.live.lock().unwrap().clone()) } else { Err("not installed".to_string()) }
+    }
+
+    fn has(&self, needed: Needed) -> bool {
+        !self.missing.lock().unwrap().contains(&needed)
     }
 
     fn start_on_console(&self, _key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {

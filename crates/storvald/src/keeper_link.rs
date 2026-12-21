@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::claude_code::{LiveSession, ProgramStart};
 use crate::keeper::{FILE_NAME, FromKeeper, KEEPER, KeeperFile, KeptRun, PROTOCOL, ToKeeper, read_frame, write_frame};
+use crate::needed::Needed;
 use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, OsPrograms, Programs};
 
 /// How long a window waits for the keeper's answer.
@@ -374,6 +375,14 @@ fn on_its_own(command: &mut std::process::Command, _leaves_the_job: bool) {
 impl Programs for KeptPrograms {
     fn claude(&self) -> Option<PathBuf> {
         self.os.claude()
+    }
+
+    fn has(&self, needed: Needed) -> bool {
+        self.os.has(needed)
+    }
+
+    fn follow_path_of_pc(&self) {
+        self.os.follow_path_of_pc();
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {

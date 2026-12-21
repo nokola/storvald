@@ -32,6 +32,7 @@ use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
 use crate::own_build::BuildLook;
 use crate::project_page::ProjectPage;
+use crate::settings_page::SettingsPage;
 use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 use crate::update_check::Ready;
@@ -238,8 +239,8 @@ impl Page<AppState> for ShellPage {
     }
 
     /// Follows Storvald's own sources once they are found among the open
-    /// projects, shows what their build, or the look for a new version, did
-    /// since the last frame, hears again the chats a keeper ran while
+    /// projects, says which programs the PC lacks, shows what the sources'
+    /// build, or the look for a new version, did since the last frame, hears again the chats a keeper ran while
     /// Storvald restarted, and writes the rules again when another set is in
     /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
@@ -252,6 +253,12 @@ impl Page<AppState> for ShellPage {
                 host.files.follow_page_files(build.page_files());
             }
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
+        }
+        // The page in view says what is missing now, the others when they show.
+        if host.app.follow_needed() {
+            host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
+            host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_needed(host));
+            host.with_child_page(NAMES.content, |_: &mut SettingsPage, host| SettingsPage::show_needed(host));
         }
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {

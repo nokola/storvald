@@ -11,6 +11,7 @@ use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::needed::{self, Needed};
 use crate::shell_page::ShellPage;
 use crate::settings_page::SettingsPage;
 use crate::ui::home_page::{Handler, NAMES, PAGE};
@@ -149,6 +150,12 @@ impl HomePage {
         host.ui.set_text(NAMES.note, &note);
     }
 
+    /// Says under the menu that Git is missing. The window's page calls it when
+    /// a look ended.
+    pub fn show_needed(host: &mut Host<AppState>) {
+        needed::show_line(host, NAMES.needed, &[Needed::Git]);
+    }
+
     /// Where the stars are: across, down and depth of each. For a test.
     pub fn star_places(&self) -> Vec<(f32, f32, f32)> {
         self.stars.iter().map(|star| (star.x, star.y, star.depth)).collect()
@@ -183,6 +190,7 @@ impl Page<AppState> for HomePage {
 
     fn show(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.note, "");
+        HomePage::show_needed(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -192,6 +200,8 @@ impl Page<AppState> for HomePage {
             Handler::NewApp => host.platform.pick_folder(NEW_APP_TITLE),
             Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
             Handler::Settings => host.nav.go(SettingsPage),
+            Handler::NeededGot => needed::get(host, &[Needed::Git]),
+            Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MusicChanged(is_on) => {
                 self.is_music_on = is_on;
                 if is_on {

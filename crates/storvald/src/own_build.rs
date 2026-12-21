@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use crate::claude_code::{ProgramStart, left_out_of, own_variables};
+use crate::needed::program_on_pc;
 use crate::session_watch::Wake;
 use crate::update::OwnProgram;
 
@@ -100,18 +101,20 @@ pub fn start_in_terminal(folder: &Path) -> ProgramStart {
     ProgramStart { program: cargo(), args: CargoBuild::args(), folder: folder.to_path_buf(), left_out: left_out_of(own_variables()) }
 }
 
-/// The `cargo` to build with: the one that started Storvald, else the one on
-/// the PATH, else the one rustup puts in the home folder.
+/// The `cargo` to build with. With none on the PC its name: the start then says
+/// what is missing.
 fn cargo() -> PathBuf {
-    let on_path = |name: &str| std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(name).is_file()));
-    let name: &str = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    find_cargo().unwrap_or_else(|| PathBuf::from("cargo"))
+}
+
+/// The `cargo` on this PC: the one that started Storvald, else the one on the
+/// `PATH`, else the one rustup puts in the home folder.
+pub fn find_cargo() -> Option<PathBuf> {
     if let Some(started_by) = std::env::var_os("CARGO").filter(|cargo| !cargo.is_empty()) {
-        return PathBuf::from(started_by);
+        return Some(PathBuf::from(started_by));
     }
-    if on_path(name) {
-        return PathBuf::from(name);
-    }
-    std::env::home_dir().map_or_else(|| PathBuf::from(name), |home| home.join(".cargo").join("bin").join(name))
+    let name: &str = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    program_on_pc(&[name], std::env::home_dir().map(|home| home.join(".cargo").join("bin")))
 }
 
 /// Has the build run below the PC's usual priority: the window and the

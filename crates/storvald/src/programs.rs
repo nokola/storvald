@@ -12,6 +12,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
+use crate::needed::{self, Needed};
+use crate::own_build;
 pub use crate::keeper::KeptRun;
 
 /// What a program started with `Programs::start_piped` said.
@@ -75,6 +77,16 @@ pub trait Console: Send {
 pub trait Programs: Send + Sync {
     /// Where the person's `claude` is. `None`: it is not installed.
     fn claude(&self) -> Option<PathBuf>;
+
+    /// Whether `needed` is on this PC.
+    ///
+    /// WARNING: looks through every folder of the `PATH`, which may lie on a
+    /// drive that sleeps: call it on a thread.
+    fn has(&self, needed: Needed) -> bool;
+
+    /// Has the looks after it find what was installed since Storvald started
+    /// (`needed::follow_path_of_pc`).
+    fn follow_path_of_pc(&self) {}
 
     /// Every session of Claude Code that runs on this PC, the last one
     /// started first.
@@ -234,6 +246,18 @@ impl Programs for OsPrograms {
         }
         let found: PathBuf = find_claude()?;
         Some(self.claude.get_or_init(|| found).clone())
+    }
+
+    fn has(&self, needed: Needed) -> bool {
+        match needed {
+            Needed::Git => needed::has_git(),
+            Needed::ClaudeCode => self.claude().is_some(),
+            Needed::Rust => own_build::find_cargo().is_some(),
+        }
+    }
+
+    fn follow_path_of_pc(&self) {
+        needed::follow_path_of_pc();
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {

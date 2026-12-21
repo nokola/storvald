@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::needed::program_on_pc;
+
 /// One session of Claude Code that runs now, started anywhere: by Storvald,
 /// in a terminal, in another editor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,9 +146,7 @@ pub fn is_in_project(inner: &Path, project: &Path) -> bool {
 /// Returns `None` when it is in neither: it is not installed.
 pub fn find_claude() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
-    let on_path: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
-    let of_installer: Option<PathBuf> = std::env::home_dir().map(|home| home.join(".local").join("bin"));
-    on_path.into_iter().chain(of_installer).flat_map(|folder| names.iter().map(move |name| folder.join(name))).find(|program| program.is_file())
+    program_on_pc(names, std::env::home_dir().map(|home| home.join(".local").join("bin")))
 }
 
 /// A program as Storvald starts it. Sent as JSON to the keeper, which starts

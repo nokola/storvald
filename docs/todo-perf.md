@@ -1986,6 +1986,12 @@ What stands out:
   Direct3D 12 device take. PF1's script is the only way to know.
 - The GPU start's own costs (PF5, PF6) are known upstream and open
   there. A fix in the fork is ours to make.
+  - `7280856e` (2026-12-20, pages opened inside a box, MP30): `still_frame`
+    2221 to 2231 (+0.45 %), `slide_frame` 2852 to 2861 (+0.32 %),
+    `leave_and_come_back` 109127 to 109355 (+0.21 %). Of the 10 of a still
+    frame `Program::carry_out_requests` has 8 (it saves more registers now that
+    it takes four more kinds of request) and `Program::frame` 2. To try: the
+    work on requests in a function of its own, called only when there are any.
 
 ## Verified clean
 

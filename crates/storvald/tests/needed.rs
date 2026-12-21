@@ -1,0 +1,112 @@
+//! A program Storvald needs and can't find on the PC (`storvald::needed`): the
+//! page that needs it says so, and has a way to get it.
+
+mod place;
+
+use place::*;
+use storvald::home_page::HomePage;
+use storvald::needed::Needed;
+use storvald::settings::UpdatesFrom;
+use storvald::settings_page::SettingsPage;
+use storvald::ui::{NeededLineNames, home_page, settings_page};
+use storvald::AppState;
+use turbodot::gogo::PointEpx;
+use turbodot::{PlatformAsk, Program};
+
+const HOME: home_page::Names = home_page::NAMES;
+const SETTINGS: settings_page::Names = settings_page::NAMES;
+
+/// What `line` of the page under the tabs says, and the button beside it.
+/// `None`: it does not show.
+fn said(program: &Program<AppState>, line: NeededLineNames) -> Option<(String, String)> {
+    let words = |node| content(program).text_of(node).unwrap_or_default().to_string();
+    is_shown(program, line.root).then(|| (words(line.says), words(line.get)))
+}
+
+fn missing(what: &str, get: &str) -> Option<(String, String)> {
+    Some((what.to_string(), get.to_string()))
+}
+
+/// Presses `button` of the page under the tabs.
+///
+/// Returns the address that opened, when one did.
+fn press(program: &mut Program<AppState>, button: turbodot::gogo::NodeId) -> Option<String> {
+    let at: PointEpx = rect(program, button).center();
+    tap_at(program, at);
+    std::iter::from_fn(|| program.take_platform_ask()).find_map(|ask| if let PlatformAsk::OpenUrl { url } = ask { Some(url) } else { None })
+}
+
+/// Home says that Git is missing, once a look found out: the button opens its
+/// page, "Check again" says so when it is missing still, and the line is gone
+/// once Git is there.
+///
+/// Red when the person hears of it only from what fails, or when a second look
+/// changes nothing they see.
+#[test]
+fn home_says_that_git_is_missing() {
+    let place: Place = Place::new("needs_git", &[]);
+    std::fs::write(place.data.join("tabs.json"), r#"{"picked":null,"projects":[]}"#).expect("the file can be written");
+    place.programs.missing.lock().unwrap().push(Needed::Git);
+    let mut program: Program<AppState> = place.window();
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(said(&program, HOME.needed), None, "before the first look");
+    let settings_button = rect(&program, HOME.settings);
+    program.app().look_for_needed(false);
+    until(&mut program, |program| said(program, HOME.needed).is_some());
+    assert_eq!(said(&program, HOME.needed), missing("Storvald needs Git.", "Get Git"));
+    assert_eq!(rect(&program, HOME.settings), settings_button, "no button moves as it comes");
+    assert_eq!(press(&mut program, HOME.needed.get).as_deref(), Some("https://git-scm.com/downloads"));
+
+    press(&mut program, HOME.needed.check);
+    until(&mut program, |program| said(program, HOME.needed) == missing("Storvald still can't find Git.", "Get Git"));
+    place.programs.missing.lock().unwrap().clear();
+    press(&mut program, HOME.needed.check);
+    until(&mut program, |program| said(program, HOME.needed).is_none());
+}
+
+/// A project says one thing at a time: Git, without which nothing works, then
+/// Claude Code. A page that did not show at the look says it when it shows.
+#[test]
+fn a_project_says_what_its_sessions_need() {
+    let place: Place = Place::new("needs_claude", &["main.rs"]);
+    place.programs.missing.lock().unwrap().extend([Needed::ClaudeCode, Needed::Git, Needed::Rust]);
+    let mut program: Program<AppState> = place.start();
+    program.app().look_for_needed(false);
+    until(&mut program, |program| said(program, PROJECT.needed).is_some());
+    assert_eq!(said(&program, PROJECT.needed), missing("Storvald needs Git.", "Get Git"));
+    place.programs.missing.lock().unwrap().retain(|needed| *needed != Needed::Git);
+    // The answer comes while Home shows.
+    let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    tap_at(&mut program, home);
+    program.app().look_for_needed(false);
+    until(&mut program, |program| !program.app().missing.git);
+    assert_eq!(said(&program, HOME.needed), None, "Home needs no more than Git");
+    program.key(turbodot::gogo::Key::Tab, turbodot::gogo::Mods::CTRL);
+    frame(&mut program);
+    assert_eq!(said(&program, PROJECT.needed), missing("Sessions need Claude Code.", "Get Claude Code"), "Rust is for Storvald's own sources");
+    assert_eq!(press(&mut program, PROJECT.needed.get).as_deref(), Some("https://claude.com/product/claude-code"));
+}
+
+/// Settings says that a local build needs Rust, while "Local build" is picked.
+#[test]
+fn settings_says_that_local_build_needs_rust() {
+    let place: Place = Place::new("needs_rust", &["main.rs"]);
+    place.programs.missing.lock().unwrap().push(Needed::Rust);
+    let mut program: Program<AppState> = place.start();
+    program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
+    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage)));
+    frame(&mut program);
+    program.app().look_for_needed(false);
+    until(&mut program, |program| said(program, SETTINGS.needed).is_some());
+    assert_eq!(said(&program, SETTINGS.needed), missing("Local build needs Rust.", "Get Rust"));
+    while program.is_page_arriving_or_leaving() {
+        frame(&mut program);
+    }
+    assert_eq!(press(&mut program, SETTINGS.needed.get).as_deref(), Some("https://rustup.rs"));
+    program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
+    // Settings opened again.
+    assert!(program.back());
+    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage)));
+    frame(&mut program);
+    assert_eq!(said(&program, SETTINGS.needed), None);
+}

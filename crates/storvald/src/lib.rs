@@ -86,6 +86,7 @@ pub mod keeper_link;
 pub mod kept_terminals;
 pub mod kept_typing;
 pub mod merge;
+pub mod needed;
 pub mod offer;
 pub mod open_tabs;
 pub mod own_build;
@@ -123,6 +124,7 @@ use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
+use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::{CargoBuild, OwnBuild};
 use programs::{Programs, shell_in};
@@ -145,7 +147,7 @@ pub const TITLE: &str = "Storvald";
 pub const WINDOW_SIZE_EPX: SizeEpx = SizeEpx::new(1100.0, 720.0);
 
 /// What an action that needs Claude Code says on a PC that has none.
-pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed. Get it at https://claude.com/claude-code, then try again.";
+pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed.";
 
 /// Where a session of Claude Code shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,6 +240,12 @@ pub struct AppState {
     pub update_check: Option<Arc<UpdateCheck>>,
     /// One of these came or went: the pages say anew what they have.
     pub is_update_look_stale: bool,
+    /// The programs Storvald needs on the PC that the last look did not find.
+    /// None is missing until the first look ended.
+    pub missing: Missing,
+    /// The same, found on a thread (`look_for_needed`), until the window's page
+    /// takes it (`follow_needed`).
+    found_missing: Arc<Mutex<Option<Missing>>>,
     /// The chats whose agents an earlier window left running in a keeper, by
     /// their project's folder and their session's: found on a thread
     /// (`go_on_with_kept_programs`), heard again at the next frame.
@@ -596,10 +604,45 @@ impl AppState {
         Some(folder)
     }
 
-    /// Starts Storvald's own build when "Local build" is picked and its
-    /// sources are open, and stops it when either is no more.
+    /// Looks for the programs Storvald needs on the PC, on a thread. The
+    /// window's page takes the answer at its next frame (`follow_needed`).
+    /// `is_again`: the person asked for it.
+    ///
+    /// Needed off the window's thread: a folder of the `PATH` may lie on a
+    /// drive that sleeps, or on another PC.
+    pub fn look_for_needed(&self, is_again: bool) {
+        let Some(programs) = self.programs.clone() else { return };
+        let (found, wake): (Arc<Mutex<Option<Missing>>>, Option<Wake>) = (self.found_missing.clone(), self.wake.clone());
+        // An error: the OS has no thread to give, and what is missing says so
+        // where it is used.
+        let _ = std::thread::Builder::new().name("storvald-needed".to_string()).spawn(move || {
+            programs.follow_path_of_pc();
+            let is_missing = |needed: Needed| !programs.has(needed);
+            let missing: Missing = Missing { git: is_missing(Needed::Git), claude_code: is_missing(Needed::ClaudeCode), rust: is_missing(Needed::Rust), is_again };
+            *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(missing);
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+    }
+
+    /// Takes what `look_for_needed` found. "Local build" starts with Rust, and
+    /// waits for it.
+    ///
+    /// Returns whether it is something else than before.
+    pub(crate) fn follow_needed(&mut self) -> bool {
+        let Some(missing) = self.found_missing.lock().unwrap_or_else(PoisonError::into_inner).take() else { return false };
+        if std::mem::replace(&mut self.missing, missing) == missing {
+            return false;
+        }
+        self.follow_local_build();
+        true
+    }
+
+    /// Starts Storvald's own build when "Local build" is picked, its sources
+    /// are open and Rust is there, and stops it when one of them is no more.
     fn follow_local_build(&mut self) {
-        let sources: Option<PathBuf> = self.own_sources.clone().filter(|_| self.updates_from() == UpdatesFrom::LocalBuild);
+        let sources: Option<PathBuf> = self.own_sources.clone().filter(|_| self.updates_from() == UpdatesFrom::LocalBuild && !self.missing.rust);
         if self.own_build.as_ref().map(|build| &build.folder) == sources.as_ref() {
             return;
         }
@@ -769,6 +812,7 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
         app.go_on_with_kept_programs();
         app.look_for_updates(false);
         app.look_for_own_sources();
+        app.look_for_needed(false);
         if app.own_program.is_some() {
             // An error: the OS has no thread to give, and they go at a later
             // start.
@@ -841,7 +885,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, kept_chats: Arc::default(), is_beside: start.is_beside };
+    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), is_beside: start.is_beside };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

@@ -23,6 +23,8 @@ What changed in Storvald for the people who use it, newest first.
   restart.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
   go to its line, try the page on a phone, a tablet or a window.
+- **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
+  so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
   to where a name is written.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens

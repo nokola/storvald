@@ -208,7 +208,15 @@ started again.
   - Build 437 (2026-12-20), from `c77a3345`: the first `pre-release`, all
     checks green. Checked by Claude from the release: the signature, the
     Windows zip's size and SHA-256, `storvald.exe` alone in it, the
-    changelog's sum. PENDING - `stable`, and the old `edge` release deleted.
+    changelog's sum. PENDING - the old `edge` release deleted.
+  - `stable` published for the first time: build 437, run by the user at 03:44
+    UTC on 2026-12-21, green.
+  - Build 438 (`7280856e`) deleted `pre-release` and could not make it again
+    ("Resource not accessible by integration"): GitHub refuses a workflow a
+    release at a commit whose workflow files are not main's, and the next push
+    had changed one by then. Runs 425 and 426 fit it too. Fixed 2026-12-20:
+    `scripts/make-release.sh`, for `stable` as well, then makes the release at
+    main's newest commit, with the same files. Tried with a stand-in for `gh`.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -525,34 +533,37 @@ started again.
     - DECIDED 2026-12-20 (the user): "if it means adding anotehr control
       will require "Update", go with A". It does, so A: a box added,
       removed or moved shows at once in the running window, after UP14.
-    - The plan for A, for the next session (Claude's):
-      - Where: `gogo-ui` (`reload.rs` `Live::refresh`, which today refuses
-        another node list for a built page: `same_shape`), the runtime's
-        per-node records (`Runtime::carried_to`, `runtime.rs`), and every
-        `PageUi` call that takes or gives a `NodeId` (`turbodot/src/pages.rs`
-        and gogo's `Page`/`Runtime` calls behind it).
-      - How: on such a save, compile the file, then map each node of the
-        built page to the new page's by name (named nodes; a named node's
-        unnamed children by their place under it). Keep the map on the page
-        (`Option<Box<[NodeId]>>`, built number to new); every call from
-        code maps through it, every node handed to code (events, a row's
-        root) maps back. No map: one check, compiled out without the
-        feature `hot-reload`.
-      - Refused, keeping the page as it is and saying why: a node the code
-        names (`NAMES`) that is gone; a repeat template (list row) whose
-        nodes changed (`RepeatNames::at` adds offsets); a new handler name
-        (its code comes with Update: the button then does nothing, so it is
-        shown and its press dropped, with a note).
-      - Carried by the map: what code wrote (texts, visibility, states,
-        customs), scroll, selection, open rows.
-      - Says why a save cannot show where the person sees it (today only
-        `eprintln!`, no console in a release build): the title bar's note,
-        B's half, which A needs too.
-      - Checks: a box added before a named one, after it, around it (a Row
-        wrapped round it), removed, moved; code's `set_text` lands on the
-        same box before and after; a list's rows; red checks in a copy;
-        FanRust's tests at the pin (it uses `gogo-ui`): `perf` instruction
-        counts must stay under the 0.2 % line.
+    - The plan for A, second version (Claude, 2026-12-20), in place of a map
+      that every call from code goes through (about 200 of them, where one
+      missed lands on the wrong box): **a box keeps its number for as long as
+      the page lives.** The saved file is compiled, and each of its boxes gets
+      the number the same box has on the page now; a box the page never had
+      gets a number after all others, and one that is gone leaves its number
+      unused. The names in the code, the rows on screen, a press under way and
+      every record the runtime keeps then stay right as they are. It works
+      because a page walks its boxes by their links and never by a range of
+      numbers, with one exception: the direct children of a box lie side by
+      side. On such a page they are a list instead (`Page::children`, and the
+      two walks beside it).
+      - The same box: by its name; one with no name by its place among the
+        children of its parent, of the same kind.
+      - Refused, the page stays and says why: a list's row whose boxes changed
+        (`RepeatNames::at` adds offsets inside it); a Tab or a Radio written
+        before others, which moves their places in the code's enum; a named box
+        that has another kind now, or one with rows or picks that is gone (the
+        code's calls on it would fail); a changed Dock layout.
+      - A named box of another kind that is gone: the code's calls on it do
+        nothing.
+      - A handler the program has no code for: the box shows, its press does
+        nothing until Update.
+      - Costs nothing without the cargo feature `hot-reload`; with it one test
+        where a box's children are read.
+      - Checks: every page of gogo's own tests drawn with its boxes numbered
+        in another order, the same picture; a box added before, after and
+        around a named one, taken out, moved; what code wrote lands on the same
+        box; rows on screen stay; FanRust's tests at the pin.
+      - Says why a save cannot show where the person sees it (today a console
+        a release build has none of): the title bar's note, B's half.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the
