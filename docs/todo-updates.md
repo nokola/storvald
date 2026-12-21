@@ -566,6 +566,14 @@ started again.
     work: the first line holds no `"build"`. Cost: the program's read, both
     publish paths, the test lists signed again; builds 427 and after take
     no update from a release made so. Asked: go or not.
+  - The user, 2026-12-20: "what about jsonl?" PROPOSED (Claude): yes,
+    better than a bare first line. `latest.jsonl` and `system.jsonl`, two
+    lines each: the signed text, then `{"signature":"<base64>"}` over the
+    first line's exact bytes. Each line is JSON any tool reads, and the
+    name says what the file is. A second signature line is room for a new
+    key: a release signed with the old and the new one reaches programs
+    that know either (UP9's PENDING). An older `edge` build asks for
+    `latest.json`, finds none, and stays as it is. Asked: go or not.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
