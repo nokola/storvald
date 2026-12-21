@@ -354,6 +354,22 @@ started again.
     only in the console, which a release build has none of. A save of a page
     file also starts a build, since the pages are inside the program: Update
     then offers it, though it shows already.
+  - PROPOSED 2026-12-20 (Claude), for the rest, asked of the user: code finds
+    a box by its number in the page (`NAMES`), and a row of a list by the
+    distance from the row's first box (`RepeatNames::at`); every record the
+    runtime keeps of a box is by that number. A box added moves the numbers
+    after it.
+    - A: a save with boxes added or removed shows at once. gogo maps the
+      code's numbers to the new page's by name, and carries every record of
+      a box by name; a list's row whose boxes changed keeps the page as it
+      was and says so. About a day in `gogo-ui`, in the core FanRust uses
+      too; no cost to a page that was never so saved.
+    - B: such a save shows after Update, as today, and Storvald says so
+      where the person looks ("Box added: shows after Update"), and says why
+      a save cannot show, which today goes to a console a release build has
+      none of. Small.
+    - Recommended: B now, A as its own step: A changes the part of gogo every
+      page runs through, for a wait of 8 to 30 s it saves.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the
