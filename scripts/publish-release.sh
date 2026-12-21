@@ -5,7 +5,8 @@
 # which says each zip's size and SHA-256, and its signature `latest.json.sig`.
 # Every Storvald reads these two to find its updates
 # (crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9). The
-# rules and skills go in too (`system.json`, scripts/publish-system.sh).
+# rules and skills go in too (`system.json`, scripts/publish-system.sh), and
+# the list names their version: a Storvald downloads them only when newer.
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
 # `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
@@ -48,9 +49,14 @@ for program in dist/storvald-*; do
     rm "$program"
 done
 
+# The rules and skills, which a release made again would lose: this commit's,
+# or the release's when those are newer.
+sh scripts/publish-system.sh "$channel" dist
+set_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' dist/system.json)
+
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 {
-    printf '{"version":"%s","build":%s,"commit":"%s","zips":{' "$version" "$build" "$GITHUB_SHA"
+    printf '{"version":"%s","build":%s,"commit":"%s","set_version":%s,"zips":{' "$version" "$build" "$GITHUB_SHA" "$set_version"
     first=1
     for zip in dist/storvald-*.zip; do
         name=$(basename "$zip")
@@ -63,8 +69,6 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 } > dist/latest.json
 
 sh scripts/sign.sh dist/latest.json
-# The rules and skills too, which a release made again would lose.
-sh scripts/publish-system.sh "$channel" dist
 
 gh release delete "$channel" --yes --cleanup-tag 2>/dev/null || true
 gh release create "$channel" dist/* --target "$GITHUB_SHA" --prerelease \

@@ -428,16 +428,25 @@ impl Sets {
         self.put(Some(Taken::leak(now, &before)));
     }
 
+    /// Whether a set of `version` would be taken: newer than the set in use,
+    /// and than the one the person took back, kept in `data_folder`.
+    ///
+    /// Needed so a look for updates downloads a set only when it would take
+    /// it (`update_check`).
+    pub fn would_take(&self, data_folder: &Path, version: u64) -> bool {
+        version > self.version() && version > refused(&data_folder.join(KEPT))
+    }
+
     /// Takes `set` in place of the set in use, when it is newer and not one
     /// the person took back, and keeps it in `data_folder` with the set
     /// before it.
     ///
     /// Returns whether it was taken, or why it could not be kept.
     pub fn take(&self, data_folder: &Path, set: Published) -> Result<bool, String> {
-        let kept: PathBuf = data_folder.join(KEPT);
-        if set.version <= self.version() || set.version <= refused(&kept) {
+        if !self.would_take(data_folder, set.version) {
             return Ok(false);
         }
+        let kept: PathBuf = data_folder.join(KEPT);
         std::fs::create_dir_all(&kept).map_err(|e| format!("{}: {e}", kept.display()))?;
         let before: Published = self.taken().map_or_else(Published::carried, Taken::published);
         if before.version > CARRIED_VERSION {

@@ -3,16 +3,18 @@
 //! A program GitHub built carries its build's number (`BUILD`). Once its window
 //! shows, and every six hours after, it downloads the list of the newest
 //! version (`latest.json`, under 2 KB) from the release the settings name,
-//! `stable` or `edge`, and the list's signature. A list signed with another key
-//! is thrown away: the program carries the public half of Storvald's
+//! `stable` or `edge`: that alone, when the list names nothing newer than what
+//! runs. Otherwise the list's signature too: a list signed with another key is
+//! thrown away, as the program carries the public half of Storvald's
 //! (`PUBLIC_KEY`). When the list's build is newer, the zip of the program for
 //! this system is downloaded on the same thread, its size and SHA-256 checked,
 //! and the program in it (`unzip`) waits beside the running one
 //! (`OwnProgram::prepare`): the title bar shows Update.
 //!
 //! The same look takes the release's rules and skills (`system.json`, signed
-//! as the list is) when they are newer than the ones in use
-//! (`system_set::Sets::take`, docs/todo-updates.md/UP7).
+//! as the list is) when the list names a version of them newer than the ones
+//! in use (`system_set::Sets::would_take`, docs/todo-updates.md/UP7). A look's
+//! downloads share one client, and so its connections.
 //!
 //! A program built by a person carries no number and takes no update: one
 //! would throw away their changes. Nor does one whose own sources are open,
@@ -59,6 +61,8 @@ pub struct Published {
     pub version: String,
     pub build: u64,
     pub commit: String,
+    /// The version of the rules and skills in the release's `system.json`.
+    pub set_version: u64,
     /// The zip of the program for each system (`this_system`), the program
     /// alone in it (`scripts/zip-program.py`).
     pub zips: BTreeMap<String, PublishedFile>,
@@ -142,11 +146,14 @@ fn address(repository: &str, channel: &str, name: &str) -> String {
     format!("{repository}/releases/download/{channel}/{name}")
 }
 
-/// Downloads `url`, `limit` bytes at most.
+/// Downloads `url` with `client`, `limit` bytes at most.
+///
+/// Needed with one client for a whole look, so its downloads share
+/// connections: `ureq::get` makes a client of its own for each.
 ///
 /// Returns its bytes; or why not, with no network too.
-fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let mut answer = ureq::get(url).call().map_err(|e| format!("{url}: {e}"))?;
+fn download(client: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let mut answer = client.get(url).call().map_err(|e| format!("{url}: {e}"))?;
     answer.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| format!("{url}: {e}"))
 }
 
@@ -156,6 +163,15 @@ pub struct Wanted {
     pub gets_updates: bool,
     /// `edge`, each build whose tests passed, not only `stable`.
     pub gets_early_versions: bool,
+}
+
+/// What one look found: whether it took newer rules and skills, and the build
+/// of a program it had wait beside this one. Each with why not, apart: one
+/// that fails never keeps the other.
+#[derive(Debug, PartialEq, Eq)]
+struct Found {
+    set: Result<bool, String>,
+    program: Result<Option<u64>, String>,
 }
 
 /// Storvald's look for updates on GitHub, on a thread of its own.
@@ -223,6 +239,7 @@ impl UpdateCheck {
 
     fn follow(&self, own: &dyn OwnProgram, data: &Path, mut wanted: Wanted, settings: &Receiver<Wanted>, wake: Option<&Wake>) {
         let Some(build) = own_build() else { return };
+        let client: ureq::Agent = ureq::Agent::new_with_defaults();
         let wake_up = || {
             if let Some(wake) = wake {
                 wake();
@@ -243,12 +260,15 @@ impl UpdateCheck {
             if wanted.gets_updates && (is_changed || since >= LOOK_EVERY) {
                 // An error: no look is kept, and the next start looks again.
                 let _ = crate::settings::write_whole(&file, &Looked { at: now });
-                match self.look_for_set(data, channel_of(wanted), REPOSITORY) {
+                // An error, with no network too: it looks again later, and
+                // says nothing.
+                let found: Found = self.look(&client, own, data, wanted, build, REPOSITORY).unwrap_or_else(|why| Found { set: Err(why.clone()), program: Err(why) });
+                match found.set {
                     Ok(true) => wake_up(),
                     Ok(false) => {}
                     Err(why) => log::info!("STORVALD_UPDATE no new rules or skills: {why}"),
                 }
-                match self.look(own, data, wanted, build, REPOSITORY) {
+                match found.program {
                     Ok(Some(ready)) => {
                         // Stopped while it looked: Storvald builds itself.
                         if self.is_stopped() {
@@ -259,8 +279,6 @@ impl UpdateCheck {
                         wake_up();
                     }
                     Ok(None) => {}
-                    // With no network too: it looks again later, and says
-                    // nothing.
                     Err(why) => log::info!("STORVALD_UPDATE no update: {why}"),
                 }
             }
@@ -273,22 +291,42 @@ impl UpdateCheck {
         }
     }
 
-    /// Looks once in the releases of the repository at `repository`, and has
-    /// a program newer than `build` wait beside this one.
+    /// Looks once in the releases of the repository at `repository`, with
+    /// `client`: downloads the list alone when it names nothing newer than
+    /// what runs. Otherwise the list's signature too, and what is newer: the
+    /// rules and skills, kept in the data folder `data`, and a program newer
+    /// than `build`, which waits beside this one.
     ///
-    /// Returns its build; `None` when there is none newer, or it waits
-    /// already.
-    fn look(&self, own: &dyn OwnProgram, data: &Path, wanted: Wanted, build: u64, repository: &str) -> Result<Option<u64>, String> {
+    /// Returns what it found; or why it found nothing, with no network too.
+    fn look(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, wanted: Wanted, build: u64, repository: &str) -> Result<Found, String> {
         let channel: &str = channel_of(wanted);
-        let list: Vec<u8> = download(&address(repository, channel, "latest.json"), LONGEST_LIST)?;
-        let signature: Vec<u8> = download(&address(repository, channel, "latest.json.sig"), LONGEST_LIST)?;
-        let published: Published = checked_list(&list, &signature)?;
-        if published.build <= build || self.ready() == Some(published.build) {
-            return Ok(None);
+        let list: Vec<u8> = download(client, &address(repository, channel, "latest.json"), LONGEST_LIST)?;
+        // Read before its signature is checked, only to find nothing new: a
+        // list someone else made can say that, as one who stops the download
+        // can anyway. Anything newer is taken once the signature is checked.
+        let said: Published = serde_json::from_slice(&list).map_err(|e| format!("latest.json: {e}"))?;
+        let has_new_set: bool = self.sets.would_take(data, said.set_version);
+        let has_new_program: bool = said.build > build && self.ready() != Some(said.build);
+        if !has_new_set && !has_new_program {
+            return Ok(Found { set: Ok(false), program: Ok(None) });
         }
+        let signature: Vec<u8> = download(client, &address(repository, channel, "latest.json.sig"), LONGEST_LIST)?;
+        let published: Published = checked_list(&list, &signature)?;
+        Ok(Found {
+            set: if has_new_set { self.take_set(client, data, channel, repository) } else { Ok(false) },
+            program: if has_new_program { self.take_program(client, own, data, channel, repository, &published) } else { Ok(None) },
+        })
+    }
+
+    /// Downloads the program `published` names for this system from the
+    /// release `channel` of the repository at `repository`, with `client`,
+    /// and has it wait beside this one.
+    ///
+    /// Returns its build; `None` once Storvald builds itself.
+    fn take_program(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, channel: &str, repository: &str, published: &Published) -> Result<Option<u64>, String> {
         let system: &str = this_system().ok_or("no program is published for this system")?;
         let file: &PublishedFile = published.zips.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
-        let zip: Vec<u8> = download(&address(repository, channel, &file.name), LONGEST_PROGRAM)?;
+        let zip: Vec<u8> = download(client, &address(repository, channel, &file.name), LONGEST_PROGRAM)?;
         check_zip(&zip, file)?;
         let program: Vec<u8> = crate::unzip::only_file(&zip, PROGRAM, LONGEST_PROGRAM)?;
         let downloaded: PathBuf = data.join(PROGRAM);
@@ -307,14 +345,14 @@ impl UpdateCheck {
         prepared.map(|()| Some(published.build))
     }
 
-    /// Looks once in the release `channel` of the repository at `repository`
-    /// for rules and skills newer than the ones in use, and takes them, kept
-    /// in the data folder `data`.
+    /// Downloads the rules and skills of the release `channel` of the
+    /// repository at `repository`, with `client`, and takes them when they
+    /// are newer than the ones in use, kept in the data folder `data`.
     ///
     /// Returns whether it took them; or why not, with no network too.
-    fn look_for_set(&self, data: &Path, channel: &str, repository: &str) -> Result<bool, String> {
-        let set: Vec<u8> = download(&address(repository, channel, "system.json"), LONGEST_SET)?;
-        let signature: Vec<u8> = download(&address(repository, channel, "system.json.sig"), LONGEST_LIST)?;
+    fn take_set(&self, client: &ureq::Agent, data: &Path, channel: &str, repository: &str) -> Result<bool, String> {
+        let set: Vec<u8> = download(client, &address(repository, channel, "system.json"), LONGEST_SET)?;
+        let signature: Vec<u8> = download(client, &address(repository, channel, "system.json.sig"), LONGEST_LIST)?;
         let published: system_set::Published = checked(&set, &signature, "system.json")?;
         // Stopped while it looked: the sources' own rules and skills come
         // with the next build.
@@ -332,6 +370,8 @@ fn channel_of(wanted: Wanted) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
 
     /// Red when a list signed with another key, or a list changed after it
@@ -368,30 +408,59 @@ mod tests {
         assert_eq!(address(REPOSITORY, "edge", "latest.json"), "https://github.com/nokola/storvald/releases/download/edge/latest.json");
     }
 
+    /// A release's files, served on this PC as GitHub serves them: what was
+    /// asked, and over how many connections.
+    struct Served {
+        address: String,
+        asked: Arc<Mutex<Vec<String>>>,
+        connections: Arc<AtomicUsize>,
+    }
+
+    impl Served {
+        /// The names of the files asked since the last call.
+        fn asked(&self) -> Vec<String> {
+            std::mem::take(&mut *self.asked.lock().unwrap()).iter().map(|path| path.rsplit('/').next().unwrap_or_default().to_string()).collect()
+        }
+    }
+
     /// Serves `files`, by their paths, on this PC, as GitHub serves a
-    /// release's files. Returns its address.
-    fn serve(files: Vec<(String, Vec<u8>)>) -> String {
+    /// release's files: a connection stays open for the next request.
+    fn serve(files: Vec<(String, Vec<u8>)>) -> Served {
         use std::io::{BufRead, BufReader, Write};
         let listener: std::net::TcpListener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a place to listen");
         let address: String = format!("http://127.0.0.1:{}/nokola/storvald", listener.local_addr().expect("its address").port());
+        let (asked, connections): (Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>) = (Arc::default(), Arc::default());
+        let (files, records, count) = (Arc::new(files), asked.clone(), connections.clone());
         std::thread::spawn(move || {
-            for mut stream in listener.incoming().filter_map(Result::ok) {
-                let mut asked: String = String::new();
-                let mut reader = BufReader::new(stream.try_clone().expect("a stream"));
-                reader.read_line(&mut asked).expect("a request");
-                let mut header: String = String::new();
-                while reader.read_line(&mut header).is_ok_and(|read| read > 2) {
-                    header.clear();
-                }
-                let path: &str = asked.split(' ').nth(1).unwrap_or_default();
-                let answer: Vec<u8> = match files.iter().find(|(served, _)| path.ends_with(served.as_str())) {
-                    Some((_, bytes)) => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).into_bytes(), bytes.clone()].concat(),
-                    None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
-                };
-                let _ = stream.write_all(&answer);
+            for stream in listener.incoming().filter_map(Result::ok) {
+                count.fetch_add(1, Ordering::AcqRel);
+                let (files, records) = (files.clone(), records.clone());
+                // A thread for each connection: a client keeps one open while
+                // it opens another.
+                std::thread::spawn(move || {
+                    let mut writer: std::net::TcpStream = stream.try_clone().expect("a stream");
+                    let mut reader = BufReader::new(stream);
+                    let mut request: String = String::new();
+                    while reader.read_line(&mut request).is_ok_and(|read| read > 0) {
+                        let mut header: String = String::new();
+                        while reader.read_line(&mut header).is_ok_and(|read| read > 2) {
+                            header.clear();
+                        }
+                        let path: String = request.split(' ').nth(1).unwrap_or_default().to_string();
+                        let answer: Vec<u8> = match files.iter().find(|(served, _)| path.ends_with(served.as_str())) {
+                            Some((_, bytes)) => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", bytes.len()).into_bytes(), bytes.clone()].concat(),
+                            None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+                        };
+                        records.lock().unwrap().push(path);
+                        if writer.write_all(&answer).is_err() {
+                            return;
+                        }
+                        request.clear();
+                    }
+                });
             }
         });
-        address
+        Served { address, asked, connections }
     }
 
     /// What a look had wait beside the running program.
@@ -433,13 +502,16 @@ mod tests {
         }
     }
 
-    /// A look downloads the signed list, and the zip of a newer program, which
-    /// it checks and whose program it has wait; one as old as the running one
-    /// is no update, and a zip that is not the one the list names never gives
-    /// a program.
+    /// A look downloads the list, its signature, the rules and skills it
+    /// names, and the zip of a newer program, which it checks and whose
+    /// program it has wait, over one connection; then the list alone, while
+    /// it names nothing newer. A list signed with no key of Storvald's, or a
+    /// zip that is not the one the list names, never gives a program.
     ///
     /// Red when a program the list does not name waits to take the running
-    /// one's place, or an older build is taken.
+    /// one's place, an older build is taken, a look that finds nothing newer
+    /// downloads more than the list, or a look's downloads don't share a
+    /// connection.
     #[test]
     fn a_newer_build_is_downloaded_checked_and_waits() {
         let data: PathBuf = std::env::temp_dir().join(format!("storvald_update_check_{}", std::process::id()));
@@ -452,26 +524,47 @@ mod tests {
             "linux-x64" => include_bytes!("../tests/updates/storvald-linux-x64.zip"),
             _ => include_bytes!("../tests/updates/storvald-macos-arm64.zip"),
         };
-        let release = |zip: &[u8]| vec![("stable/latest.json".to_string(), include_bytes!("../tests/updates/latest.json").to_vec()), ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()), (format!("stable/storvald-{system}.zip"), zip.to_vec())];
+        let zip_name: String = format!("storvald-{system}.zip");
+        let list: &[u8] = include_bytes!("../tests/updates/latest.json");
+        let release = |list: &[u8], zip: &[u8]| {
+            vec![
+                ("stable/latest.json".to_string(), list.to_vec()),
+                ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()),
+                ("stable/system.json".to_string(), include_bytes!("../tests/updates/system.json").to_vec()),
+                ("stable/system.json.sig".to_string(), include_bytes!("../tests/updates/system.json.sig").to_vec()),
+                (format!("stable/{zip_name}"), zip.to_vec()),
+            ]
+        };
         let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
         let own: Prepared = Prepared::default();
         let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())), is_stopped: AtomicBool::new(false) };
+        let client: ureq::Agent = ureq::Agent::new_with_defaults();
+        let nothing = || Found { set: Ok(false), program: Ok(None) };
 
-        let github: String = serve(release(zip));
-        assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(Some(7)));
+        let github: Served = serve(release(list, zip));
+        assert_eq!(check.look(&client, &own, &data, wanted, 3, &github.address), Ok(Found { set: Ok(true), program: Ok(Some(7)) }));
         assert_eq!(*own.0.lock().unwrap(), [b"a program".to_vec()]);
-        assert_eq!(check.look(&own, &data, wanted, 7, &github), Ok(None), "the build that runs");
+        assert_eq!(github.asked(), ["latest.json", "latest.json.sig", "system.json", "system.json.sig", zip_name.as_str()]);
+        assert_eq!(github.connections.load(Ordering::Acquire), 1, "the look's downloads share a connection");
+        assert_eq!(check.look(&client, &own, &data, wanted, 7, &github.address), Ok(nothing()), "the build and the set that run");
+        assert_eq!(github.asked(), ["latest.json"], "the list alone");
         assert!(!data.join(PROGRAM).exists(), "the download is not kept");
+
+        let mut forged: Vec<u8> = list.to_vec();
+        let at: usize = forged.windows(9).position(|word| word == b"\"build\":7").expect("the build's number") + 8;
+        forged[at] = b'9';
+        assert!(check.look(&client, &own, &data, wanted, 7, &serve(release(&forged, zip)).address).is_err(), "a list signed with no key of Storvald's");
+        assert_eq!(own.0.lock().unwrap().len(), 1, "nothing more waits");
 
         let mut changed: Vec<u8> = zip.to_vec();
         let at: usize = changed.windows(PROGRAM.len()).position(|word| word == PROGRAM.as_bytes()).expect("the program's name");
         changed[at] = b'S';
-        let changed: String = serve(release(&changed));
-        assert!(check.look(&own, &data, wanted, 3, &changed).is_err());
+        let found: Result<Found, String> = check.look(&client, &own, &data, wanted, 3, &serve(release(list, &changed)).address);
+        assert!(matches!(found, Ok(Found { program: Err(_), .. })), "{found:?}");
         assert_eq!(own.0.lock().unwrap().len(), 1, "it never waits");
 
         check.stop();
-        assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(None), "Storvald builds itself");
+        assert_eq!(check.look(&client, &own, &data, wanted, 3, &github.address), Ok(nothing()), "Storvald builds itself");
         assert_eq!(own.0.lock().unwrap().len(), 1, "nothing waits in the file of its own build");
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -490,19 +583,20 @@ mod tests {
         let release = |set: &[u8]| vec![("edge/system.json".to_string(), set.to_vec()), ("edge/system.json.sig".to_string(), signature.to_vec())];
         let sets: &'static Sets = Box::leak(Box::new(Sets::new()));
         let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets, is_stopped: AtomicBool::new(false) };
+        let client: ureq::Agent = ureq::Agent::new_with_defaults();
 
         let mut changed: Vec<u8> = set.to_vec();
         let at: usize = changed.windows(5).position(|word| word == b"short").expect("a word to change");
         changed[at] = b'S';
-        assert!(check.look_for_set(&data, "edge", &serve(release(&changed))).is_err());
+        assert!(check.take_set(&client, &data, "edge", &serve(release(&changed)).address).is_err());
         assert_eq!(sets.version(), system_set::CARRIED_VERSION, "nothing taken");
 
-        let github: String = serve(release(set));
-        assert_eq!(check.look_for_set(&data, "edge", &github), Ok(true));
+        let github: String = serve(release(set)).address;
+        assert_eq!(check.take_set(&client, &data, "edge", &github), Ok(true));
         assert_eq!(sets.version(), 4102444800);
         assert_eq!(sets.rules().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["plain-words.md"]);
-        assert_eq!(check.look_for_set(&data, "edge", &github), Ok(false), "the set in use");
-        assert!(check.look_for_set(&data, "stable", &github).is_err(), "a release with no set");
+        assert_eq!(check.take_set(&client, &data, "edge", &github), Ok(false), "the set in use");
+        assert!(check.take_set(&client, &data, "stable", &github).is_err(), "a release with no set");
         let _ = std::fs::remove_dir_all(&data);
     }
 }

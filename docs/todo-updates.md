@@ -283,6 +283,21 @@ started again.
     share connections. A look that finds nothing new: `latest.json` and its
     signature, 0.6 KB over 2 connections. With UP14, which changes
     `update_check.rs` anyway. Asked: go or not.
+  - SHIPPED (2026-12-20; the user: "make the latest version check super
+    small. just latest.json and shared connection"): `latest.json` names
+    `set_version`, the version of the release's `system.json`. A look reads
+    the list and stops there when it names no newer build and no set
+    Storvald would take (`Sets::would_take`, which also passes over one the
+    person took back); only then the list's signature, and what is newer.
+    Read before its signature is checked, a list can only make a look find
+    nothing, as one who stops the download can anyway. One `ureq::Agent`
+    for the thread, so a look's downloads share connections. A look that
+    finds nothing: `latest.json` alone, 0.5 KB, over GitHub's address and
+    the one it sends the file from. After a set of its own, `system.yml`
+    writes and signs `latest.json` again, in the `publish` group now.
+    Check: `update_check::tests::a_newer_build_is_downloaded_checked_and_waits`
+    (the files a look asks for, its connections, a list signed with no key
+    of Storvald's); 5 red checks went red.
 
 - P1 · <span style='color:red'>TODO</span> · **UP5: Storvald builds itself, and restarts or opens beside.**
   With Storvald's own sources open as a project, Storvald knows them for its
