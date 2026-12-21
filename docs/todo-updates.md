@@ -574,6 +574,31 @@ started again.
     key: a release signed with the old and the new one reaches programs
     that know either (UP9's PENDING). An older `edge` build asks for
     `latest.json`, finds none, and stays as it is. Asked: go or not.
+  - The user, 2026-12-20: "let's design some more the json file and wait fo
+    my go". PROPOSED (Claude), NOT to build before the go:
+    - One signed file, `latest.jsonl`. Line 1 names everything else by its
+      name, size and SHA-256: `version`, `build`, `commit`, `programs` (one
+      zip a system; `zips` today), `system` (`version`, `name`, `size`,
+      `sha256` of the rules and skills; `set_version` today). So the rules
+      and skills need no signature of their own: plain JSON, and no
+      `system.json.sig` nor `system.jsonl`.
+    - Line 2: `{"signature":"<hex>"}` over line 1's bytes, with no line
+      end. Hex as the sums are, not base64: nothing new to decode. A
+      further line for a second key while a key changes: a program takes
+      the list when any line fits its key.
+    - The signature is checked before line 1 is read as JSON, at every look.
+    - The rules' file is named by its version (`system-1797815792.json`): a
+      new one lies beside the old, then the list is replaced, so no look
+      sees a list whose file has changed.
+    - Fields are only added, never renamed or given another meaning: an
+      older program passes over what it doesn't know. A change that can't
+      be made so gets a new file name.
+    - No channel in it: `stable` copies `edge`'s file as signed, with no
+      key. Names, not addresses, for the same reason.
+    - Left out until something shows them: the time it was published, what
+      changed, the difference from the build before. Each can be added.
+    Size, from build 427's: 817 bytes, for 539 and 64 in two files today.
+    Asked: one signed file; whether Update is to say what changed.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
