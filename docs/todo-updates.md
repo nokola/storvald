@@ -69,6 +69,7 @@ started again.
 | UP11: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
+| UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> wording DECIDED, the choice PROPOSED | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
 
 ## The points
 
@@ -378,6 +379,16 @@ started again.
       none of. Small.
     - Recommended: B now, A as its own step: A changes the part of gogo every
       page runs through, for a wait of 8 to 30 s it saves.
+    - The user asked of A, 2026-12-20: "what's the implication, pros/cons and
+      performance implications? ergonomics?" Answered (Claude): a call from
+      code to a box costs one check more (compiled out without the cargo
+      feature `hot-reload`, so in no store build), and one look-up in a
+      table after such a save; a new button does nothing and a new box stays
+      empty until Update; a list whose row changed shows after Update; every
+      call of gogo that takes or gives a box goes through the table, so one
+      that is missed lands on the wrong box, in a reloaded page alone.
+      Storvald's preview of a `.gogo` file shows boxes added already, at
+      once, with no data.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the
@@ -510,6 +521,30 @@ started again.
       SmartScreen once, and Smart App Control refuses it on PCs where it is
       on; macOS refuses a downloaded program that Apple did not check, and
       that check costs a paid account (MP18).
+
+- P2 · <span style='color:red'>TODO</span> · **UP14: Where updates come from: one choice in Settings, and the title bar says "Local build".**
+  Today a program builds itself as soon as Storvald's sources are open, and
+  looks on GitHub otherwise; Settings has two switches, "Updates" and "Early
+  versions". USER SEES: a person who opens Storvald's repository to read it
+  gets a build of 3 minutes and 2.5 GB in the background, and nothing says
+  where the next Update comes from.
+  - DECIDED 2026-12-20 (the user), the title bar: "Local build: storvald"
+    (the project's folder), where Update shows, while Storvald builds
+    itself: "useful jargon since devs who want to contribute likely know
+    what "local build" means".
+  - The user, 2026-12-20: "In settings/updates - it's not Off, it's
+    technically "Local: storvald folder". Maybe we make settings/updates an
+    "Updates location: "Stable"/"Pre-release"/"Local" or something like
+    that? a dropdown".
+  - PROPOSED 2026-12-20 (Claude): one `DropDown`, "Updates", of four:
+    "Stable", "Pre-release", "Local build", "Off", in place of the two
+    switches. "Local build" is chosen, not taken by itself when the sources
+    open: then reading Storvald's sources builds nothing. The first choice:
+    "Stable" in a program GitHub built, "Local build" in one a person built.
+    Under it, with "Local build": "Builds from storvald", or "Open Storvald's
+    sources as a project" when none is open. The title bar's "Local build:
+    storvald" shows only while one is open. A new choice works at once.
+  DESIGN, confidence high.
 
 ## Draft for the docs: how Storvald updates itself
 
