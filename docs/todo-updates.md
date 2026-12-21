@@ -599,6 +599,35 @@ started again.
       changed, the difference from the build before. Each can be added.
     Size, from build 427's: 817 bytes, for 539 and 64 in two files today.
     Asked: one signed file; whether Update is to say what changed.
+  - The user, 2026-12-20: "what if we merge the system json and latest.json
+    into one? latest.jsonl / then have a separate latest.version.txt that
+    has either a single number or two numbers for binary version and skills
+    version", "and what changed - maybe can go in the jsonl? vs separate",
+    "or what changed could be a page somewhere in the repo as markdown".
+    PROPOSED (Claude), in place of the design above, NOT to build before
+    the go: yes to the merge, the version file and the page.
+    - `latest.version.txt`, all a look reads while nothing is newer, not
+      signed: `program: 427` and `system: 1797815792`, a line each (32
+      bytes). Names and not two bare numbers: they can't be swapped, and a
+      program passes over a name it doesn't know. A forged one can hide an
+      update, as one who stops the download can, or cost a download.
+    - `latest.jsonl` (30 KB), only when a number is newer. Line 1:
+      `version`, `build`, `commit`, `programs`. Line 2: `system`, the rules
+      and skills themselves. Last: `signature`, hex, over every byte above
+      it. No file named by its version, no sum for the rules. A program
+      passes over a line it doesn't know.
+    - Uploaded in that order: the list, then the version file. A look
+      between the two finds nothing newer, and the next one does.
+    - What changed: `CHANGELOG.md` in the repository, not in the list.
+      Storvald downloads it at the list's `commit` when a person asks what
+      changed, and shows it as it shows any Markdown page. No publishing
+      step. Someone has to write it: a line with each change a person sees.
+      After UP14.
+    Measured, one look today: 539 bytes of list, 6,600 of answer headers,
+    1,070 sent, over 2 connections and a redirect (TLS not counted). The
+    version file saves about 0.5 KB of 8.2: the gain is one signed file and
+    a list that can grow, not the download.
+    Asked: go or not; `CHANGELOG.md` or not.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
