@@ -71,6 +71,7 @@ started again.
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
 | UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
 | UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8; DECIDED: any web server, not only GitHub | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
+| UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
 
 ## The points
 
@@ -946,6 +947,39 @@ started again.
   USER SEES: a TurboDot game or app is updated by hand, or needs an
   updater of its own.
   DESIGN, confidence medium.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **UP16: The rules and skills count 1, 2, 3, and only when one changes.**
+  The user, 2026-12-20: "why is system 1797823346? rather than growing version
+  say from 1 or some semver?" and "can we get the skill numbers to be either
+  increasing number of semver? thoughts? pros/cons?"
+  Today the number is the time of the commit being published
+  (`scripts/publish-release.sh`, `publish-system.sh`), so each push gives a new
+  one, also when no rule or skill changed. A running Storvald then takes the
+  same texts as new (`SystemSets::take` compares the numbers alone).
+  USER SEES: "Take the version before" gives the same text, as the set before
+  was replaced by its twin; and rules the person took back return at the next
+  push. Read from the code, not seen on a PC yet.
+  PROPOSED (Claude): the count of commits on main that changed
+  `crates/storvald/system` (`git rev-list --count --first-parent HEAD --
+  crates/storvald/system`: 6 today). Both workflows get the same number from
+  the same commit, nobody types it, and it stays when nothing changed. Needs
+  the whole history in the workflow's checkout, and a floor to add if main's
+  history is ever made anew. Not semver: a person has to raise it, a forgotten
+  one reaches nobody, and nothing depends on "breaking" here. To do before the
+  first `stable`: a Storvald that has the big number takes no small one, so
+  numbers over a billion are dropped.
+  Check: two pushes, the second with no change under `system`, give one number;
+  a set taken back stays away.
+  DESIGN, confidence high.
+  - DECIDED 2026-12-20 (the user): "yes, build the skill numbers first".
+  - SHIPPED 2026-12-20 (Claude): `scripts/system-version.sh` counts, for the
+    program's build, its publish and the `system` workflow, each of which now
+    gets every commit (`fetch-depth: 0`); it refuses a checkout with commits
+    missing. A set with a time for a version gives way, in the release's list
+    (`release-list.py`) and in what a Storvald kept (`FIRST_TIME`). Checks:
+    `system_set::tests::a_set_kept_with_a_time_for_a_version_gives_way`; the
+    script tried on a whole copy and a cut one, and the list on a release with
+    a time, the same count, an older and a newer one.
 
 ## Draft for the docs: how Storvald updates itself
 

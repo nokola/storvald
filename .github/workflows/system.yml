@@ -24,7 +24,12 @@ jobs:
   system:
     runs-on: ubuntu-latest
     steps:
+      # Every commit, without its files: the version of the rules and skills is
+      # a count of them (scripts/system-version.sh).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

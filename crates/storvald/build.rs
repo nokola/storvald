@@ -36,12 +36,12 @@ fn list_the_system_set() {
     };
     let rules = names_in("rules").into_iter().map(|name| (name.clone(), folder.join("rules").join(name))).collect();
     let skills = names_in("skills").into_iter().map(|name| (name.clone(), folder.join("skills").join(name).join("SKILL.md"))).collect();
-    // GitHub's build gives the commit's time (scripts/publish-system.sh).
+    // GitHub's build gives it (scripts/system-version.sh).
     println!("cargo:rerun-if-env-changed=STORVALD_SET_VERSION");
     let version: u64 = std::env::var("STORVALD_SET_VERSION").ok().and_then(|version| version.trim().parse().ok()).unwrap_or(0);
     let text: String = list("RULES", "Every rule this version carries, by its file's name.", rules)
         + &list("SKILLS", "The `SKILL.md` of every skill this version carries, whole, by the skill's name.", skills)
-        + &format!("/// The version of `RULES` and `SKILLS`: the time of the commit GitHub built\n/// this program from, 0 for a program a person built.\npub const CARRIED_VERSION: u64 = {version};\n");
+        + &format!("/// The version of `RULES` and `SKILLS`: how often they had changed when GitHub\n/// built this program, 0 for a program a person built.\npub const CARRIED_VERSION: u64 = {version};\n");
     let out: String = std::env::var("OUT_DIR").expect("cargo names the folder of what a build script writes");
     std::fs::write(Path::new(&out).join("system_set.rs"), text).expect("the list can be written");
 }

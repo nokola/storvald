@@ -3,14 +3,15 @@
 folder `<dist>` with the release's files:
 
     latest.version.txt    program: 428
-                          system: 1797815792
+                          system: 7
 
     latest.jsonl          {"version":"0.6.0","build":428,"commit":"...","changes":{...},"programs":{...}}
-                          {"system":{"version":1797815792,"rules":{...},"skills":{...}}}
+                          {"system":{"version":7,"rules":{...},"skills":{...}}}
 
 `programs` says each system's zip, and `changes` the changelog and its
 section for this version. `system` is Storvald's rules and skills
-(crates/storvald/system), with the time of the commit as their version.
+(crates/storvald/system), with the count of their changes as their version
+(scripts/system-version.sh).
 scripts/sign.sh adds the last line of `latest.jsonl`: its signature.
 
 Fields and lines are only ever added: every Storvald out there reads these,
@@ -37,6 +38,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SYSTEM = ROOT / "crates" / "storvald" / "system"
 CHANGELOG = "CHANGELOG.md"
+# The first sets published had the time of their commit for a version, in
+# seconds. Each is older than every set that is counted.
+FIRST_TIME = 1_000_000_000
 
 
 def read(file: pathlib.Path) -> str:
@@ -100,7 +104,7 @@ def write(dist: pathlib.Path, programs: str, system: str) -> None:
 
 def as_new_as(system: str | None, version: int) -> str | None:
     """The line `system`, when its set is of `version` or newer."""
-    return system if system and json.loads(system)["system"]["version"] >= version else None
+    return system if system and version <= json.loads(system)["system"]["version"] < FIRST_TIME else None
 
 
 def main(what: str, dist: pathlib.Path, *rest: str) -> None:

@@ -228,8 +228,8 @@ pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>) -> Result<
 /// skill's `SKILL.md`, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Published {
-    /// The time of the commit it was made from: a set with a larger one is
-    /// newer.
+    /// How often the rules and skills had changed on Storvald's main branch
+    /// (scripts/system-version.sh): a set with a larger one is newer.
     pub version: u64,
     pub rules: BTreeMap<String, String>,
     pub skills: BTreeMap<String, String>,
@@ -241,9 +241,11 @@ impl Published {
         Published { version: CARRIED_VERSION, rules: map_of(RULES), skills: map_of(SKILLS) }
     }
 
-    /// The set kept in `file`, when it holds one.
-    fn read(file: &Path) -> Option<Published> {
-        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    /// The set Storvald kept in `file`, when it holds one newer than the set
+    /// this program carries.
+    fn read_kept(file: &Path) -> Option<Published> {
+        let kept: Published = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        (CARRIED_VERSION < kept.version && kept.version < FIRST_TIME).then_some(kept)
     }
 
     fn write(&self, file: &Path) -> Result<(), String> {
@@ -368,8 +370,15 @@ pub static SETS: Sets = Sets::new();
 
 /// The newest version the person took back, kept in `kept`; 0 for none.
 fn refused(kept: &Path) -> u64 {
-    std::fs::read_to_string(kept.join("refused")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+    std::fs::read_to_string(kept.join("refused")).ok().and_then(|text| text.trim().parse().ok()).filter(|version| *version < FIRST_TIME).unwrap_or(0)
 }
+
+/// The sets published up to 2026-12-20 had the time of their commit for a
+/// version, in seconds: a version from here on is one.
+///
+/// Needed so a Storvald that kept such a set takes the ones that are counted:
+/// each of those is newer, with a smaller number.
+const FIRST_TIME: u64 = 1_000_000_000;
 
 /// Where Storvald keeps a set it took, in its data folder: the one in use
 /// (`now.json`), the one before it (`before.json`), and the version the person
@@ -423,8 +432,8 @@ impl Sets {
     /// WARNING: reads two files: call it once, after the first frame.
     pub fn read_kept(&self, data_folder: &Path) {
         let kept: PathBuf = data_folder.join(KEPT);
-        let Some(now) = Published::read(&kept.join("now.json")).filter(|now| now.version > CARRIED_VERSION) else { return };
-        let before: Published = Published::read(&kept.join("before.json")).filter(|before| before.version > CARRIED_VERSION).unwrap_or_else(Published::carried);
+        let Some(now) = Published::read_kept(&kept.join("now.json")) else { return };
+        let before: Published = Published::read_kept(&kept.join("before.json")).unwrap_or_else(Published::carried);
         self.put(Some(Taken::leak(now, &before)));
     }
 
@@ -469,7 +478,7 @@ impl Sets {
         std::fs::create_dir_all(&kept).map_err(|e| format!("{}: {e}", kept.display()))?;
         let refused: u64 = taken.version.max(refused(&kept));
         std::fs::write(kept.join("refused"), refused.to_string()).map_err(|e| format!("{}: {e}", kept.display()))?;
-        match Published::read(&kept.join("before.json")).filter(|before| before.version > CARRIED_VERSION) {
+        match Published::read_kept(&kept.join("before.json")) {
             Some(before) => {
                 before.write(&kept.join("now.json"))?;
                 delete_if_there(&kept.join("before.json"))?;
@@ -625,6 +634,28 @@ mod tests {
         let next_start: Sets = Sets::new();
         next_start.read_kept(&data);
         assert_eq!(next_start.version(), CARRIED_VERSION);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A set kept, or taken back, while versions were times gives way to the
+    /// next one that is counted.
+    ///
+    /// Red when a Storvald of 2026-12-20 keeps its rules for good.
+    #[test]
+    fn a_set_kept_with_a_time_for_a_version_gives_way() {
+        let data: PathBuf = std::env::temp_dir().join(format!("storvald_sets_of_times_{}", std::process::id()));
+        let kept: PathBuf = data.join(KEPT);
+        std::fs::create_dir_all(&kept).expect("the folder can be made");
+        let mut set: Published = Published::carried();
+        set.version = 1_797_823_346;
+        set.write(&kept.join("now.json")).expect("written");
+        set.write(&kept.join("before.json")).expect("written");
+        std::fs::write(kept.join("refused"), "1797823346").expect("written");
+        let sets: Sets = Sets::new();
+        sets.read_kept(&data);
+        assert_eq!(sets.version(), CARRIED_VERSION, "the ones this program carries");
+        set.version = CARRIED_VERSION + 1;
+        assert_eq!(sets.take(&data, set), Ok(true));
         let _ = std::fs::remove_dir_all(&data);
     }
 }

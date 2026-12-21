@@ -57,7 +57,7 @@ const LONGEST_CHANGELOG: u64 = 4 * 1024 * 1024;
 const LONGEST_PROGRAM: u64 = 512 * 1024 * 1024;
 
 /// The newest numbers of a release, as `latest.version.txt` says them:
-/// `program: 428` and `system: 1797815792`, a line each.
+/// `program: 428` and `system: 7`, a line each.
 ///
 /// Needed so a look downloads next to nothing while nothing is newer, however
 /// much the list holds. They are not signed: they only say whether the list

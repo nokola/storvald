@@ -4,8 +4,9 @@
 # release's: every Storvald takes them while it runs, with no new program
 # (docs/todo-updates.md/UP7).
 #
-# Their version is the commit's time: the program carries the ones of the
-# commit it was built from, with the same number (STORVALD_SET_VERSION).
+# Their version counts their changes (scripts/system-version.sh): the program
+# carries the ones of the commit it was built from, with the same number
+# (STORVALD_SET_VERSION).
 #
 # Run by .github/workflows/system.yml. Needs `gh`, `python3`, GH_TOKEN and
 # STORVALD_UPDATE_KEY (scripts/sign.sh).
@@ -17,7 +18,8 @@ if ! gh release download "$release" --pattern latest.jsonl --dir "$before"; then
     exit 0
 fi
 mkdir -p dist
-said=$(python3 scripts/release-list.py system dist "$before/latest.jsonl" "$(git show -s --format=%ct HEAD)")
+version=$(sh scripts/system-version.sh)
+said=$(python3 scripts/release-list.py system dist "$before/latest.jsonl" "$version")
 echo "$said"
 [ "$said" = new ] || exit 0
 sh scripts/sign.sh dist/latest.jsonl

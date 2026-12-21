@@ -64,7 +64,11 @@ for program in dist/storvald-*; do
     rm "$program"
 done
 
-run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$(git show -s --format=%ct HEAD)"
+if ! system_version=$(sh scripts/system-version.sh 2>&1); then
+    echo "::error::$system_version"
+    exit 1
+fi
+run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$system_version"
 run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \
     "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Pre-release** picked in Settings, **Updates**."

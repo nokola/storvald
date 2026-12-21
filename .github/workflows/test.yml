@@ -86,19 +86,24 @@ jobs:
             name: storvald-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
+      # Every commit, without its files: the version of the rules and skills is
+      # a count of them (scripts/system-version.sh).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - run: rustup update stable --no-self-update
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
       # The run's number goes into the program: a later one is an update for
-      # it, and a program with none, built by a person, takes no update. The
-      # commit's time goes in too: the version of the rules and skills it
-      # carries (scripts/publish-system.sh).
+      # it, and a program with none, built by a person, takes no update. So does
+      # the version of the rules and skills it carries.
       - shell: bash
         env:
           STORVALD_BUILD: ${{ github.run_number }}
         run: |
-          export STORVALD_SET_VERSION="$(git show -s --format=%ct HEAD)"
+          STORVALD_SET_VERSION=$(sh scripts/system-version.sh)
+          export STORVALD_SET_VERSION
           cargo build --release -p storvald
           mkdir -p dist
           cp "${{ matrix.built }}" "dist/${{ matrix.name }}"
@@ -121,7 +126,12 @@ jobs:
       group: publish
       cancel-in-progress: false
     steps:
+      # Every commit, without its files: the version of the rules and skills is
+      # a count of them (scripts/system-version.sh).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/download-artifact@v8
         with:
           path: dist
