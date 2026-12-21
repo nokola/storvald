@@ -1921,6 +1921,12 @@ ideas, and what the code says:
   - RED 2026-12-20, GitHub's run of `a2d9250` (Storvald's own title bar),
     against `ee75ccb`: one count, a frame of a page that slides +0.25 %, 7
     instructions of 2,849, all in `memcmp`. Nothing to repair.
+  - RED 2026-12-20, GitHub's run of `a2b9d6d` (a release build follows its
+    page files), against `e0410d6`: one count, coloring a megabyte of code
+    +0.62 % (91,991,051 to 92,560,370), all in `memcmp`
+    (`__memcmp_avx2_movbe` +569,319); no other function moved, and that push
+    changed no code the coloring runs. Nothing to repair. The run of
+    `8187652` after it holds the count.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
