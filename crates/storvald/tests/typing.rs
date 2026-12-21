@@ -78,6 +78,21 @@ impl Open {
         frame(&mut self.program);
     }
 
+    /// Frames until the names and colors of the `.gogo` file at `path` are those
+    /// of its text now, also those from a file it `uses`: a thread reads them.
+    /// No time passes for the program: what waits a while to be kept waits on.
+    fn read_names(&mut self, path: &str) {
+        let started: std::time::Instant = std::time::Instant::now();
+        let mut is_reading: bool = true;
+        while is_reading {
+            assert!(started.elapsed() < std::time::Duration::from_secs(20), "the names are read");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.program.frame(WINDOW_SIZE_EPX, 0.0);
+            self.in_file(path, |_, host| assert!(host.with_child_page(FILE.preview, |preview: &mut PreviewPage, _| is_reading = preview.is_compiling()), "a `.gogo` file"));
+        }
+        frame(&mut self.program);
+    }
+
     fn pane(&self, path: &str) -> Option<NodeId> {
         content(&self.program).row_for_key(PROJECT.panes, &ItemKey::from(path))
     }
@@ -1156,6 +1171,7 @@ fn a_name_leads_to_where_it_is_written() {
     open.type_words(" ");
     open.program.key(Key::Enter, Mods::NONE);
     frame(&mut open.program);
+    open.read_names("menu.gogo");
     // In another file, which opens beside this one.
     let accent: PointEpx = open.point_of("menu.gogo", "$accent");
     open.click(accent, Mods::CTRL);
@@ -1222,6 +1238,7 @@ fn colors_show_under_their_words() {
     open.type_at_start("look.gogo", " ");
     open.key(Key::Char('z'), Mods::CTRL);
     open.show("menu.gogo");
+    open.read_names("menu.gogo");
     assert_eq!(open.bars("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
     open.dock_beside("menu.gogo");
     assert_eq!(open.bars("menu.gogo"), ["5B8CFFFF", "FF8000FF"]);
