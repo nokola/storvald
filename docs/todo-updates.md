@@ -70,6 +70,7 @@ started again.
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
 | UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-20, to build next | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
+| UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8 | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 
 ## The points
 
@@ -714,6 +715,49 @@ started again.
       `open_sources_stop_updates_from_github`), `settings.rs` round trip,
       `update_check` tests (`Wanted`). Red checks in a copy, a full round,
       then FanRust's pin is not needed (Storvald alone).
+
+- P3 · <span style='color:red'>TODO</span> · **UP15: Any TurboDot program updates itself as Storvald does.**
+  The user, 2026-12-20: "generalizing updates so that any turbodot app can
+  use the cool/fast auto-update method".
+  What is Storvald's own today, and where it could go:
+  - The look (`update_check.rs`): after the first picture, `latest.json`
+    alone while it names nothing newer, then its signature, the zip, its
+    size and SHA-256, the program out of it (`unzip.rs`). Storvald's own in
+    three values only: the repository, the public key, the build's number
+    (`STORVALD_BUILD`). To TurboDot, behind a cargo feature of its own, the
+    three given by the program.
+  - The swap (`update.rs`): the new program waits beside the running one,
+    checked that it starts (`storvald self-check`), then takes its place
+    (`ReplaceFileW` on Windows, a rename elsewhere); the one before stays
+    for Go back. To TurboDot: its start answers the check for any program
+    (pages built, two frames drawn, one line printed), and `host.platform`
+    asks for the swap and the restart.
+  - Rules and skills (`system_set`): Storvald's own, but a look that takes
+    other signed files is not: the list names each one's version
+    (`set_version` today), and the program says what to do with newer
+    bytes.
+  - The keeper (`keeper.rs`): keeps terminals and Claude's sessions over a
+    restart. Stays Storvald's; a TurboDot program keeps what its pages
+    keep, as now.
+  - The local build (`own_build.rs`): a program whose sources are open
+    builds itself into `target/release-incremental`, counts the files
+    changed since, and follows its `.gogo` files. To TurboDot, for a
+    program that names its own crate.
+  - Publishing (`scripts/publish-release.sh`, `scripts/zip-program.py`,
+    `scripts/sign.sh`, the `publish` job, `stable.yml`): Storvald's name in
+    a few places. A workflow another repository calls (`workflow_call`),
+    given the program's name, and a script that makes its key.
+  - The Update button and Settings' Updates: each program's own pages.
+    TurboDot says what to show (the build that waits) and takes the
+    presses.
+  Not for phones: their stores update FanRust and any other Android
+  program.
+  PROPOSED (Claude): after UP14 and UP8, which change these same files.
+  Storvald is then the first program to use TurboDot's, with no change
+  for the person.
+  USER SEES: a TurboDot game or app is updated by hand, or needs an
+  updater of its own.
+  DESIGN, confidence medium.
 
 ## Draft for the docs: how Storvald updates itself
 
