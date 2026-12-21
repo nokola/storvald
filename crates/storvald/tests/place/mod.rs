@@ -328,13 +328,15 @@ pub struct Place {
     /// What builds Storvald, for a test of its own build. `None`: nothing is
     /// built.
     pub own_program: Option<Arc<dyn OwnProgram>>,
+    /// The address new versions come from (`Start::releases`).
+    pub releases: Option<String>,
 }
 
 impl Place {
     pub fn new(name: &str, files: &[&str]) -> Place {
         let all: PathBuf = std::env::temp_dir().join(format!("storvald_work_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&all);
-        let place = Place { folder: all.join("Moon Lander"), data: all.join("data"), claude: all.join("claude"), programs: Arc::new(StandIn { has_claude: true, ..StandIn::default() }), own_program: None };
+        let place = Place { folder: all.join("Moon Lander"), data: all.join("data"), claude: all.join("claude"), programs: Arc::new(StandIn { has_claude: true, ..StandIn::default() }), own_program: None, releases: None };
         for folder in [&place.folder.join(".git"), &place.data, &place.claude] {
             std::fs::create_dir_all(folder).expect("the folder can be made");
         }
@@ -349,7 +351,7 @@ impl Place {
         if !self.data.join("tabs.json").exists() {
             std::fs::write(self.data.join("tabs.json"), format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?}}}]}}"#, self.folder.display().to_string())).expect("the file can be written");
         }
-        let start = Start { data_folder: Some(self.data.clone()), claude_folder: Some(self.claude.clone()), programs: Some(self.programs.clone()), own_program: self.own_program.clone(), ..Start::default() };
+        let start = Start { data_folder: Some(self.data.clone()), claude_folder: Some(self.claude.clone()), programs: Some(self.programs.clone()), own_program: self.own_program.clone(), releases: self.releases.clone(), ..Start::default() };
         let mut program: Program<AppState> = storvald::program(start).expect("the pages can be shown");
         frame(&mut program);
         until(&mut program, |program| !page(program).is_reading());

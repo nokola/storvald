@@ -59,17 +59,17 @@ started again.
 | UP1: How VS Code, Claude Code and Zed update in place | DOC | <span style='color:lightgreen'>DONE</span> read and looked at 2026-12-20 | DOC | — |
 | UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, `edge` published, each program in a zip; PENDING `stable` | DESIGN | a new version is built by hand and copied by hand |
 | UP3: The new program takes the old one's place, and Storvald restarts as it was left | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a build fails while Storvald runs: its file is in use |
-| UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; its setting changes in UP14 | DESIGN | nobody hears of a new version |
-| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; becomes a choice in UP14 | DESIGN | close Storvald, build in another program, start it again |
+| UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, its setting with UP14; PENDING the start's time with a real look | DESIGN | nobody hears of a new version |
+| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, a choice since UP14 | DESIGN | close Storvald, build in another program, start it again |
 | UP6: Terminals and Claude's sessions outlive the window | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a restart ends the very Claude that made the change |
 | UP7: Skills and rules update by themselves, while Storvald runs | P2 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, first set published; PENDING in the entry | DESIGN | a better skill waits for a new program |
-| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> half SHIPPED 2026-12-20; boxes added: A DECIDED, to build after UP14 | DESIGN | a button added to a page needs a build |
+| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> half SHIPPED 2026-12-20; boxes added: A DECIDED, to build next | DESIGN | a button added to a page needs a build |
 | UP9: Nobody else can send you an update, and a bad one can be undone | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20 (signed, Go back); certificate LATER | DESIGN | who takes over the download runs a program on every PC |
 | UP10: Rust that changes with no restart: the ways, and why not now | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | a change to Rust code costs the seconds of a build |
 | UP11: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
-| UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-20, to build next | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
+| UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
 | UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8; DECIDED: any web server, not only GitHub | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 
 ## The points
@@ -194,6 +194,10 @@ started again.
     release; the reason is in a log only a signed-in person reads, so
     `publish-release.sh` now says why a step failed on the run's page
     (`run`, `149f5b82`). PENDING - `stable`.
+  - The user's run of `stable` at 02:14 UTC on 2026-12-21 failed: `gh release
+    view edge` said no, and the message hid why. Build 435 published `edge`
+    at 02:27. The workflow now says what `gh` said. PENDING - `stable`, run
+    again.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -654,6 +658,11 @@ started again.
     An `edge` build from before asks for `latest.json`, finds none, and
     stays: download it again. PENDING - the first `edge` made so; a "What
     changed" button beside Update, with UP14.
+  - Build 435 (2026-12-20): the first `edge` made so, from `ee88e3a0`.
+    Checked by Claude from the release with the program's own reader: the
+    signature, both numbers, three rules and four skills, the changelog's
+    and the zip's size and SHA-256, one file in the zip. The button:
+    SHIPPED with UP14.
 
 - P3 · <span style='color:orange'>LATER</span> · **UP10: Rust that changes with no restart: the ways, and why not now.**
 
@@ -683,6 +692,7 @@ started again.
     UP8's first half (`a2b9d6d`). Next, as the user decided: UP14 (the
     Updates choice and its messages), then UP8's A (a box added shows at
     once). Both have their plan in their entry.
+  - UP14 SHIPPED 2026-12-20. Next: UP8's A.
 
 - P1 · <span style='color:red'>TODO</span> · **UP12: Questions for the user.**
   - Q1: Publish by itself at each green push (`edge`), and `stable` when you say
@@ -761,7 +771,7 @@ started again.
       on; macOS refuses a downloaded program that Apple did not check, and
       that check costs a paid account (MP18).
 
-- P2 · <span style='color:red'>TODO</span> · **UP14: Where updates come from: one choice in Settings, and the title bar says "Local build".**
+- P2 · <span style='color:lightgreen'>DONE</span> · **UP14: Where updates come from: one choice in Settings, and the title bar says "Local build".**
   Today a program builds itself as soon as Storvald's sources are open, and
   looks on GitHub otherwise; Settings has two switches, "Updates" and "Early
   versions". USER SEES: a person who opens Storvald's repository to read it
@@ -824,6 +834,37 @@ started again.
       `open_sources_stop_updates_from_github`), `settings.rs` round trip,
       `update_check` tests (`Wanted`). Red checks in a copy, a full round,
       then FanRust's pin is not needed (Storvald alone).
+  - SHIPPED (2026-12-20), as planned. **Settings**, **Updates** is a
+    `DropDown` with the four; the words under the title say what the picked
+    one does, and a line in the warning color says when the sources are open
+    and not built. The project page of the sources says "These are Storvald's
+    own sources. To run your changes, pick Local build in Settings.", its
+    link opens Settings, and it is gone once Local build is picked. The
+    title bar says "Local build: <project>" while nothing else shows there.
+    A pick works at once: a look in a release starts whenever the last one
+    was, and a build that runs while another place is picked has no program
+    wait. Different from the plan: closing the sources' project stops their
+    build too (`AppState::close_project`), so the title bar never names a
+    project that is not open.
+  - SHIPPED (2026-12-20), with it, "What changed" (asked in UP9): a button
+    beside **Update** once a version from GitHub waits. It opens the
+    release's `CHANGELOG.md`, checked against the signed list, from that
+    version's heading on, under the title bar: tabs and the window's buttons
+    stay in reach (MP30 in
+    [todo-storvald-masterplan.md](todo-storvald-masterplan.md)). A changelog
+    that doesn't come leaves the button out; the update waits all the same.
+  - Kept between runs as one setting. The two switches of before are not
+    read: who had "Early versions" on picks **Pre-release** once.
+  - LATER: page files followed for Local build stay followed until the
+    program ends, also when another place is picked: TurboDot has no call to
+    stop (`Files::follow_page_files`).
+  - Checks: `where_updates_come_from_is_kept_for_the_next_start`,
+    `a_local_build_is_picked_in_settings`, `a_new_version_says_what_changed`
+    (a release served on the test's own PC, in the whole window),
+    `own_build::tests::a_stopped_build_has_nothing_wait`,
+    `update_check::tests::the_changes_start_at_the_releases_version`,
+    `a_newer_build_is_downloaded_checked_and_waits`; 13 red checks. The
+    pages were looked at as pictures.
 
 - P3 · <span style='color:red'>TODO</span> · **UP15: Any TurboDot program updates itself as Storvald does.**
   The user, 2026-12-20: "generalizing updates so that any turbodot app can

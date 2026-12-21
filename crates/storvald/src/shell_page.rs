@@ -14,9 +14,12 @@
 //! no.
 //!
 //! With Storvald's own sources open as a project, the title bar says what
-//! their build does (`own_build`). A press on Update puts the new program in
-//! place (`update`) and closes the window as the X does, asking the same
-//! question; the new program then opens it again as it was left.
+//! their build does (`own_build`). For a new version from GitHub it has a
+//! button that opens what changed in it, in the same box under the strip, so
+//! the title bar stays in reach (`what_changed_page`). A press on Update puts
+//! the new program in place (`update`) and closes the window as the X does,
+//! asking the same question; the new program then opens it again as it was
+//! left.
 
 use std::path::{Path, PathBuf};
 
@@ -30,11 +33,16 @@ use crate::own_build::BuildLook;
 use crate::project_page::ProjectPage;
 use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
+use crate::update_check::Ready;
+use crate::what_changed_page::WhatChangedPage;
 
 /// Key the box under the strip keeps Home's page under. A project's
 /// page is kept under its folder's path, which is text: no path is this
 /// number.
 const HOME_KEY: i64 = 0;
+
+/// Key the same box keeps the page of what changed under, while it shows.
+const WHAT_CHANGED_KEY: i64 = 1;
 
 /// The window's page. What it shows is all in the program's state (the
 /// open projects) and in its strip (the picked tab), but for its question.
@@ -45,6 +53,8 @@ pub struct ShellPage {
     /// The window closes for an update: Update was pressed, and nothing
     /// said no since.
     is_update_asked: bool,
+    /// The page of what changed shows, in place of the picked tab's.
+    shows_what_changed: bool,
     /// The version of Storvald's rules and skills at the last frame
     /// (`Sets::version`). `None` before the first.
     set_version: Option<u64>,
@@ -65,7 +75,7 @@ struct Question {
 impl ShellPage {
     /// Hands the strip a tab for each open project, in the order they
     /// were opened, then shows the picked tab's page.
-    fn show_tabs(&self, host: &mut Host<AppState>) {
+    fn show_tabs(&mut self, host: &mut Host<AppState>) {
         let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
         self.show_picked_tabs_page(host);
@@ -75,7 +85,10 @@ impl ShellPage {
     /// page, or the page of the picked project. The box keeps a page a
     /// tab, so a page is made at its tab's first pick only: at a start the
     /// projects of the other tabs are not read.
-    fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
+    fn show_picked_tabs_page(&mut self, host: &mut Host<AppState>) {
+        if std::mem::take(&mut self.shows_what_changed) {
+            host.nav.close_child_page(NAMES.content, WHAT_CHANGED_KEY);
+        }
         match host.ui.picked_tab(NAMES.tabs) {
             Some(Tab::Project(ItemKey::Str(path))) => {
                 let folder: PathBuf = PathBuf::from(&path);
@@ -123,11 +136,16 @@ impl ShellPage {
 
 impl ShellPage {
     /// Shows in the title bar what Storvald's own build has to say: that it
-    /// builds, that it failed, or that a new program waits. Or that a new
-    /// version from GitHub waits (`update_check`).
+    /// builds, that it failed, that a new program waits, or, with none of
+    /// these, which project it builds from. Or that a new version from GitHub
+    /// waits (`update_check`), and that it says what changed.
     fn show_updates(host: &mut Host<AppState>) {
         let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
-        let from_github: Option<u64> = host.app.update_check.as_ref().and_then(|check| check.ready());
+        let from_github: Option<Ready> = host.app.update_check.as_ref().and_then(|check| check.ready());
+        let quiet_build: Option<String> = host.app.own_build.as_ref().filter(|_| look == BuildLook::default()).map(|build| format!("Local build: {}", project_name(&build.folder)));
+        host.ui.set_visible(NAMES.local_build, quiet_build.is_some());
+        host.ui.set_text(NAMES.local_build, quiet_build.as_deref().unwrap_or_default());
+        host.ui.set_visible(NAMES.what_changed, from_github.as_ref().is_some_and(|ready| ready.changes.is_some()));
         host.ui.set_visible(NAMES.building, look.is_building);
         host.ui.set_visible(NAMES.build_failed, look.failed.is_some() && !look.is_building);
         host.ui.set_text(NAMES.build_failed, "Build failed");
@@ -230,7 +248,7 @@ impl Page<AppState> for ShellPage {
     /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         let has_news = |news: Option<bool>| news.unwrap_or(false);
-        if has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
+        if std::mem::take(&mut host.app.is_update_look_stale) | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
             ShellPage::show_updates(host);
         }
         host.app.hear_kept_chats();
@@ -245,12 +263,16 @@ impl Page<AppState> for ShellPage {
         }
     }
 
-    /// Esc keeps the window open.
+    /// Esc keeps the window open, or goes from what changed to the picked
+    /// tab's page, as the Back button there does.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        if self.question.is_none() {
+        if self.question.is_some() {
+            self.keep_open(host);
+        } else if self.shows_what_changed {
+            self.show_picked_tabs_page(host);
+        } else {
             return Back::Leave;
         }
-        self.keep_open(host);
         Back::Stay
     }
 
@@ -288,6 +310,12 @@ impl Page<AppState> for ShellPage {
                 }
             }
             Handler::BuildFailedOpened => self.open_own_build(host),
+            Handler::WhatChangedOpened => {
+                if let Some(changes) = host.app.update_check.as_ref().and_then(|check| check.ready()).and_then(|ready| ready.changes) {
+                    self.shows_what_changed = true;
+                    host.nav.show_child_page(NAMES.content, WHAT_CHANGED_KEY, move || WhatChangedPage::new(changes));
+                }
+            }
             Handler::KeptOpen => self.keep_open(host),
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.

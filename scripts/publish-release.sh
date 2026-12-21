@@ -67,7 +67,7 @@ done
 run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$(git show -s --format=%ct HEAD)"
 run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \
-    "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Early versions** on in Settings."
+    "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Pre-release** picked in Settings, **Updates**."
 
 gh release delete "$channel" --yes --cleanup-tag 2>&1 || true
 run gh release create "$channel" dist/* --target "$GITHUB_SHA" --prerelease \

@@ -1,7 +1,7 @@
-//! Storvald builds itself (docs/todo-updates.md/UP5): with its own sources
-//! open as a project, a change to them is built on a thread, and the program
-//! that comes of it waits beside the running one (`update`) until the person
-//! presses Update.
+//! Storvald builds itself (docs/todo-updates.md/UP5): with "Local build"
+//! picked in Settings and its own sources open as a project, a change to them
+//! is built on a thread, and the program that comes of it waits beside the
+//! running one (`update`) until the person presses Update.
 //!
 //! The build is cargo's, with a profile of its own (`PROFILE`): about as fast
 //! as a debug build, for a program as fast as a release one. Its folder in
@@ -30,8 +30,7 @@ const QUIET: Duration = Duration::from_secs(2);
 /// How many lines of a failed build's errors are kept.
 const ERROR_LINES: usize = 20;
 
-/// Where Storvald's page files are in its sources: a release build follows
-/// them too, once the sources are open (`Files::follow_page_files`).
+/// Where Storvald's page files are in its sources (`OwnBuild::page_files`).
 pub const PAGE_FILES: &str = "crates/storvald/ui";
 
 /// Whether `folder` holds Storvald's own sources: the manifest of its crate.
@@ -225,6 +224,8 @@ pub struct OwnBuild {
     /// The look changed since `take_news`.
     has_news: AtomicBool,
     to_thread: Mutex<Sender<Ask>>,
+    /// Set by `stop`: no program it built waits from then on.
+    is_stopped: AtomicBool,
 }
 
 impl OwnBuild {
@@ -232,11 +233,17 @@ impl OwnBuild {
     /// own. `wake` has the window draw a frame when what it shows changed.
     pub fn new(folder: &Path, own: Arc<dyn OwnProgram>, wake: Option<Wake>) -> Arc<OwnBuild> {
         let (to_thread, asks): (Sender<Ask>, Receiver<Ask>) = mpsc::channel();
-        let build: Arc<OwnBuild> = Arc::new(OwnBuild { folder: folder.to_path_buf(), look: Mutex::new(BuildLook::default()), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread) });
+        let build: Arc<OwnBuild> = Arc::new(OwnBuild { folder: folder.to_path_buf(), look: Mutex::new(BuildLook::default()), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread), is_stopped: AtomicBool::new(false) });
         let thread: Arc<OwnBuild> = build.clone();
         // An error: the OS has no thread to give, and nothing is built.
         let _ = std::thread::Builder::new().name("storvald-own-build".to_string()).spawn(move || thread.work(&*own, &asks, wake.as_ref()));
         build
+    }
+
+    /// The folder of the sources' page files: a release build follows them
+    /// too (`Files::follow_page_files`), so each save of one shows at once.
+    pub fn page_files(&self) -> PathBuf {
+        self.folder.join(PAGE_FILES)
     }
 
     fn look_mut(&self) -> MutexGuard<'_, BuildLook> {
@@ -251,6 +258,16 @@ impl OwnBuild {
     /// Whether the look changed since the last call.
     pub fn take_news(&self) -> bool {
         self.has_news.swap(false, Ordering::AcqRel)
+    }
+
+    /// Builds no more, and a build that runs has no program wait: updates
+    /// come from another place now, or the sources' project closed.
+    ///
+    /// Needed because its thread holds it too: to drop it stops nothing.
+    pub fn stop(&self) {
+        self.is_stopped.store(true, Ordering::Release);
+        // The thread hears that its sender is gone, and ends.
+        *self.to_thread.lock().unwrap_or_else(PoisonError::into_inner) = mpsc::channel().0;
     }
 
     /// Hears what changed in the project's folder (`Page::files_changed`).
@@ -277,7 +294,7 @@ impl OwnBuild {
     }
 
     /// Builds after each change, once the sources were left as they are for
-    /// `QUIET`, until the program ends.
+    /// `QUIET`, until `stop` or the program's end.
     fn work(&self, own: &dyn OwnProgram, asks: &Receiver<Ask>, wake: Option<&Wake>) {
         while let Ok(ask) = asks.recv() {
             let mut is_due: bool = matches!(ask, Ask::Changed) || own.was_built(&self.folder);
@@ -295,7 +312,7 @@ impl OwnBuild {
             self.show(wake, |look| look.is_building = true);
             let outcome: Result<Option<usize>, String> = own.build(&self.folder).and_then(|built| {
                 let changes: usize = own.built_at().map_or(1, |since| changes_since(&self.folder, &built.sources, since));
-                if changes == 0 {
+                if changes == 0 || self.is_stopped.load(Ordering::Acquire) {
                     return Ok(None);
                 }
                 own.prepare(&built.program).map(|()| Some(changes))
@@ -430,6 +447,30 @@ mod tests {
         *own.gives.lock().unwrap() = Err("lib.rs:3:5: error".to_string());
         build.changed(std::slice::from_ref(&source));
         assert_eq!(settled(&build), BuildLook { is_building: false, ready: Some(2), failed: Some("lib.rs:3:5: error".to_string()) }, "the program built before still waits");
+        let _ = std::fs::remove_dir_all(&own.folder);
+    }
+
+    /// Red when a program built after updates come from another place waits
+    /// all the same, in the file GitHub's is to wait in, or when changes are
+    /// still built.
+    #[test]
+    fn a_stopped_build_has_nothing_wait() {
+        let mut own: Arc<StandIn> = StandIn::new("stopped", false);
+        Arc::get_mut(&mut own).expect("nobody else has it").takes = Duration::from_millis(300);
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None);
+        let source: PathBuf = own.folder.join("crates").join("0.rs");
+        build.changed(std::slice::from_ref(&source));
+        let began: Instant = Instant::now();
+        while own.builds.lock().unwrap().is_empty() {
+            assert!(began.elapsed() < Duration::from_secs(10), "it builds");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        build.stop();
+        build.changed(std::slice::from_ref(&source));
+        assert_eq!(settled(&build), BuildLook::default());
+        assert_eq!(*own.prepared.lock().unwrap(), 0);
+        std::thread::sleep(QUIET + Duration::from_millis(500));
+        assert_eq!(own.builds.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&own.folder);
     }
 

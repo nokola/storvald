@@ -17,22 +17,24 @@ View settingsPage .SlidingPage background=$back {
             }
             SideSwitch folderNames valign=center, on:changed=FolderNamesChanged
         }
-        // A program GitHub built gets its new versions there
-        // (`src/update_check.rs`).
+        // Where new versions of Storvald come from. What the picked one does
+        // stands under the title (`src/settings_page.rs`).
         Row width=520, spacing=24 {
             Column width=fill, spacing=2, valign=center {
                 Label updatesTitle text="Updates", font_size=15, font_color=$ink
-                Label updatesAbout text="Get new versions of Storvald from GitHub", width=fill, wrap=true, font_size=13, font_color=$dim
+                Label updatesAbout text="", width=fill, wrap=true, font_size=13, font_color=$dim
             }
-            SideSwitch updates valign=center, on:changed=UpdatesChanged
-        }
-        Row width=520, spacing=24 {
-            Column width=fill, spacing=2, valign=center {
-                Label earlyTitle text="Early versions", font_size=15, font_color=$ink
-                Label earlyAbout text="Get each new build, before it is released", width=fill, wrap=true, font_size=13, font_color=$dim
+            DropDown updates .QuietButton, value=stable, valign=center, on:change=UpdatesPicked {
+                Radio stable text="Stable"
+                Radio preRelease text="Pre-release"
+                Radio localBuild text="Local build"
+                Radio off text="Off"
             }
-            SideSwitch earlyVersions valign=center, on:changed=EarlyVersionsChanged
         }
+        // While Storvald's sources are open as a project and it does not build
+        // itself from them.
+        Label sourcesOpen text="Storvald's sources are open, but updates don't come from them. Pick Local build to run your changes.",
+            width=520, wrap=true, font_size=13, font_color=$warn, visibility=gone
         // While the program an update replaced is kept beside this one.
         Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
         // Why a setting could not be kept.

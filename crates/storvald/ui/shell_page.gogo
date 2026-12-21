@@ -55,13 +55,17 @@ View shellPage background=$space {
             // Tabs that fill the strip leave this much to move the window by.
             gap 48
             // Storvald's own build, with its sources open as a project
-            // (`src/own_build.rs`), and what this window is. Each shows only
-            // while it has something to say.
+            // (`src/own_build.rs`), a new version from GitHub, and what this
+            // window is. Each shows only while it has something to say.
             Row ownBuild height=fill, spacing=6, padding_right=8 {
                 Label besideNote text="Test window", font_size=12, font_color=$dim, valign=center, visibility=gone
+                // Storvald builds itself from the project named here, and
+                // nothing waits.
+                Label localBuild text="", font_size=12, font_color=$dim, valign=center, visibility=gone
                 Label building text="Building…", font_size=12, font_color=$dim, valign=center, visibility=gone
                 Button buildFailed .TitleButton, text="Build failed", valign=center, visibility=gone, on:activate=BuildFailedOpened
                 Button openBeside .TitleButton, text="Open beside", valign=center, visibility=gone, on:activate=OpenedBeside
+                Button whatChanged .TitleButton, text="What changed", valign=center, visibility=gone, on:activate=WhatChangedOpened
                 // A new version waits beside this one: a press puts it in
                 // place, and the window opens again as it was.
                 Button update .UpdateButton, text="Update", valign=center, visibility=gone, on:activate=Updated

@@ -87,10 +87,21 @@ its own that you can write to, such as `%LOCALAPPDATA%\Programs\Storvald`;
 ### How does `storvald.exe` know which sources to build?
 
 It looks at each project you open: one whose `crates/storvald/Cargo.toml`
-names `storvald` is Storvald's sources. It builds the first one you open and
-follows its `.gogo` files. A `storvald.exe` from GitHub does the same, and
-takes no update from GitHub while those sources are open. One you build
-yourself takes updates from its own builds only.
+names `storvald` is Storvald's sources. With **Local build** picked it
+builds the first one you open and follows its `.gogo` files.
+
+### Where do updates come from?
+
+From the place you pick in **Settings**, **Updates**, and from there only:
+
+- **Stable**: each release. A `storvald.exe` from GitHub starts with this.
+- **Pre-release**: each push to `main` whose tests pass (`edge`).
+- **Local build**: Storvald's sources, while they are open as a project. A
+  `storvald.exe` you build yourself starts with this.
+- **Off**: nowhere.
+
+With the sources open and another place picked, their project page links to
+**Settings**.
 
 ### How is the `edge` release made?
 

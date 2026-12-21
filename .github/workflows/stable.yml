@@ -1,7 +1,7 @@
 # Makes the `edge` release the `stable` one, as it is: the programs' zips,
 # their signed list (`latest.jsonl`) and its numbers (`latest.version.txt`).
-# Every Storvald whose "Early versions" setting is off updates from `stable`
-# (docs/todo-updates.md/UP2).
+# Every Storvald with "Stable" picked under Updates in its Settings updates
+# from `stable` (docs/todo-updates.md/UP2, UP14).
 #
 # Started by hand: Actions, "stable", "Run workflow".
 name: stable
@@ -26,8 +26,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if ! gh release view edge > /dev/null 2>&1; then
-              echo "::error::No edge release yet. A push to main publishes one once its tests pass, with the STORVALD_UPDATE_KEY secret set."
+          if ! why=$(gh release view edge 2>&1 > /dev/null); then
+              echo "::error::No edge release: $why. A push to main publishes one once its tests pass, with the STORVALD_UPDATE_KEY secret set."
               exit 1
           fi
           gh release download edge --dir dist

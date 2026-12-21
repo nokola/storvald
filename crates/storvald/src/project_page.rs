@@ -54,6 +54,8 @@ use crate::programs::shell_in;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
+use crate::settings::UpdatesFrom;
+use crate::settings_page::SettingsPage;
 use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
@@ -701,6 +703,13 @@ impl ProjectPage {
     fn say(&self, host: &mut Host<AppState>, words: &str) {
         host.ui.set_text(NAMES.notice, words);
         host.ui.set_visible(NAMES.notice, !words.is_empty());
+    }
+
+    /// In Storvald's own sources, says how to run a change to them while
+    /// updates come from another place.
+    fn show_own_sources(&self, host: &mut Host<AppState>) {
+        let is_unused: bool = host.app.own_sources.as_ref() == Some(&self.folder) && host.app.updates_from() != UpdatesFrom::LocalBuild;
+        host.ui.set_visible(NAMES.own_sources, is_unused);
     }
 
     /// Takes what the project's chats do now, and the name Claude Code gave
@@ -1817,10 +1826,11 @@ impl Page<AppState> for ProjectPage {
         }
     }
 
-    /// The tab is picked: the sessions are followed again, and the files' tabs
-    /// say what the settings now ask for.
+    /// The tab is picked, or Settings closed: the sessions are followed again,
+    /// and the page says what the settings now ask for.
     fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
+        self.show_own_sources(host);
         let shows: bool = host.app.settings.shows_folder_names_in_tabs;
         if std::mem::replace(&mut self.shows_folder_names, shows) != shows {
             self.show_open_files(host);
@@ -1927,13 +1937,15 @@ impl Page<AppState> for ProjectPage {
     /// What git ignores costs a look at its name: a build writes thousands
     /// of files nobody sees.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
-        // The watch has begun: Storvald's own sources are built from now on,
-        // and each save of a page file of theirs shows at once.
+        // The watch has begun: with "Local build" picked, Storvald's own
+        // sources are built from now on, and each save of a page file of
+        // theirs shows at once.
         if changed.contains(&self.folder) {
             host.app.follow_own_sources(&self.folder);
-            if host.app.own_build_of(&self.folder).is_some() {
-                host.files.follow_page_files(self.folder.join(crate::own_build::PAGE_FILES));
+            if let Some(build) = host.app.own_build_of(&self.folder) {
+                host.files.follow_page_files(build.page_files());
             }
+            self.show_own_sources(host);
         }
         if let Some(build) = host.app.own_build_of(&self.folder) {
             build.changed(changed);
@@ -2166,6 +2178,7 @@ impl Page<AppState> for ProjectPage {
             }
             // The field's `change`: Enter starts the session.
             Handler::SessionName => {}
+            Handler::SettingsOpened => host.nav.go(SettingsPage),
             Handler::MemoryKeptInside => self.keep_memory(host),
             Handler::MemoryLeftOutside => {
                 host.ui.set_visible(NAMES.memory_question, false);

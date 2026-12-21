@@ -76,6 +76,12 @@ View projectPage background=$back {
                                 Button memoryNo .QuietButton, text="No", font_size=12, padding=6, on:activate=MemoryLeftOutside
                             }
                         }
+                        // In Storvald's own sources, while its updates come
+                        // from another place (`src/own_build.rs`).
+                        Label ownSources width=fill, wrap=true, font_size=12, font_color=$dim, visibility=gone,
+                            text=rich"These are Storvald's own sources. To run your changes, [pick Local build](pickLocalBuild) in Settings." {
+                            Run pickLocalBuild font_color=$accent, underline=true, on:activate=SettingsOpened
+                        }
                         // Why the last press did nothing. Gone with the next.
                         Label notice text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                     }

@@ -5,9 +5,11 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::about_page::AboutPage;
-use crate::ui::settings_page::{Handler, NAMES, PAGE};
+use crate::home_page::project_name;
+use crate::settings::UpdatesFrom;
+use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
 
-/// Settings page. Holds nothing of its own: each switch writes its side into
+/// Settings page. Holds nothing of its own: each pick is written into
 /// `AppState::settings` at once.
 #[derive(Default)]
 pub struct SettingsPage;
@@ -18,20 +20,41 @@ impl SettingsPage {
         let note: String = kept.err().map(|why| format!("Storvald could not keep this setting for the next start: {why}")).unwrap_or_default();
         host.ui.set_text(NAMES.note, &note);
     }
+
+    /// Says under "Updates" what the picked one does.
+    fn show_updates(host: &mut Host<AppState>) {
+        let from: UpdatesFrom = host.app.updates_from();
+        let about: String = match (from, &host.app.own_sources) {
+            (UpdatesFrom::Stable, _) => "Get each new version of Storvald".to_string(),
+            (UpdatesFrom::PreRelease, _) => "Get each new build, before it is released".to_string(),
+            (UpdatesFrom::LocalBuild, Some(folder)) => format!("Build Storvald from the project {}", project_name(folder)),
+            (UpdatesFrom::LocalBuild, None) => "Open Storvald's sources as a project, and each change to them is built".to_string(),
+            (UpdatesFrom::Off, _) => "Stay on this version".to_string(),
+        };
+        host.ui.set_text(NAMES.updates_about, &about);
+        let is_elsewhere: bool = host.app.own_sources.is_some() && from != UpdatesFrom::LocalBuild;
+        host.ui.set_visible(NAMES.sources_open, is_elsewhere);
+    }
 }
 
 impl Page<AppState> for SettingsPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Puts each switch on the side its setting has, and shows "Go back"
-    /// while there is a version to go back to.
+    /// Shows each setting as it is kept, and "Go back" while there is a
+    /// version to go back to.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        let switches = [(NAMES.folder_names.root, host.app.settings.shows_folder_names_in_tabs), (NAMES.updates.root, host.app.settings.gets_updates), (NAMES.early_versions.root, host.app.settings.gets_early_versions)];
-        for (switch, is_on) in switches {
-            host.ui.set_value(switch, if is_on { 1.0 } else { 0.0 });
-            host.ui.set_checked(switch, is_on);
-        }
+        let shows_folder_names: bool = host.app.settings.shows_folder_names_in_tabs;
+        host.ui.set_value(NAMES.folder_names.root, if shows_folder_names { 1.0 } else { 0.0 });
+        host.ui.set_checked(NAMES.folder_names.root, shows_folder_names);
+        let picked: Updates = match host.app.updates_from() {
+            UpdatesFrom::Stable => Updates::Stable,
+            UpdatesFrom::PreRelease => Updates::PreRelease,
+            UpdatesFrom::LocalBuild => Updates::LocalBuild,
+            UpdatesFrom::Off => Updates::Off,
+        };
+        host.ui.runtime.pick(NAMES.updates, picked);
+        SettingsPage::show_updates(host);
         let has_version_before: bool = host.app.own_program.as_ref().is_some_and(|own| own.has_version_before());
         host.ui.set_visible(NAMES.go_back, has_version_before);
     }
@@ -42,12 +65,18 @@ impl Page<AppState> for SettingsPage {
                 let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
                 SettingsPage::say(host, kept);
             }
-            Handler::UpdatesChanged(is_on) => {
-                let kept: Result<(), String> = host.app.set_updates(is_on, host.app.settings.gets_early_versions);
-                SettingsPage::say(host, kept);
-            }
-            Handler::EarlyVersionsChanged(is_on) => {
-                let kept: Result<(), String> = host.app.set_updates(host.app.settings.gets_updates, is_on);
+            Handler::UpdatesPicked(picked) => {
+                let from: UpdatesFrom = match picked {
+                    Updates::Stable => UpdatesFrom::Stable,
+                    Updates::PreRelease => UpdatesFrom::PreRelease,
+                    Updates::LocalBuild => UpdatesFrom::LocalBuild,
+                    Updates::Off => UpdatesFrom::Off,
+                };
+                let kept: Result<(), String> = host.app.set_updates_from(from);
+                if let Some(build) = &host.app.own_build {
+                    host.files.follow_page_files(build.page_files());
+                }
+                SettingsPage::show_updates(host);
                 SettingsPage::say(host, kept);
             }
             // The window opens again as it was, with the version before.

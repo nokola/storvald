@@ -5,10 +5,11 @@
 use std::path::{Path, PathBuf};
 
 use storvald::about_page::AboutPage;
-use storvald::settings::Settings;
+use storvald::settings::{Settings, UpdatesFrom};
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{about_page, gogo_edit_bar, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
+use turbodot::gogo::runtime::SELECTED;
 use turbodot::gogo::{NodeId, RectEpx};
 use turbodot::prelude::Epx;
 use turbodot::{EditBarPage, Gpu, Picture, Program};
@@ -49,34 +50,64 @@ fn shown() -> Program<AppState> {
     shown_with(None)
 }
 
-/// Which side a switch's setting has.
-type SettingsSide = fn(&Settings) -> bool;
-
-/// Each switch has its first start's side: "Folder names in tabs" and "Early
-/// versions" off, "Updates" on. A press on a switch turns it over and keeps
-/// that: the next start has it so, its switch too, and a press turns it back.
+/// "Folder names in tabs" is off at a first start. A press on its switch turns
+/// it over and keeps that: the next start has it so, its switch too, and a
+/// press turns it back.
 ///
-/// Red when a switch writes nothing, or opens on the side it did not have.
+/// Red when the switch writes nothing, or opens on the side it did not have.
 #[test]
 fn a_switch_keeps_its_side_for_the_next_start() {
     let folder: PathBuf = std::env::temp_dir().join(format!("storvald_settings_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
-    let switches: [(NodeId, SettingsSide); 3] = [(SETTINGS.folder_names.root, |settings| settings.shows_folder_names_in_tabs), (SETTINGS.updates.root, |settings| settings.gets_updates), (SETTINGS.early_versions.root, |settings| settings.gets_early_versions)];
-    for (switch, side) in switches {
-        let first: bool = side(&Settings::default());
-        for is_on in [first, !first, first] {
-            let mut program: Program<AppState> = shown_with(Some(&folder));
-            assert_eq!((side(&program.app().settings), program.ui().is_checked(switch)), (is_on, is_on));
-            program.tap(switch, 1.0);
-            frame(&mut program, 0.016);
-            assert_eq!(side(&program.app().settings), !is_on);
-            assert_eq!(side(&Settings::read(&folder.join("settings.json"))), !is_on, "kept");
-            assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
-        }
+    let switch: NodeId = SETTINGS.folder_names.root;
+    for is_on in [false, true, false] {
+        let mut program: Program<AppState> = shown_with(Some(&folder));
+        assert_eq!((program.app().settings.shows_folder_names_in_tabs, program.ui().is_checked(switch)), (is_on, is_on));
+        program.tap(switch, 1.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.app().settings.shows_folder_names_in_tabs, !is_on);
+        assert_eq!(Settings::read(&folder.join("settings.json")).shows_folder_names_in_tabs, !is_on, "kept");
+        assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
     }
     let program: Program<AppState> = shown_with(Some(&folder));
     assert_eq!(program.ui().layout().expect("laid out").rect(SETTINGS.go_back).h, Epx::ZERO, "no version to go back to");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// "Updates" is a local build at a first start of a program a person built.
+/// Each pick is kept for the next start, whose list shows it, and the words
+/// under the title say what it does.
+///
+/// Red when a pick writes nothing or another than the one pressed, or the
+/// list opens on another.
+#[test]
+fn where_updates_come_from_is_kept_for_the_next_start() {
+    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_updates_from_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
+    let rows: [(NodeId, UpdatesFrom, &str); 4] = [
+        (SETTINGS.pre_release, UpdatesFrom::PreRelease, "Get each new build, before it is released"),
+        (SETTINGS.off, UpdatesFrom::Off, "Stay on this version"),
+        (SETTINGS.stable, UpdatesFrom::Stable, "Get each new version of Storvald"),
+        (SETTINGS.local_build, UpdatesFrom::LocalBuild, "Open Storvald's sources as a project, and each change to them is built"),
+    ];
+    let (mut before, mut said): (UpdatesFrom, &str) = (UpdatesFrom::LocalBuild, rows[3].2);
+    for (row, from, says) in rows {
+        let mut program: Program<AppState> = shown_with(Some(&folder));
+        assert_eq!((program.app().updates_from(), program.ui().text_of(SETTINGS.updates_about)), (before, Some(said)));
+        let shown: NodeId = rows.iter().find(|(_, from, _)| *from == before).expect("a row").0;
+        assert!(program.ui().runtime.has(shown, SELECTED), "the list shows {before:?}");
+        program.tap(SETTINGS.updates, 1.0);
+        frame(&mut program, 0.016);
+        program.tap(row, 1.2);
+        frame(&mut program, 0.016);
+        assert_eq!((program.app().updates_from(), program.ui().text_of(SETTINGS.updates_about)), (from, Some(says)));
+        assert_eq!(Settings::read(&folder.join("settings.json")).updates, Some(from), "kept");
+        assert_eq!(program.ui().text_of(SETTINGS.note), Some(""));
+        assert_eq!(program.ui().layout().expect("laid out").rect(SETTINGS.sources_open).h, Epx::ZERO, "no sources are open");
+        (before, said) = (from, says);
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 

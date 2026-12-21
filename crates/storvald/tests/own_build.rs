@@ -1,7 +1,8 @@
 //! Storvald builds itself with its own sources open as a project, and a press
 //! on Update puts the new program in the running one's place
 //! (docs/todo-updates.md/UP3, UP5). The build is a stand-in: it builds
-//! nothing, and replaces no file of the test's.
+//! nothing, and replaces no file of the test's. Or a new version from GitHub
+//! waits, with what changed in it: the test's own releases, on this PC.
 
 mod place;
 
@@ -10,19 +11,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use place::{Place, SHELL, frame, tap_at, until};
-use storvald::settings_page::SettingsPage;
-use storvald::ui::settings_page;
-use storvald::{AppState, Start};
+use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
 use storvald::own_build::Built;
+use storvald::settings::UpdatesFrom;
+use storvald::settings_page::SettingsPage;
+use storvald::ui::{settings_page, what_changed_page};
 use storvald::update::OwnProgram;
-use storvald::update_check::{UpdateCheck, Wanted};
-use turbodot::gogo::{NodeId, PointEpx};
+use storvald::what_changed_page::WhatChangedPage;
+use storvald::{AppState, Start};
+use turbodot::gogo::{NodeId, NodeName, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, PageUi};
-use turbodot::{PlatformAsk, Program};
+use turbodot::{PlatformAsk, Program, TitleBarPart};
 
-/// Nodes of the settings page.
+/// Nodes of the settings page, and of the page of what changed.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
+const CHANGED: what_changed_page::Names = what_changed_page::NAMES;
 
 /// Storvald's build, as a test says it goes.
 #[derive(Default)]
@@ -87,12 +90,19 @@ impl OwnProgram for StandInBuild {
 }
 
 /// A place whose project is Storvald's own sources, with `build` as the
-/// build, open in Storvald with the watch of its folder begun.
-fn sources_open(name: &str, build: &Arc<StandInBuild>) -> (Place, Program<AppState>) {
+/// build.
+fn sources(name: &str, build: &Arc<StandInBuild>) -> Place {
     let mut place: Place = Place::new(name, &[]);
     std::fs::create_dir_all(place.folder.join("crates/storvald/src")).expect("the crate's folder can be made");
     std::fs::write(place.folder.join("crates/storvald/Cargo.toml"), "[package]\nname = \"storvald\"\n").expect("the manifest can be written");
     place.own_program = Some(build.clone());
+    place
+}
+
+/// `sources`, open in Storvald with the watch of its folder begun. A program a
+/// person built, as a test is, builds itself with nothing picked.
+fn sources_open(name: &str, build: &Arc<StandInBuild>) -> (Place, Program<AppState>) {
+    let place: Place = sources(name, build);
     let mut program: Program<AppState> = place.start();
     assert!(program.files_changed(std::slice::from_ref(&place.folder)), "the watch of the project's folder begins");
     frame(&mut program);
@@ -109,9 +119,17 @@ fn text(program: &Program<AppState>, node: NodeId) -> String {
     window.text_of(node).unwrap_or_default().to_string()
 }
 
-fn press(program: &mut Program<AppState>, node: NodeId) {
+fn press(program: &mut Program<AppState>, node: impl NodeName) {
     let at: PointEpx = program.ui().layout().expect("laid out").rect(node).center();
     tap_at(program, at);
+}
+
+/// Frames until no page slides any more.
+fn let_the_slides_end(program: &mut Program<AppState>) {
+    for _ in 0..60 {
+        frame(program);
+    }
+    assert!(!program.is_page_arriving_or_leaving());
 }
 
 fn asks(program: &mut Program<AppState>) -> Vec<PlatformAsk> {
@@ -129,6 +147,7 @@ fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
     let (place, mut program) = sources_open("own_build", &build);
     assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.building), "nothing was built before, so the first look builds nothing");
+    assert_eq!((shows(&program, SHELL.local_build), text(&program, SHELL.local_build).as_str()), (true, "Local build: Moon Lander"));
     program.files_changed(&[place.folder.join("docs/notes.md")]);
     // Longer than the sources stay as they are before a build.
     std::thread::sleep(Duration::from_millis(2500));
@@ -136,6 +155,7 @@ fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
     assert!(build.built.lock().unwrap().is_empty() && !shows(&program, SHELL.building), "a change to the docs builds nothing");
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     until(&mut program, |program| shows(program, SHELL.building));
+    assert!(!shows(&program, SHELL.local_build), "one thing at a time");
     until(&mut program, |program| shows(program, SHELL.update));
     assert_eq!(*build.built.lock().unwrap(), std::slice::from_ref(&place.folder), "one build");
     assert_eq!(text(&program, SHELL.update), "Update: 2 changes built");
@@ -209,29 +229,127 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     until(&mut program, |program| text(program, SHELL.beside_note) == "Saved after");
 }
 
-/// A program that looks for updates on GitHub looks no more once its own
-/// sources are open: it builds itself, and both would wait in one file.
+/// Storvald's sources, open while updates come from another place, are not
+/// built, and their project says how to change that: its link opens Settings,
+/// which says so too. With "Local build" picked there, a change is built; with
+/// "Off" picked nothing waits any more; and with the project closed nothing is
+/// built.
 ///
-/// Red when the look goes on, or starts again.
+/// Red when a person who opens the sources to change Storvald never learns
+/// how to run the change, or Storvald builds itself unasked.
 #[test]
-fn open_sources_stop_updates_from_github() {
+fn a_local_build_is_picked_in_settings() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
-    let mut place: Place = Place::new("own_build_github", &[]);
-    std::fs::create_dir_all(place.folder.join("crates/storvald/src")).expect("the crate's folder can be made");
-    std::fs::write(place.folder.join("crates/storvald/Cargo.toml"), "[package]\nname = \"storvald\"\n").expect("the manifest can be written");
-    place.own_program = Some(build.clone());
+    let place: Place = sources("own_build_picked", &build);
+    std::fs::write(place.data.join("settings.json"), r#"{"updates":"stable"}"#).expect("the settings can be written");
     let mut program: Program<AppState> = place.start();
-    let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
-    let check: Arc<UpdateCheck> = UpdateCheck::start(build.clone(), &place.data, wanted, None);
-    program.app_mut().update_check = Some(check.clone());
-    assert!(!check.is_stopped());
-
+    assert!(!is_shown(&program, PROJECT.own_sources), "before the sources are known");
     program.files_changed(std::slice::from_ref(&place.folder));
     frame(&mut program);
-    assert!(program.app().own_build.is_some() && check.is_stopped(), "Storvald builds itself");
-    program.app_mut().update_check = None;
-    program.app_mut().look_for_updates();
-    assert!(program.app().update_check.is_none(), "no look starts again");
+    assert!(is_shown(&program, PROJECT.own_sources), "Storvald's sources, not built");
+    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.local_build));
+
+    let note: RectEpx = rect(&program, PROJECT.own_sources);
+    let link = content(&program).kept.frame().look().tap_places.iter().find(|place| place.label == PROJECT.own_sources && place.tap.is_some()).expect("the link's words show").rect;
+    tap_at(&mut program, PointEpx { x: note.x + link.x + link.w / 2.0, y: note.y + link.y + link.h / 2.0 });
+    let_the_slides_end(&mut program);
+    assert!(program.page::<SettingsPage>().is_some(), "the link opens Settings");
+    assert!(shows(&program, SETTINGS.sources_open), "which says that they are open, and not built");
+    press(&mut program, SETTINGS.updates);
+    press(&mut program, SETTINGS.local_build);
+    assert_eq!(program.app().settings.updates, Some(UpdatesFrom::LocalBuild));
+    assert!(!shows(&program, SETTINGS.sources_open));
+    assert_eq!(text(&program, SETTINGS.updates_about), "Build Storvald from the project Moon Lander");
+
+    assert!(program.back());
+    let_the_slides_end(&mut program);
+    assert!(!is_shown(&program, PROJECT.own_sources), "nothing more to say");
+    assert_eq!((shows(&program, SHELL.local_build), text(&program, SHELL.local_build).as_str()), (true, "Local build: Moon Lander"));
+    program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
+    until(&mut program, |program| shows(program, SHELL.update));
+
+    program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
+    frame(&mut program);
+    assert!(program.app().own_build.is_none());
+    assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.open_beside) && !shows(&program, SHELL.local_build), "nothing waits");
+
+    program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
+    frame(&mut program);
+    assert!(shows(&program, SHELL.local_build));
+    program.app_mut().close_project(&place.folder);
+    frame(&mut program);
+    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.local_build), "no sources are open");
+}
+
+/// Serves the release `edge` on this PC, as GitHub serves it: the test's own
+/// list, signed with Storvald's key, a program and a changelog.
+///
+/// Returns the address of its repository.
+fn served_releases() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener: std::net::TcpListener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a place to listen");
+    let address: String = format!("http://127.0.0.1:{}/nokola/storvald", listener.local_addr().expect("its address").port());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().filter_map(Result::ok) {
+            let mut lines = BufReader::new(stream.try_clone().expect("a stream")).lines().map_while(Result::ok);
+            let request: String = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).for_each(drop);
+            let path: &str = request.split(' ').nth(1).unwrap_or_default();
+            let file: Option<Vec<u8>> = path.strip_prefix("/nokola/storvald/releases/download/edge/").and_then(|name| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/updates").join(name)).ok());
+            let status: &str = if file.is_some() { "200 OK" } else { "404 Not Found" };
+            let file: Vec<u8> = file.unwrap_or_default();
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", file.len()).and_then(|()| stream.write_all(&file));
+        }
+    });
+    address
+}
+
+/// With "Pre-release" picked, a new version from GitHub waits with two
+/// buttons: Update, and What changed, which opens its changelog under the
+/// title bar. The tabs and the window's buttons stay in reach there; Back and
+/// Esc return to the tab's page. With "Off" picked both buttons are gone.
+///
+/// Red when a pick waits for the next look, the changes start at another
+/// version, or a person cannot get back from them.
+#[test]
+fn a_new_version_says_what_changed() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let mut place: Place = Place::new("what_changed", &[]);
+    place.own_program = Some(build.clone());
+    place.releases = Some(served_releases());
+    // A look of a minute ago: the next is hours away, but for a pick.
+    let now: u64 = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("a time").as_secs();
+    std::fs::write(place.data.join("updates.json"), format!(r#"{{"at":{}}}"#, now - 60)).expect("the file can be written");
+    let mut program: Program<AppState> = place.start();
+    program.app_mut().look_for_updates(false);
+    assert!(program.app().update_check.is_none(), "a program a person built looks nowhere until told");
+
+    program.app_mut().set_updates_from(UpdatesFrom::PreRelease).expect("the settings can be written");
+    until(&mut program, |program| shows(program, SHELL.update));
+    assert!(shows(&program, SHELL.what_changed));
+    assert_eq!(text(&program, SHELL.update), "Update");
+
+    for is_by_button in [true, false] {
+        press(&mut program, SHELL.what_changed);
+        let_the_slides_end(&mut program);
+        assert!(program.child_page::<WhatChangedPage>(SHELL.content).is_some());
+        let changes: &str = content(&program).source_of(CHANGED.changes).expect("the changes");
+        assert!(changes.starts_with("## 0.6.0") && changes.contains("Updates in place") && changes.contains("0.5.0") && !changes.contains("0.7.0"), "{changes}");
+        let maximize: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.maximize).center();
+        assert_eq!(program.title_bar_part_at(maximize), Some(TitleBarPart::Maximize), "the window's buttons stay in reach");
+        if is_by_button {
+            let back: PointEpx = content(&program).layout().expect("laid out").rect(CHANGED.back_button).center();
+            tap_at(&mut program, back);
+        } else {
+            assert!(program.back());
+        }
+        frame(&mut program);
+        assert_eq!(page(&program).folder(), place.folder, "the tab's page");
+    }
+
+    program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
+    frame(&mut program);
+    assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.what_changed) && program.app().update_check.is_none());
 }
 
 /// A project that is not Storvald's sources builds nothing.

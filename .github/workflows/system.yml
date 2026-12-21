@@ -1,8 +1,8 @@
 # Publishes Storvald's rules and skills into the `edge` release at each push
 # to main that changes one, with no build and no wait for the program's tests:
-# every Storvald with "Early versions" on takes them while it runs
-# (scripts/publish-system.sh, docs/todo-updates.md/UP7). `stable` gets them
-# with the next copy of `edge`.
+# every Storvald with "Pre-release" picked under Updates takes them while it
+# runs (scripts/publish-system.sh, docs/todo-updates.md/UP7). `stable` gets
+# them with the next copy of `edge`.
 name: system
 
 on:

@@ -5,14 +5,16 @@ What changed in Storvald for the people who use it, newest first.
 ## 0.6.0
 
 - **Updates in place**: Storvald finds new versions and downloads them while
-  you work. Press **Update** to restart into the new one: terminals and
-  Claude sessions keep running. **Settings**, **Go back to the version
-  before** undoes it.
+  you work. **What changed** says what is new. Press **Update** to restart
+  into the new one: terminals and Claude sessions keep running.
+  **Settings**, **Go back to the version before** undoes it.
+- **Pick where updates come from** in **Settings**, **Updates**: each
+  release, each build before it is released, your own build, or none.
 - **Rules and skills** update while Storvald runs. A row in **Skills &
   rules** says what changed, and **Take the version before** undoes it.
-- **Storvald builds itself**: open its sources as a project, and each change
-  builds in the background. **Open beside** tests a build in a separate
-  window.
+- **Storvald builds itself**: pick **Local build** in **Settings**, open its
+  sources as a project, and each change builds in the background. **Open
+  beside** tests a build in a separate window.
 - **Claude Code** in a chat or a terminal: sessions by project under
   **Working on**, Claude's questions as buttons.
 - **Terminals** beside your files. They come back at the next start.
