@@ -57,19 +57,19 @@ started again.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | UP1: How VS Code, Claude Code and Zed update in place | DOC | <span style='color:lightgreen'>DONE</span> read and looked at 2026-12-20 | DOC | — |
-| UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a new version is built by hand and copied by hand |
-| UP3: The new program takes the old one's place, and Storvald restarts as it was left | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a build fails while Storvald runs: its file is in use |
-| UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | nobody hears of a new version |
-| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | close Storvald, build in another program, start it again |
-| UP6: Terminals and Claude's sessions outlive the window | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a restart ends the very Claude that made the change |
-| UP7: Skills and rules update by themselves, while Storvald runs | P2 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a better skill waits for a new program |
-| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | a button added to a page needs a build |
-| UP9: Nobody else can send you an update, and a bad one can be undone | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | who takes over the download runs a program on every PC |
+| UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, `edge` build 419 published; PENDING `stable` | DESIGN | a new version is built by hand and copied by hand |
+| UP3: The new program takes the old one's place, and Storvald restarts as it was left | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a build fails while Storvald runs: its file is in use |
+| UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; its setting changes in UP14 | DESIGN | nobody hears of a new version |
+| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; becomes a choice in UP14 | DESIGN | close Storvald, build in another program, start it again |
+| UP6: Terminals and Claude's sessions outlive the window | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a restart ends the very Claude that made the change |
+| UP7: Skills and rules update by themselves, while Storvald runs | P2 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, first set published; PENDING in the entry | DESIGN | a better skill waits for a new program |
+| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> half SHIPPED 2026-12-20; boxes added: A DECIDED, to build after UP14 | DESIGN | a button added to a page needs a build |
+| UP9: Nobody else can send you an update, and a bad one can be undone | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20 (signed, Go back); certificate LATER | DESIGN | who takes over the download runs a program on every PC |
 | UP10: Rust that changes with no restart: the ways, and why not now | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | a change to Rust code costs the seconds of a build |
 | UP11: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
-| UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> wording DECIDED, the choice PROPOSED | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
+| UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-20, to build next | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
 
 ## The points
 
@@ -123,6 +123,16 @@ started again.
     PENDING - the user adds the secret `STORVALD_UPDATE_KEY` (until then
     `publish` says so and publishes nothing); the first green push watched
     on GitHub.
+  - DONE 2026-12-20: the user added the secret (a repository secret). The
+    runs that had started before it did not get it, though their jobs ran
+    after ("No STORVALD_UPDATE_KEY secret"); the first run started after
+    it, `47d29ef`, published `edge` as build 419: the three programs,
+    `latest.json`, `system.json` and both signatures, which Claude checked
+    against the public half of the key. `stable` failed before it with
+    "release not found"; it now says there is no `edge` yet
+    (`stable.yml`). PENDING - the user runs `stable` again; a real update
+    from `edge` on a PC (with Smart App Control on, Windows may refuse the
+    unsigned program: UP9).
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -338,6 +348,10 @@ started again.
     PENDING: a first real publish, once `STORVALD_UPDATE_KEY` is a secret of
     the repository; the folders of old sets' plugins are never deleted (a few
     KB each); a program a person built takes no set, as it takes no program.
+  - 2026-12-20: the first real publish is done: `edge` build 419 has
+    `system.json` (version 1797811907, 3 rules, 4 skills) and its signature,
+    checked. PENDING still: a set taken by a running Storvald from GitHub;
+    the plugin folders of old sets.
 
 - P2 · <span style='color:red'>TODO</span> · **UP8: Every `.gogo` change shows live, in the released program too.**
   Today a debug build run from the repository follows its pages' files, and only
@@ -389,6 +403,37 @@ started again.
       that is missed lands on the wrong box, in a reloaded page alone.
       Storvald's preview of a `.gogo` file shows boxes added already, at
       once, with no data.
+    - DECIDED 2026-12-20 (the user): "if it means adding anotehr control
+      will require "Update", go with A". It does, so A: a box added,
+      removed or moved shows at once in the running window, after UP14.
+    - The plan for A, for the next session (Claude's):
+      - Where: `gogo-ui` (`reload.rs` `Live::refresh`, which today refuses
+        another node list for a built page: `same_shape`), the runtime's
+        per-node records (`Runtime::carried_to`, `runtime.rs`), and every
+        `PageUi` call that takes or gives a `NodeId` (`turbodot/src/pages.rs`
+        and gogo's `Page`/`Runtime` calls behind it).
+      - How: on such a save, compile the file, then map each node of the
+        built page to the new page's by name (named nodes; a named node's
+        unnamed children by their place under it). Keep the map on the page
+        (`Option<Box<[NodeId]>>`, built number to new); every call from
+        code maps through it, every node handed to code (events, a row's
+        root) maps back. No map: one check, compiled out without the
+        feature `hot-reload`.
+      - Refused, keeping the page as it is and saying why: a node the code
+        names (`NAMES`) that is gone; a repeat template (list row) whose
+        nodes changed (`RepeatNames::at` adds offsets); a new handler name
+        (its code comes with Update: the button then does nothing, so it is
+        shown and its press dropped, with a note).
+      - Carried by the map: what code wrote (texts, visibility, states,
+        customs), scroll, selection, open rows.
+      - Says why a save cannot show where the person sees it (today only
+        `eprintln!`, no console in a release build): the title bar's note,
+        B's half, which A needs too.
+      - Checks: a box added before a named one, after it, around it (a Row
+        wrapped round it), removed, moved; code's `set_text` lands on the
+        same box before and after; a list's rows; red checks in a copy;
+        FanRust's tests at the pin (it uses `gogo-ui`): `perf` instruction
+        counts must stay under the 0.2 % line.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the
@@ -444,6 +489,10 @@ started again.
   4. UP7, the skills.
   5. UP8, boxes added and removed live.
   Each is useful by itself. UP8 can come first when the work is on looks.
+  - 2026-12-20: steps 1 to 4 SHIPPED (`b57a3d1`, `e0410d6`, `8187652`), and
+    UP8's first half (`a2b9d6d`). Next, as the user decided: UP14 (the
+    Updates choice and its messages), then UP8's A (a box added shows at
+    once). Both have their plan in their entry.
 
 - P1 · <span style='color:red'>TODO</span> · **UP12: Questions for the user.**
   - Q1: Publish by itself at each green push (`edge`), and `stable` when you say
@@ -545,6 +594,46 @@ started again.
     sources as a project" when none is open. The title bar's "Local build:
     storvald" shows only while one is open. A new choice works at once.
   DESIGN, confidence high.
+  - DECIDED 2026-12-20 (the user): the dropdown as PROPOSED ("sounds good",
+    "go with 1"), "Local build" chosen, not taken by itself ("sounds good").
+    And: "if you open storvald's sources, let's show a message to ask to
+    pick local build in the Project view, and when clicked navigate to
+    Settings. Settings will have another message taht "Storvald sources are
+    open, but updates are not local" or soemthing like taht. Goal is to make
+    the storvald self-update loop easy to discover".
+  - The plan, for the next session (Claude's; the words are Claude's to
+    decide and list at the end):
+    - `Settings`: `gets_updates` and `gets_early_versions` (both of today)
+      give way to one `updates: Option<UpdatesFrom>` (`Stable`,
+      `PreRelease`, `LocalBuild`, `Off`); `None`: never picked, so "Stable"
+      in a program GitHub built (`update_check::BUILD`), "Local build" in
+      one a person built. A person-built program that picks Stable takes
+      GitHub's next build (its own build number counts as 0).
+    - `update_check::Wanted` becomes the choice; the look runs for Stable
+      and Pre-release only; a stopped look (`UpdateCheck::stop`) starts
+      again as a new `UpdateCheck` when Stable or Pre-release is picked.
+    - `AppState::follow_own_sources` keeps the folder of Storvald's sources
+      always (a field of its own), and starts `OwnBuild` and
+      `host.files.follow_page_files` only with Local build; picking Local
+      build in Settings while they are open starts both at once; picking
+      another drops the `OwnBuild`.
+    - The project page of Storvald's sources, with another choice than
+      Local build: a line in the accent color, underlined (a link), that
+      opens Settings; gone once Local build is picked.
+    - Settings, under the dropdown: with Local build, "Builds from
+      <folder>" or "Open Storvald's sources as a project"; with another
+      choice while the sources are open, a line that says they are open and
+      updates do not come from them.
+    - Title bar (`shell_page.gogo`, `ownBuild` row): "Local build:
+      <folder>" in the dim color while Local build builds from an open
+      project and nothing else shows there (Building…, Build failed, Open
+      beside, Update take its place).
+    - Tests: `tests/pages.rs` (`a_switch_keeps_its_side_for_the_next_start`
+      loops over the switches: the two update ones go), `tests/own_build.rs`
+      (`sources_open` must pick Local build;
+      `open_sources_stop_updates_from_github`), `settings.rs` round trip,
+      `update_check` tests (`Wanted`). Red checks in a copy, a full round,
+      then FanRust's pin is not needed (Storvald alone).
 
 ## Draft for the docs: how Storvald updates itself
 
