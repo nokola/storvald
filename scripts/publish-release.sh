@@ -73,6 +73,4 @@ run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \
     "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Pre-release** picked in Settings, **Updates**."
 
-gh release delete "$release" --yes --cleanup-tag 2>&1 || true
-run gh release create "$release" dist/* --target "$GITHUB_SHA" --prerelease \
-    --title "Pre-release: build $build" --notes-file notes.md
+run sh scripts/make-release.sh "$release" "$GITHUB_SHA" "Pre-release: build $build" --prerelease

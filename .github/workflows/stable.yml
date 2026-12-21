@@ -37,6 +37,4 @@ jobs:
           version=$(sed -n '1s/^{"version":"\([^"]*\)".*/\1/p' dist/latest.jsonl)
           python3 scripts/release-list.py notes dist notes.md \
               "Download the zip for your system and run the program in it. Storvald updates itself from here."
-          gh release delete stable --yes --cleanup-tag 2>/dev/null || true
-          gh release create stable dist/* --target "$commit" --latest \
-              --title "Storvald $version (build $build)" --notes-file notes.md
+          sh scripts/make-release.sh stable "$commit" "Storvald $version (build $build)" --latest
