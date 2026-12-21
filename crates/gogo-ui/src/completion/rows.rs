@@ -130,13 +130,14 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
     let is_rich: bool = matches!(kind, Kind::Label | Kind::Document);
     let is_passive: bool = matches!(kind, Kind::View | Kind::Panel | Kind::Layers | Kind::Surface | Kind::Image | Kind::Column | Kind::Row | Kind::Flow | Kind::Rectangle | Kind::Circle);
     let has_value: bool = matches!(kind, Kind::Slider | Kind::Check | Kind::Toggle | Kind::Button | Kind::Choice | Kind::DropDown | Kind::List | Kind::Tabs | Kind::Tree | Kind::Splitter);
-    let groups: [(bool, &[&'static str]); 14] = [
+    let groups: [(bool, &[&'static str]); 15] = [
         (is_pressed || kind.holds_rows(), &["activate", "double_click"]),
         (has_value || is_typed_in, &["change"]),
         (is_typed_in || kind == Kind::Slider, &["edit"]),
         (is_pressed || kind == Kind::Slider, &["press", "release"]),
         (kind == Kind::Button, &["autorepeat"]),
         (matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock), &["close"]),
+        (matches!(kind, Kind::Tabs | Kind::Tab), &["reselect"]),
         (kind == Kind::Tabs, &["reorder"]),
         (matches!(kind, Kind::Tree | Kind::TreeItem | Kind::Menu), &["open"]),
         (is_rich, &["run_activate", "task_toggle"]),

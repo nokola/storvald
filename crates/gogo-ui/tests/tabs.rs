@@ -132,8 +132,13 @@ impl Fx {
 
     /// A press and a lift at `at`, with `buttons` down.
     fn click(&mut self, at: PointEpx, buttons: Buttons) -> EventList {
+        self.click_when(at, buttons, 1.0)
+    }
+
+    /// `click` at the time `t`, in seconds.
+    fn click_when(&mut self, at: PointEpx, buttons: Buttons, t: f64) -> EventList {
         let mut events: EventList = EventList::new();
-        for (phase, t) in [(Phase::Down, 1.0), (Phase::Up, 1.05)] {
+        for (phase, t) in [(Phase::Down, t), (Phase::Up, t + 0.05)] {
             events.extend(self.input.touch(&self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, Touch { phase, at, t, id: gogo_ui::MOUSE_ID, tool: gogo_ui::Tool::Mouse, buttons, ..Touch::PLAIN }));
             self.frame();
         }
@@ -251,6 +256,47 @@ fn the_keys_and_the_middle_button_of_a_tabs() {
     // A plain Tab still walks the keyboard's cursor, and Ctrl+W with no
     // Ctrl is a letter.
     assert!(fx.key(Key::Char('w'), Mods::NONE).is_empty());
+}
+
+/// `on:reselect=`: a press on the picked tab, or Enter there, before its
+/// `activate`. A press that picks is a `change` alone, also when it is the
+/// first click of a double click, and so are the tab keys.
+///
+/// Red when a page that goes back to a tab's first page at `reselect` loses
+/// what is open there as the person comes to that tab.
+#[test]
+fn a_press_on_the_picked_tab_is_told_apart() {
+    let strip: String = STRIP.replace("on:close=TabClosed {\n", "on:close=TabClosed, on:reselect=TabReselected, on:activate=TabPressed {\n");
+    let mut fx = Fx::new(&strip, &[7, 8]);
+    let rows: Vec<NodeId> = fx.rows();
+    let tap = |fx: &mut Fx, row: NodeId, t: f64| -> Vec<String> {
+        let r: RectEpx = fx.rect(row);
+        let events: EventList = fx.click_when(PointEpx::new(r.x.0 + 4.0, r.y.0 + r.h.0 / 2.0), Buttons::PRIMARY, t);
+        assert!(events.iter().all(|event| event.kind != EventKind::Reselect || event.node == row), "on the tab, which says which one it is");
+        fx.heard(&events).into_iter().map(|(name, ..)| name).collect()
+    };
+    assert_eq!(tap(&mut fx, rows[0], 1.0), ["TabReselected", "TabPressed"], "the tab the page starts on");
+    assert_eq!(tap(&mut fx, rows[2], 2.0), ["TabPicked", "TabPressed"]);
+    assert_eq!(tap(&mut fx, rows[2], 2.2), ["TabPressed"], "the second click of a double click");
+    assert_eq!(tap(&mut fx, rows[2], 4.0), ["TabReselected", "TabPressed"]);
+    assert_eq!(tap(&mut fx, rows[2], 4.2), ["TabReselected", "TabPressed"], "each press on the picked tab");
+    // A key picks: the press after it is on the picked tab.
+    fx.key(Key::Tab, Mods::CTRL);
+    assert_eq!(fx.picked(), Some(Tab::Home));
+    assert_eq!(tap(&mut fx, rows[0], 6.0), ["TabReselected", "TabPressed"]);
+    // Enter, with the keyboard on the tab, as a press.
+    fx.key(Key::Tab, Mods::NONE);
+    fx.key(Key::Left, Mods::NONE);
+    assert_eq!(fx.input.focused(), Some(rows[0]), "from its close button");
+    let events: EventList = fx.key(Key::Enter, Mods::NONE);
+    assert_eq!(fx.heard(&events).into_iter().map(|(name, ..)| name).collect::<Vec<_>>(), ["TabReselected", "TabPressed"]);
+
+    let rust: String = gogo_ui::emit::emit_rust(&compile(&strip, &|_| None).page, "strip").unwrap();
+    assert!(rust.contains("TabReselected(Tab),"), "the handler carries the tab");
+    for (src, wanted) in [("View v { Button b text=\"b\", on:reselect=Again }", "G0072"), ("View v { Tabs tabs on:reselected=Again { layout Row { Tab a { Label text=\"a\" } } } }", "`on:reselected` is spelled `on:reselect`")] {
+        let said: String = messages(src);
+        assert!(said.contains(wanted), "{said}");
+    }
 }
 
 /// `on:reorder=`: the mouse drags a tab of the `repeat` to another place,

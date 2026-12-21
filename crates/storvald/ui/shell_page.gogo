@@ -19,7 +19,7 @@ View shellPage background=$space {
         // Dark, with the picked tab in the color of what is right under it:
         // the strips of a project's panes.
         Row titleBar width=fill, height=hug, background=$back {
-            Tabs tabs width=fill, height=hug, on:change=TabPicked, on:activate=TabPressed, on:close=TabClosed,
+            Tabs tabs width=fill, height=hug, on:change=TabPicked, on:reselect=TabReselected, on:close=TabClosed,
                 on:reorder=ProjectMoved {
                 // A project's tab: its folder's name, and a button that
                 // closes it.

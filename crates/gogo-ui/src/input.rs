@@ -600,6 +600,13 @@ pub enum EventKind {
     ///
     /// Raised only on a node whose file wires it. No key makes it.
     DoubleClick,
+    /// A press, or Enter, on the tab of a `Tabs` that is picked already
+    /// (`on:reselect=`), on the `Tab`, before its `Activate`: where a press on
+    /// another tab raises `Change`. The second click of a double click that
+    /// picked the tab is none.
+    ///
+    /// Raised only on a tab whose file wires it.
+    Reselect,
     /// The selection of a Document changed (`on:select=`), on the
     /// Document: a click put it somewhere else, a drag or a key moved it,
     /// or code wrote one (`Runtime::select_places`). The page's code reads
@@ -645,6 +652,7 @@ impl Event {
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
             EventKind::DoubleClick => event_action(page, node, "double_click"),
+            EventKind::Reselect => event_action(page, node, "reselect"),
             EventKind::Select => event_action(page, node, "select"),
             EventKind::Key { .. } => event_action(page, node, "key"),
             EventKind::ArrangementSettled(_) => event_action(page, node, "arrangement_settled"),
@@ -753,7 +761,7 @@ impl Page {
             EventKind::Activate if self.nodes[event.node].kind == Kind::Button => self.hears(event.node, "change"),
             EventKind::Change(Value::VBool(_)) => self.nodes[event.node].kind == Kind::Button,
             EventKind::Change(Value::VPick(_)) => matches!(self.nodes[event.node].kind, Kind::Radio | Kind::Tab),
-            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick => true,
+            EventKind::Close | EventKind::Open(_) | EventKind::Reorder(_) | EventKind::DoubleClick | EventKind::Reselect => true,
             // A List's new selection, told on the row that changed it.
             EventKind::Change(Value::VIdent(_)) if self.nodes[event.node].kind == Kind::ListItem => true,
             _ => matches!(self.nodes[event.node].kind, Kind::Tab | Kind::TreeItem),
@@ -1433,6 +1441,12 @@ pub struct Input {
     /// The last tap, when its node wires `on:double_click=`: a second one
     /// on it in a row (`is_in_a_row`) is a double click.
     last_tap: Option<LastTap>,
+    /// The tab the last press on one picked, and when that press landed.
+    /// `None`: the last press was on the tab picked already.
+    ///
+    /// Needed so a double click on another tab is a pick, and its second click
+    /// no `reselect`.
+    tab_pick: Option<(NodeId, f64)>,
     /// How far apart two presses of the mouse may land and still be a double
     /// click (`set_double_click_time`). `None`: nobody said, `DOUBLE_CLICK`.
     double_click_time: Option<Duration>,
@@ -3451,7 +3465,7 @@ impl Input {
                 self.push_event(page, rt, events, f, EventKind::Activate, event_action(page, f, "activate"));
             }
             Kind::ListItem | Kind::TreeItem => self.press_row(page, rt, f, RowPick::Flip, events),
-            Kind::Tab => self.pick_tab(page, rt, f, events),
+            Kind::Tab => self.pick_tab(page, rt, f, None, events),
             Kind::Check => {
                 let on = !rt.has(f, SELECTED);
                 rt.set_state(f, SELECTED, on);
@@ -3671,12 +3685,22 @@ impl Input {
     }
 
     /// Picks the tab `tab` as a tap or Enter does: `change` when the
-    /// pick changed, carrying the tab's place, then `activate`, both on
-    /// the `Tab`. The `Tabs`' own `on:change=` and `on:activate=` answer
-    /// for a tab that names none.
-    fn pick_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, events: &mut EventList) {
+    /// pick changed, carrying the tab's place, or `reselect` when it was
+    /// picked already, then `activate`, each on the `Tab`. The `Tabs`' own
+    /// lines answer for a tab that names none.
+    ///
+    /// `press`: the pointer that pressed it, and when it landed. `None` for
+    /// Enter.
+    fn pick_tab(&mut self, page: &Page, rt: &mut Runtime, tab: NodeId, press: Option<(u64, f64)>, events: &mut EventList) {
+        let before: Option<(NodeId, f64)> = self.tab_pick.take();
         if let Some(tabs) = list_ancestor(page, tab) && rt.pick_tab_row(page, tabs, tab) {
+            self.tab_pick = press.map(|(_, began_at)| (tab, began_at));
             self.push_event(page, rt, events, tab, EventKind::Change(Value::VPick(page.nodes[tab].choice_place)), event_action(page, tab, "change"));
+        } else if let Some(action) = event_action(page, tab, "reselect") {
+            let is_second_click: bool = before.zip(press).is_some_and(|((picked, picked_at), (id, began_at))| picked == tab && self.is_in_a_row(id, picked_at, began_at));
+            if !is_second_click {
+                self.push_event(page, rt, events, tab, EventKind::Reselect, Some(action));
+            }
         }
         self.push_event(page, rt, events, tab, EventKind::Activate, event_action(page, tab, "activate"));
     }
@@ -4515,7 +4539,7 @@ impl Input {
         }
         match (landing.map(|landing| landing.drop), drag.what) {
             // A press that shook: the tab is where it was.
-            (None, Dragged::Tab(tab)) if crate::draw::drawn_contains(page, f, tab, t.at) => self.pick_tab(page, rt, tab, &mut events),
+            (None, Dragged::Tab(tab)) if crate::draw::drawn_contains(page, f, tab, t.at) => self.pick_tab(page, rt, tab, Some((t.id, t.t)), &mut events),
             (None, _) => {}
             (Some(TabDrop::Strip { at, .. }), Dragged::Tab(tab)) if page.nodes[drag.holder].kind == Kind::Tabs => {
                 if let Some(place) = rt.place_after_drop(page, tab, at) {
@@ -5285,7 +5309,7 @@ impl Input {
                         };
                         self.press_row(page, rt, p.node, how, &mut events);
                     }
-                    Kind::Tab if inside => self.pick_tab(page, rt, p.node, &mut events),
+                    Kind::Tab if inside => self.pick_tab(page, rt, p.node, Some((p.id, p.began_at)), &mut events),
                     Kind::MenuItem if inside => self.pick_menu_item(page, rt, p.node, &mut events),
                     Kind::Check if inside => {
                         let on = !rt.has(p.node, SELECTED);

@@ -141,7 +141,7 @@ no folder dialog, no sound, no setting it saves.
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:red'>TODO</span> asked 2026-12-20; the moments PROPOSED, the user to decide |
 | MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
-| MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, the user to decide |
+| MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 
 ## The points
 
@@ -1606,7 +1606,7 @@ no folder dialog, no sound, no setting it saves.
     `esc_answers_the_question_before_it_leaves_settings`
     (`tests/terminal.rs`), and six in `examples/tour/src/lib.rs`.
 
-- <span style='color:red'>TODO</span> **MP31: A `Tabs` says when the picked tab is pressed again.**
+- <span style='color:lightgreen'>DONE</span> **MP31: A `Tabs` says when the picked tab is pressed again.**
   Found with MP30. `on:activate=` on a `Tabs` hears each press on a tab, also
   the one that picks it. A page that goes back to the tab's first page on a
   second press has to tell the two apart: a field set in the handler of
@@ -1616,6 +1616,12 @@ no folder dialog, no sound, no setting it saves.
   PROPOSED (Claude): `on:reselect=TabReselected` on a `Tabs`, for a press on
   the tab that is picked already. The handler is then one line:
   `Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content)`.
+  - DECIDED 2026-12-20 (the user): "go for all".
+  - SHIPPED 2026-12-20 (Claude): `on:reselect=` on a `Tabs` or a `Tab`, before
+    `activate`; Enter on the picked tab counts, the second click of a double
+    click that picked the tab does not. The tour and Storvald use it, their
+    fields are gone. Check: `a_press_on_the_picked_tab_is_told_apart`
+    (`crates/gogo-ui/tests/tabs.rs`).
 
 ## Questions for the user
 

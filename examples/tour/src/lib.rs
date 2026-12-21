@@ -1093,15 +1093,12 @@ pub mod tabs {
         pub open: Vec<(i64, String)>,
         /// The side tab picked last.
         pub side: SideTab,
-        /// The press that comes next picked its tab: it does not go back to
-        /// that tab's first page too.
-        is_just_picked: bool,
     }
 
     impl TabsPage {
         /// The page with a tab for each of `titles`.
         pub fn new(titles: &[&str]) -> TabsPage {
-            TabsPage { open: titles.iter().enumerate().map(|(id, title)| (id as i64, title.to_string())).collect(), side: SideTab::Text, is_just_picked: false }
+            TabsPage { open: titles.iter().enumerate().map(|(id, title)| (id as i64, title.to_string())).collect(), side: SideTab::Text }
         }
 
         /// Hands the strip a tab a note, and writes what the tab picked
@@ -1141,27 +1138,14 @@ pub mod tabs {
             self.show_tabs(host);
         }
 
-        /// A pick by a key (Ctrl+Tab) has no press after it.
-        fn frame(&mut self, _host: &mut Host<AppState>, _dt_sec: f32) {
-            self.is_just_picked = false;
-        }
-
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
                 // A tap on a tab, Ctrl+Tab: the tab is picked already,
                 // the page shows what belongs to it.
-                Handler::TabPicked(_) => {
-                    self.is_just_picked = true;
-                    self.show_tabs(host);
-                }
-                // A press on a tab, right after its pick when it was
-                // another. On the picked one it goes back to the tab's first
-                // page, from the pages opened over it.
-                Handler::TabPressed(_) => {
-                    if !std::mem::take(&mut self.is_just_picked) {
-                        host.nav.back_to_first(NAMES.content);
-                    }
-                }
+                Handler::TabPicked(_) => self.show_tabs(host),
+                // A press on the picked tab: back to the tab's first page,
+                // from the pages opened over it.
+                Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
                 // A tab's own button, Ctrl+W, the mouse's middle button.
                 // No tab closes by itself: the page takes the note out
                 // of its list, and the tab before it is picked.

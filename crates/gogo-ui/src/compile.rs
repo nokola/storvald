@@ -109,7 +109,7 @@ pub struct CompileOptions<'a> {
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -9949,6 +9949,9 @@ impl<'a> Compiler<'a> {
             "close" if !matches!(kind, Kind::Tabs | Kind::Tab | Kind::Dock) => {
                 self.error("G0072", line, format!("`on:close` is a tab's: a `Tabs` or a `Dock` raises it when the user asks to close a tab (Ctrl+W, the mouse's middle button) — a {kind:?} never emits it"));
             }
+            "reselect" if !matches!(kind, Kind::Tabs | Kind::Tab) => {
+                self.error("G0072", line, format!("`on:reselect` is a tab's: a `Tabs` raises it when the tab that is picked already is pressed again — a {kind:?} never emits it"));
+            }
             "reorder" if kind == Kind::Dock => {
                 self.error("G0072", line, "`on:reorder` is a `Tabs`': a Dock moves its panes by itself, and `save_layout` keeps where they are — take the line out");
             }
@@ -10031,6 +10034,7 @@ impl<'a> Compiler<'a> {
                 "changing" | "text_changed" | "input" => "edit",
                 "touch" | "gui_input" => "pointer",
                 "dblclick" | "double_tap" | "double_press" | "double_activate" => "double_click",
+                "reselected" | "tab_reselected" => "reselect",
                 _ => "",
             };
             if hint.is_empty() {

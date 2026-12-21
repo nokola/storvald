@@ -213,8 +213,8 @@ fn is_written_under(page: &Page, node: NodeId, root: NodeId) -> bool {
 
 /// The `Tabs` whose tab a handler on `node` under `event` carries: the
 /// `Tabs` itself for its own `on:change=`, `on:close=`,
-/// `on:reorder=`, `on:activate=` and `on:double_click=` (each is reported
-/// on a tab), and the `Tabs` of the innermost `Tab` that `node` is or sits
+/// `on:reorder=`, `on:reselect=`, `on:activate=` and `on:double_click=`
+/// (each is reported on a tab), and the `Tabs` of the innermost `Tab` that `node` is or sits
 /// in.
 ///
 /// Needed so every handler of a tab says WHICH tab
@@ -225,7 +225,7 @@ fn is_written_under(page: &Page, node: NodeId, root: NodeId) -> bool {
 /// Returns `None` for a node in no tab.
 fn tabs_of_handler(page: &Page, node: NodeId, event: &str) -> Option<NodeId> {
     if matches!(page.nodes[node].kind, Kind::Tabs | Kind::Dock) {
-        return matches!(event, "change" | "close" | "activate" | "double_click" | "reorder").then_some(node);
+        return matches!(event, "change" | "close" | "activate" | "double_click" | "reorder" | "reselect").then_some(node);
     }
     let mut at: NodeId = node;
     while at != NO_NODE {

@@ -4321,7 +4321,7 @@ box open in it:
 
 ```gogo
 Column width=fill, height=fill {
-    Tabs tabs width=fill, height=hug, on:change=TabPicked, on:activate=TabPressed {
+    Tabs tabs width=fill, height=hug, on:change=TabPicked, on:reselect=TabReselected {
         layout Row spacing=2 {
             Tab all padding=8 { Label text="All notes" }
             repeat notes by $item.id {
@@ -4341,26 +4341,16 @@ it.
 - **Each tab keeps its own opened pages.** Pick another tab, come back, and
   Settings is there as you left it. The page under it is asleep, as the page of
   a hidden tab is.
-- **A press on the picked tab goes back to its first page**, as on a phone.
-  `on:activate=` hears every press on a tab, also the one that picks it, and
-  that one should leave the tab as it was:
+- **A press on the picked tab goes back to its first page**, as on a phone:
 
   ```rust
-                Handler::TabPicked(_) => {
-                    self.is_just_picked = true;
-                    self.show_tabs(host);
-                }
-                // A press on a tab, right after its pick when it was
-                // another. On the picked one it goes back to the tab's first
-                // page, from the pages opened over it.
-                Handler::TabPressed(_) => {
-                    if !std::mem::take(&mut self.is_just_picked) {
-                        host.nav.back_to_first(NAMES.content);
-                    }
-                }
+                // A press on the picked tab: back to the tab's first page,
+                // from the pages opened over it.
+                Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
   ```
 
-  Ctrl+Tab picks with no press: set `is_just_picked` back in `Page::frame`.
+  Not in `on:activate=`: that one hears the press that picks a tab too, which
+  leaves the tab as it was.
 - **A button on the bar itself** opens a page under the bar with
   `host.nav.open_inside(NAMES.content, SettingsPage)`. The bar's page is not in
   the box, so its `nav.go` covers the window.

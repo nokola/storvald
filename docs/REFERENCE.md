@@ -3646,7 +3646,7 @@ already: the page shows what belongs to it (`show_tabs`). The others:
 - **One tab is picked**: at the start the first tab written out, or the
   one that says `selected=true`. The picked `Tab` holds `selected`; a
   tap picks, so do Enter and Space on the keyboard's cursor; a tap on
-  the picked tab changes nothing. A Tabs whose tabs all come from its
+  the picked tab picks nothing (`on:reselect=` hears it). A Tabs whose tabs all come from its
   `repeat` picks the first row it gets.
 - **The picked tab lies over its neighbours.** Tabs that overlap
   (`layout Row spacing=-10`) show the picked one whole, and a press
@@ -3673,6 +3673,9 @@ already: the page shows what belongs to it (`show_tabs`). The others:
   Tabs' `on:close=` name ONE handler. A `Tab`'s name says which tab it
   is, so it is no handler's name; `on:activate=` on a `Tab` or on the
   Tabs hears a press on a tab, the picked one too.
+- **`on:reselect=TabReselected`** hears a press on the picked tab alone, with
+  the tab (`Handler::TabReselected(Tab)`): where a page goes back to the start
+  of that tab, or scrolls its list to the top.
 - **No tab closes by itself.** `on:close=` is a request: Ctrl+W asks for
   the picked tab, a press of the mouse's middle button for the tab under
   it. The page's handler takes the item out of its data and hands the
@@ -4922,6 +4925,7 @@ View settings {
 | `change` | the committed value is now different — once per commit, genuine transitions only | Check/Toggle a bool, Slider a number, Splitter the pane's size, Input the text, a Document that is typed in nothing (the keyboard left it and its text is another: `source_of` has it), `choice` the picked Radio's name; for a List read the keys with `Runtime::selected_keys` |
 | `edit` | a live, UNCOMMITTED value moved — Slider and Splitter per drag tick, Input per keystroke that changes the text; a Button, Check or Toggle has no edit | the live value |
 | `close` | a tab was asked to close: Ctrl+W for the picked tab of a `Tabs`, a press of the mouse's middle button for the tab under it. On a `Tabs` or a `Tab` (G0072 on another kind). Nothing closes by itself | the tab, as the Tabs' enum: the handler is `Handler::TabClosed(Tab)` |
+| `reselect` | the tab that is picked already was pressed, or got Enter or Space, before its `activate`: where a press on another tab raises `change`. The second click of a double click that picked the tab raises none. On a `Tabs` or a `Tab` (G0072 on another kind) | the tab, as the Tabs' enum: the handler is `Handler::TabReselected(Tab)` |
 | `reorder` | a tab was dragged to another place in the strip of its `Tabs`. On a `Tabs` with a `repeat` (G0072 on another kind). Nothing has moved yet: the page orders its items | the tab, then its new place among the `repeat`'s tabs (`usize`) |
 | `open` | a Tree's row opened or closed: a tap or Enter on a row that is no leaf, Right on a closed row, Left on an open one. On a `Tree` or a `TreeItem`; on a `Menu`, as it opens (G0072 on another kind). The rows under it are shown or folded away already | the row's key, then its new side: the handler is `Handler::FolderOpened(ItemKey, bool)`; a Menu's has the row's key alone |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`, nor once the Button turns disabled, gone or hidden under the finger (by its own line or by a box around it, a toolbar that hides), even a finger held still. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |

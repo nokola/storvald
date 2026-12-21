@@ -51,9 +51,6 @@ pub struct ShellPage {
     /// The window closes for an update: Update was pressed, and nothing
     /// said no since.
     is_update_asked: bool,
-    /// The tab under the press that comes next was picked by it: the press
-    /// does not go back to that tab's own page too.
-    is_tab_just_picked: bool,
     /// The version of Storvald's rules and skills at the last frame
     /// (`Sets::version`). `None` before the first.
     set_version: Option<u64>,
@@ -246,8 +243,6 @@ impl Page<AppState> for ShellPage {
     /// Storvald restarted, and writes the rules again when another set is in
     /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        // A pick by a key (Ctrl+Tab) has no press after it.
-        self.is_tab_just_picked = false;
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
         }
@@ -336,18 +331,12 @@ impl Page<AppState> for ShellPage {
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.
             Handler::TabPicked(_) => {
-                self.is_tab_just_picked = true;
                 self.show_picked_tabs_page(host);
                 if self.question.is_some() {
                     self.keep_open(host);
                 }
             }
-            // A press on a tab, after its pick when it was another.
-            Handler::TabPressed(_) => {
-                if !std::mem::take(&mut self.is_tab_just_picked) {
-                    host.nav.back_to_first(NAMES.content);
-                }
-            }
+            Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content),
             // A tab's own button, Ctrl+W, the mouse's middle button: the
             // project leaves the open ones, and its page goes with its
             // tab. The strip picks the tab before it.
