@@ -95,7 +95,7 @@ builds the first one you open and follows its `.gogo` files.
 From the place you pick in **Settings**, **Updates**, and from there only:
 
 - **Stable**: each release. A `storvald.exe` from GitHub starts with this.
-- **Pre-release**: each push to `main` whose tests pass (`edge`).
+- **Pre-release**: each push to `main` whose tests pass.
 - **Local build**: Storvald's sources, while they are open as a project. A
   `storvald.exe` you build yourself starts with this.
 - **Off**: nowhere.
@@ -103,7 +103,7 @@ From the place you pick in **Settings**, **Updates**, and from there only:
 With the sources open and another place picked, their project page links to
 **Settings**.
 
-### How is the `edge` release made?
+### How is the `pre-release` release made?
 
 By the `publish` job of `.github/workflows/test.yml`, not a workflow of its
 own: after a push to `main` passes every test and builds the three programs,
@@ -118,6 +118,6 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
   downloads this alone, and `latest.jsonl` only when a number is newer;
 - `CHANGELOG.md`, whose section for this version is the release's text.
 
-A push that changes only `crates/storvald/system/` updates `edge`'s rules
+A push that changes only `crates/storvald/system/` updates its rules
 and skills by itself (`.github/workflows/system.yml`). The **stable**
-workflow copies `edge` when you run it.
+workflow copies `pre-release` to `stable` when you run it.

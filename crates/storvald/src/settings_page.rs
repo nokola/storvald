@@ -73,9 +73,6 @@ impl Page<AppState> for SettingsPage {
                     Updates::Off => UpdatesFrom::Off,
                 };
                 let kept: Result<(), String> = host.app.set_updates_from(from);
-                if let Some(build) = &host.app.own_build {
-                    host.files.follow_page_files(build.page_files());
-                }
                 SettingsPage::show_updates(host);
                 SettingsPage::say(host, kept);
             }

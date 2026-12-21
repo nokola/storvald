@@ -1,6 +1,6 @@
 #!/bin/sh
-# Publishes the programs in dist/ as the GitHub release `$1` (`edge`), build
-# number `$2`: each in a zip of its own under its plain name, `storvald.exe`
+# Publishes the programs in dist/ as the GitHub release `$1` (`pre-release`),
+# build number `$2`: each in a zip of its own under its plain name, `storvald.exe`
 # in `storvald-windows-x64.zip` (scripts/zip-program.py), with the two files
 # every Storvald finds its updates by (scripts/release-list.py,
 # crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9):
@@ -16,7 +16,7 @@
 # A release with a build of the same number or a newer one stays: a push
 # whose tests ended later than the next one's publishes nothing.
 set -eu
-channel=$1
+release=$1
 build=$2
 
 # Runs "$@" and shows what it printed. When it fails, says why as an error
@@ -45,10 +45,10 @@ done
 
 # The release this one replaces: with none yet, both files are missing.
 before=$(mktemp -d)
-gh release download "$channel" --pattern latest.version.txt --pattern latest.jsonl --dir "$before" 2>/dev/null || true
+gh release download "$release" --pattern latest.version.txt --pattern latest.jsonl --dir "$before" 2>/dev/null || true
 published=$(sed -n 's/^program: //p' "$before/latest.version.txt" 2>/dev/null || true)
 if [ -n "$published" ] && [ "$published" -ge "$build" ]; then
-    echo "::notice::$channel has build $published already: build $build is not published"
+    echo "::notice::$release has build $published already: build $build is not published"
     exit 0
 fi
 
@@ -69,6 +69,6 @@ run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \
     "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Pre-release** picked in Settings, **Updates**."
 
-gh release delete "$channel" --yes --cleanup-tag 2>&1 || true
-run gh release create "$channel" dist/* --target "$GITHUB_SHA" --prerelease \
-    --title "Edge: build $build" --notes-file notes.md
+gh release delete "$release" --yes --cleanup-tag 2>&1 || true
+run gh release create "$release" dist/* --target "$GITHUB_SHA" --prerelease \
+    --title "Pre-release: build $build" --notes-file notes.md

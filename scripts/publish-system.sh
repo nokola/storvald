@@ -10,10 +10,10 @@
 # Run by .github/workflows/system.yml. Needs `gh`, `python3`, GH_TOKEN and
 # STORVALD_UPDATE_KEY (scripts/sign.sh).
 set -eu
-channel=$1
+release=$1
 before=$(mktemp -d)
-if ! gh release download "$channel" --pattern latest.jsonl --dir "$before"; then
-    echo "::notice::$channel has no list yet: the program's publish brings the rules and skills"
+if ! gh release download "$release" --pattern latest.jsonl --dir "$before"; then
+    echo "::notice::$release has no list yet: the program's publish brings the rules and skills"
     exit 0
 fi
 mkdir -p dist
@@ -22,5 +22,5 @@ echo "$said"
 [ "$said" = new ] || exit 0
 sh scripts/sign.sh dist/latest.jsonl
 # The list first: the numbers send a Storvald to it.
-gh release upload "$channel" dist/latest.jsonl --clobber
-gh release upload "$channel" dist/latest.version.txt --clobber
+gh release upload "$release" dist/latest.jsonl --clobber
+gh release upload "$release" dist/latest.version.txt --clobber

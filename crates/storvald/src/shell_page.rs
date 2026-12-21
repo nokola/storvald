@@ -242,13 +242,24 @@ impl Page<AppState> for ShellPage {
         false
     }
 
-    /// Shows what Storvald's own build, or the look for a new version, did
+    /// Follows Storvald's own sources once they are found among the open
+    /// projects, shows what their build, or the look for a new version, did
     /// since the last frame, hears again the chats a keeper ran while
     /// Storvald restarted, and writes the rules again when another set is in
     /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        if let Some(sources) = host.app.follow_found_sources() {
+            host.files.watch(&sources);
+        }
+        let is_stale: bool = std::mem::take(&mut host.app.is_update_look_stale);
+        if is_stale {
+            if let Some(build) = &host.app.own_build {
+                host.files.follow_page_files(build.page_files());
+            }
+            host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
+        }
         let has_news = |news: Option<bool>| news.unwrap_or(false);
-        if std::mem::take(&mut host.app.is_update_look_stale) | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
+        if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
             ShellPage::show_updates(host);
         }
         host.app.hear_kept_chats();
@@ -260,6 +271,14 @@ impl Page<AppState> for ShellPage {
         {
             // An error: Storvald writes them when it starts a session.
             let _ = write_rules_again(claude_folder);
+        }
+    }
+
+    /// Something changed in Storvald's own sources, whichever tab is picked:
+    /// they are built (`own_build`).
+    fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
+        if let Some(build) = &host.app.own_build {
+            build.changed(changed);
         }
     }
 
@@ -340,6 +359,8 @@ impl Page<AppState> for ShellPage {
                     return;
                 }
                 host.app.close_project(Path::new(&path));
+                // Storvald's own sources; nothing for any other project.
+                host.files.stop_watching(&path);
                 host.nav.close_child_page(NAMES.content, path);
                 self.show_tabs(host);
             }

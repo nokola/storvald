@@ -1,8 +1,8 @@
-# Publishes Storvald's rules and skills into the `edge` release at each push
-# to main that changes one, with no build and no wait for the program's tests:
+# Publishes Storvald's rules and skills into the `pre-release` release at each
+# push to main that changes one, with no build and no wait for the program's tests:
 # every Storvald with "Pre-release" picked under Updates takes them while it
 # runs (scripts/publish-system.sh, docs/todo-updates.md/UP7). `stable` gets
-# them with the next copy of `edge`.
+# them with the next copy of `pre-release`.
 name: system
 
 on:
@@ -35,4 +35,4 @@ jobs:
               echo "::notice::No STORVALD_UPDATE_KEY secret: nothing is published"
               exit 0
           fi
-          sh scripts/publish-system.sh edge
+          sh scripts/publish-system.sh pre-release

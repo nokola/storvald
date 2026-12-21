@@ -706,8 +706,9 @@ impl ProjectPage {
     }
 
     /// In Storvald's own sources, says how to run a change to them while
-    /// updates come from another place.
-    fn show_own_sources(&self, host: &mut Host<AppState>) {
+    /// updates come from another place. The window's page calls it when either
+    /// changed.
+    pub fn show_own_sources(&self, host: &mut Host<AppState>) {
         let is_unused: bool = host.app.own_sources.as_ref() == Some(&self.folder) && host.app.updates_from() != UpdatesFrom::LocalBuild;
         host.ui.set_visible(NAMES.own_sources, is_unused);
     }
@@ -1937,19 +1938,6 @@ impl Page<AppState> for ProjectPage {
     /// What git ignores costs a look at its name: a build writes thousands
     /// of files nobody sees.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
-        // The watch has begun: with "Local build" picked, Storvald's own
-        // sources are built from now on, and each save of a page file of
-        // theirs shows at once.
-        if changed.contains(&self.folder) {
-            host.app.follow_own_sources(&self.folder);
-            if let Some(build) = host.app.own_build_of(&self.folder) {
-                host.files.follow_page_files(build.page_files());
-            }
-            self.show_own_sources(host);
-        }
-        if let Some(build) = host.app.own_build_of(&self.folder) {
-            build.changed(changed);
-        }
         let mut is_tree_changed: bool = false;
         let mut is_file_gone: bool = false;
         let mut are_ai_files_changed: bool = false;

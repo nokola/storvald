@@ -107,7 +107,7 @@ jobs:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}
 
-  # Publishes the programs as the `edge` release, signed
+  # Publishes the programs as the `pre-release` release, signed
   # (scripts/publish-release.sh), once every test passed.
   publish:
     needs: [test, packages, build]
@@ -130,4 +130,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STORVALD_UPDATE_KEY: ${{ secrets.STORVALD_UPDATE_KEY }}
-        run: sh scripts/publish-release.sh edge ${{ github.run_number }}
+        run: sh scripts/publish-release.sh pre-release ${{ github.run_number }}

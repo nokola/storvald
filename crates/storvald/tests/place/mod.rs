@@ -348,13 +348,20 @@ impl Place {
 
     /// Storvald started with the project's tab picked, its files read.
     pub fn start(&self) -> Program<AppState> {
+        let mut program: Program<AppState> = self.window();
+        until(&mut program, |program| !page(program).is_reading());
+        program
+    }
+
+    /// Storvald's window after its first frame, on the tab that `tabs.json`
+    /// has picked: the project's, when a test wrote none.
+    pub fn window(&self) -> Program<AppState> {
         if !self.data.join("tabs.json").exists() {
             std::fs::write(self.data.join("tabs.json"), format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?}}}]}}"#, self.folder.display().to_string())).expect("the file can be written");
         }
         let start = Start { data_folder: Some(self.data.clone()), claude_folder: Some(self.claude.clone()), programs: Some(self.programs.clone()), own_program: self.own_program.clone(), releases: self.releases.clone(), ..Start::default() };
         let mut program: Program<AppState> = storvald::program(start).expect("the pages can be shown");
         frame(&mut program);
-        until(&mut program, |program| !page(program).is_reading());
         program
     }
 

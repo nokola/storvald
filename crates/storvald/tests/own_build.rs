@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
+use storvald::home_page::HomePage;
 use storvald::own_build::Built;
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
@@ -19,9 +20,10 @@ use storvald::ui::{settings_page, what_changed_page};
 use storvald::update::OwnProgram;
 use storvald::what_changed_page::WhatChangedPage;
 use storvald::{AppState, Start};
+use turbodot::gogo::input::{Key, Mods};
 use turbodot::gogo::{NodeId, NodeName, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, PageUi};
-use turbodot::{PlatformAsk, Program, TitleBarPart};
+use turbodot::{FilesAsk, PlatformAsk, Program, TitleBarPart};
 
 /// Nodes of the settings page, and of the page of what changed.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
@@ -99,13 +101,20 @@ fn sources(name: &str, build: &Arc<StandInBuild>) -> Place {
     place
 }
 
-/// `sources`, open in Storvald with the watch of its folder begun. A program a
-/// person built, as a test is, builds itself with nothing picked.
+/// Has `program` find Storvald's own sources among its open projects, as the
+/// window does once it shows (`WindowHooks`).
+fn find_sources(program: &mut Program<AppState>) {
+    program.app_mut().look_for_own_sources();
+    until(program, |program| program.app().own_sources.is_some());
+    frame(program);
+}
+
+/// `sources`, open in Storvald and found there. A program a person built, as a
+/// test is, builds itself with nothing picked.
 fn sources_open(name: &str, build: &Arc<StandInBuild>) -> (Place, Program<AppState>) {
     let place: Place = sources(name, build);
     let mut program: Program<AppState> = place.start();
-    assert!(program.files_changed(std::slice::from_ref(&place.folder)), "the watch of the project's folder begins");
-    frame(&mut program);
+    find_sources(&mut program);
     (place, program)
 }
 
@@ -221,8 +230,7 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     frame(&mut program);
     assert_eq!(text(&program, SHELL.beside_note), "Test window", "no page file is read before the sources are open");
 
-    program.files_changed(std::slice::from_ref(&place.folder));
-    frame(&mut program);
+    find_sources(&mut program);
     frame(&mut program);
     assert_eq!(text(&program, SHELL.beside_note), "Changed before", "the file as it is when the sources open");
     std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Saved after\"")).expect("a save");
@@ -244,8 +252,7 @@ fn a_local_build_is_picked_in_settings() {
     std::fs::write(place.data.join("settings.json"), r#"{"updates":"stable"}"#).expect("the settings can be written");
     let mut program: Program<AppState> = place.start();
     assert!(!is_shown(&program, PROJECT.own_sources), "before the sources are known");
-    program.files_changed(std::slice::from_ref(&place.folder));
-    frame(&mut program);
+    find_sources(&mut program);
     assert!(is_shown(&program, PROJECT.own_sources), "Storvald's sources, not built");
     assert!(program.app().own_build.is_none() && !shows(&program, SHELL.local_build));
 
@@ -281,7 +288,36 @@ fn a_local_build_is_picked_in_settings() {
     assert!(program.app().own_build.is_none() && !shows(&program, SHELL.local_build), "no sources are open");
 }
 
-/// Serves the release `edge` on this PC, as GitHub serves it: the test's own
+/// Storvald opened on Home, its own sources in a tab beside it that nobody
+/// picks: a change to them is built all the same, and Update waits on Home.
+///
+/// Red when a person has to visit the sources' tab first.
+#[test]
+fn the_sources_are_followed_from_home() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let place: Place = sources("own_build_home", &build);
+    std::fs::write(place.data.join("tabs.json"), format!(r#"{{"picked":null,"projects":[{{"folder":{:?}}}]}}"#, place.folder.display().to_string())).expect("the file can be written");
+    let mut program: Program<AppState> = place.window();
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert_eq!(program.take_files_ask(), None, "a start reads and watches nothing");
+    find_sources(&mut program);
+    assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(place.folder.clone())));
+    assert_eq!(text(&program, SHELL.local_build), "Local build: Moon Lander");
+    program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
+    until(&mut program, |program| shows(program, SHELL.update));
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+
+    // Pressed to the front, then closed by its key: nothing follows them more.
+    let tab: NodeId = program.ui().rows(SHELL.projects)[0];
+    press(&mut program, tab);
+    program.key(Key::Char('w'), Mods::CTRL);
+    frame(&mut program);
+    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.update));
+    let asks: Vec<FilesAsk> = std::iter::from_fn(|| program.take_files_ask()).collect();
+    assert!(asks.contains(&FilesAsk::StopWatching(place.folder.clone())), "{asks:?}");
+}
+
+/// Serves the release `pre-release` on this PC, as GitHub serves it: the test's own
 /// list, signed with Storvald's key, a program and a changelog.
 ///
 /// Returns the address of its repository.
@@ -295,7 +331,7 @@ fn served_releases() -> String {
             let request: String = lines.next().unwrap_or_default();
             lines.take_while(|line| !line.is_empty()).for_each(drop);
             let path: &str = request.split(' ').nth(1).unwrap_or_default();
-            let file: Option<Vec<u8>> = path.strip_prefix("/nokola/storvald/releases/download/edge/").and_then(|name| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/updates").join(name)).ok());
+            let file: Option<Vec<u8>> = path.strip_prefix("/nokola/storvald/releases/download/pre-release/").and_then(|name| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/updates").join(name)).ok());
             let status: &str = if file.is_some() { "200 OK" } else { "404 Not Found" };
             let file: Vec<u8> = file.unwrap_or_default();
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", file.len()).and_then(|()| stream.write_all(&file));
@@ -359,6 +395,7 @@ fn another_project_builds_nothing() {
     let mut place: Place = Place::new("own_build_other", &[]);
     place.own_program = Some(build.clone());
     let mut program: Program<AppState> = place.start();
+    program.app_mut().look_for_own_sources();
     program.files_changed(std::slice::from_ref(&place.folder));
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     for _ in 0..30 {

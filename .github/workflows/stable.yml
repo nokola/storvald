@@ -1,4 +1,4 @@
-# Makes the `edge` release the `stable` one, as it is: the programs' zips,
+# Makes the `pre-release` release the `stable` one, as it is: the programs' zips,
 # their signed list (`latest.jsonl`) and its numbers (`latest.version.txt`).
 # Every Storvald with "Stable" picked under Updates in its Settings updates
 # from `stable` (docs/todo-updates.md/UP2, UP14).
@@ -26,11 +26,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          if ! why=$(gh release view edge 2>&1 > /dev/null); then
-              echo "::error::No edge release: $why. A push to main publishes one once its tests pass, with the STORVALD_UPDATE_KEY secret set."
+          if ! why=$(gh release view pre-release 2>&1 > /dev/null); then
+              echo "::error::No pre-release yet: $why. A push to main publishes one once its tests pass, with the STORVALD_UPDATE_KEY secret set."
               exit 1
           fi
-          gh release download edge --dir dist
+          gh release download pre-release --dir dist
           build=$(sed -n 's/^program: //p' dist/latest.version.txt)
           # The first line alone: the rules and skills lie below it.
           commit=$(sed -n '1s/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.jsonl)

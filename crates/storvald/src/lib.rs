@@ -135,7 +135,7 @@ use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::SizeEpx;
 use typed_gogo::TypedGogo;
 use update::OwnProgram;
-use update_check::{Channel, UpdateCheck};
+use update_check::UpdateCheck;
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -226,6 +226,9 @@ pub struct AppState {
     /// The folder of Storvald's own sources while they are open as a project,
     /// the first of them when there are more.
     pub own_sources: Option<PathBuf>,
+    /// The same, found on a thread (`look_for_own_sources`), until the
+    /// window's page follows it.
+    found_own_sources: Arc<Mutex<Option<PathBuf>>>,
     /// Storvald's own build of them, with "Local build" picked.
     pub own_build: Option<Arc<OwnBuild>>,
     /// `Start::releases`.
@@ -233,7 +236,7 @@ pub struct AppState {
     /// The look for a new version on GitHub, once the window shows, with
     /// "Stable" or "Pre-release" picked.
     pub update_check: Option<Arc<UpdateCheck>>,
-    /// One of the two came or went: the title bar says anew what they have.
+    /// One of these came or went: the pages say anew what they have.
     pub is_update_look_stale: bool,
     /// The chats whose agents an earlier window left running in a keeper, by
     /// their project's folder and their session's: found on a thread
@@ -297,6 +300,7 @@ impl AppState {
             self.tabs.projects.push(OpenProject::new(folder.clone()));
         }
         self.write_tabs();
+        self.look_for_own_sources();
         self.settings.note_opened(folder);
         self.write_settings()
     }
@@ -313,6 +317,8 @@ impl AppState {
         if self.own_sources.as_deref() == Some(folder) {
             self.own_sources = None;
             self.follow_local_build();
+            // The person may have cloned them twice.
+            self.look_for_own_sources();
         }
     }
 
@@ -550,17 +556,44 @@ impl AppState {
         self.settings.updates.unwrap_or(if update_check::own_build().is_some() { UpdatesFrom::Stable } else { UpdatesFrom::LocalBuild })
     }
 
-    /// Notes that the project in `folder` is open, when it is Storvald's own
-    /// sources and this program updates itself: with "Local build" picked it
-    /// is built after each change from now on.
+    /// Looks for Storvald's own sources among the open projects, on a thread,
+    /// when this program updates itself and none are known yet. The window's
+    /// page follows them from its next frame on (`follow_found_sources`),
+    /// whichever tab is picked.
     ///
-    /// WARNING: reads a file: call it once a project, after the first frame.
-    pub fn follow_own_sources(&mut self, folder: &Path) {
-        if self.own_program.is_none() || self.own_sources.is_some() || !own_build::is_storvalds_sources(folder) {
+    /// Needed off the window's thread: it reads a file a project, and a drive
+    /// may sleep.
+    pub fn look_for_own_sources(&self) {
+        if self.own_program.is_none() || self.own_sources.is_some() || self.tabs.projects.is_empty() {
             return;
         }
-        self.own_sources = Some(folder.to_path_buf());
+        let folders: Vec<PathBuf> = self.tabs.projects.iter().map(|project| project.folder.clone()).collect();
+        let (found, wake): (Arc<Mutex<Option<PathBuf>>>, Option<Wake>) = (self.found_own_sources.clone(), self.wake.clone());
+        // An error: the OS has no thread to give, and Storvald builds nothing
+        // until a project opens.
+        let _ = std::thread::Builder::new().name("storvald-own-sources".to_string()).spawn(move || {
+            let Some(sources) = folders.into_iter().find(|folder| own_build::is_storvalds_sources(folder)) else { return };
+            *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(sources);
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+    }
+
+    /// Takes what `look_for_own_sources` found: with "Local build" picked the
+    /// sources are built after each change from now on.
+    ///
+    /// Returns their folder, to watch it; `None` when there is nothing new, or
+    /// their project closed meanwhile.
+    pub(crate) fn follow_found_sources(&mut self) -> Option<PathBuf> {
+        let folder: PathBuf = self.found_own_sources.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+        if self.own_sources.is_some() || self.tabs.project(&folder).is_none() {
+            return None;
+        }
+        self.own_sources = Some(folder.clone());
+        self.is_update_look_stale = true;
         self.follow_local_build();
+        Some(folder)
     }
 
     /// Starts Storvald's own build when "Local build" is picked and its
@@ -587,14 +620,14 @@ impl AppState {
     /// updates come from there, and stops a look in the release picked before.
     /// `is_now`: whenever the last look was.
     pub fn look_for_updates(&mut self, is_now: bool) {
-        let channel: Option<Channel> = self.updates_from().channel();
-        if let Some(check) = self.update_check.take_if(|check| Some(check.channel) != channel) {
+        let release: Option<&'static str> = self.updates_from().release();
+        if let Some(check) = self.update_check.take_if(|check| Some(check.release) != release) {
             check.stop();
             self.is_update_look_stale = true;
         }
         let (Some(own), Some(data), Some(releases)) = (&self.own_program, &self.data_folder, &self.releases) else { return };
-        match channel {
-            Some(channel) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(own.clone(), data, releases, channel, is_now, self.wake.clone())),
+        match release {
+            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(own.clone(), data, releases, release, is_now, self.wake.clone())),
             Some(_) => {}
             // Rules and skills taken from GitHub before stay in use. One a
             // person built has its own: those of its sources.
@@ -616,11 +649,6 @@ impl AppState {
         self.look_for_updates(true);
         self.follow_local_build();
         self.write_settings()
-    }
-
-    /// The build of the sources in `folder`, when Storvald follows them.
-    pub fn own_build_of(&self, folder: &Path) -> Option<&Arc<OwnBuild>> {
-        self.own_build.as_ref().filter(|build| build.folder == folder)
     }
 
     /// Opens the program Storvald built last in a window beside this one, on a
@@ -740,6 +768,7 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
         let app: &mut AppState = cx.program.app_mut();
         app.go_on_with_kept_programs();
         app.look_for_updates(false);
+        app.look_for_own_sources();
         if app.own_program.is_some() {
             // An error: the OS has no thread to give, and they go at a later
             // start.
@@ -812,7 +841,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, kept_chats: Arc::default(), is_beside: start.is_beside };
+    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, kept_chats: Arc::default(), is_beside: start.is_beside };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

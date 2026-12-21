@@ -2,9 +2,10 @@
 //!
 //! With "Stable" or "Pre-release" picked in Settings, once the window shows and
 //! every six hours after, it downloads the newest numbers
-//! (`latest.version.txt`, 32 bytes) from that release (`Channel`): those alone,
-//! when neither is newer than what runs. A program GitHub built carries its
-//! build's number (`BUILD`); one a person built counts as older than any.
+//! (`latest.version.txt`, 32 bytes) from that release (`stable` or
+//! `pre-release`): those alone, when neither is newer than what runs. A
+//! program GitHub built carries its build's number (`BUILD`); one a person
+//! built counts as older than any.
 //! Otherwise the release's list too (`latest.jsonl`), signed: one signed with
 //! another key is thrown away, as the program carries the public half of
 //! Storvald's (`PUBLIC_KEY`). When the list's build is newer, the zip of the
@@ -54,25 +55,6 @@ const LONGEST_NEWEST: u64 = 4 * 1024;
 const LONGEST_LIST: u64 = 4 * 1024 * 1024;
 const LONGEST_CHANGELOG: u64 = 4 * 1024 * 1024;
 const LONGEST_PROGRAM: u64 = 512 * 1024 * 1024;
-
-/// Which of GitHub's releases updates come from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Channel {
-    /// Each version the person released.
-    Stable,
-    /// Each build whose tests passed.
-    Edge,
-}
-
-impl Channel {
-    /// The release's name on GitHub.
-    fn name(self) -> &'static str {
-        match self {
-            Channel::Stable => "stable",
-            Channel::Edge => "edge",
-        }
-    }
-}
 
 /// The newest numbers of a release, as `latest.version.txt` says them:
 /// `program: 428` and `system: 1797815792`, a line each.
@@ -239,10 +221,10 @@ const PROGRAM: &str = if cfg!(windows) { "storvald.exe" } else { "storvald" };
 /// The repository whose releases are Storvald's versions.
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// Where the release `channel` of the repository at `repository` keeps its
+/// Where the release `release` of the repository at `repository` keeps its
 /// file `name`.
-fn address(repository: &str, channel: Channel, name: &str) -> String {
-    format!("{repository}/releases/download/{}/{name}", channel.name())
+fn address(repository: &str, release: &str, name: &str) -> String {
+    format!("{repository}/releases/download/{release}/{name}")
 }
 
 /// Downloads `url` with `client`, `limit` bytes at most.
@@ -289,8 +271,8 @@ pub fn read_kept_set(sets: &Sets, data: &Path, wake: Option<&Wake>) {
 /// Storvald's look for updates in one release of GitHub's, on a thread of its
 /// own. Another release picked in Settings gets a look of its own.
 pub struct UpdateCheck {
-    /// The release it looks in.
-    pub channel: Channel,
+    /// The release it looks in (`UpdatesFrom::release`).
+    pub release: &'static str,
     /// The program that waits beside the running one.
     ready: Mutex<Option<Ready>>,
     has_news: AtomicBool,
@@ -303,18 +285,18 @@ pub struct UpdateCheck {
 }
 
 impl UpdateCheck {
-    fn new(channel: Channel, sets: &'static Sets, lives: Option<Sender<()>>) -> UpdateCheck {
-        UpdateCheck { channel, ready: Mutex::new(None), has_news: AtomicBool::new(false), lives: Mutex::new(lives), sets, is_stopped: AtomicBool::new(false) }
+    fn new(release: &'static str, sets: &'static Sets, lives: Option<Sender<()>>) -> UpdateCheck {
+        UpdateCheck { release, ready: Mutex::new(None), has_news: AtomicBool::new(false), lives: Mutex::new(lives), sets, is_stopped: AtomicBool::new(false) }
     }
 
-    /// Looks in the release `channel` of the repository at `repository` when
+    /// Looks in the release `release` of the repository at `repository` when
     /// the last look is `LOOK_EVERY` ago, or at once with `is_now`: the person
     /// just picked that release. Then each time it is, while the program runs.
     /// `data`: the data folder, where the last look's time is kept and a
     /// download waits; `own` has a downloaded program wait beside this one.
-    pub fn start(own: Arc<dyn OwnProgram>, data: &Path, repository: &str, channel: Channel, is_now: bool, wake: Option<Wake>) -> Arc<UpdateCheck> {
+    pub fn start(own: Arc<dyn OwnProgram>, data: &Path, repository: &str, release: &'static str, is_now: bool, wake: Option<Wake>) -> Arc<UpdateCheck> {
         let (lives, is_gone): (Sender<()>, Receiver<()>) = mpsc::channel();
-        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck::new(channel, &system_set::SETS, Some(lives)));
+        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck::new(release, &system_set::SETS, Some(lives)));
         let (looks, data, repository): (Arc<UpdateCheck>, PathBuf, String) = (check.clone(), data.to_path_buf(), repository.to_string());
         // An error: the OS has no thread to give, and Storvald looks at the
         // next start.
@@ -406,11 +388,11 @@ impl UpdateCheck {
     /// Returns what it found; or why it found nothing, with no network too.
     fn look(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, build: u64, repository: &str) -> Result<Found, String> {
         let would_take_build = |newest: u64| newest > build && self.ready().is_none_or(|ready| ready.build != newest);
-        let newest: Newest = Newest::read(&download(client, &address(repository, self.channel, "latest.version.txt"), LONGEST_NEWEST)?)?;
+        let newest: Newest = Newest::read(&download(client, &address(repository, self.release, "latest.version.txt"), LONGEST_NEWEST)?)?;
         if !self.sets.would_take(data, newest.set_version) && !would_take_build(newest.build) {
             return Ok(Found { set: Ok(false), program: Ok(None) });
         }
-        let mut published: Published = checked_list(&download(client, &address(repository, self.channel, "latest.jsonl"), LONGEST_LIST)?)?;
+        let mut published: Published = checked_list(&download(client, &address(repository, self.release, "latest.jsonl"), LONGEST_LIST)?)?;
         // The list's own numbers decide from here on: the ones above are not
         // signed.
         let set: Result<bool, String> = match published.system.take() {
@@ -431,7 +413,7 @@ impl UpdateCheck {
     fn take_program(&self, client: &ureq::Agent, own: &dyn OwnProgram, data: &Path, repository: &str, published: &Published) -> Result<Option<Ready>, String> {
         let system: &str = this_system().ok_or("no program is published for this system")?;
         let file: &PublishedFile = published.programs.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
-        let zip: Vec<u8> = download(client, &address(repository, self.channel, &file.name), LONGEST_PROGRAM)?;
+        let zip: Vec<u8> = download(client, &address(repository, self.release, &file.name), LONGEST_PROGRAM)?;
         check_file(&zip, file)?;
         let program: Vec<u8> = crate::unzip::only_file(&zip, PROGRAM, LONGEST_PROGRAM)?;
         let downloaded: PathBuf = data.join(PROGRAM);
@@ -449,7 +431,7 @@ impl UpdateCheck {
         let _ = std::fs::remove_file(&downloaded);
         prepared?;
         let changes: Option<String> = published.changes.as_ref().and_then(|changes| {
-            let changelog: Result<Vec<u8>, String> = download(client, &address(repository, self.channel, &changes.file.name), LONGEST_CHANGELOG).and_then(|bytes| check_file(&bytes, &changes.file).map(|()| bytes));
+            let changelog: Result<Vec<u8>, String> = download(client, &address(repository, self.release, &changes.file.name), LONGEST_CHANGELOG).and_then(|bytes| check_file(&bytes, &changes.file).map(|()| bytes));
             match changelog {
                 Ok(changelog) => changes_from(&String::from_utf8_lossy(&changelog), &changes.section),
                 Err(why) => {
@@ -545,8 +527,8 @@ mod tests {
 
     #[test]
     fn the_releases_address_is_the_repositorys() {
-        assert_eq!(address(REPOSITORY, Channel::Edge, "latest.jsonl"), "https://github.com/nokola/storvald/releases/download/edge/latest.jsonl");
-        assert_eq!(address(REPOSITORY, Channel::Stable, "CHANGELOG.md"), "https://github.com/nokola/storvald/releases/download/stable/CHANGELOG.md");
+        assert_eq!(address(REPOSITORY, "pre-release", "latest.jsonl"), "https://github.com/nokola/storvald/releases/download/pre-release/latest.jsonl");
+        assert_eq!(address(REPOSITORY, "stable", "CHANGELOG.md"), "https://github.com/nokola/storvald/releases/download/stable/CHANGELOG.md");
     }
 
     /// A release's files, served on this PC as GitHub serves them: what was
@@ -670,7 +652,7 @@ mod tests {
         let zip_name: String = format!("storvald-{system}.zip");
         let release = |newest: &[u8], list: &[u8], zip: &[u8]| vec![("stable/latest.version.txt".to_string(), newest.to_vec()), ("stable/latest.jsonl".to_string(), list.to_vec()), (format!("stable/{zip_name}"), zip.to_vec()), ("stable/CHANGELOG.md".to_string(), CHANGELOG.to_vec())];
         let own: Prepared = Prepared::default();
-        let check: UpdateCheck = UpdateCheck::new(Channel::Stable, Box::leak(Box::new(Sets::new())), None);
+        let check: UpdateCheck = UpdateCheck::new("stable", Box::leak(Box::new(Sets::new())), None);
         let client: ureq::Agent = ureq::Agent::new_with_defaults();
         let nothing = || Found { set: Ok(false), program: Ok(None) };
 
@@ -719,22 +701,22 @@ mod tests {
         let data: PathBuf = std::env::temp_dir().join(format!("storvald_update_set_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
-        let release = |list: &[u8]| vec![("edge/latest.version.txt".to_string(), NEWEST.to_vec()), ("edge/latest.jsonl".to_string(), list.to_vec())];
+        let release = |list: &[u8]| vec![("pre-release/latest.version.txt".to_string(), NEWEST.to_vec()), ("pre-release/latest.jsonl".to_string(), list.to_vec())];
         let sets: &'static Sets = Box::leak(Box::new(Sets::new()));
-        let (edge, stable): (UpdateCheck, UpdateCheck) = (UpdateCheck::new(Channel::Edge, sets, None), UpdateCheck::new(Channel::Stable, sets, None));
+        let (pre_release, stable): (UpdateCheck, UpdateCheck) = (UpdateCheck::new("pre-release", sets, None), UpdateCheck::new("stable", sets, None));
         let (client, own): (ureq::Agent, Prepared) = (ureq::Agent::new_with_defaults(), Prepared::default());
         // Build 7, the list's own, runs.
         let look = |github: &str, check: &UpdateCheck| check.look(&client, &own, &data, 7, github);
 
         let changed: Vec<u8> = list_with(place_of("short"), b'S');
-        assert!(look(&serve(release(&changed)).address, &edge).is_err());
+        assert!(look(&serve(release(&changed)).address, &pre_release).is_err());
         assert_eq!(sets.version(), system_set::CARRIED_VERSION, "nothing taken");
 
         let github: String = serve(release(LIST)).address;
-        assert_eq!(look(&github, &edge), Ok(Found { set: Ok(true), program: Ok(None) }));
+        assert_eq!(look(&github, &pre_release), Ok(Found { set: Ok(true), program: Ok(None) }));
         assert_eq!(sets.version(), 4102444800);
         assert_eq!(sets.rules().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["plain-words.md"]);
-        assert_eq!(look(&github, &edge), Ok(Found { set: Ok(false), program: Ok(None) }), "the set in use");
+        assert_eq!(look(&github, &pre_release), Ok(Found { set: Ok(false), program: Ok(None) }), "the set in use");
         assert!(look(&github, &stable).is_err(), "no such release");
         let _ = std::fs::remove_dir_all(&data);
     }

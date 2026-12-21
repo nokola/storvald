@@ -198,6 +198,12 @@ started again.
     view edge` said no, and the message hid why. Build 435 published `edge`
     at 02:27. The workflow now says what `gh` said. PENDING - `stable`, run
     again.
+  - RENAMED 2026-12-20: the release `edge` is `pre-release`, as Settings calls
+    it (the user: "why do we have Prerelease and Edge? aren't those the
+    same?"). In the code `UpdatesFrom` alone is left, `Channel` is gone. A
+    program with "Early versions" on looks for `edge` still: download it
+    again. PENDING - the user deletes the old `edge` release on GitHub once
+    `pre-release` is there.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -366,6 +372,12 @@ started again.
     Storvald's sources among the open tabs, and the window's own page
     watches them, whichever tab is picked. A start costs nothing. Asked: go
     or not.
+  - FIXED 2026-12-20 (the user: "yes, build the fix"), as proposed:
+    `AppState::look_for_own_sources` once the window shows and as a project
+    opens or closes; the window's page watches the folder, and hears each
+    change. Closing the sources' project ends it. Check:
+    `the_sources_are_followed_from_home` (a start on Home: the change is
+    built, Update shows there).
 
 - P1 · <span style='color:red'>TODO</span> · **UP6: Terminals and Claude's sessions outlive the window.**
   The gap in "Storvald develops itself": the Claude that changes Storvald runs

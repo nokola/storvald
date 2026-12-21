@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::update_check::Channel;
-
 /// How many recent projects are kept: opening one more forgets the one
 /// opened longest ago.
 pub const RECENT_PROJECT_LIMIT: usize = 20;
@@ -65,11 +63,12 @@ pub enum UpdatesFrom {
 }
 
 impl UpdatesFrom {
-    /// The release of GitHub's they come from. `None`: not from GitHub.
-    pub fn channel(self) -> Option<Channel> {
+    /// The release they come from, by its name on GitHub. `None`: not from
+    /// GitHub.
+    pub fn release(self) -> Option<&'static str> {
         match self {
-            UpdatesFrom::Stable => Some(Channel::Stable),
-            UpdatesFrom::PreRelease => Some(Channel::Edge),
+            UpdatesFrom::Stable => Some("stable"),
+            UpdatesFrom::PreRelease => Some("pre-release"),
             UpdatesFrom::LocalBuild | UpdatesFrom::Off => None,
         }
     }
