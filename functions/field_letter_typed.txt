@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 13dbab00cc18a501035bc9a3b96c1b3e8a26f708: instructions by function, 7228881 in all.
+# `field_letter_typed` at commit 34d8617042bf56c965d0a35d055e655d7000ca6a: instructions by function, 7229045 in all.
 # A function's own code only: what it calls is counted at the called function.
 632198 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -91,10 +91,10 @@
 4227 <gogo_ui::page::Page>::kind_default::{closure#0}
 4160 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 4116 <parley::resolve::ResolveContext>::resolve_property::<()>
+4087 __memcmp_avx2_movbe
 4032 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-3923 __memcmp_avx2_movbe
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3444 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
