@@ -94,7 +94,8 @@ yourself takes updates from its own builds only.
 
 By the `publish` job of `.github/workflows/test.yml`, not a workflow of its
 own: after a push to `main` passes every test and builds the three programs,
-it runs `scripts/publish-release.sh`. That script signs `latest.json` and
+it runs `scripts/publish-release.sh`. That script puts each program alone in
+a zip (`storvald.exe` in `storvald-windows-x64.zip`), signs `latest.json` and
 `system.json` with the `STORVALD_UPDATE_KEY` secret (Settings, Secrets and
 variables, Actions, **Repository secrets**) and makes the release again.
 With no such secret it publishes nothing. A push that changes only

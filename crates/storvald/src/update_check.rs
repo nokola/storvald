@@ -5,9 +5,10 @@
 //! version (`latest.json`, under 2 KB) from the release the settings name,
 //! `stable` or `edge`, and the list's signature. A list signed with another key
 //! is thrown away: the program carries the public half of Storvald's
-//! (`PUBLIC_KEY`). When the list's build is newer, the program for this system
-//! is downloaded on the same thread, its size and SHA-256 checked, and it waits
-//! beside the running one (`OwnProgram::prepare`): the title bar shows Update.
+//! (`PUBLIC_KEY`). When the list's build is newer, the zip of the program for
+//! this system is downloaded on the same thread, its size and SHA-256 checked,
+//! and the program in it (`unzip`) waits beside the running one
+//! (`OwnProgram::prepare`): the title bar shows Update.
 //!
 //! The same look takes the release's rules and skills (`system.json`, signed
 //! as the list is) when they are newer than the ones in use
@@ -58,8 +59,9 @@ pub struct Published {
     pub version: String,
     pub build: u64,
     pub commit: String,
-    /// The program for each system (`this_system`).
-    pub files: BTreeMap<String, PublishedFile>,
+    /// The zip of the program for each system (`this_system`), the program
+    /// alone in it (`scripts/zip-program.py`).
+    pub zips: BTreeMap<String, PublishedFile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -114,18 +116,22 @@ fn sha256_of(bytes: &[u8]) -> String {
     aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes).as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Checks that `program` is the one `file` names: its size and its SHA-256.
+/// Checks that `zip` is the one `file` names: its size and its SHA-256.
 ///
 /// Returns why not.
-pub fn check_program(program: &[u8], file: &PublishedFile) -> Result<(), String> {
-    if program.len() as u64 != file.size {
-        return Err(format!("{} came with {} bytes, not {}", file.name, program.len(), file.size));
+pub fn check_zip(zip: &[u8], file: &PublishedFile) -> Result<(), String> {
+    if zip.len() as u64 != file.size {
+        return Err(format!("{} came with {} bytes, not {}", file.name, zip.len(), file.size));
     }
-    if sha256_of(program) != file.sha256 {
-        return Err(format!("{} is not the program the list names", file.name));
+    if sha256_of(zip) != file.sha256 {
+        return Err(format!("{} is not the zip the list names", file.name));
     }
     Ok(())
 }
+
+/// The program's name in its zip, as a person who unpacks it runs it
+/// (`scripts/zip-program.py`).
+const PROGRAM: &str = if cfg!(windows) { "storvald.exe" } else { "storvald" };
 
 /// The repository whose releases are Storvald's versions.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -281,10 +287,11 @@ impl UpdateCheck {
             return Ok(None);
         }
         let system: &str = this_system().ok_or("no program is published for this system")?;
-        let file: &PublishedFile = published.files.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
-        let program: Vec<u8> = download(&address(repository, channel, &file.name), LONGEST_PROGRAM)?;
-        check_program(&program, file)?;
-        let downloaded: PathBuf = data.join(&file.name);
+        let file: &PublishedFile = published.zips.get(system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
+        let zip: Vec<u8> = download(&address(repository, channel, &file.name), LONGEST_PROGRAM)?;
+        check_zip(&zip, file)?;
+        let program: Vec<u8> = crate::unzip::only_file(&zip, PROGRAM, LONGEST_PROGRAM)?;
+        let downloaded: PathBuf = data.join(PROGRAM);
         if self.is_stopped() {
             return Ok(None);
         }
@@ -336,7 +343,7 @@ mod tests {
         let signature: &[u8] = include_bytes!("../tests/updates/latest.json.sig");
         let published: Published = checked_list(list, signature).expect("signed with Storvald's key");
         assert_eq!(published.build, 7);
-        assert_eq!(published.files["windows-x64"].name, "storvald-windows-x64.exe");
+        assert_eq!(published.zips["windows-x64"].name, "storvald-windows-x64.zip");
         let mut changed: Vec<u8> = list.to_vec();
         let at: usize = changed.windows(9).position(|word| word == b"\"build\":7").expect("the build's number") + 8;
         changed[at] = b'9';
@@ -345,15 +352,15 @@ mod tests {
     }
 
     #[test]
-    fn a_program_is_checked_by_its_size_and_its_sum() {
-        let program: &[u8] = b"a program";
-        let file = |size: u64, sha256: &str| PublishedFile { name: "storvald-windows-x64.exe".to_string(), size, sha256: sha256.to_string() };
+    fn a_zip_is_checked_by_its_size_and_its_sum() {
+        let zip: &[u8] = b"a program";
+        let file = |size: u64, sha256: &str| PublishedFile { name: "storvald-windows-x64.zip".to_string(), size, sha256: sha256.to_string() };
         // `printf 'a program' | sha256sum`
-        let sum: String = sha256_of(program);
+        let sum: String = sha256_of(zip);
         assert_eq!(sum, "d69ea8cda2433733c1ce02de65da8f48e6a3dbba6bb18876a2062908e54ef7cb");
-        assert!(check_program(program, &file(9, &sum)).is_ok());
-        assert!(check_program(program, &file(10, &sum)).is_err());
-        assert!(check_program(program, &file(9, &"0".repeat(64))).is_err());
+        assert!(check_zip(zip, &file(9, &sum)).is_ok());
+        assert!(check_zip(zip, &file(10, &sum)).is_err());
+        assert!(check_zip(zip, &file(9, &"0".repeat(64))).is_err());
     }
 
     #[test]
@@ -426,9 +433,10 @@ mod tests {
         }
     }
 
-    /// A look downloads the signed list, and a newer program, which it checks
-    /// and has wait; one as old as the running one is no update, and a program
-    /// that is not the one the list names never waits.
+    /// A look downloads the signed list, and the zip of a newer program, which
+    /// it checks and whose program it has wait; one as old as the running one
+    /// is no update, and a zip that is not the one the list names never gives
+    /// a program.
     ///
     /// Red when a program the list does not name waits to take the running
     /// one's place, or an older build is taken.
@@ -438,19 +446,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).unwrap();
         let system: &str = this_system().expect("a system programs are published for");
-        let name: String = format!("storvald-{system}{}", if system.starts_with("windows") { ".exe" } else { "" });
-        let release = |program: &[u8]| vec![("stable/latest.json".to_string(), include_bytes!("../tests/updates/latest.json").to_vec()), ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()), (format!("stable/{name}"), program.to_vec())];
+        // `a program`, in the zip `scripts/zip-program.py` made of it.
+        let zip: &[u8] = match system {
+            "windows-x64" => include_bytes!("../tests/updates/storvald-windows-x64.zip"),
+            "linux-x64" => include_bytes!("../tests/updates/storvald-linux-x64.zip"),
+            _ => include_bytes!("../tests/updates/storvald-macos-arm64.zip"),
+        };
+        let release = |zip: &[u8]| vec![("stable/latest.json".to_string(), include_bytes!("../tests/updates/latest.json").to_vec()), ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()), (format!("stable/storvald-{system}.zip"), zip.to_vec())];
         let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
         let own: Prepared = Prepared::default();
         let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())), is_stopped: AtomicBool::new(false) };
 
-        let github: String = serve(release(b"a program"));
+        let github: String = serve(release(zip));
         assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(Some(7)));
         assert_eq!(*own.0.lock().unwrap(), [b"a program".to_vec()]);
         assert_eq!(check.look(&own, &data, wanted, 7, &github), Ok(None), "the build that runs");
-        assert!(!data.join(&name).exists(), "the download is not kept");
+        assert!(!data.join(PROGRAM).exists(), "the download is not kept");
 
-        let changed: String = serve(release(b"a progrAm"));
+        let mut changed: Vec<u8> = zip.to_vec();
+        let at: usize = changed.windows(PROGRAM.len()).position(|word| word == PROGRAM.as_bytes()).expect("the program's name");
+        changed[at] = b'S';
+        let changed: String = serve(release(&changed));
         assert!(check.look(&own, &data, wanted, 3, &changed).is_err());
         assert_eq!(own.0.lock().unwrap().len(), 1, "it never waits");
 

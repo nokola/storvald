@@ -111,6 +111,7 @@ mod terminal_signs;
 pub mod text_file;
 pub mod tracker;
 pub mod typed_gogo;
+mod unzip;
 pub mod update;
 pub mod update_check;
 

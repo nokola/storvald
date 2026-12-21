@@ -1,10 +1,11 @@
 #!/bin/sh
 # Publishes the programs in dist/ as the GitHub release `$1` (`edge`), build
-# number `$2`: with `latest.json`, which says each program's size and SHA-256,
-# and its signature `latest.json.sig`. Every Storvald reads these two to
-# find its updates (crates/storvald/src/update_check.rs,
-# docs/todo-updates.md/UP2, UP9). The rules and skills go in too
-# (`system.json`, scripts/publish-system.sh).
+# number `$2`: each in a zip of its own under its plain name, `storvald.exe`
+# in `storvald-windows-x64.zip` (scripts/zip-program.py), with `latest.json`,
+# which says each zip's size and SHA-256, and its signature `latest.json.sig`.
+# Every Storvald reads these two to find its updates
+# (crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9). The
+# rules and skills go in too (`system.json`, scripts/publish-system.sh).
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
 # `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
@@ -35,17 +36,28 @@ if [ -n "$published" ] && [ "$published" -ge "$build" ]; then
     exit 0
 fi
 
+for program in dist/storvald-*; do
+    name=$(basename "$program")
+    # storvald-windows-x64.exe: windows-x64, run as storvald.exe
+    system=$(echo "$name" | sed 's/^storvald-//; s/\.exe$//')
+    case "$name" in
+        *.exe) plain=storvald.exe ;;
+        *) plain=storvald ;;
+    esac
+    python3 scripts/zip-program.py "$program" "$plain" "dist/storvald-$system.zip"
+    rm "$program"
+done
+
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 {
-    printf '{"version":"%s","build":%s,"commit":"%s","files":{' "$version" "$build" "$GITHUB_SHA"
+    printf '{"version":"%s","build":%s,"commit":"%s","zips":{' "$version" "$build" "$GITHUB_SHA"
     first=1
-    for file in dist/storvald-*; do
-        name=$(basename "$file")
-        # storvald-windows-x64.exe: windows-x64
-        system=$(echo "$name" | sed 's/^storvald-//; s/\.exe$//')
+    for zip in dist/storvald-*.zip; do
+        name=$(basename "$zip")
+        system=$(echo "$name" | sed 's/^storvald-//; s/\.zip$//')
         [ "$first" = 1 ] || printf ','
         first=0
-        printf '"%s":{"name":"%s","size":%s,"sha256":"%s"}' "$system" "$name" "$(wc -c < "$file" | tr -d ' ')" "$(sha256sum "$file" | cut -d ' ' -f 1)"
+        printf '"%s":{"name":"%s","size":%s,"sha256":"%s"}' "$system" "$name" "$(wc -c < "$zip" | tr -d ' ')" "$(sha256sum "$zip" | cut -d ' ' -f 1)"
     done
     printf '}}'
 } > dist/latest.json

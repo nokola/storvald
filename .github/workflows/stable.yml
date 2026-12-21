@@ -1,5 +1,5 @@
-# Makes the `edge` release the `stable` one, as it is: the programs, their
-# list (`latest.json`) and its signature. Every Storvald whose "Early
+# Makes the `edge` release the `stable` one, as it is: the programs' zips,
+# their list (`latest.json`) and its signature. Every Storvald whose "Early
 # versions" setting is off updates from `stable` (docs/todo-updates.md/UP2).
 #
 # Started by hand: Actions, "stable", "Run workflow".
@@ -36,4 +36,4 @@ jobs:
           gh release delete stable --yes --cleanup-tag 2>/dev/null || true
           gh release create stable dist/* --target "$commit" --latest \
               --title "Storvald $version (build $build)" \
-              --notes "Storvald $version, build $build, from $commit. Download the program for your system; Storvald updates itself from here."
+              --notes "Storvald $version, build $build, from $commit. Download the zip for your system and run the program in it. Storvald updates itself from here."

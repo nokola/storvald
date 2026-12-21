@@ -57,7 +57,7 @@ started again.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | UP1: How VS Code, Claude Code and Zed update in place | DOC | <span style='color:lightgreen'>DONE</span> read and looked at 2026-12-20 | DOC | — |
-| UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, `edge` build 419 published; PENDING `stable` | DESIGN | a new version is built by hand and copied by hand |
+| UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, `edge` published, each program in a zip; PENDING `stable` | DESIGN | a new version is built by hand and copied by hand |
 | UP3: The new program takes the old one's place, and Storvald restarts as it was left | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a build fails while Storvald runs: its file is in use |
 | UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; its setting changes in UP14 | DESIGN | nobody hears of a new version |
 | UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20; becomes a choice in UP14 | DESIGN | close Storvald, build in another program, start it again |
@@ -168,6 +168,23 @@ started again.
     first entry, a `.tar.gz`'s first file. Change it before the first
     `stable`: an older `edge` build would take an archive for the program
     and refuse it at its start check. Asked: go or not.
+  - SHIPPED (2026-12-20; the user: "build the archives now, before
+    stable"): each release holds one zip a system, the program alone in it
+    under its plain name, still runnable: `storvald.exe` in
+    `storvald-windows-x64.zip`, `storvald` in `storvald-linux-x64.zip` and
+    `storvald-macos-arm64.zip` (`scripts/zip-program.py`, from
+    `scripts/publish-release.sh`). A zip on Linux and macOS too, not a
+    `.tar.gz`: as Godot's downloads, and Storvald reads one kind. The list
+    names `zips`; an update checks a zip's size and SHA-256, then takes the
+    program out (`crates/storvald/src/unzip.rs`, with `flate2`, which `png`
+    and `ureq` compiled in already). The program: 37.0 MB, its zip 18.1 MB.
+    An `edge` build from before reads no `zips` in the list and takes no
+    update: download it again. Checks:
+    `unzip::tests::a_program_comes_out_of_its_zip`,
+    `unzip::tests::only_a_zip_with_the_program_alone_is_read`,
+    `update_check::tests::a_newer_build_is_downloaded_checked_and_waits`
+    (serves zips the script made). PENDING - the first `edge` with zips,
+    then `stable` (the user ran it on build 419, then deleted it).
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
@@ -253,6 +270,19 @@ started again.
     (`UpdateCheck::stop`), and does not start once they are. Check:
     `open_sources_stop_updates_from_github`, and the stopped look in
     `a_newer_build_is_downloaded_checked_and_waits`.
+  - The user asked, 2026-12-20: "for checking if there's update, how does it
+    work today and how to minimize the work?" Today a look downloads four
+    files: `system.json` (29 KB) and `latest.json` (0.5 KB), each with its
+    signature, each over two new connections: `ureq::get` makes a new client
+    for each call, and GitHub sends a release's file from another address.
+    30 KB and 8 connections every 6 h, on a thread of its own; nothing at a
+    start. PROPOSED (Claude): `latest.json` also names the version of the
+    rules and skills, so `system.json` comes only when it is newer
+    (`system.yml` then writes and signs `latest.json` again, one at a time
+    with `publish`); and one `ureq::Agent` for a look, so its downloads
+    share connections. A look that finds nothing new: `latest.json` and its
+    signature, 0.6 KB over 2 connections. With UP14, which changes
+    `update_check.rs` anyway. Asked: go or not.
 
 - P1 · <span style='color:red'>TODO</span> · **UP5: Storvald builds itself, and restarts or opens beside.**
   With Storvald's own sources open as a project, Storvald knows them for its
