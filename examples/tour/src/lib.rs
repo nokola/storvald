@@ -990,6 +990,7 @@ pub mod tabs {
     use crate::ui::tabs_page::{Handler, NAMES, PAGE, SideTab, Tab};
 
     const NOTE: crate::ui::note_page::Names = crate::ui::note_page::NAMES;
+    const DETAILS: crate::ui::details_page::Names = crate::ui::details_page::NAMES;
 
     /// What shows under the strip while "All notes" is picked.
     pub struct OverviewPage;
@@ -1032,6 +1033,35 @@ pub mod tabs {
                 // is hidden.
                 crate::ui::note_page::Handler::Draft => {}
                 crate::ui::note_page::Handler::ClearNote => host.ui.set_text(NOTE.draft, ""),
+                // As any page opens another. Where it opens, the box this
+                // page is in says (`open_pages_inside=true`).
+                crate::ui::note_page::Handler::DetailsOpened => {
+                    let letters: usize = host.ui.text_of(NOTE.draft).unwrap_or("").chars().count();
+                    host.nav.go(DetailsPage { title: self.title.clone(), letters });
+                }
+            }
+        }
+    }
+
+    /// What a note's page opens over itself, under the strip.
+    pub struct DetailsPage {
+        pub title: String,
+        /// How many letters the note has.
+        pub letters: usize,
+    }
+
+    impl Page<AppState> for DetailsPage {
+        const PAGE: &'static BuiltPage = &crate::ui::details_page::PAGE;
+        type Handler = crate::ui::details_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_text(DETAILS.title, &self.title);
+            host.ui.set_text(DETAILS.words, &format!("{} letters", self.letters));
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+            match event.handler {
+                crate::ui::details_page::Handler::GoBack => host.nav.back(),
             }
         }
     }
@@ -1063,12 +1093,15 @@ pub mod tabs {
         pub open: Vec<(i64, String)>,
         /// The side tab picked last.
         pub side: SideTab,
+        /// The press that comes next picked its tab: it does not go back to
+        /// that tab's first page too.
+        is_just_picked: bool,
     }
 
     impl TabsPage {
         /// The page with a tab for each of `titles`.
         pub fn new(titles: &[&str]) -> TabsPage {
-            TabsPage { open: titles.iter().enumerate().map(|(id, title)| (id as i64, title.to_string())).collect(), side: SideTab::Text }
+            TabsPage { open: titles.iter().enumerate().map(|(id, title)| (id as i64, title.to_string())).collect(), side: SideTab::Text, is_just_picked: false }
         }
 
         /// Hands the strip a tab a note, and writes what the tab picked
@@ -1108,11 +1141,27 @@ pub mod tabs {
             self.show_tabs(host);
         }
 
+        /// A pick by a key (Ctrl+Tab) has no press after it.
+        fn frame(&mut self, _host: &mut Host<AppState>, _dt_sec: f32) {
+            self.is_just_picked = false;
+        }
+
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
             match event.handler {
                 // A tap on a tab, Ctrl+Tab: the tab is picked already,
                 // the page shows what belongs to it.
-                Handler::TabPicked(_) => self.show_tabs(host),
+                Handler::TabPicked(_) => {
+                    self.is_just_picked = true;
+                    self.show_tabs(host);
+                }
+                // A press on a tab, right after its pick when it was
+                // another. On the picked one it goes back to the tab's first
+                // page, from the pages opened over it.
+                Handler::TabPressed(_) => {
+                    if !std::mem::take(&mut self.is_just_picked) {
+                        host.nav.back_to_first(NAMES.content);
+                    }
+                }
                 // A tab's own button, Ctrl+W, the mouse's middle button.
                 // No tab closes by itself: the page takes the note out
                 // of its list, and the tab before it is picked.
@@ -2052,6 +2101,7 @@ mod tests {
     const LAMPS: ui::lamps_page::Names = ui::lamps_page::NAMES;
     const TABS: ui::tabs_page::Names = ui::tabs_page::NAMES;
     const NOTE: ui::note_page::Names = ui::note_page::NAMES;
+    const DETAILS: ui::details_page::Names = ui::details_page::NAMES;
     const PANES: ui::panes_page::Names = ui::panes_page::NAMES;
     const DESK: ui::desk_page::Names = ui::desk_page::NAMES;
     const BENCHES: ui::benches_page::Names = ui::benches_page::NAMES;
@@ -2583,6 +2633,194 @@ mod tests {
         program.tap(TABS.all, 5.0);
         frame(&mut program, 0.016);
         assert!(program.child_page::<crate::tabs::OverviewPage>(TABS.content).is_some());
+    }
+
+    /// The title of the note whose details the box under the strip shows.
+    fn shown_details(program: &Program<AppState>) -> Option<String> {
+        program.child_page::<crate::tabs::DetailsPage>(TABS.content).map(|details| details.title.clone())
+    }
+
+    /// The tour's program on its tabs page, with "Details" of the note
+    /// "Ideas" open and in place.
+    fn on_the_details_of_ideas() -> Program<AppState> {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        tap_note_tab(&mut program, 1, 1.0);
+        tap_in_tabs_content(&mut program, NOTE.draft, 2.0);
+        program.paste("a kite");
+        tap_in_tabs_content(&mut program, NOTE.details, 3.0);
+        assert!(program.is_page_arriving_or_leaving(), "it slides in");
+        let_the_slides_end(&mut program);
+        program
+    }
+
+    /// A page opened from a tab's page opens inside the box under the strip
+    /// (`open_pages_inside=true`): the strip stays in reach, back returns to
+    /// the tab's page as it was left, and the tab keeps the opened page while
+    /// another tab shows.
+    ///
+    /// Red when the page covers the strip, back leaves more than that page,
+    /// or a tab picked again has lost it.
+    #[test]
+    fn a_page_opened_in_a_tab_stays_under_the_strip() {
+        let mut program: Program<AppState> = on_the_details_of_ideas();
+        let depth: usize = program.depth();
+        assert!(program.page::<TabsPage>().is_some(), "the page with the strip is on screen still");
+        assert_eq!(shown_details(&program), Some("Ideas".to_string()));
+        assert_eq!(program.child_page_ui(TABS.content).expect("the details").text_of(DETAILS.words), Some("6 letters"));
+        let (strip, page): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(TABS.tabs), program.child_page_ui(TABS.content).expect("the details").layout().expect("laid out").rect(NodeId::new(0)));
+        assert!(page.y >= strip.bottom() && page.bottom() == program.size().h, "{page:?} is all the room under the strip {strip:?}");
+
+        // Another tab: its own page. This one again: the details, as left.
+        tap_note_tab(&mut program, 2, 4.0);
+        assert_eq!(shown_note(&program), Some(("Trip".to_string(), String::new())));
+        tap_note_tab(&mut program, 1, 5.0);
+        assert_eq!(shown_details(&program), Some("Ideas".to_string()), "the press that picks the tab opens nothing and closes nothing");
+        assert!(!program.is_page_arriving_or_leaving(), "it is in place");
+
+        // Its Back button, then the back key after it is opened again.
+        tap_in_tabs_content(&mut program, DETAILS.back, 6.0);
+        assert_eq!(shown_note(&program), Some(("Ideas".to_string(), "a kite".to_string())), "the note, while the details slide out");
+        let_the_slides_end(&mut program);
+        tap_in_tabs_content(&mut program, NOTE.details, 7.0);
+        let_the_slides_end(&mut program);
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!((shown_note(&program), program.depth()), (Some(("Ideas".to_string(), "a kite".to_string())), depth));
+
+        // Nothing is open in the box: back is the strip's page's.
+        assert!(program.back());
+        assert_eq!(program.depth(), depth - 1);
+    }
+
+    /// A press on the picked tab goes back to the tab's first page from every
+    /// page opened over it; a closed tab's go with it.
+    ///
+    /// Red when the press does nothing, stops halfway, or a page nobody can
+    /// reach stays alive.
+    #[test]
+    fn a_press_on_the_picked_tab_goes_back_to_its_first_page() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        tap_note_tab(&mut program, 1, 1.0);
+        let live: usize = program.live_page_count();
+        for title in ["one", "two", "three"] {
+            // From the page that shows, as a button of it does.
+            let opens = |host: &mut Host<AppState>| host.nav.go(crate::tabs::DetailsPage { title: title.to_string(), letters: 0 });
+            assert!(program.with_child_page::<crate::tabs::NotePage>(TABS.content, |_, host| opens(host)) || program.with_child_page::<crate::tabs::DetailsPage>(TABS.content, |_, host| opens(host)));
+            let_the_slides_end(&mut program);
+            assert_eq!(shown_details(&program), Some(title.to_string()));
+        }
+        assert_eq!(program.live_page_count(), live + 3);
+        tap_note_tab(&mut program, 1, 2.0);
+        assert!(shown_note(&program).is_some(), "the note, at one press");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.live_page_count(), live);
+        tap_note_tab(&mut program, 1, 3.0);
+        assert!(shown_note(&program).is_some() && !program.is_page_arriving_or_leaving(), "nothing is open: the press changes nothing");
+
+        tap_in_tabs_content(&mut program, NOTE.details, 4.0);
+        program.key(Key::Char('w'), Mods::CTRL);
+        frame(&mut program, 0.016);
+        assert_eq!(shown_note(&program), Some(("Shopping".to_string(), String::new())), "closed while the details slid in");
+        assert_eq!(program.live_page_count(), live, "the closed tab's two pages are gone, and Shopping's is made");
+    }
+
+    /// A question a page asks (`PageKind::Overlay`) covers the window, from a
+    /// page in a box that keeps the pages opened there too.
+    #[test]
+    fn a_question_from_a_page_in_a_box_covers_the_window() {
+        struct Question;
+        impl Page<AppState> for Question {
+            const PAGE: &'static BuiltPage = &ui::overview_page::PAGE;
+            const KIND: turbodot::PageKind = turbodot::PageKind::Overlay;
+            type Handler = ui::overview_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {}
+        }
+        let mut program: Program<AppState> = on_the_details_of_ideas();
+        assert!(program.with_child_page::<crate::tabs::DetailsPage>(TABS.content, |_, host| host.nav.go(Question)));
+        frame(&mut program, 0.016);
+        assert!(program.page::<Question>().is_some(), "over the whole window");
+        assert!(program.back());
+        assert_eq!(shown_details(&program), Some("Ideas".to_string()));
+    }
+
+    /// A page under one opened in its box hears `covered` as it opens, gets no
+    /// frame once it is in place, and hears `show` as it leaves. When memory
+    /// is short it stays, as a page under another in the window does; a tab
+    /// that does not show gives back its opened pages, and comes back on its
+    /// own page.
+    ///
+    /// Red when a page nobody sees keeps the program drawing, or is freed
+    /// under the one that goes back to it.
+    #[test]
+    fn a_page_under_an_opened_one_rests_and_is_kept() {
+        let mut program: Program<AppState> = with_a_probe_in_the_tabs_box();
+        take_probe_calls();
+        assert!(program.with_child_page::<Probe>(TABS.content, |_, host| host.nav.go(crate::tabs::DetailsPage { title: "over".to_string(), letters: 0 })));
+        assert_eq!(take_probe_calls(), vec!["covered"]);
+        frame(&mut program, 0.016);
+        assert_eq!(take_probe_calls(), vec!["frame"], "it shows beside the page that slides in");
+        let_the_slides_end(&mut program);
+        take_probe_calls();
+        let asks_for_frames: bool = frame(&mut program, 0.016);
+        assert_eq!((take_probe_calls(), asks_for_frames), (Vec::new(), false), "hidden: no frame, and none asked for");
+        program.memory_low();
+        assert!(!take_probe_calls().contains(&"left"), "the page to go back to is kept");
+        assert!(program.back());
+        assert_eq!(take_probe_calls(), vec!["show"]);
+        let_the_slides_end(&mut program);
+        assert!(program.child_page::<Probe>(TABS.content).is_some());
+
+        let mut program: Program<AppState> = on_the_details_of_ideas();
+        tap_note_tab(&mut program, 2, 8.0);
+        program.memory_low();
+        frame(&mut program, 0.016);
+        tap_note_tab(&mut program, 1, 9.0);
+        assert_eq!(shown_note(&program), Some(("Ideas".to_string(), "a kite".to_string())), "its own page, from what it saved");
+    }
+
+    /// `replace` in a box: the page that shows gives its place to another, and
+    /// back goes to the page under both, or, in place of a tab's own page, the
+    /// tab keeps the new one.
+    #[test]
+    fn a_page_in_a_box_gives_its_place_to_another() {
+        let mut program: Program<AppState> = on_the_details_of_ideas();
+        let other = || crate::tabs::DetailsPage { title: "other".to_string(), letters: 0 };
+        assert!(program.with_child_page::<crate::tabs::DetailsPage>(TABS.content, |_, host| host.nav.replace(other())));
+        assert_eq!(shown_details(&program), Some("other".to_string()));
+        let_the_slides_end(&mut program);
+        assert!(program.back());
+        assert!(shown_note(&program).is_some());
+        let_the_slides_end(&mut program);
+
+        assert!(program.with_child_page::<crate::tabs::NotePage>(TABS.content, |_, host| host.nav.replace(other())));
+        let_the_slides_end(&mut program);
+        tap_note_tab(&mut program, 2, 8.0);
+        tap_note_tab(&mut program, 1, 9.0);
+        assert_eq!(shown_details(&program), Some("other".to_string()), "the tab's own page now");
+    }
+
+    /// A cached page opened in a box, then in the window, fills each.
+    ///
+    /// Red when it keeps the box's rectangle, or its place in the box.
+    #[test]
+    fn a_cached_page_opens_in_a_box_and_in_the_window() {
+        let mut program: Program<AppState> = on_the_tabs_page();
+        let fills = |ui: &PageUi| ui.layout().expect("laid out").rect(NodeId::new(0));
+        for _ in 0..2 {
+            assert!(program.with_page::<TabsPage>(|_, host| host.nav.open_inside(TABS.content, HelpPage)));
+            frame(&mut program, 0.016);
+            assert!(program.child_page::<HelpPage>(TABS.content).is_some());
+            let (box_of, help): (RectEpx, RectEpx) = (program.ui().layout().expect("laid out").rect(TABS.content), fills(program.child_page_ui(TABS.content).expect("the help page")));
+            assert_eq!((help.x, help.y, help.w, help.h), (box_of.x, box_of.y, box_of.w, box_of.h));
+            assert!(program.back());
+            assert!(program.child_page::<crate::tabs::OverviewPage>(TABS.content).is_some());
+            program.go(HelpPage);
+            frame(&mut program, 0.016);
+            assert_eq!(fills(program.ui()), RectEpx::at(PointEpx::ZERO, program.size()));
+            assert!(program.back());
+            frame(&mut program, 0.016);
+        }
+        assert_eq!(program.cached_page_count(), 1, "one help page, made once");
     }
 
     thread_local! {

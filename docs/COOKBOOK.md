@@ -855,13 +855,11 @@ The build writes an enum of the tabs, named from the Tabs' name (`Tabs
 tabs` gives `Tab`): `Tab::All` for the tab written out, and
 `Tab::Note(key)` for a note's, with the key its `repeat` gives the row
 (`by $item.id`). Every handler of the Tabs, and of a line inside a tab,
-gets the tab first:
+gets the tab first. `Handler::TabPicked(tab)`, from a tap or Ctrl+Tab, comes
+with the tab picked already: the page shows what belongs to it (`show_tabs`,
+below). The others:
 
 ```rust
-            match event.handler {
-                // A tap on a tab, Ctrl+Tab: the tab is picked already,
-                // the page shows what belongs to it.
-                Handler::TabPicked(_) => self.show_tabs(host),
                 // A tab's own button, Ctrl+W, the mouse's middle button.
                 // No tab closes by itself: the page takes the note out
                 // of its list, and the tab before it is picked.
@@ -883,7 +881,6 @@ gets the tab first:
                 }
                 Handler::TabMoved(..) => {}
                 Handler::SidePicked(side) => self.side = side,
-            }
 ```
 
 No tab closes by itself. `TabClosed` is a request, from the tab's own
@@ -4315,6 +4312,66 @@ picked:
 A menu that opens beside a button on a tap is a `Popup`, above. The
 tour's tree page (`examples/tour/ui/tree_page.gogo`) has a row's menu.
 
+## How do I keep a title bar or a tab bar in reach while pages open?
+
+`host.nav.go(SettingsPage)` opens Settings over the whole window: it covers
+your tabs, and the window's buttons with them. Write `open_pages_inside=true`
+on the `ChildPage` box beside the bar, and the pages opened from inside that
+box open in it:
+
+```gogo
+Column width=fill, height=fill {
+    Tabs tabs width=fill, height=hug, on:change=TabPicked, on:activate=TabPressed {
+        layout Row spacing=2 {
+            Tab all padding=8 { Label text="All notes" }
+            repeat notes by $item.id {
+                Tab note padding=8 { Label text=$item.title }
+            }
+        }
+    }
+    ChildPage content width=fill, height=fill, open_pages_inside=true
+}
+```
+
+The pages themselves stay as they are: the same `nav.go` covers the window
+where no box says the word, on a phone for example. `on:show` and `on:hide`
+play in the box, and `nav.back()`, Esc and a phone's back go to the page under
+it.
+
+- **Each tab keeps its own opened pages.** Pick another tab, come back, and
+  Settings is there as you left it. The page under it is asleep, as the page of
+  a hidden tab is.
+- **A press on the picked tab goes back to its first page**, as on a phone.
+  `on:activate=` hears every press on a tab, also the one that picks it, and
+  that one should leave the tab as it was:
+
+  ```rust
+                Handler::TabPicked(_) => {
+                    self.is_just_picked = true;
+                    self.show_tabs(host);
+                }
+                // A press on a tab, right after its pick when it was
+                // another. On the picked one it goes back to the tab's first
+                // page, from the pages opened over it.
+                Handler::TabPressed(_) => {
+                    if !std::mem::take(&mut self.is_just_picked) {
+                        host.nav.back_to_first(NAMES.content);
+                    }
+                }
+  ```
+
+  Ctrl+Tab picks with no press: set `is_just_picked` back in `Page::frame`.
+- **A button on the bar itself** opens a page under the bar with
+  `host.nav.open_inside(NAMES.content, SettingsPage)`. The bar's page is not in
+  the box, so its `nav.go` covers the window.
+- **A question over everything** is a page with `KIND` `PageKind::Overlay`: it
+  covers the bar too.
+- **In a test** `program.child_page(NAMES.content)` is the page on top in the
+  box, and `program.page()` is still the page with the bar.
+
+The tour's tabs page (`examples/tour/ui/tabs_page.gogo`) keeps its strip this
+way, and Storvald its title bar.
+
 ## How do I draw the window's title bar myself?
 
 Put what you want at the top of the window in a `Row`: a title, tabs, a search
@@ -4374,8 +4431,10 @@ impl Page for MainPage {
   screen: read `host.device.is_window_maximized()` in `Page::screen_changed`.
 - **Leave some room free**, also when tabs fill the row (`gap 48`), or there is
   nothing left to move the window by.
-- **A page that covers the whole window needs a title bar too.** With none, the
-  person cannot move the window while that page shows.
+- **Open pages under the bar**: `ChildPage content open_pages_inside=true` in
+  place of the `Panel`, above. A page over the whole window has no window
+  buttons. The strip where the bar was still moves the window, but for what the
+  page has there to press.
 - **In a test**, `program.title_bar_part_at(at)` says what a press there does
   to the window.
 

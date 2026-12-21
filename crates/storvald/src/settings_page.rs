@@ -1,5 +1,8 @@
-//! Settings page: what the person sets for every project. Opened from Home.
+//! Settings page: what the person sets for every project. Opened from Home, and
+//! from a project that Storvald's updates can come from.
 //! Picture: `ui/settings_page.gogo`.
+
+use std::borrow::Cow;
 
 use turbodot::prelude::*;
 
@@ -24,12 +27,12 @@ impl SettingsPage {
     /// Says under "Updates" what the picked one does.
     fn show_updates(host: &mut Host<AppState>) {
         let from: UpdatesFrom = host.app.updates_from();
-        let about: String = match (from, &host.app.own_sources) {
-            (UpdatesFrom::Stable, _) => "Get each new version of Storvald".to_string(),
-            (UpdatesFrom::PreRelease, _) => "Get each new build, before it is released".to_string(),
-            (UpdatesFrom::LocalBuild, Some(folder)) => format!("Build Storvald from the project {}", project_name(folder)),
-            (UpdatesFrom::LocalBuild, None) => "Open Storvald's sources as a project, and each change to them is built".to_string(),
-            (UpdatesFrom::Off, _) => "Stay on this version".to_string(),
+        let about: Cow<'static, str> = match (from, &host.app.own_sources) {
+            (UpdatesFrom::Stable, _) => "Get each new version of Storvald".into(),
+            (UpdatesFrom::PreRelease, _) => "Get each new build, before it is released".into(),
+            (UpdatesFrom::LocalBuild, Some(folder)) => format!("Build Storvald from the project {}", project_name(folder)).into(),
+            (UpdatesFrom::LocalBuild, None) => "Open Storvald's sources as a project, and each change to them is built".into(),
+            (UpdatesFrom::Off, _) => "Stay on this version".into(),
         };
         host.ui.set_text(NAMES.updates_about, &about);
         let is_elsewhere: bool = host.app.own_sources.is_some() && from != UpdatesFrom::LocalBuild;
@@ -42,8 +45,9 @@ impl Page<AppState> for SettingsPage {
     type Handler = Handler;
 
     /// Shows each setting as it is kept, and "Go back" while there is a
-    /// version to go back to.
-    fn loaded(&mut self, host: &mut Host<AppState>) {
+    /// version to go back to. At each time the page comes into view: it may
+    /// be open in two tabs, and a setting picked in one is kept for both.
+    fn show(&mut self, host: &mut Host<AppState>) {
         let shows_folder_names: bool = host.app.settings.shows_folder_names_in_tabs;
         host.ui.set_value(NAMES.folder_names.root, if shows_folder_names { 1.0 } else { 0.0 });
         host.ui.set_checked(NAMES.folder_names.root, shows_folder_names);

@@ -9,7 +9,9 @@
 //
 // The page's code (`src/shell_page.rs`) hands the strip its project
 // tabs and shows the picked tab's page in the box under the strip. The
-// box keeps a page a tab: a tab picked again is as it was left.
+// box keeps a page a tab: a tab picked again is as it was left. What a
+// tab's page opens (Settings, from Home) opens in the box too, so the
+// title bar stays in reach.
 uses "look.gogo"
 
 View shellPage background=$space {
@@ -17,7 +19,8 @@ View shellPage background=$space {
         // Dark, with the picked tab in the color of what is right under it:
         // the strips of a project's panes.
         Row titleBar width=fill, height=hug, background=$back {
-            Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=ProjectMoved {
+            Tabs tabs width=fill, height=hug, on:change=TabPicked, on:activate=TabPressed, on:close=TabClosed,
+                on:reorder=ProjectMoved {
                 // A project's tab: its folder's name, and a button that
                 // closes it.
                 template Tab $title="" {
@@ -85,7 +88,7 @@ View shellPage background=$space {
             }
         }
         Layers width=fill, height=fill {
-            ChildPage content width=fill, height=fill
+            ChildPage content width=fill, height=fill, open_pages_inside=true
             // Over the page, when the person closes the window while Claude or
             // a command in a terminal is at work. Enter and Esc keep it open,
             // and so does a pick of a tab; the window's X pressed again closes

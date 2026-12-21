@@ -1,5 +1,5 @@
-// What is new in the version that waits. Opened from the title bar, under it;
-// Back and Esc return to the picked tab's page.
+// What is new in the version that waits. Opened from the title bar; Back and
+// Esc return to the picked tab's page.
 uses "look.gogo"
 uses "sliding_page.gogo"
 

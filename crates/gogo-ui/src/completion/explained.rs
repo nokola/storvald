@@ -246,6 +246,7 @@ fn property(word: &str) -> &'static str {
         "line_numbers" => "`true`: each line shows its number.",
         "editable" => "`true`: the text can be typed in.",
         "scroll_past_end" => "`true`: it scrolls on until its last line is at the top.",
+        "open_pages_inside" => "`true`: a page opened from the page in the box opens in the box.",
         "highlight_color" => "The color behind the words that the code marks.",
         "unused_keys_to" => "The List that Up and Down go to while the field is typed in.",
         "multiline" => "`true`: the field takes many lines.",

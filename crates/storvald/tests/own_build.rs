@@ -260,13 +260,15 @@ fn a_local_build_is_picked_in_settings() {
     let link = content(&program).kept.frame().look().tap_places.iter().find(|place| place.label == PROJECT.own_sources && place.tap.is_some()).expect("the link's words show").rect;
     tap_at(&mut program, PointEpx { x: note.x + link.x + link.w / 2.0, y: note.y + link.y + link.h / 2.0 });
     let_the_slides_end(&mut program);
-    assert!(program.page::<SettingsPage>().is_some(), "the link opens Settings");
-    assert!(shows(&program, SETTINGS.sources_open), "which says that they are open, and not built");
-    press(&mut program, SETTINGS.updates);
-    press(&mut program, SETTINGS.local_build);
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some(), "the link opens Settings, under the title bar");
+    assert!(is_shown(&program, SETTINGS.sources_open), "which says that they are open, and not built");
+    for row in [SETTINGS.updates.node(), SETTINGS.local_build] {
+        let at: PointEpx = rect(&program, row).center();
+        tap_at(&mut program, at);
+    }
     assert_eq!(program.app().settings.updates, Some(UpdatesFrom::LocalBuild));
-    assert!(!shows(&program, SETTINGS.sources_open));
-    assert_eq!(text(&program, SETTINGS.updates_about), "Build Storvald from the project Moon Lander");
+    assert!(!is_shown(&program, SETTINGS.sources_open));
+    assert_eq!(content(&program).text_of(SETTINGS.updates_about), Some("Build Storvald from the project Moon Lander"));
 
     assert!(program.back());
     let_the_slides_end(&mut program);
@@ -366,8 +368,11 @@ fn a_new_version_says_what_changed() {
     assert_eq!(text(&program, SHELL.update), "Update");
 
     for is_by_button in [true, false] {
-        press(&mut program, SHELL.what_changed);
-        let_the_slides_end(&mut program);
+        // A second press finds it open: one Back is enough.
+        for _ in 0..2 {
+            press(&mut program, SHELL.what_changed);
+            let_the_slides_end(&mut program);
+        }
         assert!(program.child_page::<WhatChangedPage>(SHELL.content).is_some());
         let changes: &str = content(&program).source_of(CHANGED.changes).expect("the changes");
         assert!(changes.starts_with("## 0.6.0") && changes.contains("Updates in place") && changes.contains("0.5.0") && !changes.contains("0.7.0"), "{changes}");

@@ -5,7 +5,8 @@ uses "look.gogo"
 
 View tabsPage background=$back {
     Column width=fill, height=fill {
-        Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:reorder=TabMoved {
+        Tabs tabs width=fill, height=hug, on:change=TabPicked, on:activate=TabPressed, on:close=TabClosed,
+            on:reorder=TabMoved {
             // What a `Tab` line with no body of its own shows.
             template Tab $title="" {
                 Row spacing=8, padding=8 {
@@ -38,8 +39,9 @@ View tabsPage background=$back {
             Column width=fill, height=fill {
                 Label body text="", font_color=$ink, padding=16
                 // The picked tab's page. The box keeps a page a tab, and
-                // shows one (`Nav::show_child_page`).
-                ChildPage content width=fill, height=fill
+                // shows one (`Nav::show_child_page`). A page opened from
+                // one opens over it, in the box: the strip stays.
+                ChildPage content width=fill, height=fill, open_pages_inside=true
             }
         }
     }

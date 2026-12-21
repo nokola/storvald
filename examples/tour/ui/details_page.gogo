@@ -1,0 +1,23 @@
+// What a note's page opens with "Details". It opens inside the box the note
+// is in (`open_pages_inside=true`, `tabs_page.gogo`): it slides in under the
+// strip of tabs, and the strip stays in reach.
+uses "look.gogo"
+
+View detailsPage background=$back, padding=16, on:show=play(slideIn), on:hide=play(slideOut) {
+    Column spacing=10, width=fill {
+        Button back .Plain text="Back", on:activate=GoBack
+        Label title text="", font_size=20, font_color=$ink
+        Label words text="", font_color=$ink
+    }
+}
+
+// In from the right, and out the way it came.
+anim slideIn {
+    detailsPage.translate.x from=60, to=0, duration=0.2, easing=cubic_out
+    and detailsPage.opacity from=0, to=1, duration=0.16
+}
+
+anim slideOut {
+    detailsPage.translate.x to=60, duration=0.16, easing=cubic_in
+    and detailsPage.opacity to=0, duration=0.16
+}

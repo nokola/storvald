@@ -140,7 +140,8 @@ no folder dialog, no sound, no setting it saves.
 | MP28 | Storvald draws its own title bar: the tabs and the window's buttons in one row | <span style='color:orange'>PENDING</span> - the user's eyes and mouse on the real window. Built 2026-12-20, Windows only; macOS and Linux keep the system's bar |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:red'>TODO</span> asked 2026-12-20; the moments PROPOSED, the user to decide |
-| MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:red'>TODO</span> asked 2026-12-20; way A PROPOSED, the user to decide |
+| MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
+| MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, the user to decide |
 
 ## The points
 
@@ -1544,12 +1545,17 @@ no folder dialog, no sound, no setting it saves.
     So Git is needed on every system, not only for Claude Code on Windows.
     PROPOSED (Claude): a missing Git says so on Home, once the first
     picture is drawn: it stops all use, not one place.
+  - The user, 2026-12-20, of moment 4: "Get git - isn't it better to give the
+    command or link to git website? same for claude code or rust". Claude
+    agrees, and PROPOSES the link alone in place of moment 4: "Get Git" opens
+    the program's own page. A command built into Storvald goes stale and
+    differs by system; the page has the right one.
   USER SEES: a press that fails with a line of text, or a list that stays
   empty with no word why.
   DESIGN, confidence medium. Asked 2026-12-20: the moments; a line in
   place or a dialog; the install command typed for them or only a link.
 
-- <span style='color:red'>TODO</span> **MP30: A page opened from under the title bar stays under it.**
+- <span style='color:lightgreen'>DONE</span> **MP30: A page opened from under the title bar stays under it.**
   The user, 2026-12-20: "storvald settings page shows over the top window
   bar. what are best ways to improve the experience in a way that can be
   reused? since window frame is something for turbodot apps".
@@ -1581,6 +1587,35 @@ no folder dialog, no sound, no setting it saves.
   "What changed" (UP14 in [todo-updates.md](todo-updates.md)) opens under the
   title bar already: the page with the tabs shows it in its own box, which
   has one page to go back from.
+  - DECIDED 2026-12-20 (the user): "yes, build the fix, then the title bar":
+    way A.
+  - SHIPPED 2026-12-20 (Claude), the word is `open_pages_inside=true`. It
+    counts for each page inside the box, however deep; an overlay
+    (`PageKind::Overlay`) covers the window all the same. A page of the bar
+    opens one with `Nav::open_inside`, and `Nav::back_to_first` goes back to
+    the tab's first page. The page under an opened one is asleep once that one
+    is in place. The safety net too (`Page::TITLE_BAR`). Storvald: Settings,
+    About and What changed open in the tab they were opened from, and a
+    project opened from Home shows itself. Settings open in two tabs agree.
+    Recipe: COOKBOOK, "How do I keep a title bar or a tab bar in reach while
+    pages open?". Checks: `crates/storvald/tests/shell.rs`
+    (`settings_opens_under_the_title_bar`,
+    `settings_open_in_two_tabs_agree`,
+    `a_project_opened_again_shows_the_project`,
+    `a_page_over_the_title_bar_leaves_the_window_movable`),
+    `esc_answers_the_question_before_it_leaves_settings`
+    (`tests/terminal.rs`), and six in `examples/tour/src/lib.rs`.
+
+- <span style='color:red'>TODO</span> **MP31: A `Tabs` says when the picked tab is pressed again.**
+  Found with MP30. `on:activate=` on a `Tabs` hears each press on a tab, also
+  the one that picks it. A page that goes back to the tab's first page on a
+  second press has to tell the two apart: a field set in the handler of
+  `on:change=`, read in the one of `on:activate=`, and set back in
+  `Page::frame` for a pick by Ctrl+Tab. The tour and Storvald both have those
+  lines, and every program with tabs would copy them.
+  PROPOSED (Claude): `on:reselect=TabReselected` on a `Tabs`, for a press on
+  the tab that is picked already. The handler is then one line:
+  `Handler::TabReselected(_) => host.nav.back_to_first(NAMES.content)`.
 
 ## Questions for the user
 

@@ -3,12 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
+use storvald::about_page::AboutPage;
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
+use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
-use storvald::ui::{home_page, project_page, shell_page};
+use storvald::ui::{home_page, project_page, settings_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -20,6 +22,8 @@ const SHELL: shell_page::Names = shell_page::NAMES;
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of a project's page.
 const PROJECT: project_page::Names = project_page::NAMES;
+/// Nodes of the settings page.
+const SETTINGS: settings_page::Names = settings_page::NAMES;
 
 /// One frame at size window opens at, `dt` seconds after last.
 ///
@@ -341,6 +345,125 @@ fn the_title_bars_free_room_moves_the_window() {
     }
 }
 
+/// Press on what `node` of the page under the tabs shows, then the frames the
+/// next page takes to slide in.
+fn press_in_page(program: &mut Program<AppState>, node: impl turbodot::gogo::NodeName, t: f64) {
+    let at: PointEpx = content(program).layout().expect("laid out").rect(node).center();
+    tap_at(program, at, t);
+    for _ in 0..60 {
+        frame(program, 1.0 / 60.0);
+    }
+}
+
+/// Settings opens under the title bar, in the tab it was opened from: the
+/// tabs and the window's buttons stay in reach, each tab keeps what it shows,
+/// and a press on the picked tab goes back to the tab's own page, as Back
+/// does.
+///
+/// Red when Settings or About covers the title bar: the window could not be
+/// moved, made small or closed from there.
+#[test]
+fn settings_opens_under_the_title_bar() {
+    let folder: PathBuf = test_folder("settings_tab");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    tap_tab(&mut program, SHELL.home, 3.0);
+    press_in_page(&mut program, HOME.settings, 4.0);
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
+    let of_window = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+    let bar: RectEpx = of_window(&program, SHELL.title_bar);
+    assert!(content(&program).viewport.expect("it shows in the window's box").y >= bar.bottom(), "all of it is under the bar");
+    assert_eq!(program.title_bar_part_at(of_window(&program, SHELL.maximize).center()), Some(TitleBarPart::Maximize));
+    let close: PointEpx = of_window(&program, SHELL.close_window).center();
+    tap_at(&mut program, close, 5.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::AskToCloseWindow));
+
+    // Home's tab keeps it while the project's shows.
+    let project: NodeId = project_tab(&program, 0);
+    tap_tab(&mut program, project, 6.0);
+    assert_eq!(shown_project(&program), Some(lander.clone()));
+    tap_tab(&mut program, SHELL.home, 7.0);
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some(), "as it was left");
+
+    // About is one page further. Esc goes back a page, the tab to the first.
+    press_in_page(&mut program, SETTINGS.about_button, 8.0);
+    assert!(program.child_page::<AboutPage>(SHELL.content).is_some());
+    assert!(program.back(), "Esc");
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
+    press_in_page(&mut program, SETTINGS.about_button, 10.0);
+    tap_tab(&mut program, SHELL.home, 12.0);
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    press_in_page(&mut program, HOME.settings, 13.0);
+    press_in_page(&mut program, SETTINGS.back_button, 15.0);
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    assert!(!program.back(), "nothing is left to go back from");
+}
+
+/// Settings open in two tabs show the same: what is kept now.
+///
+/// Red when the settings of a tab picked again show what was kept when they
+/// were opened.
+#[test]
+fn settings_open_in_two_tabs_agree() {
+    let folder: PathBuf = test_folder("two_settings");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    let mut program: Program<AppState> = shown();
+    press_in_page(&mut program, HOME.settings, 2.0);
+    tap_tab(&mut program, SHELL.home, 4.0);
+    open(&mut program, &lander, 5.0);
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    frame(&mut program, 1.0 / 60.0);
+    let is_on = |program: &Program<AppState>| content(program).is_checked(SETTINGS.folder_names.root);
+    let before: bool = is_on(&program);
+    tap_tab(&mut program, SHELL.home, 7.0);
+    press_in_page(&mut program, HOME.settings, 8.0);
+    press_in_page(&mut program, SETTINGS.folder_names.root, 10.0);
+    assert_eq!((is_on(&program), program.app().settings.shows_folder_names_in_tabs), (!before, !before));
+    let project: NodeId = project_tab(&program, 0);
+    tap_tab(&mut program, project, 12.0);
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some() && is_on(&program) != before);
+}
+
+/// A project that Home is asked for shows itself, not what was opened over it
+/// the last time.
+///
+/// Red when "Moon Lander" in Home's list opens the settings page.
+#[test]
+fn a_project_opened_again_shows_the_project() {
+    let folder: PathBuf = test_folder("opened_again");
+    let lander: PathBuf = project_in(&folder, "Moon Lander");
+    let mut program: Program<AppState> = shown();
+    open(&mut program, &lander, 2.0);
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
+    tap_tab(&mut program, SHELL.home, 3.0);
+    open(&mut program, &lander, 4.0);
+    assert_eq!(shown_project(&program), Some(lander));
+}
+
+/// A page that covers the whole window and has no title bar leaves the strip
+/// at the top to move the window by, except where it has a button there.
+///
+/// Red when such a page leaves the person no place to move the window by.
+#[test]
+fn a_page_over_the_title_bar_leaves_the_window_movable() {
+    let mut program: Program<AppState> = shown();
+    let bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
+    program.with_page(|_: &mut ShellPage, host| host.nav.go(SettingsPage));
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert!(program.page::<SettingsPage>().is_some(), "over the window");
+    let back: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.back_button);
+    assert!(back.y < bar.bottom(), "the button reaches into the strip");
+    let y: Epx = bar.bottom() - Epx(1.0);
+    assert_eq!(program.title_bar_part_at(PointEpx { x: back.center().x, y }), None, "the button's own press");
+    assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y }), Some(TitleBarPart::MovesWindow));
+    assert_eq!(program.title_bar_part_at(PointEpx { x: back.right() + Epx(20.0), y: bar.bottom() + Epx(1.0) }), None);
+}
+
 /// The window's own buttons ask for what they show, and the middle one shows
 /// what a press does: make the window as large as its screen, or give it back
 /// its size.
@@ -368,8 +491,9 @@ fn the_windows_buttons_ask_for_what_they_show() {
 
 /// The window drawn on a real GPU with two projects open: the strip of
 /// tabs over a project's page, the picked tab in the page's color.
-/// Leaves pictures at `target/pictures/shell_project.png` and
-/// `target/pictures/shell_home.png` to look at.
+/// Settings opens under it. Leaves pictures at
+/// `target/pictures/shell_project.png`, `shell_home.png` and
+/// `shell_settings.png` to look at.
 ///
 /// Ignored unless asked for: it needs a GPU adapter. On a machine with
 /// one:
@@ -401,6 +525,11 @@ fn the_window_is_drawn_with_its_tabs() {
     }
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_home.png")).expect("the picture is saved");
+    // Under the title bar, which is as it was.
+    press_in_page(&mut program, HOME.settings, 7.0);
+    let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
+    picture.save_png(&pictures.join("shell_settings.png")).expect("the picture is saved");
+    assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "the strip shows");
 }
 
 /// Closed and started again, the window shows what it showed, in its first

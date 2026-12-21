@@ -1,0 +1,283 @@
+//! Pages opened inside a `ChildPage` box, over the page the box shows, each
+//! with the one under it to go back to: `open_pages_inside=true` on the box,
+//! `Nav::open_inside`, `Nav::back_to_first`.
+//!
+//! Needed so a program's own title bar, its bar at the bottom or its player
+//! stays while pages come and go beside it: a page the back stack holds covers
+//! the whole window.
+//!
+//! An opened page is a child page of the page the box is on, as the page under
+//! it is, and comes after it in `child_order`, so it is drawn over it. While it
+//! comes in, both are drawn. In place, it hides what is under it: those pages
+//! are asleep, as the pages of tabs not picked are. `opened_over` says which
+//! page each is over; the lowest of them is the box's own, kept under a tab's
+//! key or set there.
+
+use crate::App;
+
+use super::*;
+
+impl<A: App> Program<A> {
+    /// The box that pages opened by page `asker` open in: the nearest one
+    /// around it that says `open_pages_inside=true`, and its page. `None`:
+    /// they cover the window.
+    pub(super) fn box_for_pages_of(&self, asker: Option<PageId>) -> Option<(PageId, NodeId)> {
+        let mut page: PageId = asker.filter(|id| self.stack.contains(*id))?;
+        while let Some((parent, node)) = self.parent_of[page.index()] {
+            // Kept off screen: in no box.
+            if node == NO_NODE {
+                return None;
+            }
+            let ui: &PageUi = self.stack.get(parent);
+            if ui.runtime.resolved().get(&ui.page, node, prop::OPEN_PAGES_INSIDE).unwrap_or(false) {
+                return Some((parent, node));
+            }
+            page = parent;
+        }
+        None
+    }
+
+    /// The page that page `id` was opened over, in the same box.
+    pub(super) fn page_under(&self, id: PageId) -> Option<PageId> {
+        self.opened_over.get(id.index()).copied().flatten()
+    }
+
+    /// The page opened over page `id`, in the same box.
+    pub(super) fn page_over(&self, id: PageId) -> Option<PageId> {
+        self.child_order.iter().copied().find(|other| self.page_under(*other) == Some(id))
+    }
+
+    /// The lowest page under page `id` in its box: the box's own.
+    pub(super) fn first_page_under(&self, id: PageId) -> PageId {
+        let mut first: PageId = id;
+        while let Some(under) = self.page_under(first) {
+            first = under;
+        }
+        first
+    }
+
+    /// The topmost page over page `id` in its box.
+    pub(super) fn last_page_over(&self, id: PageId) -> PageId {
+        let mut last: PageId = id;
+        while let Some(over) = self.page_over(last) {
+            last = over;
+        }
+        last
+    }
+
+    /// Whether page `id` hides all of what is under it: not an overlay.
+    pub(super) fn is_fullscreen(&self, id: PageId) -> bool {
+        self.objects[id.index()].as_ref().is_some_and(|object| object.kind(self.stack.get(id)) == PageKind::Fullscreen)
+    }
+
+    /// Opens `fresh` in box `node` of page `parent`, over the page it shows,
+    /// which hears `covered` as a page of the back stack does. An empty box
+    /// shows `fresh` as its own page: there is nothing to go back to.
+    pub(super) fn open_inside(&mut self, parent: PageId, node: NodeId, fresh: Box<dyn PageObject<A>>) {
+        if !self.stack.contains(parent) {
+            return; // asking page was freed before its request's turn
+        }
+        self.end_ways_in(parent, node);
+        let Some(under) = self.child_at(parent, node) else {
+            self.set_child_page(parent, node, fresh);
+            return;
+        };
+        self.close_menu();
+        self.drop_focus_with_children(under, FocusToDrop::Caret);
+        self.call_with_children(under, |page, host| page.covered(host));
+        *slot_of(&mut self.is_passed, under) = true;
+        let id: PageId = self.live_page_for(fresh, Arrival::Plays, Some((parent, node)));
+        *slot_of(&mut self.opened_over, id) = Some(under);
+        self.comes_into_box(id, parent);
+    }
+
+    /// The page box `node` of page `parent` shows leaves unasked, and `fresh`
+    /// opens in its place: over the same page, or kept under the same key.
+    pub(super) fn replace_inside(&mut self, parent: PageId, node: NodeId, fresh: Box<dyn PageObject<A>>) {
+        self.end_ways_in(parent, node);
+        let Some(leaving) = self.child_at(parent, node) else {
+            self.set_child_page(parent, node, fresh);
+            return;
+        };
+        let under: Option<PageId> = slot_of(&mut self.opened_over, leaving).take();
+        let key: Option<ItemKey> = slot_of(&mut self.kept_key, leaving).take();
+        *slot_of(&mut self.is_passed, leaving) = true;
+        let is_on_its_way_out: bool = self.start_leave(leaving);
+        let id: PageId = self.live_page_for(fresh, Arrival::Plays, Some((parent, node)));
+        *slot_of(&mut self.opened_over, id) = under;
+        *slot_of(&mut self.kept_key, id) = key;
+        self.comes_into_box(id, parent);
+        if is_on_its_way_out {
+            // Over the one that comes in, as in the window.
+            self.put_last(leaving);
+            self.order_with_parent(leaving, parent);
+        }
+    }
+
+    /// Page `id`, just opened in a box of page `parent`, shows: drawn over
+    /// what the box showed, on its way in when its root says how.
+    fn comes_into_box(&mut self, id: PageId, parent: PageId) {
+        self.put_last(id);
+        self.assets.note_mouse_capture_news();
+        if !self.note_way(id, Way::ComesIn) {
+            self.rest_under(id);
+        }
+        self.order_with_parent(id, parent);
+        self.to_arrive.push(id);
+        self.call_with_children(id, |page, host| page.show(host));
+    }
+
+    /// Page `id` leaves its box, asked by a back request or unasked: the page
+    /// under it shows again. Nothing for a page that was opened over none.
+    pub(super) fn leave_inside(&mut self, id: PageId) {
+        let Some((parent, node)) = self.parent_of[id.index()] else { return };
+        self.end_ways_in(parent, node);
+        let Some(under) = slot_of(&mut self.opened_over, id).take() else { return };
+        *slot_of(&mut self.is_passed, id) = true;
+        *slot_of(&mut self.is_passed, under) = false;
+        self.wake_from(under);
+        self.assets.note_mouse_capture_news();
+        let is_fullscreen: bool = self.is_fullscreen(id);
+        if self.start_leave(id) && is_fullscreen {
+            let page_ui: &mut PageUi = self.stack.get_mut(under);
+            page_ui.runtime.play_uncovers(&page_ui.page);
+            self.note_way(under, Way::ComesBack);
+        }
+        self.order_with_parent(under, parent);
+        self.to_arrive.push(under);
+        self.call_with_children(under, |page, host| page.show(host));
+    }
+
+    /// Box `node` of page `parent` shows its own page again: the topmost page
+    /// opened over it leaves, those between go unseen (`Nav::back_to_first`).
+    pub(super) fn back_to_first(&mut self, parent: PageId, node: NodeId) {
+        if !self.stack.contains(parent) {
+            return; // asking page was freed before its request's turn
+        }
+        let Some(top) = self.child_at(parent, node) else { return };
+        let first: PageId = self.first_page_under(top);
+        while let Some(between) = self.page_under(top).filter(|under| *under != first) {
+            let under: Option<PageId> = self.page_under(between);
+            *slot_of(&mut self.opened_over, top) = under;
+            self.end_child_page(between);
+        }
+        self.leave_inside(top);
+    }
+
+    /// Frees page `id` of a box with the pages opened over it, topmost first.
+    pub(super) fn end_with_pages_over(&mut self, id: PageId) {
+        while let Some(over) = self.page_over(id) {
+            self.end_with_pages_over(over);
+        }
+        self.end_child_page(id);
+    }
+
+    /// Page `id` is in place in its box: the pages it hides go asleep. They
+    /// heard `covered` as it opened.
+    pub(super) fn rest_under(&mut self, id: PageId) {
+        let mut over: PageId = id;
+        let mut is_hidden: bool = self.is_fullscreen(id);
+        while let Some(under) = self.page_under(over).filter(|under| !is_set(&self.is_asleep, *under)) {
+            if is_hidden {
+                self.fall_asleep(under);
+            }
+            // Under an overlay a page shows, and hides those under itself.
+            is_hidden |= self.is_fullscreen(under);
+            over = under;
+        }
+    }
+
+    /// Wakes page `id` of a box, and the pages that show under it: those under
+    /// overlays, down to the first page that hides the rest.
+    pub(super) fn wake_from(&mut self, id: PageId) {
+        let mut at: Option<PageId> = Some(id);
+        while let Some(page) = at.filter(|page| is_set(&self.is_asleep, *page)) {
+            *slot_of(&mut self.is_asleep, page) = false;
+            self.sleeper_count -= 1;
+            at = if self.is_fullscreen(page) { None } else { self.page_under(page) };
+        }
+    }
+
+    /// Ends the ways of the pages in box `node` of page `parent` that are on
+    /// one: what leaves is gone, what comes in is in place.
+    ///
+    /// Needed before the box shows another page: each of its lists then says
+    /// what the box is to show, with nothing half done.
+    pub(super) fn end_ways_in(&mut self, parent: PageId, node: NodeId) {
+        while let Some(at) = self.on_their_way.iter().position(|moving| self.parent_of[moving.page.index()] == Some((parent, node))) {
+            let ended: PageOnItsWay = self.on_their_way.remove(at);
+            self.end_way(ended);
+        }
+    }
+
+    /// Takes page `id` out of the box it was opened in, for a cached page: it
+    /// may open next in the window, or in another box.
+    pub(super) fn take_out_of_box(&mut self, id: PageId) {
+        if self.parent_of[id.index()].take().is_none() {
+            return;
+        }
+        self.child_order.retain(|other| *other != id);
+        self.forget_box_of(id);
+        let page_ui: &mut PageUi = self.stack.get_mut(id);
+        page_ui.viewport = None;
+        page_ui.fit = None;
+        page_ui.screen = None;
+    }
+
+    /// Forgets where page `id` was in a box: it is gone, or in none now.
+    pub(super) fn forget_box_of(&mut self, id: PageId) {
+        if let Some(under) = self.opened_over.get_mut(id.index()) {
+            *under = None;
+        }
+        if let Some(is_passed) = self.is_passed.get_mut(id.index()) {
+            *is_passed = false;
+        }
+        self.to_arrive.retain(|other| *other != id);
+    }
+
+    /// Puts page `id` last among the child pages, with its own after it: over
+    /// the others of its box, and laid out after its parent page.
+    fn put_last(&mut self, id: PageId) {
+        self.child_order.retain(|other| *other != id);
+        self.child_order.push(id);
+        let children: Vec<PageId> = self.child_order.iter().copied().filter(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)).collect();
+        for child in children {
+            self.put_last(child);
+        }
+    }
+
+    /// Puts what changed in a box of page `parent` into draw order; page `id`
+    /// out of it while that page is not drawn.
+    fn order_with_parent(&mut self, id: PageId, parent: PageId) {
+        if self.stack.is_ordered(parent) {
+            self.order_drawn_pages();
+        } else {
+            self.order_remove_with_children(id);
+        }
+    }
+
+    /// The page opened in a box of page `top`, or of a page in it, that
+    /// answers a back request: the last one opened that a press could reach.
+    ///
+    /// Not one under a part of its parent page that lies over the box and
+    /// takes the presses: a question over the page is answered first.
+    pub(super) fn opened_page_for_back(&self, top: PageId) -> Option<PageId> {
+        if self.opened_over.is_empty() {
+            return None;
+        }
+        self.child_order.iter().rev().copied().find(|id| {
+            let is_shown: bool = self.page_under(*id).is_some() && !is_set(&self.is_passed, *id) && self.stack.is_ordered(*id) && self.is_page_around(top, *id);
+            is_shown && self.stack.get(*id).viewport.is_some_and(|viewport| !self.is_child_covered_at(*id, viewport.center(), PageUi::hit))
+        })
+    }
+
+    /// The next page in a box that is in place and has not heard `arrived`.
+    pub(super) fn take_page_to_arrive(&mut self) -> Option<PageId> {
+        while let Some(id) = self.to_arrive.pop() {
+            if self.stack.contains(id) && !is_set(&self.is_asleep, id) && !is_set(&self.is_passed, id) {
+                return Some(id);
+            }
+        }
+        None
+    }
+}

@@ -204,6 +204,10 @@ started again.
     program with "Early versions" on looks for `edge` still: download it
     again. PENDING - the user deletes the old `edge` release on GitHub once
     `pre-release` is there.
+  - Build 437 (2026-12-20), from `c77a3345`: the first `pre-release`, all
+    checks green. Checked by Claude from the release: the signature, the
+    Windows zip's size and SHA-256, `storvald.exe` alone in it, the
+    changelog's sum. PENDING - `stable`, and the old `edge` release deleted.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own

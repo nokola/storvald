@@ -1,5 +1,5 @@
-// What the person sets for every project. Opened from Home's menu; Back and
-// Esc return there. A switch takes effect at once and is kept.
+// What the person sets for every project. Back and Esc return to the page it was
+// opened from. A switch takes effect at once and is kept.
 uses "look.gogo"
 uses "side_switch.gogo"
 uses "sliding_page.gogo"

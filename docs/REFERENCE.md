@@ -2540,6 +2540,14 @@ View home {
   (`Nav::show_child_page`, `Nav::close_child_page`): a page a tab, the
   others asleep. See COOKBOOK, "How do I show a page a tab, and keep
   each as it was left?".
+- **`open_pages_inside=true`**: a page that the box's page opens
+  (`Nav::go`) opens in the box too, and what is beside the box stays: a
+  title bar with tabs, a bar at the bottom. Back goes from it to the page
+  under it. The word counts for every page inside, however deep; the
+  nearest box with it is the one. An overlay (`PageKind::Overlay`) covers
+  the window all the same. Without the word a page opens over the whole
+  window. See COOKBOOK, "How do I keep a title bar or a tab bar in reach
+  while pages open?".
 - **A size of its own.** On TurboDot,
   `host.ui.set_child_page_size(NAMES.page, Some(SizeEpx::new(412.0, 915.0)))`
   lays the child page out at 412 by 915, as on a phone of that size:
@@ -3585,13 +3593,11 @@ Tabs tabs width=fill, height=hug, on:change=TabPicked, on:close=TabClosed, on:re
 }
 ```
 
-The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
+The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`).
+`Handler::TabPicked(tab)`, from a tap or Ctrl+Tab, comes with the tab picked
+already: the page shows what belongs to it (`show_tabs`). The others:
 
 ```rust
-            match event.handler {
-                // A tap on a tab, Ctrl+Tab: the tab is picked already,
-                // the page shows what belongs to it.
-                Handler::TabPicked(_) => self.show_tabs(host),
                 // A tab's own button, Ctrl+W, the mouse's middle button.
                 // No tab closes by itself: the page takes the note out
                 // of its list, and the tab before it is picked.
@@ -3613,7 +3619,6 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
                 }
                 Handler::TabMoved(..) => {}
                 Handler::SidePicked(side) => self.side = side,
-            }
 ```
 
 - **The body** holds the Tabs' `template` lines and ONE `layout` block,
@@ -3630,7 +3635,9 @@ The page's code, on TurboDot (`examples/tour/src/lib.rs`, module `tabs`):
 - **A page a tab**: one `ChildPage` box beside the `Tabs`, and
   `Nav::show_child_page` in the handler of `on:change=`. The box keeps
   each tab's page, the hidden ones asleep: COOKBOOK, "How do I show a
-  page a tab, and keep each as it was left?".
+  page a tab, and keep each as it was left?". With
+  `open_pages_inside=true` on the box, what a tab's page opens belongs to
+  that tab.
 - **The tabs** are `Tab` lines written out, each with a name, and at
   most one `repeat … by` whose row is one named `Tab`. They lie in the
   order the file writes them: a tab written before the `repeat` stays

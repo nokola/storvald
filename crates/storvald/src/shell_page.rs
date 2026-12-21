@@ -6,7 +6,9 @@
 //! The box under the strip keeps a page a tab (`Nav::show_child_page`):
 //! a tab picked again is as it was left, and the page of a tab that
 //! does not show costs no frame. Home's stars stand still while a
-//! project's tab shows.
+//! project's tab shows. A page that a tab's page opens, Settings from Home,
+//! opens in the box too and belongs to that tab: a press on the picked tab
+//! goes back from it, as its Back button does.
 //!
 //! The window's X asks first while Claude or a command is at work, or what was
 //! typed in a file cannot be saved (`at_work`): a question over the page,
@@ -15,11 +17,10 @@
 //!
 //! With Storvald's own sources open as a project, the title bar says what
 //! their build does (`own_build`). For a new version from GitHub it has a
-//! button that opens what changed in it, in the same box under the strip, so
-//! the title bar stays in reach (`what_changed_page`). A press on Update puts
-//! the new program in place (`update`) and closes the window as the X does,
-//! asking the same question; the new program then opens it again as it was
-//! left.
+//! button that opens what changed in it (`what_changed_page`). A press on
+//! Update puts the new program in place (`update`) and closes the window as
+//! the X does, asking the same question; the new program then opens it again
+//! as it was left.
 
 use std::path::{Path, PathBuf};
 
@@ -41,9 +42,6 @@ use crate::what_changed_page::WhatChangedPage;
 /// number.
 const HOME_KEY: i64 = 0;
 
-/// Key the same box keeps the page of what changed under, while it shows.
-const WHAT_CHANGED_KEY: i64 = 1;
-
 /// The window's page. What it shows is all in the program's state (the
 /// open projects) and in its strip (the picked tab), but for its question.
 #[derive(Default)]
@@ -53,8 +51,9 @@ pub struct ShellPage {
     /// The window closes for an update: Update was pressed, and nothing
     /// said no since.
     is_update_asked: bool,
-    /// The page of what changed shows, in place of the picked tab's.
-    shows_what_changed: bool,
+    /// The tab under the press that comes next was picked by it: the press
+    /// does not go back to that tab's own page too.
+    is_tab_just_picked: bool,
     /// The version of Storvald's rules and skills at the last frame
     /// (`Sets::version`). `None` before the first.
     set_version: Option<u64>,
@@ -75,7 +74,7 @@ struct Question {
 impl ShellPage {
     /// Hands the strip a tab for each open project, in the order they
     /// were opened, then shows the picked tab's page.
-    fn show_tabs(&mut self, host: &mut Host<AppState>) {
+    fn show_tabs(&self, host: &mut Host<AppState>) {
         let rows: Vec<Item> = host.app.tabs.projects.iter().map(|project| Item::Record(vec![("path".to_string(), ItemValue::Str(project.folder.display().to_string())), ("name".to_string(), ItemValue::Str(project_name(&project.folder)))])).collect();
         host.ui.set_items(NAMES.projects, &rows).expect("each open project has a path of its own");
         self.show_picked_tabs_page(host);
@@ -85,10 +84,7 @@ impl ShellPage {
     /// page, or the page of the picked project. The box keeps a page a
     /// tab, so a page is made at its tab's first pick only: at a start the
     /// projects of the other tabs are not read.
-    fn show_picked_tabs_page(&mut self, host: &mut Host<AppState>) {
-        if std::mem::take(&mut self.shows_what_changed) {
-            host.nav.close_child_page(NAMES.content, WHAT_CHANGED_KEY);
-        }
+    fn show_picked_tabs_page(&self, host: &mut Host<AppState>) {
         match host.ui.picked_tab(NAMES.tabs) {
             Some(Tab::Project(ItemKey::Str(path))) => {
                 let folder: PathBuf = PathBuf::from(&path);
@@ -103,8 +99,9 @@ impl ShellPage {
         }
     }
 
-    /// Shows the project in `folder` in its tab, picked: a new tab after
-    /// the others, or the tab the project has already. Home calls it
+    /// Shows the project in `folder` in its tab, picked, with nothing opened
+    /// over it: a new tab after the others, or the tab the project has
+    /// already. Home calls it
     /// when a project is opened, after the program's state has listed
     /// it (`AppState::open_project`).
     pub fn show_project(&mut self, host: &mut Host<AppState>, folder: &Path) {
@@ -112,6 +109,7 @@ impl ShellPage {
         // tab comes with the list.
         host.ui.pick_tab(NAMES.tabs, &Tab::Project(ItemKey::Str(folder.display().to_string())));
         self.show_tabs(host);
+        host.nav.back_to_first(NAMES.content);
     }
 }
 
@@ -248,6 +246,8 @@ impl Page<AppState> for ShellPage {
     /// Storvald restarted, and writes the rules again when another set is in
     /// use.
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        // A pick by a key (Ctrl+Tab) has no press after it.
+        self.is_tab_just_picked = false;
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
         }
@@ -282,16 +282,12 @@ impl Page<AppState> for ShellPage {
         }
     }
 
-    /// Esc keeps the window open, or goes from what changed to the picked
-    /// tab's page, as the Back button there does.
+    /// Esc keeps the window open.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        if self.question.is_some() {
-            self.keep_open(host);
-        } else if self.shows_what_changed {
-            self.show_picked_tabs_page(host);
-        } else {
+        if self.question.is_none() {
             return Back::Leave;
         }
+        self.keep_open(host);
         Back::Stay
     }
 
@@ -329,19 +325,27 @@ impl Page<AppState> for ShellPage {
                 }
             }
             Handler::BuildFailedOpened => self.open_own_build(host),
+            // A second press finds it open.
+            Handler::WhatChangedOpened if host.with_child_page(NAMES.content, |_: &mut WhatChangedPage, _| {}) => {}
             Handler::WhatChangedOpened => {
                 if let Some(changes) = host.app.update_check.as_ref().and_then(|check| check.ready()).and_then(|ready| ready.changes) {
-                    self.shows_what_changed = true;
-                    host.nav.show_child_page(NAMES.content, WHAT_CHANGED_KEY, move || WhatChangedPage::new(changes));
+                    host.nav.open_inside(NAMES.content, WhatChangedPage::new(changes));
                 }
             }
             Handler::KeptOpen => self.keep_open(host),
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.
             Handler::TabPicked(_) => {
+                self.is_tab_just_picked = true;
                 self.show_picked_tabs_page(host);
                 if self.question.is_some() {
                     self.keep_open(host);
+                }
+            }
+            // A press on a tab, after its pick when it was another.
+            Handler::TabPressed(_) => {
+                if !std::mem::take(&mut self.is_tab_just_picked) {
+                    host.nav.back_to_first(NAMES.content);
                 }
             }
             // A tab's own button, Ctrl+W, the mouse's middle button: the

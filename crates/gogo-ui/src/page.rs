@@ -1417,6 +1417,9 @@ pub enum PropKey {
     /// `scroll_past_end=true` on a Document: its text goes on scrolling past
     /// its end, until its last line is at the top of the view.
     ScrollPastEnd,
+    /// `open_pages_inside=true` on a ChildPage: a page opened by the page in
+    /// the box, or by one in it, opens in the box, over that page.
+    OpenPagesInside,
     /// `highlight_color=` on a Document: the color under the words code
     /// highlighted (`Runtime::highlight_places`). Unset: the selection's
     /// color at half its strength.
@@ -1582,6 +1585,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("line_numbers", PropKey::LineNumbers),
     ("editable", PropKey::Editable),
     ("scroll_past_end", PropKey::ScrollPastEnd),
+    ("open_pages_inside", PropKey::OpenPagesInside),
     ("highlight_color", PropKey::HighlightColor),
     ("unused_keys_to", PropKey::UnusedKeysTo),
     ("multiline", PropKey::Multiline),
@@ -1620,7 +1624,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1952,7 +1956,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A line: its stack says how long it is, `thickness=` how thick.
         Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
         // The child page has the look: the box says where it goes.
-        Kind::ChildPage => &[BOX, &[PropKey::PageFile]],
+        Kind::ChildPage => &[BOX, &[PropKey::PageFile, PropKey::OpenPagesInside]],
         // Structure words: their line takes clauses or one size word, no
         // properties (`gap 8`, `repeat … as $item`, `skip`, `empty { }`).
         Kind::Repeat | Kind::Gap | Kind::Skip | Kind::Empty => &[],
@@ -3084,6 +3088,7 @@ pub const UNREAD_BY_DESIGN: &[(PropKey, &str)] = &[
     (PropKey::SeatOf, "read at resolve through `Resolved.seat`, not as a prop"),
     (PropKey::Areas, "read at compile: `Compiler::grid_areas` expands it into `row { }` structure before the node builds"),
     (PropKey::PageFile, "read at build: `emit` types the box's name by the file (`ChildPageBox`) and wires that page's signals; the engine sets the child page"),
+    (PropKey::OpenPagesInside, "engine-read: only the engine opens pages; TurboDot reads it at each `Nav::go` (`program/open_inside.rs`)"),
 ];
 
 /// The build-time shape: the same pools as `&'static` slices.

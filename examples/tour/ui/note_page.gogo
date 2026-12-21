@@ -6,6 +6,7 @@ View notePage padding=16 {
     Column spacing=10, width=fill, height=fill {
         Label heading text="", font_size=20, font_color=$ink
         Input draft .Plain placeholder_text="Write the note here", width=fill
+        Button details .Plain text="Details", on:activate=DetailsOpened
         // The note's paper, longer than the window: it scrolls.
         Scroll paper width=fill, height=fill {
             Rectangle sheet color=$plate, width=fill, height=1200

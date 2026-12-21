@@ -629,6 +629,7 @@ keys! {
     LINE_NUMBERS: bool = LineNumbers;
     EDITABLE: bool = Editable;
     SCROLL_PAST_END: bool = ScrollPastEnd;
+    OPEN_PAGES_INSIDE: bool = OpenPagesInside;
     MULTILINE: bool = Multiline;
     COMMIT_ON_ENTER: bool = CommitOnEnter;
     // Colors.

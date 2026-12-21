@@ -119,29 +119,47 @@ impl<A: crate::App> Program<A> {
     ///
     /// A strip of tabs, a list or a scroller in the bar counts as free where
     /// it holds nothing: its tabs take their own presses.
+    ///
+    /// While a page with no title bar covers the one that has it, the strip
+    /// the bar was in still moves the window, all across it, but for what the
+    /// covering page has there to press.
     pub(crate) fn read_title_bar_place(&self, place: &mut TitleBarPlace) {
         place.bar = None;
         place.maximize = None;
         place.taken.clear();
         let order: &[PageId] = &self.stack.order;
         let has_bar = |id: &PageId| self.objects[id.index()].as_ref().and_then(|page| page.title_bar());
-        let Some((at, title_bar)) = order.iter().enumerate().rev().find_map(|(at, id)| Some((at, has_bar(id)?))) else { return };
+        let topmost: Option<(usize, TitleBar)> = order.iter().enumerate().rev().find_map(|(at, id)| Some((at, has_bar(id)?)));
+        let Some((at, title_bar)) = topmost else {
+            let covered: Option<RectEpx> = (0..self.objects.len()).rev().map(PageId::from_index).find_map(|id| shown_rect(self.stack.get(id), has_bar(&id)?.bar));
+            let Some(bar) = covered.map(|bar| RectEpx::new(0.0, 0.0, self.size().w.0, bar.bottom().0)) else { return };
+            place.bar = Some(bar);
+            for id in order {
+                self.note_taken(*id, bar, None, place);
+            }
+            return;
+        };
         let page: &PageUi = self.stack.get(order[at]);
         let Some(bar) = shown_rect(page, title_bar.bar) else { return };
         place.bar = Some(bar);
         place.maximize = shown_rect(page, title_bar.maximize);
         for (above, id) in order[at..].iter().enumerate() {
-            let page: &PageUi = self.stack.get(*id);
-            // A page in a box beside the bar, under it as a rule.
-            if page.viewport.is_some_and(|viewport| !is_over(viewport, bar)) || !page.kept.is_laid_out() {
-                continue;
-            }
-            gogo_ui::input_boxes(&page.page, page.kept.frame(), &mut place.boxes);
-            for &node in &place.boxes {
-                let is_free_room: bool = above == 0 && page.page.nodes[node].kind.is_scroller() && is_in(page, node, title_bar.bar);
-                if is_free_room || (above == 0 && node == title_bar.bar) {
-                    continue;
-                }
+            self.note_taken(*id, bar, (above == 0).then_some(title_bar.bar), place);
+        }
+    }
+
+    /// Adds to `place` what takes a press on page `id` in the title bar's
+    /// place `bar`. `own_bar`: that bar's box, on the page that has it.
+    fn note_taken(&self, id: PageId, bar: RectEpx, own_bar: Option<NodeId>, place: &mut TitleBarPlace) {
+        let page: &PageUi = self.stack.get(id);
+        // A page in a box beside the bar, under it as a rule.
+        if page.viewport.is_some_and(|viewport| !is_over(viewport, bar)) || !page.kept.is_laid_out() {
+            return;
+        }
+        gogo_ui::input_boxes(&page.page, page.kept.frame(), &mut place.boxes);
+        for &node in &place.boxes {
+            let is_free_room: bool = own_bar.is_some_and(|own| node == own || (page.page.nodes[node].kind.is_scroller() && is_in(page, node, own)));
+            if !is_free_room {
                 place.taken.extend(shown_rect(page, node).filter(|rect| is_over(*rect, bar)));
             }
         }

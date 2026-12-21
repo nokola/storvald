@@ -141,7 +141,8 @@ painting) is in REFERENCE.md, "Host API".
   With `page=` the build types the box's name by the file, so code sets
   only that page into it; a box with no `page=` takes any page. Only a
   page's own file names a page: not a widget, not a row of a `repeat`
-  (G7023, G7024).
+  (G7023, G7024). `open_pages_inside=true` keeps the pages that the
+  box's page opens in the box, in place of over the window.
 
   ```gogo
   View home {

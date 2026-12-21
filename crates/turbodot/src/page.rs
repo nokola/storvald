@@ -186,6 +186,10 @@ pub(crate) struct OtherLivePages<'a, A> {
     /// (`Nav::show_child_page`): the box shows another page. May be
     /// shorter than the pages' count: a page past its end is not asleep.
     pub(crate) is_asleep: &'a [bool],
+    /// By page's id: true for a page its box shows no more, or not yet no
+    /// more: one under a page opened over it, or on its way out
+    /// (`Program::is_passed`). May be shorter than the pages' count.
+    pub(crate) is_passed: &'a [bool],
     /// Pages user went through, oldest first.
     pub(crate) back_stack: &'a [PageId],
     /// By page's id: signals of other pages, kept until page hears
@@ -217,9 +221,10 @@ impl<A> OtherLivePages<'_, A> {
     }
 
     /// Child page shown in box `node` of page `parent`: not one the
-    /// box keeps asleep.
+    /// box keeps asleep, nor one another page was opened over.
     fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
-        self.parent_of.iter().enumerate().position(|(index, slot)| *slot == Some((parent, node)) && !self.is_asleep.get(index).copied().unwrap_or(false)).map(PageId::from_index)
+        let is_set = |list: &[bool], index: usize| list.get(index).copied().unwrap_or(false);
+        self.parent_of.iter().enumerate().position(|(index, slot)| *slot == Some((parent, node)) && !is_set(self.is_asleep, index) && !is_set(self.is_passed, index)).map(PageId::from_index)
     }
 }
 
@@ -481,6 +486,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                     own: id,
                     parent_of: others.parent_of,
                     is_asleep: others.is_asleep,
+                    is_passed: others.is_passed,
                     back_stack: others.back_stack,
                     signals_to_hear: &mut *others.signals_to_hear,
                     backdrop: others.backdrop,
@@ -771,8 +777,10 @@ pub trait Page<A = ()>: Sized + 'static {
     /// page says one here. On Windows alone: on every other system the window
     /// keeps the system's, and `TitleBar::buttons` is gone.
     ///
-    /// WARNING: a page that covers the whole window and has none leaves the
-    /// person no way to move the window while it shows.
+    /// While a page with none covers the whole window, the strip this bar is
+    /// in still moves the window, but the window has no buttons. A page the
+    /// person goes on to belongs under the bar instead: in a `ChildPage` box
+    /// that says `open_pages_inside=true` (`Nav::go`).
     const TITLE_BAR: Option<TitleBar> = None;
 
     /// Writes program's data into page: texts, rows, selection.
@@ -1040,7 +1048,9 @@ pub trait Page<A = ()>: Sized + 'static {
 
     /// Answers back request: Android back key, Esc on PC, page's own
     /// `Nav::back`. A child page is asked while it, or a page it holds,
-    /// has the keyboard, before the page on screen.
+    /// has the keyboard, before the page on screen. A page opened in a box
+    /// (`open_pages_inside=true`) is asked as the page on screen is, and
+    /// leaves its box; the page the box is on is asked once none is open.
     ///
     /// Not asked when a Popup took the request: `back_closed_popup` is
     /// called in its place.
@@ -1506,6 +1516,11 @@ pub(crate) trait PageObject<A> {
     /// page whose kind follows its picture reads it there
     /// (`FileOnlyPage`).
     fn kind(&self, ui: &PageUi) -> PageKind;
+    /// True for page whose code says that it is an overlay: known with no
+    /// picture of it. False for page whose kind follows its picture.
+    fn is_overlay(&self) -> bool {
+        false
+    }
     /// True for page that takes a touch on none of its nodes.
     fn takes_every_touch(&self) -> bool;
     /// True for page engine warms while it is not drawn
@@ -1772,6 +1787,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
     }
+    fn is_overlay(&self) -> bool {
+        P::KIND == PageKind::Overlay
+    }
     fn takes_every_touch(&self) -> bool {
         P::TAKES_EVERY_TOUCH
     }
@@ -1934,6 +1952,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn kind(&self, _ui: &PageUi) -> PageKind {
         P::KIND
+    }
+    fn is_overlay(&self) -> bool {
+        P::KIND == PageKind::Overlay
     }
     fn takes_every_touch(&self) -> bool {
         P::TAKES_EVERY_TOUCH
@@ -2422,11 +2443,17 @@ pub(crate) type MakePage<A> = Box<dyn FnOnce() -> Box<dyn PageObject<A>>>;
 /// What a page asked for during a call. Program carries it out when call
 /// returns.
 pub(crate) enum Request<A> {
-    /// Page to open over page on screen.
-    Go(Box<dyn PageObject<A>>),
-    /// Page to open in place of page on screen.
-    Replace(Box<dyn PageObject<A>>),
+    /// Page to open over page on screen, or in the box `asker` is in
+    /// (`open_pages_inside=true`). `asker`: page that asks.
+    Go { page: Box<dyn PageObject<A>>, asker: Option<PageId> },
+    /// Page to open in place of page on screen, or of the page the box
+    /// `asker` is in shows.
+    Replace { page: Box<dyn PageObject<A>>, asker: Option<PageId> },
     Back,
+    /// Page to open in box `node` of page `parent`, over the page it shows.
+    OpenInside { parent: PageId, node: NodeId, page: Box<dyn PageObject<A>> },
+    /// Box `node` of page `parent` to go back to its own page.
+    BackToFirst { parent: PageId, node: NodeId },
     Preload(Box<dyn PageObject<A>>),
     /// Page to add as a layer above every page.
     Layer(Box<dyn PageObject<A>>),
@@ -2497,8 +2524,16 @@ impl<A: 'static> Nav<A> {
     ///
     /// Cached `CachedPage` shows again same view, and takes `page` over in
     /// its `reopened`.
+    ///
+    /// It covers the window, unless the page that asks is in a `ChildPage`
+    /// box that says `open_pages_inside=true`, however deep: `page` then
+    /// opens in that box, over what the box shows, and what is beside the
+    /// box stays: a title bar with tabs, a bar at the bottom. Nothing in
+    /// the asking page says which: the same page opens the same way in a
+    /// window and on a phone. A `PageKind::Overlay` covers the window all
+    /// the same: a question is asked over all of it.
     pub fn go<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.requests.push(Request::Go(page.into_page_object().0));
+        self.requests.push(Request::Go { page: page.into_page_object().0, asker: self.caller });
     }
 
     /// Opens `page` in place of page on screen: that page leaves,
@@ -2509,8 +2544,11 @@ impl<A: 'static> Nav<A> {
     ///
     /// Page on screen is not asked (`Page::back` is not called): user
     /// made no back request. Its `left` is called when it is off screen.
+    ///
+    /// Asked by a page in a box that says `open_pages_inside=true`, it is
+    /// the page that box shows that leaves, as with `go`.
     pub fn replace<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.requests.push(Request::Replace(page.into_page_object().0));
+        self.requests.push(Request::Replace { page: page.into_page_object().0, asker: self.caller });
     }
 
     /// Adds `page` as a layer: always there, drawn above every page of
@@ -2662,6 +2700,38 @@ impl<A: 'static> Nav<A> {
         self.requests.push(Request::CloseChildPage { parent, node: node.node(), key: key.into() });
     }
 
+    /// Opens `page` in box `node` of the page that asks, over the page the
+    /// box shows, which is under it: back goes there. As `go` from a page
+    /// in a box that says `open_pages_inside=true`, for the page the box
+    /// is on: a button of its title bar that opens a page under the bar.
+    ///
+    /// Each page `show_child_page` keeps has its own pages over it: with
+    /// another key shown and this one again, `page` is there as it was
+    /// left. In a box that shows nothing `page` is the box's own, as
+    /// `set_child_page` sets one. A `PageKind::Overlay` opened so covers the
+    /// box alone.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn open_inside<P: IntoPage<A, Kind>, Kind>(&mut self, node: impl gogo_ui::NodeName, page: P) {
+        let parent: PageId = self.caller.expect("`Nav::open_inside` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::OpenInside { parent, node: node.node(), page: page.into_page_object().0 });
+    }
+
+    /// Box `node` of the page that asks shows its own page again: the pages
+    /// opened over it leave, the topmost as back has it leave, the others
+    /// unseen. None of them is asked. Does nothing when none is open.
+    ///
+    /// Needed for a press on the tab that is picked already, which goes to
+    /// the start of that tab, as on a phone.
+    ///
+    /// WARNING: panics when no page's function is running: only a page
+    /// has child pages.
+    pub fn back_to_first(&mut self, node: impl gogo_ui::NodeName) {
+        let parent: PageId = self.caller.expect("`Nav::back_to_first` is for a page's own function (`loaded`, `show`, `handle`): no page is running now");
+        self.requests.push(Request::BackToFirst { parent, node: node.node() });
+    }
+
     /// Keeps `page` off screen for the page that asks. `page` is a page
     /// like any other (its own file, its own struct, `show`, `frame`,
     /// `after_layout`), laid out for `size` at one pixel
@@ -2694,7 +2764,7 @@ impl<A: 'static> Nav<A> {
     }
 
     /// Asks for back, as back key does: page on screen answers first
-    /// (`Page::back`).
+    /// (`Page::back`), or the page opened last in a box of it, when one is.
     ///
     /// Needed for back button on a page: same road as the key, so both do
     /// same thing on every page.

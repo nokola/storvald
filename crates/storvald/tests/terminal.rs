@@ -15,6 +15,7 @@ use storvald::kept_terminals::{KeptText, OpenTerminal};
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::session_watch::Wake;
+use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Begin, Run, Terminal, terminal_path};
@@ -454,6 +455,27 @@ fn the_window_asks_before_it_closes_over_a_command() {
     press_button(&mut program, SHELL.close_anyway.node());
     assert_eq!(asks(&mut program), [PlatformAsk::CloseWindow]);
     assert!(close_window(&mut program), "the X pressed twice");
+}
+
+/// Esc over Settings answers the question before the window closes first, as
+/// the question is on top; the next Esc leaves Settings.
+///
+/// Red when Settings goes and the question stays.
+#[test]
+fn esc_answers_the_question_before_it_leaves_settings() {
+    let place: Place = Place::new("closing_settings", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    write(&mut program, &shell, "ready> ", "ready>");
+    place.programs.at_work.lock().unwrap().push(100);
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    frame(&mut program);
+    let shows_settings = |program: &Program<AppState>| program.child_page::<SettingsPage>(SHELL.content).is_some();
+    assert!(shows_settings(&program) && !close_window(&mut program) && question(&program).is_some());
+    for (is_settings, _press) in [(true, "first"), (false, "second")] {
+        assert!(program.back());
+        frame(&mut program);
+        assert_eq!((question(&program), shows_settings(&program)), (None, is_settings));
+    }
 }
 
 /// Claude in the middle of its turn counts, in a terminal as in a chat, also
