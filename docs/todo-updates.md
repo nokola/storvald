@@ -144,6 +144,21 @@ started again.
     before the file is unpacked. A zip, or a `.tar.gz`, for the download by
     hand only if a person's download is to keep the program runnable on
     Linux and macOS (a browser drops the right to run it). Asked: go or not.
+  - The user asked, 2026-12-20: "if we do just gzip, we could name the file
+    storvald.exe. right now it's named storvald-windows-x64.exe. thoughts?"
+    PROPOSED (Claude): a gzip alone doesn't give `storvald.exe`. `gunzip`
+    names what it unpacks after the `.gz` file, not after the name stored
+    inside it, and File Explorer opens a `.zip` on every Windows but a plain
+    `.gz` is not on the lists of what it opens. One release holds every
+    platform, so its files need different names (Linux and macOS would both
+    be `storvald`). An archive gives the plain name inside:
+    `storvald-windows-x64.zip` holds `storvald.exe`,
+    `storvald-linux-x64.tar.gz` and `storvald-macos-arm64.tar.gz` hold
+    `storvald`, still runnable. Storvald's own updates keep a plain gzip,
+    named so a person doesn't pick it by mistake: `update-windows-x64.gz`.
+    Six program files a release instead of three. Storvald doesn't mind
+    what its file is called: an update writes beside the running program
+    under that program's name (`update.rs`, `beside`). Asked: go or not.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
