@@ -1,4 +1,4 @@
-# `scroll_step` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 3351463 in all.
+# `scroll_step` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 3351459 in all.
 # A function's own code only: what it calls is counted at the called function.
 687386 gogo_ui::draw::walk'2
 636840 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410573 <gogo_ui::runtime::Resolved>::prop_by_id
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63884 __memcpy_avx_unaligned_erms
+63860 __memcpy_avx_unaligned_erms
 43200 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#45}
@@ -48,13 +48,13 @@
 461 <gogo_ui::layout::LayoutCache>::patch
 343 <gogo_ui::input::Input>::tell_kept
 304 <gogo_ui::input::Input>::touch_press
-262 <turbodot::program::Program<storvald_perf::AppState>>::frame
+264 <turbodot::program::Program<storvald_perf::AppState>>::frame
 260 <gogo_ui::runtime::Runtime>::tick
 254 <gogo_ui::runtime::Runtime>::frame_retained
 234 <gogo_ui::input::Input>::tick
 216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
-172 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+188 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 167 <gogo_ui::draw::DrawCache>::remember
 164 <turbodot::pages::PageUi>::frame
@@ -65,8 +65,8 @@
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 134 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+120 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 120 gogo_ui::layout::scroll_axes_of
-118 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 110 core::slice::sort::shared::smallsort::small_sort_general_with_scratch::<gogo_ui::page::StrId, <gogo_ui::page::StrId as core::cmp::PartialOrd>::lt>
 108 <gogo_ui::input::Input>::follow_runtime
 108 <gogo_ui::runtime::Runtime>::resolve_retained

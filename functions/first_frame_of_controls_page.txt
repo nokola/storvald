@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 4117282 in all.
+# `first_frame_of_controls_page` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 4117202 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -114,9 +114,9 @@
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 5994 <gogo_ui::layout::Lay>::across_row
 5952 <fontique::family_name::FamilyNameMap>::get
-5842 __memcmp_avx2_movbe
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 5750 <gogo_ui::layout::Lay>::reveal
+5746 __memcmp_avx2_movbe
 5580 <fontique::collection::query::QueryState>::clear
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
@@ -268,7 +268,7 @@
 496 <parley::layout::data::LineData>::style_baseline
 496 <parley::resolve::ResolveContext>::variations
 496 gogo_ui::layout::free_axis
-392 <turbodot::program::Program<storvald_perf::AppState>>::frame
+396 <turbodot::program::Program<storvald_perf::AppState>>::frame
 387 harfrust::ot::apply::match_input::<core::iter::adapters::map::Map<core::slice::iter::Iter<[u8; 2]>, harfrust::ot::lookup::be_value<2>>, harfrust::ot::apply::match_glyph>
 372 harfrust::plan::features_equivalent
 365 alloc_perturb
@@ -294,7 +294,7 @@
 248 <read_fonts::model::font::SharedFont>::unicode_charmap
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 <alloc::raw_vec::RawVec<bool>>::grow_one
-236 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+240 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 224 <gogo_ui::runtime::Resolved>::follow
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
 216 <gogo_ui::runtime::Runtime>::resolve_retained
@@ -311,7 +311,7 @@
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::pages::PageUi>::frame
 143 <gogo_ui::layout::Lay>::place_children
-138 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+141 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
@@ -330,13 +330,13 @@
 96 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
-80 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+85 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 80 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
-70 0x00000000051cf680
+70 0x00000000051d4680
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 <gogo_ui::layout::LookCopy>::take

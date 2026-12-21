@@ -1,4 +1,4 @@
-# `dock_drop` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 2217076 in all.
+# `dock_drop` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 2214257 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,8 +6,8 @@
 166170 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_by_id
 121417 <gogo_ui::page::Page>::prop_by_id
-119450 __memcpy_avx_unaligned_erms
-118693 __memcmp_avx2_movbe
+119446 __memcpy_avx_unaligned_erms
+115858 __memcmp_avx2_movbe
 46155 gogo_ui::draw::walk'2
 43675 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -92,7 +92,7 @@
 323 <gogo_ui::layout::Lay>::aspect_drive
 318 <gogo_ui::layout::Lay>::place_alone'2
 306 gogo_ui::draw::walk::{closure#2}
-296 <turbodot::program::Program<storvald_perf::AppState>>::frame
+298 <turbodot::program::Program<storvald_perf::AppState>>::frame
 288 gogo_ui::input::is_out_of_sight
 286 <gogo_ui::input::Input>::drag_tab
 286 <gogo_ui::runtime::Runtime>::light_tab
@@ -117,9 +117,9 @@
 204 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::narrowest_wrap
 202 gogo_ui::runtime::copy_repeat_rows
 195 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
+188 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 180 <gogo_ui::runtime::Resolved>::font_size
 177 <alloc::vec::splice::Splice<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>> as core::ops::drop::Drop>::drop
-172 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 164 <turbodot::pages::PageUi>::frame
 161 <gogo_ui::draw::DrawCache>::remember
 156 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::list_seats::{closure#0}>
@@ -134,7 +134,7 @@
 122 <gogo_ui::dock::Dock>::leave_folded
 121 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 120 <alloc::raw_vec::RawVecInner>::finish_grow
-118 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+120 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 115 <turbodot::pages::PageStack>::pointer_to
 112 <gogo_ui::input::Input>::follow_runtime
 108 <gogo_ui::runtime::Runtime>::resolve_retained

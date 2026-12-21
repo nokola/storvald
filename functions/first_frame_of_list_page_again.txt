@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 8275053 in all.
+# `first_frame_of_list_page_again` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 8275069 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -98,7 +98,7 @@
 520 __rustc::__rust_realloc
 495 __rustc::__rust_no_alloc_shim_is_unstable_v2
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
-392 <turbodot::program::Program<storvald_perf::AppState>>::frame
+396 <turbodot::program::Program<storvald_perf::AppState>>::frame
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
@@ -107,7 +107,7 @@
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 308 <gogo_ui::draw::DrawCache>::patch
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-236 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+240 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 224 <gogo_ui::runtime::Resolved>::follow
 216 <gogo_ui::runtime::Runtime>::resolve_retained
 199 <gogo_ui::layout::LayoutCache>::patch
@@ -119,14 +119,14 @@
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-166 0x00000000051cf680
+166 0x00000000051d4680
 166 gogo_ui::runtime::kind_visual_default
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::pages::PageUi>::frame
 149 <gogo_ui::runtime::Runtime>::compose_motion
 148 gogo_ui::runtime::compose_anim::{closure#0}
 143 <gogo_ui::layout::Lay>::place_children
-138 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+141 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 133 <gogo_ui::runtime::Runtime>::root_pose
 132 gogo_ui::runtime::when_writes
@@ -144,9 +144,9 @@
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 102 <gogo_ui::input::Input>::tick
 88 <turbodot::pages::PageStack>::one_and_other_slots
+85 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 84 gogo_ui::runtime::copy_repeat_rows
 82 <gogo_ui::layout::LookCopy>::take
-80 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats

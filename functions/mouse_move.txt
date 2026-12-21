@@ -1,4 +1,4 @@
-# `mouse_move` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 117403 in all.
+# `mouse_move` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 117415 in all.
 # A function's own code only: what it calls is counted at the called function.
 16317 gogo_ui::runtime::resolve_into
 15479 gogo_ui::draw::walk'2
@@ -33,8 +33,8 @@
 284 <gogo_ui::runtime::Resolved>::follow
 277 gogo_ui::runtime::kind_visual_default
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
+264 <turbodot::program::Program<storvald_perf::AppState>>::frame
 263 <gogo_ui::runtime::Runtime>::tick
-262 <turbodot::program::Program<storvald_perf::AppState>>::frame
 240 roundf
 227 <gogo_ui::input::Input>::tick
 215 <gogo_ui::runtime::Runtime>::frame_retained
@@ -57,17 +57,17 @@
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 128 gogo_ui::input::scroll_range_grown
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+120 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 118 <gogo_ui::runtime::Resolved>::kind_default_of
-118 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
 108 <gogo_ui::layout::LookCopy>::follow
 108 <gogo_ui::runtime::Runtime>::resolve_retained
 107 <gogo_ui::input::Input>::hover_sample
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 93 <gogo_ui::runtime::Runtime>::root_pose
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-86 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
 82 gogo_ui::runtime::compose_anim
 80 <gogo_ui::runtime::Resolved>::slider_value

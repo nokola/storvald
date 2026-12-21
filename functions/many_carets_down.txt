@@ -1,4 +1,4 @@
-# `many_carets_down` at commit c77a334561437b410e9d3e4de0a3d347f1753d58: instructions by function, 2837156360 in all.
+# `many_carets_down` at commit 7280856e437dacedb80bab678fb12acd59592672: instructions by function, 2837156376 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -118,7 +118,7 @@
 24753 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 24753 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 24530 core::unicode::unicode_data::conversions::to_lower
-24125 __memcmp_avx2_movbe
+24129 __memcmp_avx2_movbe
 23861 <harfrust::shaper_font::ShaperFont>::new
 22969 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 22746 <str>::trim_matches::<<char>::is_whitespace>
@@ -225,7 +225,7 @@
 2104 <gogo_ui::runtime::Resolved>::prop_by_id
 2064 __rustc::__rust_alloc
 2021 <gogo_ui::runtime::Resolved>::override_of_by_id
-1918 0x00000000051cf680
+1918 0x00000000051d4680
 1784 <parley::resolve::ResolveContext>::variations
 1408 <gogo_ui::runtime::Runtime>::frame_retained
 1375 <alloc::vec::Vec<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte), core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::caret::Caret>, <gogo_ui::document::DocumentView>::show_carets::{closure#2}>, <gogo_ui::document::DocumentView>::show_carets::{closure#3}>>>::from_iter
@@ -251,7 +251,7 @@
 489 <gogo_ui::runtime::Resolved>::written_from
 446 <std::time::Instant>::now
 391 core::slice::memchr::memrchr_aligned
-262 <turbodot::program::Program<storvald_perf::AppState>>::frame
+264 <turbodot::program::Program<storvald_perf::AppState>>::frame
 260 <gogo_ui::runtime::Runtime>::tick
 230 <gogo_ui::runtime::Resolved>::follow
 227 <gogo_ui::input::Input>::tick
@@ -279,7 +279,7 @@
 132 <gogo_ui::runtime::Resolved>::gone_by_id
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
-118 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+120 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 116 <gogo_ui::layout::LookCopy>::diff
 111 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 108 <gogo_ui::input::Input>::follow_runtime
@@ -289,9 +289,9 @@
 99 <core::option::Option<gogo_ui::page::NodeId>>::filter::<<gogo_ui::input::Input>::key::{closure#1}>
 97 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 <gogo_ui::runtime::Resolved>::color_by_id
+94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 92 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 89 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-86 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 83 gogo_ui::runtime::settle_seats
 82 <gogo_ui::document::DocumentView>::lay_out::{closure#12}
 77 gogo_ui::draw::clips
