@@ -133,6 +133,17 @@ started again.
     (`stable.yml`). PENDING - the user runs `stable` again; a real update
     from `edge` on a PC (with Smart App Control on, Windows may refuse the
     unsigned program: UP9).
+  - The user asked, 2026-12-20: "should we publish .zip files instead of
+    .exe etc? and have storvald unzip them locally? thoughts and
+    pros/cons?" PROPOSED (Claude): keep the program itself for a download by
+    hand, and publish a gzip of it beside it for Storvald's own updates
+    (`storvald-windows-x64.exe.gz`, its size and SHA-256 in `latest.json`
+    too). Measured: 37.0 MB to 18.1 MB with `gzip -9` (48 %). gzip and not
+    zip: `flate2` is in the program already (`ureq`'s `gzip`), so nothing
+    new is compiled in, and one file needs no archive. The sum is checked
+    before the file is unpacked. A zip, or a `.tar.gz`, for the download by
+    hand only if a person's download is to keep the program runnable on
+    Linux and macOS (a browser drops the right to run it). Asked: go or not.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
