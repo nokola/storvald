@@ -25,6 +25,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          if ! gh release view edge > /dev/null 2>&1; then
+              echo "::error::No edge release yet. A push to main publishes one once its tests pass, with the STORVALD_UPDATE_KEY secret set."
+              exit 1
+          fi
           gh release download edge --dir dist
           build=$(sed -n 's/.*"build":\([0-9]*\).*/\1/p' dist/latest.json)
           commit=$(sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.json)
