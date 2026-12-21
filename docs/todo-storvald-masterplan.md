@@ -140,6 +140,7 @@ no folder dialog, no sound, no setting it saves.
 | MP28 | Storvald draws its own title bar: the tabs and the window's buttons in one row | <span style='color:orange'>PENDING</span> - the user's eyes and mouse on the real window. Built 2026-12-20, Windows only; macOS and Linux keep the system's bar |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:red'>TODO</span> asked 2026-12-20; the moments PROPOSED, the user to decide |
+| MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:red'>TODO</span> asked 2026-12-20; way A PROPOSED, the user to decide |
 
 ## The points
 
@@ -1547,6 +1548,39 @@ no folder dialog, no sound, no setting it saves.
   empty with no word why.
   DESIGN, confidence medium. Asked 2026-12-20: the moments; a line in
   place or a dialog; the install command typed for them or only a link.
+
+- <span style='color:red'>TODO</span> **MP30: A page opened from under the title bar stays under it.**
+  The user, 2026-12-20: "storvald settings page shows over the top window
+  bar. what are best ways to improve the experience in a way that can be
+  reused? since window frame is something for turbodot apps".
+  What happens: `Nav::go` puts a page over the whole window. The title bar is
+  a box of the page under it (`Page::TITLE_BAR`), so it is covered too. While
+  Settings or About shows, nothing moves the window, and it has no buttons
+  and no tabs. COOKBOOK warns of it ("A page that covers the whole window
+  needs a title bar too"): every program with a title bar of its own meets it.
+  PROPOSED (Claude):
+  - **A, recommended: a `ChildPage` box can keep the pages opened from inside
+    it.** The page with the title bar says so once, on its box under the bar
+    (`ChildPage content keeps_pages=true`; the word is open). Then
+    `host.nav.go(SettingsPage)` from a page in that box opens Settings in the
+    box: it slides in under the bar, and Back and Esc go back inside the box.
+    Each tab's page keeps its own list of opened pages: another tab picked
+    and this one again, and Settings is there as it was. A press on the lit
+    tab goes back to the tab's first page, as on phones. The pages' own code
+    doesn't change, and with no such box `go` covers the window as today. It
+    also fits a phone's bar at the bottom and a player's strip that stays. A
+    page of the title bar itself opens one with a call that names the box.
+  - With it, a safety net: where a page still covers a title bar, the place
+    where the bar was still moves the window, but for what the page has to
+    press there.
+  - B: the engine keeps the title bar over every page and lays pages out
+    under it. Less to build. But a tab stays pressable under a page that
+    covers them all, and the engine can't know what that press is to do.
+  - C: Settings is a tab of its own, as in VS Code. Works today, for that one
+    page of that one program.
+  "What changed" (UP14 in [todo-updates.md](todo-updates.md)) opens under the
+  title bar already: the page with the tabs shows it in its own box, which
+  has one page to go back from.
 
 ## Questions for the user
 
