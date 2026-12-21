@@ -139,6 +139,7 @@ no folder dialog, no sound, no setting it saves.
 | MP26 | A Toolbar control in gogo | <span style='color:orange'>PENDING</span> - the user's review; built 2026-12-16 (Claude's design); asked 2026-12-16 ("add new Toolbar control in gogo - we'll likely need it for things"); the preview's tools are its first use. Tools that do not fit: DECIDED 2026-12-17 (the user), a "more" button or wrapped lines, written on every Toolbar; BUILT 2026-12-17 (Storvald `dbc784b`); the "…" button's look: DECIDED 2026-12-17 (the user: "b"), a `template More` line, written with every `overflow=more`; BUILT 2026-12-17, PENDING - the user's eyes on it |
 | MP28 | Storvald draws its own title bar: the tabs and the window's buttons in one row | <span style='color:orange'>PENDING</span> - the user's eyes and mouse on the real window. Built 2026-12-20, Windows only; macOS and Linux keep the system's bar |
 | MP25 | A `.gogo` file's page shows beside its text | <span style='color:red'>TODO</span> first step BUILT 2026-12-16 (Claude's choices, for the user's review; PENDING - the user's eyes, then GT2 to GT10); decided 2026-12-15, right after MP8's first step; its tools are in [todo-gogo-tools.md](todo-gogo-tools.md) |
+| MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:red'>TODO</span> asked 2026-12-20; the moments PROPOSED, the user to decide |
 
 ## The points
 
@@ -1500,6 +1501,48 @@ no folder dialog, no sound, no setting it saves.
     storvald text"): Storvald's mark (`icon/storvald.svg`, white) at 16 left
     of "Home" on its tab, and at 44 left of "Storvald" on Home, in place of
     the two circles that stood there. PENDING - the user's eyes on them.
+
+- <span style='color:red'>TODO</span> **MP29: A program Storvald needs and can't find: it says so where it's needed, with a way to get it.**
+  The user, 2026-12-20: "if git, claude and other prereqs missing, when
+  storvald needs them prompt. let's discuss when that happens".
+  What Storvald needs from the PC, and for what:
+  - Claude Code (`claude`): to start or go on with a session, in a chat or
+    a terminal, and to list the sessions under "Working on". Found on the
+    `PATH` or where its installer puts it (`claude_code::find_claude`).
+    Today a press says `NO_CLAUDE_NOTE` ("Claude Code is not installed. Get
+    it at https://claude.com/claude-code, then try again."), and "Working
+    on" stays empty with no word why.
+  - Git for Windows: Claude Code on Windows runs its commands in Git's
+    `bash.exe`, and does not start without it ("Claude Code on Windows
+    requires git-bash"; `CLAUDE_CODE_GIT_BASH_PATH` names another place).
+    Git also gets Storvald's sources, and commits what "Offer to Storvald"
+    copies into them. Storvald itself starts no `git`.
+  - Rust (`cargo`, from rustup): for Local build (UP5, UP14 in
+    [todo-updates.md](todo-updates.md)), found as `own_build::cargo` finds
+    it. With it, each system's linker: Visual Studio's C++ Build Tools on
+    Windows, Xcode's command line tools on macOS, a C compiler and
+    `libasound2-dev` on Linux. Today the build fails: "Build failed" in the
+    title bar, and with no linker only minutes in.
+  PROPOSED (Claude), the moments:
+  1. Nothing at a start: no lookup before the first picture.
+  2. Where the need lives, once that place shows: "Working on" (Claude
+     Code, and Git on Windows), Settings' Updates set to Local build, and
+     the project page's link to Local build (Rust and the linker). A lookup
+     is a few file checks, well under a millisecond, after the first
+     picture; "Working on" knows already, from its list of sessions.
+  3. In place of what can't work, not a dialog: one line saying what is
+     missing and for what, "Get <program>" (accent, underlined) and "Check
+     again". The rest of Storvald works on.
+  4. "Get <program>" opens a terminal tab with the program's own install
+     command typed, not run: the person reads it and presses Enter. Where
+     there is no such command, the program's download page.
+  5. "Check again" looks where the installers put programs too: on Windows
+     a program keeps the `PATH` it started with, so Storvald doesn't see a
+     program installed after it started on the `PATH`.
+  USER SEES: a press that fails with a line of text, or a list that stays
+  empty with no word why.
+  DESIGN, confidence medium. Asked 2026-12-20: the moments; a line in
+  place or a dialog; the install command typed for them or only a link.
 
 ## Questions for the user
 
