@@ -15,7 +15,9 @@
 //!
 //! A program built by a person carries no number and takes no update: one
 //! would throw away their changes. Nor does one whose own sources are open,
-//! which builds itself (`own_build`).
+//! which builds itself (`own_build`): its look stops when they open
+//! (`UpdateCheck::stop`), as both would wait in one file
+//! (`storvald.new.exe`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -158,6 +160,8 @@ pub struct UpdateCheck {
     to_thread: Mutex<Sender<Wanted>>,
     /// The rules and skills in use, which a look replaces with newer ones.
     sets: &'static Sets,
+    /// Set by `stop`: no look waits or takes anything from then on.
+    is_stopped: AtomicBool,
 }
 
 impl UpdateCheck {
@@ -167,7 +171,7 @@ impl UpdateCheck {
     /// waits; `own` has a downloaded program wait beside this one.
     pub fn start(own: Arc<dyn OwnProgram>, data: &Path, wanted: Wanted, wake: Option<Wake>) -> Arc<UpdateCheck> {
         let (to_thread, settings): (Sender<Wanted>, Receiver<Wanted>) = mpsc::channel();
-        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread), sets: &system_set::SETS });
+        let check: Arc<UpdateCheck> = Arc::new(UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread), sets: &system_set::SETS, is_stopped: AtomicBool::new(false) });
         let (looks, data): (Arc<UpdateCheck>, PathBuf) = (check.clone(), data.to_path_buf());
         // An error: the OS has no thread to give, and Storvald looks at the
         // next start.
@@ -183,6 +187,26 @@ impl UpdateCheck {
     /// Whether something changed since the last call.
     pub fn take_news(&self) -> bool {
         self.has_news.swap(false, Ordering::AcqRel)
+    }
+
+    /// Looks no more, and has no program wait beside this one: Storvald
+    /// builds itself from its own sources from now on. A look that runs
+    /// takes nothing.
+    ///
+    /// Needed because a download from GitHub and Storvald's own build wait in
+    /// one file (`storvald.new.exe`): Update would swap in the one that came
+    /// last, whatever its button says.
+    pub fn stop(&self) {
+        self.is_stopped.store(true, Ordering::Release);
+        *self.ready.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        // The thread hears that its sender is gone, and ends.
+        *self.to_thread.lock().unwrap_or_else(PoisonError::into_inner) = mpsc::channel().0;
+        self.has_news.store(true, Ordering::Release);
+    }
+
+    /// Whether `stop` was called.
+    pub fn is_stopped(&self) -> bool {
+        self.is_stopped.load(Ordering::Acquire)
     }
 
     /// The person changed a setting: a look follows it at once.
@@ -220,6 +244,10 @@ impl UpdateCheck {
                 }
                 match self.look(own, data, wanted, build, REPOSITORY) {
                     Ok(Some(ready)) => {
+                        // Stopped while it looked: Storvald builds itself.
+                        if self.is_stopped() {
+                            return;
+                        }
                         *self.ready.lock().unwrap_or_else(PoisonError::into_inner) = Some(ready);
                         self.has_news.store(true, Ordering::Release);
                         wake_up();
@@ -257,6 +285,9 @@ impl UpdateCheck {
         let program: Vec<u8> = download(&address(repository, channel, &file.name), LONGEST_PROGRAM)?;
         check_program(&program, file)?;
         let downloaded: PathBuf = data.join(&file.name);
+        if self.is_stopped() {
+            return Ok(None);
+        }
         std::fs::write(&downloaded, &program).map_err(|e| format!("{}: {e}", downloaded.display()))?;
         #[cfg(unix)]
         {
@@ -277,7 +308,13 @@ impl UpdateCheck {
     fn look_for_set(&self, data: &Path, channel: &str, repository: &str) -> Result<bool, String> {
         let set: Vec<u8> = download(&address(repository, channel, "system.json"), LONGEST_SET)?;
         let signature: Vec<u8> = download(&address(repository, channel, "system.json.sig"), LONGEST_LIST)?;
-        self.sets.take(data, checked(&set, &signature, "system.json")?)
+        let published: system_set::Published = checked(&set, &signature, "system.json")?;
+        // Stopped while it looked: the sources' own rules and skills come
+        // with the next build.
+        if self.is_stopped() {
+            return Ok(false);
+        }
+        self.sets.take(data, published)
     }
 }
 
@@ -405,7 +442,7 @@ mod tests {
         let release = |program: &[u8]| vec![("stable/latest.json".to_string(), include_bytes!("../tests/updates/latest.json").to_vec()), ("stable/latest.json.sig".to_string(), include_bytes!("../tests/updates/latest.json.sig").to_vec()), (format!("stable/{name}"), program.to_vec())];
         let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
         let own: Prepared = Prepared::default();
-        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())) };
+        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets: Box::leak(Box::new(Sets::new())), is_stopped: AtomicBool::new(false) };
 
         let github: String = serve(release(b"a program"));
         assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(Some(7)));
@@ -416,6 +453,10 @@ mod tests {
         let changed: String = serve(release(b"a progrAm"));
         assert!(check.look(&own, &data, wanted, 3, &changed).is_err());
         assert_eq!(own.0.lock().unwrap().len(), 1, "it never waits");
+
+        check.stop();
+        assert_eq!(check.look(&own, &data, wanted, 3, &github), Ok(None), "Storvald builds itself");
+        assert_eq!(own.0.lock().unwrap().len(), 1, "nothing waits in the file of its own build");
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -432,7 +473,7 @@ mod tests {
         let (set, signature): (&[u8], &[u8]) = (include_bytes!("../tests/updates/system.json"), include_bytes!("../tests/updates/system.json.sig"));
         let release = |set: &[u8]| vec![("edge/system.json".to_string(), set.to_vec()), ("edge/system.json.sig".to_string(), signature.to_vec())];
         let sets: &'static Sets = Box::leak(Box::new(Sets::new()));
-        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets };
+        let check = UpdateCheck { ready: Mutex::new(None), has_news: AtomicBool::new(false), to_thread: Mutex::new(mpsc::channel().0), sets, is_stopped: AtomicBool::new(false) };
 
         let mut changed: Vec<u8> = set.to_vec();
         let at: usize = changed.windows(5).position(|word| word == b"short").expect("a word to change");

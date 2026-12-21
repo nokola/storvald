@@ -16,6 +16,7 @@ use storvald::ui::settings_page;
 use storvald::{AppState, Start};
 use storvald::own_build::Built;
 use storvald::update::OwnProgram;
+use storvald::update_check::{UpdateCheck, Wanted};
 use turbodot::gogo::{NodeId, PointEpx};
 use turbodot::prelude::{Epx, PageUi};
 use turbodot::{PlatformAsk, Program};
@@ -206,6 +207,31 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     assert_eq!(text(&program, SHELL.beside_note), "Changed before", "the file as it is when the sources open");
     std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Saved after\"")).expect("a save");
     until(&mut program, |program| text(program, SHELL.beside_note) == "Saved after");
+}
+
+/// A program that looks for updates on GitHub looks no more once its own
+/// sources are open: it builds itself, and both would wait in one file.
+///
+/// Red when the look goes on, or starts again.
+#[test]
+fn open_sources_stop_updates_from_github() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let mut place: Place = Place::new("own_build_github", &[]);
+    std::fs::create_dir_all(place.folder.join("crates/storvald/src")).expect("the crate's folder can be made");
+    std::fs::write(place.folder.join("crates/storvald/Cargo.toml"), "[package]\nname = \"storvald\"\n").expect("the manifest can be written");
+    place.own_program = Some(build.clone());
+    let mut program: Program<AppState> = place.start();
+    let wanted: Wanted = Wanted { gets_updates: true, gets_early_versions: false };
+    let check: Arc<UpdateCheck> = UpdateCheck::start(build.clone(), &place.data, wanted, None);
+    program.app_mut().update_check = Some(check.clone());
+    assert!(!check.is_stopped());
+
+    program.files_changed(std::slice::from_ref(&place.folder));
+    frame(&mut program);
+    assert!(program.app().own_build.is_some() && check.is_stopped(), "Storvald builds itself");
+    program.app_mut().update_check = None;
+    program.app_mut().look_for_updates();
+    assert!(program.app().update_check.is_none(), "no look starts again");
 }
 
 /// A project that is not Storvald's sources builds nothing.

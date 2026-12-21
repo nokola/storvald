@@ -199,6 +199,14 @@ started again.
     with one file 64.0 against 64.3 ms, with five files 96.5 against 95.8,
     with the kept look 62.8 against 63.0 (round medians, averaged). Within
     the 2 ms the rounds spread: a start costs the same.
+  - FIXED 2026-12-20 (asked by the user: "stop GitHub updates when own
+    sources are open"): a program GitHub built also built itself once its
+    sources were open, and both its download and its own build waited in
+    `storvald.new.exe`, so Update could swap in the other one than its button
+    named. Now the look stops when Storvald's sources open
+    (`UpdateCheck::stop`), and does not start once they are. Check:
+    `open_sources_stop_updates_from_github`, and the stopped look in
+    `a_newer_build_is_downloaded_checked_and_waits`.
 
 - P1 · <span style='color:red'>TODO</span> · **UP5: Storvald builds itself, and restarts or opens beside.**
   With Storvald's own sources open as a project, Storvald knows them for its

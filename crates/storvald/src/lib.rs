@@ -529,8 +529,8 @@ impl AppState {
     }
 
     /// Builds Storvald from the sources in `folder` after each change, when
-    /// they are Storvald's own and this program builds itself. A second
-    /// folder of them is not followed.
+    /// they are Storvald's own and this program builds itself, and looks for
+    /// updates on GitHub no more. A second folder of them is not followed.
     ///
     /// WARNING: reads a file: call it once a project, after the first frame.
     pub fn follow_own_sources(&mut self, folder: &Path) {
@@ -539,13 +539,17 @@ impl AppState {
             return;
         }
         self.own_build = Some(OwnBuild::new(folder, own.clone(), self.wake.clone()));
+        if let Some(check) = &self.update_check {
+            check.stop();
+        }
     }
 
     /// Looks for a new version on GitHub from now on, on a thread, as the
-    /// settings say: in a program GitHub built, which builds no other itself.
+    /// settings say: in a program GitHub built, until it builds itself
+    /// (`follow_own_sources`).
     pub fn look_for_updates(&mut self) {
         let (Some(own), Some(data)) = (&self.own_program, &self.data_folder) else { return };
-        if self.update_check.is_some() || update_check::own_build().is_none() {
+        if self.update_check.is_some() || self.own_build.is_some() || update_check::own_build().is_none() {
             return;
         }
         self.update_check = Some(update_check::UpdateCheck::start(own.clone(), data, self.wanted_updates(), self.wake.clone()));

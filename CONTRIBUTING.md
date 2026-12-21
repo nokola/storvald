@@ -49,3 +49,55 @@ UI changes, quick, in-place update for code changes.
   [docs/COOKBOOK.md](docs/COOKBOOK.md).
 - How code, names and words are written here:
   [.claude/rules/human/](.claude/rules/human/).
+
+---
+
+## Update Details
+
+### How does Storvald replace its own `storvald.exe`?
+
+- A saved change under `crates/`, or to `Cargo.toml` or `Cargo.lock`,
+  starts a build once the files are quiet for 2 seconds:
+  `cargo build --profile release-incremental -p storvald`, into
+  `target/release-incremental/`, at low priority.
+- "9 changes" counts that build's source files saved after the running
+  `storvald.exe` was written.
+- The new program is copied beside the running one as `storvald.new.exe`,
+  and must pass `storvald.new.exe self-check` (every page built, two frames
+  drawn). A program that fails it is never offered.
+- **Update** closes the window as its X does. Windows refuses to write over
+  a running program but lets it be renamed: `storvald.exe` becomes
+  `storvald.old.exe`, `storvald.new.exe` becomes `storvald.exe`, and
+  Storvald starts again from the same path.
+- Terminals and Claude sessions run in a process of their own
+  (`storvald keeper`); the new window reconnects to them.
+- `storvald.old.exe` stays until the next update: **Settings**, **Go back to
+  the version before**.
+
+### Can I run `storvald.exe` from `target/release`?
+
+Yes: Storvald builds itself into `target/release-incremental`, so its builds
+and **Update** work there. While it runs there, your own
+`cargo build --release` and `cargo clean` fail. Copy it once to a folder of
+its own that you can write to, such as `%LOCALAPPDATA%\Programs\Storvald`;
+**Update** keeps that copy current.
+
+### How does `storvald.exe` know which sources to build?
+
+It looks at each project you open: one whose `crates/storvald/Cargo.toml`
+names `storvald` is Storvald's sources. It builds the first one you open and
+follows its `.gogo` files. A `storvald.exe` from GitHub does the same, and
+takes no update from GitHub while those sources are open. One you build
+yourself takes updates from its own builds only.
+
+### How is the `edge` release made?
+
+By the `publish` job of `.github/workflows/test.yml`, not a workflow of its
+own: after a push to `main` passes every test and builds the three programs,
+it runs `scripts/publish-release.sh`. That script signs `latest.json` and
+`system.json` with the `STORVALD_UPDATE_KEY` secret (Settings, Secrets and
+variables, Actions, **Repository secrets**) and makes the release again.
+With no such secret it publishes nothing. A push that changes only
+`crates/storvald/system/` updates `edge`'s rules and skills by itself
+(`.github/workflows/system.yml`). The **stable** workflow copies `edge`
+when you run it.
