@@ -159,6 +159,15 @@ started again.
     Six program files a release instead of three. Storvald doesn't mind
     what its file is called: an update writes beside the running program
     under that program's name (`update.rs`, `beside`). Asked: go or not.
+  - The user asked, 2026-12-20: "why do we need teh update-*.gz instead of
+    using teh regular zips/gzips?" PROPOSED (Claude): no need. They only
+    kept Storvald from reading a zip or a tar. Storvald unpacks the same
+    archive a person downloads instead, after its SHA-256 matches
+    `latest.json`: three program files a release. Reading the one file out
+    of each is short, with `flate2` already in and no new crate: a zip's
+    first entry, a `.tar.gz`'s first file. Change it before the first
+    `stable`: an older `edge` build would take an archive for the program
+    and refuse it at its start check. Asked: go or not.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
