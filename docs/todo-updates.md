@@ -357,6 +357,15 @@ started again.
     PENDING - the build's time after a one-line change, measured in
     Storvald; Claude's own words that it built (UP13: "Claude builds
     Storvald").
+  - FOUND 2026-12-20 (the user: "I started target/release/storvald.exe but I
+    don't see update prompts"): the sources are followed only once their tab
+    is picked. Their project's page asks for the watch of its folder, and a
+    page is made at its tab's first pick. Storvald opened on Home, with the
+    sources' tab beside it: 18 changed files, no "Building…", no **Update**.
+    PROPOSED (Claude): once the first picture is drawn, a thread looks for
+    Storvald's sources among the open tabs, and the window's own page
+    watches them, whichever tab is picked. A start costs nothing. Asked: go
+    or not.
 
 - P1 · <span style='color:red'>TODO</span> · **UP6: Terminals and Claude's sessions outlive the window.**
   The gap in "Storvald develops itself": the Claude that changes Storvald runs
