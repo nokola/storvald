@@ -1,4 +1,4 @@
-# `scroll_step` at commit 81876520cfb903cdb7e268d0b7396620074b38b6: instructions by function, 3351463 in all.
+# `scroll_step` at commit 89b829f55f4d96edd897ae3ae4ae32c80c483616: instructions by function, 3351463 in all.
 # A function's own code only: what it calls is counted at the called function.
 687386 gogo_ui::draw::walk'2
 636840 <gogo_ui::page::Page>::kind_default::{closure#0}
