@@ -186,6 +186,14 @@ started again.
     `update_check::tests::a_newer_build_is_downloaded_checked_and_waits`
     (serves zips the script made). PENDING - the first `edge` with zips,
     then `stable` (the user ran it on build 419, then deleted it).
+  - Build 427 (2026-12-20): the first `edge` with zips, from `887f5149`.
+    Checked by Claude from the release: both signatures, the Windows zip's
+    size and SHA-256, the one file in it (`storvald.exe`, 36.9 MB, 18.1 MB
+    zipped), `set_version` the same as `system.json`'s. Runs 425 and 426
+    failed at `publish` after deleting `edge`, so for a while there was no
+    release; the reason is in a log only a signed-in person reads, so
+    `publish-release.sh` now says why a step failed on the run's page
+    (`run`, `149f5b82`). PENDING - `stable`.
 
 - P1 · <span style='color:red'>TODO</span> · **UP3: The new program takes the old one's place, and Storvald restarts as it was left.**
   One way to do it, whoever made the new program: GitHub (UP4) or your own
