@@ -1,4 +1,4 @@
-# `scroll_step` at commit 6dd59f16954f01abb3c9492ce816d52df2a749b1: instructions by function, 3363715 in all.
+# `scroll_step` at commit 2511ed51e4e7fb69a9b8ee74894bf30c68f561a4: instructions by function, 3364655 in all.
 # A function's own code only: what it calls is counted at the called function.
 711605 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63876 __memcpy_avx_unaligned_erms
+63852 __memcpy_avx_unaligned_erms
 42681 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#47}
@@ -21,9 +21,9 @@
 13536 <gogo_ui::runtime::Resolved>::follow
 12745 gogo_ui::runtime::deref
 12180 gogo_ui::draw::shows_a_part
+11658 <gogo_ui::runtime::Resolved>::push_override
 11384 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 11312 <gogo_ui::runtime::Resolved>::font
-10653 <gogo_ui::runtime::Resolved>::push_override
 10632 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 10302 gogo_ui::draw::walk::{closure#3}
 9799 <gogo_ui::runtime::Resolved>::color_by_id
@@ -47,20 +47,20 @@
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 461 <gogo_ui::layout::LayoutCache>::patch
 343 <gogo_ui::input::Input>::tell_kept
-305 <gogo_ui::input::Input>::touch_press
+301 <gogo_ui::input::Input>::touch_press
 296 <gogo_ui::runtime::Runtime>::tick
-269 <gogo_ui::runtime::Runtime>::frame_retained
+268 <gogo_ui::runtime::Runtime>::frame_retained
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame
 234 <gogo_ui::input::Input>::tick
 219 gogo_ui::scroll_bar::bars_of
-216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
 192 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+178 <gogo_ui::draw::DrawCache>::emit
 171 <gogo_ui::draw::DrawCache>::remember
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::frame
 153 <gogo_ui::layout::LayoutCache>::run
-150 <gogo_ui::input::Input>::touch
+152 <gogo_ui::input::Input>::touch
 136 __memcmp_avx2_movbe
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 134 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>

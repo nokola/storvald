@@ -1,4 +1,4 @@
-# `text_change` at commit 6dd59f16954f01abb3c9492ce816d52df2a749b1: instructions by function, 67208 in all.
+# `text_change` at commit 2511ed51e4e7fb69a9b8ee74894bf30c68f561a4: instructions by function, 67175 in all.
 # A function's own code only: what it calls is counted at the called function.
 14281 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -15,7 +15,7 @@
 736 <gogo_ui::draw::DrawCache>::patch
 732 gogo_ui::draw::walk
 576 <gogo_ui::layout::LookCopy>::diff
-533 <gogo_ui::layout::LayoutCache>::patch
+543 <gogo_ui::layout::LayoutCache>::patch
 453 gogo_ui::runtime::settle_seats
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
@@ -31,7 +31,6 @@
 204 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
-187 <gogo_ui::draw::DrawCache>::emit
 186 <gogo_ui::layout::Lay>::content_min
 185 <turbodot::pages::PageUi>::relayout
 168 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -40,6 +39,7 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
+149 <gogo_ui::draw::DrawCache>::emit
 140 <gogo_ui::layout::Lay>::inner_inset
 136 <gogo_text::TextEngine>::measured_keyed
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -54,11 +54,11 @@
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 96 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
-93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::root_pose
 91 <gogo_ui::runtime::Runtime>::set_text
 84 <gogo_ui::layout::Lay>::shown_text
 84 gogo_ui::draw::clips
+83 <core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<(gogo_ui::page::NodeId, gogo_ui::layout::Memo), <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>::{closure#0}>::{closure#0}>
 82 gogo_ui::runtime::compose_anim
 76 __memset_avx2_unaligned_erms
 74 <gogo_ui::draw::DrawCache>::run
@@ -78,8 +78,8 @@
 62 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
+58 <gogo_ui::runtime::Resolved>::push_override
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-53 <gogo_ui::runtime::Resolved>::push_override
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 51 gogo_ui::draw::walk::{closure#3}
 50 <turbodot::pages::PageUi>::root_pose
