@@ -102,7 +102,7 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
 | RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed: a `cursor=` word (`cursor=hand`, `text`, `arrow`), and the text cursor by itself over an Input and a Document's words | DESIGN | over a field or a text the reader can select the mouse stays an arrow; a page cannot give a custom button the hand |
 | RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user), waits for their go; asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
-| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user) but for very long lines, waits for their go; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
+| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user), waits for their go; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
 
 ## The points
 
@@ -4862,6 +4862,10 @@ For goal 5, PROPOSED by Claude, not agreed:
     runs (`Settings`).
   - OPEN for the user: very long lines (cut into rows, as proposed); whether
     Storvald's editor starts with wrap off.
+  - DECIDED 2026-12-22 (the user, "yes" to each): very long lines stay cut into
+    rows; Storvald's editor starts with wrap off; `problem` gets `wrap=true`;
+    the toggle as proposed: "just "Wrap" that lights up is good". Nothing is
+    open; the code waits for the user's go.
 
 ## What is out there
 
