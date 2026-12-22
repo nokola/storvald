@@ -1,7 +1,7 @@
-# `line_typed` at commit 333a02fc51bbe6fedd269d0f63a162160eb6b0bd: instructions by function, 1465110 in all.
+# `line_typed` at commit 85b13bd2b827cffc5314093e94026e0ced5dfa73: instructions by function, 1465115 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
-228096 __memcpy_avx_unaligned_erms
+228108 __memcpy_avx_unaligned_erms
 130034 <gogo_ui::document::DocumentView>::put_lines
 26820 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
@@ -50,7 +50,7 @@
 2403 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2149 __memcmp_avx2_movbe
+2142 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2080 <gogo_ui::document::edit::DocumentRows>::read_line
@@ -424,7 +424,7 @@
 26 gogo_ui::layout::scroll_axes_of
 25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x00000000051ef680
+24 0x00000000051f0680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <parley::layout::data::LineData>::style_baseline

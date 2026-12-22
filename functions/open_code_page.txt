@@ -1,11 +1,11 @@
-# `open_code_page` at commit 333a02fc51bbe6fedd269d0f63a162160eb6b0bd: instructions by function, 121569445 in all.
+# `open_code_page` at commit 85b13bd2b827cffc5314093e94026e0ced5dfa73: instructions by function, 121524642 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875046 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13647745 __memcmp_avx2_movbe
+13602929 __memcmp_avx2_movbe
 5548087 __memcpy_avx_unaligned_erms
-3239823 core::slice::memchr::memchr_aligned
+3239829 core::slice::memchr::memchr_aligned
 2439893 gogo_ui::document::read_start_of_code_line
 2054496 <gogo_ui::document::DocumentView>::guess
 1988323 <gogo_ui::document::DocumentView>::fix_tops
@@ -16,7 +16,7 @@
 358652 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 342634 <gogo_ui::document::DocumentView>::end_read
 229611 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-214969 __memset_avx2_unaligned_erms
+214976 __memset_avx2_unaligned_erms
 207474 <gogo_ui::blocks::Blocks>::push_words
 142446 <gogo_ui::rich::RichText>::format_id
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
@@ -167,7 +167,7 @@
 450 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 448 <harfrust::buffer::Buffer>::set_glyph_flags
 446 <gogo_ui::layout::Lay>::content_min
-442 0x00000000051ef680
+442 0x00000000051f0680
 441 <alloc::boxed::Box<[harfrust::ot::lookup::coverage::Coverage]> as core::iter::traits::collect::FromIterator<harfrust::ot::lookup::coverage::Coverage>>::from_iter::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>
 430 <gogo_ui::tree::PlacedTree>::build
 423 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>

@@ -1,4 +1,4 @@
-# `mouse_move` at commit 333a02fc51bbe6fedd269d0f63a162160eb6b0bd: instructions by function, 117500 in all.
+# `mouse_move` at commit 85b13bd2b827cffc5314093e94026e0ced5dfa73: instructions by function, 117483 in all.
 # A function's own code only: what it calls is counted at the called function.
 16746 gogo_ui::runtime::resolve_into
 15923 gogo_ui::draw::walk'2
@@ -9,7 +9,7 @@
 5354 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
-3000 __memcpy_avx_unaligned_erms
+2998 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1740 gogo_ui::draw::hit_under_splitters
 1340 <gogo_ui::draw::DrawCache>::patch
@@ -76,7 +76,6 @@
 72 <gogo_ui::input::Input>::follow_runtime
 72 <gogo_ui::layout::LayoutCache>::remember_part
 70 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
-70 __memcmp_avx2_movbe
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
 64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
@@ -89,6 +88,7 @@
 57 <gogo_ui::frame::KeptFrame>::frame_retained
 57 __memset_avx2_unaligned_erms
 55 <gogo_ui::runtime::Runtime>::is_moving
+55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 52 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>

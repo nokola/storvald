@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit 333a02fc51bbe6fedd269d0f63a162160eb6b0bd: instructions by function, 8364691 in all.
+# `first_frame_of_list_page_again` at commit 85b13bd2b827cffc5314093e94026e0ced5dfa73: instructions by function, 8364583 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,7 +6,7 @@
 894444 <gogo_ui::runtime::Resolved>::prop_as_written
 711509 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-246122 __memcpy_avx_unaligned_erms
+246014 __memcpy_avx_unaligned_erms
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 163295 gogo_ui::runtime::resolve_into
@@ -121,7 +121,7 @@
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 166 gogo_ui::runtime::kind_visual_default
-162 0x00000000051ef680
+162 0x00000000051f0680
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 152 <turbodot::pages::PageUi>::frame
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
