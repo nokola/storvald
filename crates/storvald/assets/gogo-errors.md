@@ -3303,6 +3303,40 @@ View page {
 }
 ```
 
+A Menu in a `widget` raises a signal (`on:activate=emit(rename)`), and
+each line that places the widget names what it does. Wrong: a line that
+leaves the signal out.
+
+```gogo error=G7031
+widget CardMenu {
+    signal rename
+    Menu {
+        MenuItem text="Rename", on:activate=emit(rename)
+    }
+}
+View page {
+    Panel card width=200, height=80 {
+        CardMenu
+    }
+}
+```
+
+Fix: name its handler on that line.
+
+```gogo
+widget CardMenu {
+    signal rename
+    Menu {
+        MenuItem text="Rename", on:activate=emit(rename)
+    }
+}
+View page {
+    Panel card width=200, height=80 {
+        CardMenu on:rename=RenameCard
+    }
+}
+```
+
 ## G7032 — `keys=` that names no key, or one that is taken
 
 `keys=` on a `MenuItem` is what its Menu shows at the right of the words,

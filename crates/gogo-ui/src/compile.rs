@@ -89,6 +89,14 @@ pub struct CompileOptions<'a> {
     /// line, a style in another file, a `when`. Off by default: a build
     /// never reads them, and keeping them costs a list.
     pub keeps_word_lines: bool,
+    /// The page is one a tool made to show the widgets of a file. A `Menu` it
+    /// places stands open in its place, what it hides faded, and a line that
+    /// places a widget may leave its signals out.
+    ///
+    /// Needed because a widget says nothing of the page it is for: a Menu shows
+    /// at a right click there, with the items that page's rows give it, and its
+    /// items do what that page's handlers do.
+    pub shows_widgets: bool,
 }
 
 /// The gogo events; anything else on `on:` is a raw signal — gone (§7).
@@ -672,6 +680,21 @@ struct Wiring {
     has_code: bool,
     /// The placement's `on:<signal>=` words.
     wired: Vec<Wire>,
+    /// The placement's own line, and its file (an `origin`).
+    line: u32,
+    origin: u16,
+}
+
+/// A signal a node raises (`emit(<signal>)`) that the line which places its
+/// widget leaves out: the event goes nowhere.
+struct Unheard {
+    widget: String,
+    signal: String,
+    /// That line, and its file (an `origin`).
+    line: u32,
+    origin: u16,
+    /// It is a line of the page, not of another widget's body.
+    is_on_page: bool,
 }
 
 /// One `on:<signal>=` word of a widget's placement.
@@ -1368,6 +1391,8 @@ pub struct Compiler<'a> {
     /// placement's `on:<signal>=` words wire (`Wiring`). Set aside with
     /// the instance's scope for a line written one file out (`outer`).
     wirings: Vec<Wiring>,
+    /// The signal the `on:` word compiled last raises, when nobody hears it.
+    unheard: Option<Unheard>,
     /// Per widget instance being expanded: `slot.<name>.<prop>=` writes
     /// (already checked at their declaration) waiting for their slot
     /// node to build — style writes first, instance-line writes after,
@@ -1822,6 +1847,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         choice_depth: 0,
         fills: Vec::new(),
         wirings: Vec::new(),
+        unheard: None,
         slot_writes: Vec::new(),
         pending_style_states: Vec::new(),
         d2_lands: Vec::new(),
@@ -7509,7 +7535,7 @@ impl<'a> Compiler<'a> {
             // A row's template is part of its page: a handler it names is
             // the page's, so it opens no level of its own.
             if def.template.is_none() {
-                self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone() });
+                self.wirings.push(Wiring { widget: n.type_word.clone(), signals: def.signals.clone(), has_code: def.code.is_some(), wired: wired.clone(), line: n.line, origin: n.origin });
             }
             // Widget-line props bake onto the body root, under its own
             // (`widget X for=Radio, min_height=44` — dropping them would
@@ -8296,6 +8322,7 @@ impl<'a> Compiler<'a> {
                 if action == "arrangement_settled" && !self.check_arrangement_settled_place(instance.is_some(), parent_kind.is_none(), p.line) {
                     continue;
                 }
+                self.unheard = None;
                 let handler: Option<OnHandler> = if is_own {
                     let carries: EventCarries = event_carries(action, kind, behavior_payload);
                     self.on_word(action, p, kind, carries)
@@ -8915,7 +8942,7 @@ impl<'a> Compiler<'a> {
             }
         }
         if matches!(kind, Kind::Menu | Kind::MenuItem) {
-            self.menu_looks(&mut tmp, padding_written);
+            self.menu_looks(&mut tmp, padding_written, &all_props);
         }
         if kind == Kind::Radio && self.drop_rows.is_some() {
             self.drop_row_looks(&mut tmp, padding_written);
@@ -9803,7 +9830,9 @@ impl<'a> Compiler<'a> {
         if key_claim != 0 {
             self.page.key_claims.push((id, key_claim));
         }
-        if matches!(node.kind, Kind::Popup | Kind::Menu) {
+        // A Menu that stands open (`stand_open`) is a box in its place.
+        let is_over_page: bool = node.kind == Kind::Popup || (node.kind == Kind::Menu && props.iter().any(|prop| prop.key == PropKey::Overlay));
+        if is_over_page {
             self.page.popups.push(id);
         }
         for s in wearing {
@@ -10265,7 +10294,10 @@ impl<'a> Compiler<'a> {
         if level.has_code {
             return Some(OnHandler { event: self.intern(event), action: Action::Emit(signal_id), value });
         }
-        let wire: Wire = level.wired.iter().find(|w| w.signal == signal)?.clone();
+        let Some(wire) = level.wired.iter().find(|w| w.signal == signal).cloned() else {
+            self.unheard = Some(Unheard { widget: level.widget, signal: signal.to_string(), line: level.line, origin: level.origin, is_on_page: self.wirings.len() == 1 });
+            return None;
+        };
         if let Some(action) = wire.action {
             return Some(OnHandler { event: self.intern(event), action, value: HandlerValue::NoValue });
         }

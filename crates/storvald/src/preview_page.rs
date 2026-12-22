@@ -700,7 +700,7 @@ fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool
             return Preview::without_page(NOTHING_TO_SHOW.to_string(), uses.into_inner(), stamp.into_inner().finish()).with_names(names);
         }
         let (shown, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page(name, &own);
-        compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", ..options() });
+        compiled = compile_with(&shown, &loader, CompileOptions { source_name: "", shows_widgets: true, ..options() });
         // A mistake of the page made here: the widget that cannot show.
         if let Some(diag) = compiled.diags.iter().find(|diag| diag.severity == Severity::Error) {
             let problem: String = widget_problem(diag, &parts, path, name, &text, &asked.borrow());

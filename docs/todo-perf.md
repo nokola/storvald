@@ -2008,6 +2008,10 @@ What stands out:
       more (`text_size`).
     - Those reads no longer ask, from the next push on: the reads of lengths
       alone do. To compare with that push's run.
+    - GitHub's run of `5f68ec1` (2026-12-22), against `4199972`: less than
+      half is left. A scroll step +0.35 % (3,364,575), a dock drag +0.09 %, a
+      list page's second first frame +0.57 %, a splitter's drag +0.72 %, the
+      most of all but a page that opens (+1.17 %, 2,112 instructions).
 
 ## Verified clean
 

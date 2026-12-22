@@ -2,14 +2,18 @@
 //! items stack in, and for a Menu of a `repeat`'s rows one Menu at the page's
 //! root in place of one a row (`crate::menu`).
 
-use super::{Compiler, TmpNode, kind_name, root_and_host};
+use super::{Compiler, TmpNode, Unheard, WhenTmp, kind_name, root_and_host};
 use crate::ast::{AstItem, AstNode, AstProp};
 use crate::menu::{MenuInfo, MenuKeys};
-use crate::page::{BindSite, Kind, NO_KEY, NO_NODE, NodeId, Prop, PropKey, RepeatInfo, Value, Visibility};
+use crate::page::{BindSite, Kind, NO_KEY, NO_NODE, NodeId, Prop, PropKey, RepeatInfo, State, Value, Visibility};
 
 /// The flag on a Menu whose lines are read (`Compiler::menu_lines`). No flag
 /// a file writes has a `#`.
 const READ: &str = "#read";
+
+/// How much of an item shows that its Menu hides, in a Menu that stands open
+/// (`Compiler::stand_open`).
+const HIDDEN_ITEM_OPACITY: f32 = 0.6;
 
 /// Whether a Menu's lines are read already.
 pub(super) fn is_read(n: &AstNode) -> bool {
@@ -95,7 +99,9 @@ impl Compiler<'_> {
     /// is over the page and shows when it is opened; a MenuItem with no room
     /// of its own written has some around its words, and is lit while it is
     /// the one Enter takes.
-    pub(super) fn menu_looks(&mut self, tmp: &mut TmpNode, padding_written: [bool; 4]) {
+    ///
+    /// `words`: the words of its line and of its styles.
+    pub(super) fn menu_looks(&mut self, tmp: &mut TmpNode, padding_written: [bool; 4], words: &[AstProp]) {
         let (defaults, line): ([crate::units::Epx; 4], u32) = match tmp.node.kind {
             Kind::Menu => (crate::menu::MENU_PADDING, tmp.node.line),
             _ => (crate::menu::MENU_ITEM_PADDING, tmp.node.line),
@@ -118,6 +124,54 @@ impl Compiler<'_> {
         }
         if !tmp.children.is_empty() {
             self.error("G7031", line, "a `MenuItem` holds nothing: its words are its `text=`, its keys its `keys=`");
+        }
+        self.check_what_it_does(tmp, words);
+    }
+
+    /// Refuses the MenuItem `item` when it does nothing (G7031): its line,
+    /// `words`, says no `on:activate=`, or it raises a signal of its widget
+    /// that the line which places the widget leaves out. That line is then the
+    /// one at fault, and not the item's.
+    ///
+    /// Needed here, while the item's own words are at hand: of a signal nobody
+    /// hears the page keeps nothing.
+    fn check_what_it_does(&mut self, item: &TmpNode, words: &[AstProp]) {
+        if !words.iter().any(|word| word.key == "on:activate") {
+            self.error("G7031", item.node.line, "a `MenuItem` with no `on:activate=` does nothing when it is picked — name its handler: `on:activate=RenameFile`");
+            return;
+        }
+        let Some(Unheard { widget, signal, line, origin, is_on_page }) = self.unheard.take() else { return };
+        if is_on_page && self.options.shows_widgets {
+            return;
+        }
+        let what: String = match words.iter().rev().find(|word| word.key == "text").and_then(|word| word.value.as_str()) {
+            Some(text) => format!("its \"{text}\""),
+            None => "one of its items".to_string(),
+        };
+        let fix: String = if is_on_page { format!("name its handler: `on:{signal}={}`", crate::emit::pascal_case(&signal)) } else { format!("raise a signal there: `on:{signal}=emit({signal})`") };
+        self.error_in(origin, "G7031", line, format!("`{widget}` here has no `on:{signal}=`, so {what} would do nothing when it is picked — {fix}"));
+    }
+
+    /// Makes `menu`, a Menu of a page that shows a file's widgets
+    /// (`CompileOptions::shows_widgets`), a box in its place, as it looks once
+    /// it is opened: the item under the mouse is lit, and what the file hides
+    /// shows faded.
+    fn stand_open(&mut self, menu: &mut TmpNode) {
+        menu.props.retain(|prop| !matches!(prop.key, PropKey::Overlay | PropKey::Visibility));
+        let mut lines: Vec<&mut TmpNode> = menu.children.iter_mut().collect();
+        while let Some(line) = lines.pop() {
+            let hidden: Option<&mut Prop> = line.props.iter_mut().rev().find(|prop| prop.key == PropKey::Visibility).filter(|prop| matches!(prop.value, Value::VWord(word) if word != Visibility::Visible as u8));
+            if let Some(hidden) = hidden {
+                hidden.value = Value::VWord(Visibility::Visible as u8);
+                let own: f32 = line.props.iter().rev().find_map(|prop| if let (PropKey::Opacity, Value::VNum(opacity)) = (prop.key, prop.value) { Some(opacity) } else { None }).unwrap_or(1.0);
+                line.props.push(Prop { key: PropKey::Opacity, value: Value::VNum(own * HIDDEN_ITEM_OPACITY) });
+            }
+            // An open Menu gives the item under the mouse the focus.
+            if line.node.kind == Kind::MenuItem {
+                let lit: Vec<WhenTmp> = line.whens.iter().filter(|when| when.state == State::Focused).map(|when| WhenTmp { state: State::Hovered, props: when.props.clone(), descendants: when.descendants.clone(), ..*when }).collect();
+                line.whens.extend(lit);
+            }
+            lines.extend(line.children.iter_mut());
         }
     }
 
@@ -167,6 +221,13 @@ impl Compiler<'_> {
                 kept.push(child);
                 continue;
             }
+            // One a tool shows by itself: a line of the page made for it places
+            // it, and not a widget's.
+            if self.options.shows_widgets && node.origin == 0 {
+                self.stand_open(&mut child);
+                kept.push(child);
+                continue;
+            }
             if place_on(&node.props).is_some() {
                 let outer: u16 = std::mem::replace(&mut self.origin, child.origin);
                 self.error("G7031", child.node.line, format!("a second `Menu` in one {} — a right click there opens one; write its items in it, or put the Menu in the box it is about", kind_name(node.node.kind)));
@@ -189,7 +250,7 @@ impl Compiler<'_> {
     /// is written in, and for one of a `repeat`'s rows the `repeat` and the
     /// places its items read the row's item at.
     pub(super) fn list_menus(&mut self) {
-        if self.page.menus.is_empty() {
+        if self.page.menus.is_empty() && !self.options.shows_widgets {
             return;
         }
         for node in self.page.node_ids().collect::<Vec<NodeId>>() {
@@ -224,23 +285,16 @@ impl Compiler<'_> {
         self.check_menu_items();
     }
 
-    /// Refuses a MenuItem that shows nothing or does nothing (G7031), and two
-    /// in one Menu with the same keys (G7032).
+    /// Refuses a MenuItem that shows nothing (G7031), and two in one Menu with
+    /// the same keys (G7032).
     fn check_menu_items(&mut self) {
-        let wires_activate = |compiler: &Compiler<'_>, node: NodeId| {
-            let (first, count): (u32, u32) = compiler.page.nodes[node].handlers;
-            compiler.page.handlers[first as usize..(first + count) as usize].iter().any(|handler| compiler.page.str(handler.event) == "activate")
-        };
-        for place in 0..self.page.menus.len() {
+        let menus: Vec<NodeId> = self.page.node_ids().filter(|node| self.page.nodes[*node].kind == Kind::Menu).collect();
+        for menu in menus {
             let mut taken: Vec<(MenuKeys, u32)> = Vec::new();
-            let items: Vec<NodeId> = self.page.descendants(self.page.menus[place].menu).filter(|node| self.page.nodes[*node].kind == Kind::MenuItem).collect();
-            for item in items {
+            for item in self.page.menu_items(menu).collect::<Vec<NodeId>>() {
                 let line: u32 = self.page.nodes[item].line;
                 if self.page.prop(item, PropKey::Text).is_none() {
                     self.error_at(item.index(), "G7031", line, "a `MenuItem` with no words — say what it does: `MenuItem text=\"Rename\", on:activate=RenameFile`");
-                }
-                if !wires_activate(self, item) {
-                    self.error_at(item.index(), "G7031", line, "a `MenuItem` with no `on:activate=` does nothing when it is picked — name its handler: `on:activate=RenameFile`");
                 }
                 let Some(keys) = MenuKeys::of(&self.page, item) else { continue };
                 if let Some((_, other)) = taken.iter().find(|(other, _)| *other == keys) {

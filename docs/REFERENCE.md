@@ -2287,7 +2287,13 @@ View page {
   `template` and a `repeat`'s own line included, so each kind of row has
   its own. It is no part of that node's look or size. One node has one
   Menu (G7031); one Menu in two templates is a `widget` whose body is
-  the Menu.
+  the Menu. Its items raise signals (`on:activate=emit(rename)`), and
+  each line that places the widget names a handler for every one of
+  them (G7031).
+- **In a tool that shows a file's widgets** a Menu stands open in its
+  place, what it hides faded, and no signal has to be heard:
+  `CompileOptions { shows_widgets: true, .. }`. Storvald's preview does
+  it.
 - **Which one opens.** The innermost: the node under the mouse is asked
   first, then each node it is written in. Here a right click on a row
   opens the file's Menu, beside the rows the Tree's. A node with no Menu

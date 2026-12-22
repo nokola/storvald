@@ -25,7 +25,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Storvald's own pages** change at each save while its sources are open,
   boxes added or removed too.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
-  go to its line, try the page on a phone or a tablet.
+  go to its line, try the page on a phone or a tablet. A file of menus shows
+  them open.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes

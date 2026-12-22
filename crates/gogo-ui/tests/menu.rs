@@ -8,7 +8,7 @@ use gogo_ui::input::{Buttons, Event, EventKind, EventList, Input, Key, Mods, Pha
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, Kind, NO_NODE, NodeId, Page, PropKey, Value};
 use gogo_ui::runtime::{FOCUSED, HOVERED, Item, ItemKey, ItemValue, MENU_OPENED, Runtime, SELECTED};
-use gogo_ui::{Epx, KeptFrame, PointEpx, compile};
+use gogo_ui::{CompileOptions, Compiled, Epx, KeptFrame, PointEpx, compile, compile_with};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 600.0);
 
@@ -81,7 +81,10 @@ struct Fx {
 
 impl Fx {
     fn new(src: &str) -> Fx {
-        let c = compile(src, &|_| None);
+        Fx::of(compile(src, &|_| None))
+    }
+
+    fn of(c: Compiled) -> Fx {
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
         let rt = Runtime::new(&c.page);
         let mut fx = Fx { page: c.page, rt, kept: KeptFrame::default(), input: Input::default(), draws: Vec::new() };
@@ -702,6 +705,85 @@ fn what_is_wrong_with_a_menu_is_said_at_build() {
         assert!(said.lines().any(|line| line.starts_with(code) && line.contains(says)), "{lines}\n{said}");
     }
     assert!(messages("Menu m { MenuItem text=\"a\", on:activate=A }").contains("G7031: a Menu is written inside the node"));
+}
+
+/// A file of a Menu for more than one page, and of a row with a Menu of its own.
+const MENUS: &str = "widget FileMenu $can_change=gone, $has_path=gone {
+    signal rename, delete
+    Menu {
+        MenuItem text=\"Rename\", keys=F2, visibility=$can_change, on:activate=emit(rename)
+        Divider visibility=$can_change
+        MenuItem text=\"Delete\", opacity=0.8, visibility=$has_path, on:activate=emit(delete)
+        MenuItem text=\"Copy\", on:activate=emit(rename)
+    }
+}
+widget FileRow {
+    signal rename
+    TreeItem {
+        Label text=\"a.md\", height=20
+        Menu { MenuItem text=\"Rename it\", on:activate=emit(rename) }
+    }
+}
+widget FileCard {
+    signal rename
+    Panel card width=100, height=40 {
+        FileMenu on:rename=emit(rename)
+    }
+}
+";
+
+/// Each error of `page`, which `uses` `MENUS`: its file (none for the page
+/// itself), its line, and what it says.
+fn errors_with_menus(page: &str) -> Vec<(String, u32, String)> {
+    let loader = |_: &str| Some(MENUS.to_string());
+    compile(&format!("uses \"menus.gogo\"\n{page}"), &loader).diags.into_iter().filter(|diag| diag.severity == gogo_ui::Severity::Error).map(|diag| (diag.file, diag.line, format!("{}: {}", diag.code, diag.message))).collect()
+}
+
+/// Red when an item that raises a signal is said to have no `on:activate=`: the
+/// line at fault is the one that leaves the signal out.
+#[test]
+fn a_signal_left_out_is_said_at_the_line_that_places_the_menu() {
+    assert_eq!(errors_with_menus("View v {\n    Panel box { FileMenu on:rename=RenameFile, on:delete=DeleteFile }\n}\n"), []);
+    let said = errors_with_menus("View v {\n    Panel box {\n        FileMenu on:rename=RenameFile\n    }\n}\n");
+    assert_eq!(said, [(String::new(), 4, "G7031: `FileMenu` here has no `on:delete=`, so its \"Delete\" would do nothing when it is picked — name its handler: `on:delete=Delete`".to_string())]);
+    // The line that leaves it out may be in another widget's body.
+    let said = errors_with_menus("View v {\n    FileCard card on:rename=RenameFile\n}\n");
+    assert_eq!(said, [("menus.gogo".to_string(), 20, "G7031: `FileMenu` here has no `on:delete=`, so its \"Delete\" would do nothing when it is picked — raise a signal there: `on:delete=emit(delete)`".to_string())]);
+}
+
+/// A tool shows the widgets of a file on a page of its own, which hears no
+/// signal: a Menu stands open in its place, each item with its room, those it
+/// hides faded, and the mouse lights the one it is over. A Menu in a row stays
+/// closed, and a right click opens it.
+///
+/// Red when such a page does not build, its Menu takes no room or shows a part
+/// of its items, or a row shows its Menu at once.
+#[test]
+fn a_tool_shows_a_menu_that_stands_open() {
+    let page: &str = "uses \"menus.gogo\"\nView v {\n    Column width=fill, height=fill {\n        Label over text=\"FileMenu\", height=20\n        FileMenu menu\n        Label under text=\"FileRow\", height=20\n        Tree files width=fill, height=100 {\n            empty { }\n            repeat rows by $item.id { FileRow row }\n        }\n    }\n}\n";
+    let loader = |_: &str| Some(MENUS.to_string());
+    let mut fx: Fx = Fx::of(compile_with(page, &loader, CompileOptions { shows_widgets: true, ..CompileOptions::default() }));
+    fx.set(&[Item::Record(vec![("id".to_string(), ItemValue::Str("one".to_string()))])]);
+    assert_eq!(fx.words(), ["Rename", "Delete", "Copy"], "open, and the row's is not");
+    let (over, under): (RectEpx, RectEpx) = (fx.rect(fx.page.find("over").expect("a Label")), fx.rect(fx.page.find("under").expect("a Label")));
+    let menu: RectEpx = fx.menu_box();
+    assert!(menu.x == over.x && menu.y == over.bottom() && menu.bottom() == under.y && menu.h.0 > 60.0, "in its place: {over:?} {menu:?} {under:?}");
+    let opacity = |fx: &Fx, words: &str| match fx.kept.frame().look().prop(&fx.page, fx.item(words), PropKey::Opacity) {
+        Some(Value::VNum(opacity)) => opacity,
+        _ => 1.0,
+    };
+    assert_eq!((opacity(&fx, "Rename"), opacity(&fx, "Delete"), opacity(&fx, "Copy")), (0.6, 0.8 * 0.6, 1.0), "what the file hides is faded");
+    let plate = |fx: &Fx, words: &str| fx.kept.frame().look().prop(&fx.page, fx.item(words), PropKey::Background);
+    assert_eq!(plate(&fx, "Copy"), None);
+    let at: PointEpx = fx.rect(fx.item("Copy")).center();
+    fx.input.hover(&fx.page, &mut fx.rt, fx.kept.frame(), at);
+    fx.frame();
+    assert!(plate(&fx, "Copy").is_some() && plate(&fx, "Rename").is_none(), "the one under the mouse is lit");
+    assert_eq!(fx.pick("Copy"), [("Activate".to_string(), None)], "no handler has a name for it");
+    assert_eq!(fx.words(), ["Rename", "Delete", "Copy"], "and it stays open");
+    let row: PointEpx = PointEpx::new(under.x.0 + 30.0, under.bottom().0 + 10.0);
+    fx.right_click(row);
+    assert!(fx.rt.is_menu_open() && fx.words().contains(&"Rename it".to_string()), "{:?}", fx.words());
 }
 
 /// Red when a saved file leaves a menu on the page that no press closes, or

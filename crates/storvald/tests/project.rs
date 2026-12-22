@@ -2125,6 +2125,8 @@ fn layout_tries_a_page_in_a_size_class() {
     };
     assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Hello".to_string())));
     let (own, pane, _) = seen(&mut program);
+    let room: RectEpx = in_preview(&mut program, path, |_, host| rect(host.ui, PREVIEW.pane)).expect("the file has a preview");
+    assert_eq!(pane, (room.w.0, room.h.0), "it fills the pane");
     let rows = [PREVIEW.portrait_small, PREVIEW.portrait_medium, PREVIEW.portrait_large, PREVIEW.landscape_small, PREVIEW.lots_of_space];
     for (at, row) in rows.into_iter().enumerate() {
         pick_tool(&mut program, path, PREVIEW.laid_out_as, row, 2.0 + at as f64);
@@ -3886,6 +3888,34 @@ fn a_controls_look_shows_in_its_control() {
     open(&mut program, "ui/deep.gogo");
     let (problem, _): (Option<String>, Option<String>) = previewed(&mut program, "ui/deep.gogo", "name0");
     assert!(problem.as_deref().is_some_and(|problem| problem.starts_with("ui/deep.gogo:3: error G2028: can't preview widget `Deep`: a `Run` sits inside")), "{problem:?}");
+}
+
+/// A `widget` whose body is a `Menu` shows as it looks once it is opened, its
+/// signals heard by nobody, the items it hides at first too.
+///
+/// Red when the preview says that an item with `on:activate=emit(…)` has none,
+/// or shows a name and no menu.
+#[test]
+fn a_menu_shows_open() {
+    let folder: PathBuf = project("menu_shows");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let menu: &str = include_str!("../ui/file_menu.gogo");
+    std::fs::write(folder.join("ui/file_menu.gogo"), menu).expect("written");
+    std::fs::write(folder.join("ui/look.gogo"), "style MenuLook for=Menu, background=#202226\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/file_menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/file_menu.gogo", "name0"), (None, Some("FileMenu".to_string())), "no problem: a page");
+    let items: Vec<(String, RectEpx)> = in_preview(&mut program, "ui/file_menu.gogo", |_, host| {
+        let mut items: Vec<(String, RectEpx)> = Vec::new();
+        host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let ui: &PageUi = host.ui;
+            items = ui.page.node_ids().filter(|node| ui.page.nodes[*node].kind == Kind::MenuItem).map(|node| (ui.text_of(node).unwrap_or_default().to_string(), rect(ui, node))).collect();
+        });
+        items
+    })
+    .expect("the file has a preview");
+    assert_eq!(items.iter().map(|(words, _)| words.as_str()).collect::<Vec<_>>(), ["New file", "New folder", "Rename", "Delete", "Copy path"]);
+    assert!(items.iter().all(|(_, item)| item.h > Epx(15.0) && item.w > Epx(80.0)) && items.windows(2).all(|two| two[0].1.bottom() <= two[1].1.y), "one under another: {items:?}");
 }
 
 /// A widget's text that wraps wraps at the width the preview shows, as a
