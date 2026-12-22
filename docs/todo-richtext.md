@@ -101,6 +101,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT28: A tap on a task's words does not tick it | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a tap on a task's words ticks it (`Tap::Task`); was TODO; the user 2026-12-13: "Clicking 'a task done' should check/uncheck its task. Right now only clicking the small checkbox does it"; "fix all" | DESIGN | in a Markdown task list, only a tap on the small box ticks a task; a tap on the task's words does nothing |
 | RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
 | RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed: a `cursor=` word (`cursor=hand`, `text`, `arrow`), and the text cursor by itself over an Input and a Document's words | DESIGN | over a field or a text the reader can select the mouse stays an arrow; a page cannot give a custom button the hand |
+| RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-22, not agreed; asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
+| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-22, not agreed; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
 
 ## The points
 
@@ -4802,6 +4804,46 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: the mouse over an Input asks for the text cursor; over a box
   with `cursor=hand`, for the hand.
   DESIGN, confidence medium.
+
+- P2 · <span style='color:red'>TODO</span> · **RT31: Alt and a drag makes a box of carets from the press.**
+  Asked 2026-12-22 by another project, which has a patch on `333a02fc`
+  (not read here): "could it make a box of carets from where you press, like
+  Notepad++? […] For everybody, or as a setting on the Document?"
+  USER SEES: in a text that is typed in, Alt and a drag over four lines
+  selects running text. A box is Shift+Alt and a drag, and starts at the
+  caret there is, not at the press (`Input::press_document`,
+  `DocumentView::press_carets`).
+  PROPOSED by Claude 2026-12-22, not agreed: for everybody, no word in the
+  file. Alt and a drag in one row adds a selection, as today. In another row
+  it is a box from the press, and the other carets go; back in the first row
+  they are there again. Ctrl+Alt and a drag adds a selection over any rows,
+  as it does today (Ctrl is not looked at). Alt+click and Shift+Alt stay.
+  Against a setting on the Document: the habit is the person's, not the
+  page's. Against the middle button (VS Code's other way): it pans what
+  scrolls both ways (`PageUi::middle_button_at`), as RT32's Document would.
+  Check: `the_mouse_selects_as_in_a_code_editor` (`tests/document_edit.rs`)
+  with a drag in one row, over three, and back.
+  DESIGN.
+
+- P2 · <span style='color:red'>TODO</span> · **RT32: A Document whose lines do not fold (`wrap=false`).**
+  Asked 2026-12-22 by another project, which has a patch on `333a02fc`
+  (not read here): "so long lines run on and scroll sideways […] Is `wrap=`
+  the right word?"
+  USER SEES: a long line of code goes on in the next row; nothing turns that
+  off. `wrap=` on a Document does not build.
+  PROPOSED by Claude 2026-12-22, not agreed: `wrap=`, the word a Label has.
+  - With no word a Document folds, as today, `editable=true` or not.
+  - Plain text and code only; Markdown folds whatever the word says.
+  - It can change while the page shows (Alt+Z), the line at the top stays.
+  - The line numbers and the boxes written in the Document stay in place
+    sideways. A key brings its caret into view sideways, and a drag past the
+    left or right edge scrolls.
+  - A bar at the bottom, by `bars=`; `scrollbar_side=top` is then no G1023.
+  - A line of more than 6,000 letters still goes on in a new row about every
+    4,000 (`document/pieces.rs`).
+  Check: a caret typed past the right edge shows; the numbers stay; the
+  view's top line stays when `wrap` turns; a file of 1 MB in the perf suite.
+  DESIGN.
 
 ## What is out there
 
