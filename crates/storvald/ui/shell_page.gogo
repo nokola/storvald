@@ -62,21 +62,25 @@ View shellPage background=$space {
             // window is. Each shows only while it has something to say.
             Row ownBuild height=fill, spacing=6, padding_right=8 {
                 Label besideNote text="Test window", font_size=12, font_color=$dim, valign=center, visibility=gone
-                // Storvald builds itself from the project named here, and
-                // nothing waits.
-                Label localBuild text="", font_size=12, font_color=$dim, valign=center, visibility=gone
                 // A saved page file of Storvald's own that this window cannot
                 // show: an error in it, which a press opens, or a change that
                 // needs the build.
                 Button pageError .TitleButton, text="", valign=center, visibility=gone, on:activate=PageErrorOpened
                 Label pageWaits text="", font_size=12, font_color=$dim, valign=center, visibility=gone
-                Label building text="Building…", font_size=12, font_color=$dim, valign=center, visibility=gone
+                // "Building…", or "Waiting for Claude…" with a build to come.
+                Label building text="", font_size=12, font_color=$dim, valign=center, visibility=gone
                 Button buildFailed .TitleButton, text="Build failed", valign=center, visibility=gone, on:activate=BuildFailedOpened
+                // Files changed that Storvald does not build by itself, or not
+                // yet.
+                Button build .TitleButton, text="", valign=center, visibility=gone, on:activate=BuildPressed
                 Button openBeside .TitleButton, text="Open beside", valign=center, visibility=gone, on:activate=OpenedBeside
                 Button whatChanged .TitleButton, text="What changed", valign=center, visibility=gone, on:activate=WhatChangedOpened
                 // A new version waits beside this one: a press puts it in
                 // place, and the window opens again as it was.
                 Button update .UpdateButton, text="Update", valign=center, visibility=gone, on:activate=Updated
+                // Whether it builds itself at each change. Last, so what comes
+                // and goes before it never moves it.
+                Button autoBuild .TitleButton, text="", valign=center, visibility=gone, on:activate=AutoBuildFlipped
             }
             Row windowButtons height=fill {
                 Button minimize .WindowButton, on:activate=Minimized {

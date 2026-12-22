@@ -1992,6 +1992,10 @@ What stands out:
     frame `Program::carry_out_requests` has 8 (it saves more registers now that
     it takes four more kinds of request) and `Program::frame` 2. To try: the
     work on requests in a function of its own, called only when there are any.
+  - `1795a444` (2026-12-21, nodes added at a reload, UP8): `color_code` 91788659
+    to 91998027 (+0.23 %), all of it in `memcmp`, whose count is by where the
+    texts lie in memory; the colors' code did not change. `dock_drop` +0.13 %,
+    mostly `memcmp` too. `still_frame` as before. Nothing to do.
 
 ## Verified clean
 

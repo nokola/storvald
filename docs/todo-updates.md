@@ -72,6 +72,7 @@ started again.
 | UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
 | UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8; DECIDED: any web server, not only GitHub | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 | UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
+| UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
 
 ## The points
 
@@ -1014,6 +1015,40 @@ started again.
     script tried on a whole copy and a cut one, and the list on a release with
     a time, the same count, an older and a newer one.
 
+- P2 · <span style='color:lightgreen'>DONE</span> · **UP17: Auto-build on or off, a Build button, and builds that wait for Claude.**
+  The user, 2026-12-21: "I'd like to have auto-build on/off in top right corner
+  for local debugging, then if Off, a dedicated build button. Just to make sure
+  storvald auto-build doesn't steal from other tasks." DECIDED 2026-12-21 (the
+  user: "yes, go for all 3"), as proposed (Claude):
+  - **The title bar**, in place of "Local build: storvald": a button
+    **Auto-build: on** or **off**, last in the row, so it never moves under the
+    mouse. Off, and a source changed: **Build 3 changes**; a press gives
+    "Building…", then **Update**. Remembered between starts, on at first. Turned
+    off, it ends a build that runs.
+  - **A build waits for the end of Claude's turn** in the sources' project,
+    whichever program Claude runs in (`claude agents --json` says `busy`).
+    Meanwhile "Waiting for Claude…" and the Build button, for who can't wait.
+    Claude at work in another project may change these sources from there: the
+    sources then rest 30 s before a build, not 2.
+  - **No build for a page file the window shows already** (UP8). One it can't
+    show counts as a change.
+  - No build for a crate's `tests`, `benches` and `examples` either: they are
+    not in the program.
+  USER SEES: today the PC builds Storvald every few seconds while Claude works.
+  Check: each line above in `crates/storvald/tests/own_build.rs`.
+  DESIGN, confidence high.
+  - SHIPPED (2026-12-21): as decided (`own_build.rs`, the settings'
+    `is_auto_build_on`). A failed build's changes stay, so Build tries again;
+    what changed while Storvald was closed counts at the next start, and a
+    start with nothing changed runs no cargo. With "Auto-build" off a page says
+    "shows after a build". A page file that names a new icon or text key is no
+    "Error in …" any more: it needs a build (`Refused::needs_build` in gogo).
+    A real build with 15 compilers ended within 0.5 s of the switch, none left.
+    Checks: `with_auto_build_off_a_press_builds`,
+    `turning_auto_build_off_ends_the_build`,
+    `a_build_waits_for_the_end_of_claudes_turn`; ten red checks went red.
+    Gotcha: Claude at work in another project holds a build back 30 s, whether
+    it changes these sources or not; Build is there meanwhile.
 ## Draft for the docs: how Storvald updates itself
 
 Written 2026-12-20 for the docs of the day it is built; nothing of it is

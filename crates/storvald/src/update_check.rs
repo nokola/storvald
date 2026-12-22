@@ -591,12 +591,12 @@ mod tests {
     struct Prepared(Mutex<Vec<Vec<u8>>>);
 
     impl OwnProgram for Prepared {
-        fn build(&self, _folder: &Path) -> Result<crate::own_build::Built, String> {
+        fn build(&self, _folder: &Path, _is_stopped: &dyn Fn() -> bool) -> Result<crate::own_build::Built, String> {
             Err(String::new())
         }
 
-        fn was_built(&self, _folder: &Path) -> bool {
-            false
+        fn sources(&self, _folder: &Path) -> Option<Vec<PathBuf>> {
+            None
         }
 
         fn built_at(&self) -> Option<SystemTime> {

@@ -3,20 +3,29 @@
 //! is built on a thread, and the program that comes of it waits beside the
 //! running one (`update`) until the person presses Update.
 //!
+//! It leaves the PC to other work (UP17). While Claude is at work a build
+//! waits; one of page files alone, which the window shows as they are saved,
+//! never starts; and with "Auto-build" off in the title bar nothing is built
+//! but at a press on Build.
+//!
 //! The build is cargo's, with a profile of its own (`PROFILE`): about as fast
 //! as a debug build, for a program as fast as a release one. Its folder in
 //! `target` is its own too, so it never waits for a build in a terminal, nor
 //! one of them for it. It runs at a low priority: Claude's own builds and the
 //! window come first.
 
+use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use crate::claude_code::{ProgramStart, left_out_of, own_variables};
+use crate::claude_code::{ProgramStart, is_in_project, left_out_of, own_variables};
 use crate::needed::program_on_pc;
+use crate::programs::Programs;
 use crate::session_watch::Wake;
 use crate::update::OwnProgram;
 
@@ -27,6 +36,21 @@ pub const PROFILE: &str = "release-incremental";
 /// How long the sources stay as they are before a build starts: a person
 /// who saves three files in a row gets one build.
 const QUIET: Duration = Duration::from_secs(2);
+
+/// How long they stay so while Claude is at work in another project of this
+/// PC.
+///
+/// Needed because Claude may change these sources from there, some files at a
+/// time with its own thinking and tests between them: a build after each
+/// would run beside those tests, and often of half a change.
+const QUIET_WITH_CLAUDE: Duration = Duration::from_secs(30);
+
+/// How long the thread rests between two looks whether Claude is still at
+/// work. Each starts a program (`Programs::sessions`).
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// How often a running build is asked whether it ended, or is to end.
+const BUILD_STEP: Duration = Duration::from_millis(50);
 
 /// How many lines of a failed build's errors are kept.
 const ERROR_LINES: usize = 20;
@@ -80,19 +104,46 @@ impl CargoBuild {
         ["build", "--profile", PROFILE, "-p", "storvald", "--target-dir", "target"].map(str::to_string).to_vec()
     }
 
-    /// Builds the program and waits for the build.
+    /// Builds the program and waits for the build, or ends it once
+    /// `is_stopped` says so.
     ///
     /// Returns it and what it was built from; or the build's errors.
-    pub fn run(&self) -> Result<Built, String> {
+    pub fn run(&self, is_stopped: &dyn Fn() -> bool) -> Result<Built, String> {
         let mut command: std::process::Command = std::process::Command::new(cargo());
-        command.args(CargoBuild::args()).args(["--color", "never", "--message-format", "short"]).current_dir(&self.folder).stdin(std::process::Stdio::null());
+        command.args(CargoBuild::args()).args(["--color", "never", "--message-format", "short"]).current_dir(&self.folder);
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
         at_low_priority(&mut command);
-        let output: std::process::Output = command.output().map_err(|e| format!("cargo: {e}"))?;
-        if !output.status.success() {
-            return Err(errors_in(&String::from_utf8_lossy(&output.stderr)));
+        let mut cargo: Child = command.spawn().map_err(|e| format!("cargo: {e}"))?;
+        // Read on a thread of its own: a pipe nobody empties fills up, and
+        // cargo waits for room in it.
+        let said: Option<std::thread::JoinHandle<Vec<u8>>> = cargo.stderr.take().map(|mut errors| {
+            std::thread::spawn(move || {
+                let mut said: Vec<u8> = Vec::new();
+                let _ = errors.read_to_end(&mut said);
+                said
+            })
+        });
+        let status: std::process::ExitStatus = loop {
+            if let Some(status) = cargo.try_wait().map_err(|e| format!("cargo: {e}"))? {
+                break status;
+            }
+            if is_stopped() {
+                end(&mut cargo);
+                return Err("the build was stopped".to_string());
+            }
+            std::thread::sleep(BUILD_STEP);
+        };
+        if !status.success() {
+            let said: Vec<u8> = said.and_then(|said| said.join().ok()).unwrap_or_default();
+            return Err(errors_in(&String::from_utf8_lossy(&said)));
         }
-        let listed: String = std::fs::read_to_string(self.dep_info()).map_err(|e| format!("{}: {e}", self.dep_info().display()))?;
-        Ok(Built { program: self.program(), sources: sources_in(&listed) })
+        Ok(Built { program: self.program(), sources: self.sources().unwrap_or_default() })
+    }
+
+    /// The files the last build was made from, the crates of others' among
+    /// them. `None`: the sources were never built.
+    pub fn sources(&self) -> Option<Vec<PathBuf>> {
+        std::fs::read_to_string(self.dep_info()).ok().map(|listed| sources_in(&listed))
     }
 }
 
@@ -141,13 +192,32 @@ fn at_low_priority(command: &mut std::process::Command) {
                 Ok(())
             });
         }
+        // A group of its own, for `end`.
+        command.process_group(0);
     }
+}
+
+/// Ends a build and the compilers it runs, and waits until cargo is gone.
+///
+/// Needed as more than an end of cargo: on a Mac and on Linux its compilers
+/// would go on without it, at the work this is to stop. On Windows cargo
+/// itself has them end with it.
+fn end(cargo: &mut Child) {
+    #[cfg(unix)]
+    {
+        const SIGTERM: i32 = 15;
+        libc_kill(-(cargo.id() as i32), SIGTERM);
+    }
+    let _ = cargo.kill();
+    let _ = cargo.wait();
 }
 
 #[cfg(unix)]
 unsafe extern "C" {
     #[link_name = "nice"]
     safe fn libc_nice(increment: i32) -> i32;
+    #[link_name = "kill"]
+    safe fn libc_kill(process: i32, signal: i32) -> i32;
 }
 
 /// The lines of cargo's output that say what is wrong, `ERROR_LINES` at most.
@@ -180,19 +250,26 @@ fn sources_in(listed: &str) -> Vec<PathBuf> {
     sources
 }
 
-/// How many of `sources` in `folder` were written after `since`.
-fn changes_since(folder: &Path, sources: &[PathBuf], since: SystemTime) -> usize {
-    sources.iter().filter(|file| file.starts_with(folder)).filter(|file| std::fs::metadata(file).and_then(|file| file.modified()).is_ok_and(|at| at > since)).count()
+/// The files among `sources` in `folder` that were written after `since`.
+fn changed_since<'a>(folder: &'a Path, sources: &'a [PathBuf], since: SystemTime) -> impl Iterator<Item = &'a PathBuf> {
+    sources.iter().filter(move |file| file.starts_with(folder)).filter(move |file| std::fs::metadata(file).and_then(|file| file.modified()).is_ok_and(|at| at > since))
 }
 
-/// Whether a change at `path` may change the program built from the sources
-/// in `folder`: a file of its crates or of the workspace's manifest, not of a
-/// build's output.
-fn may_change_the_program(folder: &Path, path: &Path) -> bool {
+/// Whether a change at `path` asks for a build of the sources in `folder`: a
+/// file of its crates or of the workspace's manifest, not of a build's
+/// output, nor of what no program is built from (a crate's tests).
+///
+/// Gotcha: a page file of Storvald's does not, though it is in the program.
+/// The window shows it as it is saved, and for one it cannot show it asks
+/// (`OwnBuild::page_waits`).
+fn asks_for_a_build(folder: &Path, path: &Path) -> bool {
     let Ok(inside) = path.strip_prefix(folder) else { return false };
-    let mut parts = inside.components().map(|part| part.as_os_str().to_string_lossy());
-    match parts.next().as_deref() {
-        Some("crates") => !parts.any(|part| part == "target"),
+    if inside.starts_with(PAGE_FILES) {
+        return false;
+    }
+    let parts: Vec<_> = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+    match parts.first().map(|part| &**part) {
+        Some("crates") => !matches!(parts.get(2).map(|part| &**part), Some("tests" | "benches" | "examples")) && !parts.iter().any(|part| part == "target"),
         Some("Cargo.toml" | "Cargo.lock") => true,
         _ => false,
     }
@@ -202,6 +279,11 @@ fn may_change_the_program(folder: &Path, path: &Path) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BuildLook {
     pub is_building: bool,
+    /// How many files of the sources changed since the last build of them,
+    /// or since the running program was built.
+    pub changes: usize,
+    /// Their build waits while Claude is at work.
+    pub is_waiting_for_claude: bool,
     /// A program built from the sources waits beside this one: how many of
     /// their files changed since the running one was built.
     pub ready: Option<usize>,
@@ -212,31 +294,106 @@ pub struct BuildLook {
 
 /// What the thread hears.
 enum Ask {
-    /// Something changed in the sources.
-    Changed,
-    /// The project's folder is followed from now on: build when the sources
-    /// were built before, else wait for a change.
+    /// These files of the sources changed.
+    Changed(Vec<PathBuf>),
+    /// The project's folder is followed from now on: what changed since the
+    /// running program was built is to be built too.
     Begun,
+    /// The page file the window shows only once it is built, none.
+    PageWaits(Option<PathBuf>),
+    /// The person pressed Build.
+    Build,
+    /// "Auto-build" was turned on or off.
+    AutoBuild,
+}
+
+/// What is to be built.
+#[derive(Default)]
+struct Due {
+    files: BTreeSet<PathBuf>,
+    /// The page file the window shows only once it is built.
+    page: Option<PathBuf>,
+    /// When the last of them changed.
+    changed_at: Option<Instant>,
+    /// The person pressed Build, and waits.
+    is_pressed: bool,
+    /// The build of them failed: the next one is of another change, or of a
+    /// press.
+    has_failed: bool,
+}
+
+impl Due {
+    fn is_nothing(&self) -> bool {
+        self.files.is_empty() && self.page.is_none()
+    }
+
+    /// How many files changed, as the person counts them: the one an editor
+    /// wrote and renamed is none.
+    fn count(&self) -> usize {
+        if self.is_nothing() { 0 } else { self.files.iter().chain(&self.page).filter(|file| file.is_file()).count().max(1) }
+    }
+}
+
+/// Where Claude is at work on this PC, as far as the sources are concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClaudeAt {
+    Nowhere,
+    AnotherProject,
+    TheSources,
+}
+
+/// Where Claude is in the middle of its turn, in any program: Storvald, a
+/// terminal, another editor.
+fn claude_at_work(programs: Option<&dyn Programs>, sources: &Path) -> ClaudeAt {
+    // No list: `claude` is not installed.
+    let sessions = programs.and_then(|programs| programs.sessions().ok()).unwrap_or_default();
+    sessions.iter().filter(|session| session.status == "busy").map(|session| if is_in_project(&session.folder, sources) { ClaudeAt::TheSources } else { ClaudeAt::AnotherProject }).max_by_key(|at| *at as u8).unwrap_or(ClaudeAt::Nowhere)
+}
+
+/// How much longer sources that are at rest for `rested` wait for their
+/// build; zero: it starts.
+fn wait_for_claude(claude: ClaudeAt, rested: Duration) -> Duration {
+    match claude {
+        ClaudeAt::Nowhere => Duration::ZERO,
+        ClaudeAt::AnotherProject => QUIET_WITH_CLAUDE.saturating_sub(rested).min(LOOK_EVERY),
+        ClaudeAt::TheSources => LOOK_EVERY,
+    }
 }
 
 /// Storvald's own build of the sources in one folder.
 pub struct OwnBuild {
     /// The folder of the sources.
     pub folder: PathBuf,
+    /// Starts nothing: it says where Claude is at work. `None`: not known.
+    programs: Option<Arc<dyn Programs>>,
     look: Mutex<BuildLook>,
     /// The look changed since `take_news`.
     has_news: AtomicBool,
     to_thread: Mutex<Sender<Ask>>,
+    /// A change is built by itself; else at a press on Build.
+    is_auto: AtomicBool,
+    /// Ends the build that runs.
+    is_build_stopped: AtomicBool,
     /// Set by `stop`: no program it built waits from then on.
     is_stopped: AtomicBool,
 }
 
 impl OwnBuild {
     /// Follows the sources in `folder`, built by `own` on a thread of its
-    /// own. `wake` has the window draw a frame when what it shows changed.
-    pub fn new(folder: &Path, own: Arc<dyn OwnProgram>, wake: Option<Wake>) -> Arc<OwnBuild> {
+    /// own: by itself with `is_auto`, else at a press on Build. `wake` has
+    /// the window draw a frame when what it shows changed.
+    pub fn new(folder: &Path, own: Arc<dyn OwnProgram>, programs: Option<Arc<dyn Programs>>, is_auto: bool, wake: Option<Wake>) -> Arc<OwnBuild> {
         let (to_thread, asks): (Sender<Ask>, Receiver<Ask>) = mpsc::channel();
-        let build: Arc<OwnBuild> = Arc::new(OwnBuild { folder: folder.to_path_buf(), look: Mutex::new(BuildLook::default()), has_news: AtomicBool::new(false), to_thread: Mutex::new(to_thread), is_stopped: AtomicBool::new(false) });
+        let build: Arc<OwnBuild> = Arc::new(OwnBuild {
+            folder: folder.to_path_buf(),
+            programs,
+            look: Mutex::new(BuildLook::default()),
+            has_news: AtomicBool::new(false),
+            to_thread: Mutex::new(to_thread),
+            is_auto: AtomicBool::new(is_auto),
+            is_build_stopped: AtomicBool::new(false),
+            is_stopped: AtomicBool::new(false),
+        });
         let thread: Arc<OwnBuild> = build.clone();
         // An error: the OS has no thread to give, and nothing is built.
         let _ = std::thread::Builder::new().name("storvald-own-build".to_string()).spawn(move || thread.work(&*own, &asks, wake.as_ref()));
@@ -273,61 +430,163 @@ impl OwnBuild {
         *self.to_thread.lock().unwrap_or_else(PoisonError::into_inner) = mpsc::channel().0;
     }
 
+    fn ask(&self, ask: Ask) {
+        // An error: the thread is gone, and nothing more is built.
+        let _ = self.to_thread.lock().unwrap_or_else(PoisonError::into_inner).send(ask);
+    }
+
     /// Hears what changed in the project's folder (`Page::files_changed`).
     /// The folder itself among `changed`: the watch has begun.
     pub fn changed(&self, changed: &[PathBuf]) {
-        let ask: Option<Ask> = if changed.iter().any(|path| path == &self.folder) {
-            Some(Ask::Begun)
-        } else {
-            changed.iter().any(|path| may_change_the_program(&self.folder, path)).then_some(Ask::Changed)
-        };
-        if let Some(ask) = ask {
-            // An error: the thread is gone, and nothing more is built.
-            let _ = self.to_thread.lock().unwrap_or_else(PoisonError::into_inner).send(ask);
+        if changed.iter().any(|path| path == &self.folder) {
+            self.ask(Ask::Begun);
+        }
+        let files: Vec<PathBuf> = changed.iter().filter(|path| asks_for_a_build(&self.folder, path)).cloned().collect();
+        if !files.is_empty() {
+            self.ask(Ask::Changed(files));
         }
     }
 
-    /// Changes the look and tells the window.
+    /// Hears which page file the window shows only once it is built, by its
+    /// name (`shell_page.gogo`); `None`: it shows them all.
+    pub fn page_waits(&self, file: Option<&str>) {
+        self.ask(Ask::PageWaits(file.map(|file| self.page_files().join(file))));
+    }
+
+    /// Builds what changed now, whoever is at work.
+    pub fn build_now(&self) {
+        self.ask(Ask::Build);
+    }
+
+    /// Has each change built by itself from now on, or none. Turned off, it
+    /// ends a build that runs: its changes wait for a press on Build.
+    pub fn set_auto(&self, is_auto: bool) {
+        self.is_auto.store(is_auto, Ordering::Release);
+        self.is_build_stopped.store(!is_auto, Ordering::Release);
+        self.ask(Ask::AutoBuild);
+    }
+
+    /// Changes the look and tells the window, when it is another one now.
     fn show(&self, wake: Option<&Wake>, change: impl FnOnce(&mut BuildLook)) {
-        change(&mut self.look_mut());
+        {
+            let mut look: MutexGuard<'_, BuildLook> = self.look_mut();
+            let before: BuildLook = look.clone();
+            change(&mut look);
+            if *look == before {
+                return;
+            }
+        }
         self.has_news.store(true, Ordering::Release);
         if let Some(wake) = wake {
             wake();
         }
     }
 
-    /// Builds after each change, once the sources were left as they are for
-    /// `QUIET`, until `stop` or the program's end.
+    /// Builds what changed, by itself or at a press, until `stop` or the
+    /// program's end.
     fn work(&self, own: &dyn OwnProgram, asks: &Receiver<Ask>, wake: Option<&Wake>) {
-        while let Ok(ask) = asks.recv() {
-            let mut is_due: bool = matches!(ask, Ask::Changed) || own.was_built(&self.folder);
-            loop {
-                match asks.recv_timeout(QUIET) {
-                    Ok(Ask::Changed) => is_due = true,
-                    Ok(Ask::Begun) => {}
-                    Err(RecvTimeoutError::Timeout) => break,
+        let mut due: Due = Due::default();
+        loop {
+            let wait: Option<Duration> = self.wait(&due, wake);
+            let ask: Option<Ask> = match wait {
+                Some(Duration::ZERO) => None,
+                Some(wait) => match asks.recv_timeout(wait) {
+                    Ok(ask) => Some(ask),
+                    Err(RecvTimeoutError::Timeout) => continue,
                     Err(RecvTimeoutError::Disconnected) => return,
-                }
+                },
+                None => match asks.recv() {
+                    Ok(ask) => Some(ask),
+                    Err(_) => return,
+                },
+            };
+            match ask {
+                Some(ask) => self.hear(ask, &mut due, own),
+                None => self.build(&mut due, own, wake),
             }
-            if !is_due {
-                continue;
-            }
-            self.show(wake, |look| look.is_building = true);
-            let outcome: Result<Option<usize>, String> = own.build(&self.folder).and_then(|built| {
-                let changes: usize = own.built_at().map_or(1, |since| changes_since(&self.folder, &built.sources, since));
-                if changes == 0 || self.is_stopped.load(Ordering::Acquire) {
-                    return Ok(None);
-                }
-                own.prepare(&built.program).map(|()| Some(changes))
-            });
-            self.show(wake, |look| {
-                look.is_building = false;
-                match outcome {
-                    Ok(ready) => (look.ready, look.failed) = (ready, None),
-                    Err(why) => look.failed = Some(why),
-                }
-            });
         }
+    }
+
+    /// Shows what is due, and says how long it waits: `Some`, then look
+    /// again; zero, build it now; `None`, until the next ask.
+    fn wait(&self, due: &Due, wake: Option<&Wake>) -> Option<Duration> {
+        let rested: Duration = due.changed_at.map_or(Duration::MAX, |at| at.elapsed());
+        let is_auto_due: bool = !due.is_nothing() && !due.has_failed && self.is_auto.load(Ordering::Acquire);
+        let mut is_waiting_for_claude: bool = false;
+        let wait: Option<Duration> = if due.is_pressed {
+            Some(Duration::ZERO)
+        } else if !is_auto_due {
+            None
+        } else if rested < QUIET {
+            // It goes on saying what it said: Claude, between two saves.
+            is_waiting_for_claude = self.look_mut().is_waiting_for_claude;
+            Some(QUIET - rested)
+        } else {
+            let wait: Duration = wait_for_claude(claude_at_work(self.programs.as_deref(), &self.folder), rested);
+            is_waiting_for_claude = !wait.is_zero();
+            Some(wait)
+        };
+        let changes: usize = due.count();
+        self.show(wake, |look| (look.changes, look.is_waiting_for_claude) = (changes, is_waiting_for_claude));
+        wait
+    }
+
+    fn hear(&self, ask: Ask, due: &mut Due, own: &dyn OwnProgram) {
+        match ask {
+            Ask::Changed(files) => {
+                due.files.extend(files);
+                (due.changed_at, due.has_failed) = (Some(Instant::now()), false);
+            }
+            Ask::Begun => {
+                // Sources never built have nobody waiting for them: the
+                // first build takes minutes.
+                let (Some(sources), Some(since)) = (own.sources(&self.folder), own.built_at()) else { return };
+                due.files.extend(changed_since(&self.folder, &sources, since).filter(|file| asks_for_a_build(&self.folder, file)).cloned());
+                due.changed_at.get_or_insert_with(Instant::now);
+            }
+            Ask::PageWaits(page) => {
+                if page.is_some() && page != due.page {
+                    (due.changed_at, due.has_failed) = (Some(Instant::now()), false);
+                }
+                due.page = page;
+            }
+            Ask::Build => due.is_pressed = !due.is_nothing(),
+            // `wait` reads the side it is on.
+            Ask::AutoBuild => {}
+        }
+    }
+
+    /// Builds what is due and waits for the build. Its changes stay due when
+    /// it was stopped or failed.
+    fn build(&self, due: &mut Due, own: &dyn OwnProgram, wake: Option<&Wake>) {
+        let building: Due = std::mem::take(due);
+        self.is_build_stopped.store(false, Ordering::Release);
+        // Turned off since `wait` read it.
+        if !building.is_pressed && !self.is_auto.load(Ordering::Acquire) {
+            *due = building;
+            return;
+        }
+        self.show(wake, |look| (look.is_building, look.changes, look.is_waiting_for_claude) = (true, 0, false));
+        let is_ended = || self.is_build_stopped.load(Ordering::Acquire) || self.is_stopped.load(Ordering::Acquire);
+        let outcome: Result<Option<usize>, String> = own.build(&self.folder, &is_ended).and_then(|built| {
+            let changes: usize = own.built_at().map_or(1, |since| changed_since(&self.folder, &built.sources, since).count());
+            if changes == 0 || self.is_stopped.load(Ordering::Acquire) {
+                return Ok(None);
+            }
+            own.prepare(&built.program).map(|()| Some(changes))
+        });
+        let was_stopped: bool = is_ended();
+        if outcome.is_err() {
+            *due = Due { is_pressed: false, has_failed: !was_stopped, ..building };
+        }
+        self.show(wake, |look| {
+            look.is_building = false;
+            match outcome {
+                Ok(ready) => (look.ready, look.failed) = (ready, None),
+                Err(_) if was_stopped => {}
+                Err(why) => look.failed = Some(why),
+            }
+        });
     }
 }
 
@@ -344,11 +603,26 @@ mod tests {
     }
 
     #[test]
-    fn only_the_crates_and_the_workspaces_manifest_change_the_program() {
+    fn only_the_crates_and_the_workspaces_manifest_ask_for_a_build() {
         let folder: &Path = Path::new("/s");
-        let changes = |path: &str| may_change_the_program(folder, Path::new(path));
-        assert!(changes("/s/crates/storvald/src/lib.rs") && changes("/s/crates/storvald/ui/home_page.gogo") && changes("/s/Cargo.toml") && changes("/s/Cargo.lock"));
-        assert!(!changes("/s/docs/todo-updates.md") && !changes("/s/target/release/storvald.exe") && !changes("/s/crates/x/target/a") && !changes("/elsewhere/crates/a.rs") && !changes("/s"));
+        let asks = |path: &str| asks_for_a_build(folder, Path::new(path));
+        assert!(asks("/s/crates/storvald/src/lib.rs") && asks("/s/crates/storvald/build.rs") && asks("/s/crates/gogo-ui/src/tests/a.rs") && asks("/s/Cargo.toml") && asks("/s/Cargo.lock"));
+        assert!(!asks("/s/docs/todo-updates.md") && !asks("/s/target/release/storvald.exe") && !asks("/s/crates/x/target/a") && !asks("/elsewhere/crates/a.rs") && !asks("/s"));
+        assert!(!asks("/s/crates/storvald/ui/home_page.gogo") && !asks("/s/crates/storvald/ui"), "the window shows its pages as they are saved");
+        assert!(!asks("/s/crates/storvald/tests/home.rs") && !asks("/s/crates/gogo-ui/benches/a.rs") && !asks("/s/crates/x/examples/a.rs"), "in no program");
+    }
+
+    /// Claude in the sources is waited for until its turn ends; in another
+    /// project the sources rest 30 s; an idle one is nowhere at work.
+    #[test]
+    fn a_build_waits_as_long_as_claude_may_change_the_sources() {
+        let ms = Duration::from_millis;
+        assert_eq!(wait_for_claude(ClaudeAt::Nowhere, ms(2000)), Duration::ZERO);
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(2000)), LOOK_EVERY);
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(28_000)), ms(2000));
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(30_000)), Duration::ZERO);
+        assert_eq!(wait_for_claude(ClaudeAt::TheSources, Duration::from_secs(3600)), LOOK_EVERY);
+        assert_eq!(claude_at_work(None, Path::new("/s")), ClaudeAt::Nowhere);
     }
 
     #[test]
@@ -367,6 +641,7 @@ mod tests {
         /// What the next build gives: an error, or files written that many.
         gives: Mutex<Result<usize, String>>,
         prepared: Mutex<usize>,
+        /// The sources were built before, from the files of `build`.
         was_built: bool,
     }
 
@@ -379,20 +654,24 @@ mod tests {
         }
     }
 
+    fn files_of(folder: &Path) -> Vec<PathBuf> {
+        (0..3).map(|n| folder.join("crates").join(format!("{n}.rs"))).collect()
+    }
+
     impl OwnProgram for StandIn {
-        fn build(&self, folder: &Path) -> Result<Built, String> {
+        fn build(&self, folder: &Path, _is_stopped: &dyn Fn() -> bool) -> Result<Built, String> {
             self.builds.lock().unwrap().push(Instant::now());
             std::thread::sleep(self.takes);
             let written: usize = self.gives.lock().unwrap().clone()?;
-            let sources: Vec<PathBuf> = (0..3).map(|n| folder.join("crates").join(format!("{n}.rs"))).collect();
+            let sources: Vec<PathBuf> = files_of(folder);
             for file in &sources[..written] {
                 std::fs::write(file, "fn main() {}").unwrap();
             }
             Ok(Built { program: folder.join("storvald.exe"), sources })
         }
 
-        fn was_built(&self, _folder: &Path) -> bool {
-            self.was_built
+        fn sources(&self, folder: &Path) -> Option<Vec<PathBuf>> {
+            self.was_built.then(|| files_of(folder))
         }
 
         fn built_at(&self) -> Option<SystemTime> {
@@ -425,8 +704,9 @@ mod tests {
     fn settled(build: &OwnBuild) -> BuildLook {
         let began: Instant = Instant::now();
         while began.elapsed() < Duration::from_secs(10) {
-            if build.take_news() && !build.look().is_building {
-                return build.look();
+            let look: BuildLook = build.look();
+            if build.take_news() && !look.is_building && (look.changes == 0 || look.failed.is_some()) {
+                return look;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -438,18 +718,18 @@ mod tests {
     #[test]
     fn changes_in_a_row_are_one_build_that_waits_ready() {
         let own: Arc<StandIn> = StandIn::new("row", false);
-        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None);
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, None);
         let source: PathBuf = own.folder.join("crates").join("0.rs");
         for _ in 0..3 {
             build.changed(std::slice::from_ref(&source));
             std::thread::sleep(Duration::from_millis(100));
         }
-        assert_eq!(settled(&build), BuildLook { is_building: false, ready: Some(2), failed: None });
+        assert_eq!(settled(&build), BuildLook { ready: Some(2), ..BuildLook::default() });
         assert_eq!(own.builds.lock().unwrap().len(), 1);
         assert_eq!(*own.prepared.lock().unwrap(), 1);
         *own.gives.lock().unwrap() = Err("lib.rs:3:5: error".to_string());
         build.changed(std::slice::from_ref(&source));
-        assert_eq!(settled(&build), BuildLook { is_building: false, ready: Some(2), failed: Some("lib.rs:3:5: error".to_string()) }, "the program built before still waits");
+        assert_eq!(settled(&build), BuildLook { ready: Some(2), failed: Some("lib.rs:3:5: error".to_string()), changes: 1, ..BuildLook::default() }, "the program built before still waits");
         let _ = std::fs::remove_dir_all(&own.folder);
     }
 
@@ -460,7 +740,7 @@ mod tests {
     fn a_stopped_build_has_nothing_wait() {
         let mut own: Arc<StandIn> = StandIn::new("stopped", false);
         Arc::get_mut(&mut own).expect("nobody else has it").takes = Duration::from_millis(300);
-        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None);
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, None);
         let source: PathBuf = own.folder.join("crates").join("0.rs");
         build.changed(std::slice::from_ref(&source));
         let began: Instant = Instant::now();
@@ -482,16 +762,20 @@ mod tests {
     #[test]
     fn the_first_look_builds_only_sources_built_before() {
         let never: Arc<StandIn> = StandIn::new("never", false);
-        let build: Arc<OwnBuild> = OwnBuild::new(&never.folder, never.clone(), None);
+        let build: Arc<OwnBuild> = OwnBuild::new(&never.folder, never.clone(), None, true, None);
         build.changed(std::slice::from_ref(&never.folder));
         build.changed(&[never.folder.join("docs").join("a.md")]);
         std::thread::sleep(QUIET + Duration::from_millis(500));
         assert!(never.builds.lock().unwrap().is_empty());
+        // Built before, and changed since the running program was built.
         let before: Arc<StandIn> = StandIn::new("before", true);
-        *before.gives.lock().unwrap() = Ok(0);
-        let build: Arc<OwnBuild> = OwnBuild::new(&before.folder, before.clone(), None);
+        let build: Arc<OwnBuild> = OwnBuild::new(&before.folder, before.clone(), None, true, None);
         build.changed(std::slice::from_ref(&before.folder));
-        assert_eq!(settled(&build), BuildLook::default(), "built, and nothing changed since the running program");
+        std::thread::sleep(QUIET + Duration::from_millis(500));
+        assert!(before.builds.lock().unwrap().is_empty(), "none of the files is there: nothing changed");
+        std::fs::write(before.folder.join("crates").join("1.rs"), "fn main() {}").unwrap();
+        build.changed(std::slice::from_ref(&before.folder));
+        assert_eq!(settled(&build).ready, Some(2));
         assert_eq!(before.builds.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&never.folder);
         let _ = std::fs::remove_dir_all(&before.folder);

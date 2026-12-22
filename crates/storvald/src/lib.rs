@@ -650,13 +650,25 @@ impl AppState {
             build.stop();
         }
         if let (Some(folder), Some(own)) = (sources, &self.own_program) {
-            let build: Arc<OwnBuild> = OwnBuild::new(&folder, own.clone(), self.wake.clone());
+            let build: Arc<OwnBuild> = OwnBuild::new(&folder, own.clone(), self.programs.clone(), self.settings.is_auto_build_on, self.wake.clone());
             // Sources built before are built at once: they may have changed
             // since.
             build.changed(std::slice::from_ref(&folder));
             self.own_build = Some(build);
         }
         self.is_update_look_stale = true;
+    }
+
+    /// Has Storvald build each change of its own sources by itself, or only
+    /// at a press on Build, and writes the settings.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_auto_build(&mut self, is_on: bool) -> Result<(), String> {
+        self.settings.is_auto_build_on = is_on;
+        if let Some(build) = &self.own_build {
+            build.set_auto(is_on);
+        }
+        self.write_settings()
     }
 
     /// Looks for a new version on GitHub from now on, on a thread, when

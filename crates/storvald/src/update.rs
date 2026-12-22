@@ -57,14 +57,15 @@ pub trait OwnProgram: Send + Sync {
     /// Builds Storvald from the sources in `folder`.
     ///
     /// Returns the program and the files it was built from; or what the
-    /// build said, when it failed.
+    /// build said, when it failed. It ends early once `is_stopped` says so.
     ///
     /// WARNING: takes seconds to minutes: call it on a thread.
-    fn build(&self, folder: &Path) -> Result<Built, String>;
+    fn build(&self, folder: &Path, is_stopped: &dyn Fn() -> bool) -> Result<Built, String>;
 
-    /// Whether `folder`'s sources were built before: a build of them then
-    /// takes seconds, not minutes.
-    fn was_built(&self, folder: &Path) -> bool;
+    /// The files the last build of the sources in `folder` was made from.
+    /// `None`: they were never built, and their first build takes minutes,
+    /// not seconds.
+    fn sources(&self, folder: &Path) -> Option<Vec<PathBuf>>;
 
     /// When the running program was built: the time its file was written.
     fn built_at(&self) -> Option<SystemTime>;
@@ -110,12 +111,12 @@ pub struct RunningProgram {
 }
 
 impl OwnProgram for RunningProgram {
-    fn build(&self, folder: &Path) -> Result<Built, String> {
-        CargoBuild::of(folder).run()
+    fn build(&self, folder: &Path, is_stopped: &dyn Fn() -> bool) -> Result<Built, String> {
+        CargoBuild::of(folder).run(is_stopped)
     }
 
-    fn was_built(&self, folder: &Path) -> bool {
-        CargoBuild::of(folder).dep_info().is_file()
+    fn sources(&self, folder: &Path) -> Option<Vec<PathBuf>> {
+        CargoBuild::of(folder).sources()
     }
 
     fn built_at(&self) -> Option<SystemTime> {

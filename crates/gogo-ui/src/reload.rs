@@ -507,6 +507,29 @@ pub struct Refused {
     pub why: Why,
 }
 
+/// The errors a save gets from the program that runs, not from its own text:
+/// a key, a picture, an `atlas` line or a widget's `code` line that the
+/// program was not built with (`Why::Errors`).
+const ERRORS_OF_THE_BUILD: [&str; 5] = ["G8001", "G8004", "G2021", "G2022", "G5011"];
+
+impl Refused {
+    /// Whether the save shows once the program is built again. `false`: the
+    /// file has a mistake, and a build of it fails too.
+    ///
+    /// Needed by a program that tells the person what to do about the save:
+    /// build, or mend the file.
+    ///
+    /// Gotcha: another English text under a key the program knows (G8001)
+    /// counts as one to build, though a build refuses it when a second file
+    /// still has the text of before.
+    pub fn needs_build(&self) -> bool {
+        match &self.why {
+            Why::Errors(errors) => errors.iter().all(|error| ERRORS_OF_THE_BUILD.contains(&error.code.as_str())),
+            Why::Shape(_) | Why::Items(_) => true,
+        }
+    }
+}
+
 impl std::fmt::Display for Refused {
     /// One line per problem, the file first: `effect_page.gogo:41: error
     /// G0057: <message>` for an error at a line (`Diagnostic::to_text`),

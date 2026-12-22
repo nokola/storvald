@@ -23,10 +23,12 @@ UI changes, quick, in-place update for code changes.
   follows the rules in `.claude/`.
 - A `.gogo` file saved in `crates/storvald/ui/` shows at once, a box added
   or removed too. **If the title bar says "shows after Update"**: the change
-  needs the build, which has started.
-- After a change to Rust source code, Claude builds Storvald (8-30 seconds).
-  Storvald displays an **Update: 3 changes built** button to update in
-  place.
+  needs a build.
+- After a change to Rust source code, Storvald builds itself once Claude's
+  turn ends (8-30 seconds), and displays an **Update: 3 changes built** button
+  to update in place.
+- **To keep the PC free**: press **Auto-build: on** in the title bar to turn it
+  off. **Build 3 changes** then builds when you press it.
 - **If risky change**: Press **Open beside** to test in separate window.
 
 ## Before you send a change
@@ -59,7 +61,11 @@ UI changes, quick, in-place update for code changes.
 - A saved change under `crates/`, or to `Cargo.toml` or `Cargo.lock`,
   starts a build once the files are quiet for 2 seconds:
   `cargo build --profile release-incremental -p storvald`, into
-  `target/release-incremental/`, at low priority.
+  `target/release-incremental/`, at low priority. Not for tests, benches and
+  examples, nor for a `.gogo` file the window shows already.
+- While Claude is at work in the project the build waits for the end of its
+  turn; while it is at work in another project, until the files are quiet for
+  30 seconds.
 - "9 changes" counts that build's source files saved after the running
   `storvald.exe` was written.
 - The new program is copied beside the running one as `storvald.new.exe`,

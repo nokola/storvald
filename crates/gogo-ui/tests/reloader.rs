@@ -166,6 +166,7 @@ fn a_save_that_cannot_be_shown_changes_nothing_and_says_why() {
     let refused: Refused = reload.refresh(&mut page, &mut rt).unwrap_err();
     let Why::Errors(errors) = &refused.why else { panic!("{refused}") };
     assert_eq!(errors[0].line, 4);
+    assert!(!refused.needs_build(), "a build of it fails too");
     assert!(refused.to_string().starts_with(&format!("page.gogo:4: error {}: ", errors[0].code)), "{refused}");
     assert_eq!(title_color(&page, &rt), RED, "the page on screen is the one before");
     assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false), "the same save is said once");
@@ -180,6 +181,7 @@ fn a_save_that_cannot_be_shown_changes_nothing_and_says_why() {
     reload.mark_changed();
     let refused: Refused = reload.refresh(&mut page, &mut rt).unwrap_err();
     assert!(refused.to_string().contains("G8004") && refused.to_string().contains("rebuild"), "{refused}");
+    assert!(refused.needs_build());
 
     // The file put back to what the page shows: nothing to compile, and
     // the host hears that the page is in step again.

@@ -13,8 +13,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Rules and skills** update while Storvald runs. A row in **Skills &
   rules** says what changed, and **Take the version before** undoes it.
 - **Storvald builds itself**: pick **Local build** in **Settings**, open its
-  sources as a project, and each change builds in the background. **Open
-  beside** tests a build in a separate window.
+  sources as a project, and each change builds in the background once Claude is
+  done. Turn **Auto-build** off in the title bar to build only when you press
+  **Build**. **Open beside** tests a build in a separate window.
 - **Claude Code** in a chat or a terminal: sessions by project under
   **Working on**, Claude's questions as buttons.
 - **Terminals** beside your files. They come back at the next start.

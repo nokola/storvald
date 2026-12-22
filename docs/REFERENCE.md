@@ -6413,6 +6413,8 @@ alone, and refuse a handler name the build does not have.
 A TurboDot program says why a page file it follows (`Files::follow_page_files`)
 cannot show: `host.files.page_file_not_shown()` gives the file and the
 reason, `None` while every open page shows its file.
+`Refused::needs_build()` on it tells a change that shows once the program is
+built again from a mistake in the file.
 
 A tool that shows a page the program was not built with, as a preview of
 a `.gogo` file someone writes, compiles it alone: `compile_with(text,

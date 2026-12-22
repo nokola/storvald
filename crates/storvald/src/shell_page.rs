@@ -64,7 +64,12 @@ pub struct ShellPage {
 
 /// What the Update button says for a new program with `changes` files changed.
 fn update_words(changes: usize) -> String {
-    format!("Update: {changes} {} built", if changes == 1 { "change" } else { "changes" })
+    format!("Update: {} built", in_changes(changes))
+}
+
+/// `count` changed files, as the person reads them: `3 changes`.
+fn in_changes(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "change" } else { "changes" })
 }
 
 /// The file the first error of `not_shown` is in, a widget's own among them,
@@ -144,17 +149,21 @@ impl ShellPage {
 
 impl ShellPage {
     /// Shows in the title bar what Storvald's own build has to say: that it
-    /// builds, that it failed, that a new program waits, or, with none of
-    /// these, which project it builds from. Or that a new version from GitHub
-    /// waits (`update_check`), and that it says what changed.
+    /// builds or waits for Claude, that it failed, that changes wait for a
+    /// press on Build, that a new program waits, and whether it builds by
+    /// itself. Or that a new version from GitHub waits (`update_check`), and
+    /// that it says what changed.
     fn show_updates(host: &mut Host<AppState>) {
         let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
         let from_github: Option<Ready> = host.app.update_check.as_ref().and_then(|check| check.ready());
-        let quiet_build: Option<String> = host.app.own_build.as_ref().filter(|_| look == BuildLook::default()).map(|build| format!("Local build: {}", project_name(&build.folder)));
-        host.ui.set_visible(NAMES.local_build, quiet_build.is_some());
-        host.ui.set_text(NAMES.local_build, quiet_build.as_deref().unwrap_or_default());
+        let is_auto: bool = host.app.settings.is_auto_build_on;
+        host.ui.set_visible(NAMES.auto_build, host.app.own_build.is_some());
+        host.ui.set_text(NAMES.auto_build, if is_auto { "Auto-build: on" } else { "Auto-build: off" });
+        host.ui.set_visible(NAMES.build, look.changes > 0 && !look.is_building && (!is_auto || look.is_waiting_for_claude));
+        host.ui.set_text(NAMES.build, &format!("Build {}", in_changes(look.changes)));
         host.ui.set_visible(NAMES.what_changed, from_github.as_ref().is_some_and(|ready| ready.changes.is_some()));
-        host.ui.set_visible(NAMES.building, look.is_building);
+        host.ui.set_visible(NAMES.building, look.is_building || look.is_waiting_for_claude);
+        host.ui.set_text(NAMES.building, if look.is_building { "Building…" } else { "Waiting for Claude…" });
         host.ui.set_visible(NAMES.build_failed, look.failed.is_some() && !look.is_building);
         host.ui.set_text(NAMES.build_failed, "Build failed");
         host.ui.set_visible(NAMES.open_beside, look.ready.is_some());
@@ -169,12 +178,27 @@ impl ShellPage {
             return;
         }
         self.not_shown = host.files.page_file_not_shown().cloned();
-        let has_error: bool = self.not_shown.as_ref().is_some_and(|not_shown| matches!(not_shown.why, Why::Errors(_)));
+        let has_error: bool = self.not_shown.as_ref().is_some_and(|not_shown| !not_shown.needs_build());
         host.ui.set_visible(NAMES.page_error, has_error);
         host.ui.set_visible(NAMES.page_waits, self.not_shown.is_some() && !has_error);
         if let Some(not_shown) = &self.not_shown {
             host.ui.set_text(NAMES.page_error, &format!("Error in {}", file_with_error(not_shown).0));
-            host.ui.set_text(NAMES.page_waits, &format!("{} shows after Update", not_shown.file));
+        }
+        self.say_page_waits(host);
+        self.have_page_built(host);
+    }
+
+    /// Says what the page file that waits for a build waits for.
+    fn say_page_waits(&self, host: &mut Host<AppState>) {
+        let step: &str = if host.app.settings.is_auto_build_on { "Update" } else { "a build" };
+        host.ui.set_text(NAMES.page_waits, &self.not_shown.as_ref().map(|not_shown| format!("{} shows after {step}", not_shown.file)).unwrap_or_default());
+    }
+
+    /// Has Storvald's own build count the page file the window shows only
+    /// once it is built.
+    fn have_page_built(&self, host: &Host<AppState>) {
+        if let Some(build) = &host.app.own_build {
+            build.page_waits(self.not_shown.as_ref().filter(|not_shown| not_shown.needs_build()).map(|not_shown| &*not_shown.file));
         }
     }
 
@@ -290,6 +314,7 @@ impl Page<AppState> for ShellPage {
             if let Some(build) = &host.app.own_build {
                 host.files.follow_page_files(build.page_files());
             }
+            self.have_page_built(host);
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
         }
         self.show_page_file_not_shown(host);
@@ -367,6 +392,19 @@ impl Page<AppState> for ShellPage {
             }
             Handler::BuildFailedOpened => self.open_own_build(host),
             Handler::PageErrorOpened => self.open_page_error(host),
+            Handler::BuildPressed => {
+                if let Some(build) = &host.app.own_build {
+                    build.build_now();
+                }
+            }
+            Handler::AutoBuildFlipped => {
+                let is_on: bool = !host.app.settings.is_auto_build_on;
+                if let Err(why) = host.app.set_auto_build(is_on) {
+                    log::warn!("STORVALD_SETTINGS not written: {why}");
+                }
+                ShellPage::show_updates(host);
+                self.say_page_waits(host);
+            }
             // A second press finds it open.
             Handler::WhatChangedOpened if host.with_child_page(NAMES.content, |_: &mut WhatChangedPage, _| {}) => {}
             Handler::WhatChangedOpened => {
