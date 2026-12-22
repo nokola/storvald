@@ -263,6 +263,7 @@ impl State {
                     (task.uses, task.last_tool) = (uses, last_tool);
                 }
             }
+            AgentEvent::StopTaskFailed(why) => self.trouble = format!("Couldn't stop it: {}", why.trim()),
             AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
             AgentEvent::RemoteControlFailed(why) if self.remote_control == RemoteControl::Connecting => {
                 self.remote_control = RemoteControl::Off;
@@ -686,6 +687,16 @@ impl Chat {
         self.keep_note(&mut state);
     }
 
+    /// Ends one of the tasks Claude has at work beside its turn
+    /// (`Look::background`), by its id.
+    pub fn stop_task(&self, id: &str) {
+        let mut state = self.state();
+        state.trouble.clear();
+        if let Some(agent) = &mut state.agent {
+            agent.stop_task(id);
+        }
+    }
+
     /// Has Claude stop what it does. What it asked needs no answer then.
     pub fn stop(&self) {
         let mut state = self.state();
@@ -821,7 +832,7 @@ impl Chat {
                 state.doing = THINKING.to_string();
             }
             AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, format!("Couldn't compact the conversation: {}", why.trim())),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
@@ -907,7 +918,7 @@ impl Chat {
                 state.uses.clear();
                 state.questions.clear();
             }
-            AgentEvent::Asks(_) | AgentEvent::Picked(_) | AgentEvent::CompactFailed(_) | AgentEvent::Ended(_) | AgentEvent::Forgot | AgentEvent::CaughtUp => {}
+            AgentEvent::Asks(_) | AgentEvent::Picked(_) | AgentEvent::StopTaskFailed(_) | AgentEvent::CompactFailed(_) | AgentEvent::Ended(_) | AgentEvent::Forgot | AgentEvent::CaughtUp => {}
         }
     }
 

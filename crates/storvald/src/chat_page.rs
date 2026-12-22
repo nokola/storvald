@@ -340,8 +340,10 @@ impl ChatPage {
         host.ui.set_visible(NAMES.agents_work, !background.is_none());
         let row = |(at, task): (usize, &Task)| {
             let what: &str = if task.what.trim().is_empty() { "At work" } else { task.what.trim() };
-            // A task from before an update has no number.
-            Item::Record([("id", format!("{at}/{}", task.id)), ("what", what.to_string()), ("about", about_task(task))].map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
+            // A task from before an update has no number, and nothing to stop it by.
+            let stop_shows: &str = if task.id.is_empty() { "gone" } else { "visible" };
+            let fields = [("id", format!("{at}/{}", task.id)), ("what", what.to_string()), ("about", about_task(task)), ("stop_shows", stop_shows.to_string()), ("stop_name", format!("Stop {what}"))];
+            Item::Record(fields.map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
         };
         let rows: Vec<Item> = background.tasks.iter().enumerate().map(row).collect();
         host.ui.set_items(NAMES.tasks, &rows).expect("each task has a place of its own");
@@ -679,6 +681,12 @@ impl Page<AppState> for ChatPage {
             }
             Handler::AgentsToggled(is_on) => {
                 host.ui.set_visible(NAMES.tasks_pane, is_on);
+                host.focus(NAMES.prompt);
+            }
+            Handler::StopTask(row) => {
+                if let (Some(chat), Some(task)) = (&self.chat, self.look.background.tasks.get(row)) {
+                    chat.stop_task(&task.id);
+                }
                 host.focus(NAMES.prompt);
             }
             Handler::RemoteTurnedOff(is_off) => {

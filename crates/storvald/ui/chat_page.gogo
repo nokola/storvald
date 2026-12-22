@@ -110,9 +110,13 @@ View chatPage background=$back {
                     Scroll tasksList width=fill, height=hug, max_height=180, visibility=gone {
                         Column width=fill, spacing=8 {
                             repeat tasks by $item.id {
-                                Column width=fill, spacing=2 {
-                                    Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
-                                    Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
+                                Row width=fill, spacing=8 {
+                                    Column width=fill, spacing=2 {
+                                        Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                        Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
+                                    }
+                                    Button stopTask .ChatTool, text="Stop", valign=center, visibility=$item.stop_shows,
+                                        accessibility_name=$item.stop_name, on:activate=StopTask
                                 }
                             }
                         }

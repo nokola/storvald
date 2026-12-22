@@ -156,11 +156,11 @@ impl Drop for StandInConsole {
 #[derive(Clone)]
 pub struct ChatProgram {
     pub start: ProgramStart,
-    /// The lines Storvald sent it.
-    /// Its asks for a name for the chat (`Agent::name_after`).
     /// What it was asked to answer with: another model, an effort.
     pub picks: Arc<Mutex<Vec<Value>>>,
+    /// Its asks for a name for the chat (`Agent::name_after`).
     pub asked_for_a_name: Arc<Mutex<Vec<Value>>>,
+    /// The lines Storvald sent it.
     pub sent: Arc<Mutex<Vec<Value>>>,
     hear: Arc<Mutex<HearProgram>>,
     /// Its input was closed: it ends.

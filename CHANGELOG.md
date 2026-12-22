@@ -23,7 +23,7 @@ What changed in Storvald for the people who use it, newest first.
   message says which Claude answers, how full its memory of the chat is and
   how many agents work in the background. Press the model to pick another one
   or how hard it thinks, **Context** to compact the conversation, **Agents**
-  to see what each does. It turns **Remote Control** on too.
+  to see what each does and to stop one. It turns **Remote Control** on too.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
   your files and Claude's replies, and presses what is on them. It says each
   reply and each question of Claude's as it comes. Tab goes to the links in a

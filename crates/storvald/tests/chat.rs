@@ -53,6 +53,26 @@ fn place_of(program: &Program<AppState>, session: &str, node: impl NodeName) -> 
     chat_ui(program, session).layout().expect("laid out").rect(node)
 }
 
+/// Each task in the list that "Agents" opens: what it does, more about it, and
+/// its "Stop" when that shows.
+fn tasks_shown(program: &Program<AppState>, session: &str) -> Vec<(String, String, Option<NodeId>)> {
+    fn boxes_in(ui: &PageUi, node: NodeId, out: &mut Vec<NodeId>) {
+        out.push(node);
+        for child in ui.page.children(node).collect::<Vec<NodeId>>() {
+            boxes_in(ui, child, out);
+        }
+    }
+    let ui: &PageUi = chat_ui(program, session);
+    let task = |row: &NodeId| {
+        let mut boxes: Vec<NodeId> = Vec::new();
+        boxes_in(ui, *row, &mut boxes);
+        let of_kind = |kind: Kind| boxes.iter().copied().filter(move |node| ui.page.nodes[*node].kind == kind);
+        let words: Vec<String> = of_kind(Kind::Label).map(|label| ui.text_of(label).unwrap_or_default().to_string()).collect();
+        (words[0].clone(), words[1].clone(), of_kind(Kind::Button).find(|button| ui.layout().expect("laid out").rect(*button).h > Epx::ZERO))
+    };
+    ui.runtime.items(&ui.page, CHAT.tasks).iter().map(task).collect()
+}
+
 fn is_there(program: &Program<AppState>, session: &str, node: impl NodeName) -> bool {
     place_of(program, session, node).h > Epx::ZERO
 }
@@ -1083,10 +1103,7 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
     assert!(!is_there(&program, &session, CHAT.tasks_pane));
     press(&mut program, &session, CHAT.agents);
     frame(&mut program);
-    let at_work = |program: &Program<AppState>| -> Vec<(String, String)> {
-        let ui: &PageUi = chat_ui(program, &session);
-        ui.runtime.items(&ui.page, CHAT.tasks).iter().map(|row| ui.page.children(*row).map(|label| ui.text_of(label).unwrap_or_default().to_string()).collect::<Vec<_>>()).map(|words| (words[0].clone(), words[1].clone())).collect()
-    };
+    let at_work = |program: &Program<AppState>| -> Vec<(String, String)> { tasks_shown(program, &session).into_iter().map(|(what, about, _)| (what, about)).collect() };
     let words: Vec<(String, String)> = at_work(&program);
     assert_eq!(words.iter().map(|(what, _)| what.as_str()).collect::<Vec<_>>(), ["Look at level 1", "Wait", "Look at level 2"]);
     assert!(words[0].1.starts_with("general-purpose · since ") && words[1].1.starts_with("Command · since "), "{words:?}");
@@ -1111,6 +1128,40 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
     reply("All is done.").into_iter().for_each(|line| claude.say(line));
     until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(pieces(&place, &session).last().map(|piece| piece.text.clone()).as_deref(), Some("All is done."));
+}
+
+/// "Stop" beside an agent or a command ends that one: Claude Code is asked so by
+/// its id, and the row goes once it says it is gone. When it cannot, the line
+/// under the message says why.
+///
+/// Red when another one is stopped, when a row goes before its task does, or
+/// when a task with no id (of a Storvald from before them) has the button.
+#[test]
+fn an_agent_in_the_background_is_stopped() {
+    let place: Place = Place::new("chat_stop_agent", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    say(&mut program, "Look at both levels");
+    let tasks = |ids: &[&str]| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": ids.iter().map(|id| json!({ "task_id": id, "task_type": "local_agent", "description": format!("Look at {id}") })).collect::<Vec<_>>() });
+    claude.say(tasks(&["one", "two", ""]));
+    reply("I look at them.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 3");
+    press(&mut program, &session, CHAT.agents);
+    frame(&mut program);
+    let shown: Vec<(String, String, Option<NodeId>)> = tasks_shown(&program, &session);
+    assert_eq!(shown.iter().map(|(what, _, stop)| (what.as_str(), stop.is_some())).collect::<Vec<_>>(), [("Look at one", true), ("Look at two", true), ("Look at", false)]);
+    let stop: NodeId = shown[1].2.expect("it shows");
+    press(&mut program, &session, stop);
+    let asked = |claude: &ChatProgram| -> Vec<String> { claude.sent.lock().unwrap().iter().filter(|line| line["request"]["subtype"] == "stop_task").map(|line| line["request"]["task_id"].as_str().expect("an id").to_string()).collect() };
+    until(&mut program, |_| asked(&claude) == ["two"]);
+    assert_eq!(tasks_shown(&program, &session).len(), 3, "it is there until Claude Code says it is gone");
+    claude.say(tasks(&["one"]));
+    until(&mut program, |program| tasks_shown(program, &session).len() == 1);
+    assert_eq!(label(&program, &session, CHAT.agents_count), "Agents: 1");
+    // An older Claude Code knows no such request.
+    claude.say(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "storvald-stop-task", "error": "Unknown request" } }));
+    until(&mut program, |program| label(program, &session, CHAT.problem) == "Couldn't stop it: Unknown request");
 }
 
 /// The switch turns Remote Control on and off, and says when it cannot; what

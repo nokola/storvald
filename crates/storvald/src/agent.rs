@@ -40,6 +40,13 @@ pub trait Agent: Send {
     /// Has it stop what it does. It hears the next words as before.
     fn stop(&mut self);
 
+    /// Ends the task with this id, one it has at work beside its turn
+    /// (`AgentEvent::Background` is heard without it then). It is told that the
+    /// person did, and says so in a turn of its own when the task was a helper.
+    /// One that ended already is no mistake. When it could not:
+    /// `AgentEvent::StopTaskFailed`.
+    fn stop_task(&mut self, id: &str);
+
     /// Keeps `note` for a window after a restart (`Programs::keep_note`): what
     /// the chat knows that the agent's own words do not say.
     fn keep_note(&mut self, note: Value);
@@ -369,6 +376,8 @@ pub enum AgentEvent {
     Background(Background),
     /// The task with this id used a tool, this one: so many uses by now.
     TaskDid { id: String, uses: u64, last_tool: String },
+    /// A task could not be ended (`Agent::stop_task`), and why.
+    StopTaskFailed(String),
     RemoteControl(RemoteNews),
     /// Remote Control could not be turned on, and why.
     RemoteControlFailed(String),
@@ -399,10 +408,11 @@ pub enum Heard {
 /// What hears an agent's events, on a thread of its own.
 pub type Hear = Box<dyn FnMut(AgentEvent, Heard) + Send>;
 
-/// The numbers of what Storvald itself asks of Claude Code: to stop, a name
-/// for the chat, its settings, how full its memory is, which models it has, to
+/// The numbers of what Storvald itself asks of Claude Code: to stop, to end a
+/// task beside its turn, a name for the chat, its settings, how full its memory is, which models it has, to
 /// answer with another one, and to turn Remote Control on or off.
 const STOP_ID: &str = "storvald-stop";
+const STOP_TASK_ID: &str = "storvald-stop-task";
 const NAME_ID: &str = "storvald-name";
 const SETTINGS_ID: &str = "storvald-settings";
 const CONTEXT_ID: &str = "storvald-context";
@@ -488,6 +498,12 @@ impl Agent for ClaudeAgent {
 
     fn stop(&mut self) {
         self.send(&json!({ "type": "control_request", "request_id": STOP_ID, "request": { "subtype": "interrupt" } }));
+    }
+
+    /// Claude Code 2.1.354 ends either kind in 30 ms, and answers the same for
+    /// an id it does not know.
+    fn stop_task(&mut self, id: &str) {
+        self.send(&json!({ "type": "control_request", "request_id": STOP_TASK_ID, "request": { "subtype": "stop_task", "task_id": id } }));
     }
 
     fn keep_note(&mut self, note: Value) {
@@ -630,6 +646,7 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                 }
                 Some(MODELS_ID) => hear(AgentEvent::Models(models_in(answer))),
                 Some(PICK_ID) => hear(AgentEvent::Picked(if line["response"]["subtype"] == "error" { Err(text(&line["response"]["error"])) } else { Ok(()) })),
+                Some(STOP_TASK_ID) if line["response"]["subtype"] == "error" => hear(AgentEvent::StopTaskFailed(text(&line["response"]["error"]))),
                 Some(REMOTE_ON_ID) => hear(match answer["session_url"].as_str() {
                     Some(page) => AgentEvent::RemoteControl(RemoteNews::Connected(page.to_string())),
                     None => AgentEvent::RemoteControlFailed(text(&line["response"]["error"])),
@@ -787,6 +804,7 @@ mod tests {
         );
         let refused = |id: &str| heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "Unknown request" } }));
         assert_eq!(refused(MODELS_ID), [AgentEvent::Models(Vec::new())]);
+        assert_eq!((answer(STOP_TASK_ID, json!({})), refused(STOP_TASK_ID)), (Vec::new(), vec![AgentEvent::StopTaskFailed("Unknown request".to_string())]));
         assert_eq!((answer(PICK_ID, json!({ "model": "claude-haiku-5-5" })), refused(PICK_ID)), (vec![AgentEvent::Picked(Ok(()))], vec![AgentEvent::Picked(Err("Unknown request".to_string()))]));
 
         let status = |status: Value| heard(json!({ "type": "system", "subtype": "status", "status": status }));

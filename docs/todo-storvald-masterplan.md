@@ -1852,3 +1852,5 @@ Then, the same day, from the user:
     project" ("For widgets, show e.g. "Pill widget" instead of "Pill of this
     project""): GT85.
     - DONE 2026-12-22.
+17. "Stop" beside each agent under "Agents" ("Yes add stop button"): CL73.
+    - PENDING - the user's hands on it. Built 2026-12-22.

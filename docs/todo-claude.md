@@ -125,6 +125,7 @@ sub-line.
 | CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 |
 | CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
 | CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
+| CL73 | NEW "Stop" beside each agent and command that "Agents" lists | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. Proposed 2026-12-22 (Claude); the user the same day: "Yes add stop button" |
 
 ## How Storvald runs Claude Code
 
@@ -1801,7 +1802,21 @@ user's PC:
     what each does, since when, and how many steps it took; it stays open while
     you write. Checks: `the_model_and_its_effort_are_picked_from_a_list`,
     `a_chat_is_compacted`, `agents_in_the_background_are_counted_and_not_cut_off`.
-    Not built: a button that ends one of them (`stop_task`).
+    Not built: a button that ends one of them (`stop_task`): CL73.
+- <span style='color:orange'>PENDING</span> **CL73: "Stop" beside each agent and command that "Agents" lists.**
+  The user, 2026-12-22: "Yes add stop button".
+  - MEASURED 2026-12-22 with one real run of 2.1.354 (two agents and a command,
+    one of each stopped): `stop_task` with the task's id ends either in 30 ms,
+    and `background_tasks_changed` comes without it. After an agent Claude
+    begins a short turn by itself: it was told that the person stopped it, and
+    says that it starts none again. After a command it begins none, and hears of
+    it with the next message. An id that is gone already is answered as a
+    success.
+  - BUILT 2026-12-22 (Claude): the row stays until Claude Code says that the
+    task is gone. When it cannot (an older version), the line under the message
+    says "Couldn't stop it" and why. A task from a Storvald before the tasks' ids
+    has no button. Not built: "Stop all", and stopping what an agent runs itself.
+    Check: `an_agent_in_the_background_is_stopped`.
 
 ## Questions for the user
 
