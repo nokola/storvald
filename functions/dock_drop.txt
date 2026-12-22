@@ -1,13 +1,13 @@
-# `dock_drop` at commit 1795a44442fc25b416cee22fef3f08bcf878ce58: instructions by function, 2217006 in all.
+# `dock_drop` at commit aad7cea387d51eb7ab211ad6985aab7fd0a6194e: instructions by function, 2216991 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
-166170 gogo_ui::runtime::resolve_into
+166169 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_by_id
 121417 <gogo_ui::page::Page>::prop_by_id
 119380 __memcpy_avx_unaligned_erms
-118679 __memcmp_avx2_movbe
+118693 __memcmp_avx2_movbe
 46155 gogo_ui::draw::walk'2
 43672 <gogo_ui::tree::PlacedTree>::build
 28505 gogo_ui::runtime::resolve_into::{closure#45}
@@ -74,9 +74,9 @@
 624 gogo_ui::layout::written_rows_kind
 572 <gogo_ui::dock::Part>::is_folded
 567 <gogo_ui::layout::Lay>::across_row
-553 <gogo_ui::dock::Dock>::landing_at
 543 <gogo_ui::page::Placement>::write
 535 <gogo_ui::layout::Lay>::narrow_panes
+525 <gogo_ui::dock::Dock>::landing_at
 493 <gogo_ui::dock::Dock>::line_of
 470 gogo_ui::dock::show_group
 419 <gogo_ui::runtime::Runtime>::write_state

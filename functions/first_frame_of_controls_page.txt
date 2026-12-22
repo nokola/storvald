@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 1795a44442fc25b416cee22fef3f08bcf878ce58: instructions by function, 4117800 in all.
+# `first_frame_of_controls_page` at commit aad7cea387d51eb7ab211ad6985aab7fd0a6194e: instructions by function, 4117345 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
 260451 <gogo_ui::runtime::Resolved>::override_of_by_id
 226400 <gogo_ui::runtime::Resolved>::prop_by_id
 152816 parley::shape::shape_text::<()>
-132363 __memcpy_avx_unaligned_erms
+131909 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 84220 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -19,7 +19,7 @@
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run
 51522 <fontique::family_name::NameKey>::from_str
 50916 harfrust::shape::shape_with_font
-47213 gogo_ui::runtime::resolve_into
+47212 gogo_ui::runtime::resolve_into
 37962 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 37511 harfrust::ot::layout::apply_forward
 37432 <gogo_ui::layout::Lay>::place_stack'2
