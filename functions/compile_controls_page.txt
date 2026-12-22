@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit d58f12d9dd01e40d7749710afd2d6ac3a9317851: instructions by function, 3252384 in all.
+# `compile_controls_page` at commit 393a7ddde7f353f78cfc3940aafcbcb3c976e8ed: instructions by function, 3256015 in all.
 # A function's own code only: what it calls is counted at the called function.
 286359 _int_malloc
 269083 __memcpy_avx_unaligned_erms
 258385 <gogo_ui::compile::Compiler>::node_inner'2
 207894 <gogo_ui::page::PropKey>::from_word
 181618 gogo_ui::lexer::lex
-156456 _int_free_merge_chunk
-130313 __memcmp_avx2_movbe
+156474 _int_free_merge_chunk
+134287 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 110168 free
 81919 <gogo_ui::page::Page>::intern
@@ -19,12 +19,12 @@
 47138 _int_free_maybe_trim
 45862 __libc_malloc2
 44830 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-42137 unlink_chunk.isra.0
+42175 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 33383 _int_free_chunk
 32091 <alloc::raw_vec::RawVecInner>::finish_grow
-30181 <gogo_ui::parser::Parser>::value_one
+29860 <gogo_ui::parser::Parser>::value_one
 26774 <gogo_ui::compile::Compiler>::push_slot
 26728 <gogo_ui::lexer::Tok as core::cmp::PartialEq>::eq
 26056 <gogo_ui::compile::Compiler>::place_children'2
@@ -87,8 +87,8 @@
 3145 gogo_ui::page::left_out
 2987 <alloc::vec::into_iter::IntoIter<(gogo_ui::page::NodeId, alloc::vec::Vec<gogo_ui::compile::TmpNode>)> as core::ops::drop::Drop>::drop
 2932 <gogo_ui::compile::Compiler>::node_inner
-2480 gogo_ui::compile::compile_keeping_numbers
-2420 core::ptr::drop_glue::<gogo_ui::lexer::Tok>
+2504 gogo_ui::compile::compile_keeping_numbers
+2422 core::ptr::drop_glue::<gogo_ui::lexer::Tok>
 2216 <alloc::vec::Vec<core::option::Option<gogo_ui::compile::WhenTmp>> as core::ops::drop::Drop>::drop
 2204 <gogo_ui::compile::Compiler>::widget_depth
 1975 <gogo_ui::page::Page>::note_font
@@ -112,8 +112,8 @@
 1094 <gogo_ui::page::Page>::list_drop_downs
 1093 <gogo_ui::page::Page>::list_toolbar_mores
 1035 alloc::fmt::format::format_inner
-1021 core::slice::memchr::memchr_aligned
 1017 <gogo_ui::page::Kind>::word
+964 core::slice::memchr::memchr_aligned
 853 <gogo_ui::compile::Compiler>::anim_line_words
 801 <gogo_ui::ast::AstNode as core::clone::Clone>::clone'2
 801 core::fmt::write
@@ -147,7 +147,7 @@
 338 <gogo_ui::ast::AstNode>::stamp_origin
 330 <gogo_ui::compile::Compiler>::palette_lookup
 324 <gogo_ui::compile::Compiler>::place_children
-321 <gogo_ui::parser::Parser>::call
+324 <gogo_ui::parser::Parser>::call
 318 <alloc::vec::Vec<gogo_ui::ast::AstNode> as core::clone::Clone>::clone
 318 <gogo_ui::compile::Compiler>::anim_ref
 305 <gogo_ui::compile::Compiler>::anim
@@ -170,7 +170,7 @@
 201 <gogo_ui::compile::Compiler>::when
 192 <gogo_ui::compile::Compiler>::flush_deferred
 192 alloc::str::join_generic_copy::<str, u8, &str>
-190 0x00000000051ef680
+190 0x00000000051f1680
 182 core::slice::memchr::memrchr_aligned
 180 core::ptr::drop_glue::<gogo_ui::compile::AnimSt>
 162 <alloc::vec::Vec<gogo_ui::ast::AstNode> as alloc::vec::spec_extend::SpecExtend<gogo_ui::ast::AstNode, alloc::vec::into_iter::IntoIter<gogo_ui::ast::AstNode>>>::spec_extend
@@ -209,7 +209,6 @@
 58 core::ptr::drop_glue::<gogo_ui::page::TaskTail>
 54 <gogo_ui::compile::Compiler>::untranslated_check
 54 <hashbrown::raw::RawTable<(alloc::string::String, alloc::string::String)> as core::ops::drop::Drop>::drop
-50 <std::collections::hash::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA)> as core::iter::traits::collect::FromIterator<(alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA))>>::from_iter::<core::iter::adapters::map::Map<core::slice::iter::Iter<(&str, u32, u32)>, gogo_ui::compile::compile_keeping_numbers::{closure#0}>>
 50 sbrk
 48 <alloc::raw_vec::RawVec<&str>>::grow_one
 48 <alloc::raw_vec::RawVec<gogo_ui::page::AnimTrack>>::grow_one
@@ -266,5 +265,5 @@
 6 munmap
 4 gogo_ui::diag::has_errors
 3 getrandom
-2 0x00000000051ef6f0
+2 0x00000000051f16f0
 1 storvald_perf_measured
