@@ -1927,6 +1927,15 @@ ideas, and what the code says:
     (`__memcmp_avx2_movbe` +569,319); no other function moved, and that push
     changed no code the coloring runs. Nothing to repair. The run of
     `8187652` after it holds the count.
+  - RED 2026-12-22, GitHub's run of `d58f12d` (the chat's bar, a Menu that a
+    button opens, picked items), against `c2ec857`: a frame of a page that
+    slides +2.4 % (2,843 to 2,912), leaving a page +1.0 % (109,541 to
+    110,663), a slider's drag step +0.4 %, a text changed +0.3 %. The compiler
+    makes two pieces functions of their own that were inside others before:
+    the list in `Input::tell_kept` (+64 a frame) and `layout::follow_table`
+    with `sym_diff_nodes` (about +100 a frame that draws), out of
+    `DrawCache::patch`. The push changed none of them. PENDING - `#[inline]`
+    on `follow_table`, measured, in PF17's pass.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
