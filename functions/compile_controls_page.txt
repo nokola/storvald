@@ -1,4 +1,4 @@
-# `compile_controls_page` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 3254660 in all.
+# `compile_controls_page` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 3254730 in all.
 # A function's own code only: what it calls is counted at the called function.
 286359 _int_malloc
 269085 __memcpy_avx_unaligned_erms
@@ -19,7 +19,7 @@
 47138 _int_free_maybe_trim
 45862 __libc_malloc2
 44830 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-42137 unlink_chunk.isra.0
+42175 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 33383 _int_free_chunk
@@ -131,9 +131,9 @@
 530 <gogo_ui::page::Page>::detach_task_tail
 528 <alloc::raw_vec::RawVec<gogo_ui::atlas::Frame>>::grow_one
 510 <alloc::vec::Vec<(alloc::string::String, gogo_ui::ast::AstValue)> as core::clone::Clone>::clone
+497 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 481 <hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), std::hash::random::RandomState>::{closure#0}>
 474 <gogo_ui::compile::Compiler>::easing_spec
-465 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 460 core::ptr::drop_glue::<gogo_ui::compile::StyleDef>
 423 <gogo_ui::anim::Channel>::parse
 420 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone
