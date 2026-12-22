@@ -124,7 +124,7 @@ no folder dialog, no sound, no setting it saves.
 | MP10 | A tree of folders and files, with rows under each `.md` file | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. The tracker control is built 2026-12-15, as the `.md` file's own row (todo-tree.md TR25). Built 2026-12-15: a project's page shows its folders and files as a tree, a `.md` file a row like any file (the user: "md files appear as--is for now"). Was TODO, design in [todo-tree.md](todo-tree.md) |
 | MP11 | The user edits Storvald's `.gogo` files and sees the running window change | <span style='color:red'>TODO</span> works today for looks and places; a node added or removed needs a new build |
 | MP12 | One file to run; system skills that update; skills shared online | <span style='color:red'>TODO</span> one file is so today; the rest not designed |
-| MP13 | Rules and facts kept at three levels, each with a part by the person and a part by the AI | <span style='color:red'>TODO</span> |
+| MP13 | Rules and facts kept at three levels, each with a part by the person and a part by the AI | <span style='color:orange'>PENDING</span> - "promote" (CL15) and a lock on the person's files (CL17); the three levels work since 2026-12-18 (`rules/human`, `rules/ai`, `memory/…` of `~/.claude` and of the project, `notes-human.md` and `notes-ai.md` of a session), the row said so on 2026-12-22 |
 | MP14 | A project runs live, in a window of its own or inside Storvald; Rust reloads through Rinko | <span style='color:orange'>LATER</span> waits for Rinko (the user's other session) |
 | MP15 | "Gogo by example" in a browser | <span style='color:orange'>LATER</span> |
 | MP16 | Instant start, everything instant, polish | <span style='color:red'>TODO</span> a standing goal: each point above is measured against it |
@@ -144,7 +144,7 @@ no folder dialog, no sound, no setting it saves.
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 | MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:lightgreen'>DONE</span> 2026-12-22: [todo-zoom.md](todo-zoom.md) |
 | MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:lightgreen'>DONE</span> 2026-12-22: `scrollbar_side=` |
-| MP34 | A screen reader reads Storvald, and every program made with gogo | <span style='color:orange'>PENDING</span> - a person with a screen reader (Narrator or NVDA; VoiceOver on a Mac). Built 2026-12-22 for Windows and macOS; asked 2026-12-22 (the user: "build accessibility with accessKit https://github.com/AccessKit/accesskit in gogo"): [todo-accessibility.md](todo-accessibility.md) |
+| MP34 | A screen reader reads Storvald, and every program made with gogo | <span style='color:orange'>PENDING</span> - a person with VoiceOver on a Mac; Narrator "tried sounds good" (the user, 2026-12-22). Built 2026-12-22 for Windows and macOS; asked 2026-12-22 (the user: "build accessibility with accessKit https://github.com/AccessKit/accesskit in gogo"): [todo-accessibility.md](todo-accessibility.md) |
 
 ## The points
 
@@ -725,7 +725,7 @@ no folder dialog, no sound, no setting it saves.
     program file does change while it runs: Windows lets a running
     program's file be replaced, not written over (UP3).
 
-- <span style='color:red'>TODO</span> **MP13: Rules and facts at three levels, each with a part by the person and a part by the AI.**
+- <span style='color:orange'>PENDING</span> **MP13: Rules and facts at three levels, each with a part by the person and a part by the AI.**
   The design goes on in [todo-claude.md](todo-claude.md), rows CL9 to
   CL20 (2026-12-18); this entry keeps the user's words of 2026-12-14
   and 2026-12-15.
@@ -1854,3 +1854,16 @@ Then, the same day, from the user:
     - DONE 2026-12-22.
 17. "Stop" beside each agent under "Agents" ("Yes add stop button"): CL73.
     - PENDING - the user's hands on it. Built 2026-12-22.
+18. Claude sees the `.gogo` pages it makes, only when asked for: "Do the
+    ability to see gogo pages from claude. Lets make sure it's if requested
+    not always on to potentially save tokens": todo-ai-dev.md AD8, AD9.
+    - TODO
+19. "Move fanrust to today's turbodot and install on oneplus": SV172.
+    - TODO
+20. Ctrl+click on a handler goes to its Rust line ("3. Yes"): GT68.
+    - TODO
+21. "Narrator - tried sounds good": AX5, AX6, AX9, MP34 on Windows.
+    - DONE 2026-12-22.
+22. Rules and facts at three levels: "I thought that's working already?" It
+    is: MP13.
+    - DONE 2026-12-22: the row said otherwise.

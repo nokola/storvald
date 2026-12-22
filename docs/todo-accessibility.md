@@ -37,11 +37,11 @@ sub-line.
 | AX2 | gogo says what a page holds: a tree of named controls with their states (`gogo_ui::access`) | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 1 |
 | AX3 | What a reader asks is done as a key or a click does it | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 2 |
 | AX4 | TurboDot joins the pages of a window, and says only what changed | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 3 |
-| AX5 | A window answers a reader on Windows and on a Mac | <span style='color:orange'>PENDING</span> - a person with Narrator or NVDA, and VoiceOver on a Mac; built 2026-12-22, build step 4; READER |
-| AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:orange'>PENDING</span> - the same person's ears; built 2026-12-22, build step 5; READER |
+| AX5 | A window answers a reader on Windows and on a Mac | <span style='color:orange'>PENDING</span> - a person with VoiceOver on a Mac; Narrator: "tried sounds good" (the user, 2026-12-22); built 2026-12-22, build step 4; READER |
+| AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:orange'>PENDING</span> - the same person's ears on a Mac; Narrator: "tried sounds good" (the user, 2026-12-22); built 2026-12-22, build step 5; READER |
 | AX7 | Linux, Android, live announcements, layers that cover all | <span style='color:orange'>LATER</span> |
 | AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
-| AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:orange'>PENDING</span> - the user's ears with Narrator; built 2026-12-22, asked 2026-12-22 (the user, with AX8) |
+| AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:lightgreen'>DONE</span> 2026-12-22 (the user: "Narrator - tried sounds good"); built 2026-12-22, asked 2026-12-22 (the user, with AX8) |
 | AX10 | A text that is only read (the chat, a Markdown file, the docs) scrolls with the arrows, Page Up, Page Down, Home and End; before, a person with the keyboard alone read its first lines only, and Tab never reached a link further down | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22 (Claude, in a test of GT18) |
 
 ## Built

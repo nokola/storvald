@@ -350,8 +350,8 @@ a whole app with its own code needs the engine (AD14).
 | id | scope | status |
 |---|---|---|
 | AD7 | A GPU device with no window, and its pixels read back, in the gogo repo | <span style='color:red'>TODO</span> `turbodot::Gpu` landed 2026-11-22; remaining: the GPU tests in FanRust (GM31) |
-| AD8 | A command that compiles every page of a project and lists the errors | <span style='color:red'>TODO</span> PROPOSED |
-| AD9 | A command that draws one page to a picture file, with no window | <span style='color:red'>TODO</span> landed 2026-11-22 as a call (`Gpu::draw`); remaining: the command |
+| AD8 | A command that compiles every page of a project and lists the errors | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "Do the ability to see gogo pages from claude. Lets make sure it's if requested not always on to potentially save tokens") |
+| AD9 | A command that draws one page to a picture file, with no window | <span style='color:red'>TODO</span> landed 2026-11-22 as a call (`Gpu::draw`); remaining: the command, asked 2026-12-22 with AD8 |
 | AD10 | A command that prints a page's nodes with their rectangles | <span style='color:red'>TODO</span> landed 2026-11-22 as a call (`Ui::outline`); remaining: the command |
 | AD11 | Touches and keys from a script, on a clock the script sets | <span style='color:red'>TODO</span> PROPOSED |
 
