@@ -20,6 +20,7 @@ use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedIma
 use crate::files::{Files, FilesAsks};
 use crate::sound::{Sound, SoundAsks};
 use crate::title_bar::TitleBar;
+use crate::Waker;
 use crate::load_groups::{Assets, LoadGroup};
 #[cfg(feature = "gpu")]
 use crate::pages::{OtherPages, TexturePlacement, UiAssets};
@@ -258,6 +259,12 @@ pub(crate) struct SignalsToHear {
 }
 
 impl<'a, A: 'static> Host<'a, A> {
+    /// What a thread of this page's own wakes the window with, once it has
+    /// something to show (`Waker`).
+    pub fn waker(&self) -> Waker {
+        self.device.facts.waker.clone()
+    }
+
     /// Calls `call` now with the live page whose struct is a `P`.
     /// Allocates nothing.
     ///

@@ -13,7 +13,7 @@ use crate::needed::{self, Needed};
 use crate::on_off_switch;
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
-use crate::zoom_levels::{WheelStep, ZoomLevels, ZoomPart, in_percent, next_level};
+use crate::zoom_parts;
 
 /// Settings page. Each pick is written into `AppState::settings` at once.
 #[derive(Default)]
@@ -50,21 +50,22 @@ impl SettingsPage {
     /// Says how large each part shows, when a level is another than the page
     /// says: the wheel zooms the tabs while this page is open.
     fn show_zoom(&mut self, host: &mut Host<AppState>) {
-        let levels: ZoomLevels = host.app.settings.zoom;
-        if self.zoom_shown.replace(levels) == Some(levels) {
+        let levels: &ZoomLevels = &host.app.settings.zoom;
+        if self.zoom_shown.as_ref() == Some(levels) {
             return;
         }
-        let rows: Vec<Item> = ZoomPart::ALL.into_iter().enumerate().map(|(at, part)| {
+        let rows: Vec<Item> = zoom_parts::ALL.into_iter().enumerate().map(|(at, (part, title))| {
             let (level, (least, most)): (f32, (f32, f32)) = (levels.of(part), part.ends());
-            Item::Record(vec![("at".to_string(), ItemValue::Int(at as i64)), ("title".to_string(), ItemValue::Str(part.title().to_string())), ("percent".to_string(), ItemValue::Str(in_percent(level))), ("is_smallest".to_string(), ItemValue::Bool(level <= least)), ("is_largest".to_string(), ItemValue::Bool(level >= most))])
+            Item::Record(vec![("at".to_string(), ItemValue::Int(at as i64)), ("title".to_string(), ItemValue::Str(title.to_string())), ("percent".to_string(), ItemValue::Str(format!("{:.0}%", level * 100.0))), ("is_smallest".to_string(), ItemValue::Bool(level <= least)), ("is_largest".to_string(), ItemValue::Bool(level >= most))])
         }).collect();
+        self.zoom_shown = Some(levels.clone());
         host.ui.set_items(NAMES.zooms, &rows).expect("each part once");
     }
 
     /// Zooms the part in the row `row` to the level that `next` gives for it
     /// and the one it has.
     fn zoom(&mut self, host: &mut Host<AppState>, row: usize, next: impl Fn(ZoomPart, f32) -> f32) {
-        let part: ZoomPart = ZoomPart::ALL[row];
+        let (part, _): (ZoomPart, _) = zoom_parts::ALL[row];
         let level: f32 = next(part, host.app.settings.zoom.of(part));
         host.app.set_zoom(part, level);
         let kept: Result<(), String> = host.app.write_zoom();
@@ -159,9 +160,9 @@ impl Page<AppState> for SettingsPage {
             },
             Handler::NeededGot => needed::get(host, needed_for(host.app.updates_from())),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
-            Handler::ZoomedOut(row) => self.zoom(host, row, |part, level| next_level(part, level, false)),
+            Handler::ZoomedOut(row) => self.zoom(host, row, ZoomPart::smaller),
             Handler::ZoomReset(row) => self.zoom(host, row, |_, _| 1.0),
-            Handler::ZoomedIn(row) => self.zoom(host, row, |part, level| next_level(part, level, true)),
+            Handler::ZoomedIn(row) => self.zoom(host, row, ZoomPart::larger),
             Handler::WheelStepLowered => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.smaller()),
             Handler::WheelStepReset => self.set_wheel_step(host, Some(WheelStep::default())),
             Handler::WheelStepRaised => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.larger()),

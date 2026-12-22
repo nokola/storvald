@@ -6,9 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-
-use crate::zoom_levels::{WheelStep, ZoomLevels};
+use turbodot::{WheelStep, ZoomLevels};
 
 /// How many recent projects are kept: opening one more forgets the one
 /// opened longest ago.
@@ -158,12 +158,10 @@ pub enum PreviewOrientation {
 impl Settings {
     /// Reads `file`.
     ///
-    /// Gotcha: a file that is not there, cannot be read or is not
-    /// settings reads as a first start. The next `write` replaces it.
-    ///
-    /// Returns what the file holds, a first start's settings otherwise.
+    /// Returns what the file holds, a first start's settings when there is none
+    /// or it holds something else (`read_kept`).
     pub fn read(file: &Path) -> Settings {
-        std::fs::read_to_string(file).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+        read_kept(file)
     }
 
     /// Writes the settings into `file` (`write_whole`).
@@ -182,22 +180,30 @@ impl Settings {
     }
 }
 
-/// Writes `what` into `file` as JSON, making its folder when there is
-/// none.
-///
-/// Needed whole or not at all: it goes into a file beside `file` first,
-/// which then takes its place, so a run that ends in the middle leaves
-/// what was there.
+/// Writes `what` into `file` as JSON, whole or not at all, making its folder
+/// when there is none (`turbodot::write_whole`).
 ///
 /// Returns why the file could not be written, in the OS's words.
 pub(crate) fn write_whole(file: &Path, what: &impl Serialize) -> Result<(), String> {
     let json: String = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    }
-    let beside: PathBuf = file.with_extension("json.new");
-    std::fs::write(&beside, json).map_err(|e| format!("{}: {e}", beside.display()))?;
-    std::fs::rename(&beside, file).map_err(|e| format!("{}: {e}", file.display()))
+    turbodot::write_whole(file, json).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// What `write_whole` kept in `file`; the default when there is no such file.
+/// One that says something else is kept as `<its name>.unreadable`, for a
+/// person to look at.
+///
+/// Needed because the next `write_whole` takes the file's place: a file that
+/// a power cut left full of zeros, or that a person made a mistake in, was
+/// gone with all it had.
+pub(crate) fn read_kept<T: DeserializeOwned + Default>(file: &Path) -> T {
+    let Ok(json) = std::fs::read(file) else { return T::default() };
+    serde_json::from_slice(&json).unwrap_or_else(|_| {
+        let mut aside: std::ffi::OsString = file.as_os_str().to_owned();
+        aside.push(".unreadable");
+        let _ = std::fs::rename(file, aside);
+        T::default()
+    })
 }
 
 /// The folder Storvald keeps its files in between runs: the one TurboDot
@@ -218,7 +224,7 @@ pub fn claude_folder() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zoom_levels::ZoomPart;
+    use crate::zoom_parts;
 
     /// A folder of this test's own in the system's temporary folder.
     fn test_folder(name: &str) -> PathBuf {
@@ -232,7 +238,7 @@ mod tests {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
-        zoom.set(ZoomPart::Text, 1.331);
+        zoom.set(zoom_parts::TEXT, 1.331);
         let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
@@ -248,6 +254,7 @@ mod tests {
         let broken: PathBuf = folder.join("broken.json");
         std::fs::write(&broken, "{ \"recent_projects\": [").unwrap();
         assert_eq!(Settings::read(&broken), Settings::default());
+        assert_eq!((broken.exists(), std::fs::read_to_string(folder.join("broken.json.unreadable")).ok().as_deref()), (false, Some("{ \"recent_projects\": [")), "kept for the person to look at");
         // A file of an older Storvald, with no music switch yet: the
         // switch is off, as at a first start.
         let older: PathBuf = folder.join("older.json");

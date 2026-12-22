@@ -2953,7 +2953,7 @@ fn a_page_zooms_as_a_picture() {
     let at: PointEpx = PointEpx { x: pane.x + pane.w * 0.75, y: pane.bottom() - Epx(40.0) };
     let (size, fit, on_page) = seen(&mut program, at);
     assert_eq!((size, fit), (SizeEpx { w: pane.w, h: pane.h }, None), "as large as its pane");
-    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
+    program.app_mut().set_zoom_wheel_step(turbodot::WheelStep::of_percent(10)).expect("kept");
     for _ in 0..4 {
         assert!(program.wheel(at, 1.0, Mods::CTRL));
         rest(&mut program);
@@ -3002,7 +3002,7 @@ fn a_page_zooms_as_a_picture() {
     rest(&mut program);
     assert_eq!((seen(&mut program, at).0, seen(&mut program, at).1), (size, None), "as before");
     // Smaller than its pane it is in the middle.
-    program.app_mut().set_zoom(storvald::zoom_levels::ZoomPart::UiPreview, 0.5);
+    program.app_mut().set_zoom(storvald::zoom_parts::UI_PREVIEW, 0.5);
     rest(&mut program);
     let fit: turbodot::PageFit = seen(&mut program, at).1.expect("drawn smaller");
     let corner: PointEpx = fit.to_window(PointEpx { x: fit.origin.x, y: fit.origin.y });

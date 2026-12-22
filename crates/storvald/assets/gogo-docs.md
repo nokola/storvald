@@ -7096,7 +7096,62 @@ size in the line is a first start's.
   comes back.
 
 What your pages show is yours to keep: write it in `App::focus_lost` and
-`App::quitting`, as in the next recipe.
+`App::quitting` ("Where does work go that is the whole program's, and no
+page's?").
+
+<!-- question How do I keep settings for the next start? -->
+Put them in a struct in your program's state, and write that as JSON:
+
+```rust
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub is_music_on: bool,
+    pub zoom: ZoomLevels,
+}
+
+impl Settings {
+    pub fn read(file: &Path) -> Settings {
+        std::fs::read(file).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
+    }
+
+    pub fn write(&self, file: &Path) -> std::io::Result<()> {
+        turbodot::write_whole(file, serde_json::to_vec_pretty(self)?)
+    }
+}
+```
+
+- **Write with `turbodot::write_whole`, not `std::fs::write`.** A program
+  that ends in the middle of `std::fs::write` leaves half a file, and
+  starts as new the next time. `write_whole` leaves the old file or the new
+  one, and makes the folder.
+- **Where**: `turbodot::app_data_dir("My game").join("settings.json")`, with
+  the title your window has.
+- **`#[serde(default)]`** reads the file of an older version of your program,
+  with no line for what is new.
+
+<!-- question What does my program leave when it crashes? -->
+On a PC two files in your program's folder (`%LOCALAPPDATA%\<title>` on
+Windows), with nothing to turn on:
+
+- `crash.txt`: when, the message, its place in the code and the way there.
+- `log.txt`: the warnings and errors of the last run that had any
+  (`log::warn!`, `log::error!`), yours and TurboDot's. Those of the run
+  before are in `log.before.txt`.
+
+To say so at the next start:
+
+```rust
+turbodot::take_crash_note(&turbodot::app_data_dir("TurboDot tour"))
+```
+
+- **The name** is your window's title.
+- **You get the note once**, `None` after that. It is kept as
+  `crash.before.txt`.
+- **A logger of your own** set before `turbodot::start` gets the lines, and
+  there is no `log.txt`.
+- **On Android** both go to the phone's log, and a crash into the store's
+  report.
 
 <!-- question Where does work go that is the whole program's, and no page's? -->
 Someone draws in your program and presses the home key. An hour later
@@ -7243,6 +7298,30 @@ fn needs_frames(&self, _app: &AppState) -> bool {
 }
 ```
 
+A page that waits for a thread of its own needs no frames meanwhile: the
+thread wakes the window when it has something.
+
+```rust
+let (to_page, answer) = mpsc::channel();
+let waker = host.waker();
+std::thread::spawn(move || {
+    let _ = to_page.send(best_move());
+    waker.wake();
+});
+self.answer = Some(answer);
+```
+
+The page's next `frame` takes the answer:
+
+```rust
+if let Some(best) = self.answer.as_ref().and_then(|answer| answer.try_recv().ok()) {
+    host.ui.set_text(NAMES.computers_move, best);
+    self.answer = None;
+}
+```
+
+Without the `wake` it would show at the next move of the mouse.
+
 `needs_frames` is asked after every page's `frame` has run, so work
 another page started for this one in that same frame is in the answer.
 It reads the page and the state (`app`) and does no work. A widget
@@ -7257,6 +7336,7 @@ What you learned:
   itself, and does its own part.
 - The loop stops drawing by itself; `needs_frames` returning true is
   how the state, a page or a widget says "not yet".
+- A thread wakes it with `host.waker()`.
 
 <!-- question How does a page get a photo from the gallery or the camera? -->
 The page asks, and the same page hears the answer:
@@ -7385,6 +7465,41 @@ A test says what changed itself:
         program.files_changed(&[folder.join("plan.md")]);
         assert_eq!(program.ui().text_of(PLAN.plan), Some("Build a ship"));
 ```
+
+<!-- question How do I delete a file so the person can get it back? -->
+Put it into the PC's recycle bin. Ask first, and say so where there is none:
+
+```rust
+// Where there is no bin, it is gone for good.
+let words = if recycle_bin::keeps(&self.level) { "Delete it?" } else { "Delete it for good?" };
+```
+
+Once the person said yes:
+
+```rust
+// A large folder takes seconds, so a thread does it.
+let (to_page, put) = mpsc::channel();
+let (level, waker) = (self.level.clone(), host.waker());
+std::thread::spawn(move || {
+    let _ = to_page.send(recycle_bin::put(&level));
+    waker.wake();
+});
+self.put = Some(put);
+```
+
+And in `frame`, what came of it:
+
+```rust
+if let Some(put) = self.put.as_ref().and_then(|put| put.try_recv().ok()) {
+    // `SaidNo`: to Windows' own question, for a file too large for the bin.
+    let problem = if let Err(NotPut::Refused(why)) = put { why } else { String::new() };
+    host.ui.set_text(NAMES.problem, &problem);
+    self.put = None;
+}
+```
+
+`use turbodot::recycle_bin;`: it is a feature of TurboDot, on by default.
+Android has no bin.
 
 <!-- question How do I play music? -->
 Put the music's file into the program, give it a name, and ask for it
@@ -8486,24 +8601,49 @@ View filesPage {
 }
 ```
 
-gogo says which zoom to take, and your code writes it:
+Name the part once. Its zoom is then the same on every page that shows files,
+and at the next start:
+
+```rust
+/// A part of the program with a zoom of its own, on every page.
+const FILES: ZoomPart = ZoomPart::new("files");
+```
+
+The levels are in your settings, as `zoom: ZoomLevels` ("How do I keep settings
+for the next start?"). The page has a `zoom: ZoomFollower`, made with
+`ZoomFollower::new(FILES)`. It takes the wheel into the levels, and writes them
+on its list:
 
 ```rust
 fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
-    if let (Handler::FilesZoomed, EventKind::Zoom { to, .. }) = (event.handler, event.kind) {
-        host.ui.runtime.set_prop(NAMES.files, prop::ZOOM, to);
-        host.app.files_zoom = Some(to);
-    }
+    match event.handler {
+        Handler::FilesZoomed => host.app.settings.zoom.take(FILES, event.kind, WheelStep::default()),
+    };
+}
+
+fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.files]);
 }
 ```
 
-The rows get taller, the letters and the padding larger, and the row under
-the mouse stays there. Ctrl+0 brings back the size the file writes. Two
-lists that are to have one zoom name one handler, which writes both.
+In `show`, `follow_at_once` writes them with no glide:
 
-- To start with the zoom of the last run, write it in `show` with
-  `host.ui.runtime.set_prop_instant(NAMES.files, prop::ZOOM, zoom)`: nothing glides.
+```rust
+self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
+```
+
+The rows get taller, the letters and the padding larger, and the row under
+the mouse stays there. Ctrl+0 brings back the size the file writes.
+
+- **A settings page** sets it with "+" and "−":
+  `zoom.set(FILES, FILES.larger(zoom.of(FILES)))` goes up by ten percent.
+- **How far a notch of the wheel goes**: `WheelStep::default()` is 4 %. Keep
+  one in your settings to let the person pick it.
+- **How far it zooms**: from half to three times, or
+  `ZoomPart::new("picture").between(0.25, 8.0)`.
 - `zoom=1.25` on a box's line makes it larger with no code.
+- **With no levels to keep**, `EventKind::Zoom { to, .. }` says the zoom to
+  write: `host.ui.runtime.set_prop(NAMES.files, prop::ZOOM, to)`.
 
 <!-- question How do I take two fingers at once (a pinch, a zoom)? -->
 A box with `on:pointer=` takes one finger at a time: a second finger on
@@ -9224,6 +9364,8 @@ The text shows in the new font in the frame of the tap.
   at run time), and keeps them as they are.
 - **The fonts are the program's.** A face one page adds, every page can
   name, and it stays until the program ends.
+- **Arrows and signs** (→ ✓ ★) need no font of yours on a PC: TurboDot
+  takes the ones your fonts lack from the system's.
 - **The device's own fonts** come in two steps:
   `host.fonts.load_system_fonts()` reads them once (hundreds of
   milliseconds on a phone: call it when the list first opens),

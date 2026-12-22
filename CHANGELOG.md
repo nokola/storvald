@@ -59,5 +59,8 @@ What changed in Storvald for the people who use it, newest first.
   zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for
   each, and how far a notch of the wheel goes. A preview zooms as a picture:
   move it with the middle mouse button.
+- **If Storvald crashes**, `crash.txt` in its data folder
+  (`%LOCALAPPDATA%\Storvald` on Windows) says why: send it with your report. A
+  power cut leaves your settings and open tabs whole.
 - **Settings** opens in its tab, with the other tabs and the window's buttons
   in reach. Press the tab again to leave it.

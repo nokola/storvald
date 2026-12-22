@@ -14,6 +14,7 @@ use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
 use crate::files::FilesAsks;
 use crate::sound::Sound;
+use crate::Waker;
 
 /// Calls a program's state gets from the engine. State that needs none
 /// writes `impl turbodot::App for AppState {}`.
@@ -192,6 +193,12 @@ pub struct AppHost<'a, A = ()> {
 }
 
 impl<'a, A: 'static> AppHost<'a, A> {
+    /// What a thread of the program's own wakes the window with, once it has
+    /// something to show (`Waker`).
+    pub fn waker(&self) -> Waker {
+        self.device.facts.waker.clone()
+    }
+
     /// Calls `call` now with the live page whose struct is a `P`, as
     /// `Host::with_page`. Allocates nothing.
     ///

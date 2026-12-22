@@ -52,8 +52,8 @@ pub struct AppState {
     /// open on it.
     pub desk_layout: turbodot::gogo::SavedLayout,
     pub desk_notes: Vec<String>,
-    /// How large the person made the list of the zoom page.
-    pub files_zoom: Option<f32>,
+    /// What the program keeps for its next start.
+    pub settings: kept::Settings,
 }
 
 /// Shortest time between two saves of a drawing that keeps changing.
@@ -423,6 +423,142 @@ pub mod export {
     }
 }
 
+/// Recipe "How do I keep settings for the next start?": the settings' file.
+pub mod kept {
+    use std::path::Path;
+
+    use turbodot::ZoomLevels;
+
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
+    #[serde(default)]
+    pub struct Settings {
+        pub is_music_on: bool,
+        pub zoom: ZoomLevels,
+    }
+
+    impl Settings {
+        pub fn read(file: &Path) -> Settings {
+            std::fs::read(file).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
+        }
+
+        pub fn write(&self, file: &Path) -> std::io::Result<()> {
+            turbodot::write_whole(file, serde_json::to_vec_pretty(self)?)
+        }
+    }
+}
+
+/// Recipe "What does my program leave when it crashes?".
+pub fn last_crash() -> Option<String> {
+    turbodot::take_crash_note(&turbodot::app_data_dir("TurboDot tour"))
+}
+
+/// Recipe "When does the program stop drawing frames?": a move that a thread
+/// works out (`ui/thinking_page.gogo`).
+pub mod thinking {
+    use std::sync::mpsc::{self, Receiver};
+
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::thinking_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct ThinkingPage {
+        answer: Option<Receiver<&'static str>>,
+    }
+
+    /// (The tour's computer knows one opening.)
+    fn best_move() -> &'static str {
+        "e4"
+    }
+
+    impl Page<AppState> for ThinkingPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Think => {
+                    let (to_page, answer) = mpsc::channel();
+                    let waker = host.waker();
+                    std::thread::spawn(move || {
+                        let _ = to_page.send(best_move());
+                        waker.wake();
+                    });
+                    self.answer = Some(answer);
+                }
+            }
+        }
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            if let Some(best) = self.answer.as_ref().and_then(|answer| answer.try_recv().ok()) {
+                host.ui.set_text(NAMES.computers_move, best);
+                self.answer = None;
+            }
+        }
+    }
+}
+
+/// Recipe "How do I delete a file so the person can get it back?": a question,
+/// then the bin (`ui/delete_page.gogo`).
+pub mod delete {
+    use std::path::PathBuf;
+    use std::sync::mpsc::{self, Receiver};
+
+    use turbodot::prelude::*;
+    use turbodot::recycle_bin::{self, NotPut};
+
+    use crate::AppState;
+    use crate::ui::delete_page::{Handler, NAMES, PAGE};
+
+    pub struct DeletePage {
+        pub level: PathBuf,
+        put: Option<Receiver<Result<(), NotPut>>>,
+    }
+
+    impl DeletePage {
+        pub fn new(level: PathBuf) -> DeletePage {
+            DeletePage { level, put: None }
+        }
+    }
+
+    impl Page<AppState> for DeletePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Delete => {
+                    // Where there is no bin, it is gone for good.
+                    let words = if recycle_bin::keeps(&self.level) { "Delete it?" } else { "Delete it for good?" };
+                    host.ui.set_text(NAMES.words, words);
+                    host.ui.set_visible(NAMES.question, true);
+                }
+                Handler::DeleteYes => {
+                    host.ui.set_visible(NAMES.question, false);
+                    // A large folder takes seconds, so a thread does it.
+                    let (to_page, put) = mpsc::channel();
+                    let (level, waker) = (self.level.clone(), host.waker());
+                    std::thread::spawn(move || {
+                        let _ = to_page.send(recycle_bin::put(&level));
+                        waker.wake();
+                    });
+                    self.put = Some(put);
+                }
+            }
+        }
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            if let Some(put) = self.put.as_ref().and_then(|put| put.try_recv().ok()) {
+                // `SaidNo`: to Windows' own question, for a file too large for the bin.
+                let problem = if let Err(NotPut::Refused(why)) = put { why } else { String::new() };
+                host.ui.set_text(NAMES.problem, &problem);
+                self.put = None;
+            }
+        }
+    }
+}
+
 /// Recipe "How does my window open where the user left it?": what
 /// `main.rs` starts the window with.
 pub fn window_options() -> StartOptions {
@@ -518,8 +654,18 @@ pub mod zoom {
     use crate::AppState;
     use crate::ui::zoom_page::{Handler, NAMES, PAGE};
 
-    #[derive(Default)]
-    pub struct ZoomPage;
+    /// A part of the program with a zoom of its own, on every page.
+    const FILES: ZoomPart = ZoomPart::new("files");
+
+    pub struct ZoomPage {
+        zoom: ZoomFollower,
+    }
+
+    impl Default for ZoomPage {
+        fn default() -> ZoomPage {
+            ZoomPage { zoom: ZoomFollower::new(FILES) }
+        }
+    }
 
     impl Page<AppState> for ZoomPage {
         const PAGE: &'static BuiltPage = &PAGE;
@@ -527,16 +673,17 @@ pub mod zoom {
 
         fn show(&mut self, host: &mut Host<AppState>) {
             host.ui.set_items(NAMES.names, &(1..=100).map(|at| Item::Value(ItemValue::Str(format!("notes_{at}.md")))).collect::<Vec<Item>>()).expect("each name once");
-            if let Some(zoom) = host.app.files_zoom {
-                host.ui.runtime.set_prop_instant(NAMES.files, prop::ZOOM, zoom);
-            }
+            self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
         }
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
-            if let (Handler::FilesZoomed, EventKind::Zoom { to, .. }) = (event.handler, event.kind) {
-                host.ui.runtime.set_prop(NAMES.files, prop::ZOOM, to);
-                host.app.files_zoom = Some(to);
-            }
+            match event.handler {
+                Handler::FilesZoomed => host.app.settings.zoom.take(FILES, event.kind, WheelStep::default()),
+            };
+        }
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.files]);
         }
     }
 }
@@ -3700,6 +3847,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    /// A thread's answer shows in the next frame.
+    #[test]
+    fn a_page_shows_what_its_thread_found() {
+        const THINKING: ui::thinking_page::Names = ui::thinking_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(crate::thinking::ThinkingPage::default());
+        let_the_slides_end(&mut program);
+        program.tap(THINKING.think, 1.0);
+        let started: std::time::Instant = std::time::Instant::now();
+        while program.ui().text_of(THINKING.computers_move) != Some("e4") {
+            assert!(started.elapsed().as_secs() < 10, "the answer never shows");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            frame(&mut program, 0.016);
+        }
+    }
+
+    /// The question says whether the file can be got back. The test goes no
+    /// further: the bin is that of the PC it runs on.
+    #[test]
+    fn a_delete_asks_first() {
+        const DELETE: ui::delete_page::Names = ui::delete_page::NAMES;
+        let mut program: Program<AppState> = started();
+        let level: std::path::PathBuf = std::env::temp_dir().join("moon.level");
+        program.go(crate::delete::DeletePage::new(level.clone()));
+        let_the_slides_end(&mut program);
+        program.tap(DELETE.delete, 1.0);
+        let words: &str = if turbodot::recycle_bin::keeps(&level) { "Delete it?" } else { "Delete it for good?" };
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(DELETE.words), Some(words));
+        assert!(program.ui().layout().expect("laid out").rect(DELETE.yes).h > Epx::ZERO, "with its button");
+    }
+
     /// Each row's bar is as long as its item says, and one item handed
     /// again moves its own bar there.
     #[test]
@@ -4436,7 +4615,7 @@ mod tests {
     fn a_list_zooms_with_the_wheel() {
         const ZOOM: ui::zoom_page::Names = ui::zoom_page::NAMES;
         let mut program: Program<AppState> = started();
-        program.go(ZoomPage);
+        program.go(ZoomPage::default());
         let_the_slides_end(&mut program);
         let row_height = |program: &mut Program<AppState>| -> f32 {
             for _ in 0..20 {
@@ -4452,14 +4631,18 @@ mod tests {
         assert_eq!(row_height(&mut program), 24.0);
         let on_the_list: PointEpx = PointEpx::new(100.0, 200.0);
         assert!(program.wheel(on_the_list, 1.0, Mods::CTRL));
-        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "a tenth higher");
+        assert!((row_height(&mut program) - 24.96).abs() < 0.01, "a notch higher");
         program.wheel(PointEpx::new(400.0, 200.0), 1.0, Mods::CTRL);
-        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "beside the list nothing zooms");
+        assert!((row_height(&mut program) - 24.96).abs() < 0.01, "beside the list nothing zooms");
         program.back();
         let_the_slides_end(&mut program);
-        program.go(ZoomPage);
+        program.go(ZoomPage::default());
         let_the_slides_end(&mut program);
-        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "as it was left");
+        assert!((row_height(&mut program) - 24.96).abs() < 0.01, "as it was left");
+        let file: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_tour_settings_{}.json", std::process::id()));
+        program.app().settings.write(&file).expect("the settings are written");
+        assert_eq!(crate::kept::Settings::read(&file).zoom, program.app().settings.zoom, "for the next start too");
+        let _ = std::fs::remove_file(&file);
         program.hover(on_the_list);
         program.key(Key::Char('0'), Mods::CTRL);
         assert_eq!(row_height(&mut program), 24.0);

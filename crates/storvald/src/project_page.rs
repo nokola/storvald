@@ -65,7 +65,7 @@ use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
-use crate::zoom_levels::{ZoomFollower, ZoomPart};
+use crate::zoom_parts;
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming};
 use jumps::Jumps;
@@ -393,8 +393,8 @@ impl ProjectPage {
     pub fn new(left: OpenProject) -> ProjectPage {
         ProjectPage {
             folder: left.folder.clone(),
-            tree_zoom: ZoomFollower::new(ZoomPart::ProjectTree),
-            tabs_zoom: ZoomFollower::new(ZoomPart::Tabs),
+            tree_zoom: ZoomFollower::new(zoom_parts::PROJECT_TREE),
+            tabs_zoom: ZoomFollower::new(zoom_parts::TABS),
             ai_folders: AiFolders { project: left.folder.clone(), system: None },
             todos_before: left.todo_files.clone(),
             done_todos: left.done_todo_files.iter().cloned().collect(),
@@ -767,7 +767,7 @@ impl ProjectPage {
         if !self.is_in_view || !ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) {
             self.watch = None;
         } else {
-            let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.claude_folder.clone(), host.app.wake.clone()));
+            let watch: &SessionWatch = self.watch.get_or_insert_with(|| SessionWatch::start(programs.clone(), self.folder.clone(), host.app.claude_folder.clone(), host.waker()));
             if host.device.rest_secs() < 1.0 {
                 watch.set_away(false);
             }
@@ -1871,8 +1871,8 @@ impl Page<AppState> for ProjectPage {
     /// and the page says what the settings now ask for.
     fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
-        self.tree_zoom.follow_at_once(host, &[NAMES.side]);
-        if let Some(level) = self.tabs_zoom.due(host.app) {
+        self.tree_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.side]);
+        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips_instant(NAMES.panes, prop::ZOOM, level);
         }
         self.show_own_sources(host);
@@ -1896,8 +1896,8 @@ impl Page<AppState> for ProjectPage {
             self.show_rows(host);
             self.show_open_files(host);
         }
-        self.tree_zoom.follow(host, &[NAMES.side]);
-        if let Some(level) = self.tabs_zoom.due(host.app) {
+        self.tree_zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.side]);
+        if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
         }
         self.follow_naming(host);
@@ -2219,8 +2219,8 @@ impl Page<AppState> for ProjectPage {
             }
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::PaneKept(_) => {}
-            Handler::TreeZoomed => host.app.take_zoom(ZoomPart::ProjectTree, event.kind),
-            Handler::TabsZoomed(_) => host.app.take_zoom(ZoomPart::Tabs, event.kind),
+            Handler::TreeZoomed => host.app.take_zoom(zoom_parts::PROJECT_TREE, event.kind),
+            Handler::TabsZoomed(_) => host.app.take_zoom(zoom_parts::TABS, event.kind),
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.

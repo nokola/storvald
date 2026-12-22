@@ -50,7 +50,7 @@ View settingsPage .SlidingPage background=$back {
             // While the program an update replaced is kept beside this one.
             Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
             // How large each part of Storvald shows. Ctrl and the wheel over a
-            // part does the same (`src/zoom_levels.rs`).
+            // part does the same (`src/zoom_parts.rs`).
             Column width=520, spacing=4 {
                 Label zoomTitle text="Zoom", font_size=15, font_color=$ink
                 Label zoomAbout text="You can also hold Ctrl and turn the mouse wheel over a part", width=fill, wrap=true, font_size=13, font_color=$dim

@@ -14,7 +14,7 @@
 // title bar stays in reach.
 //
 // Ctrl and the wheel over the tabs zooms these and those of every project's
-// panes (`src/zoom_levels.rs`).
+// panes (`src/zoom_parts.rs`).
 uses "look.gogo"
 uses "on_off_switch.gogo"
 

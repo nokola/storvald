@@ -10,17 +10,17 @@
 //! hands the loop one object that implements [`Hooks`]; every hook has a
 //! default that does nothing.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Instant;
 
 use gogo_ui::{Key, Locale, Mods};
 use gogo_wgpu::UiRenderer;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event_loop::{EventLoop, EventLoopProxy};
 use winit::window::Window;
 
 use crate::app::App;
 use crate::android::{InsetsReading, PlatformEvent, PlatformTouch};
+pub use crate::Waker;
 #[cfg(feature = "ads")]
 use crate::AdEvent;
 #[cfg(feature = "billing")]
@@ -509,33 +509,5 @@ impl<A: App> Cx<'_, A> {
     /// Back to the OS's own px per epx after `set_window_size_epx`.
     pub fn drop_desktop_epx_scale(&mut self) {
         self.screen.set_desktop_density_override(None);
-    }
-}
-
-/// Wakes the loop from any thread: the loop draws a frame.
-///
-/// A wake before the loop runs (`Loop::run`) does nothing: its first frame
-/// comes by itself.
-#[derive(Clone, Debug, Default)]
-pub struct Waker(Arc<OnceLock<EventLoopProxy<()>>>);
-
-impl Waker {
-    pub fn wake(&self) {
-        if let Some(event_loop) = self.0.get() {
-            // An error: the loop has ended.
-            let _ = event_loop.send_event(());
-        }
-    }
-
-    /// From here on every clone of this waker wakes `event_loop`.
-    pub(crate) fn wake_this(&self, event_loop: &EventLoop<()>) {
-        // An error: it has one already. A loop runs once.
-        let _ = self.0.set(event_loop.create_proxy());
-    }
-
-    /// Whether there is a loop to wake. None is there in a test's loop,
-    /// which never runs.
-    pub(crate) fn has_a_loop(&self) -> bool {
-        self.0.get().is_some()
     }
 }

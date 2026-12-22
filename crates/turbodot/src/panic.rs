@@ -75,6 +75,31 @@ pub fn install_panic_hook(crash_file: PathBuf) {
     }));
 }
 
+/// Has every panic of this program leave its note in `crash_file`: when, the
+/// message, its place in the code and the way there. The panic then goes on as
+/// it would: one of the main thread ends the program, one of another thread
+/// that thread alone.
+///
+/// Needed on a PC, where a window's program has no console to print it on: the
+/// window was gone, and nothing said why. `turbodot::start` calls it with
+/// `crash.txt` in the program's data folder; `turbodot::take_crash_note` reads
+/// it at the next start.
+///
+/// A panic that is caught (`catch_panic`) leaves none.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn note_panics(crash_file: PathBuf) {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if CATCHING.with(|c| c.get()) == 0 {
+            let thread = std::thread::current();
+            let lost: &str = if GPU_DEVICE_LOST.load(Ordering::SeqCst) { "The GPU's driver had lost the device.\n" } else { "" };
+            let report: String = format!("{}, thread '{}'\n{lost}{info}\n\n{}", crate::notes_on_disk::now_in_words(), thread.name().unwrap_or("unnamed"), std::backtrace::Backtrace::force_capture());
+            let _ = std::fs::write(&crash_file, report);
+        }
+        default_hook(info);
+    }));
+}
+
 /// Hands `message` to the tombstone the coming abort writes (bionic's
 /// `android_set_abort_message`, API 21+).
 ///
@@ -100,4 +125,38 @@ fn set_abort_message(message: &str) {
     }
     #[cfg(not(target_os = "android"))]
     let _ = message;
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// The variable that has this test, started again as a program of its own,
+    /// panic: a hook is the whole program's, and would hear the other tests.
+    const PANICS_INTO: &str = "TURBODOT_TEST_PANICS_INTO";
+
+    /// Red when a crash leaves no note, or one that does not say what and
+    /// where; and when a panic that is caught leaves one.
+    #[test]
+    fn a_crash_leaves_its_note() {
+        if let Some(file) = std::env::var_os(PANICS_INTO).map(PathBuf::from) {
+            note_panics(file.clone());
+            assert!(catch_panic(|| panic!("a driver said no")).is_err());
+            assert!(!file.exists(), "nothing ended");
+            let fell = std::thread::Builder::new().name("boss".to_string()).spawn(|| panic!("the boss fell off the map")).expect("a thread");
+            assert!(fell.join().is_err());
+            return;
+        }
+        let folder: PathBuf = std::env::temp_dir().join(format!("turbodot_panic_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file: PathBuf = folder.join("crash.txt");
+        let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "panic::tests::a_crash_leaves_its_note"]).env(PANICS_INTO, &file).output().expect("the test starts again");
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+        let note: String = std::fs::read_to_string(&file).expect("its note");
+        let place: &str = if cfg!(windows) { "src\\panic.rs:" } else { "src/panic.rs:" };
+        assert!(["thread 'boss'", "the boss fell off the map", place].iter().all(|part| note.contains(part)), "{note}");
+        let _ = std::fs::remove_dir_all::<&Path>(&folder);
+    }
 }

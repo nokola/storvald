@@ -12,7 +12,7 @@ use storvald::AppState;
 use storvald::session_watch::SessionWatch;
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
-use turbodot::Program;
+use turbodot::{Program, Waker};
 use turbodot::prelude::ItemKey;
 use turbodot::gogo::{Kind, PointEpx, RectEpx, TextMeasure};
 use turbodot::prelude::{Epx, PageUi, PxPerEpx};
@@ -301,7 +301,7 @@ fn a_change_wakes_the_window() {
     let programs: Arc<StandIn> = Arc::new(StandIn { has_claude: true, ..StandIn::default() });
     programs.set_live(&[(1, "a", None, "busy", &folder)]);
     let (woken, wakes) = std::sync::mpsc::channel();
-    let watch: SessionWatch = SessionWatch::start(programs.clone(), folder.clone(), None, Some(Arc::new(move || woken.send(()).expect("the test waits"))));
+    let watch: SessionWatch = SessionWatch::start(programs.clone(), folder.clone(), None, Waker::new(move || woken.send(()).expect("the test waits")));
     let wait = |seconds: u64| wakes.recv_timeout(std::time::Duration::from_secs(seconds));
     assert!(wait(20).is_ok(), "the first list");
     assert_eq!(watch.take().map(|look| look.live.len()), Some(1));

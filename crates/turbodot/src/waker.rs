@@ -1,0 +1,58 @@
+//! `Waker`: what a thread wakes the window with.
+
+use std::sync::{Arc, OnceLock};
+
+/// Wakes the program's loop from any thread: the window draws a frame, and
+/// each page's `frame` is called.
+///
+/// Needed because a window draws nothing while nothing changes: news that a
+/// page's own thread brings (a file that was read, an answer of a server)
+/// would show at the next move of the mouse. A page takes one with
+/// `host.waker()`, and its thread calls `wake` when it has something:
+///
+/// ```text
+/// let (found, waker) = (self.found.clone(), host.waker());
+/// std::thread::spawn(move || {
+///     *found.lock().unwrap() = Some(look_for_it());
+///     waker.wake();
+/// });
+/// ```
+///
+/// A wake before the loop runs (`Loop::run`) does nothing: its first frame
+/// comes by itself. Nor does one in a program with no window.
+#[derive(Clone, Default)]
+pub struct Waker(Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>);
+
+impl Waker {
+    /// One that calls `wake`, for a test that counts how often it is woken.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
+        let waker: Waker = Waker::default();
+        waker.wake_with(wake);
+        waker
+    }
+
+    pub fn wake(&self) {
+        if let Some(wake) = self.0.get() {
+            wake();
+        }
+    }
+
+    /// From here on every clone of this waker wakes the loop that `wake` does.
+    pub(crate) fn wake_with(&self, wake: impl Fn() + Send + Sync + 'static) {
+        // An error: it has one already. A loop runs once.
+        let _ = self.0.set(Box::new(wake));
+    }
+
+    /// Whether there is a loop to wake. None is there in a test's loop, which
+    /// never runs.
+    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    pub(crate) fn has_a_loop(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
+impl std::fmt::Debug for Waker {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Waker({})", if self.0.get().is_some() { "a loop runs" } else { "no loop yet" })
+    }
+}

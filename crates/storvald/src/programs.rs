@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use turbodot::recycle_bin::{self, NotPut};
+
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
 use crate::needed::{self, Needed};
 use crate::own_build;
@@ -308,11 +310,14 @@ impl Programs for OsPrograms {
     }
 
     fn has_bin(&self, place: &Path) -> bool {
-        crate::file_names::has_bin(place)
+        recycle_bin::keeps(place)
     }
 
     fn put_in_bin(&self, place: &Path) -> Result<(), String> {
-        crate::file_names::put_in_bin(place)
+        recycle_bin::put(place).map_err(|why| match why {
+            NotPut::SaidNo => String::new(),
+            NotPut::Refused(why) => format!("Storvald can't delete it: {why}."),
+        })
     }
 
     fn delete_for_good(&self, place: &Path) -> Result<(), String> {

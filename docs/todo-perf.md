@@ -1941,6 +1941,14 @@ ideas, and what the code says:
     a frame of a page that slides +0.24 %, 7 instructions: all of both in
     `memcmp`. The run before had won the first by the same chance. Nothing to
     repair.
+  - RED 2026-12-22, GitHub's run of `6f1f618a` (Back and Ctrl+F in the docs, a
+    double click needs one place), against `149191e8`: a splitter's bar dragged
+    one step +0.53 % (7,764,968 to 7,806,184), a Dock's bar +0.60 % (8,630,584
+    to 8,682,323): the counts both had until `393a7dd`. The compiler makes the
+    `find` in `splitter::bar_of_pane` a function of its own again (+39,520),
+    which `393a7dd` had inside `Lay::pane_slot`. The push changed neither.
+    PENDING - in PF17's pass: two plain loops there in place of the chain, so
+    it does not go by chance, measured.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

@@ -29,7 +29,7 @@ use crate::on_off_switch;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
 use crate::ui::chat_page::{Handler, NAMES, PAGE};
-use crate::zoom_levels::{ZoomFollower, ZoomPart};
+use crate::zoom_parts;
 
 /// How long a page that is made waits for its chat: a short one is read in a
 /// millisecond, and the pane opens with its words in it.
@@ -203,7 +203,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
+        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -601,11 +601,11 @@ impl Page<AppState> for ChatPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.zoom.follow_at_once(host, &[NAMES.chat]);
+        self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.zoom.follow(host, &[NAMES.chat]);
+        self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
         self.take_read(host, Duration::ZERO);
         self.take_pasted(host);
         self.follow(host);
@@ -719,7 +719,7 @@ impl Page<AppState> for ChatPage {
                     host.platform.open_url(page);
                 }
             }
-            Handler::ChatZoomed => host.app.take_zoom(ZoomPart::AiSessions, event.kind),
+            Handler::ChatZoomed => host.app.take_zoom(zoom_parts::AI_SESSIONS, event.kind),
             Handler::SendPressed => {
                 self.send(host);
                 host.focus(NAMES.prompt);

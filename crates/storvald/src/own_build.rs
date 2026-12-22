@@ -26,7 +26,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::claude_code::{ProgramStart, is_in_project, left_out_of, own_variables};
 use crate::needed::program_on_pc;
 use crate::programs::Programs;
-use crate::session_watch::Wake;
+use turbodot::Waker;
 use crate::update::OwnProgram;
 
 /// The cargo profile Storvald builds itself with (the workspace's
@@ -390,9 +390,9 @@ pub struct OwnBuild {
 
 impl OwnBuild {
     /// Follows the sources in `folder`, built by `own` on a thread of its
-    /// own: by itself with `is_auto`, else at a press on Build. `wake` has
+    /// own: by itself with `is_auto`, else at a press on Build. `waker` has
     /// the window draw a frame when what it shows changed.
-    pub fn new(folder: &Path, own: Arc<dyn OwnProgram>, programs: Option<Arc<dyn Programs>>, is_auto: bool, wake: Option<Wake>) -> Arc<OwnBuild> {
+    pub fn new(folder: &Path, own: Arc<dyn OwnProgram>, programs: Option<Arc<dyn Programs>>, is_auto: bool, waker: Waker) -> Arc<OwnBuild> {
         let (to_thread, asks): (Sender<Ask>, Receiver<Ask>) = mpsc::channel();
         let build: Arc<OwnBuild> = Arc::new(OwnBuild {
             folder: folder.to_path_buf(),
@@ -406,7 +406,7 @@ impl OwnBuild {
         });
         let thread: Arc<OwnBuild> = build.clone();
         // An error: the OS has no thread to give, and nothing is built.
-        let _ = std::thread::Builder::new().name("storvald-own-build".to_string()).spawn(move || thread.work(&*own, &asks, wake.as_ref()));
+        let _ = std::thread::Builder::new().name("storvald-own-build".to_string()).spawn(move || thread.work(&*own, &asks, &waker));
         build
     }
 
@@ -479,7 +479,7 @@ impl OwnBuild {
     }
 
     /// Changes the look and tells the window, when it is another one now.
-    fn show(&self, wake: Option<&Wake>, change: impl FnOnce(&mut BuildLook)) {
+    fn show(&self, waker: &Waker, change: impl FnOnce(&mut BuildLook)) {
         {
             let mut look: MutexGuard<'_, BuildLook> = self.look_mut();
             let before: BuildLook = look.clone();
@@ -489,19 +489,17 @@ impl OwnBuild {
             }
         }
         self.has_news.store(true, Ordering::Release);
-        if let Some(wake) = wake {
-            wake();
-        }
+        waker.wake();
     }
 
     /// Builds what changed, by itself or at a press, until `stop` or the
     /// program's end.
-    fn work(&self, own: &dyn OwnProgram, asks: &Receiver<Ask>, wake: Option<&Wake>) {
+    fn work(&self, own: &dyn OwnProgram, asks: &Receiver<Ask>, waker: &Waker) {
         let was_behind: bool = self.changed_since_the_program(own).next().is_some();
-        self.show(wake, |look| look.was_behind = Some(was_behind));
+        self.show(waker, |look| look.was_behind = Some(was_behind));
         let mut due: Due = Due::default();
         loop {
-            let wait: Option<Duration> = self.wait(&due, wake);
+            let wait: Option<Duration> = self.wait(&due, waker);
             let ask: Option<Ask> = match wait {
                 Some(Duration::ZERO) => None,
                 Some(wait) => match asks.recv_timeout(wait) {
@@ -516,14 +514,14 @@ impl OwnBuild {
             };
             match ask {
                 Some(ask) => self.hear(ask, &mut due, own),
-                None => self.build(&mut due, own, wake),
+                None => self.build(&mut due, own, waker),
             }
         }
     }
 
     /// Shows what is due, and says how long it waits: `Some`, then look
     /// again; zero, build it now; `None`, until the next ask.
-    fn wait(&self, due: &Due, wake: Option<&Wake>) -> Option<Duration> {
+    fn wait(&self, due: &Due, waker: &Waker) -> Option<Duration> {
         let rested: Duration = due.changed_at.map_or(Duration::MAX, |at| at.elapsed());
         let is_auto_due: bool = !due.is_nothing() && !due.has_failed && self.is_auto.load(Ordering::Acquire);
         let mut is_waiting_for_claude: bool = false;
@@ -541,7 +539,7 @@ impl OwnBuild {
             Some(wait)
         };
         let changes: usize = due.count();
-        self.show(wake, |look| {
+        self.show(waker, |look| {
             (look.is_building, look.changes, look.is_waiting_for_claude) = (wait.is_some(), changes, is_waiting_for_claude);
             // The errors were of the sources as they were.
             if !due.has_failed {
@@ -585,7 +583,7 @@ impl OwnBuild {
 
     /// Builds what is due and waits for the build. Its changes stay due when
     /// it was stopped or failed.
-    fn build(&self, due: &mut Due, own: &dyn OwnProgram, wake: Option<&Wake>) {
+    fn build(&self, due: &mut Due, own: &dyn OwnProgram, waker: &Waker) {
         let building: Due = std::mem::take(due);
         self.is_build_stopped.store(false, Ordering::Release);
         // Turned off since `wait` read it.
@@ -594,7 +592,7 @@ impl OwnBuild {
             return;
         }
         let changes: usize = building.count();
-        self.show(wake, |look| (look.is_building, look.changes, look.is_waiting_for_claude) = (true, changes, false));
+        self.show(waker, |look| (look.is_building, look.changes, look.is_waiting_for_claude) = (true, changes, false));
         let is_ended = || self.is_build_stopped.load(Ordering::Acquire) || self.is_stopped.load(Ordering::Acquire);
         let outcome: Result<Option<usize>, String> = own.build(&self.folder, &is_ended).and_then(|built| {
             let changes: usize = own.built_at().map_or(1, |since| changed_since(&self.folder, &built.sources, since).count());
@@ -608,7 +606,7 @@ impl OwnBuild {
             *due = Due { is_pressed: false, has_failed: !was_stopped, ..building };
         }
         let changes: usize = due.count();
-        self.show(wake, |look| {
+        self.show(waker, |look| {
             (look.is_building, look.changes) = (false, changes);
             match outcome {
                 Ok(ready) => (look.ready, look.failed) = (ready, None),
@@ -728,7 +726,7 @@ mod tests {
     /// A build of the folder of `own`, once it knows whether the running
     /// program is older than the sources.
     fn begun(own: &Arc<StandIn>) -> Arc<OwnBuild> {
-        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, None);
+        let build: Arc<OwnBuild> = OwnBuild::new(&own.folder, own.clone(), None, true, Waker::default());
         let began: Instant = Instant::now();
         while !build.take_news() {
             assert!(began.elapsed() < Duration::from_secs(10), "it looks");

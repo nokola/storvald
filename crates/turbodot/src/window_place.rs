@@ -189,16 +189,15 @@ impl KeptWindowPlace {
     }
 
     /// Writes where `window` is into the file, if it is elsewhere than
-    /// the file says: into a file beside it first, then in its place.
+    /// the file says (`write_whole`).
     pub(crate) fn write(&mut self, window: &Window) {
         self.note(window);
         if self.now == self.written {
             return;
         }
         let Some(place) = self.now else { return };
-        let beside: PathBuf = self.file.with_extension("tmp");
         let json: String = serde_json::to_string(&place).expect("three plain fields");
-        match std::fs::write(&beside, json).and_then(|()| std::fs::rename(&beside, &self.file)) {
+        match crate::write_whole(&self.file, json) {
             Ok(()) => self.written = self.now,
             Err(why) => log::warn!("TURBODOT_WINDOW its place is not kept: {why}"),
         }

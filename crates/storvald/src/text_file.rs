@@ -129,6 +129,7 @@ pub fn write_text(path: &Path, text: &str, encoding: Encoding) -> Result<Stamp, 
         // Before it moves: what another program writes after is not ours.
         let stamp: Option<Stamp> = Stamp::of(&beside);
         put_in_place(&beside, &path, old.is_some())?;
+        turbodot::flush_soon(&path);
         stamp.ok_or_else(|| std::io::ErrorKind::NotFound.into())
     };
     in_its_place()

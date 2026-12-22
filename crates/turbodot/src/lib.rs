@@ -165,7 +165,8 @@
 //! default) loads the web pictures a page's Markdown names
 //! (`![words](https://…)`) with a web client of its own certificates,
 //! its key exchange post-quantum (`aws-lc-rs`, a C library built with
-//! the program); without it they show their words.
+//! the program); without it they show their words. `recycle_bin` (on by
+//! default) is the PC's bin for what a person deletes ([`recycle_bin`]).
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
@@ -298,9 +299,13 @@ pub mod gpu_wait;
 pub mod hooks;
 #[cfg(feature = "ui")]
 mod language;
+#[cfg(all(feature = "window", not(target_os = "android")))]
+mod notes_on_disk;
 pub mod orientation;
 #[cfg(feature = "ui")]
 mod page;
+#[cfg(all(feature = "recycle_bin", not(target_os = "android")))]
+pub mod recycle_bin;
 #[cfg(feature = "ui")]
 mod page_with_files;
 #[cfg(feature = "ui")]
@@ -342,6 +347,12 @@ mod text_pictures;
 pub mod start_options;
 #[cfg(feature = "ui")]
 mod title_bar;
+#[cfg(feature = "ui")]
+mod waker;
+#[cfg(feature = "ui")]
+mod whole_file;
+#[cfg(feature = "ui")]
+mod zoom_levels;
 #[cfg(feature = "window")]
 mod window_color;
 #[cfg(all(feature = "window", not(target_os = "android")))]
@@ -400,6 +411,14 @@ pub use app::{App, AppHost, AppPlatform};
 pub use device_facts::{DeviceFacts, DeviceRef, FixedDeviceFacts, LocalDate, Os};
 #[cfg(feature = "ui")]
 pub use language::Language;
+#[cfg(all(feature = "window", not(target_os = "android")))]
+pub use notes_on_disk::take_crash_note;
+#[cfg(feature = "ui")]
+pub use waker::Waker;
+#[cfg(feature = "ui")]
+pub use whole_file::{flush_soon, write_whole};
+#[cfg(feature = "ui")]
+pub use zoom_levels::{WheelStep, ZoomFollower, ZoomLevels, ZoomPart};
 #[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
@@ -438,7 +457,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomFollower, ZoomLevels, ZoomPart};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};

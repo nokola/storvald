@@ -120,13 +120,11 @@ impl FilePage {
     fn look_for_handler(&mut self, host: &Host<AppState>, name: String) -> Result<Option<&NamePlace>, ()> {
         if self.names.handler.as_ref().is_none_or(|looked| looked.name != name) {
             let (to_page, found) = mpsc::channel();
-            let (project, page, handler, wake): (PathBuf, String, String, _) = (self.folder.clone(), self.path.clone(), name.clone(), host.app.wake.clone());
+            let (project, page, handler, waker): (PathBuf, String, String, _) = (self.folder.clone(), self.path.clone(), name.clone(), host.waker());
             // An error: the OS has no thread to give, and nothing is found.
             let _ = std::thread::Builder::new().name("storvald-handler".to_string()).spawn(move || {
                 let _ = to_page.send(rust_handlers::find(&project, &page, &handler));
-                if let Some(wake) = wake {
-                    wake();
-                }
+                waker.wake();
             });
             self.names.handler = Some(HandlerLooked { name, found: Err(found), is_gone_to: false });
         }

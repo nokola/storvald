@@ -9,7 +9,7 @@
 
 use std::any::{Any, TypeId};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -112,15 +112,10 @@ impl SavedPages {
         std::fs::read_to_string(path).map(SavedPages)
     }
 
-    /// Writes the saved pages to the file `path`: to a file beside it
-    /// first (`.tmp`), then in its place.
-    ///
-    /// Needed so the OS ending the program in the middle of the write
-    /// leaves the file before it, whole, never half of one.
+    /// Writes the saved pages to the file `path` (`write_whole`): the OS can
+    /// end the program in the middle of it.
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        let beside: PathBuf = path.with_extension("tmp");
-        std::fs::write(&beside, self.0.as_bytes())?;
-        std::fs::rename(&beside, path)
+        crate::write_whole(path, &self.0)
     }
 }
 

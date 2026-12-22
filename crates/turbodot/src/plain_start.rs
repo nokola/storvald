@@ -36,6 +36,10 @@ impl StartOptions {
 /// the user's folder for app data, in a folder named `options.title`:
 /// `%LOCALAPPDATA%\<title>` on Windows.
 ///
+/// That folder also gets `crash.txt`, the note of a crash
+/// (`take_crash_note`), and `log.txt`, what the program and TurboDot warned of
+/// in this run, unless the program set a logger of its own first.
+///
 /// WARNING: call it on the program's main thread; it does not return
 /// before the window is closed. A PC with no GPU the engine can draw with
 /// keeps the window on `options.background`.
@@ -64,6 +68,10 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
         let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
         let data_dir: PathBuf = options.data_folder.clone().unwrap_or_else(|| app_data_dir(&options.title));
         let _ = std::fs::create_dir_all(&data_dir);
+        crate::panic::note_panics(data_dir.join(crate::notes_on_disk::CRASH_FILE));
+        crate::notes_on_disk::log_to_folder(&data_dir);
+        let mut program: Program<A> = program;
+        program.add_symbol_font();
         Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, hooks).run(event_loop);
     }
     Ok(())

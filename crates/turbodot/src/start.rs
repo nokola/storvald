@@ -920,6 +920,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             let readings = ScreenReadings { size_px: shot.size, density: PxPerDp(shot.px_per_epx.0), set_orientation: SetOrientation::Sensor, insets: None };
             screen_service.set_notch_simulation(None, edges, &readings);
         }
+        let wake: Waker = ui.program.waker();
         let mut app = Loop {
             hooks,
             device,
@@ -962,7 +963,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             idle_wait: false,
             idle_piece_at: None,
             redrawn_at: Instant::now(),
-            wake: Waker::default(),
+            wake,
             reader: None,
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
@@ -1008,7 +1009,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// `Cx::waker`.
     pub fn run(mut self, event_loop: EventLoop<()>) {
         // Before the GPU's start: its thread wakes the loop with it.
-        self.wake.wake_this(&event_loop);
+        self.wake.wake_with(wakes(&event_loop));
         // First of the work: the driver's slow start runs while the
         // window is made.
         self.start_gpu_before_window();
@@ -3147,25 +3148,13 @@ impl TouchRun {
     }
 }
 
-/// Picks the event loop's control flow for the time between two frames.
-///
-/// Needed because winit's Android loop delivers no redraw while the
-/// activity is paused, and under `ControlFlow::Poll` it then polls with a
-/// zero timeout for as long as the app stays in the background: the main
-/// thread kept a CPU core 100 % busy with the app off screen — a warm
-/// phone and a draining battery (OnePlus A0001, 499 of 500 CPU ticks in
-/// 5 s). Under `Wait` the loop sleeps until
-/// Android sends a lifecycle or window command, a new surface included.
-///
-/// `Wait` does NOT slow an Android frame: every `Loop::redraw` ends in
-/// `request_redraw`, and winit polls without waiting while a redraw is
-/// pending and the activity runs.
-///
-/// `wake_at` (`Loop::wake_at`): a frame that could not draw is tried
-/// again then (`DrawRetry`), where `Loop::redraw` skips its
-/// `request_redraw` and `new_events` asks for the redraw at that time;
-/// or a PC's waiting loop does the state's next piece of idle work then.
-///
+/// What wakes `event_loop` from any thread (`Waker`).
+fn wakes(event_loop: &EventLoop<()>) -> impl Fn() + Send + Sync + 'static {
+    let loop_of_window = event_loop.create_proxy();
+    // An error: the loop has ended.
+    move || _ = loop_of_window.send_event(())
+}
+
 /// Whether the GPU's thread wakes the loop when it is done.
 ///
 /// Needed because a loop that the thread does not wake has to turn
@@ -3193,6 +3182,25 @@ fn draws_inside_resize_step(is_windows: bool, gpu_frames_drawn: u64) -> bool {
     is_windows && gpu_frames_drawn > 0
 }
 
+/// Picks the event loop's control flow for the time between two frames.
+///
+/// Needed because winit's Android loop delivers no redraw while the
+/// activity is paused, and under `ControlFlow::Poll` it then polls with a
+/// zero timeout for as long as the app stays in the background: the main
+/// thread kept a CPU core 100 % busy with the app off screen — a warm
+/// phone and a draining battery (OnePlus A0001, 499 of 500 CPU ticks in
+/// 5 s). Under `Wait` the loop sleeps until
+/// Android sends a lifecycle or window command, a new surface included.
+///
+/// `Wait` does NOT slow an Android frame: every `Loop::redraw` ends in
+/// `request_redraw`, and winit polls without waiting while a redraw is
+/// pending and the activity runs.
+///
+/// `wake_at` (`Loop::wake_at`): a frame that could not draw is tried
+/// again then (`DrawRetry`), where `Loop::redraw` skips its
+/// `request_redraw` and `new_events` asks for the redraw at that time;
+/// or a PC's waiting loop does the state's next piece of idle work then.
+///
 /// Returns `WaitUntil` for a time to wake at, `Wait` on Android and for
 /// a desktop idle wait, `Poll` otherwise.
 fn control_flow_between_frames(on_android: bool, idle_wait: bool, wake_at: Option<Instant>) -> ControlFlow {
@@ -4948,16 +4956,33 @@ pub(crate) mod tests {
         let kept: Arc<std::sync::Mutex<Option<Waker>>> = Arc::default();
         let app: Loop<(), KeepsWaker> = Loop::new(Arc::new(KeepsClipboard::default()), StartOptions { hears_earlier_runs: false, ..StartOptions::default() }, test_program(), KeepsWaker(kept.clone()));
         let waker: Waker = kept.lock().unwrap().take().expect("`started` ran");
+        let of_the_program: Waker = app.ui.program.waker();
         waker.wake();
+        of_the_program.wake();
         let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
-        app.wake.wake_this(&event_loop);
-        std::thread::spawn(move || waker.wake()).join().expect("the thread ends");
+        app.wake.wake_with(wakes(&event_loop));
+        std::thread::spawn(move || {
+            waker.wake();
+            of_the_program.wake();
+        }).join().expect("the thread ends");
         let mut counts: Counts = Counts::default();
         let started: Instant = Instant::now();
-        while counts.0 == 0 && started.elapsed() < Duration::from_secs(10) {
+        while counts.0 < 2 && started.elapsed() < Duration::from_secs(10) {
             let _ = event_loop.pump_app_events(Some(Duration::from_millis(50)), &mut counts);
         }
-        assert_eq!(counts.0, 1, "the wake before the loop did nothing, the one after it came");
+        assert_eq!(counts.0, 2, "those before the loop did nothing, those after it came");
+    }
+
+    /// Red when the PC's own font of signs is not found: "a → b" then shows an
+    /// empty box.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_pc_has_the_signs_a_page_font_lacks() {
+        let mut program: Program<()> = test_program();
+        let has_arrow = |program: &Program<()>| program.assets.text.borrow_mut().has_glyph('→');
+        assert!(!has_arrow(&program));
+        assert!(program.add_symbol_font() && has_arrow(&program));
+        assert!(program.add_symbol_font(), "once is enough");
     }
 
     /// The GPU's thread wakes a loop that has a waker. A scripted run

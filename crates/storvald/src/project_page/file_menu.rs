@@ -13,7 +13,7 @@ use turbodot::prelude::*;
 use super::ProjectPage;
 use crate::AppState;
 use crate::file_icons::icon_of;
-use crate::file_names::{BIN, Made, is_free, make, on_disk, path_named, rename, renamed, renamed_in_layout, stem_len};
+use crate::file_names::{Made, is_free, make, on_disk, path_named, rename, renamed, renamed_in_layout, stem_len};
 use crate::file_page::{FilePage, PlaceLeft};
 use crate::project_files::{folder_of, is_in};
 use crate::side_rows::{List, RowKey, SideRow};
@@ -379,8 +379,9 @@ impl ProjectPage {
         let place: PathBuf = self.folder.join(&path);
         let is_for_good: bool = !programs.has_bin(&place);
         let (name, is_folder): (&str, bool) = (name_of(&path), place.is_dir());
+        let bin: &str = turbodot::recycle_bin::NAME;
         let what: String = if is_folder { format!("the folder \u{201C}{name}\u{201D} and everything in it") } else { format!("\u{201C}{name}\u{201D}") };
-        let words: String = if is_for_good { format!("Permanently delete {what}? This drive doesn't use the {BIN}, so you can't get it back.") } else { format!("Delete {what}? You can get it back from the {BIN}.") };
+        let words: String = if is_for_good { format!("Permanently delete {what}? This drive doesn't use the {bin}, so you can't get it back.") } else { format!("Delete {what}? You can get it back from the {bin}.") };
         host.ui.set_text(NAMES.delete_what, &words);
         host.ui.set_visible(NAMES.delete_question, true);
         self.delete_question = Some(DeleteQuestion { path, is_for_good, is_focus_due: true });
@@ -433,14 +434,12 @@ impl ProjectPage {
             self.close_pane(host, &open);
         }
         let (to_page, answer) = mpsc::channel();
-        let (place, wake): (PathBuf, _) = (self.folder.join(&path), host.app.wake.clone());
+        let (place, waker): (PathBuf, _) = (self.folder.join(&path), host.waker());
         // An error: the OS has no thread to give, and the answer never comes.
         let _ = std::thread::Builder::new().name("storvald-delete".to_string()).spawn(move || {
             // An error: the page is gone.
             let _ = to_page.send(if is_for_good { programs.delete_for_good(&place) } else { programs.put_in_bin(&place) });
-            if let Some(wake) = wake {
-                wake();
-            }
+            waker.wake();
         });
         self.deleting.push(Deleting { path, answer });
     }

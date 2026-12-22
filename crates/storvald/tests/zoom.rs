@@ -7,7 +7,8 @@ use place::*;
 use storvald::settings_page::SettingsPage;
 use storvald::side_rows::RowKey;
 use storvald::ui::{file_page, settings_page};
-use storvald::zoom_levels::{WheelStep, ZoomPart};
+use storvald::zoom_parts;
+use turbodot::{WheelStep, ZoomLevels, ZoomPart};
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::Program;
 use turbodot::gogo::{Kind, Mods, NodeId, PointEpx, RectEpx, ZoomBy};
@@ -80,7 +81,7 @@ fn a_text_zooms_with_every_other_text() {
     let over_text: PointEpx = PointEpx { x: pane.right() - Epx(80.0), y: pane.bottom() - Epx(80.0) };
 
     zoom_at(&mut program, over_text, 2.0);
-    let level: f32 = program.app().settings.zoom.of(ZoomPart::Text);
+    let level: f32 = program.app().settings.zoom.of(zoom_parts::TEXT);
     assert!(close(level, 1.21), "two notches of a tenth: {level}");
     assert!(close(zoom_of(file_ui(&program, "one.rs"), FILE.code), level));
     assert_eq!(shows_row(&program, "one.rs"), row, "the tree stays");
@@ -93,8 +94,8 @@ fn a_text_zooms_with_every_other_text() {
     tap(&mut program, &RowKey::File("notes.md".to_string()));
     until(&mut program, |program| file_ui(program, "notes.md").layout().is_some_and(|layout| layout.rect(FILE.markdown).h > Epx::ZERO));
     zoom_at(&mut program, over_text, -1.0);
-    let zoom = program.app().settings.zoom;
-    assert!(close(zoom.of(ZoomPart::MarkdownPreview), 1.0 / 1.1) && close(zoom.of(ZoomPart::Text), level));
+    let zoom: &ZoomLevels = &program.app().settings.zoom;
+    assert!(close(zoom.of(zoom_parts::MARKDOWN_PREVIEW), 1.0 / 1.1) && close(zoom.of(zoom_parts::TEXT), level));
     assert!(close(zoom_of(file_ui(&program, "notes.md"), FILE.markdown), 1.0 / 1.1) && close(zoom_of(file_ui(&program, "notes.md"), FILE.code), level));
 
     // Ctrl+0 with the mouse over it, and the level is written once the wheel
@@ -102,13 +103,13 @@ fn a_text_zooms_with_every_other_text() {
     program.hover(over_text);
     program.key(turbodot::gogo::Key::Char('0'), Mods::CTRL);
     rest(&mut program);
-    assert_eq!(program.app().settings.zoom.of(ZoomPart::MarkdownPreview), 1.0);
-    assert!(close(storvald::settings::Settings::read(&place.data.join("settings.json")).zoom.of(ZoomPart::Text), level), "kept");
-    let kept: String = program.app().settings.zoom.of(ZoomPart::Text).to_string();
+    assert_eq!(program.app().settings.zoom.of(zoom_parts::MARKDOWN_PREVIEW), 1.0);
+    assert!(close(storvald::settings::Settings::read(&place.data.join("settings.json")).zoom.of(zoom_parts::TEXT), level), "kept");
+    let kept: String = program.app().settings.zoom.of(zoom_parts::TEXT).to_string();
     drop(program);
 
     let mut again: Program<AppState> = place.start();
-    assert_eq!(again.app().settings.zoom.of(ZoomPart::Text).to_string(), kept);
+    assert_eq!(again.app().settings.zoom.of(zoom_parts::TEXT).to_string(), kept);
     tap(&mut again, &RowKey::File("one.rs".to_string()));
     until(&mut again, |program| file_ui(program, "one.rs").layout().is_some_and(|layout| layout.rect(FILE.code).h > Epx::ZERO));
     assert!(close(zoom_of(file_ui(&again, "one.rs"), FILE.code), level));
@@ -132,7 +133,7 @@ fn the_tree_zooms_with_the_projects_name() {
     let before: Option<String> = under(&program, tree.center());
     assert!(before.is_some(), "a file is there");
     zoom_at(&mut program, tree.center(), 4.0);
-    let level: f32 = program.app().settings.zoom.of(ZoomPart::ProjectTree);
+    let level: f32 = program.app().settings.zoom.of(zoom_parts::PROJECT_TREE);
     assert_eq!(under(&program, tree.center()), before);
     let shown: String = before.expect("a file");
     assert!(close(shows_row(&program, &shown), row * level), "{} is {row} at {level}", shows_row(&program, &shown));
@@ -151,19 +152,19 @@ fn the_tabs_of_the_window_and_of_files_zoom_together() {
     let (title_bar, files): (f32, f32) = (bar(&program).h.0, strip(&program).h.0);
     let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
     zoom_at(&mut program, home, 3.0);
-    let level: f32 = program.app().settings.zoom.of(ZoomPart::Tabs);
+    let level: f32 = program.app().settings.zoom.of(zoom_parts::TABS);
     assert!(close(level, 1.331));
     assert!(close(strip(&program).h.0, files * level), "{} for {files}", strip(&program).h.0);
     assert!((bar(&program).h.0 - title_bar * level).abs() < 1.5, "{} for {title_bar}", bar(&program).h.0);
 
     let over_files: PointEpx = PointEpx { x: strip(&program).x + Epx(30.0), y: strip(&program).center().y };
     zoom_at(&mut program, over_files, -3.0);
-    assert_eq!(program.app().settings.zoom.of(ZoomPart::Tabs), 1.0);
+    assert_eq!(program.app().settings.zoom.of(zoom_parts::TABS), 1.0);
     assert_eq!((bar(&program).h.0, strip(&program).h.0), (title_bar, files));
     // Between the tabs and the window's buttons nothing zooms.
     let local: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.window_buttons);
     program.wheel(local.center(), 1.0, Mods::CTRL);
-    assert_eq!(program.app().settings.zoom.of(ZoomPart::Tabs), 1.0);
+    assert_eq!(program.app().settings.zoom.of(zoom_parts::TABS), 1.0);
 }
 
 /// Settings says each level and steps it by tens; a press on the percent
@@ -175,7 +176,7 @@ fn settings_sets_each_level() {
     let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), start).expect("the pages can be shown");
     rest(&mut program);
     let row = |program: &Program<AppState>, part: ZoomPart| -> settings_page::ZoomsSlot {
-        let at: usize = ZoomPart::ALL.iter().position(|other| *other == part).expect("a part");
+        let at: usize = zoom_parts::ALL.iter().position(|(other, _)| *other == part).expect("a part");
         SETTINGS.zooms.at(program.ui().rows(SETTINGS.zooms)[at])
     };
     let press = |program: &mut Program<AppState>, node: NodeId| {
@@ -183,24 +184,24 @@ fn settings_sets_each_level() {
         rest(program);
     };
     let percent = |program: &Program<AppState>, part: ZoomPart| program.ui().text_of(row(program, part).percent).map(str::to_string).expect("a percent");
-    let titles: Vec<String> = ZoomPart::ALL.into_iter().map(|part| program.ui().text_of(row(&program, part).part_title).expect("a title").to_string()).collect();
+    let titles: Vec<String> = zoom_parts::ALL.into_iter().map(|(part, _)| program.ui().text_of(row(&program, part).part_title).expect("a title").to_string()).collect();
     assert_eq!(titles, ["Text", "Project Tree", "Tabs", "UI Preview", "Markdown Preview", "Terminal", "AI Sessions"]);
-    let text: settings_page::ZoomsSlot = row(&program, ZoomPart::Text);
+    let text: settings_page::ZoomsSlot = row(&program, zoom_parts::TEXT);
     press(&mut program, text.larger);
     press(&mut program, text.larger);
-    assert_eq!((percent(&program, ZoomPart::Text).as_str(), program.app().settings.zoom.of(ZoomPart::Text)), ("120%", 1.2));
+    assert_eq!((percent(&program, zoom_parts::TEXT).as_str(), program.app().settings.zoom.of(zoom_parts::TEXT)), ("120%", 1.2));
     press(&mut program, text.percent);
     press(&mut program, text.smaller);
-    assert_eq!((percent(&program, ZoomPart::Text).as_str(), percent(&program, ZoomPart::Tabs).as_str()), ("90%", "100%"));
+    assert_eq!((percent(&program, zoom_parts::TEXT).as_str(), percent(&program, zoom_parts::TABS).as_str()), ("90%", "100%"));
     for _ in 0..4 {
         press(&mut program, text.smaller);
     }
-    assert_eq!(percent(&program, ZoomPart::Text), "50%");
+    assert_eq!(percent(&program, zoom_parts::TEXT), "50%");
     press(&mut program, text.smaller);
-    assert_eq!(percent(&program, ZoomPart::Text), "50%", "the least");
-    program.app_mut().set_zoom(ZoomPart::Tabs, 1.331);
+    assert_eq!(percent(&program, zoom_parts::TEXT), "50%", "the least");
+    program.app_mut().set_zoom(zoom_parts::TABS, 1.331);
     rest(&mut program);
-    assert_eq!(percent(&program, ZoomPart::Tabs), "133%");
+    assert_eq!(percent(&program, zoom_parts::TABS), "133%");
     let about = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(SETTINGS.about_button).bottom();
     let (low, view): (Epx, Epx) = (about(&program), Epx(480.0));
     assert!(low > view, "a window that is 480 high shows a part");
@@ -224,7 +225,7 @@ fn settings_sets_how_far_a_notch_goes() {
     let mut program: Program<AppState> = place.start();
     rest(&mut program);
     let tree: PointEpx = rect(&program, PROJECT.lists).center();
-    let level = |program: &Program<AppState>| program.app().settings.zoom.of(ZoomPart::ProjectTree);
+    let level = |program: &Program<AppState>| program.app().settings.zoom.of(zoom_parts::PROJECT_TREE);
     zoom_at(&mut program, tree, 1.0);
     assert!((level(&program) - 1.04).abs() < 0.0001, "{}", level(&program));
     assert!(program.zoom(tree, ZoomBy::Factor(1.5)));
@@ -256,7 +257,7 @@ fn settings_sets_how_far_a_notch_goes() {
 
     let mut again: Program<AppState> = place.start();
     rest(&mut again);
-    again.app_mut().set_zoom(ZoomPart::ProjectTree, 1.0);
+    again.app_mut().set_zoom(zoom_parts::PROJECT_TREE, 1.0);
     rest(&mut again);
     zoom_at(&mut again, tree, 1.0);
     assert!((level(&again) - 1.02).abs() < 0.0001, "{}", level(&again));
@@ -277,7 +278,7 @@ fn zoomed_parts_are_drawn_in_their_places() {
     let mut program: Program<AppState> = started(&place);
     tap(&mut program, &RowKey::File("menu.gogo".to_string()));
     until(&mut program, |program| file_ui(program, "menu.gogo").layout().is_some_and(|layout| layout.rect(FILE.preview).h > Epx::ZERO));
-    for (part, level) in [(ZoomPart::Text, 1.4), (ZoomPart::ProjectTree, 1.25), (ZoomPart::Tabs, 1.2), (ZoomPart::UiPreview, 2.0)] {
+    for (part, level) in [(zoom_parts::TEXT, 1.4), (zoom_parts::PROJECT_TREE, 1.25), (zoom_parts::TABS, 1.2), (zoom_parts::UI_PREVIEW, 2.0)] {
         program.app_mut().set_zoom(part, level);
     }
     for _ in 0..60 {
@@ -295,8 +296,8 @@ fn zoomed_parts_are_drawn_in_their_places() {
     assert!((0..pane.w.0 as u32).step_by(7).all(|across| !is_red(pane.x + Epx(across as f32), pane.y + Epx(10.0))), "not over the toolbar");
 
     let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), storvald::Start::default()).expect("the pages can be shown");
-    program.app_mut().set_zoom(ZoomPart::Text, 1.331);
-    program.app_mut().set_zoom(ZoomPart::Terminal, 0.5);
+    program.app_mut().set_zoom(zoom_parts::TEXT, 1.331);
+    program.app_mut().set_zoom(zoom_parts::TERMINAL, 0.5);
     rest(&mut program);
     let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("zoom_settings.png")).expect("the picture is saved");

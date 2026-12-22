@@ -16,6 +16,7 @@ use gogo_ui::reload::{BuildTables, Reloader, Sources};
 use gogo_ui::Color_Straight_Srgb_4xU8_RGBA;
 use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
 
+use crate::Waker;
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
 use crate::language::{Language, Languages};
@@ -263,6 +264,8 @@ pub struct Program<A = ()> {
     /// What wakes the loop at a save (`on_page_file_saved`), kept for a
     /// reloader made later.
     page_file_wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The font of arrows and signs was added (`add_symbol_font`).
+    has_symbol_font: bool,
     /// True once host said the screen's facts
     /// (`set_screen_and_insets`): `frame` then leaves them alone.
     is_screen_from_host: bool,
@@ -483,7 +486,7 @@ impl<A: App> Program<A> {
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -992,6 +995,32 @@ impl<A: App> Program<A> {
         let id: PageId = self.cached.remove(at);
         self.free(id);
         true
+    }
+
+    /// What a thread wakes the program's window with (`Waker`), for a thread
+    /// that is no page's: one the program starts before its loop runs.
+    pub fn waker(&self) -> Waker {
+        self.facts.waker.clone()
+    }
+
+    /// Adds the font the PC has for arrows and other signs, for characters no
+    /// page font has: Segoe UI Symbol on Windows, Apple Symbols on a Mac,
+    /// DejaVu Sans on Linux.
+    ///
+    /// Needed because Roboto has none: "a → b" shows an empty box between the
+    /// letters. `start` does it for every program on a PC; one that runs with
+    /// no window calls it itself.
+    ///
+    /// Returns false when the PC has no such file, and on Android, whose own
+    /// fonts have the signs.
+    pub fn add_symbol_font(&mut self) -> bool {
+        if self.has_symbol_font {
+            return true;
+        }
+        let of_windows: Option<PathBuf> = std::env::var_os("SystemRoot").map(|windows| PathBuf::from(windows).join("Fonts").join("seguisym.ttf"));
+        let others = ["/System/Library/Fonts/Apple Symbols.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"].map(PathBuf::from);
+        self.has_symbol_font = of_windows.into_iter().chain(others).any(|file| self.add_fallback_font_file(&file));
+        self.has_symbol_font
     }
 
     /// Adds font file for characters no page font has.

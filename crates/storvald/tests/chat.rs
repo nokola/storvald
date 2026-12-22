@@ -14,7 +14,7 @@ use storvald::claude_code::ProgramStart;
 use storvald::programs::{FromProgram, OsPrograms, Programs};
 use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
-use storvald::zoom_levels::ZoomPart;
+use storvald::zoom_parts;
 use storvald::ui::chat_page;
 use storvald::AppState;
 use turbodot::{PlatformAsk, Program};
@@ -1487,12 +1487,12 @@ fn a_chat_zooms_whole() {
     let (mut program, session) = with_chat(&place);
     let send: RectEpx = place_of(&program, &session, CHAT.send);
     let at: PointEpx = place_of(&program, &session, CHAT.talk).center();
-    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
+    program.app_mut().set_zoom_wheel_step(turbodot::WheelStep::of_percent(10)).expect("kept");
     assert!(program.wheel(at, 2.0, Mods::CTRL));
     for _ in 0..20 {
         frame(&mut program);
     }
-    let level: f32 = program.app().settings.zoom.of(ZoomPart::AiSessions);
+    let level: f32 = program.app().settings.zoom.of(zoom_parts::AI_SESSIONS);
     assert!((level - 1.21).abs() < 0.001, "two notches: {level}");
     let larger: RectEpx = place_of(&program, &session, CHAT.send);
     assert!((larger.h.0 - send.h.0 * level).abs() < 0.01 && larger.w > send.w, "{larger:?} for {send:?}");

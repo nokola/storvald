@@ -150,67 +150,6 @@ pub fn stem_len(path: &str) -> usize {
     name.rfind('.').filter(|at| *at > 0).map_or(name, |at| &name[..at]).chars().count()
 }
 
-/// Whether what is deleted at `place` goes into a recycle bin.
-///
-/// Windows has one on each drive that is built in, until the person turns it
-/// off there ("Don't move files to the Recycle Bin"), and none on a stick, a
-/// memory card or a drive of another PC.
-#[cfg(windows)]
-pub fn has_bin(place: &Path) -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
-    /// `DRIVE_FIXED` of winbase.h.
-    const BUILT_IN: u32 = 3;
-    let place: Vec<u16> = place.as_os_str().encode_wide().chain([0]).collect();
-    let (mut root, mut drive): ([u16; 260], [u16; 60]) = ([0; 260], [0; 60]);
-    // SAFETY: the names that go in end with a 0, and the two that are written
-    // are as long as is said.
-    let is_built_in: bool = unsafe { GetVolumePathNameW(place.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0 && GetDriveTypeW(root.as_ptr()) == BUILT_IN && GetVolumeNameForVolumeMountPointW(root.as_ptr(), drive.as_mut_ptr(), drive.len() as u32) != 0 };
-    let drive: String = String::from_utf16_lossy(&drive);
-    is_built_in && is_bin_on(drive.trim_end_matches('\0'), number_in_registry)
-}
-
-/// Where Windows keeps a setting: for the whole PC, or for who is signed in.
-#[cfg(windows)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Of {
-    Pc,
-    Person,
-}
-
-/// Whether the bin of the drive `drive` (`\\?\Volume{…}\`, as Windows names
-/// it) is on. `read` gives the number a setting has.
-///
-/// Needed because Windows says nothing when it deletes for good on a drive
-/// whose bin is off: the question would promise a file that is gone.
-#[cfg(windows)]
-fn is_bin_on(drive: &str, read: impl Fn(Of, &str, &str) -> Option<u32>) -> bool {
-    const EXPLORER: &str = "Software\\Microsoft\\Windows\\CurrentVersion";
-    let Some(id) = drive.find('{').and_then(|from| drive[from..].find('}').map(|to| &drive[from..=from + to])) else { return false };
-    let is_set = |of: Of, key: &str, name: &str| read(of, &format!("{EXPLORER}\\{key}"), name).is_some_and(|number| number != 0);
-    // What who runs the PC forbids, then what the bin's own settings say.
-    let is_off: bool = [Of::Pc, Of::Person].into_iter().any(|of| is_set(of, "Policies\\Explorer", "NoRecycleFiles"));
-    !is_off && !is_set(Of::Person, &format!("Explorer\\BitBucket\\Volume\\{id}"), "NukeOnDelete")
-}
-
-/// The number `name` at `key` in Windows' registry. `None`: there is none.
-#[cfg(windows)]
-fn number_in_registry(of: Of, key: &str, name: &str) -> Option<u32> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (key, name): (Vec<u16>, Vec<u16>) = (wide(key), wide(name));
-    let root = if of == Of::Pc { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
-    let (mut number, mut len): (u32, u32) = (0, size_of::<u32>() as u32);
-    // SAFETY: both names end with a 0, and `number` has the `len` bytes said.
-    let code: u32 = unsafe { RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut number).cast(), &mut len) };
-    (code == 0).then_some(number)
-}
-
-#[cfg(not(windows))]
-pub fn has_bin(_place: &Path) -> bool {
-    true
-}
-
 /// Deletes the file or the folder at `place`, which no bin keeps.
 ///
 /// Returns why it is still there, all of it or a part.
@@ -218,37 +157,6 @@ pub fn delete_for_good(place: &Path) -> Result<(), String> {
     let is_folder: bool = place.symlink_metadata().is_ok_and(|is| is.is_dir());
     if is_folder { std::fs::remove_dir_all(place) } else { std::fs::remove_file(place) }.map_err(|why| format!("Storvald can't delete it: {}.", in_words(&why)))
 }
-
-/// Puts the file or the folder at `place` into the PC's recycle bin.
-///
-/// Windows asks first, in a window of its own, when it has to delete for good
-/// after all: a file too large for the bin.
-///
-/// Returns why it stays where it is; "" when the person said no to Windows.
-#[cfg(windows)]
-pub fn put_in_bin(place: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW};
-    // Its slashes as Windows writes them: the shell takes no other. The list
-    // of names ends with an empty one.
-    let from: Vec<u16> = place.as_os_str().encode_wide().map(|letter| if letter == u16::from(b'/') { u16::from(b'\\') } else { letter }).chain([0, 0]).collect();
-    let mut asked: SHFILEOPSTRUCTW = SHFILEOPSTRUCTW { hwnd: 0, wFunc: FO_DELETE, pFrom: from.as_ptr(), pTo: std::ptr::null(), fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT) as u16, fAnyOperationsAborted: 0, hNameMappings: std::ptr::null_mut(), lpszProgressTitle: std::ptr::null() };
-    // SAFETY: `asked` and the names it points to live until the call returns.
-    let code: i32 = unsafe { SHFileOperationW(&mut asked) };
-    match code {
-        0 if asked.fAnyOperationsAborted == 0 => Ok(()),
-        0 => Err(String::new()),
-        _ => Err("Storvald can't delete it: another program may have it open.".to_string()),
-    }
-}
-
-#[cfg(not(windows))]
-pub fn put_in_bin(place: &Path) -> Result<(), String> {
-    trash::delete(place).map_err(|why| format!("Storvald can't delete it: {why}."))
-}
-
-/// What the PC calls its bin.
-pub const BIN: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 
 #[cfg(test)]
 mod tests {
@@ -310,38 +218,10 @@ mod tests {
         assert_eq!(renamed_in_layout(&layout("file:docs/a.md", "file:docs/x/c.rs"), "docs", "texts"), layout("file:texts/a.md", "file:texts/x/c.rs"));
     }
 
-    /// Red when the temporary folder of a PC, on its own drive, is said to have
-    /// no bin, or a path that is nowhere is said to have one.
     #[test]
     #[cfg(windows)]
-    fn a_built_in_drive_has_a_bin() {
-        // What the drive is on the PC of a test is not known: that it is asked
-        // is.
-        let temp: PathBuf = std::env::temp_dir();
-        assert_eq!(has_bin(&temp), has_bin(&temp.join("not/there/yet.md")));
+    fn a_path_is_as_windows_writes_it() {
         assert_eq!(on_disk(Path::new("C:/games/moon"), "docs/a.md"), "C:\\games\\moon\\docs\\a.md");
-    }
-
-    /// Red when a drive whose bin the person turned off is said to have one: the
-    /// question then promises a file that is gone.
-    #[test]
-    #[cfg(windows)]
-    fn a_bin_that_is_turned_off_is_none() {
-        const DRIVE: &str = "\\\\?\\Volume{12ab-34}\\";
-        const OF_DRIVE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{12ab-34}";
-        const OF_ALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer";
-        let with = |settings: &[(Of, &str, &str, u32)]| is_bin_on(DRIVE, |of, key, name| settings.iter().find(|set| (set.0, set.1, set.2) == (of, key, name)).map(|set| set.3));
-        assert!(with(&[]), "a drive whose bin nobody has opened");
-        assert!(with(&[(Of::Person, OF_DRIVE, "NukeOnDelete", 0)]));
-        assert!(!with(&[(Of::Person, OF_DRIVE, "NukeOnDelete", 1)]));
-        assert!(with(&[(Of::Person, &OF_DRIVE.replace("12ab", "99ff"), "NukeOnDelete", 1)]), "another drive's");
-        for of in [Of::Pc, Of::Person] {
-            assert!(!with(&[(of, OF_ALL, "NoRecycleFiles", 1)]), "{of:?}");
-        }
-        assert!(!is_bin_on("", |_, _, _| None), "a drive Windows has no name for");
-        // The registry itself is read: a number each PC has.
-        assert!(number_in_registry(Of::Pc, "Software\\Microsoft\\Windows NT\\CurrentVersion", "CurrentMajorVersionNumber").is_some_and(|number| number >= 10));
-        assert_eq!(number_in_registry(Of::Person, "Software\\Storvald\\None", "None"), None);
     }
 
     #[test]

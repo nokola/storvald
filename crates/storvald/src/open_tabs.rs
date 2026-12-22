@@ -12,6 +12,7 @@ use turbodot::gogo::SavedLayout;
 
 use crate::kept_terminals::OpenTerminal;
 use crate::session_watch::Look;
+use crate::settings::read_kept;
 
 /// The file's name in Storvald's folder for app data.
 pub(crate) const FILE_NAME: &str = "tabs.json";
@@ -135,11 +136,11 @@ impl OpenProject {
 impl OpenTabs {
     /// Reads `file`.
     ///
-    /// Gotcha: a file that is not there, cannot be read or holds
-    /// something else reads as Home alone. A folder listed twice is taken
+    /// Gotcha: a file that is not there or holds something else reads as Home
+    /// alone (`read_kept`). A folder listed twice is taken
     /// once: a project has one tab.
     pub fn read(file: &Path) -> OpenTabs {
-        let mut tabs: OpenTabs = std::fs::read_to_string(file).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+        let mut tabs: OpenTabs = read_kept(file);
         let mut seen: Vec<PathBuf> = Vec::new();
         tabs.projects.retain(|project| {
             let is_new: bool = !seen.contains(&project.folder);

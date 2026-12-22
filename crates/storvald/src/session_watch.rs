@@ -8,13 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
+use turbodot::Waker;
+
 use crate::claude_code::{LiveSession, is_in_project};
 use crate::conversations::{Conversations, Kept};
 use crate::programs::Programs;
-
-/// Has the window draw a frame, from any thread. Nothing to call in a test,
-/// which draws its frames itself.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// How long the thread rests between two looks: while the person works in
 /// Storvald, and while they are in another window.
@@ -44,13 +42,13 @@ pub struct SessionWatch {
 impl SessionWatch {
     /// Looks every two seconds at which sessions `programs` has in
     /// `project`, and which conversations `claude_folder` keeps of it
-    /// (`None`: not looked at), and calls `wake` when that is something else
-    /// than before.
+    /// (`None`: not looked at), and wakes the window with `waker` when that is
+    /// something else than before.
     ///
     /// Needed on a thread: a look starts a program, which takes some 200 ms.
     /// The window draws a frame for a change alone, and none for a look that
     /// found what the last one did.
-    pub fn start(programs: Arc<dyn Programs>, project: PathBuf, claude_folder: Option<PathBuf>, wake: Option<Wake>) -> SessionWatch {
+    pub fn start(programs: Arc<dyn Programs>, project: PathBuf, claude_folder: Option<PathBuf>, waker: Waker) -> SessionWatch {
         let (to_page, looks) = mpsc::channel();
         let (ends, ended): (Sender<()>, Receiver<()>) = mpsc::channel();
         let is_away: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
@@ -73,9 +71,7 @@ impl SessionWatch {
                         if to_page.send(look).is_err() {
                             return;
                         }
-                        if let Some(wake) = &wake {
-                            wake();
-                        }
+                        waker.wake();
                     }
                 }
                 let mut rested: Duration = Duration::ZERO;

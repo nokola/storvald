@@ -3373,7 +3373,6 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
- "trash",
  "turbodot",
  "ureq",
  "windows-sys 0.52.0",
@@ -3823,6 +3822,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "trash",
  "turbodot-wgpu",
  "ureq",
  "usvg",
@@ -3862,6 +3862,7 @@ name = "turbodot-example-tour"
 version = "0.6.0"
 dependencies = [
  "serde",
+ "serde_json",
  "turbodot",
 ]
 

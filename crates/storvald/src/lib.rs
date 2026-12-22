@@ -47,7 +47,7 @@
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
 //! - [`on_off_switch`]: the switch every page has for on and off.
-//! - [`zoom_levels`]: how large each part shows: text, the tree, tabs.
+//! - [`zoom_parts`]: the parts with a zoom of their own: text, the tree, tabs.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
 //!   project; [`update_check`]: it looks for a new version on GitHub;
 //!   [`what_changed_page`] says what is new in one;
@@ -67,7 +67,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use turbodot::{AppHost, IntoPage, Program};
+use turbodot::{AppHost, IntoPage, Program, Waker, WheelStep, ZoomPart};
 
 pub mod about_page;
 pub mod agent;
@@ -126,7 +126,7 @@ mod unzip;
 pub mod update;
 pub mod update_check;
 pub mod what_changed_page;
-pub mod zoom_levels;
+pub mod zoom_parts;
 
 turbodot::built_pages!();
 
@@ -139,7 +139,6 @@ use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
 use programs::{Programs, shell_in};
-use session_watch::Wake;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
@@ -149,7 +148,6 @@ use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::TypedGogo;
 use update::OwnProgram;
 use update_check::UpdateCheck;
-use zoom_levels::{WheelStep, ZoomPart};
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -213,8 +211,8 @@ pub struct AppState {
     pub programs: Option<Arc<dyn Programs>>,
     /// `Start::longest_wait`.
     pub longest_wait: Option<Duration>,
-    /// Has the window draw a frame, from any thread. `None` with no window.
-    pub wake: Option<Wake>,
+    /// Wakes the window, for the threads no page has.
+    pub waker: Waker,
     /// The terminals of every project: those that run, and those whose pane
     /// still says why they ended.
     ///
@@ -397,20 +395,18 @@ impl AppState {
     pub fn go_on_with_kept_programs(&self) {
         let Some(programs) = self.programs.clone() else { return };
         let terminals: Vec<Arc<Terminal>> = self.terminals.clone();
-        let (wake, kept_chats): (Option<Wake>, KeptChats) = (self.wake.clone(), self.kept_chats.clone());
+        let (waker, kept_chats): (Waker, KeptChats) = (self.waker.clone(), self.kept_chats.clone());
         // An error: the OS has no thread to give, and they start anew when
         // shown.
         let _ = std::thread::Builder::new().name("storvald-kept-programs".to_string()).spawn(move || {
             let kept: Vec<keeper::KeptRun> = programs.kept();
             for terminal in terminals.iter().filter(|terminal| kept.iter().any(|run| run.key == terminal.keeper_key())) {
-                terminal.go_on(&programs, wake.as_ref());
+                terminal.go_on(&programs, &waker);
             }
             let chats: Vec<(PathBuf, String)> = kept.iter().filter_map(|run| run.key.strip_prefix("chat:")?.rsplit_once('|')).map(|(project, session)| (PathBuf::from(project), session.to_string())).collect();
             if !chats.is_empty() {
                 kept_chats.lock().unwrap_or_else(PoisonError::into_inner).extend(chats);
-                if let Some(wake) = &wake {
-                    wake();
-                }
+                waker.wake();
             }
         });
     }
@@ -451,7 +447,7 @@ impl AppState {
         if let Some(chat) = self.chats.iter().find(|chat| chat.project == project && chat.session == session) {
             return chat.clone();
         }
-        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.models.clone(), self.wake.clone());
+        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.models.clone(), self.waker.clone());
         self.chats.push(chat.clone());
         chat
     }
@@ -571,8 +567,8 @@ impl AppState {
     /// Zooms `part` as the person did over one of its boxes: `heard` is what
     /// the `on:zoom=` line there heard.
     pub fn take_zoom(&mut self, part: ZoomPart, heard: EventKind) {
-        if let EventKind::Zoom { by, .. } = heard {
-            self.set_zoom(part, self.settings.zoom_wheel_step.zoomed(part, self.settings.zoom.of(part), by));
+        if self.settings.zoom.take(part, heard, self.settings.zoom_wheel_step) {
+            self.zoom_written_in_sec = Some(ZOOM_KEPT_AFTER_SEC);
         }
     }
 
@@ -648,15 +644,13 @@ impl AppState {
             return;
         }
         let folders: Vec<PathBuf> = self.tabs.projects.iter().map(|project| project.folder.clone()).collect();
-        let (found, wake): (Arc<Mutex<Option<PathBuf>>>, Option<Wake>) = (self.found_own_sources.clone(), self.wake.clone());
+        let (found, waker): (Arc<Mutex<Option<PathBuf>>>, Waker) = (self.found_own_sources.clone(), self.waker.clone());
         // An error: the OS has no thread to give, and Storvald builds nothing
         // until a project opens.
         let _ = std::thread::Builder::new().name("storvald-own-sources".to_string()).spawn(move || {
             let Some(sources) = folders.into_iter().find(|folder| own_build::is_storvalds_sources(folder)) else { return };
             *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(sources);
-            if let Some(wake) = wake {
-                wake();
-            }
+            waker.wake();
         });
     }
 
@@ -684,7 +678,7 @@ impl AppState {
     /// drive that sleeps, or on another PC.
     pub fn look_for_needed(&self, is_again: bool) {
         let Some(programs) = self.programs.clone() else { return };
-        let (found, wake): (Arc<Mutex<Option<Missing>>>, Option<Wake>) = (self.found_missing.clone(), self.wake.clone());
+        let (found, waker): (Arc<Mutex<Option<Missing>>>, Waker) = (self.found_missing.clone(), self.waker.clone());
         // An error: the OS has no thread to give, and what is missing says so
         // where it is used.
         let _ = std::thread::Builder::new().name("storvald-needed".to_string()).spawn(move || {
@@ -692,9 +686,7 @@ impl AppState {
             let is_missing = |needed: Needed| !programs.has(needed);
             let missing: Missing = Missing { git: is_missing(Needed::Git), claude_code: is_missing(Needed::ClaudeCode), rust: is_missing(Needed::Rust), is_again };
             *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(missing);
-            if let Some(wake) = wake {
-                wake();
-            }
+            waker.wake();
         });
     }
 
@@ -722,7 +714,7 @@ impl AppState {
             build.stop();
         }
         if let (Some(folder), Some(own)) = (sources, &self.own_program) {
-            let build: Arc<OwnBuild> = OwnBuild::new(&folder, own.clone(), self.programs.clone(), self.settings.is_auto_build_on, self.wake.clone());
+            let build: Arc<OwnBuild> = OwnBuild::new(&folder, own.clone(), self.programs.clone(), self.settings.is_auto_build_on, self.waker.clone());
             // Sources built before are built at once: they may have changed
             // since.
             build.changed(std::slice::from_ref(&folder));
@@ -754,15 +746,15 @@ impl AppState {
         }
         let (Some(own), Some(data), Some(releases)) = (&self.own_program, &self.data_folder, &self.releases) else { return };
         match release {
-            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(own.clone(), data, releases, release, is_now, self.wake.clone())),
+            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(own.clone(), data, releases, release, is_now, self.waker.clone())),
             Some(_) => {}
             // Rules and skills taken from GitHub before stay in use. One a
             // person built has its own: those of its sources.
             None if update_check::own_build().is_some() => {
-                let (data, wake): (PathBuf, Option<Wake>) = (data.clone(), self.wake.clone());
+                let (data, waker): (PathBuf, Waker) = (data.clone(), self.waker.clone());
                 // An error: the OS has no thread to give, and Storvald uses
                 // the ones it carries.
-                let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || update_check::read_kept_set(&system_set::SETS, &data, wake.as_ref()));
+                let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || update_check::read_kept_set(&system_set::SETS, &data, &waker));
             }
             None => {}
         }
@@ -853,13 +845,10 @@ fn session_in(project: &Path, session: &str) -> Result<Session, String> {
     sessions_of(project).into_iter().find(|kept| kept.folder == session).ok_or_else(|| format!("{} has no session any more.", chat_path(session)))
 }
 
-/// What Storvald's window does beside its pages: keeps its waker in the
-/// program's state, goes on with the programs a keeper ran while Storvald
-/// restarted (`AppState::go_on_with_kept_programs`), and deletes programs of
+/// What Storvald's window does beside its pages: goes on with the programs a
+/// keeper ran while Storvald restarted (`AppState::go_on_with_kept_programs`),
+/// looks for updates and for the programs it needs, and deletes programs of
 /// earlier updates (`update::delete_old_programs`).
-///
-/// Needed by the threads that follow Claude Code's sessions, hear a chat or
-/// read a terminal: the window waits with no frame until one of them has news.
 pub struct WindowHooks;
 
 impl turbodot::hooks::Hooks<AppState> for WindowHooks {
@@ -867,11 +856,6 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
 
     fn gpu_start(&mut self) -> WindowHooks {
         WindowHooks
-    }
-
-    fn started(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {
-        let waker: turbodot::hooks::Waker = cx.waker();
-        cx.program.app_mut().wake = Some(Arc::new(move || waker.wake()));
     }
 
     /// Once the window shows: nothing of it slows the start down.
@@ -950,14 +934,11 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
-    for file in symbol_font_files() {
-        if program.add_fallback_font_file(&file) {
-            break;
-        }
-    }
+    program.add_symbol_font();
+    program.app_mut().waker = program.waker();
     Ok(program)
 }
 
@@ -974,20 +955,4 @@ pub fn self_check() -> Result<String, String> {
         program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
     }
     Ok(update::starts_line())
-}
-
-/// Font files of the operating system that have arrows and other signs,
-/// the likeliest first.
-///
-/// Needed because the skills' texts use signs Roboto does not have ("→"),
-/// and each would show as an empty box. On a computer with none of these
-/// files the boxes stay.
-fn symbol_font_files() -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = Vec::new();
-    if let Some(windows) = std::env::var_os("SystemRoot") {
-        files.push(PathBuf::from(windows).join("Fonts").join("seguisym.ttf"));
-    }
-    files.push(PathBuf::from("/System/Library/Fonts/Apple Symbols.ttf"));
-    files.push(PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"));
-    files
 }

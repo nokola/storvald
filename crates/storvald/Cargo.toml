@@ -64,15 +64,11 @@ turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, 
 
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of
-# the one before (`text_file`), and a deleted one into the Recycle Bin
-# (`file_names`).
+# the one before (`text_file`).
 # Version: the one TurboDot and winit build with, so no second copy is
 # compiled.
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-[target."cfg(not(windows))".dependencies]
-trash = "5.4.2"
 
 # Storvald's icon: its mark on a plate of the homepage's background. Draw
 # it after a change to the picture or the color, from the repository's

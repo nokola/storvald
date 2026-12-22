@@ -40,7 +40,7 @@ use crate::sessions::stamp_now;
 use crate::system_set::{SETS, UPDATES_PATH, carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
-use crate::zoom_levels::{ZoomFollower, ZoomPart};
+use crate::zoom_parts;
 use completing::Completing;
 use docs::Docs;
 use editing::Trouble;
@@ -516,7 +516,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(zoom_parts::TEXT), markdown_zoom: ZoomFollower::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1072,14 +1072,14 @@ impl Page<AppState> for FilePage {
         self.follow_ctrl(host);
         self.follow_handler(host);
         self.keep_in_time(host, dt_sec);
-        self.text_zoom.follow(host, &text_boxes());
-        self.markdown_zoom.follow(host, &markdown_boxes());
+        self.text_zoom.follow(host.ui, &host.app.settings.zoom, &text_boxes());
+        self.markdown_zoom.follow(host.ui, &host.app.settings.zoom, &markdown_boxes());
         self.follow_docs(host, dt_sec);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.text_zoom.follow_at_once(host, &text_boxes());
-        self.markdown_zoom.follow_at_once(host, &markdown_boxes());
+        self.text_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &text_boxes());
+        self.markdown_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &markdown_boxes());
     }
 
     /// Another tab or another page shows in its place.
@@ -1285,8 +1285,8 @@ impl Page<AppState> for FilePage {
             Handler::PasteText => host.platform.clipboard(ClipboardAct::Paste),
             Handler::GoToDefinition => _ = self.go_to_name_at_caret(host),
             Handler::DocsOfWord => self.ask_for_docs(host),
-            Handler::TextZoomed => host.app.take_zoom(ZoomPart::Text, event.kind),
-            Handler::MarkdownZoomed => host.app.take_zoom(ZoomPart::MarkdownPreview, event.kind),
+            Handler::TextZoomed => host.app.take_zoom(zoom_parts::TEXT, event.kind),
+            Handler::MarkdownZoomed => host.app.take_zoom(zoom_parts::MARKDOWN_PREVIEW, event.kind),
             // A box was picked in the preview: its line, here or in the
             // widget's file it comes from.
             Handler::BoxPicked => {

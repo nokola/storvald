@@ -18,7 +18,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["window", "web_pictures", "dialogs", "sound", "file_watch", "accessibility"]
+default = ["window", "web_pictures", "dialogs", "sound", "file_watch", "recycle_bin", "accessibility"]
 # Pages that run with no window and no GPU: `Program`, `Page`.
 ui = ["dep:gogo-text", "dep:serde", "dep:serde_json", "gogo-ui/serde"]
 # A GPU device with no window (`Gpu`), and pages drawn to a `Picture`.
@@ -62,6 +62,9 @@ sound = ["window", "dep:kira"]
 # on Windows, macOS and Linux (the `notify` crate). Without it the same
 # asks say nothing. Takes `window` with it.
 file_watch = ["window", "dep:notify"]
+# What a program deletes goes into the PC's recycle bin (`recycle_bin`; the
+# `trash` crate on macOS and Linux). Takes `window` with it.
+recycle_bin = ["window", "dep:trash"]
 # A screen reader reads the pages of a window and presses what is on them,
 # on Windows and macOS (AccessKit, through its `accesskit_winit` crate).
 # Without it a reader finds an empty window. Takes `window` with it.
@@ -194,6 +197,10 @@ notify = { version = "9.0.0", optional = true }
 # The OS's dialog for a folder or a file (`device::DesktopDevice`).
 rfd = { version = "0.18.0", optional = true }
 
+# The trash of macOS and Linux (`recycle_bin`); Windows' is one call.
+[target.'cfg(not(any(windows, target_os = "android")))'.dependencies]
+trash = { version = "5.4.2", optional = true }
+
 # On Android: the calls into TurboDot's Java (`android`), and winit's
 # window over Android's GameActivity, which `android/` extends.
 [target.'cfg(target_os = "android")'.dependencies]
@@ -215,9 +222,9 @@ vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u
 windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"], optional = true }
 # The window's color before its first frame (`window_color`), a window whose
 # page draws its title bar (`title_bar`), how fast a double click is
-# (`DeviceFacts::double_click_time`). Version: the one winit
+# (`DeviceFacts::double_click_time`), the Recycle Bin (`recycle_bin`). Version: the one winit
 # builds with, so no second copy is compiled.
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 # Says what a window holds to the system's screen reader (`access_kit`). Its
 # versions go together: the first is the one the second takes.

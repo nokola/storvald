@@ -30,7 +30,7 @@ use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::is_in;
 use crate::typed_gogo::{Texts, TypedGogo};
 use crate::ui::preview_page::{Handler, LaidOutAs, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
-use crate::zoom_levels::{ZoomFollower, ZoomPart};
+use crate::zoom_parts;
 
 pub(crate) mod compiled;
 
@@ -423,7 +423,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, zoom: ZoomFollower::new(ZoomPart::UiPreview), is_ctrl_for_zoom: false, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
+        PreviewPage { folder, path, zoom: ZoomFollower::new(zoom_parts::UI_PREVIEW), is_ctrl_for_zoom: false, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -477,7 +477,7 @@ impl PreviewPage {
     /// zoom that glides back to 100% is there.
     fn size_page(&self, host: &mut Host<AppState>) {
         let screen: Option<SizeEpx> = screen_of(self.size, self.orientation);
-        let is_zoomed: bool = host.ui.runtime.resolved().zoom_of(NAMES.page) != 1.0 || host.app.settings.zoom.of(ZoomPart::UiPreview) != 1.0;
+        let is_zoomed: bool = host.ui.runtime.resolved().zoom_of(NAMES.page) != 1.0 || host.app.settings.zoom.of(zoom_parts::UI_PREVIEW) != 1.0;
         let pane: Option<RectEpx> = host.ui.layout().map(|layout| layout.rect(NAMES.pan)).filter(|pane| is_zoomed && pane.w > Epx::ZERO && pane.h > Epx::ZERO);
         let (laid_out, width, height): (Option<SizeEpx>, Sizing, Sizing) = match pane {
             None => (screen, Sizing::Fill(1.0), Sizing::Fill(1.0)),
@@ -1004,7 +1004,7 @@ impl Page<AppState> for PreviewPage {
             None if is_typed => WAIT_FOR_LETTER,
             None => Duration::ZERO,
         };
-        if let Some(level) = self.zoom.due(host.app) {
+        if let Some(level) = self.zoom.due(&host.app.settings.zoom) {
             host.ui.runtime.set_prop(NAMES.page, prop::ZOOM, level);
             self.size_page(host);
         }
@@ -1160,7 +1160,7 @@ impl Page<AppState> for PreviewPage {
             // Ctrl turned Pick on as it went down, before the wheel turned: its
             // marks go.
             Handler::PageZoomed => {
-                host.app.take_zoom(ZoomPart::UiPreview, event.kind);
+                host.app.take_zoom(zoom_parts::UI_PREVIEW, event.kind);
                 self.is_ctrl_for_zoom = true;
                 self.follow_ctrl(host, 0.0);
             }

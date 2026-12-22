@@ -1880,7 +1880,20 @@ Then, the same day, from the user:
     turbodot if not already to enable similar experiences for other apps, not
     just storvald and report": the report first, nothing moved before the user
     has read it: [todo-for-every-app.md](todo-for-every-app.md).
-    - PENDING - the user's reading and picks. Reported 2026-12-22.
+    - DONE 2026-12-22: the report. The user's picks from it are 28 to 30.
 27. "for queued messages say "queued" and have a remove button": the chat,
     todo-claude.md CL74.
     - PENDING - the user's hands on it. Built 2026-12-22.
+28. "yes to small ones": EA2 (a note after a crash), EA3 (settings whole or
+    not at all), EA6 (arrows and signs), and "Build EA11, EA12, EA13": zoom
+    levels, the recycle bin, a page's own waker.
+    - DONE 2026-12-22, each with what it became in
+      [todo-for-every-app.md](todo-for-every-app.md).
+29. "do this too: Auto-update, with restart, "What changed" and going back":
+    EA1, UP15.
+    - TODO
+30. Ctrl+F in the docs looks in every page ("2. yes"): GT89.
+    - TODO
+31. gogo's own widgets with no `uses`, as `Tree` ("yes, no uses like Tree"):
+    EA5.
+    - TODO

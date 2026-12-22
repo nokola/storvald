@@ -224,12 +224,10 @@ impl FilePage {
                     return self.show_name(host, Some(&text));
                 }
                 let (found, reading) = mpsc::channel();
-                let wake = host.app.wake.clone();
+                let waker = host.waker();
                 let is_started: bool = std::thread::Builder::new().name("storvald-docs".to_string()).spawn(move || {
                     let _ = found.send(std::fs::read_to_string(path).ok());
-                    if let Some(wake) = wake {
-                        wake();
-                    }
+                    waker.wake();
                 }).is_ok();
                 self.docs.reading = is_started.then_some(reading);
             }

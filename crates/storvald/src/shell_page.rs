@@ -40,7 +40,7 @@ use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 use crate::update_check::Ready;
 use crate::what_changed_page::WhatChangedPage;
-use crate::zoom_levels::{ZoomFollower, ZoomPart};
+use crate::zoom_parts;
 
 /// Key the box under the strip keeps Home's page under. A project's
 /// page is kept under its folder's path, which is text: no path is this
@@ -65,7 +65,7 @@ pub struct ShellPage {
 
 impl Default for ShellPage {
     fn default() -> ShellPage {
-        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: ZoomFollower::new(ZoomPart::Tabs) }
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: ZoomFollower::new(zoom_parts::TABS) }
     }
 }
 
@@ -290,7 +290,7 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.tabs_zoom.follow_at_once(host, &[NAMES.tabs.node()]);
+        self.tabs_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -342,7 +342,7 @@ impl Page<AppState> for ShellPage {
     /// Storvald restarted, writes the rules again when another set is in
     /// use, and the zoom levels once the wheel rests.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        self.tabs_zoom.follow(host, &[NAMES.tabs.node()]);
+        self.tabs_zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
         host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
@@ -429,7 +429,7 @@ impl Page<AppState> for ShellPage {
                 self.is_update_asked = true;
                 host.platform.ask_to_close_window();
             }
-            Handler::TabsZoomed => host.app.take_zoom(ZoomPart::Tabs, event.kind),
+            Handler::TabsZoomed => host.app.take_zoom(zoom_parts::TABS, event.kind),
             Handler::BuildErrorOpened => self.open_build_error(host),
             Handler::BuildPressed => {
                 if let Some(build) = &host.app.own_build {

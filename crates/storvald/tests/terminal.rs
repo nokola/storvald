@@ -14,16 +14,15 @@ use storvald::claude_code::ProgramStart;
 use storvald::kept_terminals::{KeptText, OpenTerminal};
 use storvald::programs::{Console, ConsoleSize, FromConsole, OsPrograms, Programs};
 use storvald::project_page::ProjectPage;
-use storvald::session_watch::Wake;
 use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Begin, Run, Terminal, terminal_path};
-use storvald::zoom_levels::ZoomPart;
+use storvald::zoom_parts;
 use storvald::ui::terminal_page;
 use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
-use turbodot::{PlatformAsk, Program};
+use turbodot::{PlatformAsk, Program, Waker};
 
 /// Nodes of a terminal's page.
 const TERMINAL: terminal_page::Names = terminal_page::NAMES;
@@ -743,9 +742,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     let programs: Arc<dyn Programs> = Arc::new(OsPrograms::default());
     let wakes: Arc<AtomicUsize> = Arc::default();
     let counted: Arc<AtomicUsize> = wakes.clone();
-    let wake: Wake = Arc::new(move || {
-        counted.fetch_add(1, Ordering::Relaxed);
-    });
+    let waker: Waker = Waker::new(move || _ = counted.fetch_add(1, Ordering::Relaxed));
     let open = || -> Arc<Terminal> { Terminal::new(folder.clone(), OpenTerminal::default(), Begin::with(start.clone())) };
     let wait = |what: &str, is_it: &dyn Fn() -> bool| {
         let started: std::time::Instant = std::time::Instant::now();
@@ -756,7 +753,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     };
     let terminal: Arc<Terminal> = open();
     assert_eq!(terminal.pid(), None, "not before it is shown");
-    terminal.fit(&programs, Some(&wake), SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0), 1.0);
+    terminal.fit(&programs, &waker, SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0), 1.0);
     wait("it runs", &|| terminal.pid().is_some());
     let pid: u32 = terminal.pid().expect("it runs");
     wait("it says who it is", &|| !terminal.text().is_empty());
@@ -772,7 +769,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
 
     let closed: Arc<Terminal> = open();
-    closed.fit(&programs, None, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0), 1.0);
+    closed.fit(&programs, &Waker::default(), SizeEpx::new(800.0, 400.0), PxPerEpx(1.0), 1.0);
     wait("it runs", &|| closed.pid().is_some());
     let pid: u32 = closed.pid().expect("it runs");
     closed.close();
@@ -808,7 +805,7 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
         }
     };
     let fit = |terminal: &Arc<Terminal>, columns: usize, lines: usize| {
-        terminal.fit(&programs, None, SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0), 1.0);
+        terminal.fit(&programs, &Waker::default(), SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0), 1.0);
     };
     let comes_to_rest = |terminal: &Terminal| {
         // As its page does in the frames after a drag.
@@ -968,14 +965,14 @@ fn a_terminal_zooms_and_its_program_hears_it_once() {
     let before: Vec<(u16, u16)> = sizes(&shell);
     let (columns, rows): (u16, u16) = *before.last().expect("a size");
     let at: PointEpx = letter(&program, 3, 3);
-    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
+    program.app_mut().set_zoom_wheel_step(turbodot::WheelStep::of_percent(10)).expect("kept");
     for _ in 0..4 {
         assert!(program.wheel(at, 1.0, Mods::CTRL));
         for _ in 0..8 {
             frame(&mut program);
         }
     }
-    let zoom: f32 = program.app().settings.zoom.of(ZoomPart::Terminal);
+    let zoom: f32 = program.app().settings.zoom.of(zoom_parts::TERMINAL);
     assert!((zoom - 1.1_f32.powi(4)).abs() < 0.001);
     assert_eq!(shell.take_heard(), "", "the wheel is not the program's");
     let mut lowest: Epx = Epx::ZERO;

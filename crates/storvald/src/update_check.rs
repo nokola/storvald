@@ -31,7 +31,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::session_watch::Wake;
+use turbodot::Waker;
 use crate::system_set::{self, Sets};
 use crate::update::OwnProgram;
 
@@ -258,13 +258,13 @@ struct Found {
 }
 
 /// Reads the rules and skills taken at a start before, kept in the data folder
-/// `data`, into `sets`. `wake` has the pages show what they changed.
+/// `data`, into `sets`. `waker` has the pages show what they changed.
 ///
 /// WARNING: reads two files: off the window's thread.
-pub fn read_kept_set(sets: &Sets, data: &Path, wake: Option<&Wake>) {
+pub fn read_kept_set(sets: &Sets, data: &Path, waker: &Waker) {
     sets.read_kept(data);
-    if let Some(wake) = wake.filter(|_| sets.changes().is_some()) {
-        wake();
+    if sets.changes().is_some() {
+        waker.wake();
     }
 }
 
@@ -294,13 +294,13 @@ impl UpdateCheck {
     /// just picked that release. Then each time it is, while the program runs.
     /// `data`: the data folder, where the last look's time is kept and a
     /// download waits; `own` has a downloaded program wait beside this one.
-    pub fn start(own: Arc<dyn OwnProgram>, data: &Path, repository: &str, release: &'static str, is_now: bool, wake: Option<Wake>) -> Arc<UpdateCheck> {
+    pub fn start(own: Arc<dyn OwnProgram>, data: &Path, repository: &str, release: &'static str, is_now: bool, waker: Waker) -> Arc<UpdateCheck> {
         let (lives, is_gone): (Sender<()>, Receiver<()>) = mpsc::channel();
         let check: Arc<UpdateCheck> = Arc::new(UpdateCheck::new(release, &system_set::SETS, Some(lives)));
         let (looks, data, repository): (Arc<UpdateCheck>, PathBuf, String) = (check.clone(), data.to_path_buf(), repository.to_string());
         // An error: the OS has no thread to give, and Storvald looks at the
         // next start.
-        let _ = std::thread::Builder::new().name("storvald-updates".to_string()).spawn(move || looks.follow(&*own, &data, &repository, is_now, &is_gone, wake.as_ref()));
+        let _ = std::thread::Builder::new().name("storvald-updates".to_string()).spawn(move || looks.follow(&*own, &data, &repository, is_now, &is_gone, &waker));
         check
     }
 
@@ -331,16 +331,14 @@ impl UpdateCheck {
         self.is_stopped.load(Ordering::Acquire)
     }
 
-    fn follow(&self, own: &dyn OwnProgram, data: &Path, repository: &str, mut is_now: bool, is_gone: &Receiver<()>, wake: Option<&Wake>) {
+    fn follow(&self, own: &dyn OwnProgram, data: &Path, repository: &str, mut is_now: bool, is_gone: &Receiver<()>, waker: &Waker) {
         // One a person built: older than any release.
         let build: u64 = own_build().unwrap_or(0);
         let client: ureq::Agent = ureq::Agent::new_with_defaults();
         let wake_up = || {
-            if let Some(wake) = wake {
-                wake();
-            }
+            waker.wake();
         };
-        read_kept_set(self.sets, data, wake);
+        read_kept_set(self.sets, data, waker);
         let file: PathBuf = data.join(FILE_NAME);
         loop {
             let looked: Looked = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();

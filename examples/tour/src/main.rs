@@ -64,7 +64,7 @@ impl Page<AppState> for TourListPage {
             Handler::Benches => host.nav.go(BenchesPage::default()),
             Handler::TreeCounts => host.nav.go(TreeCountsPage::default()),
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
-            Handler::Zoom => host.nav.go(ZoomPage),
+            Handler::Zoom => host.nav.go(ZoomPage::default()),
         }
     }
 

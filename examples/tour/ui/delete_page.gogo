@@ -1,0 +1,14 @@
+// A file to delete, and the question before it (module `delete` in
+// `src/lib.rs`).
+uses "look.gogo"
+
+View deletePage background=$back, padding=16 {
+    Column spacing=10 {
+        Button delete .Plain text="Delete the level", on:activate=Delete
+        Row question spacing=10, visibility=gone {
+            Label words text="", font_color=$ink, valign=center
+            Button yes .Plain text="Delete", on:activate=DeleteYes
+        }
+        Label problem text="", font_color=$ink
+    }
+}

@@ -26,13 +26,13 @@ use alacritty_terminal::index::{Column, Line, Point, Side as LetterSide};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
+use turbodot::Waker;
 use turbodot::gogo::{Key, Mods, PointEpx, RectEpx, SizeEpx, SurfaceCommands};
 use turbodot::prelude::{Epx, PxPerEpx};
 
 use crate::claude_code::ProgramStart;
 use crate::kept_terminals::{KeptText, OpenTerminal};
 use crate::programs::{Console, ConsoleSize, FromConsole, HearConsole, Programs};
-use crate::session_watch::Wake;
 use crate::terminal_draw::{LetterGrid, PAD, draw, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
 use crate::terminal_lines::Lines;
@@ -254,10 +254,10 @@ impl Terminal {
 
     /// Fits the letters, at `zoom`, into a Surface of the size `size` on a
     /// screen with `px_per_epx` pixels per epx, and has it begin when it has
-    /// not yet: `wake` is called as it shows something new.
+    /// not yet: `waker` wakes the window as it shows something new.
     ///
     /// Returns whether anything changed.
-    pub fn fit(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>, size: SizeEpx, px_per_epx: PxPerEpx, zoom: f32) -> bool {
+    pub fn fit(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, waker: &Waker, size: SizeEpx, px_per_epx: PxPerEpx, zoom: f32) -> bool {
         let mut grid: LetterGrid = LetterGrid::new(px_per_epx, zoom);
         let mut state = self.state();
         let had_pane_size: bool = std::mem::replace(&mut state.has_pane_size, true);
@@ -275,29 +275,29 @@ impl Terminal {
         let size: ConsoleSize = state.fits;
         (state.size, state.grid.up) = (size, Epx::ZERO);
         state.lines.resize(size);
-        self.begin_with(&mut state, begin, programs, wake);
+        self.begin_with(&mut state, begin, programs, waker);
         true
     }
 
     /// Has a terminal of an earlier run whose program a keeper ran while
     /// Storvald restarted go on, with no pane yet: it goes on reading what
     /// that program writes.
-    pub fn go_on(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>) {
+    pub fn go_on(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, waker: &Waker) {
         let mut state = self.state();
         if let Some(begin) = state.begin.take() {
-            self.begin_with(&mut state, begin, programs, wake);
+            self.begin_with(&mut state, begin, programs, waker);
         }
     }
 
     /// Begins with `begin` on a thread, unless it was closed before.
-    fn begin_with(self: &Arc<Terminal>, state: &mut State, begin: Begin, programs: &Arc<dyn Programs>, wake: Option<&Wake>) {
+    fn begin_with(self: &Arc<Terminal>, state: &mut State, begin: Begin, programs: &Arc<dyn Programs>, waker: &Waker) {
         // Closed before any pane showed it.
         if state.run != Run::Waits {
             return;
         }
         state.run = Run::Starts;
-        let (terminal, programs, wake): (Arc<Terminal>, Arc<dyn Programs>, Option<Wake>) = (self.clone(), programs.clone(), wake.cloned());
-        if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.live(begin, &*programs, wake.as_ref())) {
+        let (terminal, programs, waker): (Arc<Terminal>, Arc<dyn Programs>, Waker) = (self.clone(), programs.clone(), waker.clone());
+        if let Err(why) = std::thread::Builder::new().name("storvald-terminal".to_string()).spawn(move || terminal.live(begin, &*programs, &waker)) {
             state.run = Run::Ended(why.to_string());
         }
     }
@@ -305,7 +305,7 @@ impl Terminal {
     /// Goes on with the program of an earlier run when a keeper ran it on;
     /// else shows the lines of that run, starts the program anew. Then reads
     /// what it writes until it ends.
-    fn live(&self, begin: Begin, programs: &dyn Programs, wake: Option<&Wake>) {
+    fn live(&self, begin: Begin, programs: &dyn Programs, waker: &Waker) {
         let (to_reader, heard) = mpsc::sync_channel(PIECES_AHEAD);
         let hear = || -> HearConsole {
             let to_reader = to_reader.clone();
@@ -328,7 +328,7 @@ impl Terminal {
             None => {
                 if let Some(text) = begin.kept.and_then(KeptText::read) {
                     self.state().lines.put_back(&text);
-                    self.tell(wake);
+                    self.tell(waker);
                 }
                 let size: ConsoleSize = self.state().size;
                 let started: Result<Box<dyn Console>, String> = (begin.find)().and_then(|start| programs.start_on_console(&self.keeper_key(), &start, size, hear()));
@@ -336,9 +336,9 @@ impl Terminal {
             }
         };
         drop(to_reader);
-        self.tell(wake);
+        self.tell(waker);
         if has_started {
-            self.follow(&heard, wake);
+            self.follow(&heard, waker);
         }
     }
 
@@ -347,12 +347,10 @@ impl Terminal {
     /// Needed once for all that comes until the next frame, which shows all of
     /// it. The end is said by itself: where no pane shows the terminal, nobody
     /// took the news before it.
-    fn tell(&self, wake: Option<&Wake>) {
+    fn tell(&self, waker: &Waker) {
         let is_news: bool = !self.has_news.swap(true, Ordering::AcqRel);
-        if (is_news || self.has_ended())
-            && let Some(wake) = wake
-        {
-            wake();
+        if is_news || self.has_ended() {
+            waker.wake();
         }
     }
 
@@ -375,7 +373,7 @@ impl Terminal {
     /// Gotcha: a program can ask that nothing shows before it has drawn all
     /// of a picture. `alacritty_terminal` then holds what comes until the end
     /// of it; when none comes in time, this has it show what there is.
-    fn follow(&self, heard: &Receiver<FromConsole>, wake: Option<&Wake>) {
+    fn follow(&self, heard: &Receiver<FromConsole>, waker: &Waker) {
         loop {
             let until: Option<Instant> = self.state().lines.held_until();
             let said: Result<FromConsole, RecvTimeoutError> = match until {
@@ -412,7 +410,7 @@ impl Terminal {
             state.answer();
             let has_ended: bool = matches!(state.run, Run::Ended(_));
             drop(guard);
-            self.tell(wake);
+            self.tell(waker);
             if has_ended {
                 return;
             }

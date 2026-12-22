@@ -23,7 +23,7 @@ use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
 use crate::known_models::{KnownModels, Picked};
 use crate::programs::Programs;
-use crate::session_watch::Wake;
+use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 
 /// The chat's file in its session's folder.
@@ -340,17 +340,17 @@ pub struct Chat {
     claude_folder: Option<PathBuf>,
     models: Arc<KnownModels>,
     state: Mutex<State>,
-    wake: Option<Wake>,
+    waker: Waker,
 }
 
 impl Chat {
     /// The chat whose file is `file`, of the session `session` of the project
     /// in `project`. Reads nothing yet (`load`). `claude_folder`: where Claude
     /// Code keeps what was said in it elsewhere; `None`: not looked at.
-    /// `models`: what every chat knows of the models. `wake` has the window
+    /// `models`: what every chat knows of the models. `waker` has the window
     /// draw a frame.
-    pub fn new(project: &Path, session: &str, file: PathBuf, claude_folder: Option<PathBuf>, models: Arc<KnownModels>, wake: Option<Wake>) -> Arc<Chat> {
-        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, claude_folder, models, state: Mutex::new(State::default()), wake })
+    pub fn new(project: &Path, session: &str, file: PathBuf, claude_folder: Option<PathBuf>, models: Arc<KnownModels>, waker: Waker) -> Arc<Chat> {
+        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, claude_folder, models, state: Mutex::new(State::default()), waker })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -405,9 +405,7 @@ impl Chat {
         }
         self.keep_note(&mut state);
         drop(state);
-        if let Some(wake) = &self.wake {
-            wake();
-        }
+        self.waker.wake();
         true
     }
 
@@ -896,9 +894,7 @@ impl Chat {
         }
         self.keep_note(&mut state);
         drop(state);
-        if let Some(wake) = &self.wake {
-            wake();
-        }
+        self.waker.wake();
     }
 
     /// Takes in what the agent did before a restart, which an earlier window
@@ -1136,7 +1132,7 @@ mod tests {
         let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, answered: vec!["answered".to_string()], ..ChatNote::default() }).unwrap();
         let programs: Arc<dyn Programs> = Arc::new(Kept { lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
 
-        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), None);
+        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), Waker::default());
         assert!(chat.reattach(&programs), "its agent runs on in the keeper");
         let began: std::time::Instant = std::time::Instant::now();
         while !chat.state().newest.as_ref().is_some_and(|piece| piece.text == "Found it: the speed.") {

@@ -1,0 +1,9 @@
+// A move that a thread works out (module `thinking` in `src/lib.rs`).
+uses "look.gogo"
+
+View thinkingPage background=$back, padding=16 {
+    Column spacing=10 {
+        Button think .Plain text="Let the computer move", on:activate=Think
+        Label computersMove text="", font_color=$ink
+    }
+}
