@@ -158,6 +158,8 @@ pub struct ChatProgram {
     pub start: ProgramStart,
     /// The lines Storvald sent it.
     /// Its asks for a name for the chat (`Agent::name_after`).
+    /// What it was asked to answer with: another model, an effort.
+    pub picks: Arc<Mutex<Vec<Value>>>,
     pub asked_for_a_name: Arc<Mutex<Vec<Value>>>,
     pub sent: Arc<Mutex<Vec<Value>>>,
     hear: Arc<Mutex<HearProgram>>,
@@ -209,6 +211,33 @@ fn read_record(lines: &str, folder: &Path) -> Vec<(bool, Value)> {
         .map(|line| serde_json::from_str::<Value>(line).expect("a line of JSON"))
         .map(|line| (line["way"] == "in", line["line"].clone()))
         .collect()
+}
+
+/// What a chat's `claude` answers to `request`, when it is about its models:
+/// Opus with three efforts, Haiku with none, and an older one. One picked
+/// answers from then on (`about_claude`); "gone" is refused. An older
+/// `claude`, which says nothing of itself, knows none of these.
+fn models_answer(request: &Value, about_claude: &Mutex<Option<AboutClaude>>) -> Option<Value> {
+    use serde_json::json;
+    let mut about = about_claude.lock().unwrap();
+    let model = |id: &str, model: &str, efforts: &[&str], is_older: bool| json!({ "value": id, "resolvedModel": model, "supportedEffortLevels": efforts, "overflow": is_older });
+    match (request["subtype"].as_str()?, about.as_mut()) {
+        ("list_models" | "set_model" | "apply_flag_settings", None) => Some(json!({ "error": "Unknown request" })),
+        ("list_models", _) => Some(json!({ "models": [model("default", "claude-opus-5-6", &[], false), model("opus", "claude-opus-5-6", &["low", "high", "xhigh"], false), model("haiku", "claude-haiku-5-5", &[], false), model("gone", "claude-gone-1", &[], false), model("claude-opus-4-1", "claude-opus-4-1", &[], true)] })),
+        ("set_model", Some(about)) => {
+            (about.model, about.effort) = match request["model"].as_str()? {
+                "opus" => ("claude-opus-5-6", Some("high")),
+                "haiku" => ("claude-haiku-5-5", None),
+                _ => return Some(json!({ "error": "It is not available." })),
+            };
+            Some(json!({ "model": about.model }))
+        }
+        ("apply_flag_settings", Some(about)) => {
+            about.effort = ["low", "high", "xhigh"].into_iter().find(|effort| request["settings"]["effortLevel"] == *effort);
+            Some(json!({}))
+        }
+        _ => None,
+    }
 }
 
 impl StandIn {
@@ -267,7 +296,7 @@ impl Programs for StandIn {
     /// after that line then comes.
     fn start_piped(&self, _key: &str, start: ProgramStart, hear: HearProgram) -> Sender<String> {
         let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
-        let chat = ChatProgram { start, sent: Arc::default(), asked_for_a_name: Arc::default(), hear: Arc::new(Mutex::new(hear)), is_let_go: Arc::default() };
+        let chat = ChatProgram { start, sent: Arc::default(), asked_for_a_name: Arc::default(), picks: Arc::default(), hear: Arc::new(Mutex::new(hear)), is_let_go: Arc::default() };
         self.chats.lock().unwrap().push(chat.clone());
         let mut recorded = self.recorded.lock().unwrap().clone().into_iter().peekable();
         let about_claude: Arc<Mutex<Option<AboutClaude>>> = self.about_claude.clone();
@@ -282,6 +311,14 @@ impl Programs for StandIn {
                 };
                 if let Some(answer) = answer {
                     chat.say(serde_json::json!({ "type": "control_response", "response": { "subtype": if answer.is_null() { "error" } else { "success" }, "request_id": line["request_id"], "response": answer } }));
+                    continue;
+                }
+                // So are its models, and another one that is to answer.
+                if let Some(answer) = models_answer(&line["request"], &about_claude) {
+                    if line["request"]["subtype"] != "list_models" {
+                        chat.picks.lock().unwrap().push(line["request"].clone());
+                    }
+                    chat.say(serde_json::json!({ "type": "control_response", "response": { "subtype": if answer["error"].is_string() { "error" } else { "success" }, "request_id": line["request_id"], "response": answer, "error": answer["error"] } }));
                     continue;
                 }
                 // So is a name for the chat, which a test gives it.

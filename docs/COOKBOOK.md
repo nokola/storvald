@@ -4362,8 +4362,32 @@ picked:
 - A finger held still on the row, the keyboard's menu key and Shift+F10
   open it too, with no word in the file.
 
-A menu that opens beside a button on a tap is a `Popup`, above. The
-tour's tree page (`examples/tour/ui/tree_page.gogo`) has a row's menu.
+A button opens a menu too: see the next answer. The tour's tree page (`examples/tour/ui/tree_page.gogo`) has a row's menu.
+
+## How do I open a menu from a button?
+
+Write the `Menu` in the Button, and open it where the press is heard:
+
+```gogo
+View page {
+    Button sort text="Sort", on:activate=SortPressed {
+        Menu {
+            repeat orders by $item.name {
+                MenuItem text=$item.name, selected=$item.is_picked, on:activate=SortPicked
+            }
+        }
+    }
+}
+```
+
+`Handler::SortPressed` fills the rows (`host.ui.set_items(NAMES.orders, …)`)
+and calls `host.ui.open_menu(NAMES.sort)`. `Handler::SortPicked` gets the
+picked row's key.
+
+- It opens under the button, or over it where the page ends. A press beside
+  it or on the button closes it, Escape too.
+- `selected=` puts a check mark before the words. To pick one of a few, with
+  the pick on the closed box, use a `DropDown`: it needs no code.
 
 ## How do I keep a title bar or a tab bar in reach while pages open?
 

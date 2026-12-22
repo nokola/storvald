@@ -1963,7 +1963,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Popup => &[BOX, &[PropKey::Side, PropKey::Align]],
         // `spacing=`: the room between its items.
         Kind::Menu => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
-        Kind::MenuItem => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Keys]],
+        Kind::MenuItem => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Keys, PropKey::SelectedProp]],
         // `value=` is its `choice`'s: the line is read before a property is.
         Kind::DropDown => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::Value]],
         // A plate behind the ad, and padding around it. `height=` is

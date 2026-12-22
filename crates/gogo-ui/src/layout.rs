@@ -1913,7 +1913,8 @@ impl<'a> Lay<'a> {
                     None => (Epx::ZERO, Epx::ZERO),
                 };
                 let gap: Epx = if keys_w > Epx::ZERO { self.own(id, crate::menu::MENU_KEYS_GAP) } else { Epx::ZERO };
-                (w + gap + keys_w, h.max(keys_h))
+                let mark: Epx = if crate::menu::has_mark(self.page, id) { self.own(id, ROW_MARK_EPX + MARK_TEXT_GAP) } else { Epx::ZERO };
+                (mark + w + gap + keys_w, h.max(keys_h))
             }
             Kind::DropDown => self.drop_down_min(id),
             // Its mark's room, picked or not: the words of all rows stand in

@@ -17,7 +17,7 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 
-use crate::agent::{ToolCall, ToolEnd, text_in};
+use crate::agent::{Answerer, ToolCall, ToolEnd, text_in, tokens_in};
 use crate::chat::{Author, Piece};
 use crate::chat_text::used;
 use crate::claude_code::as_on_disk;
@@ -185,6 +185,47 @@ pub struct Talk {
     pub pieces: Vec<Piece>,
     /// More was said before.
     pub is_cut: bool,
+}
+
+/// How much of a file's end is read for its last answer. A picture Claude
+/// looked at after it can be longer: more is read then (`END_FOR_THE_TALK`).
+const END_FOR_AN_ANSWER: u64 = 256 * 1024;
+
+/// Who answered last in a conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastAnswer {
+    pub answerer: Answerer,
+    /// How many tokens Claude has in its memory since. `None`: it summed the
+    /// conversation up after that answer, and its file does not say how many
+    /// are left.
+    pub tokens: Option<u64>,
+}
+
+/// Reads who answered last in the conversation in `file`.
+///
+/// Returns `None` when nobody did, or a later version of Claude Code writes it
+/// in another way.
+pub fn last_answer_in(file: &Path) -> Option<LastAnswer> {
+    [END_FOR_AN_ANSWER, END_FOR_THE_TALK].into_iter().find_map(|most| last_answer(&end_of(file, most).ok()?.0))
+}
+
+/// The same, in `lines` of the file.
+fn last_answer(lines: &str) -> Option<LastAnswer> {
+    let mut is_compacted: bool = false;
+    for line in lines.lines().rev().filter(|line| line.contains("\"usage\"") || line.contains("compact_boundary")) {
+        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+        if line["isSidechain"] == true {
+            continue;
+        }
+        is_compacted |= line["subtype"] == "compact_boundary";
+        // Claude Code's own words ("API Error") are `<synthetic>`.
+        if let Some(model) = line["message"]["model"].as_str().filter(|model| line["type"] == "assistant" && !model.starts_with('<'))
+            && let Some(tokens) = tokens_in(&line["message"]["usage"])
+        {
+            return Some(LastAnswer { answerer: Answerer { model: model.to_string(), effort: line["effort"].as_str().map(str::to_string) }, tokens: (!is_compacted).then_some(tokens) });
+        }
+    }
+    None
 }
 
 /// Reads what was said at the end of the conversation in `file`, of the
@@ -372,6 +413,22 @@ mod tests {
         write(&folder, "b", &[json!({ "type": "of-a-later-version", "words": "hi" })]);
         assert_eq!(talk_in(&folder.join("b.jsonl"), &project), None);
         let _ = std::fs::remove_dir_all(&all);
+    }
+
+    /// A chat at rest says who answered last and how full its memory was.
+    ///
+    /// Red when a helper's answer counts, or the words Claude Code puts in for
+    /// an answer that failed, or a chat summed up since still says it is full.
+    #[test]
+    fn the_last_answer_says_who_gave_it() {
+        let answer = |model: &str, tokens: u64, is_helper: bool| json!({ "type": "assistant", "isSidechain": is_helper, "effort": "high", "message": { "model": model, "content": [], "usage": { "input_tokens": 2, "cache_read_input_tokens": tokens, "output_tokens": 3 } } });
+        let lines = |lines: &[Value]| lines.iter().map(|line| format!("{line}\n")).collect::<String>();
+        let by_opus = |tokens: Option<u64>| Some(LastAnswer { answerer: Answerer { model: "claude-opus-5-6".to_string(), effort: Some("high".to_string()) }, tokens });
+        let talk = [answer("claude-haiku-5-5", 10, false), answer("claude-opus-5-6", 90_000, false), answer("claude-haiku-5-5", 20, true), answer("<synthetic>", 0, false), said("and then")];
+        assert_eq!(last_answer(&lines(&talk)), by_opus(Some(90_005)));
+        let summed_up = json!({ "type": "system", "subtype": "compact_boundary", "compactMetadata": { "trigger": "manual", "preTokens": 90_005, "postTokens": 4_000 } });
+        assert_eq!(last_answer(&lines(&[&talk[..], &[summed_up]].concat())), by_opus(None));
+        assert_eq!(last_answer(&lines(&[said("hi")])), None);
     }
 
     /// The end of a long file starts at a whole line.

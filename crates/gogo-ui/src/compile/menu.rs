@@ -53,20 +53,23 @@ impl Compiler<'_> {
         let mut out: AstNode = as_read(n.clone());
         let mut own: Vec<AstItem> = Vec::new();
         let mut items: Vec<AstItem> = Vec::new();
+        let mut has_pick: bool = false;
         for item in std::mem::take(&mut out.children) {
             match &item {
                 AstItem::Node(child) if !matches!(child.type_word.as_str(), "when" | "transition" | "theme") => {
-                    let is_known: bool = matches!(child.type_word.as_str(), "Divider" | "repeat") || self.is_line_of(child, Kind::MenuItem);
-                    if is_known {
+                    let is_pick: bool = child.type_word == "repeat" || self.is_line_of(child, Kind::MenuItem);
+                    has_pick |= is_pick;
+                    if is_pick || matches!(child.type_word.as_str(), "Divider" | "Label") {
                         items.push(item);
                     } else {
-                        self.error_in(child.origin, "G7031", child.line, format!("`{}` in a Menu — a Menu holds `MenuItem`s, `Divider`s between them, and a `repeat` of `MenuItem`s", child.type_word));
+                        self.error_in(child.origin, "G7031", child.line, format!("`{}` in a Menu — a Menu holds `MenuItem`s, a `repeat` of `MenuItem`s, `Divider`s between them, and `Label`s as headings", child.type_word));
+                        has_pick = true;
                     }
                 }
                 _ => own.push(item),
             }
         }
-        if items.is_empty() {
+        if !has_pick {
             self.error_in(n.origin, "G7031", n.line, "a Menu with nothing to pick — write its items in it: `MenuItem text=\"Rename\", keys=F2, on:activate=RenameFile`");
         }
         let (spacing, kept): (Vec<AstProp>, Vec<AstProp>) = std::mem::take(&mut out.props).into_iter().partition(|prop| prop.key == "spacing");

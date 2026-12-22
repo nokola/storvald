@@ -741,6 +741,13 @@ pub(crate) fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color
     c
 }
 
+/// The check mark before the words of a picked row: a `DropDown`'s, or an item
+/// of a `Menu` that can be picked. `words` is the row's room for both, `side`
+/// the mark's.
+fn row_mark(words: RectEpx, side: Epx, thickness: Epx, color: Color_Straight_Srgb_4xU8_RGBA) -> Draw {
+    Draw::Mark { rect: RectEpx { x: words.x, y: words.y + (words.h - side) / 2.0, w: side, h: side }, mark: Mark::Check, color, thickness }
+}
+
 /// A node's color for `key`, with the opacity its draw walk carries.
 ///
 /// Needed as a function marked to fold into the walk: the walk asks it
@@ -1142,9 +1149,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
             if state & SELECTED != 0 {
-                let side: Epx = own(ROW_MARK_EPX);
-                let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - side) / 2.0, w: side, h: side };
-                push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: text_color(), thickness: own(ROW_MARK_LINE) });
+                push_shown(out, row_mark(text_rect, own(ROW_MARK_EPX), own(ROW_MARK_LINE), text_color()));
             }
             line_of_words(out, text_rect.inset(EdgesEpx { left: own(ROW_MARK_EPX + MARK_TEXT_GAP), ..EdgesEpx::ZERO }), ClipText::NoClip);
         }
@@ -1254,9 +1259,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             } else if border > Epx(0.0) {
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
+            let has_mark: bool = crate::menu::has_mark(page, id);
+            if has_mark && state & SELECTED != 0 {
+                push_shown(out, row_mark(text_rect, own(ROW_MARK_EPX), own(ROW_MARK_LINE), text_color()));
+            }
+            let words_rect: RectEpx = text_rect.inset(EdgesEpx { left: if has_mark { own(ROW_MARK_EPX + MARK_TEXT_GAP) } else { Epx::ZERO }, ..EdgesEpx::ZERO });
             let mut words = |text: StrId, key: KeyId, halign: TextAlign, color: Color_Straight_Srgb_4xU8_RGBA| {
                 push_shown(out, Draw::Text {
-                    rect: text_rect,
+                    rect: words_rect,
                     text,
                     key,
                     font_size: res.text_size(page, id),

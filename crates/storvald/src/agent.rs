@@ -52,6 +52,13 @@ pub trait Agent: Send {
     /// Heard as `AgentEvent::AnswersAs` and `AgentEvent::Context`, or never.
     fn tell_about_itself(&mut self);
 
+    /// Has it say which models it offers. Heard as `AgentEvent::Models`.
+    fn list_models(&mut self);
+
+    /// Has another model answer from the next words on, or this one think
+    /// harder or less hard. How that went is heard as `AgentEvent::Picked`.
+    fn pick(&mut self, pick: &Pick);
+
     /// Turns Remote Control on or off: with it on, the person goes on with the
     /// chat from claude.ai or their phone. How that went is heard as
     /// `AgentEvent::RemoteControl` or `AgentEvent::RemoteControlFailed`.
@@ -68,36 +75,111 @@ pub struct Answerer {
     pub effort: Option<String>,
 }
 
+/// A model an agent offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Model {
+    /// What it is asked for by (`opus`).
+    pub id: String,
+    /// The agent's own name for the model that is now (`claude-opus-5-6`), as
+    /// `Answerer::model` has it.
+    pub model: String,
+    /// How hard it can think, in the agent's own words, the least first.
+    pub efforts: Vec<String>,
+    /// An older one, which the agent itself lists apart.
+    pub is_older: bool,
+}
+
+/// What the person picks for the answers to come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// The model with this id (`Model::id`).
+    Model(String),
+    /// How hard it thinks: one of the model's `efforts`.
+    Effort(String),
+}
+
 /// How much of a chat's memory is in use. The agent sums a chat up when it is
 /// nearly full, and forgets the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContextUse {
     /// The pieces of words (tokens) the agent reads again with each message.
     pub tokens: u64,
-    /// How many of them it can hold.
-    pub room: u64,
+    /// How many of them it can hold. `None`: no agent said it of this model
+    /// yet.
+    pub room: Option<u64>,
 }
 
 impl ContextUse {
     /// In whole percent, as Claude Code itself rounds it.
-    pub fn percent(self) -> u64 {
-        (self.tokens as f64 * 100.0 / self.room.max(1) as f64).round() as u64
+    pub fn percent(self) -> Option<u64> {
+        self.room.map(|room| (self.tokens as f64 * 100.0 / room.max(1) as f64).round() as u64)
     }
 }
 
 /// What an agent has at work beside its turn: it hears of their end by itself,
 /// and begins a turn of its own then.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "KeptBackground", into = "KeptBackground")]
 pub struct Background {
-    /// Helpers it started, each an agent of its own.
-    pub agents: usize,
-    /// Commands: a build, a server.
-    pub commands: usize,
+    pub tasks: Vec<Task>,
 }
 
 impl Background {
     pub fn is_none(&self) -> bool {
-        *self == Background::default()
+        self.tasks.is_empty()
+    }
+
+    /// Helpers it started, each an agent of its own.
+    pub fn agents(&self) -> usize {
+        self.tasks.iter().filter(|task| !task.is_command).count()
+    }
+
+    /// Commands: a build, a server.
+    pub fn commands(&self) -> usize {
+        self.tasks.len() - self.agents()
+    }
+}
+
+/// One of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Task {
+    /// The agent's own number for it.
+    pub id: String,
+    /// It is a command, not a helper.
+    pub is_command: bool,
+    /// What it does, in the agent's words ("Review the colors").
+    pub what: String,
+    /// The kind of helper it is (`general-purpose`). Empty for a command.
+    pub kind: String,
+    /// When a chat heard of it first (`14:05`).
+    pub since: String,
+    /// How often it used a tool, and which one last. Nothing for a command.
+    pub uses: u64,
+    pub last_tool: String,
+}
+
+/// `Background` in a chat's note, which goes from one version of Storvald to
+/// the next over an update: one from before the tasks' names reads and writes
+/// the counts alone.
+#[derive(Serialize, Deserialize)]
+struct KeptBackground {
+    agents: usize,
+    commands: usize,
+    #[serde(default)]
+    tasks: Vec<Task>,
+}
+
+impl From<KeptBackground> for Background {
+    fn from(kept: KeptBackground) -> Background {
+        let nameless = |is_command: bool, count: usize| std::iter::repeat_n(Task { is_command, ..Task::default() }, count);
+        Background { tasks: if kept.tasks.is_empty() { nameless(false, kept.agents).chain(nameless(true, kept.commands)).collect() } else { kept.tasks } }
+    }
+}
+
+impl From<Background> for KeptBackground {
+    fn from(background: Background) -> KeptBackground {
+        KeptBackground { agents: background.agents(), commands: background.commands(), tasks: background.tasks }
     }
 }
 
@@ -271,8 +353,22 @@ pub enum AgentEvent {
     Context(ContextUse),
     /// Its memory of the chat holds this many tokens now, in the room it had.
     ContextNow(u64),
-    /// What it has at work beside its turn now.
+    /// The models it offers. None: this version of it has no such list.
+    Models(Vec<Model>),
+    /// It took what the person picked (`Agent::pick`), or why it did not.
+    Picked(Result<(), String>),
+    /// It sums the chat up, and forgets the rest: the person asked for it, or
+    /// its memory is nearly full.
+    Compacts,
+    /// It did. Its memory of the chat held this many tokens before.
+    Compacted(u64),
+    /// It could not, and why.
+    CompactFailed(String),
+    /// What it has at work beside its turn now. `Task::since` is empty, and so
+    /// is what a task did: `TaskDid` says that.
     Background(Background),
+    /// The task with this id used a tool, this one: so many uses by now.
+    TaskDid { id: String, uses: u64, last_tool: String },
     RemoteControl(RemoteNews),
     /// Remote Control could not be turned on, and why.
     RemoteControlFailed(String),
@@ -304,12 +400,14 @@ pub enum Heard {
 pub type Hear = Box<dyn FnMut(AgentEvent, Heard) + Send>;
 
 /// The numbers of what Storvald itself asks of Claude Code: to stop, a name
-/// for the chat, its settings, how full its memory is, and to turn Remote
-/// Control on or off.
+/// for the chat, its settings, how full its memory is, which models it has, to
+/// answer with another one, and to turn Remote Control on or off.
 const STOP_ID: &str = "storvald-stop";
 const NAME_ID: &str = "storvald-name";
 const SETTINGS_ID: &str = "storvald-settings";
 const CONTEXT_ID: &str = "storvald-context";
+const MODELS_ID: &str = "storvald-models";
+const PICK_ID: &str = "storvald-pick";
 const REMOTE_ON_ID: &str = "storvald-remote-on";
 const REMOTE_OFF_ID: &str = "storvald-remote-off";
 
@@ -409,6 +507,18 @@ impl Agent for ClaudeAgent {
         }
     }
 
+    fn list_models(&mut self) {
+        self.send(&json!({ "type": "control_request", "request_id": MODELS_ID, "request": { "subtype": "list_models" } }));
+    }
+
+    fn pick(&mut self, pick: &Pick) {
+        let request: Value = match pick {
+            Pick::Model(id) => json!({ "subtype": "set_model", "model": id }),
+            Pick::Effort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
+        };
+        self.send(&json!({ "type": "control_request", "request_id": PICK_ID, "request": request }));
+    }
+
     fn set_remote_control(&mut self, is_on: bool) {
         self.send(&json!({ "type": "control_request", "request_id": if is_on { REMOTE_ON_ID } else { REMOTE_OFF_ID }, "request": { "subtype": "remote_control", "enabled": is_on } }));
     }
@@ -417,6 +527,9 @@ impl Agent for ClaudeAgent {
 /// What Claude Code says when it has no conversation to go on with: it
 /// deletes one nobody used for a month, unless the person set it otherwise.
 const NO_CONVERSATION: &str = "No conversation found";
+
+/// How the summary starts that a chat goes on from once it was compacted.
+const SUMMARY: &str = "This session is being continued from a previous conversation";
 
 /// What the agent is told when the person pressed Deny.
 pub const DENIED: &str = "The person pressed Deny.";
@@ -428,6 +541,28 @@ pub(crate) fn text_in(value: &Value) -> String {
         Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     }
+}
+
+/// How many tokens a reply read and wrote, by its `usage`: all of it is read
+/// again with the next one.
+pub(crate) fn tokens_in(usage: &Value) -> Option<u64> {
+    usage["input_tokens"].is_u64().then(|| ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().filter_map(|part| usage[*part].as_u64()).sum())
+}
+
+/// The models in `answer`, Claude Code's to `list_models`. Its "Default" is
+/// one of the others, and left out.
+fn models_in(answer: &Value) -> Vec<Model> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let model = |model: &Value| Model {
+        id: text(&model["value"]),
+        model: text(&model["resolvedModel"]),
+        efforts: model["supportedEffortLevels"].as_array().into_iter().flatten().map(text).collect(),
+        is_older: model["overflow"] == true,
+    };
+    let mut models: Vec<Model> = answer["models"].as_array().into_iter().flatten().map(model).filter(|model| !model.id.is_empty() && !model.model.is_empty()).collect();
+    let named: Vec<String> = models.iter().filter(|model| model.id != "default").map(|model| model.model.clone()).collect();
+    models.retain(|model| model.id != "default" || !named.contains(&model.model));
+    models
 }
 
 /// Calls `hear` with what `line`, one Claude Code wrote, says.
@@ -454,9 +589,22 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
         ("system", "background_tasks_changed") => {
             let at_work = || line["tasks"].as_array().into_iter().flatten().filter(|task| task["ambient"] != true);
             // `local_bash`, `local_agent`, `remote_agent`, …
-            let is_command = |task: &&Value| task["task_type"].as_str().is_some_and(|kind| kind.contains("bash") || kind.contains("shell") || kind.starts_with("monitor"));
-            let commands: usize = at_work().filter(is_command).count();
-            hear(AgentEvent::Background(Background { agents: at_work().count() - commands, commands }));
+            let is_command = |task: &Value| task["task_type"].as_str().is_some_and(|kind| kind.contains("bash") || kind.contains("shell") || kind.starts_with("monitor"));
+            let task = |task: &Value| Task { id: text(&task["task_id"]), is_command: is_command(task), what: text(&task["description"]), kind: text(&task["subagent_type"]), ..Task::default() };
+            hear(AgentEvent::Background(Background { tasks: at_work().map(task).collect() }));
+        }
+        ("system", "task_progress") => hear(AgentEvent::TaskDid { id: text(&line["task_id"]), uses: line["usage"]["tool_uses"].as_u64().unwrap_or_default(), last_tool: text(&line["last_tool_name"]) }),
+        ("system", "status") => {
+            if line["status"] == "compacting" {
+                hear(AgentEvent::Compacts);
+            } else if line["compact_result"] == "failed" {
+                hear(AgentEvent::CompactFailed(text(&line["compact_error"])));
+            }
+        }
+        ("system", "compact_boundary") => {
+            // Its `post_tokens` leave out what Claude reads with every
+            // message, so they are less than its memory holds (2.1.354).
+            hear(AgentEvent::Compacted(line["compact_metadata"]["pre_tokens"].as_u64().unwrap_or_default()));
         }
         ("system", "bridge_state") => match line["state"].as_str() {
             Some("policy_disabled") => hear(AgentEvent::RemoteControl(RemoteNews::Ended)),
@@ -477,9 +625,11 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                 }
                 Some(CONTEXT_ID) => {
                     if let Some((tokens, room)) = answer["totalTokens"].as_u64().zip(answer["maxTokens"].as_u64()) {
-                        hear(AgentEvent::Context(ContextUse { tokens, room }));
+                        hear(AgentEvent::Context(ContextUse { tokens, room: Some(room) }));
                     }
                 }
+                Some(MODELS_ID) => hear(AgentEvent::Models(models_in(answer))),
+                Some(PICK_ID) => hear(AgentEvent::Picked(if line["response"]["subtype"] == "error" { Err(text(&line["response"]["error"])) } else { Ok(()) })),
                 Some(REMOTE_ON_ID) => hear(match answer["session_url"].as_str() {
                     Some(page) => AgentEvent::RemoteControl(RemoteNews::Connected(page.to_string())),
                     None => AgentEvent::RemoteControlFailed(text(&line["response"]["error"])),
@@ -503,11 +653,8 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                     _ => {}
                 }
             }
-            // What this reply read, and wrote: all of it is read again with
-            // the next one.
-            let usage: &Value = &line["message"]["usage"];
-            if usage["input_tokens"].is_u64() {
-                hear(AgentEvent::ContextNow(["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().filter_map(|part| usage[*part].as_u64()).sum()));
+            if let Some(tokens) = tokens_in(&line["message"]["usage"]) {
+                hear(AgentEvent::ContextNow(tokens));
             }
         }
         ("user", _) => {
@@ -515,9 +662,10 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                 hear(AgentEvent::Used(text(&part["tool_use_id"]), ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["tool_use_result"].clone() }));
             }
             // Words Claude Code itself puts in are marked so, or in brackets
-            // ("[Request interrupted by user]").
+            // ("[Request interrupted by user]"). So is the summary it goes on
+            // from, with no mark.
             let words: String = text_in(&line["message"]["content"]);
-            let is_the_persons: bool = line["isSynthetic"] != true && (line["origin"].is_null() || line["origin"]["kind"] == "human") && !words.starts_with(['[', '<']);
+            let is_the_persons: bool = line["isSynthetic"] != true && (line["origin"].is_null() || line["origin"]["kind"] == "human") && !words.starts_with(['[', '<']) && !words.starts_with(SUMMARY);
             if is_the_persons && !words.trim().is_empty() {
                 hear(AgentEvent::SaidElsewhere(words));
             }
@@ -576,8 +724,8 @@ mod tests {
     fn it_says_who_answers_and_how_full_its_memory_is() {
         let answer = |id: &str, answer: Value| heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": answer } }));
         assert_eq!(answer(SETTINGS_ID, json!({ "effective": { "model": "opus" }, "applied": { "model": "claude-opus-5-6", "effort": "xhigh", "ultracode": false } })), [AgentEvent::AnswersAs(Answerer { model: "claude-opus-5-6".to_string(), effort: Some("xhigh".to_string()) })]);
-        assert_eq!(answer(CONTEXT_ID, json!({ "totalTokens": 37176, "maxTokens": 400_000, "percentage": 9, "model": "claude-haiku-5-5" })), [AgentEvent::Context(ContextUse { tokens: 37176, room: 400_000 })]);
-        assert_eq!(ContextUse { tokens: 37176, room: 400_000 }.percent(), 9);
+        assert_eq!(answer(CONTEXT_ID, json!({ "totalTokens": 37176, "maxTokens": 400_000, "percentage": 9, "model": "claude-haiku-5-5" })), [AgentEvent::Context(ContextUse { tokens: 37176, room: Some(400_000) })]);
+        assert_eq!((ContextUse { tokens: 37176, room: Some(400_000) }.percent(), ContextUse { tokens: 37176, room: None }.percent()), (Some(9), None));
         assert_eq!(heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": CONTEXT_ID, "error": "Unknown request" } })), []);
         let reply = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Red" }], "usage": { "input_tokens": 2, "cache_creation_input_tokens": 18072, "cache_read_input_tokens": 19102, "output_tokens": 3 } } });
         assert_eq!(heard(reply), [AgentEvent::Said("Red".to_string()), AgentEvent::ContextNow(37179)]);
@@ -589,7 +737,11 @@ mod tests {
     fn it_says_what_is_at_work_and_whether_it_is_reached_from_elsewhere() {
         let tasks = |tasks: Value| heard(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
         let at_work = json!([{ "task_id": "b", "task_type": "local_bash", "description": "Wait" }, { "task_id": "a", "task_type": "local_agent", "subagent_type": "general-purpose" }, { "task_id": "r", "task_type": "remote_agent" }, { "task_id": "w", "task_type": "local_bash", "ambient": true }]);
-        assert_eq!(tasks(at_work), [AgentEvent::Background(Background { agents: 2, commands: 1 })]);
+        let task = |id: &str| Task { id: id.to_string(), ..Task::default() };
+        let background = Background { tasks: vec![Task { is_command: true, what: "Wait".to_string(), ..task("b") }, Task { kind: "general-purpose".to_string(), ..task("a") }, task("r")] };
+        assert_eq!((background.agents(), background.commands()), (2, 1));
+        assert_eq!(tasks(at_work), [AgentEvent::Background(background)]);
+        assert_eq!(heard(json!({ "type": "system", "subtype": "task_progress", "task_id": "a", "usage": { "tool_uses": 12 }, "last_tool_name": "Read" })), [AgentEvent::TaskDid { id: "a".to_string(), uses: 12, last_tool: "Read".to_string() }]);
         assert_eq!(tasks(json!([])), [AgentEvent::Background(Background::default())]);
 
         let on = heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": REMOTE_ON_ID, "response": { "session_url": "https://claude.ai/code/s1", "bridge_epoch": 1 } } }));
@@ -603,7 +755,44 @@ mod tests {
         let said = |message: Value| heard(message).len();
         assert_eq!(heard(json!({ "type": "user", "message": { "content": [{ "type": "text", "text": "From my phone" }] } })), [AgentEvent::SaidElsewhere("From my phone".to_string())]);
         assert_eq!(said(json!({ "type": "user", "message": { "content": [{ "type": "text", "text": "[Request interrupted by user]" }] } })), 0);
+        assert_eq!(said(json!({ "type": "user", "message": { "content": "This session is being continued from a previous conversation that ran out of context." } })), 0);
         assert_eq!(said(json!({ "type": "user", "origin": { "kind": "task-notification" }, "message": { "content": "A helper ended" } })), 0);
+    }
+
+    /// The note of a chat goes from one version of Storvald to the next: one
+    /// from before the tasks' names has two counts, and reads them.
+    #[test]
+    fn what_is_at_work_is_kept_with_its_counts() {
+        let old: Background = serde_json::from_value(json!({ "agents": 2, "commands": 1 })).expect("read");
+        assert_eq!((old.agents(), old.commands()), (2, 1));
+        let background = Background { tasks: vec![Task { id: "a".to_string(), what: "Review".to_string(), since: "14:05".to_string(), ..Task::default() }] };
+        let kept: Value = serde_json::to_value(&background).expect("written");
+        assert_eq!((&kept["agents"], &kept["commands"]), (&json!(1), &json!(0)));
+        assert_eq!(serde_json::from_value::<Background>(kept).expect("read"), background);
+    }
+
+    /// What 2.1.354 answers to `list_models`, `set_model` and
+    /// `apply_flag_settings`, and what its SDK says of a chat summed up.
+    #[test]
+    fn it_says_which_models_there_are_and_when_it_sums_up() {
+        let efforts = ["low", "medium", "high", "xhigh", "max"];
+        let model = |id: &str, model: &str| json!({ "value": id, "resolvedModel": model, "displayName": "x", "supportsEffort": true, "supportedEffortLevels": efforts });
+        let mut older: Value = model("claude-opus-4-1", "claude-opus-4-1-20250805");
+        (older["overflow"], older["supportedEffortLevels"]) = (json!(true), Value::Null);
+        let answer = |id: &str, answer: Value| heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": answer } }));
+        let offered = |id: &str, model: &str| Model { id: id.to_string(), model: model.to_string(), efforts: efforts.map(str::to_string).to_vec(), is_older: false };
+        assert_eq!(
+            answer(MODELS_ID, json!({ "models": [model("default", "claude-opus-5-6"), model("opus", "claude-opus-5-6"), model("haiku", "claude-haiku-5-5"), older] })),
+            [AgentEvent::Models(vec![offered("opus", "claude-opus-5-6"), offered("haiku", "claude-haiku-5-5"), Model { efforts: Vec::new(), is_older: true, ..offered("claude-opus-4-1", "claude-opus-4-1-20250805") }])]
+        );
+        let refused = |id: &str| heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "Unknown request" } }));
+        assert_eq!(refused(MODELS_ID), [AgentEvent::Models(Vec::new())]);
+        assert_eq!((answer(PICK_ID, json!({ "model": "claude-haiku-5-5" })), refused(PICK_ID)), (vec![AgentEvent::Picked(Ok(()))], vec![AgentEvent::Picked(Err("Unknown request".to_string()))]));
+
+        let status = |status: Value| heard(json!({ "type": "system", "subtype": "status", "status": status }));
+        assert_eq!((status(json!("compacting")), status(Value::Null), status(json!("requesting"))), (vec![AgentEvent::Compacts], vec![], vec![]));
+        assert_eq!(heard(json!({ "type": "system", "subtype": "status", "status": null, "compact_result": "failed", "compact_error": "Too short" })), [AgentEvent::CompactFailed("Too short".to_string())]);
+        assert_eq!(heard(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 570_707, "post_tokens": 35_869 } })), [AgentEvent::Compacted(570_707)]);
     }
 
     /// Red when an answer that comes after the person turned it off turns it on

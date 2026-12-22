@@ -5,7 +5,8 @@
 //! The chat itself (`chat`) goes on without it; the page shows what is new at
 //! each of its frames. A chat opens at its end, its file read on a thread. No
 //! `claude` starts because a chat shows: a new session's starts with the
-//! session, an old one's with the first message (docs/todo-claude.md/CL29).
+//! session, an old one's with the first message, or the first press on the
+//! line under it that needs one (docs/todo-claude.md/CL29).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,10 +20,10 @@ use turbodot::Picture;
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::{Answer, Asked, Background, ContextUse, Question, RemoteControl};
+use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick, Question, RemoteControl, Task};
 use crate::chat::{Chat, Look, Message};
 use crate::chat_pictures::{self, Pasted};
-use crate::chat_text::{answers_as, what_it_would_do};
+use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, what_it_would_do};
 use crate::file_page::linked_file;
 use crate::on_off_switch;
 use crate::project_page::ProjectPage;
@@ -141,6 +142,8 @@ pub struct ChatPage {
     shown: usize,
     /// What the page shows beside it.
     look: Look,
+    /// The line under the message shows.
+    has_line: bool,
     /// What Claude asks with choices; nothing asked while it asks none.
     choices: Choices,
     end: TalkEnd,
@@ -154,6 +157,9 @@ pub struct ChatPage {
     is_send_due: bool,
     /// A picture lies over the chat (`show_large`).
     is_large_shown: bool,
+    /// The person pressed the model's button before Claude Code said which
+    /// models there are: their list opens once it did.
+    is_model_list_due: bool,
 }
 
 /// Whether a talk's end stays in view as the talk grows: until the person
@@ -197,7 +203,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false }
+        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -244,6 +250,9 @@ impl ChatPage {
         for said in chat.take_unheard() {
             host.platform.announce(&markdown_words(&said));
         }
+        if self.is_model_list_due && chat.models().is_some() {
+            self.show_models(host, &chat);
+        }
         let mut look: Look = chat.look(self.shown);
         let more: String = std::mem::take(&mut look.more);
         if !more.is_empty() {
@@ -270,17 +279,22 @@ impl ChatPage {
         if look.question != self.look.question {
             self.show_question(host, look.question.as_ref());
         }
-        if (&look.answerer, look.context) != (&self.look.answerer, self.look.context) {
-            ChatPage::show_about_claude(host, &look);
+        // A new program says who answers in its first second: the line comes
+        // whole then.
+        let has_line = |look: &Look| look.answerer.is_some() || !look.is_running;
+        let (is_there, was_there): (bool, bool) = (has_line(&look), self.has_line);
+        self.has_line = is_there;
+        if (is_there, &look.answerer, look.context) != (was_there, &self.look.answerer, self.look.context) {
+            ChatPage::show_about_claude(host, is_there, look.answerer.as_deref(), look.context);
         }
-        if (look.answerer.is_some(), look.background) != (self.look.answerer.is_some(), self.look.background) {
-            ChatPage::show_background(host, look.answerer.is_some(), look.background);
+        if (is_there, &look.background) != (was_there, &self.look.background) {
+            ChatPage::show_background(host, is_there, &look.background);
         }
-        if (look.answerer.is_some(), &look.remote_control) != (self.look.answerer.is_some(), &self.look.remote_control) {
-            ChatPage::show_remote_control(host, look.answerer.is_some(), &look.remote_control);
+        if (is_there, &look.remote_control) != (was_there, &self.look.remote_control) {
+            ChatPage::show_remote_control(host, is_there, &look.remote_control);
         }
-        if look.remote_trouble != self.look.remote_trouble {
-            ChatPage::say(host, NAMES.problem, &look.remote_trouble);
+        if look.trouble != self.look.trouble {
+            ChatPage::say(host, NAMES.problem, &look.trouble);
         }
         let more: String = if look.more_questions > 0 { format!("and {} more", look.more_questions) } else { String::new() };
         host.ui.set_text(NAMES.more_questions, &more);
@@ -299,28 +313,79 @@ impl ChatPage {
         }
     }
 
-    /// Shows which Claude answers, and how full its memory of the chat is.
-    fn show_about_claude(host: &mut Host<AppState>, look: &Look) {
+    /// Shows which Claude answers, and how full its memory of the chat is: in
+    /// percent, or in tokens where nobody said yet how many it holds.
+    /// `is_there`: the line under the message shows.
+    fn show_about_claude(host: &mut Host<AppState>, is_there: bool, answerer: Option<&Answerer>, context: Option<ContextUse>) {
         /// From here on, in percent, Claude is about to sum the chat up and
         /// forget the rest: the number has the warning's color.
         const NEARLY_FULL: u64 = 80;
-        host.ui.set_text(NAMES.answers_as, &look.answerer.as_deref().map(answers_as).unwrap_or_default());
-        let (mut used, mut nearly_full): (String, String) = (String::new(), String::new());
-        if let Some(percent) = look.context.map(ContextUse::percent) {
-            *(if percent >= NEARLY_FULL { &mut nearly_full } else { &mut used }) = format!("· Context {percent}%");
-        }
-        ChatPage::say(host, NAMES.context_use, &used);
-        ChatPage::say(host, NAMES.context_nearly_full, &nearly_full);
+        host.ui.set_text(NAMES.model, &answerer.map_or_else(|| "Model".to_string(), answers_as));
+        host.ui.set_visible(NAMES.model, is_there);
+        let words: String = context.map_or_else(String::new, |context| context.percent().map_or_else(|| format!("Context {}", short_number(context.tokens)), |percent| format!("Context {percent}%")));
+        let is_nearly_full: bool = context.and_then(ContextUse::percent).is_some_and(|percent| percent >= NEARLY_FULL);
+        host.ui.set_visible(NAMES.context, is_there && context.is_some());
+        ChatPage::say(host, NAMES.context_use, if is_nearly_full { "" } else { &words });
+        ChatPage::say(host, NAMES.context_nearly_full, if is_nearly_full { &words } else { "" });
     }
 
-    /// Shows how many agents work in the background, and how many commands when
-    /// there are any. `is_there`: Claude Code has said who answers.
-    fn show_background(host: &mut Host<AppState>, is_there: bool, background: Background) {
-        let commands: String = if background.commands > 0 { format!(" · Commands: {}", background.commands) } else { String::new() };
-        host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{commands}", background.agents));
+    /// Shows how many agents work in the background, how many commands when
+    /// there are any, and what each does in the list "Agents" opens.
+    /// `is_there`: as `show_about_claude` has it.
+    fn show_background(host: &mut Host<AppState>, is_there: bool, background: &Background) {
+        let commands: String = if background.commands() > 0 { format!(" · Commands: {}", background.commands()) } else { String::new() };
+        host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{commands}", background.agents()));
         host.ui.set_visible(NAMES.agents, is_there);
         host.ui.set_visible(NAMES.agents_rest, background.is_none());
         host.ui.set_visible(NAMES.agents_work, !background.is_none());
+        let row = |(at, task): (usize, &Task)| {
+            let what: &str = if task.what.trim().is_empty() { "At work" } else { task.what.trim() };
+            // A task from before an update has no number.
+            Item::Record([("id", format!("{at}/{}", task.id)), ("what", what.to_string()), ("about", about_task(task))].map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
+        };
+        let rows: Vec<Item> = background.tasks.iter().enumerate().map(row).collect();
+        host.ui.set_items(NAMES.tasks, &rows).expect("each task has a place of its own");
+        host.ui.set_visible(NAMES.tasks_list, !rows.is_empty());
+        host.ui.set_visible(NAMES.no_tasks, rows.is_empty());
+    }
+
+    /// Opens the list of the models and of how hard the one that answers can
+    /// think. Before Claude Code said which there are, on this PC or since its
+    /// start, that starts it, and the list opens once it did
+    /// (`is_model_list_due`).
+    fn show_models(&mut self, host: &mut Host<AppState>, chat: &Arc<Chat>) {
+        self.is_model_list_due = false;
+        let models: Vec<Model> = match chat.models() {
+            Some(models) if models.is_empty() => {
+                return ChatPage::say(host, NAMES.problem, "This Claude Code does not say which models it has. Update it: run \u{201C}claude update\u{201D} in a terminal.");
+            }
+            Some(models) => models,
+            None => {
+                self.is_model_list_due = self.start(host, chat);
+                return;
+            }
+        };
+        let answerer: Option<Arc<Answerer>> = chat.look(self.shown).answerer;
+        let is_now = |model: &Model| answerer.as_ref().is_some_and(|answerer| answerer.model == model.model);
+        let row = |id: &str, title: String, is_picked: bool| Item::Record(vec![("id".to_string(), ItemValue::Str(id.to_string())), ("title".to_string(), ItemValue::Str(title)), ("is_picked".to_string(), ItemValue::Bool(is_picked))]);
+        // An older one shows while it answers.
+        let rows: Vec<Item> = models.iter().filter(|model| !model.is_older || is_now(model)).map(|model| row(&model.id, model_name(&model.model), is_now(model))).collect();
+        let effort: Option<&str> = answerer.as_ref().and_then(|answerer| answerer.effort.as_deref());
+        let efforts: Vec<Item> = models.iter().find(|model| is_now(model)).into_iter().flat_map(|model| &model.efforts).map(|word| row(word, effort_name(word), effort == Some(word))).collect();
+        host.ui.set_items(NAMES.models, &rows).expect("each model has an id of its own");
+        host.ui.set_items(NAMES.efforts, &efforts).expect("each effort has a word of its own");
+        host.ui.set_visible(NAMES.effort_line, !efforts.is_empty());
+        host.ui.set_visible(NAMES.effort_head, !efforts.is_empty());
+        host.ui.open_menu(NAMES.model);
+    }
+
+    /// Has `pick` answer from the next words on.
+    fn pick(&mut self, host: &mut Host<AppState>, pick: &Pick) {
+        self.keep_open(host);
+        let Some(chat) = &self.chat else { return };
+        ChatPage::say(host, NAMES.problem, &chat.pick(pick).err().unwrap_or_default());
+        self.follow(host);
+        host.focus(NAMES.prompt);
     }
 
     /// Shows whether Remote Control is on. `is_there`: as `show_background` has
@@ -588,9 +653,42 @@ impl Page<AppState> for ChatPage {
             // sends nothing.
             Handler::Prompt => {}
             Handler::PromptTyped => self.keep_open(host),
+            // The box to write in has the keyboard once a list is closed.
+            Handler::ModelPressed => {
+                if let Some(chat) = self.chat.clone() {
+                    host.focus(NAMES.prompt);
+                    self.show_models(host, &chat);
+                }
+            }
+            Handler::ModelPicked(ItemKey::Str(id)) => self.pick(host, &Pick::Model(id)),
+            Handler::EffortPicked(ItemKey::Str(effort)) => self.pick(host, &Pick::Effort(effort)),
+            // Their keys are words.
+            Handler::ModelPicked(_) | Handler::EffortPicked(_) => {}
+            Handler::ContextPressed => {
+                host.focus(NAMES.prompt);
+                host.ui.open_menu(NAMES.context);
+            }
+            Handler::CompactPressed => {
+                self.keep_open(host);
+                if let Some(chat) = self.chat.clone().filter(|chat| self.start(host, chat)) {
+                    chat.compact();
+                    host.ui.set_scroll(NAMES.talk, PAST_THE_END);
+                    self.follow(host);
+                }
+                host.focus(NAMES.prompt);
+            }
+            Handler::AgentsToggled(is_on) => {
+                host.ui.set_visible(NAMES.tasks_pane, is_on);
+                host.focus(NAMES.prompt);
+            }
             Handler::RemoteTurnedOff(is_off) => {
-                if let Some(chat) = &self.chat {
+                let Some(chat) = self.chat.clone() else { return };
+                // A chat at rest starts its program first: that is what the
+                // person reaches from elsewhere.
+                if is_off || self.start(host, &chat) {
                     chat.set_remote_control(!is_off);
+                } else {
+                    on_off_switch::turn(host.ui, &NAMES.remote_control, false);
                 }
             }
             Handler::RemoteOpened => {

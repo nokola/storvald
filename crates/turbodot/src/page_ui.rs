@@ -747,6 +747,18 @@ impl PageUi {
         self.input.select_letters(&self.page, &mut self.runtime, letters)
     }
 
+    /// Opens the `Menu` written in `node`, a button, under it, or over it
+    /// where the page ends. Another press on the button closes it.
+    ///
+    /// Needed by a button that has more to it than one press: its
+    /// `on:activate=` opens the list. Fill the Menu's items first: its own
+    /// `on:open=` is not raised.
+    ///
+    /// Returns false when no Menu is written in `node`.
+    pub fn open_menu(&mut self, node: impl NodeName) -> bool {
+        self.runtime.open_menu(&self.page, node)
+    }
+
     /// Closes the `Menu` that is open on this page, if one is.
     ///
     /// Needed by code whose news make what the Menu is about go away: the

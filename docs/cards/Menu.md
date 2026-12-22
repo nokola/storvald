@@ -43,5 +43,21 @@ View page {
 - The node it was opened on gets a line around it, or the look of your
   own `when menu_opened`. What is selected stays selected.
 
-It holds `MenuItem`s, `Divider`s and a `repeat` of `MenuItem`s. What
-opens beside a control on a tap is a `Popup`.
+It holds `MenuItem`s, a `repeat` of `MenuItem`s, `Divider`s, and `Label`s
+as headings.
+
+A button can open one too: write the Menu in the Button, and call
+`host.ui.open_menu(NAMES.sort)` where its press is heard. An item with
+`selected=true` has a check mark:
+
+```gogo
+Button sort text="Sort", on:activate=SortPressed {
+    Menu {
+        Label text="Sort by", font_size=11, padding_left=12
+        MenuItem byName text="Name", selected=true, on:activate=ByName
+        MenuItem byDate text="Date", selected=false, on:activate=ByDate
+    }
+}
+```
+
+A strip of tools or pictures beside a control is a `Popup`.

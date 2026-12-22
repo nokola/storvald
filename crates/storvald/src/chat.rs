@@ -16,11 +16,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Question, RemoteControl, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, ToolCall};
 use crate::chat_pictures::in_markdown;
-use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
+use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, short_number, used};
 use crate::claude_code::ProgramStart;
-use crate::conversations::{Talk, file_of, talk_in};
+use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
+use crate::known_models::{KnownModels, Picked};
 use crate::programs::Programs;
 use crate::session_watch::Wake;
 use crate::sessions::{Session, sessions_of};
@@ -142,6 +143,10 @@ pub fn pieces_in(text: &str) -> Vec<Piece> {
 const THINKING: &str = "Claude is thinking…";
 const WRITING: &str = "Claude is writing…";
 const STOPPING: &str = "Stopping…";
+const COMPACTING: &str = "Claude is compacting the conversation…";
+
+/// The words that have Claude Code sum a chat up.
+const COMPACT: &str = "/compact";
 
 /// What a chat says whose conversation Claude Code deleted.
 const FORGOT: &str = "Claude Code does not have this conversation any more. It starts a new one, and does not know what is above.";
@@ -205,34 +210,72 @@ struct State {
     answered: Vec<String>,
     /// The note kept last (`Agent::keep_note`).
     noted: Option<serde_json::Value>,
-    /// Shared with each look at it: the page asks once a frame.
+    /// Who answers, or answered last while its program does not run. Shared
+    /// with each look at it: the page asks once a frame.
     answerer: Option<Arc<Answerer>>,
     context: Option<ContextUse>,
-    background: Background,
+    /// The program that runs has no list of models: it is an older one.
+    has_no_models: bool,
+    /// What was picked before the last pick, until the agent took that one.
+    picked_before: Option<Picked>,
+    background: Arc<Background>,
     remote_control: RemoteControl,
-    /// Why Remote Control could not be turned on; "" when nothing went wrong.
-    remote_trouble: String,
+    /// Why what the person asked of Claude Code itself could not be: Remote
+    /// Control, another model. "" when nothing went wrong.
+    trouble: String,
 }
 
 impl State {
-    /// Takes in what the agent says of itself.
-    fn hear_about_itself(&mut self, event: AgentEvent) {
+    /// Takes in what the agent says of itself. `models`: what every chat knows
+    /// of them.
+    fn hear_about_itself(&mut self, event: AgentEvent, models: &KnownModels) {
         match event {
             AgentEvent::AnswersAs(answerer) => self.answerer = Some(Arc::new(answerer)),
-            AgentEvent::Context(context) => self.context = Some(context),
+            AgentEvent::Context(context) => {
+                if let (Some(answerer), Some(room)) = (&self.answerer, context.room) {
+                    models.take_room(&answerer.model, room);
+                }
+                self.context = Some(context);
+            }
             AgentEvent::ContextNow(tokens) => {
                 if let Some(context) = &mut self.context {
                     context.tokens = tokens;
                 }
             }
-            AgentEvent::Background(background) => self.background = background,
+            AgentEvent::Models(offered) => {
+                self.has_no_models = offered.is_empty();
+                if !offered.is_empty() {
+                    models.take(offered);
+                }
+            }
+            AgentEvent::Background(mut background) => {
+                // What was heard of a task before stays with it.
+                for task in &mut background.tasks {
+                    match self.background.tasks.iter().find(|known| known.id == task.id) {
+                        Some(known) => (task.since, task.uses, task.last_tool) = (known.since.clone(), known.uses, known.last_tool.clone()),
+                        None => task.since = jiff::ZonedDateTime::now().strftime("%H:%M").to_string(),
+                    }
+                }
+                self.background = Arc::new(background);
+            }
+            AgentEvent::TaskDid { id, uses, last_tool } => {
+                if let Some(task) = Arc::make_mut(&mut self.background).tasks.iter_mut().find(|task| task.id == id) {
+                    (task.uses, task.last_tool) = (uses, last_tool);
+                }
+            }
             AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
             AgentEvent::RemoteControlFailed(why) if self.remote_control == RemoteControl::Connecting => {
                 self.remote_control = RemoteControl::Off;
-                self.remote_trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
+                self.trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
             }
             _ => {}
         }
+    }
+
+    /// Lets go of its program, which ends, and what it had at work with it.
+    fn let_go(&mut self) {
+        self.agent = None;
+        (self.background, self.remote_control, self.has_no_models) = (Arc::default(), RemoteControl::Off, false);
     }
 }
 
@@ -268,16 +311,20 @@ pub struct Look {
     pub more_questions: usize,
     /// What the person said that waits for Claude's turn to end.
     pub waiting: Vec<Message>,
-    /// Which model answers, and how full its memory of the chat is. `None`
-    /// while its program does not run, and in its first second.
+    /// Its program runs.
+    pub is_running: bool,
+    /// Which model answers, and how full its memory of the chat is. While its
+    /// program does not run: which one answered last, or the one picked since.
+    /// `None` when nobody answered yet, and in a new program's first second.
     pub answerer: Option<Arc<Answerer>>,
     pub context: Option<ContextUse>,
     /// What Claude has at work beside its turn, and whether the chat goes on
     /// elsewhere too.
-    pub background: Background,
+    pub background: Arc<Background>,
     pub remote_control: RemoteControl,
-    /// Why it could not be turned on; "" when nothing went wrong.
-    pub remote_trouble: String,
+    /// Why what the person asked of Claude Code itself could not be: Remote
+    /// Control, another model. "" when nothing went wrong.
+    pub trouble: String,
 }
 
 /// One chat: a session of a project.
@@ -288,6 +335,7 @@ pub struct Chat {
     pub session: String,
     file: PathBuf,
     claude_folder: Option<PathBuf>,
+    models: Arc<KnownModels>,
     state: Mutex<State>,
     wake: Option<Wake>,
 }
@@ -295,10 +343,11 @@ pub struct Chat {
 impl Chat {
     /// The chat whose file is `file`, of the session `session` of the project
     /// in `project`. Reads nothing yet (`load`). `claude_folder`: where Claude
-    /// Code keeps what was said in it elsewhere; `None`: not looked at. `wake`
-    /// has the window draw a frame.
-    pub fn new(project: &Path, session: &str, file: PathBuf, claude_folder: Option<PathBuf>, wake: Option<Wake>) -> Arc<Chat> {
-        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, claude_folder, state: Mutex::new(State::default()), wake })
+    /// Code keeps what was said in it elsewhere; `None`: not looked at.
+    /// `models`: what every chat knows of the models. `wake` has the window
+    /// draw a frame.
+    pub fn new(project: &Path, session: &str, file: PathBuf, claude_folder: Option<PathBuf>, models: Arc<KnownModels>, wake: Option<Wake>) -> Arc<Chat> {
+        Arc::new(Chat { project: project.to_path_buf(), session: session.to_string(), file, claude_folder, models, state: Mutex::new(State::default()), wake })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -342,10 +391,11 @@ impl Chat {
         state.program += 1;
         let Some((mut agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
         agent.tell_about_itself();
+        agent.list_models();
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         state.agent = Some(Box::new(agent));
         (state.is_working, state.is_stopping, state.waiting, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.waiting, note.said, note.is_nameless, note.answered);
-        (state.background, state.remote_control) = (note.background, note.remote_control);
+        (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
         state.name = note.name.or(state.name.take());
         if state.is_working {
             state.doing = if state.is_stopping { STOPPING } else { THINKING }.to_string();
@@ -361,7 +411,7 @@ impl Chat {
     /// Keeps what a window after a restart needs to know of this chat, when
     /// it changed.
     fn keep_note(&self, state: &mut State) {
-        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: state.background, remote_control: state.remote_control.clone() };
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
             return;
@@ -389,13 +439,87 @@ impl Chat {
                 state.newest = Some(piece);
             }
             (state.markdown, state.last) = (markdown, last);
-            self.catch_up(&mut state);
+            let conversation: Option<PathBuf> = self.conversation();
+            self.catch_up(&mut state, conversation.as_deref());
+            self.recall(&mut state, conversation.as_deref());
             // Said before the file was read.
             self.say_what_waits(&mut state);
         } else if state.agent.is_none() {
-            self.catch_up(&mut state);
+            let conversation: Option<PathBuf> = self.conversation();
+            self.catch_up(&mut state, conversation.as_deref());
+            self.recall(&mut state, conversation.as_deref());
         }
         state.markdown.clone()
+    }
+
+    /// Claude Code's own file of the chat's conversation, when it keeps one.
+    fn conversation(&self) -> Option<PathBuf> {
+        let claude_folder: &Path = self.claude_folder.as_deref()?;
+        let session: Session = sessions_of(&self.project).into_iter().find(|session| session.folder == self.session)?;
+        file_of(claude_folder, &self.project, session.conversation()?)
+    }
+
+    /// Takes who answered last and how full Claude's memory of the chat was
+    /// then, from `conversation`, and what the person picked since: a chat
+    /// whose program does not run says that too.
+    fn recall(&self, state: &mut State, conversation: Option<&Path>) {
+        if state.agent.is_some() {
+            return;
+        }
+        if let Some(LastAnswer { answerer, tokens }) = conversation.and_then(last_answer_in) {
+            (state.answerer, state.context) = (Some(Arc::new(answerer)), tokens.map(|tokens| ContextUse { tokens, room: None }));
+        }
+        self.show_picked(state, &Picked::read(self.folder()));
+    }
+
+    /// Has the chat say what was `picked`, before Claude Code does, and how
+    /// full that model's memory would be.
+    fn show_picked(&self, state: &mut State, picked: &Picked) {
+        let model: Option<Model> = picked.model.as_deref().and_then(|id| self.models.by_id(id));
+        let before: Option<&Answerer> = state.answerer.as_deref();
+        let Some(name) = model.as_ref().map(|model| model.model.clone()).or_else(|| Some(before?.model.clone())) else { return };
+        let effort: Option<String> = picked.effort.clone().or_else(|| before?.effort.clone()).filter(|effort| model.as_ref().is_none_or(|model| model.efforts.contains(effort)));
+        if let Some(context) = &mut state.context {
+            context.room = self.models.room_of(&name);
+        }
+        state.answerer = Some(Arc::new(Answerer { model: name, effort }));
+    }
+
+    /// The models there are, those of the last program that said it; `None`
+    /// before one did. Empty when this one has no such list.
+    pub fn models(&self) -> Option<Vec<Model>> {
+        let models: Vec<Model> = self.models.all();
+        (!models.is_empty() || self.state().has_no_models).then_some(models)
+    }
+
+    /// Has `pick` answer from the next words on, in this session: now, and at
+    /// each later start of its program.
+    ///
+    /// Returns why it could not be kept, in the OS's words.
+    pub fn pick(&self, pick: &Pick) -> Result<(), String> {
+        let mut state = self.state();
+        let before: Picked = Picked::read(self.folder());
+        let mut picked: Picked = before.clone();
+        match pick {
+            Pick::Model(id) => {
+                let can_think_so = |effort: &String| self.models.by_id(id).is_none_or(|model| model.efforts.contains(effort));
+                (picked.model, picked.effort) = (Some(id.clone()), before.effort.clone().filter(can_think_so));
+            }
+            Pick::Effort(effort) => picked.effort = Some(effort.clone()),
+        }
+        state.trouble.clear();
+        self.show_picked(&mut state, &picked);
+        if let Some(agent) = &mut state.agent {
+            agent.pick(pick);
+            state.picked_before = Some(before);
+        }
+        picked.write(self.folder())
+    }
+
+    /// Has Claude sum the chat up, which makes room in its memory: now, or
+    /// once its turn is over. Its program must run (`start`).
+    pub fn compact(&self) {
+        self.say(COMPACT);
     }
 
     /// Adds what was said in the chat's conversation elsewhere since its last
@@ -405,21 +529,19 @@ impl Chat {
     /// Gotcha: Claude Code's file is in a form of its own, which may change
     /// (`conversations`). When none of it can be read, the chat says where the
     /// talk is, and goes on.
-    fn catch_up(&self, state: &mut State) {
-        let Some(claude_folder) = &self.claude_folder else { return };
-        let session: Option<Session> = sessions_of(&self.project).into_iter().find(|session| session.folder == self.session);
-        let Some(file) = session.as_ref().and_then(Session::conversation).and_then(|id| file_of(claude_folder, &self.project, id)) else { return };
+    fn catch_up(&self, state: &mut State, conversation: Option<&Path>) {
+        let Some(file) = conversation else { return };
         state.has_begun = true;
         let newest: Option<Piece> = state.newest.clone();
         let is_up_to_date: bool = newest.as_ref().is_some_and(|newest| {
-            let written: Option<i64> = std::fs::metadata(&file).and_then(|is| is.modified()).ok().and_then(|at| jiff::Timestamp::try_from(at).ok()).map(|at| at.as_second());
+            let written: Option<i64> = std::fs::metadata(file).and_then(|is| is.modified()).ok().and_then(|at| jiff::Timestamp::try_from(at).ok()).map(|at| at.as_second());
             let said: Option<i64> = newest.at.parse::<jiff::civil::DateTime>().ok().and_then(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).ok()).map(|at| at.timestamp().as_second());
             written.zip(said).is_some_and(|(written, said)| written <= said + WRITTEN_AFTER)
         });
         if is_up_to_date {
             return;
         }
-        let talk: Option<Talk> = talk_in(&file, &self.project);
+        let talk: Option<Talk> = talk_in(file, &self.project);
         match newest {
             None => {
                 if talk.as_ref().is_none_or(|talk| talk.is_cut) {
@@ -437,7 +559,6 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let state = self.state();
-        let runs: bool = state.agent.is_some();
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
@@ -445,11 +566,12 @@ impl Chat {
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             waiting: state.waiting.clone(),
-            answerer: state.answerer.clone().filter(|_| runs),
-            context: state.context.filter(|_| runs),
-            background: if runs { state.background } else { Background::default() },
-            remote_control: if runs { state.remote_control.clone() } else { RemoteControl::Off },
-            remote_trouble: state.remote_trouble.clone(),
+            is_running: state.agent.is_some(),
+            answerer: state.answerer.clone(),
+            context: state.context,
+            background: state.background.clone(),
+            remote_control: state.remote_control.clone(),
+            trouble: state.trouble.clone(),
         }
     }
 
@@ -485,7 +607,7 @@ impl Chat {
         state.agent.as_ref()?;
         Some(if !state.questions.is_empty() {
             "asks"
-        } else if state.is_working || state.background.agents > 0 {
+        } else if state.is_working || state.background.agents() > 0 {
             "busy"
         } else {
             "idle"
@@ -505,8 +627,9 @@ impl Chat {
         state.program += 1;
         let mut agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
         agent.tell_about_itself();
+        agent.list_models();
         state.agent = Some(Box::new(agent));
-        (state.background, state.remote_control, state.remote_trouble) = (Background::default(), RemoteControl::Off, String::new());
+        state.trouble.clear();
         state.is_nameless = is_nameless;
         self.say_what_waits(&mut state);
         self.keep_note(&mut state);
@@ -537,8 +660,9 @@ impl Chat {
         }
         (state.has_begun, state.is_working) = (true, true);
         state.doing = THINKING.to_string();
-        // A picture alone gives no name: the next words do.
-        let is_named_now: bool = state.is_nameless && !said.words.is_empty();
+        // A picture alone gives no name, and neither does a command of Claude
+        // Code (`/compact`): the next words do.
+        let is_named_now: bool = state.is_nameless && !said.words.is_empty() && !said.words.starts_with('/');
         state.is_nameless &= !is_named_now;
         if let Some(agent) = &mut state.agent {
             agent.say(&said.words, &pictures);
@@ -585,7 +709,7 @@ impl Chat {
     /// run.
     pub fn set_remote_control(&self, is_on: bool) {
         let mut state = self.state();
-        state.remote_trouble.clear();
+        state.trouble.clear();
         let Some(agent) = &mut state.agent else { return };
         agent.set_remote_control(is_on);
         state.remote_control = if is_on { RemoteControl::Connecting } else { RemoteControl::Off };
@@ -605,7 +729,7 @@ impl Chat {
         // What it started ends with it. The turn Claude begins when that is
         // done comes here again.
         if !state.has_page && !state.is_working && state.background.is_none() {
-            state.agent = None;
+            state.let_go();
         }
     }
 
@@ -678,7 +802,26 @@ impl Chat {
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Background(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event),
+            AgentEvent::Picked(went) => {
+                let before: Option<Picked> = state.picked_before.take();
+                if let Err(why) = went {
+                    // What answers goes on, now and at the next start.
+                    let kept: Result<(), String> = before.map_or(Ok(()), |before| before.write(self.folder()));
+                    state.trouble = format!("Couldn't change the model: {}", kept.err().unwrap_or(why).trim());
+                }
+                if let Some(agent) = &mut state.agent {
+                    agent.tell_about_itself();
+                }
+            }
+            AgentEvent::Compacts => state.doing = COMPACTING.to_string(),
+            // How full its memory is now it says after this turn, or with its
+            // next reply.
+            AgentEvent::Compacted(tokens) => {
+                self.keep(&mut state, Author::Storvald, format!("Compacted {} tokens: Claude goes on from a summary of the conversation.", short_number(tokens)));
+                state.doing = THINKING.to_string();
+            }
+            AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, format!("Couldn't compact the conversation: {}", why.trim())),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
@@ -699,7 +842,7 @@ impl Chat {
                 }
             }
             AgentEvent::Ended(why) => {
-                state.agent = None;
+                state.let_go();
                 let was_working: bool = state.is_working;
                 self.end_turn(&mut state);
                 if !why.is_empty() || was_working {
@@ -709,7 +852,8 @@ impl Chat {
             }
             // What was said to it waits for the new one.
             AgentEvent::Forgot => {
-                state.agent = None;
+                state.let_go();
+                state.context = None;
                 self.end_turn(&mut state);
                 state.has_begun = false;
                 self.keep(&mut state, Author::Storvald, FORGOT.to_string());
@@ -753,15 +897,17 @@ impl Chat {
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) => state.hear_about_itself(event),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::Compacts => state.doing = COMPACTING.to_string(),
+            AgentEvent::Compacted(_) => state.doing = THINKING.to_string(),
             // The note has them as they were last.
-            AgentEvent::Background(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}
+            AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}
             AgentEvent::TurnEnded(_) => {
                 state.unfinished.clear();
                 state.uses.clear();
                 state.questions.clear();
             }
-            AgentEvent::Asks(_) | AgentEvent::Ended(_) | AgentEvent::Forgot | AgentEvent::CaughtUp => {}
+            AgentEvent::Asks(_) | AgentEvent::Picked(_) | AgentEvent::CompactFailed(_) | AgentEvent::Ended(_) | AgentEvent::Forgot | AgentEvent::CaughtUp => {}
         }
     }
 
@@ -961,7 +1107,7 @@ mod tests {
         let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, answered: vec!["answered".to_string()], ..ChatNote::default() }).unwrap();
         let programs: Arc<dyn Programs> = Arc::new(Kept { lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
 
-        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, None);
+        let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), None);
         assert!(chat.reattach(&programs), "its agent runs on in the keeper");
         let began: std::time::Instant = std::time::Instant::now();
         while !chat.state().newest.as_ref().is_some_and(|piece| piece.text == "Found it: the speed.") {

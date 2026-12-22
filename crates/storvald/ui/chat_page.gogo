@@ -20,6 +20,15 @@ text_theme PastedText {
     picture max_width=160, max_height=72, corner_radius=4
 }
 
+// A button of the line under the message: a plate, as every button has, no
+// louder than the words beside it.
+style ChatTool height=24, background=$rule, font_color=$ink, font_size=12, padding=0, padding_left=8, padding_right=8, corner_radius=4 {
+    when hovered background=$hover
+    when held background=$pick
+    when selected background=$pick
+    when menu_opened background=$pick
+}
+
 View chatPage background=$back {
     Layers width=fill, height=fill {
         Column chat width=fill, height=fill, on:zoom=ChatZoomed {
@@ -94,6 +103,21 @@ View chatPage background=$back {
                 Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                 // What was said while Claude is at work: it goes once that is over.
                 Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+                // What works beside Claude now: "Agents" under the message shows it
+                // and takes it away.
+                Column tasksPane width=fill, padding=10, spacing=8, background=$back, corner_radius=6, visibility=gone {
+                    Label noTasks text="No agents at work. For a big job, ask Claude to use some.", width=fill, wrap=true, font_size=12, font_color=$dim
+                    Scroll tasksList width=fill, height=hug, max_height=180, visibility=gone {
+                        Column width=fill, spacing=8 {
+                            repeat tasks by $item.id {
+                                Column width=fill, spacing=2 {
+                                    Label text=$item.what, width=fill, clip_text=end, font_size=13, font_color=$ink
+                                    Label text=$item.about, width=fill, clip_text=end, font_size=12, font_color=$dim
+                                }
+                            }
+                        }
+                    }
+                }
                 Document pasted width=fill, height=hug, max_height=180, font_size=12, font_color=$dim, text_theme=PastedText,
                     visibility=gone, on:run_activate=PastedLinkPressed
                 Row width=fill, spacing=8 {
@@ -102,18 +126,36 @@ View chatPage background=$back {
                     Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
                     Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
                 }
-                // Who answers and how full its memory of the chat is, whether the
-                // chat goes on elsewhere too, and what works beside it. In a
-                // narrow pane it takes more lines. It keeps the room of one while
-                // Claude has not said, so the box above it does not jump.
-                Flow aboutClaude width=fill, min_height=22, spacing=16 {
-                    Row height=22, spacing=3 {
-                        Label answersAs text="", valign=center, font_size=12, font_color=$dim
-                        Label contextUse text="", valign=center, font_size=12, font_color=$dim, visibility=gone
-                        Label contextNearlyFull text="", valign=center, font_size=12, font_color=$warn, visibility=gone
+                // Who answers, how full its memory of the chat is, whether the chat
+                // goes on elsewhere too, and what works beside it. In a narrow
+                // pane it takes more lines. It keeps the room of one while a new
+                // program has not said, so the box above it does not jump.
+                Flow aboutClaude width=fill, min_height=24, spacing=8 {
+                    // Its list: the models, and how hard this one can think.
+                    Button model .ChatTool, text="", visibility=gone, on:activate=ModelPressed {
+                        Menu {
+                            Label text="Model", font_size=11, font_color=$dim, padding=4, padding_left=12
+                            repeat models by $item.id {
+                                MenuItem text=$item.title, selected=$item.is_picked, on:activate=ModelPicked
+                            }
+                            Divider effortLine visibility=gone
+                            Label effortHead text="Effort", font_size=11, font_color=$dim, padding=4, padding_left=12, visibility=gone
+                            repeat efforts by $item.id {
+                                MenuItem text=$item.title, selected=$item.is_picked, on:activate=EffortPicked
+                            }
+                        }
+                    }
+                    Button context .ChatTool, visibility=gone, on:activate=ContextPressed {
+                        Row {
+                            Label contextUse text="", valign=center, font_size=12, font_color=$ink
+                            Label contextNearlyFull text="", valign=center, font_size=12, font_color=$warn, visibility=gone
+                        }
+                        Menu {
+                            MenuItem compact text="Compact", on:activate=CompactPressed
+                        }
                     }
                     // On: its name opens the chat on claude.ai.
-                    Row remote height=22, spacing=6, visibility=gone {
+                    Row remote height=24, spacing=6, visibility=gone {
                         Label remoteName text="Remote Control", valign=center, font_size=12, font_color=$dim
                         Label remoteLink text=rich"[Remote Control](openRemote)", valign=center, font_size=12, font_color=$dim, visibility=gone {
                             Run openRemote font_color=$accent, underline=true, on:activate=RemoteOpened
@@ -122,10 +164,12 @@ View chatPage background=$back {
                         Label remoteState text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                     }
                     // Lit while one works.
-                    Row agents height=22, spacing=6, visibility=gone {
-                        Circle agentsRest 8x8, valign=center, color=$dim
-                        Circle agentsWork 8x8, valign=center, color=$accent, visibility=gone
-                        Label agentsCount text="", valign=center, font_size=12, font_color=$dim
+                    Button agents .ChatTool, toggle=true, visibility=gone, on:change=AgentsToggled {
+                        Row spacing=6 {
+                            Circle agentsRest 8x8, valign=center, color=$dim
+                            Circle agentsWork 8x8, valign=center, color=$accent, visibility=gone
+                            Label agentsCount text="", valign=center, font_size=12, font_color=$ink
+                        }
                     }
                 }
             }

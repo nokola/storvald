@@ -6,7 +6,7 @@ use super::{DeadZone, EventKind, EventList, Input, Key, LONG_PRESS_S, MOUSE_ID, 
 use super::{Buttons, Phase, Press, Tool};
 use crate::frame::Frame;
 use crate::layout::RectEpx;
-use crate::menu::MenuKeys;
+use crate::menu::{MenuKeys, MenuPlace};
 use crate::page::{Kind, NO_NODE, NodeId, Page, PropKey};
 use crate::runtime::{Runtime, SELECTED};
 use crate::units::PointEpx;
@@ -64,7 +64,7 @@ impl Input {
     /// Returns whether there was one.
     fn open_menu_at(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx, events: &mut EventList) -> bool {
         let Some((place, host)) = hit(page, f, at, true).and_then(|node| rt.menu_over(page, node)) else { return false };
-        rt.open_menu(page, place, host, Some(at));
+        rt.open_menu_for(page, place, host, Some(MenuPlace::At(at)));
         self.say_menu_opened(page, rt, place, events);
         true
     }
@@ -261,7 +261,7 @@ impl Input {
         if k == Key::Menu || (k == Key::F(10) && mods == Mods::SHIFT) {
             let (place, host): (usize, NodeId) = rt.menu_over(page, focus)?;
             let under: RectEpx = rects.get(focus.index()).copied().unwrap_or(RectEpx::ZERO);
-            rt.open_menu(page, place, host, Some(PointEpx { x: under.x, y: under.bottom() }));
+            rt.open_menu_for(page, place, host, Some(MenuPlace::At(PointEpx { x: under.x, y: under.bottom() })));
             // The first item, once the frame knows which show: its fields are
             // the row's.
             rt.fill_menu(page);
@@ -278,7 +278,7 @@ impl Input {
         while let Some((place, host)) = rt.menu_over(page, from) {
             let menu: NodeId = page.menus[place].menu;
             if page.menu_items(menu).any(|item| MenuKeys::of(page, item) == Some(keys)) {
-                rt.open_menu(page, place, host, None);
+                rt.open_menu_for(page, place, host, None);
                 rt.fill_menu(page);
                 if let Some(item) = rt.menu_item_of_keys(page, menu, keys) {
                     self.pick_menu_item(page, rt, item, &mut events);

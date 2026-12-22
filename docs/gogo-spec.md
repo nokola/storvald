@@ -2010,12 +2010,14 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
 - **`Menu`**, **`MenuItem`** — what a right click opens, at the mouse.
   Written inside the node it belongs to, a row's `template` included, so
   each kind of row has its own; the innermost one under the mouse opens.
-  It holds `MenuItem`s, `Divider`s and a `repeat` of `MenuItem`s
-  (G7031). A MenuItem is one line: `text=`, `on:activate=`, and `keys=`
-  (G7032), which the Menu shows and which do the same with it closed, on
-  the node that has the keyboard. In a row an item reads the row's item,
+  It holds `MenuItem`s, a `repeat` of `MenuItem`s, `Divider`s, and
+  `Label`s as headings (G7031). A MenuItem is one line: `text=`,
+  `on:activate=`, `selected=` for a check mark before its words, and
+  `keys=` (G7032), which the Menu shows and which do the same with it
+  closed, on the node that has the keyboard. In a row an item reads the row's item,
   and its handler gets the row's key. A finger held still, the menu key
-  and Shift+F10 open it too; a press beside it closes it and does nothing
+  and Shift+F10 open it too, and code opens a button's own under it
+  (`Runtime::open_menu`); a press beside it closes it and does nothing
   else. The node it is open for is in the state `menu_opened`. gogo
   builds a row's Menu once for all the rows.
 - **`DropDown`** — a `choice` in the room of one (design:

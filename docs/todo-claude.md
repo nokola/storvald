@@ -123,8 +123,8 @@ sub-line.
 | CL68 | A new session starts at once and names itself: nothing to type first | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "No need to name sessions anymore - new session just starts it and auto-names") |
 | CL69 | A picture file copied in Explorer is pasted, one dropped on the chat goes with the message, a press on a picture shows it large | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 (the user: "build all these") |
 | CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 |
-| CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:red'>TODO</span> - the user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
-| CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:red'>TODO</span> - the user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
+| CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
+| CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
 
 ## How Storvald runs Claude Code
 
@@ -1770,6 +1770,38 @@ user's PC:
     any other. Checks: `agents_in_the_background_are_counted_and_not_cut_off`,
     `remote_control_is_turned_on_and_off`. Not tried: Remote Control for real,
     which puts a session into the person's claude.ai account.
+- <span style='color:orange'>PENDING</span> **CL71: The line under the message shows in a session at rest too.**
+  The user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line
+  for model name etc."
+  - DESIGN 2026-12-22 (Claude): no `claude` starts because a chat shows, so the
+    words come from what is on the disk. Who answered last and how many tokens
+    it read stand in Claude Code's own file of the conversation
+    (`conversations::last_answer_in`). How many tokens a model holds is in no
+    file: Storvald keeps what a running chat hears of it, for every chat
+    (`known_models`, `claude-models.json`). Until one did, the line says
+    "Context 90K" in place of a percent.
+  - BUILT 2026-12-22 (Claude): `a_session_at_rest_says_who_answered`. A new
+    session keeps its line empty for its first second. After "Compact" with no
+    answer since, "Context" is left out: Claude Code's file says a number that
+    is too low.
+- <span style='color:orange'>PENDING</span> **CL72: The line under the message is a toolbar.**
+  The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6
+  Extra High" opens model/effort dropdown, clicking Context opens a small
+  dropdown with one "Compact" button, "Agents: 0" opens more info".
+  - DESIGN 2026-12-22 (Claude), asked of 2.1.354 at no cost: `list_models` says
+    the models and the efforts of each, `set_model` and
+    `apply_flag_settings` pick, and `get_settings` says what answers once they
+    are answered. A pick is the session's: `model.json` in its folder, passed
+    as `--model` and `--effort` at each start. In a chat at rest it starts
+    nothing, and waits for the next words. "Compact" says `/compact`, tried
+    with one real run: 5 s, then a `compact_boundary` with the tokens before.
+  - BUILT 2026-12-22 (Claude): the two lists are gogo Menus opened by their
+    button (todo-gogo-tools.md GT83); Claude Code's older models show only
+    while one of them answers. "Agents" opens a panel over the message with
+    what each does, since when, and how many steps it took; it stays open while
+    you write. Checks: `the_model_and_its_effort_are_picked_from_a_list`,
+    `a_chat_is_compacted`, `agents_in_the_background_are_counted_and_not_cut_off`.
+    Not built: a button that ends one of them (`stop_task`).
 
 ## Questions for the user
 

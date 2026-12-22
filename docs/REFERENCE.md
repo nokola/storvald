@@ -2252,7 +2252,8 @@ View page {
   Popup is written in.
 - A Popup may be written inside a Popup's content, and inside a row of
   a `repeat`. Not as the file's root (G7019).
-- What a right click opens is a [Menu](#menu).
+- What a right click opens, or a button that lists things to do, is a
+  [Menu](#menu).
 - Not built: a gap between it and its parent, a flip to the other side
   when there is no room, closing on a finger beside it.
 
@@ -2303,6 +2304,12 @@ View page {
   keyboard's menu key or Shift+F10, for the node that has the keyboard,
   under it and with the first item lit. A box with `mouse_buttons=any`
   (`on:pointer=`) keeps the right button for itself.
+- **A button that opens one.** Write the Menu in the Button, and open it
+  from the Button's own `on:activate=`: `host.ui.open_menu(NAMES.model)`
+  (`Runtime::open_menu`). It opens under the button, or over it where the
+  page ends, and a press on the button closes it. A right click opens it
+  too. `on:open=` is raised by a right click alone: fill the items before
+  the call.
 - **Where it opens.** Its corner at the mouse; to the left of it or above
   it where the page ends before the menu does.
 - **What closes it.** An item that is picked, a press beside it, Escape,
@@ -2327,9 +2334,13 @@ View page {
   innermost Menu that has them does it. Never while an `Input`, or a
   `Document` that can be changed, has the keyboard: Delete takes a
   letter there. The words a key can have are in G7032's message.
-- **`Divider`** between two items is a line.
+- **`selected=`** on an item puts a check mark before its words while it
+  is on. The items that say it, on or off, have their words in one line
+  down the menu. Code turns it: a pick changes nothing by itself.
+- **`Divider`** between two items is a line, a **`Label`** a heading.
 - **Items made from data** are a `repeat` of `MenuItem`s in the Menu,
-  filled from code; their handlers get their own key.
+  filled from code; with `by`, their handlers get their own key
+  (`Handler::SortPicked(ItemKey)`).
 - **The row's item.** In a `repeat`'s row an item reads the row's fields
   as the rest of the row does (`text=$title`, `visibility=$can_rename`),
   and its handler gets the row's key: `RenameFile` above is
@@ -2351,8 +2362,8 @@ View page {
 - **One Menu for all rows.** gogo builds it once, not once per row, so a
   Tree of thousands of files costs nothing for it. The names in it are
   the page's, not the row's: from code, `NAMES.<name>`.
-- Not built: an icon in an item, a Menu in a Menu. A list with a check
-  mark before the one picked is a [DropDown](#dropdown).
+- Not built: an icon in an item, a Menu in a Menu. A list to pick one of,
+  whose closed box says which, is a [DropDown](#dropdown).
 
 ### Toolbar
 

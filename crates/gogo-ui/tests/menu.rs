@@ -655,6 +655,61 @@ fn a_box_that_hears_every_button_keeps_the_right_one() {
     assert_eq!(fx.words(), ["One"]);
 }
 
+/// A Button at the bottom of the page with a Menu of its own, whose items are
+/// picks: two from data under one heading, one in the file.
+const PICKS: &str = "View v {
+    Button size halign=left, valign=bottom, width=100, height=30, text=\"Size\", on:activate=SizePressed {
+        Menu on:open=SizesOpened {
+            Label text=\"Size\"
+            repeat sizes by $item.name { MenuItem text=$item.name, selected=$item.is_picked, on:activate=SizePicked }
+            Divider
+            MenuItem bold text=\"Bold\", selected=true, on:activate=BoldPressed
+            MenuItem text=\"Reset\", on:activate=ResetPressed
+        }
+    }
+}
+";
+
+/// A press on a Button has code open the Button's Menu, over the Button where
+/// the page ends, and another press closes it. Items that say `selected=` have
+/// a check mark while they are picked, and the room for one while they are not.
+///
+/// Red when the second press opens the Menu again, or the words of a picked
+/// item stand further right than those beside it.
+#[test]
+fn a_button_opens_its_menu_and_the_picked_items_are_marked() {
+    let mut fx = Fx::new(PICKS);
+    let size = |name: &str, is_picked: bool| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("is_picked".to_string(), ItemValue::Bool(is_picked))]);
+    fx.set_of("sizes", &[size("Small", false), size("Large", true)]);
+    let button: NodeId = fx.page.find("size").expect("the Button");
+    let on_it: PointEpx = fx.rect(button).center();
+    assert_eq!(fx.click(Buttons::PRIMARY, on_it), [("SizePressed".to_string(), None)]);
+    assert!(fx.rt.open_menu(&fx.page, button));
+    fx.frame();
+    assert!(fx.rt.has(button, MENU_OPENED));
+    assert_eq!(fx.words(), ["Small", "Large", "Bold", "Reset"]);
+    let (menu, under): (RectEpx, RectEpx) = (fx.menu_box(), fx.rect(button));
+    assert_eq!((menu.x, menu.bottom()), (under.x, under.y), "over the Button: the page ends under it");
+
+    let marks = |fx: &Fx| -> Vec<Epx> { fx.draws.iter().filter_map(|draw| if let Draw::Mark { rect, .. } = draw { Some(rect.center().y) } else { None }).collect() };
+    let middle = |fx: &Fx, words: &str| fx.rect(fx.item(words)).center().y;
+    assert_eq!(marks(&fx), [middle(&fx, "Large"), middle(&fx, "Bold")]);
+    let left_of = |fx: &Fx, words: &str| fx.draws.iter().find_map(|draw| if let Draw::Text { text, rect, .. } = draw && fx.page.str(*text) == words { Some(rect.x) } else { None }).expect("drawn");
+    assert_eq!(left_of(&fx, "Small"), left_of(&fx, "Large"));
+    assert!(left_of(&fx, "Reset") < left_of(&fx, "Small"), "an item that is no pick has no room for a mark");
+
+    assert_eq!(fx.click(Buttons::PRIMARY, on_it), [], "a press on the Button closes it");
+    assert!(!fx.rt.is_menu_open() && !fx.rt.has(button, MENU_OPENED));
+    // The keys pass the heading by.
+    fx.rt.open_menu(&fx.page, button);
+    fx.frame();
+    fx.key(Key::Down, Mods::NONE);
+    assert_eq!(fx.lit().as_deref(), Some("Small"));
+    assert_eq!(fx.key(Key::Enter, Mods::NONE), said("SizePicked", "Small"));
+    let page: NodeId = fx.page.find("sizes").expect("the repeat");
+    assert!(!fx.rt.open_menu(&fx.page, page), "no Menu is written there");
+}
+
 /// Red when a Menu opened from inside a Popup is drawn under the Popup.
 #[test]
 fn a_menu_is_over_the_popup_it_was_opened_in() {
@@ -687,7 +742,8 @@ fn what_is_wrong_with_a_menu_is_said_at_build() {
     let menu = |lines: &str| messages(&format!("View v {{\n    Panel box {{\n{lines}\n    }}\n}}\n"));
     assert_eq!(menu("Menu { MenuItem text=\"a\", on:activate=A }"), "");
     for (lines, code, says) in [
-        ("Menu { Label text=\"a\" }", "G7031", "`Label` in a Menu"),
+        ("Menu { Button text=\"a\", on:activate=A }", "G7031", "`Button` in a Menu"),
+        ("Menu { Label text=\"a\"\nDivider }", "G7031", "nothing to pick"),
         ("Menu { }", "G7031", "nothing to pick"),
         ("Menu { MenuItem text=\"a\" }", "G7031", "no `on:activate=`"),
         ("Menu { MenuItem on:activate=A }", "G7031", "no words"),
@@ -815,6 +871,11 @@ fn the_build_writes_the_rows_key_into_a_menus_handlers() {
         assert!(rust.contains(variant), "`{}`: {}", variant.trim(), &rust[rust.find("enum Handler").unwrap_or(0)..]);
     }
     assert!(rust.contains("menus: &[MenuInfo {"), "the page the build writes has them");
+    // An item a `repeat` in a Menu makes has its own.
+    let rust: String = emit_rust_with(&compile(PICKS, &|_| None).page, "m", &WidgetCode::default()).unwrap();
+    for variant in ["        SizePicked(gogo_ui::ItemKey),\n", "        BoldPressed,\n"] {
+        assert!(rust.contains(variant), "`{}`: {}", variant.trim(), &rust[rust.find("enum Handler").unwrap_or(0)..]);
+    }
 }
 
 #[test]

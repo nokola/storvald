@@ -88,6 +88,7 @@ pub mod keeper;
 pub mod keeper_link;
 pub mod kept_terminals;
 pub mod kept_typing;
+pub mod known_models;
 pub mod merge;
 pub mod needed;
 pub mod offer;
@@ -130,6 +131,7 @@ use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
+use known_models::{KnownModels, Picked};
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
@@ -201,6 +203,8 @@ pub struct AppState {
     /// The person's own rules, memory and skills, for every project
     /// (`~/.claude`). `None`: not looked at, as in a test.
     pub claude_folder: Option<PathBuf>,
+    /// The models Claude Code offers, for every chat.
+    pub models: Arc<KnownModels>,
     /// The programs beside Storvald's window. `None`: there are none, as in
     /// a test; a project's page then has no "Working on" and no Terminals.
     pub programs: Option<Arc<dyn Programs>>,
@@ -444,7 +448,7 @@ impl AppState {
         if let Some(chat) = self.chats.iter().find(|chat| chat.project == project && chat.session == session) {
             return chat.clone();
         }
-        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.wake.clone());
+        let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.models.clone(), self.wake.clone());
         self.chats.push(chat.clone());
         chat
     }
@@ -823,7 +827,10 @@ impl ClaudeStarter {
             ShownIn::Chat => session_in_chat,
             ShownIn::Terminal => session_in_terminal,
         };
-        Ok(start_of(&claude, project, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref()))
+        let mut start: ProgramStart = start_of(&claude, project, conversation, session.name.as_deref(), Some(&settings), plugin.as_deref());
+        // First: `--allowedTools` takes every word after it.
+        start.args.splice(0..0, Picked::read(&folder).args());
+        Ok(start)
     }
 
     /// The start of `claude` in a terminal on the last conversation of the
@@ -940,7 +947,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

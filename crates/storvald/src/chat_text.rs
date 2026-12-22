@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::agent::{Answerer, Asked, DENIED, ToolCall, ToolEnd};
+use crate::agent::{Answerer, Asked, DENIED, Task, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
 
 /// How many lines of a change a chat shows, and of what a command wrote.
@@ -81,9 +81,28 @@ fn first_lines<'a>(lines: impl Iterator<Item = &'a str>, most: usize) -> (String
 /// `claude-opus-5-6` and `xhigh` are "Opus 5.6 · Extra High". A model that is
 /// no Claude keeps the name it has.
 pub fn answers_as(answerer: &Answerer) -> String {
-    let capital = |word: &str| word.chars().next().map(|first| first.to_uppercase().chain(word.chars().skip(1)).collect::<String>()).unwrap_or_default();
-    let words: String = answerer.model.split_once("claude-").map_or_else(
-        || answerer.model.clone(),
+    let words: String = model_name(&answerer.model);
+    match answerer.effort.as_deref() {
+        None | Some("") => words,
+        Some(effort) => format!("{words} · {}", effort_name(effort)),
+    }
+}
+
+/// `word` with a capital.
+fn capital(word: &str) -> String {
+    word.chars().next().map(|first| first.to_uppercase().chain(word.chars().skip(1)).collect::<String>()).unwrap_or_default()
+}
+
+/// How hard a model thinks (`xhigh`), as a person says it.
+pub fn effort_name(effort: &str) -> String {
+    if effort == "xhigh" { "Extra High".to_string() } else { capital(effort) }
+}
+
+/// The model Claude Code calls `model` (`claude-opus-5-6`), as a person says
+/// it.
+pub fn model_name(model: &str) -> String {
+    model.split_once("claude-").map_or_else(
+        || model.to_string(),
         |(_, model)| {
             let (model, is_long): (&str, bool) = model.strip_suffix("[1m]").map_or((model, false), |model| (model, true));
             let is_number = |part: &&str| part.bytes().all(|byte| byte.is_ascii_digit());
@@ -94,12 +113,29 @@ pub fn answers_as(answerer: &Answerer) -> String {
             let version: Vec<&str> = parts().filter(is_number).collect();
             format!("{} {}{}", name.join(" "), version.join("."), if is_long { " (1M)" } else { "" }).trim().to_string()
         },
-    );
-    match answerer.effort.as_deref() {
-        None | Some("") => words,
-        Some("xhigh") => format!("{words} · Extra High"),
-        Some(effort) => format!("{words} · {}", capital(effort)),
+    )
+}
+
+/// `number` in few letters: `950`, `37K`, `1.2M`.
+pub fn short_number(number: u64) -> String {
+    match number {
+        0..1_000 => number.to_string(),
+        1_000..999_500 => format!("{}K", (number + 500) / 1_000),
+        _ => format!("{:.1}M", number as f64 / 1e6).replace(".0M", "M"),
     }
+}
+
+/// What of a task Claude has at work stands under its name: what kind of
+/// helper it is, since when, and what it did so far.
+pub fn about_task(task: &Task) -> String {
+    let kind: &str = if task.is_command { "Command" } else if task.kind.is_empty() { "Agent" } else { &task.kind };
+    let since: String = if task.since.is_empty() { String::new() } else { format!("since {}", task.since) };
+    let uses: String = match task.uses {
+        0 => String::new(),
+        1 => format!("1 step, {}", task.last_tool),
+        uses => format!("{uses} steps, last {}", task.last_tool),
+    };
+    [kind.to_string(), since, uses.trim_end_matches([',', ' ']).trim_end_matches(", last").to_string()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
 /// `words` the person said: a quote, each line on a line of its own. Under

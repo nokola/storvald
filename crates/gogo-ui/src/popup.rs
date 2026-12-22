@@ -21,6 +21,7 @@
 //!   to their place against the parent's rectangle.
 
 use crate::layout::RectEpx;
+use crate::menu::MenuPlace;
 use crate::page::{NodeId, Page, PropKey};
 use crate::runtime::Resolved;
 use crate::units::*;
@@ -140,10 +141,9 @@ fn align_of(page: &Page, look: &Resolved, popup: NodeId) -> PopupAlign {
 /// then where it belongs; called on rectangles of another look it reads
 /// the wrong parent.
 ///
-/// `menu`: the open `Menu` and where it was opened; a Menu goes there
-/// (`crate::menu::menu_corner`), not against a node, and the list of a
-/// DropDown under its box (`crate::drop_down::drop_corner`).
-pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, PointEpx)>, viewport: RectEpx, rects: &mut [RectEpx]) {
+/// `menu`: the open `Menu`, or the open list of a DropDown, and where it
+/// goes.
+pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, MenuPlace)>, viewport: RectEpx, rects: &mut [RectEpx]) {
     let bounds: RectEpx = viewport.inset(look.safe);
     for at in 0..page.popups.len() {
         let popup: NodeId = page.popups[at];
@@ -153,8 +153,8 @@ pub(crate) fn seat_popups(page: &Page, look: &Resolved, menu: Option<(NodeId, Po
         }
         let own: RectEpx = rects[popup.index()];
         let corner: PointEpx = match menu.filter(|(menu, _)| *menu == popup) {
-            Some(_) if page.drop_down_of_list(popup).is_some() => crate::drop_down::drop_corner(rects[parent.index()], own.size(), bounds),
-            Some((_, at)) => crate::menu::menu_corner(at, own.size(), bounds),
+            Some((_, MenuPlace::Beside(node))) => crate::drop_down::drop_corner(rects.get(node.index()).copied().unwrap_or(RectEpx::ZERO), own.size(), bounds),
+            Some((_, MenuPlace::At(at))) => crate::menu::menu_corner(at, own.size(), bounds),
             None => popup_corner(opened_against(page, rects, popup, parent), own.size(), side_of(page, look, popup), align_of(page, look, popup), bounds),
         };
         let step: PointEpx = corner - own.origin();

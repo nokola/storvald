@@ -199,18 +199,26 @@ pub(crate) struct OpenedMenu {
     /// The item Enter takes is to be scrolled into view, in the list of a
     /// DropDown (`Runtime::scroll_to_menu_item`).
     pub is_item_owed: bool,
-    /// Where it was opened, in the page.
-    pub at: PointEpx,
+    pub place: MenuPlace,
     pub is_shown: bool,
     /// The one Enter takes (`FOCUSED`), or `NO_NODE`.
     pub current: NodeId,
 }
 
+/// Where an open Menu goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MenuPlace {
+    /// Where it was opened, in the page: its corner there (`menu_corner`).
+    At(PointEpx),
+    /// Under this node, or over it (`crate::drop_down::drop_corner`): the
+    /// Menu of a button that was pressed, the list of a DropDown.
+    Beside(NodeId),
+}
+
 impl OpenedMenu {
-    /// The list of the DropDown `info`: it reads no row's item, and its place
-    /// is its DropDown's (`crate::drop_down::drop_corner`).
+    /// The list of the DropDown `info`: it reads no row's item.
     pub(crate) fn of_drop_down(info: DropDownInfo) -> OpenedMenu {
-        OpenedMenu { menu: info.list, host: info.node, key: None, row: None, item: None, is_filled: true, is_item_owed: false, at: PointEpx::ZERO, is_shown: true, current: NO_NODE }
+        OpenedMenu { menu: info.list, host: info.node, key: None, row: None, item: None, is_filled: true, is_item_owed: false, place: MenuPlace::Beside(info.node), is_shown: true, current: NO_NODE }
     }
 }
 
@@ -239,9 +247,9 @@ impl Runtime {
         self.menu.as_ref().is_some_and(|menu| menu.is_shown)
     }
 
-    /// The open Menu and where it was opened.
-    pub(crate) fn menu_place(&self) -> Option<(NodeId, PointEpx)> {
-        self.menu.as_ref().filter(|menu| menu.is_shown).map(|menu| (menu.menu, menu.at))
+    /// The open Menu and where it goes.
+    pub(crate) fn menu_place(&self) -> Option<(NodeId, MenuPlace)> {
+        self.menu.as_ref().filter(|menu| menu.is_shown).map(|menu| (menu.menu, menu.place))
     }
 
     /// The item of the open Menu that Enter takes, or the Menu itself while
@@ -305,13 +313,29 @@ impl Runtime {
         !page.node_and_around(item).take_while(|at| *at != menu).any(|at| self.is_off(page, at) || page.repeats.iter().any(|repeat| repeat.template == at))
     }
 
-    /// Opens the Menu at `place` in `Page::menus` for `host`, at `at`; with
-    /// `None` it is made ready for a key of one of its items, and stays
+    /// Opens the Menu written in `node`, under it, or over it where the page
+    /// ends before the Menu does. In a `repeat`'s row it reads the row's item,
+    /// as one a right click opened.
+    ///
+    /// Needed by a button that has more to it than one press: its
+    /// `on:activate=` opens a list. A press on the button closes it again. The
+    /// Menu's own `on:open=` is not raised: code that opens it fills it.
+    ///
+    /// Returns false when no Menu is written in `node`.
+    pub fn open_menu(&mut self, page: &Page, node: impl NodeName) -> bool {
+        let node: NodeId = node.node();
+        let Some(menu) = page.menu_in(node) else { return false };
+        self.open_menu_for(page, menu, node, Some(MenuPlace::Beside(node)));
+        true
+    }
+
+    /// Opens the Menu number `menu` of `Page::menus` for `host`, at `place`;
+    /// with `None` it is made ready for a key of one of its items, and stays
     /// closed.
-    pub(crate) fn open_menu(&mut self, page: &Page, place: usize, host: NodeId, at: Option<PointEpx>) {
-        let info: MenuInfo = page.menus[place];
+    pub(crate) fn open_menu_for(&mut self, page: &Page, menu: usize, host: NodeId, place: Option<MenuPlace>) {
+        let info: MenuInfo = page.menus[menu];
         let item: Option<Item> = if info.sites.1 > 0 { self.item_over(page, host).cloned() } else { None };
-        let opened: OpenedMenu = OpenedMenu { menu: info.menu, host, key: self.item_key(page, host).cloned(), row: self.row_of(page, host), item, is_filled: false, is_item_owed: false, at: at.unwrap_or(PointEpx::ZERO), is_shown: at.is_some(), current: NO_NODE };
+        let opened: OpenedMenu = OpenedMenu { menu: info.menu, host, key: self.item_key(page, host).cloned(), row: self.row_of(page, host), item, is_filled: false, is_item_owed: false, place: place.unwrap_or(MenuPlace::Beside(host)), is_shown: place.is_some(), current: NO_NODE };
         self.show_menu(opened);
     }
 
@@ -417,6 +441,15 @@ impl Runtime {
     pub(crate) fn menu_item_of_keys(&self, page: &Page, menu: NodeId, keys: MenuKeys) -> Option<NodeId> {
         page.menu_items(menu).find(|item| MenuKeys::of(page, *item) == Some(keys) && !self.disabled(page, *item) && self.is_item_shown(page, menu, *item))
     }
+}
+
+/// Whether `item` has the room of a check mark before its words: its line
+/// says whether it is picked (`selected=`).
+///
+/// Needed so the words of such items stand in one line down the Menu, picked
+/// or not.
+pub(crate) fn has_mark(page: &Page, item: NodeId) -> bool {
+    page.prop(item, PropKey::SelectedProp).is_some()
 }
 
 /// The text of `item`'s keys, as its line writes them.

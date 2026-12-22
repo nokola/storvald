@@ -1,4 +1,4 @@
-What is on, or picked, as the page starts: a `Check`, a `Toggle`, a Button with `toggle=true`, a row of a List, a tab.
+What is on, or picked, as the page starts: a `Check`, a `Toggle`, a Button with `toggle=true`, a row of a List, a tab, an item of a Menu.
 
 ```gogo
 Column spacing=6 {

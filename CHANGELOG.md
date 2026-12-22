@@ -19,9 +19,11 @@ What changed in Storvald for the people who use it, newest first.
 - **Claude Code** in a chat or a terminal: sessions by project under
   **Working on**, Claude's questions as buttons. **+ New session** starts at
   once, and Claude names it. In a chat, paste a picture into your message or
-  drop picture files on it; press one to see it large. The line under the
+  drop picture files on it; press one to see it large. The bar under the
   message says which Claude answers, how full its memory of the chat is and
-  how many agents work in the background, and turns **Remote Control** on.
+  how many agents work in the background. Press the model to pick another one
+  or how hard it thinks, **Context** to compact the conversation, **Agents**
+  to see what each does. It turns **Remote Control** on too.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
   your files and Claude's replies, and presses what is on them. It says each
   reply and each question of Claude's as it comes. Tab goes to the links in a

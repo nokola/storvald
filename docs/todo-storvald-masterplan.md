@@ -1838,8 +1838,11 @@ Then, the same day, from the user:
 11. The line you come to is lit, not selected: GT81.
     - DONE 2026-12-22.
 12. The line under the message in a session at rest: CL71.
+    - PENDING - the user's hands on it. Built 2026-12-22.
 13. That line as a toolbar: CL72.
+    - PENDING - the user's hands on it. Built 2026-12-22.
 14. The On | Off switch: only "On" in the accent color ("For the on/off switch
     controls - I want only the On state to be accent color, easier to scan"):
     UP2's switch, in the title bar, Home, Settings and the chat.
     - DONE 2026-12-22: on "Off" its plate is gray.
+15. A home page for the docs, and pinning, as the Godot addon had them: GT84.

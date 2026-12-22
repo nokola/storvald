@@ -316,7 +316,8 @@ fn with_tab(page: &Page, mut variant: HandlerVariant, tabs: Option<NodeId>) -> H
 /// `on:open=`, `on:activate=` and `on:double_click=` (each is reported on
 /// a row), and any
 /// node that is a `ListItem` or a `TreeItem`, or sits in one, or in a
-/// `Pane` a `repeat` of a Dock makes.
+/// `Pane` a `repeat` of a Dock makes; and a `MenuItem` a `repeat` in a Menu
+/// makes.
 ///
 /// Needed so every handler of a row says WHICH item, by the key the item
 /// gave it (`Handler::FilePressed(ItemKey)`): a row is given another item
@@ -336,6 +337,9 @@ fn takes_row_key(page: &Page, node: NodeId, event: &str) -> bool {
         match page.nodes[at].kind {
             Kind::TreeItem => return true,
             Kind::ListItem => return rows_have_keys(page, page.declared_parent(at)),
+            // An item a `repeat` in a Menu makes: known by its own item's key,
+            // and in a row's Menu not by the row's.
+            Kind::MenuItem if page.nodes[page.declared_parent(at)].kind == Kind::Repeat => return page.repeats.iter().any(|repeat| repeat.node == page.declared_parent(at) && repeat.keyed),
             // A tab's handler carries the tab (`tabs_of_handler`).
             Kind::Tab => return false,
             // A pane of a Dock's `repeat` is known by its item's key.

@@ -836,19 +836,19 @@ fn a_program_is_spoken_with_in_lines() {
 /// Under the box stands which Claude answers and how hard it thinks, and how
 /// full its memory of the chat is: at the start with nothing said, within a
 /// turn as it reads more, and after each turn, when the model may be another.
-/// The box stays where it is as the line comes and goes.
+/// The box stays where it is as the line comes, and the line stays once the
+/// program has ended.
 ///
-/// Red when Claude is not asked at the start or after a turn, or a chat whose
-/// program has ended still names a model.
+/// Red when Claude is not asked at the start or after a turn.
 #[test]
 fn a_line_says_who_answers_and_how_full_its_memory_is() {
     let place: Place = Place::new("chat_about_claude", &["main.rs"]);
     let about = |model: &'static str, effort: Option<&'static str>, tokens: u64| Some(AboutClaude { model, effort, tokens, room: 600_000 });
     *place.programs.about_claude.lock().unwrap() = about("claude-opus-5-6", Some("xhigh"), 34_385);
     let (mut program, session) = with_chat(&place);
-    let line = |program: &Program<AppState>| [CHAT.answers_as.node(), CHAT.context_use.node(), CHAT.context_nearly_full.node()].map(|node| label(program, &session, node));
+    let line = |program: &Program<AppState>| [CHAT.model.node(), CHAT.context_use.node(), CHAT.context_nearly_full.node()].map(|node| label(program, &session, node));
     let says = |program: &mut Program<AppState>, wanted: [&str; 3]| until(program, |program| line(program) == wanted);
-    says(&mut program, ["Opus 5.6 · Extra High", "· Context 6%", ""]);
+    says(&mut program, ["Opus 5.6 · Extra High", "Context 6%", ""]);
     let send: RectEpx = place_of(&program, &session, CHAT.send);
 
     say(&mut program, "Which color is it?");
@@ -857,14 +857,164 @@ fn a_line_says_who_answers_and_how_full_its_memory_is() {
     let [mut red, end] = reply("Red");
     red["message"]["usage"] = json!({ "input_tokens": 2, "cache_creation_input_tokens": 90_000, "cache_read_input_tokens": 29_998, "output_tokens": 60_000 });
     claude.say(red);
-    says(&mut program, ["Opus 5.6 · Extra High", "· Context 30%", ""]);
+    says(&mut program, ["Opus 5.6 · Extra High", "Context 30%", ""]);
     *place.programs.about_claude.lock().unwrap() = about("claude-haiku-5-5", None, 480_000);
     claude.say(end);
-    says(&mut program, ["Haiku 5.5", "", "· Context 80%"]);
+    says(&mut program, ["Haiku 5.5", "", "Context 80%"]);
 
     claude.end("");
-    says(&mut program, ["", "", ""]);
+    until(&mut program, |program| !program.app().chats[0].is_running());
+    frame(&mut program);
+    assert_eq!(line(&program), ["Haiku 5.5", "", "Context 80%"]);
     assert_eq!(place_of(&program, &session, CHAT.send), send, "the box stays where it is");
+}
+
+/// The rows of the models and of the efforts.
+fn model_rows(ui: &PageUi) -> Vec<NodeId> {
+    [ui.runtime.items(&ui.page, CHAT.models), ui.runtime.items(&ui.page, CHAT.efforts)].concat()
+}
+
+/// The open list of models and efforts, top to bottom: each row's words, and
+/// whether it has the check mark.
+fn model_list(program: &Program<AppState>, session: &str) -> Vec<(String, bool)> {
+    let ui: &PageUi = chat_ui(program, session);
+    if !ui.runtime.is_menu_open() {
+        return Vec::new();
+    }
+    model_rows(ui).into_iter().filter(|row| ui.layout().expect("laid out").rect(*row).h > Epx::ZERO).map(|row| (ui.text_of(row).unwrap_or_default().to_string(), ui.is_checked(row))).collect()
+}
+
+/// Presses the row `words` of the open list.
+fn pick_model(program: &mut Program<AppState>, session: &str, words: &str) {
+    let ui: &PageUi = chat_ui(program, session);
+    let row: NodeId = model_rows(ui).into_iter().find(|row| ui.text_of(*row) == Some(words)).unwrap_or_else(|| panic!("no row {words}"));
+    press(program, session, row);
+    frame(program);
+}
+
+fn rows(rows: &[(&str, bool)]) -> Vec<(String, bool)> {
+    rows.iter().map(|(words, is_picked)| (words.to_string(), *is_picked)).collect()
+}
+
+/// A press on the model's name opens the models and how hard this one can
+/// think. A pick answers from the next words on, in this session: now, and
+/// when its program starts again. One that Claude Code refuses is taken back.
+///
+/// Red when a pick is lost with the program, or a model keeps an effort it
+/// does not have.
+#[test]
+fn the_model_and_its_effort_are_picked_from_a_list() {
+    let place: Place = Place::new("chat_models", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("xhigh"), tokens: 34_385, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let says = |program: &mut Program<AppState>, words: &str| until(program, |program| label(program, &session, CHAT.model.node()) == words);
+    says(&mut program, "Opus 5.6 · Extra High");
+    let claude: ChatProgram = place.programs.chat(0);
+    let picks = |claude: &ChatProgram| claude.picks.lock().unwrap().clone();
+    press(&mut program, &session, CHAT.model);
+    until(&mut program, |program| model_list(program, &session) == rows(&[("Opus 5.6", true), ("Haiku 5.5", false), ("Gone 1", false), ("Low", false), ("High", false), ("Extra High", true)]));
+    pick_model(&mut program, &session, "Low");
+    assert_eq!((label(&program, &session, CHAT.model.node()), model_list(&program, &session)), ("Opus 5.6 · Low".to_string(), Vec::new()));
+    until(&mut program, |_| picks(&claude) == [json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": "low" } })]);
+
+    press(&mut program, &session, CHAT.model);
+    frame(&mut program);
+    pick_model(&mut program, &session, "Haiku 5.5");
+    says(&mut program, "Haiku 5.5");
+    until(&mut program, |_| picks(&claude).last() == Some(&json!({ "subtype": "set_model", "model": "haiku" })));
+    press(&mut program, &session, CHAT.model);
+    frame(&mut program);
+    assert_eq!(model_list(&program, &session), rows(&[("Opus 5.6", false), ("Haiku 5.5", true), ("Gone 1", false)]), "it has no efforts");
+    pick_model(&mut program, &session, "Gone 1");
+    until(&mut program, |program| label(program, &session, CHAT.problem) == "Couldn't change the model: It is not available.");
+    says(&mut program, "Haiku 5.5");
+
+    // At rest the list opens at once, and the pick waits for the next words.
+    claude.end("");
+    until(&mut program, |program| !program.app().chats[0].is_running());
+    press(&mut program, &session, CHAT.model);
+    frame(&mut program);
+    pick_model(&mut program, &session, "Opus 5.6");
+    press(&mut program, &session, CHAT.model);
+    frame(&mut program);
+    pick_model(&mut program, &session, "High");
+    assert_eq!(label(&program, &session, CHAT.model.node()), "Opus 5.6 · High");
+    assert_eq!(place.programs.chats.lock().unwrap().len(), 1, "no program starts for it");
+    say(&mut program, "Work");
+    let claude: ChatProgram = place.programs.chat(1);
+    assert_eq!((claude.arg_after("--model").as_deref(), claude.arg_after("--effort").as_deref()), (Some("opus"), Some("high")));
+}
+
+/// A session at rest says who answered last and how full its memory was, read
+/// from Claude Code's own file, with no `claude` started. The first press that
+/// needs one starts it.
+///
+/// Red when the line of an old session is empty, or opening one starts a
+/// program.
+#[test]
+fn a_session_at_rest_says_who_answered() {
+    let place: Place = Place::new("chat_at_rest", &["main.rs"]);
+    let mut answer: Value = said_elsewhere("assistant", "It fires.", "2026-12-15T09:13:08.254Z");
+    (answer["effort"], answer["message"]["model"], answer["message"]["usage"]) = (json!("high"), json!("claude-opus-5-6"), json!({ "input_tokens": 2, "cache_read_input_tokens": 89_998, "output_tokens": 0 }));
+    place.keep_conversation("a-1", &[said_elsewhere("user", "Make the boss fire", "2026-12-15T09:12:08.254Z"), answer]);
+    let mut program: Program<AppState> = place.start_and_look();
+    until(&mut program, |program| !working_on(program).is_empty());
+    open_earlier(&mut program);
+    tap(&mut program, &RowKey::Conversation("a-1".to_string()));
+    let [session] = place.sessions().try_into().expect("one session's folder");
+    let line = |program: &Program<AppState>| [CHAT.model.node(), CHAT.context_use.node(), CHAT.agents_count.node()].map(|node| label(program, &session, node));
+    until(&mut program, |program| line(program) == ["Opus 5.6 · High", "Context 90K", "Agents: 0"]);
+    assert!(is_there(&program, &session, CHAT.remote_control.root));
+    assert!(place.programs.chats.lock().unwrap().is_empty(), "nothing started");
+
+    // No chat ran on this PC yet: Claude Code has to say its models first.
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("high"), tokens: 90_000, room: 600_000 });
+    press(&mut program, &session, CHAT.model);
+    until(&mut program, |program| model_list(program, &session).len() == 6);
+    assert_eq!(place.programs.chat(0).arg_after("--resume").as_deref(), Some("a-1"));
+    until(&mut program, |program| line(program)[1] == "Context 15%");
+    program.key(Key::Escape, Mods::NONE);
+    frame(&mut program);
+
+    // At the next start its room is known, and an older `claude` says so.
+    program.quitting();
+    drop(program);
+    *place.programs.about_claude.lock().unwrap() = None;
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| line(program) == ["Opus 5.6 · High", "Context 90K", "Agents: 0"] || line(program)[1] == "Context 15%");
+}
+
+/// "Context" opens "Compact", which has Claude sum the chat up: now, or once
+/// its turn is over. The chat says what came of it, also when Claude does it
+/// by itself.
+///
+/// Red when a chat at rest cannot be summed up, or "/compact" names it.
+#[test]
+fn a_chat_is_compacted() {
+    let place: Place = Place::new("chat_compact", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 480_000, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    until(&mut program, |program| label(program, &session, CHAT.context_nearly_full) == "Context 80%");
+    place.programs.chat(0).end("");
+    until(&mut program, |program| !program.app().chats[0].is_running());
+
+    press(&mut program, &session, CHAT.context);
+    frame(&mut program);
+    press(&mut program, &session, CHAT.compact);
+    let claude: ChatProgram = place.programs.chat(1);
+    until(&mut program, |_| claude.messages() == ["/compact"]);
+    assert!(claude.asked_for_a_name.lock().unwrap().is_empty());
+    claude.say(json!({ "type": "system", "subtype": "status", "status": "compacting" }));
+    until(&mut program, |program| label(program, &session, CHAT.doing) == "Claude is compacting the conversation…");
+    claude.say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "manual", "pre_tokens": 480_000, "post_tokens": 36_000 } }));
+    if let Some(about) = place.programs.about_claude.lock().unwrap().as_mut() {
+        about.tokens = 36_000;
+    }
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, |program| label(program, &session, CHAT.context_use) == "Context 6%");
+    assert_eq!(pieces(&place, &session).iter().map(|piece| (piece.by, piece.text.as_str())).collect::<Vec<_>>(), [(Author::You, "/compact"), (Author::Storvald, "Compacted 480K tokens: Claude goes on from a summary of the conversation.")]);
+    claude.say(json!({ "type": "system", "subtype": "status", "status": null, "compact_result": "failed", "compact_error": "Not enough messages to compact." }));
+    until(&mut program, |program| talk(program, &session).ends_with("Not enough messages to compact.*"));
 }
 
 /// A screen reader is told of what Claude said, asks and why it stopped as it
@@ -922,12 +1072,29 @@ fn agents_in_the_background_are_counted_and_not_cut_off() {
     let claude: ChatProgram = place.programs.chat(0);
     until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 0");
     say(&mut program, "Look at both levels");
-    let tasks = |kinds: &[&str]| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": kinds.iter().map(|kind| json!({ "task_id": "t", "task_type": kind })).collect::<Vec<_>>() });
-    claude.say(tasks(&["local_agent", "local_bash", "local_agent"]));
+    let tasks = |kinds: &[(&str, &str)]| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": kinds.iter().enumerate().map(|(at, (kind, what))| json!({ "task_id": at.to_string(), "task_type": kind, "description": what, "subagent_type": (*kind == "local_agent").then_some("general-purpose") })).collect::<Vec<_>>() });
+    claude.say(tasks(&[("local_agent", "Look at level 1"), ("local_bash", "Wait"), ("local_agent", "Look at level 2")]));
     reply("Both are looked at.").into_iter().for_each(|line| claude.say(line));
     until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 2 · Commands: 1");
     assert!(is_there(&program, &session, CHAT.agents_work) && !is_there(&program, &session, CHAT.agents_rest) && !is_there(&program, &session, CHAT.stop));
     assert_eq!(working_on(&program), ["  New session [busy]"]);
+
+    // "Agents" says what each does, as it does it.
+    assert!(!is_there(&program, &session, CHAT.tasks_pane));
+    press(&mut program, &session, CHAT.agents);
+    frame(&mut program);
+    let at_work = |program: &Program<AppState>| -> Vec<(String, String)> {
+        let ui: &PageUi = chat_ui(program, &session);
+        ui.runtime.items(&ui.page, CHAT.tasks).iter().map(|row| ui.page.children(*row).map(|label| ui.text_of(label).unwrap_or_default().to_string()).collect::<Vec<_>>()).map(|words| (words[0].clone(), words[1].clone())).collect()
+    };
+    let words: Vec<(String, String)> = at_work(&program);
+    assert_eq!(words.iter().map(|(what, _)| what.as_str()).collect::<Vec<_>>(), ["Look at level 1", "Wait", "Look at level 2"]);
+    assert!(words[0].1.starts_with("general-purpose · since ") && words[1].1.starts_with("Command · since "), "{words:?}");
+    claude.say(json!({ "type": "system", "subtype": "task_progress", "task_id": "2", "usage": { "tool_uses": 12 }, "last_tool_name": "Read" }));
+    until(&mut program, |program| at_work(program)[2].1.ends_with(" · 12 steps, last Read"));
+    press(&mut program, &session, CHAT.agents);
+    frame(&mut program);
+    assert!(!is_there(&program, &session, CHAT.tasks_pane));
 
     claude.say(json!({ "type": "system", "subtype": "init" }));
     until(&mut program, |program| is_there(program, &session, CHAT.stop));
@@ -1136,7 +1303,7 @@ fn picture_files_are_added_and_one_shows_large() {
 }
 
 /// A chat with a question, for a look by eye: `target/pictures/chat.png`,
-/// `chat_asks.png`, `chat_new.png` and `chat_waits.png`.
+/// `chat_asks.png`, `chat_new.png`, `chat_waits.png` and more.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_chat_is_drawn() {
@@ -1162,6 +1329,22 @@ fn a_chat_is_drawn() {
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
     draw(&mut program, "chat.png");
+    // The lists of the line under the message.
+    press(&mut program, &session, CHAT.model);
+    until(&mut program, |program| !model_list(program, &session).is_empty());
+    draw(&mut program, "chat_models.png");
+    program.key(Key::Escape, Mods::NONE);
+    press(&mut program, &session, CHAT.context);
+    draw(&mut program, "chat_compact.png");
+    program.key(Key::Escape, Mods::NONE);
+    press(&mut program, &session, CHAT.agents);
+    draw(&mut program, "chat_no_agents.png");
+    let task = |id: &str, kind: &str, what: &str| json!({ "task_id": id, "task_type": kind, "description": what, "subagent_type": (kind == "local_agent").then_some("general-purpose") });
+    place.programs.chat(0).say(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [task("1", "local_agent", "Review the levels"), task("2", "local_bash", "Build the game")] }));
+    place.programs.chat(0).say(json!({ "type": "system", "subtype": "task_progress", "task_id": "1", "usage": { "tool_uses": 12 }, "last_tool_name": "Read" }));
+    draw(&mut program, "chat_agents.png");
+    press(&mut program, &session, CHAT.agents);
+    place.programs.chat(0).say(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [] }));
     say(&mut program, &messages[2]);
     until(&mut program, is_waiting);
     for letter in "And then the boss".chars() {

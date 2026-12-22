@@ -366,6 +366,7 @@ impl Reader<'_> {
         let is_on: Option<bool> = match role {
             AccessRole::Switch if matches!(value, AccessValue::Words(_)) => None,
             AccessRole::Check | AccessRole::Radio => Some(has(SELECTED)),
+            AccessRole::MenuItem if crate::menu::has_mark(page, node) => Some(has(SELECTED)),
             AccessRole::Switch => Some(match page.behaviors.iter().position(|behavior| behavior.root == node) {
                 Some(at) => {
                     let behavior = live_behavior(page, self.res, at as u32);

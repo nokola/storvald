@@ -532,8 +532,24 @@ View page {
 - The node it was opened on gets a line around it, or the look of your
   own `when menu_opened`. What is selected stays selected.
 
-It holds `MenuItem`s, `Divider`s and a `repeat` of `MenuItem`s. What
-opens beside a control on a tap is a `Popup`.
+It holds `MenuItem`s, a `repeat` of `MenuItem`s, `Divider`s, and `Label`s
+as headings.
+
+A button can open one too: write the Menu in the Button, and call
+`host.ui.open_menu(NAMES.sort)` where its press is heard. An item with
+`selected=true` has a check mark:
+
+```gogo
+Button sort text="Sort", on:activate=SortPressed {
+    Menu {
+        Label text="Sort by", font_size=11, padding_left=12
+        MenuItem byName text="Name", selected=true, on:activate=ByName
+        MenuItem byDate text="Date", selected=false, on:activate=ByDate
+    }
+}
+```
+
+A strip of tools or pictures beside a control is a `Popup`.
 
 <!-- line Panel -->
 A box with a look: `background=`, `corner_radius=`, and `border_color=` with `border_thickness=`. `padding=` keeps what is in it away from its edges. With none of these it draws nothing.
@@ -3886,7 +3902,7 @@ List picker select=many {
 `Runtime::selected_keys` and `Runtime::set_selected` read and write the pick from code. `on:change=` comes when the pick is another, then `on:activate=` at every press.
 
 <!-- property selected, step selected -->
-What is on, or picked, as the page starts: a `Check`, a `Toggle`, a Button with `toggle=true`, a row of a List, a tab.
+What is on, or picked, as the page starts: a `Check`, a `Toggle`, a Button with `toggle=true`, a row of a List, a tab, an item of a Menu.
 
 ```gogo
 Column spacing=6 {
