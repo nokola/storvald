@@ -142,6 +142,8 @@ no folder dialog, no sound, no setting it saves.
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:lightgreen'>DONE</span> 2026-12-20: a line in place with "Get" and "Check again" |
 | MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+| MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, for the user's word: [todo-zoom.md](todo-zoom.md) |
+| MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:red'>TODO</span> PROPOSED 2026-12-21: `bar_side=`, for the user's word |
 
 ## The points
 
@@ -1634,6 +1636,30 @@ no folder dialog, no sound, no setting it saves.
     click that picked the tab does not. The tour and Storvald use it, their
     fields are gone. Check: `a_press_on_the_picked_tab_is_told_apart`
     (`crates/gogo-ui/tests/tabs.rs`).
+
+- <span style='color:red'>TODO</span> **MP32: Ctrl + wheel zooms what is under the mouse.**
+  Asked by the user 2026-12-21. The design, its order and what it needs of
+  gogo: [todo-zoom.md](todo-zoom.md).
+
+- <span style='color:red'>TODO</span> **MP33: The scroll bar of a strip of tabs lies at its top.**
+  The user, 2026-12-21: "I'd like scrollbar on top for the tab bar by
+  default. new gogo property? what's the ideal ergo way?" Today it lies at
+  the bottom, between a tab and its page. PROPOSED:
+  - A `Tabs` has it at the top with no word written. `bar_side=bottom`
+    puts it back, `bar_side=top` moves a `Scroll`'s or a `List`'s own
+    sideways bar; `left` and `right` say it for the bar that goes down.
+  - A word of its own, not `bars=top`: `bars=` says WHEN a bar shows
+    (`auto`, `always`, `never`, `reserve`), and `bars=always` at the top
+    needs both. `side=` is a Popup's, for the same four words.
+  - The title bar's own tabs write `bar_side=bottom`. The upper 5 pixels of
+    the window resize it (`TOP_EDGE`), and a strip's bar is 4 high: at the
+    top nobody could drag it. In a window as large as its screen it would
+    take the presses of a mouse thrown to the screen's upper edge, meant for
+    a tab.
+  - On a strip, a press on the bar with no drag picks the tab under it: the
+    bar lies over the tab, 4 high.
+  - Check: the bar's box in both strips; a press without a drag picks the
+    tab; a drag scrolls.
 
 ## Questions for the user
 
