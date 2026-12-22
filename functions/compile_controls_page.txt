@@ -1,12 +1,12 @@
-# `compile_controls_page` at commit 6cb735181a064db31945886c38aad490c60f535a: instructions by function, 3255605 in all.
+# `compile_controls_page` at commit 5f68ec1a7a2e8c93e7f3a7dd25b0f969bd159a91: instructions by function, 3251032 in all.
 # A function's own code only: what it calls is counted at the called function.
 286359 _int_malloc
 269079 __memcpy_avx_unaligned_erms
 259202 <gogo_ui::compile::Compiler>::node_inner'2
 207894 <gogo_ui::page::PropKey>::from_word
 181618 gogo_ui::lexer::lex
-156480 _int_free_merge_chunk
-134258 __memcmp_avx2_movbe
+156486 _int_free_merge_chunk
+129652 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 110168 free
 81919 <gogo_ui::page::Page>::intern
@@ -98,7 +98,7 @@
 1740 <gogo_ui::surface::SurfaceDraw>::of_by_id
 1647 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
-1581 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
+1608 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1479 <alloc::vec::Vec<alloc::vec::Vec<gogo_ui::page::NodeId>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<gogo_ui::page::NodeId>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::vec::Vec<gogo_ui::compile::WhenTmp>>, <gogo_ui::compile::Compiler>::finish::{closure#26}>>>::from_iter
 1446 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
@@ -120,7 +120,7 @@
 792 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
 792 <alloc::raw_vec::RawVec<gogo_ui::runtime::Before>>::grow_one
 757 gogo_ui::page::palette_color
-703 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+698 <hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
 690 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone'2
 676 <gogo_ui::compile::Compiler>::style_def
 672 <alloc::vec::Vec<gogo_ui::ast::AstValue> as core::clone::Clone>::clone
@@ -133,7 +133,7 @@
 510 <alloc::vec::Vec<(alloc::string::String, gogo_ui::ast::AstValue)> as core::clone::Clone>::clone
 481 <hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), std::hash::random::RandomState>::{closure#0}>
 474 <gogo_ui::compile::Compiler>::easing_spec
-465 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
+470 <hashbrown::map::HashMap<alloc::string::String, (gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA), std::hash::random::RandomState>>::insert
 460 core::ptr::drop_glue::<gogo_ui::compile::StyleDef>
 423 <gogo_ui::anim::Channel>::parse
 420 <alloc::vec::Vec<gogo_ui::ast::AstItem> as core::clone::Clone>::clone
@@ -170,7 +170,7 @@
 201 <gogo_ui::compile::Compiler>::when
 192 <gogo_ui::compile::Compiler>::flush_deferred
 192 alloc::str::join_generic_copy::<str, u8, &str>
-190 0x00000000051e7680
+190 0x00000000051e5680
 182 core::slice::memchr::memrchr_aligned
 180 core::ptr::drop_glue::<gogo_ui::compile::AnimSt>
 162 <alloc::vec::Vec<gogo_ui::ast::AstNode> as alloc::vec::spec_extend::SpecExtend<gogo_ui::ast::AstNode, alloc::vec::into_iter::IntoIter<gogo_ui::ast::AstNode>>>::spec_extend
@@ -265,5 +265,5 @@
 6 munmap
 4 gogo_ui::diag::has_errors
 3 getrandom
-2 0x00000000051e76f0
+2 0x00000000051e56f0
 1 storvald_perf_measured

@@ -1,13 +1,13 @@
-# `first_frame_of_controls_page` at commit 6cb735181a064db31945886c38aad490c60f535a: instructions by function, 4144012 in all.
+# `first_frame_of_controls_page` at commit 5f68ec1a7a2e8c93e7f3a7dd25b0f969bd159a91: instructions by function, 4132707 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
 260451 <gogo_ui::runtime::Resolved>::override_of_by_id
-222538 <gogo_ui::runtime::Resolved>::prop_as_written
+226400 <gogo_ui::runtime::Resolved>::prop_as_written
 152816 parley::shape::shape_text::<()>
-132571 __memcpy_avx_unaligned_erms
+131827 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
-84859 gogo_ui::draw::walk'2
+86414 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 70593 <gogo_ui::runtime::Resolved>::written_from
 65571 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -19,32 +19,32 @@
 51736 <parley_engine::shape::shaped_text::ShapedText>::push_run
 51522 <fontique::family_name::NameKey>::from_str
 50916 harfrust::shape::shape_with_font
-48147 gogo_ui::runtime::resolve_into
+48151 gogo_ui::runtime::resolve_into
 37962 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 37511 harfrust::ot::layout::apply_forward
 37200 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 37091 <gogo_ui::layout::Lay>::place_stack'2
 36000 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<()> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
-33694 <gogo_ui::layout::Lay>::size_at_flag'2
+33506 <gogo_ui::layout::Lay>::size_at_flag'2
 32867 _int_malloc
 30318 <parley::layout::line_break::BreakLines<()>>::start_new_line
 29513 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-29254 <gogo_ui::layout::Lay>::stack_min'2
+28983 <gogo_ui::layout::Lay>::stack_min'2
 26879 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 25246 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 23296 fontique::collection::query::load_bucket
-23256 <gogo_ui::runtime::Resolved>::gone_by_id
 22676 gogo_text::parley_parts::place_line::<()>
 21490 <gogo_ui::layout::Lay>::inner_inset
 21249 <gogo_ui::runtime::Resolved>::kind_default_of
 21224 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 20688 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 20554 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
+20064 <gogo_ui::runtime::Resolved>::gone_by_id
 19406 <parley::resolve::range::RangedStyleBuilder<()>>::finish
 19096 core::str::converts::from_utf8
 18800 <fontique::charmap::Charmap>::map::<char>
 18476 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
-18191 <gogo_ui::layout::Lay>::content_min'2
+18078 <gogo_ui::layout::Lay>::content_min'2
 17909 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 17595 gogo_ui::runtime::declared_value
 16668 harfrust::normalize::normalize
@@ -60,12 +60,12 @@
 12896 parley::layout::line_break::hanging_whitespace::<()>
 12834 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
 12800 <harfrust::buffer::Buffer>::push
-12776 <gogo_ui::layout::Lay>::size_at_flag
+12772 <gogo_ui::layout::Lay>::size_at_flag
 12772 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
 12682 <gogo_text::TextEngine>::measured_keyed
 12680 <alloc::raw_vec::RawVecInner>::finish_grow
 12312 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-12308 <gogo_ui::layout::Lay>::place_children'2
+12162 <gogo_ui::layout::Lay>::place_children'2
 12072 <gogo_ui::layout::Lay>::main_min
 11966 parley::layout::style_metrics::resolve_style_metrics::<()>
 11904 <parlance::font_family::ParseCssList as core::iter::traits::iterator::Iterator>::next
@@ -87,7 +87,6 @@
 9104 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 9052 <fontique::collection::query::Query>::first_available_font
 8866 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
-8710 <gogo_ui::runtime::Resolved>::color_by_id
 8701 gogo_ui::runtime::ladder_node::<false>
 8432 <fontique::collection::query::QueryFont>::load
 8308 <parley::context::LayoutContext<()>>::ranged_builder
@@ -109,23 +108,24 @@
 6634 <harfrust::shaper_font::ShaperFont>::new
 6560 <harfrust::buffer::Buffer>::sync
 6386 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
+6367 gogo_ui::runtime::resolve_into::{closure#47}
 6324 <str>::trim_matches::<<char>::is_whitespace>
-6311 gogo_ui::runtime::resolve_into::{closure#47}
 6200 roundf
 6076 <parley::resolve::ResolveContext>::resolve_property::<()>
 5994 <gogo_ui::layout::Lay>::across_row
 5952 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
-5746 __memcmp_avx2_movbe
+5753 __memcmp_avx2_movbe
+5750 <gogo_ui::layout::Lay>::reveal
 5580 <fontique::collection::query::QueryState>::clear
 5488 <gogo_ui::layout::Lay>::shown_text
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
-5405 <gogo_ui::layout::Lay>::reveal
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
 5084 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
 4960 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 4836 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#1}>
 4836 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
+4807 <gogo_ui::runtime::Resolved>::color_by_id
 4712 <read_fonts::model::font::Font>::feature_variations
 4712 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 4692 gogo_ui::draw::push_shown
@@ -133,11 +133,10 @@
 4612 realloc
 4518 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 4506 <hashbrown::raw::RawTable<(u64, gogo_text::KeptMeasure)>>::reserve_rehash::<hashbrown::map::make_hasher<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>::{closure#0}>
-4486 <gogo_ui::layout::Lay>::stack_min
 4464 <harfrust::plan::ShapePlanKey>::matches
+4403 <gogo_ui::layout::Lay>::stack_min
 4340 <hashbrown::map::HashMap<u64, gogo_text::parley_parts::TextPlaces, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
 4278 <parley::layout::line_break::BreakLines<()>>::new
-4255 gogo_ui::draw::own_opacity
 4240 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
 4232 __libc_malloc2
 4216 fontique::fallback::canonical_locale
@@ -148,6 +147,7 @@
 4066 _int_free_merge_chunk
 3968 <parlance::script::Script as core::str::traits::FromStr>::from_str
 3947 __memset_avx2_unaligned_erms
+3910 gogo_ui::draw::own_opacity
 3844 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 3795 <gogo_ui::layout::Lay>::put_fitted
 3720 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
@@ -157,7 +157,6 @@
 3534 <parley::layout::data::LayoutData<u16>>::clear
 3534 <parley_engine::analysis::analyze_text::DenseLineBreaks as core::iter::traits::iterator::Iterator>::next
 3505 gogo_ui::runtime::deref
-3503 gogo_ui::runtime::own_word
 3410 <icu_segmenter::line::LineSegmenterBorrowed>::static_to_owned
 3348 <fontique::font::FontInfo>::synthesis
 3316 harfrust::shape::zero_mark_widths_by_gdef
@@ -165,7 +164,6 @@
 3248 <harfrust::buffer::Buffer>::set_glyph_flags
 3224 <fontique::source_cache::SourceCache>::get
 3224 <parley::resolve::ResolvedStyle<()>>::apply
-3224 gogo_ui::draw::text_align
 3162 <parley_engine::shape::shaper::Shaper>::font_metrics
 3100 <fontique::collection::Collection>::query
 3100 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
@@ -174,12 +172,11 @@
 3007 <harfrust::ot::OtData>::glyph_class
 2976 <smallvec::SmallVec<[u32; 8]>>::from_elem
 2914 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
+2914 gogo_ui::runtime::own_word
 2852 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::ops::drop::Drop>::drop
 2830 harfrust::ot::lookup::glyph_class_uncached
-2827 <gogo_ui::runtime::Resolved>::prop_by_id
 2800 <harfrust::buffer::GlyphInfo>::init_unicode_props
 2760 <alloc::raw_vec::RawVec<gogo_ui::layout::Memo>>::grow_one
-2760 <gogo_ui::runtime::Resolved>::hidden_by_id
 2728 fontique::matching::match_font
 2666 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
 2604 core::ptr::drop_glue::<parley::layout::line_break::BreakLines<()>>
@@ -188,12 +185,12 @@
 2542 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
 2542 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>
 2480 core::ptr::drop_glue::<icu_segmenter::complex::ComplexPayloads>
+2480 gogo_ui::draw::text_align
 2415 <gogo_ui::layout::Lay>::aspect_ratio
 2356 core::ptr::drop_glue::<fontique::collection::query::CachedFamily>
 2356 parley_engine::shape::shaper::script_to_harfrust
-2348 <gogo_ui::runtime::Runtime>::frame_retained
 2346 <alloc::vec::Vec<gogo_ui::units::RectEpx>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::layout::Lay>::show_all::{closure#0}>>
-2304 <gogo_ui::runtime::Resolved>::snap_slider
+2337 <gogo_ui::runtime::Runtime>::frame_retained
 2232 <std::sys::pal::unix::time::Timespec>::sub_timespec
 2185 <gogo_ui::layout::Lay>::aspect_drive
 2170 harfrust::shape::shape
@@ -215,14 +212,15 @@
 1980 gogo_ui::draw::shows_a_part
 1931 unlink_chunk.isra.0
 1922 <harfrust::buffer::Buffer>::new
+1920 <gogo_ui::runtime::Resolved>::snap_slider
 1860 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
+1798 <gogo_ui::runtime::Resolved>::prop_by_id
 1798 <icu_segmenter::line::LineSegmenterBorrowed>::segment_str
 1736 <icu_segmenter::word::WordSegmenterBorrowed>::segment_str
 1736 <parley::resolve::ResolveContext>::stack
 1736 parley_engine::shape::shaper::language_to_harfrust
 1686 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 1674 <parlance::language::Language>::region
-1632 <gogo_ui::runtime::Resolved>::num_by_id
 1612 <std::time::Instant>::elapsed
 1600 <icu_properties::enum_values::GeneralCategory as core::convert::TryFrom<u8>>::try_from
 1568 floorf
@@ -230,7 +228,6 @@
 1488 <alloc::raw_vec::RawVec<u16>>::grow_one
 1488 <harfrust::language::Language as core::clone::Clone>::clone
 1426 <harfrust::buffer::Buffer>::clear
-1416 <gogo_ui::runtime::Resolved>::slider_value
 1386 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 1364 <gogo_ui::layout::Lay>::show_all
 1364 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -239,7 +236,6 @@
 1357 <gogo_ui::tree::PlacedTree>::write_paint_order
 1303 <gogo_ui::layout::LayoutCache>::full
 1302 <fontique::source_cache::SourceCache>::prune
-1302 <gogo_ui::runtime::Resolved>::bool_by_id
 1302 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 1284 <gogo_ui::zoom::ZoomGlides>::find
 1272 _int_free_maybe_trim
@@ -255,17 +251,19 @@
 1054 harfrust::ot::gpos::position_finish_offsets
 992 <read_fonts::model::charmap::Charmap>::map_unicode::<u32>
 966 __rustc::__rust_alloc
+960 <gogo_ui::runtime::Resolved>::slider_value
 930 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 930 <read_fonts::model::font::Font>::normalized_coords
 901 _int_free_chunk
 896 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 868 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
-767 <gogo_ui::layout::Lay>::seat
+768 <gogo_ui::runtime::Resolved>::num_by_id
+761 <gogo_ui::layout::Lay>::seat
 740 <gogo_ui::layout::Lay>::place_stack
 717 <gogo_ui::draw::DrawCache>::emit
-655 gogo_ui::draw::walk
-572 <gogo_ui::layout::Lay>::content_min
-571 gogo_ui::runtime::settle_seats
+680 gogo_ui::draw::walk
+576 <gogo_ui::layout::Lay>::content_min
+560 gogo_ui::runtime::settle_seats
 558 <read_fonts::model::charmap::SfntUnicodeCharmap>::map
 540 gogo_ui::page::palette_color
 512 __rustc::__rust_dealloc
@@ -303,7 +301,7 @@
 226 <gogo_ui::runtime::Resolved>::follow
 224 <gogo_ui::runtime::Runtime>::resolve_retained
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
-203 <gogo_ui::layout::LayoutCache>::patch
+199 <gogo_ui::layout::LayoutCache>::patch
 199 <gogo_ui::layout::LayoutCache>::run
 190 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 183 harfrust::ot::lookup::walk_single
@@ -314,7 +312,7 @@
 166 gogo_ui::runtime::kind_visual_default
 152 <turbodot::pages::PageUi>::frame
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-144 <gogo_ui::layout::Lay>::place_children
+145 <gogo_ui::layout::Lay>::place_children
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 126 <gogo_ui::runtime::Runtime>::glide_in_place
@@ -330,17 +328,17 @@
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 105 gogo_ui::draw::walk::{closure#2}
 102 <gogo_ui::input::Input>::tick
-98 gogo_ui::layout::scroll_axes_of
 96 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
+86 gogo_ui::layout::scroll_axes_of
 85 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 74 gogo_ui::runtime::compose_anim::{closure#0}
-74 gogo_ui::zoom::settle
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
-70 0x00000000051e7680
+71 gogo_ui::zoom::settle
+70 0x00000000051e5680
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 gogo_ui::runtime::find_rule
