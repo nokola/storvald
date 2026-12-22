@@ -1,4 +1,4 @@
-# `start_program` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 789831 in all.
+# `start_program` at commit e003d4ab11e5f31fa353805bb65be92dababe743: instructions by function, 789791 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 88389 __memcpy_avx_unaligned_erms
@@ -84,10 +84,10 @@
 994 <gogo_ui::layout::Lay>::stack_min
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
-989 __memcmp_avx2_movbe
 987 <gogo_ui::layout::Lay>::size_at_flag'2
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 980 <gogo_ui::layout::Lay>::inner_inset
+955 __memcmp_avx2_movbe
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 918 gogo_ui::runtime::declared_value
 914 <gogo_ui::layout::Lay>::size_at_flag
@@ -127,7 +127,7 @@
 588 <harfrust::buffer::GlyphInfo>::init_unicode_props
 584 <fontique::collection::query::Query>::first_available_font
 582 unlink_chunk.isra.0
-576 core::slice::memchr::memchr_aligned
+570 core::slice::memchr::memchr_aligned
 570 harfrust::ot::lookup::build::build_lookup
 567 <gogo_ui::layout::Lay>::text_extent
 566 <read_fonts::model::font::Font>::new::<alloc::sync::Arc<dyn core::convert::AsRef<[u8]> + core::marker::Send + core::marker::Sync>>

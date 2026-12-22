@@ -1,4 +1,4 @@
-# `open_list_page` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 1807670 in all.
+# `open_list_page` at commit e003d4ab11e5f31fa353805bb65be92dababe743: instructions by function, 1807197 in all.
 # A function's own code only: what it calls is counted at the called function.
 247618 _int_malloc
 171819 __memcpy_avx_unaligned_erms
@@ -13,8 +13,8 @@
 42199 free
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
-33428 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
+32909 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -103,13 +103,13 @@
 321 gogo_ui::draw::hit_under_splitters
 305 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
+252 core::slice::memchr::memchr_aligned
 233 <turbodot::pages::PageStack>::pointer_to
 220 <turbodot::pages::PageUi>::new
 214 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 214 <gogo_ui::tree::PlacedTree>::write_paint_order
 208 <gogo_ui::runtime::Runtime>::play_id
 206 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
-206 core::slice::memchr::memchr_aligned
 202 <gogo_ui::input::Input>::grant
 194 <gogo_ui::zoom::ZoomGlides>::find
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages

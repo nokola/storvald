@@ -1,4 +1,4 @@
-# `open_controls_page` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 183022 in all.
+# `open_controls_page` at commit e003d4ab11e5f31fa353805bb65be92dababe743: instructions by function, 182969 in all.
 # A function's own code only: what it calls is counted at the called function.
 67617 __memcpy_avx_unaligned_erms
 10594 <gogo_ui::tree::PlacedTree>::build
@@ -27,7 +27,7 @@
 1286 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 1284 <gogo_ui::zoom::ZoomGlides>::find
 896 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-892 __memcmp_avx2_movbe
+871 __memcmp_avx2_movbe
 648 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 616 <gogo_ui::runtime::Resolved>::gone_by_id
 604 <gogo_ui::anim::Player>::new
@@ -49,8 +49,8 @@
 321 gogo_ui::draw::hit_under_splitters
 305 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
-258 core::slice::memchr::memchr_aligned
 233 <turbodot::pages::PageStack>::pointer_to
+226 core::slice::memchr::memchr_aligned
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
 220 <turbodot::pages::PageUi>::new
 208 <gogo_ui::runtime::Runtime>::play_id
