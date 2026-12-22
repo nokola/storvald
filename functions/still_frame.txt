@@ -1,8 +1,8 @@
-# `still_frame` at commit 4199972b2b20fd67e78c9fb2618faaa353607588: instructions by function, 2231 in all.
+# `still_frame` at commit 6cb735181a064db31945886c38aad490c60f535a: instructions by function, 2215 in all.
 # A function's own code only: what it calls is counted at the called function.
+296 <gogo_ui::runtime::Runtime>::tick
 293 <turbodot::program::Program<storvald_perf::AppState>>::frame
-260 <gogo_ui::runtime::Runtime>::tick
-211 <gogo_ui::input::Input>::tell_kept
+213 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 164 <turbodot::pages::PageUi>::frame
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -11,10 +11,9 @@
 72 <gogo_ui::input::Input>::follow_runtime
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats
-64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
+62 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-52 <gogo_ui::runtime::Runtime>::is_moving
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::runtime::Runtime>::set_screen
