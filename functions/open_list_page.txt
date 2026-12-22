@@ -1,7 +1,7 @@
-# `open_list_page` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 1809615 in all.
+# `open_list_page` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 1809502 in all.
 # A function's own code only: what it calls is counted at the called function.
 247618 _int_malloc
-171775 __memcpy_avx_unaligned_erms
+171819 __memcpy_avx_unaligned_erms
 159330 <gogo_ui::runtime::Watchers>::extend
 118851 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -13,8 +13,8 @@
 42199 free
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
-33187 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
+32960 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -83,7 +83,7 @@
 1000 <alloc::string::String as core::fmt::Display>::fmt
 1000 <str as core::fmt::Display>::fmt
 990 __rustc::__rust_realloc
-770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
+834 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 650 <gogo_ui::runtime::Runtime>::set_screen
 640 <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show
 616 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -93,7 +93,7 @@
 576 gogo_ui::draw::is_drawn_at
 573 <gogo_ui::input::Input>::touch_press
 510 gogo_ui::draw::moved_rects
-498 gogo_ui::draw::clips
+504 gogo_ui::draw::clips
 452 <gogo_ui::input::Input>::tell_kept
 391 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 363 <gogo_ui::input::Input>::touch

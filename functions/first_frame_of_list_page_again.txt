@@ -1,30 +1,29 @@
-# `first_frame_of_list_page_again` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 8293679 in all.
+# `first_frame_of_list_page_again` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 8351712 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
 1016423 <gogo_ui::page::Page>::prop_by_id
 894444 <gogo_ui::runtime::Resolved>::prop_as_written
-693671 gogo_ui::draw::walk'2
+702001 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-246410 __memcpy_avx_unaligned_erms
+246458 __memcpy_avx_unaligned_erms
+182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 163345 gogo_ui::runtime::resolve_into
 131283 <gogo_ui::layout::Lay>::size_at_flag'2
-111401 <gogo_ui::layout::Lay>::place_stack'2
+111399 <gogo_ui::layout::Lay>::place_stack'2
 109789 <gogo_ui::runtime::Resolved>::gone_by_id
-87853 <gogo_ui::layout::Lay>::stack_min'2
-87659 <gogo_ui::layout::Lay>::stack_min
 83127 _int_malloc
+81622 <gogo_ui::layout::Lay>::stack_min'2
+81385 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
-66376 <gogo_ui::layout::Lay>::content_min'2
-65211 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
+64580 <gogo_ui::layout::Lay>::content_min'2
 63189 gogo_ui::runtime::declared_value
 58424 <gogo_ui::layout::Lay>::size_at_flag
 57366 <gogo_ui::layout::Lay>::text_extent
 51712 gogo_text::parley_parts::layout_key
-50411 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
-47837 <gogo_ui::layout::Lay>::place_children'2
+46219 <gogo_ui::layout::Lay>::place_children'2
 44384 <gogo_ui::layout::Lay>::main_min
 40292 gogo_ui::runtime::ladder_node::<false>
 39592 <gogo_ui::layout::Lay>::bare_image_in_column
@@ -35,7 +34,7 @@
 33286 gogo_ui::runtime::ladder_motion_and_seat
 28624 <gogo_text::TextEngine>::measured_keyed
 26802 <gogo_ui::layout::Lay>::seat
-24770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
+26634 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 24635 gogo_ui::runtime::resolve_into::{closure#47}
 23760 <alloc::raw_vec::RawVecInner>::finish_grow
 22282 gogo_ui::runtime::shown_for_key
@@ -57,7 +56,7 @@
 9936 __libc_malloc2
 9799 <gogo_ui::runtime::Resolved>::color_by_id
 9744 <alloc::raw_vec::RawVec<gogo_ui::layout::Memo>>::grow_one
-9087 <gogo_ui::layout::Lay>::content_min
+9146 <gogo_ui::layout::Lay>::content_min
 8484 gogo_ui::draw::text_align
 8306 <alloc::vec::Vec<gogo_ui::units::RectEpx>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::layout::Lay>::show_all::{closure#0}>>
 7714 <gogo_ui::layout::Lay>::aspect_ratio
@@ -72,7 +71,6 @@
 6664 <gogo_ui::runtime::Resolved>::text_size
 6287 gogo_ui::draw::push_shown
 5829 gogo_ui::runtime::push_tail
-5780 <gogo_ui::layout::Lay>::list_fixed_min
 5656 floorf
 5656 gogo_ui::font_style::split_style
 5547 unlink_chunk.isra.0
@@ -83,10 +81,11 @@
 4366 <gogo_ui::layout::Lay>::placing_parent_kind
 3490 <gogo_ui::layout::LayoutCache>::full
 2844 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+2776 <gogo_ui::layout::Lay>::list_fixed_min
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2424 _int_free_maybe_trim
 1717 _int_free_chunk
-1696 gogo_ui::draw::walk
+1717 gogo_ui::draw::walk
 1604 <gogo_ui::draw::DrawCache>::emit
 1550 alloc_perturb
 1535 gogo_ui::runtime::settle_seats
@@ -107,8 +106,8 @@
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 240 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
+227 <gogo_ui::draw::DrawCache>::patch
 226 <gogo_ui::runtime::Resolved>::follow
-224 <gogo_ui::draw::DrawCache>::patch
 224 <gogo_ui::runtime::Runtime>::resolve_retained
 199 <gogo_ui::layout::LayoutCache>::patch
 199 <gogo_ui::layout::LayoutCache>::run
@@ -127,7 +126,7 @@
 150 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 149 <gogo_ui::runtime::Runtime>::compose_motion
 148 gogo_ui::runtime::compose_anim::{closure#0}
-145 <gogo_ui::layout::Lay>::place_children
+146 <gogo_ui::layout::Lay>::place_children
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 133 <gogo_ui::runtime::Runtime>::root_pose
 132 gogo_ui::runtime::when_writes
@@ -136,11 +135,11 @@
 119 <gogo_ui::anim::Player>::apply_at
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
-111 __memcmp_avx2_movbe
 108 <gogo_ui::input::Input>::tell_kept
 107 <gogo_ui::frame::KeptFrame>::frame_retained
 105 gogo_ui::draw::walk::{closure#2}
 104 <gogo_ui::layout::LookCopy>::follow
+104 __memcmp_avx2_movbe
 104 gogo_ui::layout::rows_box
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 102 <gogo_ui::input::Input>::tick

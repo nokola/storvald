@@ -1,25 +1,25 @@
-# `mouse_move` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 119524 in all.
+# `mouse_move` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 117254 in all.
 # A function's own code only: what it calls is counted at the called function.
 16800 gogo_ui::runtime::resolve_into
-16440 gogo_ui::draw::walk'2
+15821 gogo_ui::draw::walk'2
 15133 <gogo_ui::page::Page>::kind_default::{closure#0}
 11504 <gogo_ui::runtime::Resolved>::prop_as_written
 9515 <gogo_ui::page::Page>::prop_by_id
 9159 <gogo_ui::runtime::Resolved>::override_of_by_id
-5535 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 5354 gogo_ui::draw::moved_rects
+3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
-2988 __memcpy_avx_unaligned_erms
+2964 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1748 gogo_ui::draw::hit_under_splitters
-1214 <gogo_ui::draw::DrawCache>::patch
-962 gogo_ui::draw::clips
+1216 <gogo_ui::draw::DrawCache>::patch
+972 gogo_ui::draw::clips
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
-681 gogo_ui::draw::walk
+702 gogo_ui::draw::walk
 636 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 453 gogo_ui::runtime::settle_seats
@@ -53,7 +53,7 @@
 153 <gogo_ui::layout::LayoutCache>::run
 153 gogo_ui::input::cursor_over
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
-140 gogo_ui::input::scroll_range_grown
+136 gogo_ui::input::scroll_range_grown
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out

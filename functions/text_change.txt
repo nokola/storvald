@@ -1,19 +1,19 @@
-# `text_change` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 69131 in all.
+# `text_change` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 66947 in all.
 # A function's own code only: what it calls is counted at the called function.
-14884 gogo_ui::draw::walk'2
+14192 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
 6425 <gogo_ui::runtime::Resolved>::override_of_by_id
 5575 <gogo_ui::runtime::Resolved>::prop_as_written
 5563 <gogo_ui::page::Page>::prop_by_id
-5487 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-3107 __memcpy_avx_unaligned_erms
+3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
+3083 __memcpy_avx_unaligned_erms
 2219 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1194 <gogo_ui::runtime::Resolved>::written_from
 947 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-696 gogo_ui::draw::walk
-626 <gogo_ui::draw::DrawCache>::patch
+717 gogo_ui::draw::walk
+629 <gogo_ui::draw::DrawCache>::patch
 576 <gogo_ui::layout::LookCopy>::diff
 533 <gogo_ui::layout::LayoutCache>::patch
 453 gogo_ui::runtime::settle_seats
@@ -32,7 +32,7 @@
 204 gogo_ui::draw::own_opacity
 188 <gogo_ui::layout::LookCopy>::follow
 187 <gogo_ui::draw::DrawCache>::emit
-185 <gogo_ui::layout::Lay>::content_min
+186 <gogo_ui::layout::Lay>::content_min
 185 <turbodot::pages::PageUi>::relayout
 168 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 168 <gogo_ui::runtime::Resolved>::font
@@ -59,7 +59,7 @@
 91 <gogo_ui::runtime::Runtime>::set_text
 88 <gogo_ui::draw::DrawCache>::remember_part
 84 <gogo_ui::layout::Lay>::shown_text
-83 gogo_ui::draw::clips
+84 gogo_ui::draw::clips
 82 gogo_ui::runtime::compose_anim
 76 __memset_avx2_unaligned_erms
 74 <gogo_ui::draw::DrawCache>::run

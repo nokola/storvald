@@ -1,6 +1,6 @@
-# `scroll_step` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 3359339 in all.
+# `scroll_step` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 3351448 in all.
 # A function's own code only: what it calls is counted at the called function.
-693771 gogo_ui::draw::walk'2
+702097 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
 529727 <gogo_ui::runtime::Resolved>::override_of_by_id
 413886 <gogo_ui::page::Page>::prop_by_id
@@ -11,12 +11,11 @@
 42677 gogo_ui::runtime::resolve_into
 29381 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#47}
+23469 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
 22109 <gogo_ui::runtime::Resolved>::gone_by_id
 20622 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-19731 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
-19181 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-18821 <gogo_ui::draw::DrawCache>::patch
+18822 <gogo_ui::draw::DrawCache>::patch
 14701 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 13838 gogo_ui::draw::own_opacity
 13532 <gogo_ui::runtime::Resolved>::follow
@@ -31,14 +30,14 @@
 9792 gogo_ui::runtime::shown_for_key
 9240 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 8484 gogo_ui::draw::text_align
-7952 gogo_ui::input::scroll_range_grown
+7156 gogo_ui::input::scroll_range_grown
 6664 <gogo_ui::runtime::Resolved>::text_size
 6262 gogo_ui::draw::push_shown
 5829 gogo_ui::runtime::push_tail
 4140 roundf
 4096 <gogo_ui::layout::LookCopy>::follow
 3267 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-1696 gogo_ui::draw::walk
+1717 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1428 gogo_ui::runtime::settle_seats
 1412 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>

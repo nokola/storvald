@@ -1,8 +1,8 @@
-# `open_list_page_again` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 1799657 in all.
+# `open_list_page_again` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 1799339 in all.
 # A function's own code only: what it calls is counted at the called function.
 252129 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
-151673 __memcpy_avx_unaligned_erms
+151641 __memcpy_avx_unaligned_erms
 118851 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
 63692 _int_free_merge_chunk
@@ -14,7 +14,7 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-33028 __memcmp_avx2_movbe
+32672 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -83,7 +83,7 @@
 1000 <alloc::string::String as core::fmt::Display>::fmt
 1000 <str as core::fmt::Display>::fmt
 985 __rustc::__rust_realloc
-770 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
+834 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 650 <gogo_ui::runtime::Runtime>::set_screen
 640 <storvald_perf::pages::ListPage as turbodot::page::Page<storvald_perf::AppState>>::show
 616 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -93,7 +93,7 @@
 581 <gogo_ui::input::Input>::touch_press
 576 gogo_ui::draw::is_drawn_at
 510 gogo_ui::draw::moved_rects
-498 gogo_ui::draw::clips
+504 gogo_ui::draw::clips
 444 <gogo_ui::input::Input>::tell_kept
 386 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 363 <gogo_ui::input::Input>::touch

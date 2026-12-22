@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit 597a43d4118ba953389b048c1138e2f4dc4058ef: instructions by function, 539771 in all.
+# `dock_drag_step` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 539798 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -8,7 +8,7 @@
 45525 <gogo_ui::page::Page>::prop_by_id
 28210 gogo_ui::runtime::resolve_into::{closure#47}
 26594 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-15344 <gogo_ui::draw::DrawCache>::patch
+15347 <gogo_ui::draw::DrawCache>::patch
 14498 <gogo_ui::runtime::Resolved>::follow
 12354 <gogo_ui::runtime::Resolved>::push_override
 10828 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
@@ -16,7 +16,7 @@
 8794 <gogo_ui::layout::LookCopy>::follow
 6681 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 6177 gogo_ui::runtime::push_tail
-4192 __memcpy_avx_unaligned_erms
+4216 __memcpy_avx_unaligned_erms
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1758 gogo_ui::runtime::settle_seats
 1728 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
