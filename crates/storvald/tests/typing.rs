@@ -12,6 +12,7 @@ use storvald::kept_typing::{Kept, KeptTyping};
 use storvald::preview_page::PreviewPage;
 use storvald::side_rows::RowKey;
 use storvald::text_file::Encoding;
+use storvald::zoom_levels::ZoomPart;
 use storvald::ui::{file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
@@ -1315,6 +1316,15 @@ fn a_word_is_picked_from_the_list() {
     let (list, text): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.rect(WORDS, FILE.code));
     let word: RectEpx = open.place_box(WORDS, "\"Hello\"\n        La");
     assert!((list.y - word.bottom()).0.abs() < 1.0 && list.right() <= text.right() && list.x < word.x, "{list:?} under {word:?}");
+    // The same in a text that is zoomed: the list is larger too.
+    open.program.app_mut().set_zoom(ZoomPart::Text, 2.0);
+    frames_asked_for(&mut open.program);
+    let (large, text): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.word_box), open.rect(WORDS, FILE.code));
+    let word: RectEpx = open.place_box(WORDS, "\"Hello\"\n        La");
+    assert!((large.y - word.bottom()).0.abs() < 1.5 && large.right() <= text.right() + Epx(0.5) && large.x < word.x, "{large:?} under {word:?}");
+    assert!((large.h.0 - list.h.0 * 2.0).abs() < 2.0, "{large:?} for {list:?}");
+    open.program.app_mut().set_zoom(ZoomPart::Text, 1.0);
+    frames_asked_for(&mut open.program);
     open.key(Key::Down, Mods::NONE);
     assert_eq!(open.offered(WORDS), ["Layers", "> Label"]);
     assert_eq!(open.explained(WORDS), "Words to read.");

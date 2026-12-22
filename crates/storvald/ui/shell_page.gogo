@@ -12,6 +12,9 @@
 // box keeps a page a tab: a tab picked again is as it was left. What a
 // tab's page opens (Settings, from Home) opens in the box too, so the
 // title bar stays in reach.
+//
+// Ctrl and the wheel over the tabs zooms these and those of every project's
+// panes (`src/zoom_levels.rs`).
 uses "look.gogo"
 uses "on_off_switch.gogo"
 
@@ -23,7 +26,7 @@ View shellPage background=$space {
             // Its scroll bar is at the bottom: at the top the window's own
             // edge takes the mouse, to resize the window.
             Tabs tabs width=fill, height=hug, scrollbar_side=bottom, on:change=TabPicked, on:reselect=TabReselected,
-                on:close=TabClosed, on:reorder=ProjectMoved {
+                on:close=TabClosed, on:reorder=ProjectMoved, on:zoom=TabsZoomed {
                 // A project's tab: its folder's name, and a button that
                 // closes it.
                 template Tab $title="" {

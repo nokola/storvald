@@ -53,11 +53,16 @@ const GLIDE_SEC: f32 = 0.1;
 /// 1 is hit exactly on the way past it, so a box gets back to the size its
 /// file writes. Ends at `WHEEL_LEAST` and `WHEEL_MOST`.
 pub fn stepped(from: f32, notches: f32) -> f32 {
+    stepped_between(from, notches, WHEEL_LEAST, WHEEL_MOST)
+}
+
+/// `stepped` with ends of one's own: for a picture that is looked at closely.
+pub fn stepped_between(from: f32, notches: f32, least: f32, most: f32) -> f32 {
     let to: f32 = from * NOTCH.powf(notches);
     let is_past_one: bool = (from < 1.0) != (to < 1.0) && from != 1.0;
     // Three notches up and three down end a hair beside 1.
     let is_at_one: bool = (to - 1.0).abs() < 0.001 && (to - 1.0).abs() < (from - 1.0).abs();
-    if is_past_one || is_at_one { 1.0 } else { to.clamp(WHEEL_LEAST, WHEEL_MOST) }
+    if is_past_one || is_at_one { 1.0 } else { to.clamp(least, most) }
 }
 
 /// The notches of the wheel that make a box `factor` times as large: for a host
@@ -662,6 +667,7 @@ mod tests {
         assert_eq!(stepped(0.95, 1.0), 1.0, "past 1 stops at it");
         assert_eq!(stepped(1.05, -1.0), 1.0);
         assert_eq!((stepped(2.95, 1.0), stepped(0.51, -1.0)), (WHEEL_MOST, WHEEL_LEAST));
+        assert_eq!((stepped_between(7.9, 1.0, 0.25, 8.0), stepped_between(0.26, -1.0, 0.25, 8.0)), (8.0, 0.25));
     }
 
     /// A touchpad sends many small parts of a notch: none may be lost at 1.

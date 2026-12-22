@@ -40,6 +40,7 @@ use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
 use crate::update_check::Ready;
 use crate::what_changed_page::WhatChangedPage;
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 
 /// Key the box under the strip keeps Home's page under. A project's
 /// page is kept under its folder's path, which is text: no path is this
@@ -48,7 +49,6 @@ const HOME_KEY: i64 = 0;
 
 /// The window's page. What it shows is all in the program's state (the
 /// open projects) and in its strip (the picked tab), but for its question.
-#[derive(Default)]
 pub struct ShellPage {
     /// The question before the window closes, while it shows.
     question: Option<Question>,
@@ -60,6 +60,13 @@ pub struct ShellPage {
     set_version: Option<u64>,
     /// The page file of Storvald's own that this window cannot show.
     not_shown: Option<Refused>,
+    tabs_zoom: ZoomFollower,
+}
+
+impl Default for ShellPage {
+    fn default() -> ShellPage {
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: ZoomFollower::new(ZoomPart::Tabs) }
+    }
 }
 
 /// What the Update button says for a new program with `changes` files changed.
@@ -283,6 +290,7 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
+        self.tabs_zoom.follow_at_once(host, &[NAMES.tabs.node()]);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -331,9 +339,11 @@ impl Page<AppState> for ShellPage {
     /// Follows Storvald's own sources once they are found among the open
     /// projects, says which programs the PC lacks, shows what the sources'
     /// build, or the look for a new version, did since the last frame, hears again the chats a keeper ran while
-    /// Storvald restarted, and writes the rules again when another set is in
-    /// use.
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    /// Storvald restarted, writes the rules again when another set is in
+    /// use, and the zoom levels once the wheel rests.
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        self.tabs_zoom.follow(host, &[NAMES.tabs.node()]);
+        host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
         }
@@ -366,6 +376,10 @@ impl Page<AppState> for ShellPage {
             // An error: Storvald writes them when it starts a session.
             let _ = write_rules_again(claude_folder);
         }
+    }
+
+    fn needs_frames(&self, app: &AppState) -> bool {
+        app.is_zoom_to_be_written()
     }
 
     /// Something changed in Storvald's own sources, whichever tab is picked:
@@ -415,6 +429,7 @@ impl Page<AppState> for ShellPage {
                 self.is_update_asked = true;
                 host.platform.ask_to_close_window();
             }
+            Handler::TabsZoomed => host.app.take_zoom(ZoomPart::Tabs, event.kind),
             Handler::BuildErrorOpened => self.open_build_error(host),
             Handler::BuildPressed => {
                 if let Some(build) = &host.app.own_build {

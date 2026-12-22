@@ -40,11 +40,11 @@ sub-line.
 
 | id | What the person gets | Status |
 |---|---|---|
-| ZM1 | gogo: `zoom=` on a box, and `on:zoom=` for Ctrl + wheel over it | <span style='color:red'>TODO</span> DECIDED 2026-12-22 |
-| ZM2 | Text, Markdown Preview, Project Tree, Tabs and AI Sessions zoom, each kind everywhere at once, kept between runs | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
-| ZM3 | Terminal zooms, and its program gets the new number of columns once | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
-| ZM4 | UI Preview zooms as a picture does: the page keeps its layout, and pans when it is larger than its pane | <span style='color:red'>TODO</span> DECIDED 2026-12-22 |
-| ZM5 | Settings: a "Zoom" part with the seven levels | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
+| ZM1 | gogo: `zoom=` on a box, and `on:zoom=` for Ctrl + wheel over it | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM2 | Text, Markdown Preview, Project Tree, Tabs and AI Sessions zoom, each kind everywhere at once, kept between runs | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM3 | Terminal zooms, and its program gets the new number of columns once | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM4 | UI Preview zooms as a picture does: the page keeps its layout, and pans when it is larger than its pane | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM5 | Settings: a "Zoom" part with the seven levels | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
 
 ## What exists today
 
@@ -59,7 +59,7 @@ sub-line.
 
 ## The points
 
-- <span style='color:red'>TODO</span> **ZM1: `zoom=` and `on:zoom=`.**
+- <span style='color:lightgreen'>DONE</span> **ZM1: `zoom=` and `on:zoom=`.**
   One word on a box makes all in it larger, and the box is laid out again:
   letters, icons, padding, gaps, row heights, corners.
   ```gogo
@@ -86,7 +86,7 @@ sub-line.
   - Not chosen: a `font_size` for each kind of text. A row would keep its
     height and its icon, and each page would need a line of code for each
     text.
-  - BUILT 2026-12-22: `zoom=` and `on:zoom=` as above (`gogo-ui/src/zoom.rs`).
+  - SHIPPED 2026-12-22 (Claude): `zoom=` and `on:zoom=` as above (`gogo-ui/src/zoom.rs`).
     TurboDot sends Ctrl + wheel, Ctrl+0 and a Mac's pinch (`Program::zoom`), a
     page in a `ChildPage` shows at its box's zoom, and
     `host.ui.set_dock_strips` writes a property on every strip of tabs a
@@ -95,9 +95,12 @@ sub-line.
     they do in half the window at twice the pixels. A page with no zoom counts
     the same work as before (`perf/expected_counts.txt` did not change).
     Not zoomed: how near a finger must be to a Splitter or a small button,
-    and an `AdBanner`'s banner. PENDING - how long a step of the glide takes
-    on a long file.
-- <span style='color:red'>TODO</span> **ZM2: What zooms in Storvald.**
+    and an `AdBanner`'s banner.
+    MEASURED 2026-12-22 (release build, the PC): a frame of the glide takes
+    1.0 to 1.3 ms in the middle and 9.8 ms at most, letters of the new size
+    made in it, over a Rust file of 12,819 lines and a Markdown file of 6,650,
+    at their starts and at their ends.
+- <span style='color:lightgreen'>DONE</span> **ZM2: What zooms in Storvald.**
   | Zoom | What it holds |
   |---|---|
   | Text | every file shown as text, a Markdown file as it is written too, with its line numbers and the list of words that opens as one types |
@@ -107,11 +110,23 @@ sub-line.
   | AI Sessions | the whole chat: what was said, what Claude asks, the box one writes in |
 
   Over anything else, Ctrl + wheel scrolls, as it does today.
-- <span style='color:red'>TODO</span> **ZM3: Terminal.**
+  - SHIPPED 2026-12-22 (Claude): the levels are the program's
+    (`ZoomLevels` in `crates/storvald/src/zoom_levels.rs`, in
+    `settings.json`), and each page writes them on its boxes in its next frame
+    (`ZoomFollower`). A page that comes into view later has its level at once,
+    with no glide. A level is written 0.3 s after the last turn of the wheel.
+    Checks: `crates/storvald/tests/zoom.rs`, `a_chat_zooms_whole`,
+    `a_word_is_picked_from_the_list`.
+- <span style='color:lightgreen'>DONE</span> **ZM3: Terminal.**
   Its letters are drawn by code at one size (`FONT_SIZE` in
   `terminal_draw.rs`). The letters follow the zoom at once; the program in it
   hears of its new columns and rows when the zoom rests, once.
-- <span style='color:red'>TODO</span> **ZM4: UI Preview.**
+  - SHIPPED 2026-12-22 (Claude): it hears 0.25 s after the letters last changed
+    their size. Until then the line with the cursor stays in view, moved up
+    where the letters are too large for the pane. Ctrl + wheel over a terminal
+    goes to no program in it any more. Check:
+    `a_terminal_zooms_and_its_program_hears_it_once`.
+- <span style='color:lightgreen'>DONE</span> **ZM4: UI Preview.**
   A zoom to look closer must not change what one looks at, so the page keeps
   its layout and is drawn larger, its letters sharp. 100 % is as today: the
   page fits its pane. Larger than the pane, it pans: with scroll bars, with
@@ -121,11 +136,23 @@ sub-line.
     Fill its columns would move as one looks closer.
   - Ctrl over the preview is Pick too (GT75): its marks go as the wheel
     turns, until Ctrl is pressed again.
-- <span style='color:red'>TODO</span> **ZM5: Settings.**
+  - SHIPPED 2026-12-22 (Claude): the page is in a `Scroll allow=both`, at the
+    size it has at 100 %, drawn larger (`PreviewPage::size_page`). New in
+    TurboDot for every program: the mouse's middle button drags a
+    `Scroll allow=both`; a page in a box with nothing for the wheel leaves it to
+    the page around it; what is scrolled out of view of such a page takes no
+    press. Checks: `a_page_zooms_as_a_picture`,
+    `a_zoom_ends_the_pick_that_ctrl_began`,
+    `zoomed_parts_are_drawn_in_their_places` (GPU),
+    `the_middle_button_and_the_wheel_move_a_map_under_a_page_on_it`.
+- <span style='color:lightgreen'>DONE</span> **ZM5: Settings.**
   Seven lines under "Zoom": Text, Markdown Preview, Project Tree, Tabs, UI
   Preview, Terminal, AI Sessions, each with "-", its percent and "+". A press
   on the percent gives 100 %. A change shows at once in every open page. The
   page scrolls: it is as high as the window today.
+  - SHIPPED 2026-12-22 (Claude): in the order of the user's list. "-" and "+"
+    step by 10 %, by 50 % from 200 % on, and are greyed out at the ends: 50 %
+    and 300 %, for UI Preview 25 % and 800 %. Check: `settings_sets_each_level`.
 
 ## Order
 

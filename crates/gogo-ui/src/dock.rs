@@ -980,14 +980,29 @@ impl Runtime {
     /// Needed because a strip has no name in the page's file: a Dock makes one
     /// for each group of panes, as the person moves them.
     pub fn set_dock_strips<T: crate::prop::PropValue>(&mut self, page: &Page, dock: impl NodeName, key: crate::prop::Key<T>, value: impl crate::prop::WriteAs<T>) {
-        let Some(at) = self.dock_at(page, dock.node()) else { return };
-        let (key, value): (PropKey, Value) = (key.key(), value.write_as().into_value());
+        let value: Value = value.write_as().into_value();
+        for strip in self.write_on_strips(page, dock.node(), key.key(), value) {
+            self.set_prop_raw(strip, key.key(), value);
+        }
+    }
+
+    /// `set_dock_strips` that lands at once, as `set_prop_instant` does: for a
+    /// page that comes back into view.
+    pub fn set_dock_strips_instant<T: crate::prop::PropValue>(&mut self, page: &Page, dock: impl NodeName, key: crate::prop::Key<T>, value: impl crate::prop::WriteAs<T>) {
+        let value: Value = value.write_as().into_value();
+        for strip in self.write_on_strips(page, dock.node(), key.key(), value) {
+            self.set_prop_raw_instant(strip, key.key(), value);
+        }
+    }
+
+    /// Keeps `value` for the strips the Dock `dock` makes later. Returns those
+    /// it has.
+    fn write_on_strips(&mut self, page: &Page, dock: NodeId, key: PropKey, value: Value) -> Vec<NodeId> {
+        let Some(at) = self.dock_at(page, dock) else { return Vec::new() };
         let written: &mut Vec<(PropKey, Value)> = &mut self.docks[at].on_strips;
         written.retain(|(written, _)| *written != key);
         written.push((key, value));
-        for strip in self.strips_of(page, at) {
-            self.set_prop_raw(strip, key, value);
-        }
+        self.strips_of(page, at)
     }
 
     /// The strips of the groups made so far for `self.docks[at]`.

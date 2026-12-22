@@ -199,7 +199,7 @@ impl Page<AppState> for HomePage {
             Handler::NewGame => host.platform.pick_folder(NEW_GAME_TITLE),
             Handler::NewApp => host.platform.pick_folder(NEW_APP_TITLE),
             Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
-            Handler::Settings => host.nav.go(SettingsPage),
+            Handler::Settings => host.nav.go(SettingsPage::default()),
             Handler::NeededGot => needed::get(host, &[Needed::Git]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MusicTurnedOff(is_off) => {

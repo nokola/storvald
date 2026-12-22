@@ -6,6 +6,8 @@
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw, RectEpx, Side, SurfaceCommands};
 use turbodot::prelude::Epx;
 
+use crate::terminal_draw::line_width;
+
 /// The first of the signs made of lines (Unicode's "Box Drawing").
 const LINES_FROM: u32 = 0x2500;
 
@@ -24,7 +26,7 @@ const ARMS: [&[u8; 4]; 128] = [
     b"0110", b"0000", b"0000", b"0000", b"1000", b"0010", b"0100", b"0001", b"2000", b"0020", b"0200", b"0002", b"1200", b"0012", b"2100", b"0021", //
 ];
 
-/// How far from the middle each line of a double one is.
+/// How far from the middle each line of a double one is, in thin lines.
 const DOUBLE_APART: f32 = 1.5;
 
 /// Whether `draw` draws `sign`.
@@ -64,6 +66,7 @@ fn fill(rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCo
 /// The lines from the middle of `cell` that `arms` names, as in `ARMS`.
 fn lines(arms: &[u8; 4], cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCommands<'_>) {
     let (middle_x, middle_y): (Epx, Epx) = (cell.x + cell.w / 2.0, cell.y + cell.h / 2.0);
+    let thin: Epx = line_width(cell);
     for (at, arm) in arms.iter().enumerate() {
         let is_level: bool = at < 2;
         let (thickness, places): (f32, &[f32]) = match arm {
@@ -74,14 +77,14 @@ fn lines(arms: &[u8; 4], cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, ou
         };
         // A little past the middle, so two lines that meet there leave no
         // notch.
-        let past: Epx = Epx(thickness / 2.0);
+        let (thickness, past): (Epx, Epx) = (thin * thickness, thin * (thickness / 2.0));
         for place in places {
-            let across: Epx = Epx(place - thickness / 2.0);
+            let across: Epx = thin * *place - past;
             let rect: RectEpx = match at {
-                0 => RectEpx { x: cell.x, y: middle_y + across, w: cell.w / 2.0 + past, h: Epx(thickness) },
-                1 => RectEpx { x: middle_x - past, y: middle_y + across, w: cell.w / 2.0 + past, h: Epx(thickness) },
-                2 => RectEpx { x: middle_x + across, y: cell.y, w: Epx(thickness), h: cell.h / 2.0 + past },
-                _ => RectEpx { x: middle_x + across, y: middle_y - past, w: Epx(thickness), h: cell.h / 2.0 + past },
+                0 => RectEpx { x: cell.x, y: middle_y + across, w: cell.w / 2.0 + past, h: thickness },
+                1 => RectEpx { x: middle_x - past, y: middle_y + across, w: cell.w / 2.0 + past, h: thickness },
+                2 => RectEpx { x: middle_x + across, y: cell.y, w: thickness, h: cell.h / 2.0 + past },
+                _ => RectEpx { x: middle_x + across, y: middle_y - past, w: thickness, h: cell.h / 2.0 + past },
             };
             out.draw(Draw::Line { rect, color, side: if is_level { Side::Top } else { Side::Left } });
         }
@@ -91,7 +94,8 @@ fn lines(arms: &[u8; 4], cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, ou
 /// `╭`, `╮`, `╯` or `╰`: the corner of a round box that is larger than
 /// `cell`, cut at its edges.
 fn round_corner(sign: char, cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCommands<'_>) {
-    let half: Epx = Epx(0.5);
+    let thin: Epx = line_width(cell);
+    let half: Epx = thin / 2.0;
     let (middle_x, middle_y): (Epx, Epx) = (cell.x + cell.w / 2.0, cell.y + cell.h / 2.0);
     let (is_left, is_top): (bool, bool) = (matches!(sign, '\u{256D}' | '\u{2570}'), matches!(sign, '\u{256D}' | '\u{256E}'));
     let (w, h): (Epx, Epx) = (cell.w * 2.0, cell.h * 2.0);
@@ -99,7 +103,7 @@ fn round_corner(sign: char, cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA,
     let radius: Epx = cell.w / 2.0;
     let corner = |is_it: bool| if is_it { radius } else { Epx::ZERO };
     out.draw(Draw::ClipPush(cell));
-    out.draw(Draw::QuadCorners { rect, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, corners: [corner(is_left && is_top), corner(!is_left && is_top), corner(!is_left && !is_top), corner(is_left && !is_top)], border: Epx(1.0), border_color: color });
+    out.draw(Draw::QuadCorners { rect, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, corners: [corner(is_left && is_top), corner(!is_left && is_top), corner(!is_left && !is_top), corner(is_left && !is_top)], border: thin, border_color: color });
     out.draw(Draw::ClipPop);
 }
 
@@ -107,11 +111,12 @@ fn round_corner(sign: char, cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA,
 fn slants(sign: char, cell: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut SurfaceCommands<'_>) {
     let (cx, cy): (Epx, Epx) = (cell.x + cell.w / 2.0, cell.y + cell.h / 2.0);
     let length: f32 = cell.w.0.hypot(cell.h.0);
+    let thin: Epx = line_width(cell);
     let lean: f32 = cell.w.0.atan2(cell.h.0).to_degrees();
     for (is_it, angle) in [(sign != '\u{2572}', lean), (sign != '\u{2571}', -lean)] {
         if is_it {
             out.draw(Draw::RotatePush { angle, cx, cy });
-            fill(RectEpx { x: cx - Epx(0.5), y: cy - Epx(length / 2.0), w: Epx(1.0), h: Epx(length) }, color, out);
+            fill(RectEpx { x: cx - thin / 2.0, y: cy - Epx(length / 2.0), w: thin, h: Epx(length) }, color, out);
             out.draw(Draw::RotatePop);
         }
     }

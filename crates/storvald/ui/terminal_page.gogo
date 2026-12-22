@@ -3,7 +3,7 @@
 uses "look.gogo"
 
 View terminalPage background=$back {
-    Column width=fill, height=fill {
+    Column terminal width=fill, height=fill, on:zoom=TerminalZoomed {
         // It has the keyboard after a press on it, and hears every key: Tab
         // and Esc mean something to the programs in it.
         Surface grid draw=commands, width=fill, height=fill, clip_contents=true, interactive=true, mouse_buttons=any,

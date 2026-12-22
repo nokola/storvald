@@ -33,7 +33,7 @@ use crate::claude_code::ProgramStart;
 use crate::kept_terminals::{KeptText, OpenTerminal};
 use crate::programs::{Console, ConsoleSize, FromConsole, HearConsole, Programs};
 use crate::session_watch::Wake;
-use crate::terminal_draw::{PAD, console_size, draw, letter_size, numbered, thumb};
+use crate::terminal_draw::{LetterGrid, PAD, draw, numbered, thumb};
 use crate::terminal_keys::{Asked, MouseAct, key_bytes, mouse_bytes, paste_bytes};
 use crate::terminal_lines::Lines;
 
@@ -46,6 +46,10 @@ const LONGEST_ANSWER: Duration = Duration::from_millis(100);
 
 /// How long nothing more has come when all of that screen is there.
 const REST_OF_ANSWER: Duration = Duration::from_millis(5);
+
+/// How long after its letters last got another size a terminal's program hears
+/// how many fit now.
+const ZOOM_RESTS_AFTER: Duration = Duration::from_millis(250);
 
 /// How many pieces of what the program wrote wait to be read. One that writes
 /// faster waits itself.
@@ -144,8 +148,10 @@ struct State {
     fits: ConsoleSize,
     /// Until when the console may still show its screen again for `size`.
     answers_until: Option<Instant>,
-    /// How large a letter is on the screen that shows it.
-    letter: SizeEpx,
+    /// Where its letters are in its pane, and how large.
+    grid: LetterGrid,
+    /// When the letters last got another size (`fit`).
+    grid_changed_at: Option<Instant>,
     run: Run,
     /// What the person typed before the program had started: its first words.
     typed_early: Vec<u8>,
@@ -193,7 +199,7 @@ impl Terminal {
     pub fn new(project: PathBuf, open: OpenTerminal, begin: Begin) -> Arc<Terminal> {
         let size: ConsoleSize = ConsoleSize { columns: 80, lines: 24 };
         let (to_us, asks) = mpsc::channel();
-        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, letter: letter_size(PxPerEpx(1.0)), run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, has_pane_size: false, is_reading_again: false };
+        let state: State = State { begin: Some(begin), lines: Lines::new(size, Asks(to_us)), asks, console: None, pid: None, size, fits: size, answers_until: None, grid: LetterGrid::new(PxPerEpx(1.0), 1.0), grid_changed_at: None, run: Run::Waits, typed_early: Vec::new(), is_used: false, is_keep_due: false, copied: None, turned: 0.0, wrote_at: None, has_pane_size: false, is_reading_again: false };
         let OpenTerminal { id, title, opened, session } = open;
         Arc::new(Terminal { project, id, title, opened, session, state: Mutex::new(state), has_news: AtomicBool::new(false) })
     }
@@ -246,19 +252,28 @@ impl Terminal {
         self.state().pid
     }
 
-    /// Fits the letters into a Surface of the size `size` on a screen with
-    /// `px_per_epx` pixels per epx, and has it begin when it has not yet:
-    /// `wake` is called as it shows something new.
+    /// Fits the letters, at `zoom`, into a Surface of the size `size` on a
+    /// screen with `px_per_epx` pixels per epx, and has it begin when it has
+    /// not yet: `wake` is called as it shows something new.
     ///
     /// Returns whether anything changed.
-    pub fn fit(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>, size: SizeEpx, px_per_epx: PxPerEpx) -> bool {
-        let letter: SizeEpx = letter_size(px_per_epx);
-        let size: ConsoleSize = console_size(size, letter);
+    pub fn fit(self: &Arc<Terminal>, programs: &Arc<dyn Programs>, wake: Option<&Wake>, size: SizeEpx, px_per_epx: PxPerEpx, zoom: f32) -> bool {
+        let mut grid: LetterGrid = LetterGrid::new(px_per_epx, zoom);
         let mut state = self.state();
-        let is_letter_new: bool = std::mem::replace(&mut state.letter, letter) != letter;
-        (state.fits, state.has_pane_size) = (size, true);
-        let Some(begin) = state.begin.take() else { return state.follow_pane() || is_letter_new };
-        state.size = size;
+        let had_pane_size: bool = std::mem::replace(&mut state.has_pane_size, true);
+        state.fits = grid.console_size(size);
+        if let Some(line) = state.lines.cursor_in_view() {
+            grid.show_line(line, size.h);
+        }
+        let before: LetterGrid = std::mem::replace(&mut state.grid, grid);
+        let Some(begin) = state.begin.take() else {
+            if had_pane_size && before.letter != grid.letter {
+                state.grid_changed_at = Some(Instant::now());
+            }
+            return state.follow_pane() || before != grid;
+        };
+        let size: ConsoleSize = state.fits;
+        (state.size, state.grid.up) = (size, Epx::ZERO);
         state.lines.resize(size);
         self.begin_with(&mut state, begin, programs, wake);
         true
@@ -450,9 +465,8 @@ impl Terminal {
     /// The letter at `at`, a place in the Surface: its column and its line in
     /// view, the nearest one for a place beside the letters.
     pub fn letter_at(&self, at: PointEpx) -> (usize, usize) {
-        let State { size, letter, .. } = *self.state();
-        let place = |at: Epx, each: Epx, count: u16| ((at - PAD) / each).floor().clamp(0.0, f32::from(count) - 1.0) as usize;
-        (place(at.x, letter.w, size.columns), place(at.y, letter.h, size.lines))
+        let state = self.state();
+        state.grid.letter_at(at, state.size)
     }
 
     /// Whether the program asked to hear what the mouse does.
@@ -548,8 +562,8 @@ impl Terminal {
     /// Takes the selection on to `at`. Above the letters or under them, the
     /// lines scroll.
     pub fn select_to(&self, at: PointEpx) {
-        let State { size, letter, .. } = *self.state();
-        let bottom: Epx = PAD + letter.h * f32::from(size.lines);
+        let State { size, grid, .. } = *self.state();
+        let bottom: Epx = PAD + grid.letter.h * f32::from(size.lines) - grid.up;
         let scrolled: i32 = i32::from(at.y < PAD) - i32::from(at.y > bottom);
         if scrolled != 0 {
             self.state().scroll(scrolled);
@@ -574,7 +588,7 @@ impl Terminal {
     fn place_at(&self, at: PointEpx) -> (Point, LetterSide) {
         let (column, line): (usize, usize) = self.letter_at(at);
         let state = self.state();
-        let is_right: bool = at.x - PAD - state.letter.w * column as f32 > state.letter.w / 2.0;
+        let is_right: bool = at.x - PAD - state.grid.letter.w * column as f32 > state.grid.letter.w / 2.0;
         (Point::new(state.lines.line(line), Column(column)), if is_right { LetterSide::Right } else { LetterSide::Left })
     }
 
@@ -608,7 +622,7 @@ impl Terminal {
     /// its cursor is filled.
     pub fn draw(&self, is_focused: bool, out: &mut SurfaceCommands<'_>) {
         let state = self.state();
-        draw(&state.lines, state.letter, is_focused, out);
+        draw(&state.lines, state.grid, is_focused, out);
     }
 
     /// The lines in view as text, with nothing after their last letters.
@@ -658,17 +672,19 @@ impl State {
 
     /// Makes the program's screen as large as its pane has room for. Returns
     /// whether it did: not while the console still shows its screen again for
-    /// the size before.
+    /// the size before, nor while the person zooms the letters. The program
+    /// draws itself anew for each size, so it hears of one, once the zoom rests.
     ///
     /// Needed because that screen is as wide and high as the size before: read
     /// after the next one, its lines would be folded once more, and those that
     /// do not fit would scroll away and be there twice.
     fn follow_pane(&mut self) -> bool {
-        if self.fits == self.size || self.answers_until.is_some_and(|until| Instant::now() < until) {
+        if self.fits == self.size || self.answers_until.is_some_and(|until| Instant::now() < until) || self.grid_changed_at.is_some_and(|at| at.elapsed() < ZOOM_RESTS_AFTER) {
             return false;
         }
         self.size = self.fits;
         self.lines.resize(self.size);
+        self.grid.up = Epx::ZERO;
         if let Some(console) = &self.console {
             console.resize(self.size);
             self.answers_until = console.shows_itself_again().then(|| Instant::now() + LONGEST_ANSWER);
@@ -720,7 +736,7 @@ impl State {
             let words: String = match ask {
                 Event::PtyWrite(words) => words,
                 Event::ColorRequest(at, words) => words(self.lines.term().colors()[at].unwrap_or_else(|| numbered(at))),
-                Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: self.letter.w.0 as u16, cell_height: self.letter.h.0 as u16 }),
+                Event::TextAreaSizeRequest(words) => words(WindowSize { num_lines: self.size.lines, num_cols: self.size.columns, cell_width: self.grid.letter.w.0 as u16, cell_height: self.grid.letter.h.0 as u16 }),
                 // The other way round, a program that wants to read the
                 // clipboard, gets no answer: what the person copied elsewhere
                 // is not for it.

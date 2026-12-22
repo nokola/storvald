@@ -10384,6 +10384,9 @@ impl Resolved {
     }
 
     /// `prop`, a length as it is written, whatever zoom `node` shows at.
+    ///
+    /// Read here too by what is never a length: a color, a word, a yes or no.
+    /// Those are most reads of a frame, and none has to ask for the zoom.
     pub(crate) fn prop_as_written(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
         #[cfg(test)]
         note_key_read(key);
@@ -10401,7 +10404,7 @@ impl Resolved {
 
     /// What `color` does, by the id of the node.
     pub(crate) fn color_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Color_Straight_Srgb_4xU8_RGBA> {
-        let mut c = match self.prop(page, node, key) {
+        let mut c = match self.prop_as_written(page, node, key) {
             Some(Value::VColor(c)) => c,
             Some(Value::VStop { color, .. }) => color,
             // A live stop key nobody wrote yet answers from the DECLARED
@@ -10409,7 +10412,7 @@ impl Resolved {
             // and code readers see the color the gradient draws.
             None if matches!(key, PropKey::StopColor(_)) => {
                 let PropKey::StopColor(n) = key else { return None };
-                let list = self.prop(page, node, PropKey::Stops)?;
+                let list = self.prop_as_written(page, node, PropKey::Stops)?;
                 match page.list(list).get((n as usize).checked_sub(1)?)? {
                     Value::VStop { color, .. } => *color,
                     Value::VColor(c) => *c,
@@ -10498,7 +10501,7 @@ impl Resolved {
 
     /// What `num` does, by the id of the node.
     fn num_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<f32> {
-        match self.prop(page, node, key)? {
+        match self.prop_as_written(page, node, key)? {
             Value::VNum(n) => Some(n),
             _ => None,
         }
@@ -10521,7 +10524,7 @@ impl Resolved {
     /// that is not of the set.
     #[inline]
     pub(crate) fn word_place_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<u8> {
-        match self.prop_by_id(page, node, key)? {
+        match self.prop_as_written(page, node, key)? {
             Value::VWord(place) => Some(place),
             other => crate::prop::place_of_page_word(other, page, key),
         }
@@ -10529,7 +10532,7 @@ impl Resolved {
 
     /// What `ident` does, by the id of the node.
     fn ident_by_id<'p>(&self, page: &'p Page, node: NodeId, key: PropKey) -> Option<&'p str> {
-        self.prop(page, node, key)?.word(page, key)
+        self.prop_as_written(page, node, key)?.word(page, key)
     }
 
     #[inline]
@@ -10539,7 +10542,7 @@ impl Resolved {
 
     /// What `bool` does, by the id of the node.
     fn bool_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<bool> {
-        match self.prop(page, node, key)? {
+        match self.prop_as_written(page, node, key)? {
             Value::VBool(b) => Some(b),
             _ => None,
         }

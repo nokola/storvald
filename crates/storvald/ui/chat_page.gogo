@@ -13,7 +13,7 @@ text_theme ChatText {
 }
 
 View chatPage background=$back {
-    Column width=fill, height=fill {
+    Column chat width=fill, height=fill, on:zoom=ChatZoomed {
         Layers width=fill, height=fill {
             Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
                 on:run_activate=LinkPressed

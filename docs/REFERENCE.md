@@ -1890,9 +1890,14 @@ with **no input tuning**:
   both ways moves sideways with Shift held. The wheel finds its box as a
   finger does, so a box that takes no input (an empty `Layers` over the
   page) does not stop it. A list that shows all it has leaves the turn to
-  the one around it; one at its end keeps it. From code:
+  the one around it; one at its end keeps it. So does a page in a
+  `ChildPage` with nothing to turn there: the page around it scrolls. From code:
   `host.ui.scroll_by_wheel(at, notches, mods)`, for a page that lies over
   another and takes its mouse.
+- The mouse's middle button, in a TurboDot program, drags a
+  `Scroll allow=both` that has more than it shows, as a hand moves a map. Not
+  over a box with `mouse_buttons=any`, which hears that button, nor over a tab,
+  which it closes.
 - **Content takes the viewport** (D94): an unkeyed axis on the Scroll's child
   sizes to the viewport and scrolls past it when its minimum is larger — the
   WPF ScrollViewer reading, and the one CONTAINER case of the free-fill
@@ -2610,7 +2615,9 @@ View home {
   lays the child page out at 412 by 915, as on a phone of that size:
   its `when screen.portraitMedium` lines hold, and it has no safe area.
   The box shows it whole: smaller when the box is smaller, never larger
-  than it is, in the box's middle. A press, the mouse and the wheel
+  than it is, in the box's middle. A box with `zoom=2` shows it up to twice
+  as large, its letters sharp, and it keeps its layout: a picture one looks
+  at closely. A press, the mouse and the wheel
   reach the box of the child page drawn under them. `None` gives it the
   box's size again. A tool that shows how a page looks on a phone, a
   tablet or a window uses it, as Storvald's preview of a `.gogo` file
@@ -6313,7 +6320,7 @@ glide freezes mid-flight until the next input.
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |
 | `input.zoom(&page, &mut rt, frame, at, by)` | The person zooms at a point (`ZoomBy::Notches(n)`, `ZoomBy::Reset`): the box there with an `on:zoom=` line hears it. No event: nothing there zooms, and a host scrolls. Two fingers on a touchpad come as a factor on some systems: `gogo_ui::zoom::notches_of(factor)`. TurboDot does it all. |
 | `rt.set_outer_zoom(zoom)` | The page is shown in a zoomed box of another page: all of it is as much larger. A host that shows pages in a `ChildPage` calls it. TurboDot does. |
-| `rt.set_dock_strips(&page, dock, key, value)` | Writes a property on every strip of tabs a `Dock` makes, later ones too. |
+| `rt.set_dock_strips(&page, dock, key, value)` / `set_dock_strips_instant` | Writes a property on every strip of tabs a `Dock` makes, later ones too. |
 | `Event::on(&page, node, kind)` | An event made in code (a test's tap, a host handing one on), with the action the file wires to it, as the input gives it: a widget's routing reads that action, so an event made with none raises none of the widget's signals. |
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
 | `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. `gogo_ui::hit_under_splitters(&page, frame, at, any, reach)`: the same with no place beside a `Splitter` counted, for the wheel over a scroll bar that runs along one. |

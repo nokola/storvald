@@ -142,7 +142,7 @@ no folder dialog, no sound, no setting it saves.
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:lightgreen'>DONE</span> 2026-12-20: a line in place with "Get" and "Check again" |
 | MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
-| MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:red'>TODO</span> DECIDED 2026-12-22, being built: [todo-zoom.md](todo-zoom.md) |
+| MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:lightgreen'>DONE</span> 2026-12-22: [todo-zoom.md](todo-zoom.md) |
 | MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:lightgreen'>DONE</span> 2026-12-22: `scrollbar_side=` |
 
 ## The points
@@ -1637,10 +1637,11 @@ no folder dialog, no sound, no setting it saves.
     fields are gone. Check: `a_press_on_the_picked_tab_is_told_apart`
     (`crates/gogo-ui/tests/tabs.rs`).
 
-- <span style='color:red'>TODO</span> **MP32: Ctrl + wheel zooms what is under the mouse.**
+- <span style='color:lightgreen'>DONE</span> **MP32: Ctrl + wheel zooms what is under the mouse.**
   Asked by the user 2026-12-21. The design, its order and what it needs of
   gogo: [todo-zoom.md](todo-zoom.md).
   - DECIDED 2026-12-22 (the user): "build both".
+  - SHIPPED 2026-12-22 (Claude): all of ZM1 to ZM5.
 
 - <span style='color:lightgreen'>DONE</span> **MP33: The scroll bar of a strip of tabs lies at its top.**
   The user, 2026-12-21: "I'd like scrollbar on top for the tab bar by

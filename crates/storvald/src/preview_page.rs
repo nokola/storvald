@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use turbodot::gogo;
 use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::page::{ScreenClass, When};
-use turbodot::gogo::prop::{self, Sizing};
+use turbodot::gogo::prop::{self, Halign, Sizing, Valign};
 use turbodot::gogo::{ArrangementId, BASE, Color_Straight_Srgb_4xU8_RGBA, CompileOptions, Compiled, Diagnostic, Epx, EventKind, HoverPhase, Kind, NO_NODE, NO_STR, NodeId, NodeName, Phase, PointEpx, PropKey, Runtime, Severity, SizeEpx, SizeStory, SizeWhy, WordLines, compile_with};
 use turbodot::prelude::*;
 use turbodot::{FileOnlyPage, MarkLook, PageWithFiles};
@@ -34,6 +34,7 @@ use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::{folder_of, is_in};
 use crate::typed_gogo::{Texts, TypedGogo};
 use crate::ui::preview_page::{Handler, LaidOutAs, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 
 /// How each box the caret's line makes shows, and the box picked: as gogo's
 /// Godot plugin showed them (its `gogo_editor_panel.gd`, `RevealFlash`).
@@ -828,6 +829,10 @@ pub struct PreviewPage {
     are_marks_due: bool,
     /// Whether Pick is on, and what turned it on.
     picking: Picking,
+    zoom: ZoomFollower,
+    /// The wheel zoomed the page with the Ctrl that is held still: until it is
+    /// let go it turns no Pick on.
+    is_ctrl_for_zoom: bool,
     /// While Ctrl is held over the page and Pick is not on yet: for how many
     /// seconds (`follow_ctrl`).
     ctrl_held: Option<f32>,
@@ -892,7 +897,7 @@ impl PreviewPage {
     /// The preview of the `.gogo` file at `path` of the project in
     /// `folder`.
     pub fn new(folder: PathBuf, path: String) -> PreviewPage {
-        PreviewPage { folder, path, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
+        PreviewPage { folder, path, zoom: ZoomFollower::new(ZoomPart::UiPreview), is_ctrl_for_zoom: false, uses: Vec::new(), shown_stamp: None, typed_seen: 0, due: Some(Due::Changed), compiling: None, is_with_others: false, waits_until: None, held: None, lines: BoxLines::default(), has_mistake: false, line_shown: None, reveals_line: true, shows_input: false, input_boxes: Vec::new(), are_marks_due: false, picking: Picking::Off, ctrl_held: None, mouse_at_typing: None, is_page_scrolled: false, is_hovered_stale: false, hovered: None, last_click: None, pick: None, arrangements: Vec::new(), arrangement: None, variants: Vec::new(), variant: None, picked: None, picked_line: None, shape: 0, sample_rows: count_of(SampleRows::ThreeRows), has_longer_texts: false, words: Words::default(), names: None, why_height: None, size: Size::Fill, orientation: Orientation::Portrait, class_tried: None }
     }
 
     /// The preview of a file that opens with others, before the next frame: it
@@ -933,8 +938,35 @@ impl PreviewPage {
         for radio in NAMES.orientation.radios() {
             host.ui.runtime.set_state(*radio, gogo::runtime::DISABLED, self.size == Size::Fill);
         }
-        host.ui.set_child_page_size(NAMES.page, screen_of(self.size, self.orientation, self.class_tried));
+        self.size_page(host);
         host.ui.set_child_page_class(NAMES.page, self.class_tried.map(|tried| tried.class));
+    }
+
+    /// Gives the page the size it is laid out at, and its box the room it is
+    /// drawn in: at 100% all of the pane, where a screen picked is made
+    /// smaller to fit. Zoomed, the box is that much larger, and the page keeps
+    /// the layout it has at 100%.
+    ///
+    /// Called after each layout too: the pane may have another size, and a
+    /// zoom that glides back to 100% is there.
+    fn size_page(&self, host: &mut Host<AppState>) {
+        let screen: Option<SizeEpx> = screen_of(self.size, self.orientation, self.class_tried);
+        let is_zoomed: bool = host.ui.runtime.resolved().zoom_of(NAMES.page) != 1.0 || host.app.settings.zoom.of(ZoomPart::UiPreview) != 1.0;
+        let pane: Option<RectEpx> = host.ui.layout().map(|layout| layout.rect(NAMES.pan)).filter(|pane| is_zoomed && pane.w > Epx::ZERO && pane.h > Epx::ZERO);
+        let (laid_out, width, height): (Option<SizeEpx>, Sizing, Sizing) = match pane {
+            None => (screen, Sizing::Fill(1.0), Sizing::Fill(1.0)),
+            Some(pane) => {
+                let size: SizeEpx = screen.unwrap_or(SizeEpx { w: pane.w, h: pane.h });
+                let fit: f32 = (pane.w / size.w).min(pane.h / size.h).min(1.0);
+                (Some(size), Sizing::Exact(size.w * fit), Sizing::Exact(size.h * fit))
+            }
+        };
+        host.ui.set_child_page_size(NAMES.page, laid_out);
+        let rt: &mut Runtime = &mut host.ui.runtime;
+        rt.set_prop(NAMES.page, prop::WIDTH, width);
+        rt.set_prop(NAMES.page, prop::HEIGHT, height);
+        rt.set_prop(NAMES.page, prop::HALIGN, Halign::Center);
+        rt.set_prop(NAMES.page, prop::VALIGN, Valign::Center);
     }
 
     /// Keeps a pick of this preview's toolbar, made by `change`, as the way
@@ -1205,8 +1237,9 @@ impl PreviewPage {
             self.ctrl_held = None;
             return;
         }
+        self.is_ctrl_for_zoom &= host.device.mods().ctrl;
         let is_over = |at: &PointEpx| host.ui.layout().is_some_and(|layout| layout.rect(NAMES.pane).contains(*at));
-        let Some(at) = host.device.mouse_at().filter(|_| host.device.mods().ctrl).filter(is_over) else {
+        let Some(at) = host.device.mouse_at().filter(|_| host.device.mods().ctrl && !self.is_ctrl_for_zoom).filter(is_over) else {
             self.ctrl_held = None;
             if self.picking == Picking::ByCtrl {
                 self.set_picking(host, Picking::Off);
@@ -1438,6 +1471,10 @@ impl Page<AppState> for PreviewPage {
             None if is_typed => WAIT_FOR_LETTER,
             None => Duration::ZERO,
         };
+        if let Some(level) = self.zoom.due(host.app) {
+            host.ui.runtime.set_prop(NAMES.page, prop::ZOOM, level);
+            self.size_page(host);
+        }
         self.follow_file(host, wait);
         self.follow_held(host, dt_sec);
         self.follow_ctrl(host, dt_sec);
@@ -1459,6 +1496,7 @@ impl Page<AppState> for PreviewPage {
     /// readout of the box picked tells that layout, and so do the boxes that
     /// take the mouse.
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        self.size_page(host);
         self.show_why(host);
         self.find_input_boxes(host);
     }
@@ -1575,9 +1613,18 @@ impl Page<AppState> for PreviewPage {
                 let EventKind::Wheel { at, notches, mods } = event.kind else { return };
                 let at: PointEpx = picker_origin(host) + at;
                 host.with_child_page(NAMES.page, |_: &mut FileOnlyPage, host| self.is_page_scrolled |= host.ui.scroll_by_wheel(at, notches, mods));
+                // Nothing in it does: a page larger than the pane moves.
+                self.is_page_scrolled = self.is_page_scrolled || host.ui.scroll_by_wheel(at, notches, mods);
                 if self.is_page_scrolled {
                     self.last_click = None;
                 }
+            }
+            // Ctrl turned Pick on as it went down, before the wheel turned: its
+            // marks go.
+            Handler::PageZoomed => {
+                host.app.take_zoom(ZoomPart::UiPreview, event.kind);
+                self.is_ctrl_for_zoom = true;
+                self.follow_ctrl(host, 0.0);
             }
             // A click: the box it is on is picked, and a click again at the
             // same place picks the box under it. Pick stays on until it is

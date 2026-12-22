@@ -3253,6 +3253,59 @@ mod tests {
         assert_eq!(program.app().page_log, ["part pressed"]);
     }
 
+    /// `ui/map_page.gogo`: a ground that pans both ways, with a child page on it.
+    struct MapPage;
+    impl Page<AppState> for MapPage {
+        const PAGE: &'static BuiltPage = &crate::ui::map_page::PAGE;
+        type Handler = crate::ui::map_page::Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.nav.set_child_page(crate::ui::map_page::NAMES.part_box, SheetPart);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, _event: PageEvent<Self::Handler>) {
+            host.app.page_log.push("drawn on");
+        }
+    }
+
+    /// The mouse's middle button moves a ground that is larger than the window,
+    /// as a hand moves a map: also where a page in a box of it has a button. A
+    /// box that takes every button of the mouse keeps this one. The wheel over
+    /// that page's button moves the ground too: the page has no use for it.
+    ///
+    /// Red when a page in a box keeps the wheel to itself, or when a drag goes
+    /// on after the button is let go.
+    #[test]
+    fn the_middle_button_and_the_wheel_move_a_map_under_a_page_on_it() {
+        const MAP: crate::ui::map_page::Names = crate::ui::map_page::NAMES;
+        let mut program: Program<AppState> = started(AppState::default());
+        program.go(MapPage);
+        let_the_slides_end(&mut program);
+        let drag = |program: &mut Program<AppState>, from: PointEpx| -> PointEpx {
+            let (before, to): (PointEpx, PointEpx) = (program.ui().scroll_of(MAP.map), from - PointEpx::new(40.0, 25.0));
+            program.mouse_button(Buttons::MIDDLE, true, from, 2.0, Mods::NONE);
+            program.mouse_moved(to, 2.1, Mods::NONE);
+            program.mouse_button(Buttons::MIDDLE, false, to, 2.2, Mods::NONE);
+            program.mouse_moved(from, 2.3, Mods::NONE);
+            frame(program, 0.016);
+            program.ui().scroll_of(MAP.map) - before
+        };
+        assert_eq!(drag(&mut program, PointEpx::new(60.0, 400.0)), PointEpx::new(40.0, 25.0));
+        let button = |program: &Program<AppState>| program.child_page_ui(MAP.part_box).expect("the page on it").layout().expect("laid out").rect(dropped_page::NAMES.got_it).center();
+        let at: PointEpx = button(&program);
+        assert_eq!(drag(&mut program, at), PointEpx::new(40.0, 25.0), "over the page's button");
+        let (at, before): (PointEpx, PointEpx) = (button(&program), program.ui().scroll_of(MAP.map));
+        assert!(program.wheel(at, 0.5, Mods::NONE));
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().scroll_of(MAP.map) - before, PointEpx::new(0.0, -24.0), "the wheel");
+        program.app_mut().page_log.clear();
+        program.ui_mut().runtime.set_scroll(MAP.map, PointEpx::ZERO);
+        frame(&mut program, 0.016);
+        let drawing: PointEpx = program.ui().layout().expect("laid out").rect(MAP.drawing).center();
+        assert_eq!(drag(&mut program, drawing), PointEpx::ZERO, "the box took the button");
+        assert!(!program.app().page_log.is_empty());
+    }
+
     /// `Nav::remove_child_page` takes a child page out of its box and frees
     /// it: the page hears `left`, is no longer alive or drawn, and a
     /// press where it was is its parent page's. A box with no child page:

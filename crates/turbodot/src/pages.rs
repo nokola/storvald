@@ -1225,7 +1225,7 @@ impl PageUi {
     /// Whether anything of this page is under `at`, in epx. The
     /// page's root counts.
     pub fn covers(&self, at: PointEpx) -> bool {
-        self.is_shown() && self.kept.rects()[0].contains(self.to_page(at))
+        self.is_shown() && self.screen.is_none_or(|screen| screen.contains(at)) && self.kept.rects()[0].contains(self.to_page(at))
     }
 
     /// Gives the child page of box `node` a size of its own: it is laid

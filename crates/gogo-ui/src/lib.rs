@@ -80,7 +80,7 @@ pub use drop_down::{DropDown, PickOne};
 pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, Mark, Sampling, Side, TextAlign, boxes_at, cut_path, draw, drawn_box, drawn_shift, hit, hit_under_splitters, input_boxes, shows_itself};
 pub use font_style::FontKey;
 pub use frame::{Frame, KeptFrame};
-pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch};
+pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch, takes_every_button};
 pub use layout::{AxisStory, FixedAdvance, FoundPicture, LayoutBuffers, ParentRoom, SizeStory, SizeWhy, StackLine, TextMeasure, layout, layout_into, size_story};
 pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, TextStyleName, ThemeName};

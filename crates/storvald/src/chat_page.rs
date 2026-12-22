@@ -24,6 +24,7 @@ use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
 use crate::ui::chat_page::{Handler, NAMES, PAGE};
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 
 /// How long a page that is made waits for its chat: a short one is read in a
 /// millisecond, and the pane opens with its words in it.
@@ -114,6 +115,7 @@ pub struct ChatPage {
     session: String,
     /// `None` before the page is loaded.
     chat: Option<Arc<Chat>>,
+    zoom: ZoomFollower,
     reading: Option<Receiver<ReadChat>>,
     /// How much of the chat's Markdown the Document has.
     shown: usize,
@@ -167,7 +169,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due }
+        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -355,7 +357,12 @@ impl Page<AppState> for ChatPage {
         self.follow(host);
     }
 
+    fn show(&mut self, host: &mut Host<AppState>) {
+        self.zoom.follow_at_once(host, &[NAMES.chat]);
+    }
+
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.zoom.follow(host, &[NAMES.chat]);
         self.take_read(host, Duration::ZERO);
         self.follow(host);
     }
@@ -392,6 +399,7 @@ impl Page<AppState> for ChatPage {
             // sends nothing.
             Handler::Prompt => {}
             Handler::PromptTyped => self.keep_open(host),
+            Handler::ChatZoomed => host.app.take_zoom(ZoomPart::AiSessions, event.kind),
             Handler::SendPressed => {
                 self.send(host);
                 host.focus(NAMES.prompt);

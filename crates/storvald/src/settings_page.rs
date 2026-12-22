@@ -13,11 +13,14 @@ use crate::needed::{self, Needed};
 use crate::on_off_switch;
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
+use crate::zoom_levels::{ZoomLevels, ZoomPart, in_percent, next_level};
 
-/// Settings page. Holds nothing of its own: each pick is written into
-/// `AppState::settings` at once.
+/// Settings page. Each pick is written into `AppState::settings` at once.
 #[derive(Default)]
-pub struct SettingsPage;
+pub struct SettingsPage {
+    /// The zoom levels as the page says them. `None` before it does.
+    zoom_shown: Option<ZoomLevels>,
+}
 
 impl SettingsPage {
     /// Says under the settings why one was not kept, or nothing.
@@ -40,6 +43,31 @@ impl SettingsPage {
         let is_elsewhere: bool = host.app.own_sources.is_some() && from != UpdatesFrom::LocalBuild;
         host.ui.set_visible(NAMES.sources_open, is_elsewhere);
         SettingsPage::show_needed(host);
+    }
+
+    /// Says how large each part shows, when a level is another than the page
+    /// says: the wheel zooms the tabs while this page is open.
+    fn show_zoom(&mut self, host: &mut Host<AppState>) {
+        let levels: ZoomLevels = host.app.settings.zoom;
+        if self.zoom_shown.replace(levels) == Some(levels) {
+            return;
+        }
+        let rows: Vec<Item> = ZoomPart::ALL.into_iter().enumerate().map(|(at, part)| {
+            let (level, (least, most)): (f32, (f32, f32)) = (levels.of(part), part.ends());
+            Item::Record(vec![("at".to_string(), ItemValue::Int(at as i64)), ("title".to_string(), ItemValue::Str(part.title().to_string())), ("percent".to_string(), ItemValue::Str(in_percent(level))), ("is_smallest".to_string(), ItemValue::Bool(level <= least)), ("is_largest".to_string(), ItemValue::Bool(level >= most))])
+        }).collect();
+        host.ui.set_items(NAMES.zooms, &rows).expect("each part once");
+    }
+
+    /// Zooms the part in the row `row` to the level that `next` gives for it
+    /// and the one it has.
+    fn zoom(&mut self, host: &mut Host<AppState>, row: usize, next: impl Fn(ZoomPart, f32) -> f32) {
+        let part: ZoomPart = ZoomPart::ALL[row];
+        let level: f32 = next(part, host.app.settings.zoom.of(part));
+        host.app.set_zoom(part, level);
+        let kept: Result<(), String> = host.app.write_zoom();
+        self.show_zoom(host);
+        SettingsPage::say(host, kept);
     }
 
     /// Says under "Updates" that the picked one needs Rust. The window's page
@@ -74,6 +102,11 @@ impl Page<AppState> for SettingsPage {
         SettingsPage::show_updates(host);
         let has_version_before: bool = host.app.own_program.as_ref().is_some_and(|own| own.has_version_before());
         host.ui.set_visible(NAMES.go_back, has_version_before);
+        self.show_zoom(host);
+    }
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.show_zoom(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -103,6 +136,9 @@ impl Page<AppState> for SettingsPage {
             },
             Handler::NeededGot => needed::get(host, needed_for(host.app.updates_from())),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
+            Handler::ZoomedOut(row) => self.zoom(host, row, |part, level| next_level(part, level, false)),
+            Handler::ZoomReset(row) => self.zoom(host, row, |_, _| 1.0),
+            Handler::ZoomedIn(row) => self.zoom(host, row, |part, level| next_level(part, level, true)),
             Handler::OpenAbout => host.nav.go(AboutPage),
             Handler::GoBack => host.nav.back(),
         }

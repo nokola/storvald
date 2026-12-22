@@ -19,6 +19,7 @@ use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Begin, Run, Terminal, terminal_path};
+use storvald::zoom_levels::ZoomPart;
 use storvald::ui::terminal_page;
 use turbodot::gogo::{Buttons, Draw, Key, Mods, NodeId, NodeName, PointEpx, RectEpx, SizeEpx, TextMeasure};
 use turbodot::prelude::{Epx, ItemKey, PageUi, PxPerEpx};
@@ -467,7 +468,7 @@ fn esc_answers_the_question_before_it_leaves_settings() {
     let (mut program, shell) = with_terminal(&place);
     write(&mut program, &shell, "ready> ", "ready>");
     place.programs.at_work.lock().unwrap().push(100);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
     let shows_settings = |program: &Program<AppState>| program.child_page::<SettingsPage>(SHELL.content).is_some();
     assert!(shows_settings(&program) && !close_window(&mut program) && question(&program).is_some());
@@ -755,7 +756,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     };
     let terminal: Arc<Terminal> = open();
     assert_eq!(terminal.pid(), None, "not before it is shown");
-    terminal.fit(&programs, Some(&wake), SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0));
+    terminal.fit(&programs, Some(&wake), SizeEpx::new(1600.0, 400.0), PxPerEpx(1.0), 1.0);
     wait("it runs", &|| terminal.pid().is_some());
     let pid: u32 = terminal.pid().expect("it runs");
     wait("it says who it is", &|| !terminal.text().is_empty());
@@ -771,7 +772,7 @@ fn a_shell_of_this_pc_runs_on_a_console() {
     wait("its end wakes the window, though nobody took the news before", &|| wakes.load(Ordering::Relaxed) == 2);
 
     let closed: Arc<Terminal> = open();
-    closed.fit(&programs, None, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0));
+    closed.fit(&programs, None, SizeEpx::new(800.0, 400.0), PxPerEpx(1.0), 1.0);
     wait("it runs", &|| closed.pid().is_some());
     let pid: u32 = closed.pid().expect("it runs");
     closed.close();
@@ -807,7 +808,7 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
         }
     };
     let fit = |terminal: &Arc<Terminal>, columns: usize, lines: usize| {
-        terminal.fit(&programs, None, SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0));
+        terminal.fit(&programs, None, SizeEpx::new(23.0 + LETTER.0 * columns as f32, 2.0 * PAD + LETTER.1 * lines as f32), PxPerEpx(1.0), 1.0);
     };
     let comes_to_rest = |terminal: &Terminal| {
         // As its page does in the frames after a drag.
@@ -949,4 +950,50 @@ fn a_terminal_is_drawn() {
     place.programs.at_work.lock().unwrap().push(100);
     assert!(!close_window(&mut program));
     draw(&mut program, "closing.png");
+}
+
+/// Ctrl and the wheel make the letters larger in the next frames; the program
+/// hears how many fit once, when the wheel rests. The line with the cursor
+/// stays in view meanwhile, and a press finds the letter drawn there.
+///
+/// Red when each step of the zoom is a new size for the program, which draws
+/// its whole screen anew for each.
+#[test]
+fn a_terminal_zooms_and_its_program_hears_it_once() {
+    let place: Place = Place::new("terminal_zoom", &["main.rs"]);
+    let (mut program, shell) = with_terminal(&place);
+    let lines: String = (0..100).map(|line| format!("line {line}\r\n")).collect();
+    write(&mut program, &shell, &format!("{lines}last"), "last");
+    let sizes = |shell: &ConsoleProgram| shell.sizes.lock().unwrap().clone();
+    let before: Vec<(u16, u16)> = sizes(&shell);
+    let (columns, rows): (u16, u16) = *before.last().expect("a size");
+    let at: PointEpx = letter(&program, 3, 3);
+    for _ in 0..4 {
+        assert!(program.wheel(at, 1.0, Mods::CTRL));
+        for _ in 0..8 {
+            frame(&mut program);
+        }
+    }
+    let zoom: f32 = program.app().settings.zoom.of(ZoomPart::Terminal);
+    assert!((zoom - 1.1_f32.powi(4)).abs() < 0.001);
+    assert_eq!(shell.take_heard(), "", "the wheel is not the program's");
+    let mut lowest: Epx = Epx::ZERO;
+    let mut largest: Epx = Epx::ZERO;
+    let ui: &PageUi = terminal_ui(&program, 0);
+    let surface = turbodot::gogo::CommandSurface::find(&ui.page, "grid").expect("the letters' Surface");
+    for draw in ui.page.surface_commands(surface.node()) {
+        if let Draw::Text { rect, font_size, .. } = draw {
+            (lowest, largest) = (lowest.max(rect.bottom()), largest.max(*font_size));
+        }
+    }
+    assert!((largest.0 - 13.0 * zoom).abs() < 0.01, "the letters are larger now: {largest:?}");
+    let grid: RectEpx = ui.layout().expect("laid out").rect(TERMINAL.grid);
+    if sizes(&shell) == before {
+        assert!(lowest <= grid.h && lowest > grid.h - Epx(17.0 * zoom * 2.0), "the last line is in view: {lowest:?} of {:?}", grid.h);
+    }
+    until(&mut program, |program| !terminal(program, 0).is_behind_its_pane());
+    let after: Vec<(u16, u16)> = sizes(&shell);
+    assert_eq!(after.len(), before.len() + 1, "once: {after:?}");
+    let (fewer, lower): (u16, u16) = after[after.len() - 1];
+    assert!((f32::from(columns) / zoom - f32::from(fewer)).abs() <= 2.0 && (f32::from(rows) / zoom - f32::from(lower)).abs() <= 2.0, "{fewer} x {lower} of {columns} x {rows}");
 }

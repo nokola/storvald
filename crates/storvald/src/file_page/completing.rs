@@ -258,20 +258,24 @@ impl FilePage {
             self.close_words(host);
             return;
         };
-        let (over, under): (Epx, Epx) = (word.y - text.y, text.bottom() - word.bottom());
+        // The list zooms with the text: what is written on it is multiplied, so
+        // the places on the screen are divided first.
+        let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.word_box);
+        let (over, under): (Epx, Epx) = ((word.y - text.y) / zoom, (text.bottom() - word.bottom()) / zoom);
         let around: Epx = BOX_PADDING * 2.0 + SAYS_HEIGHT;
         let rows: Epx = ROW_HEIGHT * open.list.rows.len().min(ROWS_SHOWN) as f32;
         let is_under: bool = rows + around <= under || over <= under;
         let rows: Epx = rows.min(if is_under { under } else { over } - around).max(ROW_HEIGHT);
-        let width: Epx = LIST_WIDTH.min(text.w);
-        let left: Epx = word.x - text.x - BOX_PADDING - ROW_PADDING;
+        let room: Epx = text.w / zoom;
+        let width: Epx = LIST_WIDTH.min(room);
+        let left: Epx = (word.x - text.x) / zoom - BOX_PADDING - ROW_PADDING;
         // As high as its rows and the words under them: it hangs down from the
         // line, or stands on it.
-        let (valign, top, bottom): (Valign, Epx, Epx) = if is_under { (Valign::Top, word.bottom() - text.y, Epx::ZERO) } else { (Valign::Bottom, Epx::ZERO, text.bottom() - word.y) };
+        let (valign, top, bottom): (Valign, Epx, Epx) = if is_under { (Valign::Top, (word.bottom() - text.y) / zoom, Epx::ZERO) } else { (Valign::Bottom, Epx::ZERO, (text.bottom() - word.y) / zoom) };
         let ui = &mut host.ui.runtime;
         ui.set_prop(NAMES.word_rows, prop::MAX_HEIGHT, rows);
         ui.set_prop(NAMES.word_box, prop::WIDTH, Sizing::Exact(width));
-        ui.set_prop(NAMES.word_box, prop::MARGIN_LEFT, left.min(text.w - width).max(Epx::ZERO));
+        ui.set_prop(NAMES.word_box, prop::MARGIN_LEFT, left.min(room - width).max(Epx::ZERO));
         ui.set_prop(NAMES.word_box, prop::VALIGN, valign);
         ui.set_prop(NAMES.word_box, prop::MARGIN_TOP, top);
         ui.set_prop(NAMES.word_box, prop::MARGIN_BOTTOM, bottom);

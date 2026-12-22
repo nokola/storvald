@@ -47,6 +47,7 @@
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
 //! - [`on_off_switch`]: the switch every page has for on and off.
+//! - [`zoom_levels`]: how large each part shows: text, the tree, tabs.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
 //!   project; [`update_check`]: it looks for a new version on GitHub;
 //!   [`what_changed_page`] says what is new in one;
@@ -119,6 +120,7 @@ mod unzip;
 pub mod update;
 pub mod update_check;
 pub mod what_changed_page;
+pub mod zoom_levels;
 
 turbodot::built_pages!();
 
@@ -136,10 +138,12 @@ use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
 use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
-use turbodot::gogo::SizeEpx;
+use turbodot::gogo::zoom::stepped_between;
+use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::TypedGogo;
 use update::OwnProgram;
 use update_check::UpdateCheck;
+use zoom_levels::ZoomPart;
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -150,6 +154,9 @@ pub const WINDOW_SIZE_EPX: SizeEpx = SizeEpx::new(1100.0, 720.0);
 
 /// What an action that needs Claude Code says on a PC that has none.
 pub const NO_CLAUDE_NOTE: &str = "Claude Code is not installed.";
+
+/// How long after the last turn of the wheel a zoom level is written.
+const ZOOM_KEPT_AFTER_SEC: f32 = 0.3;
 
 /// Where a session of Claude Code shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +185,9 @@ pub struct AppState {
     /// What is kept between runs: the recent projects, the music
     /// switch's side.
     pub settings: Settings,
+    /// How long until a zoom level that changed is written (`set_zoom`).
+    /// `None`: the settings' file has them all.
+    zoom_written_in_sec: Option<f32>,
     /// The window's tabs, and how each project's page was left.
     ///
     /// Gotcha: a project's page writes how it is here when another tab is
@@ -266,6 +276,7 @@ impl turbodot::App for AppState {
 
     fn quitting(host: &mut AppHost<'_, AppState>) {
         host.app.write_tabs();
+        host.app.write_zoom_in_time(f32::INFINITY);
         host.app.keep_terminals();
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
@@ -536,6 +547,53 @@ impl AppState {
     pub fn set_folder_names_in_tabs(&mut self, shows: bool) -> Result<(), String> {
         self.settings.shows_folder_names_in_tabs = shows;
         self.write_settings()
+    }
+
+    /// Keeps `level` as how large `part` shows, everywhere and in the next
+    /// runs. The settings are written a moment after the last one
+    /// (`write_zoom_in_time`).
+    ///
+    /// Needed apart from `write_settings`: a turn of the wheel is many levels,
+    /// one after the other.
+    pub fn set_zoom(&mut self, part: ZoomPart, level: f32) {
+        self.settings.zoom.set(part, level);
+        self.zoom_written_in_sec = Some(ZOOM_KEPT_AFTER_SEC);
+    }
+
+    /// Zooms `part` as the person did over one of its boxes: `heard` is what
+    /// the `on:zoom=` line there heard.
+    pub fn take_zoom(&mut self, part: ZoomPart, heard: EventKind) {
+        if let EventKind::Zoom { notches, .. } = heard {
+            let (least, most): (f32, f32) = part.ends();
+            // No notch: Ctrl+0.
+            self.set_zoom(part, if notches == 0.0 { 1.0 } else { stepped_between(self.settings.zoom.of(part), notches, least, most) });
+        }
+    }
+
+    /// Writes the zoom levels once none has changed for a moment. The window's
+    /// page calls it each frame, `dt_sec` after the last.
+    ///
+    /// Gotcha: says nothing of a write the OS refuses. The person looks at what
+    /// they zoom, and the next write tries again.
+    pub(crate) fn write_zoom_in_time(&mut self, dt_sec: f32) {
+        let Some(left) = self.zoom_written_in_sec else { return };
+        let left: f32 = left - dt_sec;
+        self.zoom_written_in_sec = (left > 0.0).then_some(left);
+        if left <= 0.0 && let Err(why) = self.write_settings() {
+            log::warn!("STORVALD_SETTINGS the zoom is not kept: {why}");
+        }
+    }
+
+    /// Writes the settings now: a level was picked in Settings, which says when
+    /// it cannot be kept.
+    pub(crate) fn write_zoom(&mut self) -> Result<(), String> {
+        self.zoom_written_in_sec = None;
+        self.write_settings()
+    }
+
+    /// Whether a zoom level waits to be written: frames go on until it is.
+    pub(crate) fn is_zoom_to_be_written(&self) -> bool {
+        self.zoom_written_in_sec.is_some()
     }
 
     /// Keeps `look` as how the next preview opened tries its page, for the
@@ -874,7 +932,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {

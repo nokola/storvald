@@ -87,7 +87,8 @@ View filePage background=$back {
                         // A Markdown file, as it reads. It scrolls on until its
                         // last words are at the top, as the code does.
                         Document markdown width=fill, height=fill, padding=16, font_size=14, font_color=$ink,
-                            text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed
+                            text_theme=FileText, scroll_past_end=true, visibility=gone, on:run_activate=LinkPressed,
+                            on:zoom=MarkdownZoomed
                         // Any other text, a line a line, each with its number,
                         // and a Markdown file as it is written. Typed in here,
                         // and saved when the keyboard leaves it. In a `.gogo`
@@ -96,7 +97,7 @@ View filePage background=$back {
                         Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
                             font_size=13, font_color=$ink, line_numbers=true, editable=true, scroll_past_end=true,
                             visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft,
-                            on:run_activate=NamePressed
+                            on:run_activate=NamePressed, on:zoom=TextZoomed
                         // Over a Markdown file, at its right: "Edit" shows it as
                         // it is written, "Done" as it reads. Ctrl+Shift+V too.
                         Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,
@@ -107,7 +108,7 @@ View filePage background=$back {
                         // writes the lit one, a press any. The code places it
                         // (`src/file_page/completing.rs`).
                         Column wordBox width=380, padding=5, halign=left, valign=top, background=$side,
-                            border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
+                            border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone, on:zoom=TextZoomed {
                             List wordRows select=one, row_height=24, width=fill, height=hug, max_height=240 {
                                 empty { }
                                 repeat words as $row by $row.word {

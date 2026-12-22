@@ -122,7 +122,8 @@ impl<A: crate::App> Program<A> {
     ///
     /// While a page with no title bar covers the one that has it, the strip
     /// the bar was in still moves the window, all across it, but for what the
-    /// covering page has there to press.
+    /// covering page has there to press: a `Scroll` over the whole window is no
+    /// such thing, a button in it is.
     pub(crate) fn read_title_bar_place(&self, place: &mut TitleBarPlace) {
         place.bar = None;
         place.maximize = None;
@@ -158,7 +159,13 @@ impl<A: crate::App> Program<A> {
         }
         gogo_ui::input_boxes(&page.page, page.kept.frame(), &mut place.boxes);
         for &node in &place.boxes {
-            let is_free_room: bool = own_bar.is_some_and(|own| node == own || (page.page.nodes[node].kind.is_scroller() && is_in(page, node, own)));
+            let kind: gogo_ui::Kind = page.page.nodes[node].kind;
+            let is_free_room: bool = match own_bar {
+                Some(own) => node == own || (kind.is_scroller() && is_in(page, node, own)),
+                // What a `Scroll` holds takes its own presses. A list has its
+                // rows' too.
+                None => kind == gogo_ui::Kind::Scroll,
+            };
             if !is_free_room {
                 place.taken.extend(shown_rect(page, node).filter(|rect| is_over(*rect, bar)));
             }

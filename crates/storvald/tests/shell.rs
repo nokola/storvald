@@ -412,7 +412,7 @@ fn settings_open_in_two_tabs_agree() {
     press_in_page(&mut program, HOME.settings, 2.0);
     tap_tab(&mut program, SHELL.home, 4.0);
     open(&mut program, &lander, 5.0);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program, 1.0 / 60.0);
     let is_on = |program: &Program<AppState>| storvald::on_off_switch::is_on(content(program), &SETTINGS.folder_names);
     let before: bool = is_on(&program);
@@ -435,7 +435,7 @@ fn a_project_opened_again_shows_the_project() {
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown();
     open(&mut program, &lander, 2.0);
-    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage)));
+    assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program, 1.0 / 60.0);
     assert!(program.child_page::<SettingsPage>(SHELL.content).is_some());
     tap_tab(&mut program, SHELL.home, 3.0);
@@ -451,7 +451,7 @@ fn a_project_opened_again_shows_the_project() {
 fn a_page_over_the_title_bar_leaves_the_window_movable() {
     let mut program: Program<AppState> = shown();
     let bar: RectEpx = program.ui().layout().expect("laid out").rect(SHELL.title_bar);
-    program.with_page(|_: &mut ShellPage, host| host.nav.go(SettingsPage));
+    program.with_page(|_: &mut ShellPage, host| host.nav.go(SettingsPage::default()));
     for _ in 0..60 {
         frame(&mut program, 1.0 / 60.0);
     }

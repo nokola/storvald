@@ -212,6 +212,13 @@ impl<E: EventListener> Lines<E> {
         }
     }
 
+    /// The line the cursor is in, counted in the view. `None` when that line is
+    /// scrolled out of it.
+    pub fn cursor_in_view(&self) -> Option<usize> {
+        let grid = self.term.grid();
+        usize::try_from(grid.cursor.point.line.0 + grid.display_offset() as i32).ok().filter(|line| *line < grid.screen_lines())
+    }
+
     /// The line `in_view`, counted in the view, among all there are.
     pub fn line(&self, in_view: usize) -> Line {
         Line(in_view as i32 - self.term.grid().display_offset() as i32)

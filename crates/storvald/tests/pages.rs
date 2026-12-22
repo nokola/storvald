@@ -39,7 +39,7 @@ fn let_the_slides_end(program: &mut Program<AppState>) {
 /// is kept between runs in `data_folder`.
 fn shown_with(data_folder: Option<&Path>) -> Program<AppState> {
     let start: Start = Start { data_folder: data_folder.map(Path::to_path_buf), ..Start::default() };
-    let mut program: Program<AppState> = storvald::program_on(SettingsPage, start).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), start).expect("the pages can be shown");
     frame(&mut program, 0.0);
     let_the_slides_end(&mut program);
     program

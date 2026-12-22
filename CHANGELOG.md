@@ -32,5 +32,9 @@ What changed in Storvald for the people who use it, newest first.
   to where a name is written.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
   as you left it. A row of file tabs has its scroll bar at the top.
+- **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the
+  project tree, tabs, a preview, a terminal or a chat, and each of its kind
+  zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for
+  each. A preview zooms as a picture: move it with the middle mouse button.
 - **Settings** opens in its tab, with the other tabs and the window's buttons
   in reach. Press the tab again to leave it.

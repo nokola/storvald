@@ -15,6 +15,7 @@ use crate::AppState;
 use crate::terminal::{Run, Terminal};
 use crate::terminal_keys::MouseAct;
 use crate::ui::terminal_page::{Handler, NAMES, PAGE};
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 
 /// Beside the scroll thumb, how much still counts as a press on it.
 const THUMB_MARGIN: Epx = Epx(6.0);
@@ -39,6 +40,7 @@ pub struct TerminalPage {
     /// The letter the mouse was over last.
     letter: (usize, usize),
     has_keyboard: bool,
+    zoom: ZoomFollower,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
 }
@@ -47,7 +49,7 @@ impl TerminalPage {
     /// The page of `terminal`. `is_keyboard_due`: the person opened it, and
     /// types next.
     pub fn new(terminal: Arc<Terminal>, is_keyboard_due: bool) -> TerminalPage {
-        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, is_keyboard_due }
+        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, zoom: ZoomFollower::new(ZoomPart::Terminal), is_keyboard_due }
     }
 
     /// Takes the keyboard: the terminal's pane was picked.
@@ -156,7 +158,12 @@ impl Page<AppState> for TerminalPage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
+    fn show(&mut self, host: &mut Host<AppState>) {
+        self.zoom.follow_at_once(host, &[NAMES.terminal]);
+    }
+
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.zoom.follow(host, &[NAMES.terminal]);
         let has_keyboard: bool = host.ui.input.focused() == Some(NAMES.grid.node());
         let is_changed: bool = std::mem::replace(&mut self.has_keyboard, has_keyboard) != has_keyboard;
         if is_changed {
@@ -189,7 +196,8 @@ impl Page<AppState> for TerminalPage {
         }
         let Some(programs) = host.app.programs.clone() else { return };
         let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
-        if self.terminal.fit(&programs, host.app.wake.as_ref(), TerminalPage::size(host), px_per_epx) {
+        let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.terminal);
+        if self.terminal.fit(&programs, host.app.wake.as_ref(), TerminalPage::size(host), px_per_epx, zoom) {
             host.ui.surface_changed(NAMES.grid);
         }
     }
@@ -216,6 +224,7 @@ impl Page<AppState> for TerminalPage {
                 self.terminal.wheel(at, notches, mods);
                 host.ui.surface_changed(NAMES.grid);
             }
+            (Handler::TerminalZoomed, heard) => host.app.take_zoom(ZoomPart::Terminal, heard),
             (Handler::GridKey, EventKind::Key { key, mods }) => self.typed(host, key, mods),
             _ => {}
         }

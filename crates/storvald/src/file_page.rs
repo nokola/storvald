@@ -36,6 +36,7 @@ use crate::sessions::stamp_now;
 use crate::system_set::{SETS, UPDATES_PATH, carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 use completing::Completing;
 use editing::Trouble;
 use names::Names;
@@ -441,12 +442,20 @@ impl LineToShow {
     }
 }
 
+/// The boxes that zoom with "Text": the text, and the list of words at its
+/// caret.
+fn text_boxes() -> [NodeId; 2] {
+    [NAMES.code, NAMES.word_box]
+}
+
 /// The page of one open file.
 pub struct FilePage {
     /// The project's folder.
     folder: PathBuf,
     /// The file, from there.
     path: String,
+    text_zoom: ZoomFollower,
+    markdown_zoom: ZoomFollower,
     /// The file is to be read (again): it never was, or it changed.
     is_read_due: bool,
     /// The read that runs.
@@ -520,7 +529,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1146,6 +1155,13 @@ impl Page<AppState> for FilePage {
         self.find_again(host);
         self.follow_ctrl(host);
         self.keep_in_time(host, dt_sec);
+        self.text_zoom.follow(host, &text_boxes());
+        self.markdown_zoom.follow(host, &[NAMES.markdown]);
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        self.text_zoom.follow_at_once(host, &text_boxes());
+        self.markdown_zoom.follow_at_once(host, &[NAMES.markdown]);
     }
 
     /// Another tab or another page shows in its place.
@@ -1332,6 +1348,8 @@ impl Page<AppState> for FilePage {
             }
             Handler::NamesFound => self.take_names(host),
             Handler::NamePressed(_) => self.go_to_name_under_mouse(host),
+            Handler::TextZoomed => host.app.take_zoom(ZoomPart::Text, event.kind),
+            Handler::MarkdownZoomed => host.app.take_zoom(ZoomPart::MarkdownPreview, event.kind),
             // A box was picked in the preview: its line, here or in the
             // widget's file it comes from.
             Handler::BoxPicked => {

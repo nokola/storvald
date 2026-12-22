@@ -1,0 +1,14 @@
+// Page for the checks of what the mouse's middle button and the wheel move: a
+// ground larger than the window, with a box that takes every button and a box
+// a child page is set in.
+uses "look.gogo"
+
+View mapPage background=$back {
+    Scroll map width=fill, height=fill, allow=both {
+        Layers ground width=1500, height=1500 {
+            Panel drawing width=100, height=100, halign=left, valign=top, background=$warn, interactive=true,
+                mouse_buttons=any, on:pointer=Drawn
+            Panel partBox width=300, height=300, halign=left, valign=top, margin_left=120
+        }
+    }
+}

@@ -53,12 +53,13 @@ View projectPage background=$back {
         }
         // One height for every strip: a tab with a close button needs more
         // than one without.
-        template Tabs background=$side, height=34
+        template Tabs background=$side, height=34, on:zoom=TabsZoomed
         template Splitter color=$rule
         layout Row {
             // Dragged wider, it makes room for long file names.
             Pane sidePane title="Project", icon="res://assets/icons/folder.svg", close_button=gone, width=300, min_width=160, background=$side {
-                Column width=fill, height=fill {
+                // Ctrl and the wheel zooms all of it (`src/zoom_levels.rs`).
+                Column side width=fill, height=fill, on:zoom=TreeZoomed {
                     // 14 at the right, here and in the rows: the tree's scroll bar
                     // lies over the last 10.
                     Column width=fill, padding=10, padding_right=14, spacing=8 {

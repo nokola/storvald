@@ -2901,8 +2901,126 @@ fn ctrl_over_the_page_is_pick() {
     assert!(is_picking(&mut program), "its button's");
 }
 
-/// The wheel scrolls a file's page with Pick on too, by its button or with
-/// Ctrl held, and the outline goes to the box that is under the mouse then;
+/// Ctrl and the wheel zoom the page as a picture: it is drawn larger and keeps
+/// its layout, and what is under the mouse stays there. A press lands on the
+/// box drawn under it, and no part of the page out of the pane takes one. It
+/// pans with the wheel where nothing in it scrolls and with the mouse's middle
+/// button. Ctrl+0 shows it as before.
+///
+/// Red when the page is laid out anew at each zoom, when it takes presses over
+/// the toolbar, or when it cannot be moved.
+#[test]
+fn a_page_zooms_as_a_picture() {
+    let folder: PathBuf = project("preview_zoom");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let path: &str = "ui/menu.gogo";
+    let source: &str = "View menu background=#203040 {\n    Column width=fill, height=fill {\n        Label hello text=\"Hello\"\n        gap fill\n        Button bottom text=\"Bottom\", toggle=true, width=fill, height=100\n    }\n}\n";
+    std::fs::write(folder.join(path), source).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, path);
+    assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Hello".to_string())));
+    let rest = |program: &mut Program<AppState>| (0..20).for_each(|_| _ = frame(program, 1.0 / 60.0));
+    // The page's own size, how it shows, and what the window shows at `at`, from
+    // the page's corner.
+    let seen = |program: &mut Program<AppState>, at: PointEpx| -> (SizeEpx, Option<turbodot::PageFit>, PointEpx) {
+        let mut seen: Option<(SizeEpx, Option<turbodot::PageFit>, PointEpx)> = None;
+        in_preview(program, path, |_, host| host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| {
+            let root: RectEpx = rect(host.ui, NodeId::new(0));
+            seen = Some((SizeEpx { w: root.w, h: root.h }, host.ui.fit(), host.ui.to_page(at) - root.origin()));
+        }));
+        seen.expect("a page shows")
+    };
+    let pane: RectEpx = in_preview(&mut program, path, |_, host| rect(host.ui, PREVIEW.pane)).expect("the file has a preview");
+    let at: PointEpx = PointEpx { x: pane.x + pane.w * 0.75, y: pane.bottom() - Epx(40.0) };
+    let (size, fit, on_page) = seen(&mut program, at);
+    assert_eq!((size, fit), (SizeEpx { w: pane.w, h: pane.h }, None), "as large as its pane");
+    for _ in 0..4 {
+        assert!(program.wheel(at, 1.0, Mods::CTRL));
+        rest(&mut program);
+    }
+    let (zoomed, fit, now) = seen(&mut program, at);
+    let level: f32 = 1.1_f32.powi(4);
+    assert!((zoomed.w - size.w).0.abs() < 0.01 && (zoomed.h - size.h).0.abs() < 0.01, "its layout stays: {zoomed:?} for {size:?}");
+    assert!((fit.expect("drawn larger").scale - level).abs() < 0.005, "{fit:?}");
+    assert!((now.x - on_page.x).0.abs() < 1.5 && (now.y - on_page.y).0.abs() < 1.5, "{now:?} is under the mouse, {on_page:?} was");
+    let is_on = |program: &mut Program<AppState>| {
+        let mut is_on: bool = false;
+        in_preview(program, path, |_, host| host.with_child_page(PREVIEW.page, |_: &mut FileOnlyPage, host| is_on = host.ui.is_checked(host.ui.page.find("bottom").expect("its Button"))));
+        is_on
+    };
+    program.set_mods(Mods::NONE);
+    tap_at(&mut program, at, 5.0);
+    assert!(is_on(&mut program), "a press lands on what is drawn there");
+
+    // The middle button moves it as a hand does; the wheel moves it too, over
+    // the Button, which has no use for it.
+    let to: PointEpx = at + PointEpx { x: Epx(60.0), y: Epx(30.0) };
+    program.mouse_button(Buttons::MIDDLE, true, at, 6.0, Mods::NONE);
+    program.mouse_moved(to, 6.1, Mods::NONE);
+    program.mouse_button(Buttons::MIDDLE, false, to, 6.2, Mods::NONE);
+    rest(&mut program);
+    let (.., dragged) = seen(&mut program, to);
+    assert!((dragged.x - now.x).0.abs() < 1.5 && (dragged.y - now.y).0.abs() < 1.5, "{dragged:?} went with the mouse from {now:?}");
+    let (.., before) = seen(&mut program, at);
+    program.wheel(at, -0.5, Mods::NONE);
+    rest(&mut program);
+    let (.., after) = seen(&mut program, at);
+    assert!(((after.y - before.y).0 - 24.0 / level).abs() < 1.5 && (after.x - before.x).0.abs() < 0.1, "{after:?} for {before:?}");
+    // What is scrolled out of the pane takes no press: the toolbar over it does.
+    let pick: PointEpx = tool_at(&mut program, path, PREVIEW.pick);
+    tap_at(&mut program, pick, 7.0);
+    assert!(in_preview(&mut program, path, |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview"), "the tool took it");
+    // With Pick on the wheel moves it too.
+    let (.., before) = seen(&mut program, at);
+    program.wheel(at, 0.5, Mods::NONE);
+    rest(&mut program);
+    assert!(seen(&mut program, at).2.y < before.y, "Pick on");
+    tap_at(&mut program, pick, 8.0);
+
+    program.hover(at);
+    program.key(Key::Char('0'), Mods::CTRL);
+    rest(&mut program);
+    assert_eq!((seen(&mut program, at).0, seen(&mut program, at).1), (size, None), "as before");
+    // Smaller than its pane it is in the middle.
+    program.app_mut().set_zoom(storvald::zoom_levels::ZoomPart::UiPreview, 0.5);
+    rest(&mut program);
+    let fit: turbodot::PageFit = seen(&mut program, at).1.expect("drawn smaller");
+    let corner: PointEpx = fit.to_window(PointEpx { x: fit.origin.x, y: fit.origin.y });
+    assert!((corner.x - (pane.x + pane.w * 0.25)).0.abs() < 1.0 && (corner.y - (pane.y + pane.h * 0.25)).0.abs() < 1.0, "{corner:?} in {pane:?}");
+}
+
+/// Ctrl over the page turns Pick on, and the wheel with it zooms: its marks go
+/// then, until Ctrl is pressed anew.
+#[test]
+fn a_zoom_ends_the_pick_that_ctrl_began() {
+    let folder: PathBuf = project("preview_zoom_pick");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let path: &str = "ui/menu.gogo";
+    std::fs::write(folder.join(path), "View menu {\n    Panel plate width=fill, height=fill, background=#203040\n    Label hello text=\"Hello\"\n}\n").expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, path);
+    assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Hello".to_string())));
+    let at: PointEpx = in_preview(&mut program, path, |_, host| rect(host.ui, PREVIEW.pane).center()).expect("the file has a preview");
+    let is_picking = |program: &mut Program<AppState>| in_preview(program, path, |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
+    let hold = |program: &mut Program<AppState>, mods: Mods| {
+        program.set_mods(mods);
+        for step in 0..20 {
+            program.mouse_moved(at + PointEpx { x: Epx((step % 2) as f32), y: Epx::ZERO }, 4.0, mods);
+            frame(program, 1.0 / 60.0);
+        }
+    };
+    hold(&mut program, Mods::CTRL);
+    assert!(is_picking(&mut program));
+    program.wheel(at, 1.0, Mods::CTRL);
+    hold(&mut program, Mods::CTRL);
+    assert!(!is_picking(&mut program) && marked(&mut program, path).iter().all(|(_, is_lines)| *is_lines), "the wheel turned");
+    hold(&mut program, Mods::NONE);
+    hold(&mut program, Mods::CTRL);
+    assert!(is_picking(&mut program), "Ctrl anew");
+}
+
+/// The wheel scrolls a file's page with Pick on too, and the outline goes to
+/// the box that is under the mouse then;
 /// a click there is a first one. No control of the page is stepped. The page's
 /// empty `Layers` stops no turn.
 ///
@@ -2958,16 +3076,6 @@ fn the_wheel_scrolls_the_page_while_pick_is_on() {
         assert_eq!(selected_lines(&mut program, path), Some((line, line)));
         turn(&mut program, first, -1.0, Mods::NONE);
     }
-    tap_at(&mut program, pick, 8.0);
-    // With Ctrl held.
-    program.set_mods(Mods::CTRL);
-    for step in 0..3 {
-        program.mouse_moved(first + PointEpx { x: Epx(step as f32), y: Epx::ZERO }, 9.0, Mods::CTRL);
-        frame(&mut program, 1.0 / 60.0);
-    }
-    let before: Epx = scroll(&mut program);
-    turn(&mut program, first, -1.0, Mods::CTRL);
-    assert_eq!(scroll(&mut program), before + notch, "with Ctrl held");
 }
 
 /// Two groups of tabs, a file's text in the first: the wheel scrolls the text

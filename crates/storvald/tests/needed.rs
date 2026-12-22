@@ -94,7 +94,7 @@ fn settings_says_that_local_build_needs_rust() {
     place.programs.missing.lock().unwrap().push(Needed::Rust);
     let mut program: Program<AppState> = place.start();
     program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
-    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage)));
+    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
     program.app().look_for_needed(false);
     until(&mut program, |program| said(program, SETTINGS.needed).is_some());
@@ -106,7 +106,7 @@ fn settings_says_that_local_build_needs_rust() {
     program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
     // Settings opened again.
     assert!(program.back());
-    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage)));
+    assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
     assert_eq!(said(&program, SETTINGS.needed), None);
 }

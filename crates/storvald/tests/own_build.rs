@@ -620,7 +620,7 @@ fn another_project_builds_nothing() {
 fn settings_go_back_to_the_version_before() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
     let start: Start = Start { own_program: Some(build.clone()), ..Start::default() };
-    let mut program: Program<AppState> = storvald::program_on(SettingsPage, start).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), start).expect("the pages can be shown");
     for _ in 0..60 {
         frame(&mut program);
     }

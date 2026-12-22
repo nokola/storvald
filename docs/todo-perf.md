@@ -1996,6 +1996,18 @@ What stands out:
     to 91998027 (+0.23 %), all of it in `memcmp`, whose count is by where the
     texts lie in memory; the colors' code did not change. `dock_drop` +0.13 %,
     mostly `memcmp` too. `still_frame` as before. Nothing to do.
+  - GitHub's run of `6cb7351` (2026-12-22: `zoom=`,
+    [todo-zoom.md](todo-zoom.md) ZM1), against `4199972`: red.
+    - Frames that lay a page out or draw it, +0.6 to +2.2 % (a scroll step
+      +1.50 %, 3,352,834 to 3,403,194; a dock drag +2.22 %; a list page's
+      second first frame +1.09 %). A still frame -0.72 %.
+    - Cause: a read of a property asks whether the page has a zoom, the
+      reads of colors, words and numbers too, which no zoom changes
+      (`color_by_id` +27,927 a scroll step, `hidden_by_id` +9,774,
+      `bool_by_id` +4,242), and a text's size is read through one function
+      more (`text_size`).
+    - Those reads no longer ask, from the next push on: the reads of lengths
+      alone do. To compare with that push's run.
 
 ## Verified clean
 

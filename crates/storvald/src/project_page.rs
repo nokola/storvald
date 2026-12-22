@@ -64,6 +64,7 @@ use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
 use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
+use crate::zoom_levels::{ZoomFollower, ZoomPart};
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming};
 
@@ -236,8 +237,9 @@ fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
 /// Needed so the person finds the box where they look, with the row's words
 /// still in view. A page too small for either has all of the box in view, and
 /// the row may be under it.
-fn beside_row(row: RectEpx, size: SizeEpx, page: SizeEpx) -> PointEpx {
-    /// A name typed in the box starts right under the words of the row.
+fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx {
+    /// A name typed in the box starts right under the words of the row, which
+    /// lie further in as the tree is zoomed.
     const INDENT: Epx = Epx(27.0);
     /// Between the row and the box.
     const GAP: Epx = Epx(4.0);
@@ -246,7 +248,7 @@ fn beside_row(row: RectEpx, size: SizeEpx, page: SizeEpx) -> PointEpx {
     let under: Epx = row.bottom() + GAP;
     let y: Epx = if under + size.h + EDGE <= page.h { under } else { row.y - GAP - size.h };
     let inside = |at: Epx, size: Epx, page: Epx| at.min(page - size - EDGE).max(EDGE);
-    PointEpx { x: inside(row.x + INDENT, size.w, page.w), y: inside(y, size.h, page.h) }
+    PointEpx { x: inside(row.x + INDENT * zoom, size.w, page.w), y: inside(y, size.h, page.h) }
 }
 
 /// The box for a new session's name while it shows.
@@ -262,6 +264,8 @@ struct NewSession {
 /// they were last read, and how much of its todo files is done.
 pub struct ProjectPage {
     folder: PathBuf,
+    tree_zoom: ZoomFollower,
+    tabs_zoom: ZoomFollower,
     /// How the page was left, until its first rows show.
     left: Option<OpenProject>,
     /// What Files shows, in its order. Read again from the disk each time
@@ -396,6 +400,8 @@ impl ProjectPage {
     pub fn new(left: OpenProject) -> ProjectPage {
         ProjectPage {
             folder: left.folder.clone(),
+            tree_zoom: ZoomFollower::new(ZoomPart::ProjectTree),
+            tabs_zoom: ZoomFollower::new(ZoomPart::Tabs),
             ai_folders: AiFolders { project: left.folder.clone(), system: None },
             todos_before: left.todo_files.clone(),
             done_todos: left.done_todo_files.iter().cloned().collect(),
@@ -935,7 +941,8 @@ impl ProjectPage {
         // reaches over them, the page is laid out as large as the box needs.
         let window: SizeEpx = host.device.screen().view_epx;
         let page_size: SizeEpx = SizeEpx { w: window.w - page.x, h: window.h - page.y };
-        let at: PointEpx = beside_row(RectEpx { x: row.x - page.x, y: row.y - page.y, ..row }, SizeEpx { w: size.w, h: size.h }, page_size);
+        let zoom: f32 = host.ui.runtime.resolved().zoom_of(NAMES.lists);
+        let at: PointEpx = beside_row(RectEpx { x: row.x - page.x, y: row.y - page.y, ..row }, zoom, SizeEpx { w: size.w, h: size.h }, page_size);
         host.ui.runtime.set_prop(node, prop::MARGIN_LEFT, at.x);
         host.ui.runtime.set_prop(node, prop::MARGIN_TOP, at.y);
     }
@@ -1850,6 +1857,10 @@ impl Page<AppState> for ProjectPage {
     /// and the page says what the settings now ask for.
     fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
+        self.tree_zoom.follow_at_once(host, &[NAMES.side]);
+        if let Some(level) = self.tabs_zoom.due(host.app) {
+            host.ui.set_dock_strips_instant(NAMES.panes, prop::ZOOM, level);
+        }
         self.show_own_sources(host);
         let shows: bool = host.app.settings.shows_folder_names_in_tabs;
         if std::mem::replace(&mut self.shows_folder_names, shows) != shows {
@@ -1870,6 +1881,10 @@ impl Page<AppState> for ProjectPage {
             self.ai_files = AiFiles::read(&self.ai_folders);
             self.show_rows(host);
             self.show_open_files(host);
+        }
+        self.tree_zoom.follow(host, &[NAMES.side]);
+        if let Some(level) = self.tabs_zoom.due(host.app) {
+            host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
         }
         self.follow_naming(host);
         self.follow_question(host);
@@ -2185,7 +2200,7 @@ impl Page<AppState> for ProjectPage {
             }
             // The field's `change`: Enter starts the session.
             Handler::SessionName => {}
-            Handler::SettingsOpened => host.nav.go(SettingsPage),
+            Handler::SettingsOpened => host.nav.go(SettingsPage::default()),
             Handler::NeededGot => needed::get(host, self.needed(host.app)),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MemoryKeptInside => self.keep_memory(host),
@@ -2203,6 +2218,8 @@ impl Page<AppState> for ProjectPage {
             }
             Handler::PaneKept(Pane::File(ItemKey::Str(path))) => self.keep_file(host, &path),
             Handler::PaneKept(_) => {}
+            Handler::TreeZoomed => host.app.take_zoom(ZoomPart::ProjectTree, event.kind),
+            Handler::TabsZoomed(_) => host.app.take_zoom(ZoomPart::Tabs, event.kind),
             // Another pane put in use: a tab picked by a click or a key, a
             // press in the pane or on its picked tab in another group. The
             // tree shows its file when that is another file.

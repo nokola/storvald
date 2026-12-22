@@ -1582,6 +1582,15 @@ fn document_handle_at(page: &Page, rects: &[RectEpx], at: PointEpx) -> Option<(N
     None
 }
 
+/// Whether `node` hears each button of the mouse: it has `on:pointer=` (or
+/// `on:pointer_multi=`) and says `mouse_buttons=any`.
+///
+/// Needed by a host with a use of its own for the middle button: over such a
+/// box the button is the box's.
+pub fn takes_every_button(page: &Page, look: &Resolved, node: NodeId) -> bool {
+    pointer_wire(page, node).is_some() && look.ident(page, node, PropKey::MouseButtons) == Some("any")
+}
+
 /// Action of `node`'s pointer wire, and whether that wire takes every
 /// finger: `on:pointer=` (false) or `on:pointer_multi=` (true). A node
 /// writes one of the two (G0086).
@@ -4910,8 +4919,7 @@ impl Input {
                 // primary button alone. Dropped here, the press gets no
                 // `Press`, so its moves and its lift reach no code either.
                 let raw: Option<Action> = pointer_wire(page, node).map(|(action, _)| action);
-                let takes_any_button: bool = raw.is_some() && res.ident(page, node, PropKey::MouseButtons) == Some("any");
-                if !t.buttons.has(Buttons::PRIMARY) && !takes_any_button {
+                if !t.buttons.has(Buttons::PRIMARY) && !takes_every_button(page, res, node) {
                     // The middle button on a tab asks to close it, as in
                     // every browser.
                     if t.buttons.has(Buttons::MIDDLE) && let Some(tab) = tab_above(page, node).filter(|tab| is_closable(page, *tab)) {

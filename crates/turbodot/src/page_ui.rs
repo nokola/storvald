@@ -9,13 +9,24 @@ use gogo_ui::page::{PropKey, Value};
 use gogo_ui::prop::{Key, PropValue, WriteAs};
 use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
-use gogo_ui::{RowAtTop, SavedLayout, CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
+use gogo_ui::{RowAtTop, SavedLayout, CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx, ZoomBy};
 
 /// Distance one notch of a mouse wheel moves a scrolling box, in epx.
 const WHEEL_NOTCH_EPX: Epx = Epx(48.0);
+
+/// What a press of the mouse's middle button is for (`PageUi::middle_button_at`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MiddleButton {
+    /// It drags what this scroller shows.
+    Drags(NodeId),
+    /// A box there takes it.
+    IsTaken,
+    /// Nothing of the page takes it: perhaps the page around it does.
+    PassesOn,
+}
 
 /// Where each node of a page sat at page's last layout.
 ///
@@ -75,6 +86,12 @@ impl PageUi {
     /// ones made later too (`Runtime::set_dock_strips`).
     pub fn set_dock_strips<T: PropValue>(&mut self, dock: impl NodeName, key: Key<T>, value: impl WriteAs<T>) {
         self.runtime.set_dock_strips(&self.page, dock, key, value);
+    }
+
+    /// `set_dock_strips` that lands at once: for a page that comes back into
+    /// view.
+    pub fn set_dock_strips_instant<T: PropValue>(&mut self, dock: impl NodeName, key: Key<T>, value: impl WriteAs<T>) {
+        self.runtime.set_dock_strips_instant(&self.page, dock, key, value);
     }
 
     /// Takes `set_font` back: `node` shows its text in the font its
@@ -915,17 +932,67 @@ impl PageUi {
     /// node that takes input and has nothing to turn. `None`: page has
     /// nothing for the wheel there, and nothing moved.
     pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> Option<EventList> {
+        self.turn(at, notches, mods).or_else(|| (notches != 0.0 && self.takes_press_at(at)).then(EventList::new))
+    }
+
+    /// As `wheel`, but `None` too where the mouse is over a node that has
+    /// nothing to turn: around a page in a box, another may scroll.
+    pub(crate) fn turn(&mut self, at: PointEpx, notches: f32, mods: Mods) -> Option<EventList> {
         if !self.kept.is_laid_out() || notches == 0.0 {
             return None;
         }
-        // The page's own place of `at`: `self.hit` below maps it itself.
         let on_page: PointEpx = self.to_page(at);
         let events: EventList = self.input.wheel(&self.page, &mut self.runtime, self.kept.frame(), on_page, notches, mods);
-        if !events.is_empty() || self.scroll_by_wheel(at, notches, mods) {
-            return Some(events);
+        (!events.is_empty() || self.scroll_by_wheel(at, notches, mods)).then_some(events)
+    }
+
+    /// Whether a press at `at` would be this page's: so is a turn of the wheel
+    /// there.
+    pub(crate) fn takes_press_at(&self, at: PointEpx) -> bool {
+        self.kept.is_laid_out() && self.hit(at).is_some()
+    }
+
+    /// What the mouse's middle button does as it goes down at `at`: it drags
+    /// the nearest `Scroll allow=both` there with more than it shows, as a hand
+    /// moves a map. Not over a box that takes every button
+    /// (`mouse_buttons=any`), nor over a tab, which it closes.
+    pub(crate) fn middle_button_at(&self, at: PointEpx) -> MiddleButton {
+        if !self.kept.is_laid_out() {
+            return MiddleButton::PassesOn;
         }
-        // A press here would be this page's: so is the turn.
-        self.hit(at).map(|_| events)
+        let look: &Resolved = self.kept.look();
+        let mut node: NodeId = self.hit_by_wheel(at).unwrap_or(NO_NODE);
+        while node != NO_NODE {
+            let kind: Kind = self.page.nodes[node.index()].kind;
+            if kind == Kind::Tab || gogo_ui::takes_every_button(&self.page, look, node) {
+                return MiddleButton::IsTaken;
+            }
+            if kind.is_scroller() && gogo_ui::layout::scroll_axes_of(&self.page, look, node) == (true, true) {
+                let range: PointEpx = self.kept.scroll_range(&self.page, node);
+                if range.x > Epx::ZERO || range.y > Epx::ZERO {
+                    return MiddleButton::Drags(node);
+                }
+            }
+            node = look.placed_parent(&self.page, node);
+        }
+        MiddleButton::PassesOn
+    }
+
+    /// What the lists and `Scroll`s that `node` is in leave of it: what is
+    /// outside is scrolled out of view. `None`: they cut nothing off.
+    ///
+    /// Of no size when it is out of view whole.
+    pub(crate) fn clip_of(&self, node: NodeId) -> Option<RectEpx> {
+        match gogo_ui::drawn_box(&self.page, self.kept.frame(), node) {
+            Some(shown) => shown.clip,
+            None => Some(RectEpx::new(0.0, 0.0, 0.0, 0.0)),
+        }
+    }
+
+    /// Moves what the scroller `node` shows by `by`, as a drag does.
+    pub(crate) fn drag_scroll(&mut self, node: NodeId, by: PointEpx) {
+        let (offset, range): (PointEpx, PointEpx) = (self.runtime.scroll_of(node), self.kept.scroll_range(&self.page, node));
+        self.runtime.set_scroll(node, PointEpx { x: (offset.x - by.x).clamp(Epx::ZERO, range.x), y: (offset.y - by.y).clamp(Epx::ZERO, range.y) });
     }
 
     /// The person zooms with the mouse at `at`: the box there with an `on:zoom=`

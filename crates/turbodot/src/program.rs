@@ -23,6 +23,7 @@ use crate::load_groups::{Assets, GroupAsks, PictureLoads};
 #[cfg(feature = "gpu")]
 use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, MakePage, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
+use crate::page_ui::MiddleButton;
 use crate::pages::{PageFit, PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
@@ -199,6 +200,15 @@ struct PageOnItsWay {
     way: Way,
 }
 
+/// A scroller that the mouse's middle button drags.
+#[derive(Clone, Copy, Debug)]
+struct MiddleDrag {
+    page: PageId,
+    node: NodeId,
+    /// Where the mouse was at its last move, in epx.
+    at: PointEpx,
+}
+
 /// The Surface that has the mouse, while it has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CapturedBy {
@@ -265,6 +275,8 @@ pub struct Program<A = ()> {
     mouse_at: PointEpx,
     /// Surface that has the mouse (`is_mouse_captured`).
     captured: Option<CapturedBy>,
+    /// What the mouse's middle button drags while it is down.
+    middle_drag: Option<MiddleDrag>,
     /// As `set_window_focused` was told. True until told otherwise.
     is_window_focused: bool,
     /// The window has the title bar its system draws: the pages' own buttons
@@ -470,7 +482,7 @@ impl<A: App> Program<A> {
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -1982,6 +1994,11 @@ impl<A: App> Program<A> {
             return true;
         }
         self.note_mouse(at);
+        if let Some(MiddleDrag { page, node, at: before }) = self.middle_drag.take_if(|drag| self.stack.is_ordered(drag.page)) {
+            self.stack.get_mut(page).drag_scroll(node, at - before);
+            self.middle_drag = Some(MiddleDrag { page, node, at });
+            return true;
+        }
         let sample: Touch = Touch { mods, ..Touch::mouse(Phase::Move, at, t, self.mouse_buttons) };
         if self.mouse_buttons.is_none() { self.hover_sample(sample) } else { self.pointer(sample) }
     }
@@ -1994,11 +2011,24 @@ impl<A: App> Program<A> {
     /// between is a move with another set of buttons, and this call
     /// keeps that set.
     ///
+    /// The middle button drags a `Scroll allow=both` with more than it shows,
+    /// as a hand moves a map, where no box takes that button.
+    ///
     /// Returns false when no page took it.
     pub fn mouse_button(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
         self.facts.is_mouse_held = !self.mouse_buttons.is_none();
+        if button == Buttons::MIDDLE && self.captured.is_none() {
+            let had: Option<MiddleDrag> = self.middle_drag.take();
+            if is_down && before.is_none() {
+                self.middle_drag = self.dragged_by_middle(at);
+            }
+            if had.is_some() || self.middle_drag.is_some() {
+                self.note_mouse(at);
+                return true;
+            }
+        }
         let Some(phase) = Phase::of_mouse_buttons(before, self.mouse_buttons) else { return false };
         if self.captured.is_some() {
             self.hand_to_captured(CapturedMouse::Press(phase), t, mods);
@@ -2006,6 +2036,32 @@ impl<A: App> Program<A> {
         }
         self.note_mouse(at);
         self.pointer(Touch { mods, ..Touch::mouse(phase, at, t, self.mouse_buttons) })
+    }
+
+    /// What the middle button drags from `at` on: a scroller of the topmost
+    /// page there, else of the page whose box that one is in.
+    fn dragged_by_middle(&self, at: PointEpx) -> Option<MiddleDrag> {
+        let mut around: Option<PageId> = None;
+        for id in self.stack.order.iter().rev().copied().filter(|id| self.gets_wheel(*id, at)) {
+            if around.is_some_and(|around| around != id) {
+                continue;
+            }
+            match self.stack.get(id).middle_button_at(at) {
+                MiddleButton::Drags(node) => return Some(MiddleDrag { page: id, node, at }),
+                MiddleButton::IsTaken => return None,
+                MiddleButton::PassesOn => {}
+            }
+            if around.is_some() || self.stack.get(id).is_modal {
+                around = Some(self.page_around(id)?);
+            }
+        }
+        None
+    }
+
+    /// Whether a turn of the wheel at `at` may be for page `id`: it is there,
+    /// and no page is drawn over it there.
+    fn gets_wheel(&self, id: PageId, at: PointEpx) -> bool {
+        !self.is_leaving(id) && self.stack.get(id).covers(at) && !(self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit_by_wheel))
     }
 
     /// True for page on its way out, and for a child page of one.
@@ -2090,6 +2146,7 @@ impl<A: App> Program<A> {
         // A page in a zoomed box is larger with it: laid out at the zoom, or,
         // at a size of its own, drawn at it.
         let zoom: f32 = if node == NO_NODE { 1.0 } else { parent_ui.runtime.resolved().zoom_of(node) };
+        let clip: Option<RectEpx> = size.and_then(|_| parent_ui.clip_of(node));
         let page: &mut PageUi = self.stack.get_mut(id);
         page.runtime.set_outer_zoom(if size.is_none() { zoom } else { 1.0 });
         let moves: bool = match size {
@@ -2107,9 +2164,13 @@ impl<A: App> Program<A> {
                 page.fit = Some(fit);
                 // The screen moves with the box, not with the page's own
                 // slide: a device's screen stays where it is.
+                // What the box's own page leaves of the box, scrolled partly
+                // out of view, is all that shows of the screen and takes a
+                // press.
                 let corner: PointEpx = fit.to_window(PointEpx { x: rect.x, y: rect.y });
                 let (dx, dy): (Epx, Epx) = node_pose.map_or((Epx::ZERO, Epx::ZERO), |pose| (pose.offset_x, pose.offset_y));
-                page.screen = Some(RectEpx { x: corner.x + dx, y: corner.y + dy, w: size.w * fit.scale, h: size.h * fit.scale });
+                let screen: RectEpx = RectEpx { x: corner.x + dx, y: corner.y + dy, w: size.w * fit.scale, h: size.h * fit.scale };
+                page.screen = Some(clip.map_or(screen, |clip| clip.intersect(&screen)));
                 let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size).in_class(class), &self.assets);
                 // The root's own slide is in the page's size: smaller with it.
                 let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
@@ -2908,6 +2969,9 @@ impl<A: App> Program<A> {
     /// host with something of its own under the program's pages hands
     /// that the turn.
     ///
+    /// A page in a box that has nothing to turn there leaves it to what the
+    /// box is in: a `Scroll` around a page.
+    ///
     /// With Ctrl held it zooms what is under the mouse (`zoom`), and turns as
     /// ever where nothing there does.
     ///
@@ -2925,23 +2989,33 @@ impl<A: App> Program<A> {
         if mods == Mods::CTRL && self.zoom(at, ZoomBy::Notches(notches)) {
             return true;
         }
+        let mut around: Option<PageId> = None;
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
-            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit_by_wheel)) {
+            if around.is_some_and(|around| around != id) || !self.gets_wheel(id, at) {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
-            let is_modal: bool = page_ui.is_modal;
-            match page_ui.wheel(at, notches, mods) {
-                Some(events) => {
-                    self.hand_events(id, &events);
-                    return true;
-                }
-                None if is_modal => return true,
-                None => {}
+            if let Some(events) = page_ui.turn(at, notches, mods) {
+                self.hand_events(id, &events);
+                return true;
+            }
+            let is_kept: bool = around.is_some() || page_ui.is_modal || page_ui.takes_press_at(at);
+            if is_kept {
+                let Some(parent) = self.page_around(id) else { return true };
+                around = Some(parent);
             }
         }
-        false
+        around.is_some()
+    }
+
+    /// The page whose box page `id` shows in. `None`: it is in no box.
+    ///
+    /// Needed where a page keeps the mouse to itself and has no use for it (a
+    /// turn of the wheel over a button): no page under it gets it, but the page
+    /// it is a part of may have one.
+    fn page_around(&self, id: PageId) -> Option<PageId> {
+        self.parent_of[id.index()].map(|(parent, _)| parent)
     }
 
     /// The person zooms with the mouse at `at`: the box there with an `on:zoom=`
@@ -2953,9 +3027,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false where nothing zooms.
     pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> bool {
+        let mut around: Option<PageId> = None;
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
-            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit_by_wheel)) {
+            if around.is_some_and(|around| around != id) || !self.gets_wheel(id, at) {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
@@ -2964,8 +3039,9 @@ impl<A: App> Program<A> {
                 self.hand_events(id, &events);
                 return true;
             }
-            if is_modal {
-                return false;
+            if around.is_some() || is_modal {
+                let Some(parent) = self.page_around(id) else { return false };
+                around = Some(parent);
             }
         }
         false

@@ -1,12 +1,14 @@
 //! What Storvald keeps between runs (`Settings`): the projects opened,
-//! the last one first, and the side of the music switch. One JSON file a
-//! person can read, in the user's folder for app data (`data_folder`).
+//! the last one first, the sides of the switches and the zoom levels. One JSON
+//! file a person can read, in the user's folder for app data (`data_folder`).
 //!
 //! Needed so the recent projects are there at the next start.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::zoom_levels::ZoomLevels;
 
 /// How many recent projects are kept: opening one more forgets the one
 /// opened longest ago.
@@ -16,7 +18,7 @@ pub const RECENT_PROJECT_LIMIT: usize = 20;
 pub(crate) const FILE_NAME: &str = "settings.json";
 
 /// What Storvald keeps between runs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Folders of the projects opened, the last one opened first, each
@@ -49,6 +51,8 @@ pub struct Settings {
     /// Where updates come from, once picked. `None`: never picked, and
     /// `AppState::updates_from` says.
     pub updates: Option<UpdatesFrom>,
+    /// How large each part of Storvald shows.
+    pub zoom: ZoomLevels,
 }
 
 /// Where Storvald's updates come from ("Updates" in Settings).
@@ -82,7 +86,7 @@ impl UpdatesFrom {
 /// names alone, and Storvald's own sources built at each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, why_panel_height: None, preview: PreviewLook::default(), is_auto_build_on: true, updates: None }
+        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, why_panel_height: None, preview: PreviewLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default() }
     }
 }
 
@@ -203,6 +207,7 @@ pub fn claude_folder() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zoom_levels::ZoomPart;
 
     /// A folder of this test's own in the system's temporary folder.
     fn test_folder(name: &str) -> PathBuf {
@@ -215,7 +220,9 @@ mod tests {
     fn settings_written_are_the_settings_read() {
         let folder: PathBuf = test_folder("round");
         let file: PathBuf = folder.join("deeper").join("settings.json");
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease) };
+        let mut zoom: ZoomLevels = ZoomLevels::default();
+        zoom.set(ZoomPart::Text, 1.331);
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

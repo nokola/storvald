@@ -128,14 +128,24 @@ page {
             Document errorCard width=fill, height=fill, min_height=48, padding=6, padding_left=16, padding_right=16,
                 font_size=12, font_color=$ink, background=$side, text_theme=CardText, visibility=gone
             Splitter errorSplit color=$rule
-            Layers pane width=fill, height=fill {
-                // The file's page, drawn by gogo: the mouse, a press and an
-                // animation work in it, and none of it reaches code.
-                ChildPage page width=fill, height=fill
-                // Over the page while Pick is on: the mouse points at its
-                // boxes, and presses none of them. The wheel scrolls the page
-                // under it.
-                Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned
+            Layers pane width=fill, height=fill, on:zoom=PageZoomed {
+                // Zoomed, the page keeps its layout and is drawn larger, as a
+                // picture is. Larger than the pane it pans: with the bars, the
+                // mouse's middle button, and the wheel where nothing in the
+                // page scrolls. The code writes the page's size, its zoom, and
+                // that it is in the middle of a pane it does not fill.
+                Scroll pan width=fill, height=fill, allow=both {
+                    Layers room width=fill, height=fill {
+                        // The file's page, drawn by gogo: the mouse, a press
+                        // and an animation work in it, and none of it reaches
+                        // code.
+                        ChildPage page width=fill, height=fill
+                        // Over the page while Pick is on: the mouse points at
+                        // its boxes, and presses none of them. The wheel
+                        // scrolls the page under it.
+                        Panel picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned
+                    }
+                }
                 // Input is on, and no box of the page takes the mouse.
                 Label noInput text="Nothing here takes a press.\nWrite `interactive=true` on a box that should.", max_width=fill, wrap=true, horizontal_alignment=center,
                     halign=center, valign=top, margin_top=32, padding=8, padding_left=12, padding_right=12, corner_radius=4,

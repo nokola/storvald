@@ -37,7 +37,7 @@ fn frame(program: &mut Program<AppState>) {
 /// in one repeats every frame, and user sees stutter on a slow phone.
 #[test]
 fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
-    let mut program: Program<AppState> = storvald::program_on(storvald::settings_page::SettingsPage, storvald::Start::default()).expect("the pages can be shown");
+    let mut program: Program<AppState> = storvald::program_on(storvald::settings_page::SettingsPage::default(), storvald::Start::default()).expect("the pages can be shown");
     // The settings page slides in, then lies still.
     for _ in 0..60 {
         frame(&mut program);

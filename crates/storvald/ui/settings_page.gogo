@@ -5,44 +5,68 @@ uses "needed_line.gogo"
 uses "on_off_switch.gogo"
 uses "sliding_page.gogo"
 
+// A button of a part's zoom: smaller, its percent (a press gives 100%), larger.
+style ZoomStep background=$rule, font_color=$ink, font_size=15, width=32, height=28, corner_radius=6 {
+    when hovered background=$hover
+    when held background=$pick
+    when disabled opacity=0.4
+}
+
 View settingsPage .SlidingPage background=$back {
-    Column spacing=12, padding=24, width=fill, height=fill {
-        Button backButton .QuietButton text="Back", width=hug, on:activate=GoBack
-        Label settingsTitle text="Settings", font_size=26, font_color=$ink
-        gap 8
-        // A setting: what it is called, what it does, and its switch.
-        Row width=520, spacing=24 {
-            Column width=fill, spacing=2, valign=center {
-                Label folderNamesTitle text="Folder names in tabs", font_size=15, font_color=$ink
-                Label folderNamesAbout text="Show the folder beside each file's name", width=fill, wrap=true, font_size=13, font_color=$dim
+    Scroll width=fill, height=fill {
+        Column spacing=12, padding=24, width=fill {
+            Button backButton .QuietButton text="Back", width=hug, on:activate=GoBack
+            Label settingsTitle text="Settings", font_size=26, font_color=$ink
+            gap 8
+            // A setting: what it is called, what it does, and its switch.
+            Row width=520, spacing=24 {
+                Column width=fill, spacing=2, valign=center {
+                    Label folderNamesTitle text="Folder names in tabs", font_size=15, font_color=$ink
+                    Label folderNamesAbout text="Show the folder beside each file's name", width=fill, wrap=true, font_size=13, font_color=$dim
+                }
+                OnOffSwitch folderNames value=1, valign=center, on:turned_off=FolderNamesTurnedOff
             }
-            OnOffSwitch folderNames value=1, valign=center, on:turned_off=FolderNamesTurnedOff
+            // Where new versions of Storvald come from. What the picked one does
+            // stands under the title (`src/settings_page.rs`).
+            Row width=520, spacing=24 {
+                Column width=fill, spacing=2, valign=center {
+                    Label updatesTitle text="Updates", font_size=15, font_color=$ink
+                    Label updatesAbout text="", width=fill, wrap=true, font_size=13, font_color=$dim
+                }
+                DropDown updates .QuietButton, value=stable, valign=center, on:change=UpdatesPicked {
+                    Radio stable text="Stable"
+                    Radio preRelease text="Pre-release"
+                    Radio localBuild text="Local build"
+                    Radio off text="Off"
+                }
+            }
+            // While Storvald's sources are open as a project and it does not build
+            // itself from them.
+            Label sourcesOpen text="Storvald's sources are open, but updates don't come from them. Pick Local build to run your changes.",
+                width=520, wrap=true, font_size=13, font_color=$warn, visibility=gone
+            // Local build is picked, and Rust is not on the PC.
+            NeededLine needed width=520, visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
+            // While the program an update replaced is kept beside this one.
+            Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
+            // How large each part of Storvald shows. Ctrl and the wheel over a
+            // part does the same (`src/zoom_levels.rs`).
+            Column width=520, spacing=4 {
+                Label zoomTitle text="Zoom", font_size=15, font_color=$ink
+                Label zoomAbout text="You can also hold Ctrl and turn the mouse wheel over a part", width=fill, wrap=true, font_size=13, font_color=$dim
+                gap 2
+                repeat zooms by $item.at {
+                    Row zoomRow width=fill, spacing=4 {
+                        Label partTitle text=$item.title, width=fill, font_size=13, font_color=$ink, valign=center
+                        Button smaller .ZoomStep, text="−", disabled=$item.is_smallest, on:activate=ZoomedOut
+                        Button percent .ZoomStep, text=$item.percent, width=64, font_size=13, on:activate=ZoomReset
+                        Button larger .ZoomStep, text="+", disabled=$item.is_largest, on:activate=ZoomedIn
+                    }
+                }
+            }
+            // Why a setting could not be kept.
+            Label note text="", width=520, wrap=true, font_size=13, font_color=$warn
+            gap 8
+            Button aboutButton .QuietButton text="About", width=hug, on:activate=OpenAbout
         }
-        // Where new versions of Storvald come from. What the picked one does
-        // stands under the title (`src/settings_page.rs`).
-        Row width=520, spacing=24 {
-            Column width=fill, spacing=2, valign=center {
-                Label updatesTitle text="Updates", font_size=15, font_color=$ink
-                Label updatesAbout text="", width=fill, wrap=true, font_size=13, font_color=$dim
-            }
-            DropDown updates .QuietButton, value=stable, valign=center, on:change=UpdatesPicked {
-                Radio stable text="Stable"
-                Radio preRelease text="Pre-release"
-                Radio localBuild text="Local build"
-                Radio off text="Off"
-            }
-        }
-        // While Storvald's sources are open as a project and it does not build
-        // itself from them.
-        Label sourcesOpen text="Storvald's sources are open, but updates don't come from them. Pick Local build to run your changes.",
-            width=520, wrap=true, font_size=13, font_color=$warn, visibility=gone
-        // Local build is picked, and Rust is not on the PC.
-        NeededLine needed width=520, visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
-        // While the program an update replaced is kept beside this one.
-        Button goBack .QuietButton text="Go back to the version before", width=hug, visibility=gone, on:activate=WentBack
-        // Why a setting could not be kept.
-        Label note text="", width=520, wrap=true, font_size=13, font_color=$warn
-        gap fill
-        Button aboutButton .QuietButton text="About", width=hug, on:activate=OpenAbout
     }
 }
