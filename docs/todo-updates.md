@@ -1057,9 +1057,10 @@ started again.
     saved while it is open. "Goal is to be a) clear storvald is on local code,
     b) clear about what happens", then, of a first answer with more words and
     buttons: "Too many buttons. Let's simplify". The title bar now has
-    **Local build: <project>**, **Auto-build: On | Off** (a small `SideSwitch`,
-    On first; the ones on Home and in Settings have Off first), and before them
-    ONE thing or nothing (`BuildStep` in `shell_page.rs`): "Building…" or
+    **Local build: <project>**, **Auto-build: On | Off** (`OnOffSwitch`, a
+    small one; Home's music and "Folder names in tabs" have the same since, in
+    place of a larger Off | On: "I like the small switch"), and before them ONE
+    thing or nothing (`BuildStep` in `shell_page.rs`): "Building…" or
     "Building (waiting for Claude)…", **Build error**, **Build 3 changes** (with
     auto-build off, in the accent color), **Update: 3 changes built**. The newest
     change wins: with auto-build off, a change after a build shows Build, not

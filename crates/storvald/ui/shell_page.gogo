@@ -13,7 +13,7 @@
 // tab's page opens (Settings, from Home) opens in the box too, so the
 // title bar stays in reach.
 uses "look.gogo"
-uses "side_switch.gogo"
+uses "on_off_switch.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
@@ -78,7 +78,7 @@ View shellPage background=$space {
                 Label localBuild text="", font_size=12, font_color=$ink, valign=center, visibility=gone
                 Row autoBuildRow spacing=6, padding_left=8, valign=center, visibility=gone {
                     Label text="Auto-build:", font_size=12, font_color=$ink, valign=center
-                    SideSwitch autoBuild first="On", second="Off", width=72, height=22, side=36, round=11, font=12, valign=center, on:changed=AutoBuildSwitched
+                    OnOffSwitch autoBuild valign=center, on:turned_off=AutoBuildTurnedOff
                 }
             }
             Row windowButtons height=fill {

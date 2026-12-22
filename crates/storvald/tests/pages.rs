@@ -63,7 +63,7 @@ fn a_switch_keeps_its_side_for_the_next_start() {
     let switch: NodeId = SETTINGS.folder_names.root;
     for is_on in [false, true, false] {
         let mut program: Program<AppState> = shown_with(Some(&folder));
-        assert_eq!((program.app().settings.shows_folder_names_in_tabs, program.ui().is_checked(switch)), (is_on, is_on));
+        assert_eq!((program.app().settings.shows_folder_names_in_tabs, storvald::on_off_switch::is_on(program.ui(), &SETTINGS.folder_names)), (is_on, is_on));
         program.tap(switch, 1.0);
         frame(&mut program, 0.016);
         assert_eq!(program.app().settings.shows_folder_names_in_tabs, !is_on);

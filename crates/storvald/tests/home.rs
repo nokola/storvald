@@ -391,8 +391,9 @@ fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     let mut program: Program<AppState> = shown_with(Some(folder.clone()));
     assert_eq!(program.take_sound_ask(), None, "a first start plays nothing");
     assert_eq!(program.music(), None);
-    run(&mut program, 1.0);
     let off_at: RectEpx = rect(&program, HOME.music.thumb);
+    run(&mut program, 1.0);
+    assert_eq!(rect(&program, HOME.music.thumb), off_at, "it stands on Off from the first frame");
 
     program.tap(HOME.music.root, 6.0);
     run(&mut program, 0.5);
@@ -403,7 +404,7 @@ fn the_music_switch_stops_and_starts_the_music_and_keeps_its_side() {
     assert_eq!(program.ui().text_of(HOME.note), Some(""));
     assert!(Settings::read(&settings_file).is_music_on);
     let on_at: RectEpx = rect(&program, HOME.music.thumb);
-    assert!(off_at.x < on_at.x, "the plate slid to the second side: {off_at:?}, {on_at:?}");
+    assert!(on_at.x < off_at.x, "the plate slid to On, at the left: {off_at:?}, {on_at:?}");
 
     let mut next_start: Program<AppState> = shown_with(Some(folder.clone()));
     assert!(home(&next_start).is_music_on);
