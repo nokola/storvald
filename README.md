@@ -9,37 +9,37 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-22T19:51:03Z, commit [149191e](https://github.com/nokola/storvald/commit/149191e8bf2f968f8ccf2169b1b3df191ca2844b), rustc 1.100.1, machine `github-ubuntu26`. 438 runs so far.
+2026-12-22T21:54:36Z, commit [6f1f618](https://github.com/nokola/storvald/commit/6f1f618af206c1ba316c837f393befe398421d8f), rustc 1.100.1, machine `github-ubuntu26`. 439 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,255,983 | +0.0 % | 3,323 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 790,763 | +0.0 % | 248 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 184,039 | +0.0 % | 69 | 0 | 0 |
-| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,142,659 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,809,874 | +0.0 % | 2,563 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,171,358 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,798,458 | +0.0 % | 2,557 | 0 | 0 |
-| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,367,899 | +0.0 % | 599 | 413 | 710 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,254,601 | -0.0 % | 3,323 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 790,862 | +0.0 % | 248 | 6 | 8 |
+| `open_controls_page` | tap that opens the controls page: page is made | 184,185 | +0.1 % | 69 | 0 | 0 |
+| `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,142,298 | -0.0 % | 386 | 115 | 192 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,810,874 | +0.1 % | 2,563 | 0 | 0 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,169,117 | -0.0 % | 1,009 | 413 | 710 |
+| `open_list_page_again` | same tap, at page's second open | 1,799,466 | +0.1 % | 2,557 | 0 | 0 |
+| `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,364,691 | -0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,711,117 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,277 | +0.0 % | 0 | 0 | 0 |
-| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 117,493 | +0.0 % | 0 | 0 | 0 |
-| `scroll_step` | finger pans the list one step, and the frame after | 3,364,736 | +0.0 % | 0 | 0 | 0 |
-| `slider_drag_step` | finger drags a slider one step, and the frame after | 61,785 | +0.0 % | 0 | 0 | 0 |
-| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,764,968 | +0.0 % | 2 | 413 | 708 |
-| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,630,584 | +0.0 % | 2 | 436 | 718 |
-| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 540,028 | +0.0 % | 0 | 0 | 0 |
-| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,221,992 | +0.0 % | 7 | 454 | 40 |
-| `text_change` | code writes a new text to one label, and the frame after | 67,205 | +0.0 % | 3 | 0 | 2 |
-| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,745,636 | +0.0 % | 842 | 2 | 4 |
-| `letter_typed` | letter is typed into the middle of that code, and the frame after | 824,532 | +0.0 % | 53 | 0 | 2 |
-| `line_typed` | Enter is pressed there, and the frame after | 1,465,085 | +0.0 % | 50 | 0 | 2 |
-| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 196,144,049 | +0.0 % | 109 | 0 | 2 |
-| `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 2,837,578,512 | +0.0 % | 3,020 | 0 | 0 |
-| `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,229,233 | +0.0 % | 117 | 0 | 2 |
-| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 92,453,760 | +0.0 % | 0 | 0 | 0 |
-| `slide_frame` | frame while the controls page slides in | 2,919 | +0.0 % | 0 | 0 | 0 |
-| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 110,557 | +0.0 % | 0 | 0 | 0 |
+| `mouse_move` | mouse moves onto another row of the controls page, and the frame after | 117,500 | +0.0 % | 0 | 0 | 0 |
+| `scroll_step` | finger pans the list one step, and the frame after | 3,364,756 | +0.0 % | 0 | 0 | 0 |
+| `slider_drag_step` | finger drags a slider one step, and the frame after | 61,772 | -0.0 % | 0 | 0 | 0 |
+| `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,806,184 | +0.5 % | 2 | 413 | 708 |
+| `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,682,323 | +0.6 % | 2 | 436 | 718 |
+| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 540,024 | -0.0 % | 0 | 0 | 0 |
+| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,223,129 | +0.1 % | 7 | 454 | 40 |
+| `text_change` | code writes a new text to one label, and the frame after | 67,201 | -0.0 % | 3 | 0 | 2 |
+| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,569,445 | -0.1 % | 842 | 2 | 4 |
+| `letter_typed` | letter is typed into the middle of that code, and the frame after | 824,561 | +0.0 % | 53 | 0 | 2 |
+| `line_typed` | Enter is pressed there, and the frame after | 1,465,110 | +0.0 % | 50 | 0 | 2 |
+| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 196,144,029 | -0.0 % | 109 | 0 | 2 |
+| `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 2,837,668,236 | +0.0 % | 3,020 | 0 | 0 |
+| `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,229,491 | +0.0 % | 117 | 0 | 2 |
+| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 92,181,718 | -0.3 % | 0 | 0 | 0 |
+| `slide_frame` | frame while the controls page slides in | 2,912 | -0.2 % | 0 | 0 | 0 |
+| `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 110,503 | -0.0 % | 0 | 0 | 0 |
 
 ## Numbers that moved
 
@@ -47,6 +47,10 @@ A number that differs from the run before: an instruction count by more than 0.2
 
 | Run | Commit | Scenario | Metric | Before | After | Change | Also changed |
 |---|---|---|---|---:|---:|---:|---|
+| 2026-12-22T21:54:36Z | [6f1f618](https://github.com/nokola/storvald/commit/6f1f618af206c1ba316c837f393befe398421d8f) | `slide_frame` | instructions | 2,919 | 2,912 | -0.2 % |  |
+| 2026-12-22T21:54:36Z | [6f1f618](https://github.com/nokola/storvald/commit/6f1f618af206c1ba316c837f393befe398421d8f) | `color_code` | instructions | 92,453,760 | 92,181,718 | -0.3 % |  |
+| 2026-12-22T21:54:36Z | [6f1f618](https://github.com/nokola/storvald/commit/6f1f618af206c1ba316c837f393befe398421d8f) | `dock_bar_step` | instructions | 8,630,584 | 8,682,323 | +0.6 % |  |
+| 2026-12-22T21:54:36Z | [6f1f618](https://github.com/nokola/storvald/commit/6f1f618af206c1ba316c837f393befe398421d8f) | `splitter_drag_step` | instructions | 7,764,968 | 7,806,184 | +0.5 % |  |
 | 2026-12-22T17:54:07Z | [393a7dd](https://github.com/nokola/storvald/commit/393a7ddde7f353f78cfc3940aafcbcb3c976e8ed) | `slide_frame` | instructions | 2,912 | 2,919 | +0.2 % |  |
 | 2026-12-22T17:54:07Z | [393a7dd](https://github.com/nokola/storvald/commit/393a7ddde7f353f78cfc3940aafcbcb3c976e8ed) | `color_code` | instructions | 91,892,375 | 92,453,760 | +0.6 % |  |
 | 2026-12-22T17:54:07Z | [393a7dd](https://github.com/nokola/storvald/commit/393a7ddde7f353f78cfc3940aafcbcb3c976e8ed) | `dock_bar_step` | instructions | 8,682,802 | 8,630,596 | -0.6 % |  |
@@ -103,7 +107,3 @@ A number that differs from the run before: an instruction count by more than 0.2
 | 2026-12-22T11:53:12Z | [597a43d](https://github.com/nokola/storvald/commit/597a43d4118ba953389b048c1138e2f4dc4058ef) | `text_change` | instructions | 68,209 | 69,131 | +1.4 % |  |
 | 2026-12-22T11:53:12Z | [597a43d](https://github.com/nokola/storvald/commit/597a43d4118ba953389b048c1138e2f4dc4058ef) | `dock_drop` | instructions | 2,217,925 | 2,226,202 | +0.4 % |  |
 | 2026-12-22T11:53:12Z | [597a43d](https://github.com/nokola/storvald/commit/597a43d4118ba953389b048c1138e2f4dc4058ef) | `slider_drag_step` | instructions | 62,790 | 63,684 | +1.4 % |  |
-| 2026-12-22T11:53:12Z | [597a43d](https://github.com/nokola/storvald/commit/597a43d4118ba953389b048c1138e2f4dc4058ef) | `mouse_move` | instructions | 118,587 | 119,524 | +0.8 % |  |
-| 2026-12-22T11:04:58Z | [e003d4a](https://github.com/nokola/storvald/commit/e003d4ab11e5f31fa353805bb65be92dababe743) | `slide_frame` | instructions | 2,850 | 2,843 | -0.2 % |  |
-| 2026-12-22T10:21:58Z | [f6f72d6](https://github.com/nokola/storvald/commit/f6f72d680a9801ba393cfec5aa1d0502862edeba) | `open_code_page` | instructions | 121,337,550 | 121,593,596 | +0.2 % |  |
-| 2026-12-22T10:08:28Z | [a2b01ba](https://github.com/nokola/storvald/commit/a2b01ba2cf184c279b416a570a5a17ccfe80c097) | `dock_drop` | instructions | 2,226,860 | 2,218,402 | -0.4 % |  |
