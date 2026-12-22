@@ -2,9 +2,8 @@
 // at the right, and stars flying at the reader behind both.
 //
 // To play with this page: run `cargo run -p storvald` from the
-// repository and save this file; the open window shows the change. A
-// change of a look or a place shows at once. A node added or taken
-// away needs the program built again.
+// repository and save this file; the open window shows the change at
+// once, a node added or taken away too.
 uses "look.gogo"
 uses "needed_line.gogo"
 uses "side_switch.gogo"

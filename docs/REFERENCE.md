@@ -6336,6 +6336,13 @@ generates.)
   nothing moves. **`Sources::read_with(f)`** reads through a function
   (a socket, an editor); the host calls `reload.mark_changed()` when
   text arrived.
+- **Nodes added, removed and moved show.** Each node keeps the number
+  your code knows it by: a node with a name by its name, one with none
+  by its place among the children of its parent. A node the build never
+  had gets a number after all others; one that is gone takes your
+  code's calls and shows nothing, and comes back with what the code
+  wrote when the file has it again. A handler name your code has no
+  match for shows too: a press on it does nothing until you rebuild.
 - **What a reload keeps:** every scroll position, state, the
   arrangement, the theme variant, what code wrote, and the rows of every
   repeat with a List's selection. Each row keeps its node, so a row
@@ -6344,16 +6351,20 @@ generates.)
   of a row's bindings shows on the rows already on screen. Motion in
   flight ends, and a focused Input loses its caret.
 - **What a reload refuses** (nothing changes, and `refresh` says why):
-  a file that does not compile; a changed list of nodes, in a row or
-  outside one (`NAMES` in your code are numbers into that list); a
+  a file that does not compile; a node gone that your code holds more of
+  than its number (a List, a `repeat`, a Slider, an Input, a Surface, a
+  `ChildPage`, a Tabs …), and a named node that is of another kind or
+  another widget now (a `Column` that turns into a `Row` is fine); a node
+  added to or taken from a `repeat`'s row; a Tab or a Radio added to a
+  Tabs or a `choice` your code knows, or moved in it, and other panes in
+  a Dock (your code reads a pick as the enum it was built with); a
   translation key, a picture or an `atlas` line the program was not
   built with (G8004, G2021, G2022), and another English text for a key
   it was built with (G8001); a row binding the items on screen cannot
   fill (the message `set_items` gives); another `by` on a repeat; a
-  handler name the build does not have, a signal wired another way than
-  the build's, and a `code` line that is not the build's (G5011), since
-  the routing to the page's handlers and to a widget's code is written at
-  build. Rebuild once and the page reloads again.
+  signal wired another way than the build's, and a `code` line that is
+  not the build's (G5011), since the routing to a widget's code is
+  written at build. Rebuild once and the page reloads again.
 
 A program with no build step, which compiles its page when it starts and
 finds its nodes by name (`page.find`), has no numbers fixed in its code.
@@ -6396,7 +6407,12 @@ kept, so a page with an `atlas` line is refused at its first edit:
 A host with a loop of its own can call the pieces the `Reloader` is made
 of, which need no feature: `reload::recompile` (a file compiled against
 a build's tables), `reload::same_shape`, `reload::swap` and
-`rt.carried_to`.
+`rt.carried_to`. These take a page with the nodes it was built with
+alone, and refuse a handler name the build does not have.
+
+A TurboDot program says why a page file it follows (`Files::follow_page_files`)
+cannot show: `host.files.page_file_not_shown()` gives the file and the
+reason, `None` while every open page shows its file.
 
 A tool that shows a page the program was not built with, as a preview of
 a `.gogo` file someone writes, compiles it alone: `compile_with(text,

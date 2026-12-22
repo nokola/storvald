@@ -6395,11 +6395,16 @@ generates.)
   and the program does not carry the compiler.
 - **A save that cannot be shown changes nothing.** `refresh` returns
   why, with the file and the line. Fix the file and save again.
-- **Adding or removing a node needs a rebuild.** So does a new picture,
-  a new translation key, a changed `atlas` line, another English text
-  under a key the program was built with, and another `by` on a repeat:
-  your code and the program's tables were made by the build. The rest of
-  the file reloads: sizes, colors, text, layout words, `when` blocks,
+- **Nodes added, removed and moved show too**, and your code finds each
+  by its name as before. A button whose handler your code has no match
+  for yet does nothing until you rebuild.
+- **Some changes need a rebuild:** a node of a list's row added or
+  taken away, a list or a control your code uses taken away, a Tab or a
+  Radio added to the ones your code knows, a new picture, a new
+  translation key, a changed `atlas` line, another English text under a
+  key the program was built with, and another `by` on a repeat: your code
+  and the program's tables were made by the build. The rest of the file
+  reloads: nodes, sizes, colors, text, layout words, `when` blocks,
   styles, themes, anims.
 - **On a phone** the files are not there: copy the `ui` folder to the
   device and point `Sources::dir` at the copy. Empty the copy when you

@@ -104,6 +104,7 @@ mod release;
 mod reload;
 mod reloader;
 mod reloader_off;
+mod reshape;
 mod repeat_grow_keeps_radio_groups;
 mod repeat_rows_keep_their_drivers;
 mod repeat_rows_ride_their_parents_motion;

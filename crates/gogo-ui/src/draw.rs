@@ -1838,9 +1838,13 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
     // visits its own subtree along the tables — no child lists built
     // per call, no "is j under i" per pair (the 140 ms frame after a
     // press on the effect page, B36 trace, S24).
-    for i in 0..n {
+    for at in 0..page.nodes.len() {
+        let mover: NodeId = page.node_in_order(at);
+        let i: usize = mover.index();
+        if i >= n {
+            continue;
+        }
         let m = &res.motion[i];
-        let mover = NodeId::from_index(i);
         if m.swing != 0.0 {
             let (sin, cos) = m.swing.to_radians().sin_cos();
             let door = out[i];
@@ -1862,7 +1866,7 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
         if m.translate == PointEpx::ZERO && m.scale == [1.0, 1.0] {
             continue;
         }
-        // Ancestors sit at lower indices (rows are cloned after their
+        // A node comes after the ones it is written in (rows after their
         // repeat), so nested motions compose in walk order like the draw
         // pass.
         let p = pivot_frac(page, res, mover);
@@ -2183,7 +2187,7 @@ const DRAWN_CHAIN_MAX: usize = 64;
 /// move of the finger: `moved_rects` builds every node's rectangle, an
 /// allocation per call.
 ///
-/// Mirrors `moved_rects` step for step: the movers in node-number order,
+/// Mirrors `moved_rects` step for step: the movers in the file's order,
 /// each one's pivot read from its rectangle as the movers before it that
 /// it is placed in left it. Allocates nothing up to `DRAWN_CHAIN_MAX`
 /// nodes deep.
@@ -2201,10 +2205,10 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId) -> R
         len += 1;
         at = res.tree.parent(at);
     }
-    // `moved_rects` walks the movers by number: a node seated under
-    // another can have the lower number (B25), so a mover earlier by
-    // number may sit inside a later one and must not move its pivot.
-    chain[..len].sort_unstable_by_key(|(n, _)| n.index());
+    // `moved_rects` walks the movers in the file's order: a node seated
+    // under another can come before it there (B25), so an earlier mover may
+    // sit inside a later one and must not move its pivot.
+    chain[..len].sort_unstable_by_key(|(n, _)| page.place_in_order(*n));
     let mut motions: [SubtreeMotion; DRAWN_CHAIN_MAX] = [SubtreeMotion::NONE; DRAWN_CHAIN_MAX];
     for k in 0..len {
         let (mover, height) = chain[k];

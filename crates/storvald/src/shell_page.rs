@@ -24,13 +24,15 @@
 
 use std::path::{Path, PathBuf};
 
+use turbodot::gogo::Diagnostic;
+use turbodot::gogo::reload::{Refused, Why};
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
-use crate::own_build::BuildLook;
+use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
 use crate::system_set::{SETS, write_rules_again};
@@ -55,11 +57,21 @@ pub struct ShellPage {
     /// The version of Storvald's rules and skills at the last frame
     /// (`Sets::version`). `None` before the first.
     set_version: Option<u64>,
+    /// The page file of Storvald's own that this window cannot show, as the
+    /// title bar says it.
+    not_shown: Option<Refused>,
 }
 
 /// What the Update button says for a new program with `changes` files changed.
 fn update_words(changes: usize) -> String {
     format!("Update: {changes} {} built", if changes == 1 { "change" } else { "changes" })
+}
+
+/// The file the first error of `not_shown` is in, a widget's own among them,
+/// and its line.
+fn file_with_error(not_shown: &Refused) -> (&str, u32) {
+    let error: Option<&Diagnostic> = if let Why::Errors(errors) = &not_shown.why { errors.first() } else { None };
+    (error.map(|error| error.file.as_str()).filter(|file| !file.is_empty()).unwrap_or(&not_shown.file), error.map_or(1, |error| error.line))
 }
 
 /// The question whether to close over what is at work.
@@ -148,6 +160,32 @@ impl ShellPage {
         host.ui.set_visible(NAMES.open_beside, look.ready.is_some());
         host.ui.set_visible(NAMES.update, look.ready.is_some() || from_github.is_some());
         host.ui.set_text(NAMES.update, &look.ready.map_or_else(|| "Update".to_string(), update_words));
+    }
+
+    /// Says in the title bar which saved page file of Storvald's own the
+    /// window cannot show.
+    fn show_page_file_not_shown(&mut self, host: &mut Host<AppState>) {
+        if host.files.page_file_not_shown() == self.not_shown.as_ref() {
+            return;
+        }
+        self.not_shown = host.files.page_file_not_shown().cloned();
+        let has_error: bool = self.not_shown.as_ref().is_some_and(|not_shown| matches!(not_shown.why, Why::Errors(_)));
+        host.ui.set_visible(NAMES.page_error, has_error);
+        host.ui.set_visible(NAMES.page_waits, self.not_shown.is_some() && !has_error);
+        if let Some(not_shown) = &self.not_shown {
+            host.ui.set_text(NAMES.page_error, &format!("Error in {}", file_with_error(not_shown).0));
+            host.ui.set_text(NAMES.page_waits, &format!("{} shows after Update", not_shown.file));
+        }
+    }
+
+    /// Opens the page file with an error in Storvald's own sources, at its
+    /// line.
+    fn open_page_error(&mut self, host: &mut Host<AppState>) {
+        let (Some(not_shown), Some(build)) = (&self.not_shown, &host.app.own_build) else { return };
+        let (file, line): (&str, u32) = file_with_error(not_shown);
+        let (folder, path): (PathBuf, String) = (build.folder.clone(), format!("{PAGE_FILES}/{file}"));
+        self.show_project(host, &folder);
+        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at_line(host, path, line));
     }
 
     /// Puts the new program in this one's place, and has it start once the
@@ -254,6 +292,7 @@ impl Page<AppState> for ShellPage {
             }
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
         }
+        self.show_page_file_not_shown(host);
         // The page in view says what is missing now, the others when they show.
         if host.app.follow_needed() {
             host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
@@ -327,6 +366,7 @@ impl Page<AppState> for ShellPage {
                 }
             }
             Handler::BuildFailedOpened => self.open_own_build(host),
+            Handler::PageErrorOpened => self.open_page_error(host),
             // A second press finds it open.
             Handler::WhatChangedOpened if host.with_child_page(NAMES.content, |_: &mut WhatChangedPage, _| {}) => {}
             Handler::WhatChangedOpened => {

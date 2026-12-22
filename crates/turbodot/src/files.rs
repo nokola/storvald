@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use gogo_ui::reload::Refused;
+
 use crate::pages::PageId;
 
 /// One thing a page asked about the disk, for the host to carry out:
@@ -71,6 +73,17 @@ impl Files<'_> {
     pub fn follow_page_files(&mut self, folder: impl AsRef<Path>) {
         self.asks.page_files = Some(folder.as_ref().to_path_buf());
     }
+
+    /// An open page whose `.gogo` file was saved with something the page
+    /// cannot show: the file, and why, an error at its line or a change that
+    /// needs the program built again. The page shows the file as it was
+    /// before. `None` while every open page shows its file.
+    ///
+    /// Needed by a program that follows its page files (`follow_page_files`)
+    /// and has a window: nobody sees its console, where the reason goes too.
+    pub fn page_file_not_shown(&self) -> Option<&Refused> {
+        self.asks.not_shown.last().map(|(_, refused)| refused)
+    }
 }
 
 /// The program's asks about the disk the host has not taken yet, and who
@@ -86,6 +99,9 @@ pub(crate) struct FilesAsks {
     /// frame (`Files::follow_page_files`), which the program takes, not the
     /// host.
     pub(crate) page_files: Option<PathBuf>,
+    /// Each open page that cannot show its file, with why, the last one
+    /// saved last (`Files::page_file_not_shown`).
+    not_shown: Vec<(PageId, Refused)>,
 }
 
 impl FilesAsks {
@@ -116,8 +132,15 @@ impl FilesAsks {
         }
     }
 
+    /// Whether `page` shows its file: `None`, or why it cannot.
+    pub(crate) fn set_not_shown(&mut self, page: PageId, why: Option<Refused>) {
+        self.not_shown.retain(|(of, _)| *of != page);
+        self.not_shown.extend(why.map(|why| (page, why)));
+    }
+
     /// Forgets a page that is gone.
     pub(crate) fn forget(&mut self, page: PageId) {
+        self.set_not_shown(page, None);
         if !self.watched.is_empty() {
             self.stop(|of, _| of == page);
         }

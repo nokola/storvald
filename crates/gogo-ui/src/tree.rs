@@ -154,11 +154,13 @@ impl PlacedTree {
         for (host, node) in dock_seats {
             self.link(*host, *node);
         }
-        // Pass 2: the nodes a seat moved, under their host, in index order.
-        for i in 0..n {
-            let host = seat.get(i).copied().unwrap_or(NO_NODE);
-            if host != NO_NODE && host.index() < n && self.off[i] {
-                self.link(host, NodeId::from_index(i));
+        // Pass 2: the nodes a seat moved, under their host, in the file's
+        // order.
+        for at in 0..n {
+            let node: NodeId = page.node_in_order(at);
+            let host = seat.get(node.index()).copied().unwrap_or(NO_NODE);
+            if host != NO_NODE && host.index() < n && self.off[node.index()] {
+                self.link(host, node);
             }
         }
         // Pass 3: a repeat's live rows, in display order. A row a seat

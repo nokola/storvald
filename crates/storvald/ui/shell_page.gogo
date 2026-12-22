@@ -65,6 +65,11 @@ View shellPage background=$space {
                 // Storvald builds itself from the project named here, and
                 // nothing waits.
                 Label localBuild text="", font_size=12, font_color=$dim, valign=center, visibility=gone
+                // A saved page file of Storvald's own that this window cannot
+                // show: an error in it, which a press opens, or a change that
+                // needs the build.
+                Button pageError .TitleButton, text="", valign=center, visibility=gone, on:activate=PageErrorOpened
+                Label pageWaits text="", font_size=12, font_color=$dim, valign=center, visibility=gone
                 Label building text="Building…", font_size=12, font_color=$dim, valign=center, visibility=gone
                 Button buildFailed .TitleButton, text="Build failed", valign=center, visibility=gone, on:activate=BuildFailedOpened
                 Button openBeside .TitleButton, text="Open beside", valign=center, visibility=gone, on:activate=OpenedBeside

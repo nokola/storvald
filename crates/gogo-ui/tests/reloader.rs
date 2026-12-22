@@ -77,14 +77,14 @@ fn a_page_opened_after_an_edit_shows_the_edit() {
 
     // A file that cannot be shown: the page as built, and its first
     // refresh says why.
-    kit.edit("page.gogo", "Button go", "Rectangle extra\n        Button go");
+    kit.edit("page.gogo", "Button go", "Check go");
     let mut page: Page = reload.open(kit.built("page.gogo"));
     let mut rt = Runtime::new(&page);
     assert_eq!(title_color(&page, &rt), RED, "the page as built");
     let refused: Refused = reload.refresh(&mut page, &mut rt).unwrap_err();
     assert_eq!(refused.file, "page.gogo");
-    assert!(matches!(refused.why, Why::Shape(ShapeChange::Count { .. })), "{refused}");
-    assert!(refused.to_string().starts_with("page.gogo: node count changed") && refused.to_string().contains("needs a rebuild"), "{refused}");
+    assert!(matches!(refused.why, Why::Shape(ShapeChange::Node { .. })), "{refused}");
+    assert!(refused.to_string().starts_with("page.gogo: node 3 changed (Button `go` -> Check `go`)") && refused.to_string().contains("needs a rebuild"), "{refused}");
 }
 
 /// A host that makes its pages with `Page::from_static`, in many places,

@@ -42,11 +42,12 @@ macro_rules! id_newtype {
             }
 
             /// Every id from `from` up to (not including) `to`, in order. The
-            /// arena's one contiguous run that IS a subtree is a clone's
-            /// (`Cloned::ids`), so this stays private to the arena's own code;
-            /// the macro stamps it on every id kind, only `NodeId` uses it.
+            /// arena's one contiguous run that IS a subtree is a template's and
+            /// its clones' (`Cloned::ids`), so this stays with the arena's own
+            /// code; the macro stamps it on every id kind, only `NodeId` uses
+            /// it.
             #[allow(dead_code)]
-            fn range(from: $name, to: $name) -> impl DoubleEndedIterator<Item = $name> + ExactSizeIterator + Clone {
+            pub(crate) fn range(from: $name, to: $name) -> impl DoubleEndedIterator<Item = $name> + ExactSizeIterator + Clone {
                 (from.0..to.0).map($name)
             }
 
@@ -2768,7 +2769,9 @@ pub struct Node {
     /// nodes by string path.
     pub widget: StrId,
     pub parent: NodeId,
-    /// Direct children: first index and count (contiguous).
+    /// Direct children: first index and count (contiguous). On a page a hot
+    /// reload gave other nodes, a place in its list of children
+    /// (`crate::reshape`): read through `Page::children`.
     pub children: (u32, u32),
     /// One past the last id `Page::clone_subtree` copies for this node
     /// (`SubtreeEnd`: readable in this module only). Its two users are the
@@ -3317,6 +3320,11 @@ pub struct Page {
     pub file_nodes: u32,
     /// Which file the page follows in a hot reload (`reload::Reloader`).
     pub follows: crate::reload::Follows,
+    /// What a page keeps whose file gained, lost or moved nodes while the
+    /// page runs (`crate::reshape`); `None` on every other page, whose nodes
+    /// are numbered in the file's order.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) reshaped: Option<Box<crate::reshape::Reshaped>>,
     /// The draw commands code wrote for the page's `Surface
     /// draw=commands` nodes, one list per Surface that has some
     /// (`Page::surface_commands`). Empty on a page as built.
@@ -3574,9 +3582,8 @@ pub const KEYS_ENTER: u8 = 4;
 pub const KEYS_SPACE: u8 = 8;
 
 /// The walk `Page::descendants` runs: down to the first declared child,
-/// else across to the next declared sibling (`children` is one range, so
-/// that is `id + 1` while inside the parent's range), else up by the
-/// declared parent until a sibling is found or the root is reached.
+/// else across to the next declared sibling (`Page::child_after`), else up
+/// by the declared parent until a sibling is found or the root is reached.
 pub struct Descendants<'a> {
     page: &'a Page,
     root: NodeId,
@@ -3591,19 +3598,15 @@ impl Iterator for Descendants<'_> {
         if c == NO_NODE {
             return None;
         }
-        let nodes = &self.page.nodes;
-        let (first, count) = nodes[c].children;
-        let mut succ = if count > 0 { NodeId(first) } else { NO_NODE };
+        let mut succ: NodeId = self.page.first_child(c);
         let mut n = c;
         while succ == NO_NODE && n != self.root {
-            let p = nodes[n].parent;
+            let p = self.page.nodes[n].parent;
             if p == NO_NODE {
                 break;
             }
-            let (pf, pc) = nodes[p].children;
-            if n.0 + 1 >= pf && n.0 + 1 < pf + pc {
-                succ = NodeId(n.0 + 1);
-            } else {
+            succ = self.page.child_after(p, n);
+            if succ == NO_NODE {
                 n = p;
             }
         }
@@ -3612,7 +3615,7 @@ impl Iterator for Descendants<'_> {
     }
 }
 
-/// The nodes `Page::clone_subtree` appended: one contiguous run of ids,
+/// The nodes `Page::clone_subtree` made: one contiguous run of ids,
 /// the root first, then the copied body in the template's order. The
 /// arena's only range that IS a subtree — the runtime seats a fresh row
 /// through it (renames, drivers, per-row anims) instead of an ancestor's
@@ -3690,6 +3693,8 @@ impl Page {
             slices: std::borrow::Cow::Borrowed(s.slices),
             file_nodes: s.nodes.len() as u32,
             follows: crate::reload::Follows::of_built(s),
+            #[cfg(feature = "hot-reload")]
+            reshaped: None,
             surface_lists: Vec::new(),
             documents: Vec::new(),
             fields: Vec::new(),
@@ -4174,13 +4179,14 @@ impl Page {
         }
     }
 
-    /// Appends a copy of `src`'s subtree at the arena's end — a repeat
+    /// Adds a copy of `src`'s subtree at the arena's end — a repeat
     /// slot cloned from the template. Whens are copied per slot (a
     /// child-aimed response must watch the SLOT's nodes, not the
     /// template's); props and handlers are shared — a slot's bound
     /// values live in the Runtime's write layer, never in the arena.
     /// Node ids only ever grow: a freed slot is reused, never removed,
-    /// so no id ever re-means.
+    /// so no id ever re-means. A hot reload that gave the page other nodes
+    /// makes its rows again at the ids they had (`Page::land_next_row_at`).
     ///
     /// The copy is the range `src..subtree_end` moved whole, so every
     /// node keeps its offset from the root (`RepeatNames::at` and the bind
@@ -4191,7 +4197,7 @@ impl Page {
     pub fn clone_subtree(&mut self, src: NodeId) -> Cloned {
         let end: NodeId = NodeId(self.nodes[src].subtree_end.0);
         debug_assert!((src.0 + 1..end.0).all(|i| self.is_under(NodeId(i), src)), "a repeat template's range holds a node outside its subtree — `place_children` must place the template last and lay it out first");
-        let base: NodeId = NodeId::from_index(self.nodes.len());
+        let base: NodeId = self.next_row_root();
         let delta: u32 = base.0 - src.0;
         let shift = |n: NodeId| NodeId(n.0 + delta);
         for i in src.0..end.0 {
@@ -4200,7 +4206,7 @@ impl Page {
             if i != src {
                 n.parent = shift(n.parent);
             }
-            n.children.0 += delta;
+            n.children = self.children_of_copy(n.children, delta);
             n.subtree_end = SubtreeEnd(n.subtree_end.0 + delta);
             let (w0, wc) = n.whens;
             let nw0 = self.whens.len() as u32;
@@ -4212,7 +4218,7 @@ impl Page {
                 self.whens.push(w);
             }
             n.whens = (nw0, wc);
-            self.nodes.push(n);
+            self.put_node(shift(i), n);
         }
         // A cloned control root declares the same states as its template
         // (a control inside a repeat row keeps its `set_custom` gate).
@@ -4277,6 +4283,46 @@ impl Page {
         let slides: Vec<PropTransition> = self.prop_transitions.iter().filter(|t| t.node >= src && t.node < end).map(|t| PropTransition { node: shift(t.node), ..*t }).collect();
         self.prop_transitions.extend(slides);
         Cloned { root: base, end: NodeId(base.0 + (end.0 - src.0)) }
+    }
+
+    /// Whether a hot reload gave the page other nodes than it was built
+    /// with (`crate::reshape`): they are not numbered in the file's order
+    /// then, and some numbers are free. Never without the cargo feature
+    /// `hot-reload`.
+    #[inline]
+    pub(crate) fn is_reshaped(&self) -> bool {
+        #[cfg(feature = "hot-reload")]
+        {
+            self.reshaped.is_some()
+        }
+        #[cfg(not(feature = "hot-reload"))]
+        {
+            false
+        }
+    }
+
+    /// Has the next row made (`clone_subtree`) land at `root`, the free
+    /// place of the row a hot reload makes again. Nothing on a page with the
+    /// nodes it was built with, whose rows land one after the other.
+    pub(crate) fn land_next_row_at(&mut self, root: NodeId) {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &mut self.reshaped {
+            reshaped.next_row = Some(root);
+        }
+        #[cfg(not(feature = "hot-reload"))]
+        {
+            let _ = root;
+        }
+    }
+
+    /// Puts the tables that are searched by an instance's root in the order
+    /// of the roots.
+    ///
+    /// Needed once a hot reload has made the rows again on the numbers they
+    /// had: they were listed after nodes with larger numbers.
+    pub(crate) fn sort_instances(&mut self) {
+        self.widget_arrangements.sort_by_key(|entry| entry.root);
+        self.widget_anims.sort_by_key(|entry| entry.root);
     }
 
     /// The arrangements entry of the widget instance rooted at `root`;
@@ -4349,10 +4395,77 @@ impl Page {
         self.nodes.iter().position(|n| n.name != NO_STR && self.str(n.name) == name).map(NodeId::from_index)
     }
 
-    /// The direct children of `id`, in order (one contiguous arena run).
+    /// The direct children of `id`, in the file's order.
+    #[inline]
     pub fn children(&self, id: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + ExactSizeIterator + Clone {
         let (first, count) = self.nodes[id].children;
-        (first..first + count).map(NodeId::new)
+        (first..first + count).map(|at| self.child_at(at))
+    }
+
+    /// The child a place in `Node::children` names: the node of that number,
+    /// for the children of a node lie side by side. On a page a hot reload
+    /// gave other nodes, the one its list of children has there.
+    #[inline]
+    fn child_at(&self, at: u32) -> NodeId {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &self.reshaped {
+            return reshaped.children[at as usize];
+        }
+        NodeId(at)
+    }
+
+    /// The first child of `id`; `NO_NODE` for one with none.
+    #[inline]
+    fn first_child(&self, id: NodeId) -> NodeId {
+        let (first, count) = self.nodes[id].children;
+        if count > 0 { self.child_at(first) } else { NO_NODE }
+    }
+
+    /// The child of `parent` written after `child`; `NO_NODE` when `child`
+    /// is its last one, or a row (`children` does not list rows).
+    #[inline]
+    fn child_after(&self, parent: NodeId, child: NodeId) -> NodeId {
+        let (first, count) = self.nodes[parent].children;
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &self.reshaped {
+            let run: &[NodeId] = &reshaped.children[first as usize..(first + count) as usize];
+            return run.iter().position(|node| *node == child).and_then(|at| run.get(at + 1)).copied().unwrap_or(NO_NODE);
+        }
+        if child.0 + 1 >= first && child.0 + 1 < first + count { NodeId(child.0 + 1) } else { NO_NODE }
+    }
+
+    /// The root `clone_subtree` gives its next copy: past the last node.
+    #[inline]
+    fn next_row_root(&mut self) -> NodeId {
+        #[cfg(feature = "hot-reload")]
+        if let Some(root) = self.reshaped.as_mut().and_then(|reshaped| reshaped.next_row.take()) {
+            return root;
+        }
+        NodeId::from_index(self.nodes.len())
+    }
+
+    /// The `Node::children` of a copy that lies `delta` ids after its
+    /// template.
+    #[inline]
+    fn children_of_copy(&mut self, (first, count): (u32, u32), delta: u32) -> (u32, u32) {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &mut self.reshaped {
+            return reshaped.copy_children((first, count), delta);
+        }
+        (first + delta, count)
+    }
+
+    /// Puts a node of a copy at `id`: the arena's end, or the free place of
+    /// the row a hot reload makes again.
+    #[inline]
+    fn put_node(&mut self, id: NodeId, node: Node) {
+        #[cfg(feature = "hot-reload")]
+        if id.index() < self.nodes.len() {
+            self.nodes[id] = node;
+            return;
+        }
+        debug_assert_eq!(id.index(), self.nodes.len(), "a copy lands at the arena's end");
+        self.nodes.push(node);
     }
 
     /// True when the file gives `node` a body: a child that is no Popup and no
@@ -4364,7 +4477,7 @@ impl Page {
     #[inline]
     pub fn has_body(&self, node: NodeId) -> bool {
         let (first, count) = self.nodes[node].children;
-        count > 0 && (self.popups.is_empty() || (first..first + count).any(|child| !matches!(self.nodes[child as usize].kind, Kind::Popup | Kind::Menu)))
+        count > 0 && (self.popups.is_empty() || (first..first + count).any(|at| !matches!(self.nodes[self.child_at(at)].kind, Kind::Popup | Kind::Menu)))
     }
 
     /// Every node id in arena order.
@@ -4372,16 +4485,41 @@ impl Page {
         (0..self.nodes.len()).map(NodeId::from_index)
     }
 
+    /// The node at place `at` of the file's order: the nodes as the file
+    /// declares them, then the rows made since. It is the order of the
+    /// numbers, but on a page a hot reload gave other nodes: a new one is
+    /// numbered after all others, wherever the file has it.
+    ///
+    /// Needed where the order shows: a Tree's written rows, the nodes in one
+    /// seat, the moves of nodes inside each other.
+    #[inline]
+    pub(crate) fn node_in_order(&self, at: usize) -> NodeId {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &self.reshaped && let Some(node) = reshaped.order.get(at) {
+            return *node;
+        }
+        NodeId::from_index(at)
+    }
+
+    /// The place of `node` in the file's order (`node_in_order`).
+    #[inline]
+    pub(crate) fn place_in_order(&self, node: NodeId) -> usize {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &self.reshaped && let Some(at) = reshaped.places.get(node.index()) {
+            return *at as usize;
+        }
+        node.index()
+    }
+
     /// Every node under `id` in the DECLARED tree (the file's nesting),
     /// parents before children, `id` itself left out. A walk over the
-    /// `children` ranges and the `declared_parent` links — no stack, no
+    /// `children` and the `declared_parent` links — no stack, no
     /// allocation — and never an index range: the arena is children-first,
     /// so `id+1..subtree_end` holds later siblings too (todo-bugs.md B37).
     /// A repeat's cloned rows are not declared under it (`children` does
     /// not list them); the placed walk is `Resolved::tree`.
     pub fn descendants(&self, id: NodeId) -> Descendants<'_> {
-        let (first, count) = self.nodes[id].children;
-        Descendants { page: self, root: id, cur: if count > 0 { NodeId(first) } else { NO_NODE } }
+        Descendants { page: self, root: id, cur: self.first_child(id) }
     }
 
     /// The compiler's close of a placed subtree: `id`'s body is complete

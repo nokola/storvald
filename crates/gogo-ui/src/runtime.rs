@@ -1616,8 +1616,8 @@ impl Runtime {
             rows_given: Vec::new(),
             tree_levels: Vec::new(),
             tree_rows: Vec::new(),
-            tree_written: page
-                .node_ids()
+            tree_written: (0..page.nodes.len())
+                .map(|at| page.node_in_order(at))
                 .filter(|row| page.nodes[*row].kind == Kind::TreeItem && page.nodes[*row].name != NO_STR)
                 .filter_map(|row| {
                     let tree: NodeId = page.declared_parent(row);
@@ -1722,7 +1722,8 @@ impl Runtime {
     }
 
     /// A runtime for `new_page` — a fresh compile of this page's source
-    /// that declares the same node list (`reload::same_shape`) — carrying
+    /// that declares the same node list (`reload::same_shape`), or one whose
+    /// nodes got this page's numbers (`crate::reshape`) — carrying
     /// THIS runtime's state, so a hot reload lands on the same screen in
     /// the same state: the locale and safe insets, every scroll offset,
     /// every node's state bits, the theme variant and screen words, the
@@ -1927,8 +1928,10 @@ impl Runtime {
         rt.epx_per_dp = *epx_per_dp;
         rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
-        rt.scroll = scroll.clone();
-        rt.states = states.clone();
+        // By number. A node past them, one the file gained, starts as the
+        // file says.
+        rt.scroll[..scroll.len()].copy_from_slice(scroll);
+        rt.states[..states.len()].copy_from_slice(states);
         // After the states: an item may set one (`selected=$item.done`).
         rt.refill_rows(new_page, pools)?;
         rt.variant = reintern(old_page, new_page, *variant);
@@ -2004,7 +2007,9 @@ impl Runtime {
         rt.close_menu();
         rt.menu = None;
         rt.pane_sizes = pane_sizes.clone();
-        rt.list_sel = list_sel.clone();
+        // A node that is gone from the file left its number to nobody.
+        let is_there = |node: NodeId| -> bool { new_page.nodes[node].kind == old_page.nodes[node].kind };
+        rt.list_sel = list_sel.iter().filter(|(list, ..)| is_there(*list)).cloned().collect();
         // A Tree keeps its open rows; the next `tick` folds the rows by
         // them (the states above hold each row's side already).
         rt.tree_open = tree_open.clone();
@@ -2022,7 +2027,7 @@ impl Runtime {
         }
         // A Tabs keeps its pick, and the picked tab its place on top:
         // rows keep their numbers, and the states above hold the pick.
-        rt.tab_picks = tab_picks.clone();
+        rt.tab_picks = tab_picks.iter().filter(|pick| is_there(pick.tabs)).cloned().collect();
         rt.raised.retain(|(node, _)| new_page.nodes[*node].kind != Kind::Tab);
         for pick in &rt.tab_picks {
             if pick.row != NO_NODE && pick.row.index() < new_page.nodes.len() {
@@ -2071,10 +2076,21 @@ impl Runtime {
         for (root, pi) in made {
             let repeat: NodeId = pools[pi].repeat;
             let info: RepeatInfo = *new_page.repeats.iter().find(|r| r.node == repeat).expect("found above");
+            new_page.land_next_row_at(root);
             self.grow_pool(new_page, pi, &info);
             if self.pools[pi].slots.last() != Some(&root) {
                 return Err(Why::Shape(ShapeChange::Row { repeat: name_of(repeat) }));
             }
+        }
+        if new_page.is_reshaped() {
+            // The rows filled free places among the nodes this runtime was
+            // made over: made again, it knows them as it would any other. Its
+            // templates were compared before (`reshape::numbered_as`).
+            new_page.sort_instances();
+            let pools: Vec<Pool> = std::mem::take(&mut self.pools);
+            *self = Runtime::new(new_page);
+            self.pools = pools;
+            return Ok(());
         }
         if new_page.nodes.len() != old_page.nodes.len() {
             return Err(Why::Shape(ShapeChange::Count { old: old_page.nodes.len(), new: new_page.nodes.len() }));

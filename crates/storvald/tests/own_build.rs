@@ -16,17 +16,18 @@ use storvald::home_page::HomePage;
 use storvald::own_build::Built;
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
-use storvald::ui::{settings_page, what_changed_page};
+use storvald::ui::{file_page, settings_page, what_changed_page};
 use storvald::update::OwnProgram;
 use storvald::what_changed_page::WhatChangedPage;
 use storvald::{AppState, Start};
 use turbodot::gogo::input::{Key, Mods};
 use turbodot::gogo::{NodeId, NodeName, PointEpx, RectEpx};
-use turbodot::prelude::{Epx, PageUi};
+use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{FilesAsk, PlatformAsk, Program, TitleBarPart};
 
 /// Nodes of the settings page, and of the page of what changed.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
+const FILE: file_page::Names = file_page::NAMES;
 const CHANGED: what_changed_page::Names = what_changed_page::NAMES;
 
 /// Storvald's build, as a test says it goes.
@@ -128,6 +129,14 @@ fn text(program: &Program<AppState>, node: NodeId) -> String {
     window.text_of(node).unwrap_or_default().to_string()
 }
 
+/// The text selected in the open file at `path`, when its page has one.
+fn selected_in(program: &Program<AppState>, path: &str) -> Option<String> {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+    let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+    let places = file.runtime.selected_places(FILE.code)?;
+    file.runtime.source_of(FILE.code).map(|text| text[places.start.0..places.end.0].to_string())
+}
+
 fn press(program: &mut Program<AppState>, node: impl NodeName) {
     let at: PointEpx = program.ui().layout().expect("laid out").rect(node).center();
     tap_at(program, at);
@@ -207,7 +216,11 @@ fn a_failed_build_opens_in_a_terminal() {
 /// are there, and each save of one at once, before any build: in a release
 /// build too, which followed no page file at its start.
 ///
-/// Red when the window keeps the pages it was built with.
+/// A box the build does not have shows as well; a file with an error, and one
+/// whose change needs the build, say so in the title bar.
+///
+/// Red when the window keeps the pages it was built with, or says nothing of
+/// a save it does not show.
 #[test]
 fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
@@ -235,6 +248,34 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     assert_eq!(text(&program, SHELL.beside_note), "Changed before", "the file as it is when the sources open");
     std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Saved after\"")).expect("a save");
     until(&mut program, |program| text(program, SHELL.beside_note) == "Saved after");
+
+    // A box that no build has shows too, and every box the code knows goes on.
+    let label: &str = "                Label building text=";
+    assert!(as_built.contains(label));
+    std::fs::write(&shell, as_built.replace(label, &format!("                Label added text=\"Added\"\n{label}"))).expect("a save");
+    until(&mut program, |program| program.ui().page.find("added").is_some());
+    frame(&mut program);
+    let added: NodeId = program.ui().page.find("added").expect("the new box");
+    assert!(shows(&program, added) && !shows(&program, SHELL.page_error) && !shows(&program, SHELL.page_waits));
+    assert_eq!(text(&program, SHELL.beside_note), "Test window");
+
+    // An error says where it is, and a press opens the file there.
+    std::fs::write(&shell, as_built.replace(label, "                Label building texxt=")).expect("a save");
+    until(&mut program, |program| shows(program, SHELL.page_error));
+    assert_eq!(text(&program, SHELL.page_error), "Error in shell_page.gogo");
+    assert!(shows(&program, added), "the window as it was before");
+    press(&mut program, SHELL.page_error);
+    let path: String = format!("{}/shell_page.gogo", storvald::own_build::PAGE_FILES);
+    until(&mut program, |program| page(program).open_files().contains(&path));
+    until(&mut program, |program| selected_in(program, &path).is_some_and(|text| text.contains("texxt=")));
+
+    // A change the program has to be built for says when it shows.
+    std::fs::write(&shell, as_built.replace("ChildPage content", "ChildPage another")).expect("a save");
+    until(&mut program, |program| shows(program, SHELL.page_waits));
+    assert_eq!((text(&program, SHELL.page_waits).as_str(), shows(&program, SHELL.page_error)), ("shell_page.gogo shows after Update", false));
+    std::fs::write(&shell, &as_built).expect("a save");
+    until(&mut program, |program| !shows(program, SHELL.page_waits));
+    assert!(program.ui().page.find("added").is_none());
 }
 
 /// Storvald's sources, open while updates come from another place, are not

@@ -25,13 +25,22 @@
 //! compiler, so the linker leaves the compiler out of the program. The
 //! host writes the same code for both.
 //!
-//! What a reload cannot change, each refused with its line:
-//! - the node list of a built page (a node added, removed or renamed):
-//!   the host's code names nodes by numbers fixed at build (`NAMES`);
-//! - a handler name the page did not have, or one whose value changed,
-//!   and the wiring of a widget with code's signals: the host's code
-//!   matches the `Handler` it was built with, and the routing to a
-//!   widget's code is written at build;
+//! A node added, removed or moved in the file shows at once, and every
+//! node keeps the number the host's code knows it by (`NAMES`,
+//! `crate::reshape`). A handler name the program has no code for is let
+//! through: its press does nothing until the program is built again.
+//!
+//! What a reload cannot change, each refused with its reason:
+//! - a node gone that the host's code holds more of than its number (a
+//!   list, a slider, a Surface, a child page's box), and a named one that
+//!   is of another kind or another widget now;
+//! - the nodes of a `repeat`'s row: the code finds a row's parts by their
+//!   place in it;
+//! - a Tab or a Radio added to a Tabs or a `choice` the code knows, or
+//!   moved in it, and the panes of a Dock: the code reads a pick as the enum
+//!   it was built with;
+//! - the wiring of a signal (of a widget with code, a child page, the
+//!   backdrop's page): the routing to it is written at build;
 //! - a widget's `code` line added, taken out or changed: the program has
 //!   the routing its build wrote for each widget's code, and no other;
 //! - a `/key`, a `res://` picture or an `atlas` line the app was not built
@@ -285,6 +294,26 @@ pub enum ShapeChange {
     /// Needed because the program's code was built to hear that page's
     /// signals: the line would hear nothing.
     BackdropPage,
+    /// The node `name` is gone, and the program's code holds more of it than
+    /// its number: a list's rows, a slider's value, a picture it draws.
+    ///
+    /// Needed because the code goes on calling for it.
+    Gone { kind: Kind, name: String },
+    /// `name` is an instance of another widget than before.
+    ///
+    /// Needed because the program's code names its parts, which were those
+    /// of the widget before.
+    Widget { name: String, old: String, new: String },
+    /// The Tab `tab` was added to a Tabs, or sits at another place in it.
+    ///
+    /// Needed because the program's code reads a pick as the enum of the
+    /// tabs it was built with: it has no variant for one more, and a press
+    /// on a moved one would come as another tab's.
+    Tab { tab: String },
+    /// The Dock `name` holds other panes or groups.
+    ///
+    /// Needed because the layout a person made is kept by them.
+    Dock { name: String },
 }
 
 impl std::fmt::Display for ShapeChange {
@@ -304,6 +333,11 @@ impl std::fmt::Display for ShapeChange {
             ShapeChange::Backdrop { has_now: true } => write!(f, "the file gained a `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
             ShapeChange::Backdrop { has_now: false } => write!(f, "the file lost its `backdrop` line: the program orders its pages by it when a page opens, so this needs a rebuild"),
             ShapeChange::BackdropBox => write!(f, "the file's `backdrop` line names another box (`in=`): the program finds the backdrop's box when a page opens, so this needs a rebuild"),
+            ShapeChange::Gone { kind, name } if name.is_empty() => write!(f, "a {kind:?} is gone: the program's code holds more of it than its box, so this needs a rebuild"),
+            ShapeChange::Gone { kind, name } => write!(f, "{kind:?} `{name}` is gone: the program's code still asks for it, so this needs a rebuild"),
+            ShapeChange::Widget { name, old, new } => write!(f, "`{name}` is another widget now ({old} -> {new}): the program's code names the parts of the one before, so this needs a rebuild"),
+            ShapeChange::Tab { tab } => write!(f, "Tab `{tab}` was added to a Tabs, or moved in it: the program's code reads a pick as the enum it was built with, so this needs a rebuild"),
+            ShapeChange::Dock { name } => write!(f, "Dock `{name}` holds other panes: the layout a person made is kept by them, so this needs a rebuild"),
             ShapeChange::BackdropPage => write!(f, "the file's `backdrop` line names another page (`page=`): the program's code was built to hear that page's signals, so this needs a rebuild"),
         }
     }
@@ -329,15 +363,39 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
         }
         if a.kind == Kind::Surface {
             let node: NodeId = NodeId::from_index(index);
-            if let (Some(old_draw), Some(new_draw)) = (crate::surface::SurfaceDraw::of(old, node), crate::surface::SurfaceDraw::of(new, node)) && old_draw != new_draw {
-                return Some(ShapeChange::Draw { name: old_name.to_string(), old: old_draw, new: new_draw });
-            }
-            if old.is_depth_surface(node) != new.is_depth_surface(node) {
-                return Some(ShapeChange::Depth { name: old_name.to_string() });
+            if let Err(change) = same_surface(old, node, new, node) {
+                return Some(change);
             }
         }
     }
     None
+}
+
+/// Does the Surface `new_node` of `new` say the `draw=` and the `depth=`
+/// that `old_node` of `old` does?
+pub(crate) fn same_surface(old: &Page, old_node: NodeId, new: &Page, new_node: NodeId) -> Result<(), ShapeChange> {
+    let name = || old.str(old.nodes[old_node].name).to_string();
+    if let (Some(old_draw), Some(new_draw)) = (crate::surface::SurfaceDraw::of(old, old_node), crate::surface::SurfaceDraw::of(new, new_node)) && old_draw != new_draw {
+        return Err(ShapeChange::Draw { name: name(), old: old_draw, new: new_draw });
+    }
+    if old.is_depth_surface(old_node) != new.is_depth_surface(new_node) {
+        return Err(ShapeChange::Depth { name: name() });
+    }
+    Ok(())
+}
+
+/// Does the `page` block of both files say the same about the backdrop?
+pub(crate) fn same_backdrop(old: &Page, new: &Page) -> Result<(), ShapeChange> {
+    if old.has_backdrop != new.has_backdrop {
+        return Err(ShapeChange::Backdrop { has_now: new.has_backdrop });
+    }
+    if old.backdrop_in != new.backdrop_in {
+        return Err(ShapeChange::BackdropBox);
+    }
+    if old.str(old.backdrop_page) != new.str(new.backdrop_page) {
+        return Err(ShapeChange::BackdropPage);
+    }
+    Ok(())
 }
 
 /// Do two pages DECLARE the same node list — count, kinds and names in
@@ -351,15 +409,7 @@ pub(crate) fn first_changed_node(old: &Page, new: &Page, from: usize, to: usize)
 ///
 /// Returns `Err` naming the first node that differs.
 pub fn same_shape(old: &Page, new: &Page) -> Result<(), ShapeChange> {
-    if old.has_backdrop != new.has_backdrop {
-        return Err(ShapeChange::Backdrop { has_now: new.has_backdrop });
-    }
-    if old.backdrop_in != new.backdrop_in {
-        return Err(ShapeChange::BackdropBox);
-    }
-    if old.str(old.backdrop_page) != new.str(new.backdrop_page) {
-        return Err(ShapeChange::BackdropPage);
-    }
+    same_backdrop(old, new)?;
     let (old_count, new_count) = (old.file_node_count(), new.file_node_count());
     if old_count != new_count {
         return Err(ShapeChange::Count { old: old_count, new: new_count });
@@ -393,15 +443,34 @@ pub fn same_handlers(old: &Page, new: &Page) -> Result<(), ShapeChange> {
             return Err(ShapeChange::Handler { what });
         }
     }
-    // The wiring on the roots of widgets with code: a handler whose event
-    // is no input's (a signal's name). A signal wired to an action (`go`,
-    // `toggle`, `play`) is read from the page when it is raised, so any
-    // action may take another's place; a handler name may not.
-    let wiring = |page: &Page, index: usize| -> Vec<String> {
-        let node = &page.nodes[index];
-        page.handlers[node.handlers.0 as usize..(node.handlers.0 + node.handlers.1) as usize]
+    same_wiring(old, new)
+}
+
+/// Is every signal of `new` wired where `old` wires it, on two pages with one
+/// list of nodes?
+///
+/// Returns `Err` naming the first node whose wiring differs.
+fn same_wiring(old: &Page, new: &Page) -> Result<(), ShapeChange> {
+    for node in (0..old.file_node_count().min(new.file_node_count())).map(NodeId::from_index) {
+        same_signals(old, node, new, node)?;
+    }
+    Ok(())
+}
+
+/// Does the node `new_node` of `new` wire its signals where `old_node` of
+/// `old` does? A signal is of a widget with code, of a child page or of the
+/// backdrop's page; its wire is a handler whose event is no input's, on the
+/// instance's root.
+///
+/// Needed because the routing of signals was written at build. One wired to
+/// an action (`go`, `toggle`, `play`) is read from the page when it is
+/// raised, so any action may take another's place; a handler name may not.
+pub(crate) fn same_signals(old: &Page, old_node: NodeId, new: &Page, new_node: NodeId) -> Result<(), ShapeChange> {
+    let wires = |page: &Page, node: NodeId| -> Vec<String> {
+        let (first, count): (u32, u32) = page.nodes[node].handlers;
+        page.handlers[first as usize..(first + count) as usize]
             .iter()
-            .filter(|h| node.widget != crate::page::NO_STR && !crate::compile::is_event_word(page.str(h.event)))
+            .filter(|h| !crate::compile::is_event_word(page.str(h.event)))
             .map(|h| {
                 let target: Option<&str> = match h.action {
                     crate::page::Action::Named(id) | crate::page::Action::Emit(id) => Some(page.str(id)),
@@ -411,12 +480,10 @@ pub fn same_handlers(old: &Page, new: &Page) -> Result<(), ShapeChange> {
             })
             .collect()
     };
-    for index in 0..old.file_node_count().min(new.file_node_count()) {
-        if wiring(old, index) != wiring(new, index) {
-            return Err(ShapeChange::Handler { what: format!("the signals of `{}` are wired another way", old.str(old.nodes[index].name)) });
-        }
+    if wires(old, old_node) == wires(new, new_node) {
+        return Ok(());
     }
-    Ok(())
+    Err(ShapeChange::Handler { what: format!("the signals of `{}` are wired another way", old.str(old.nodes[old_node].name)) })
 }
 
 /// Why a saved file is not on screen.
@@ -474,6 +541,37 @@ pub fn swap(page: &mut Page, runtime: &mut Runtime, mut fresh: Page) -> Result<(
     *runtime = carried;
     *page = fresh;
     Ok(())
+}
+
+/// `page` as a new compile of its file, `fresh`, says it, and `runtime` over
+/// it: what [`Reloader::refresh`] puts on screen for a page the app was built
+/// with. A node the file gained shows, one it lost is gone, and every other
+/// keeps its number, for the program's code.
+///
+/// A handler name the program has no code for is let through: the node that
+/// names it shows, and its press does nothing until the program is built
+/// again.
+///
+/// Returns `Err` when the program's code would not hold for the new page.
+#[cfg(feature = "hot-reload")]
+fn in_step(page: &Page, runtime: &Runtime, fresh: Page) -> Result<(Page, Runtime), Why> {
+    let mut shown: Page = numbered_as(page, fresh).map_err(Why::Shape)?;
+    let runtime: Runtime = runtime.carried_to(page, &mut shown)?;
+    Ok((shown, runtime))
+}
+
+/// `fresh`, a new compile of the file `page` shows, with the numbers of
+/// `page`'s nodes (`in_step`), its rows not made yet.
+#[cfg(feature = "hot-reload")]
+fn numbered_as(page: &Page, fresh: Page) -> Result<Page, ShapeChange> {
+    // A page that shows a text's tasks has nodes among its rows that no file
+    // and no repeat has: their numbers stay free.
+    let has_checks: bool = page.task_tail.nodes.is_empty() && !fresh.task_tail.nodes.is_empty();
+    if !page.is_reshaped() && !has_checks && same_shape(page, &fresh).is_ok() {
+        same_wiring(page, &fresh)?;
+        return Ok(fresh);
+    }
+    crate::reshape::numbered_as(page, fresh)
 }
 
 /// Which file a page follows and which text of it the page shows.
@@ -743,8 +841,8 @@ impl Reloader {
     }
 
     /// The page `built` as its file says NOW, when that file is in the
-    /// sources, compiles and declares the nodes the app was built with;
-    /// else the page as built. A page opened this way follows its file
+    /// sources and the program's code holds for it (`refresh`); else the
+    /// page as built. A page opened this way follows its file
     /// (`refresh`).
     ///
     /// Needed so a page opened after an edit shows the edit, not the page
@@ -788,10 +886,12 @@ impl Reloader {
     /// swaps the page in. When nothing changed since the last call it
     /// costs one number compare, so a host may call it every frame.
     ///
-    /// A page of a built app keeps its node list (the code's `NAMES` are
-    /// numbers into it); a page handed over with `follow` may change in
-    /// any way, and starts fresh when its node list changed — the host
-    /// then writes again what its code writes.
+    /// In a page of a built app a node the file gained shows and one it
+    /// lost is gone, and every node keeps its number (the code's `NAMES`
+    /// are numbers); see the module's words for what is refused. A page
+    /// handed over with `follow` may change in any way, and starts fresh
+    /// when its node list changed — the host then writes again what its
+    /// code writes.
     ///
     /// Returns `Ok(true)` when the page shows its file again after this
     /// call (a new page is in, or the file went back to what the page
@@ -820,7 +920,7 @@ mod live {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
-    use super::{BuildTables, Follows, Refused, Sources, TextStamp, Why, compile_against, same_shape, swap};
+    use super::{BuildTables, Follows, Refused, Sources, TextStamp, Why, compile_against, in_step, numbered_as, same_shape};
     use crate::compile::{CompileOptions, compile_with};
     use crate::diag::{Severity, has_errors};
     use crate::page::{BehaviorSpec, Page, StaticPage};
@@ -1096,10 +1196,11 @@ mod live {
                 return page;
             }
             let stamp: u64 = self.compile(at, now);
-            if let Some((_, Ok(fresh))) = &self.files[at].latest && same_shape(&page, fresh).is_ok() {
-                let mut fresh: Page = fresh.clone();
-                fresh.follows = Follows { file, text: stamp, seen: count, ..page.follows };
-                return fresh;
+            if let Some((_, Ok(fresh))) = &self.files[at].latest
+                && let Ok(mut shown) = numbered_as(&page, fresh.clone())
+            {
+                shown.follows = Follows { file, text: stamp, seen: count, ..page.follows };
+                return shown;
             }
             // The file cannot be shown: the page as built, and its next
             // `refresh` says why.
@@ -1163,17 +1264,17 @@ mod live {
                 }
                 None => return Ok(false),
             };
-            let swapped: Result<(), Why> = if is_built || same_shape(page, &fresh).is_ok() {
-                swap(page, runtime, fresh)
+            let shown: Result<(Page, Runtime), Why> = if is_built || same_shape(page, &fresh).is_ok() {
+                in_step(page, runtime, fresh)
             } else {
                 // A page the host compiled itself, with another node
                 // list: no number is fixed, so it starts fresh.
-                *runtime = Runtime::new(&fresh);
-                *page = fresh;
-                Ok(())
+                let started: Runtime = Runtime::new(&fresh);
+                Ok((fresh, started))
             };
-            match swapped {
-                Ok(()) => {
+            match shown {
+                Ok(shown) => {
+                    (*page, *runtime) = shown;
                     page.follows = Follows { file: follows.file, text: stamp, seen: count, is_refused: false, built_at: follows.built_at };
                     Ok(true)
                 }

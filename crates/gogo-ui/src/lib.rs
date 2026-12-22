@@ -50,6 +50,8 @@ pub mod prop;
 mod placement;
 pub mod reload;
 pub mod repeat;
+#[cfg(feature = "hot-reload")]
+mod reshape;
 pub mod rich;
 mod row_window;
 pub mod runtime;

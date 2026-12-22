@@ -63,7 +63,7 @@ started again.
 | UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, a choice since UP14 | DESIGN | close Storvald, build in another program, start it again |
 | UP6: Terminals and Claude's sessions outlive the window | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a restart ends the very Claude that made the change |
 | UP7: Skills and rules update by themselves, while Storvald runs | P2 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, first set published; PENDING in the entry | DESIGN | a better skill waits for a new program |
-| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> half SHIPPED 2026-12-20; boxes added: A DECIDED, to build next | DESIGN | a button added to a page needs a build |
+| UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> boxes added and removed SHIPPED 2026-12-21; PENDING: a list's row, a new picture | DESIGN | a button added to a page needs a build |
 | UP9: Nobody else can send you an update, and a bad one can be undone | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20 (signed, Go back); certificate LATER | DESIGN | who takes over the download runs a program on every PC |
 | UP10: Rust that changes with no restart: the ways, and why not now | P3 | <span style='color:orange'>LATER</span> PROPOSED | DESIGN | a change to Rust code costs the seconds of a build |
 | UP11: The order to build it in | P1 | <span style='color:red'>TODO</span> PROPOSED | DESIGN | — |
@@ -564,6 +564,28 @@ started again.
         box; rows on screen stay; FanRust's tests at the pin.
       - Says why a save cannot show where the person sees it (today a console
         a release build has none of): the title bar's note, B's half.
+  - SHIPPED (2026-12-21): A, as planned (`gogo-ui/src/reshape.rs`). A box
+    added, removed or moved shows at once and keeps its number; one that comes
+    back gets its old number and what code wrote on it. Also allowed: a box of
+    one plain kind turned into another (a Column into a Row), a new handler
+    name (its press does nothing until Update), a new choice, Tabs or widget
+    instance of the page's own. The page keeps the file's order for what reads
+    it (`Page::node_in_order`): found by gogo's whole suite run with every
+    page's boxes numbered in other orders, where the tools in a toolbar's "…"
+    list came in number order, and by reading, where moves and scales of boxes
+    inside each other add up in number order. Proved by about 2,900 random
+    edits of Storvald's own pages, each shown as a new build of the file draws
+    it, box for box and under the mouse. A page that shows a text's tasks now
+    takes a save (its Checks used to refuse it). The title bar says why a save
+    of Storvald's own page file cannot show: **Error in <file>** opens the file
+    at its line; **<file> shows after Update** for a change that needs the
+    build (`host.files.page_file_not_shown` in TurboDot). Checks:
+    `tests/reshape.rs` (13), `storvalds_page_files_show_as_saved_once_its_sources_are_open`.
+    PENDING - a box added to or taken from a list's row (refused: code finds
+    a row's parts by their distance from its first box, so each row would need
+    a second run of numbers for its new boxes); a new picture (the third point
+    above). The preview of a `.gogo` file keeps state only when the boxes are
+    the same, as before: it finds lines by box number.
 
 - P1 · <span style='color:red'>TODO</span> · **UP9: Nobody else can send you an update, and a bad one can be undone.**
   - **Signed**: `latest.json` is signed with a key of Storvald's own, and the

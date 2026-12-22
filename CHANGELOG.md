@@ -21,6 +21,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets. Files save by themselves, and typing not saved yet survives a
   restart.
+- **Storvald's own pages** change at each save while its sources are open,
+  boxes added or removed too. The title bar says when a change waits for
+  **Update**, or where an error is.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
   go to its line, try the page on a phone, a tablet or a window.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says

@@ -1192,12 +1192,16 @@ impl<A: App> Program<A> {
                 // Saved file gave page new strings: handler names sit at
                 // other ids.
                 Ok(true) => {
+                    self.files_asks.set_not_shown(id, None);
                     if let Some(object) = self.objects[id.index()].as_mut() {
                         object.read_handler_names(page_ui);
                     }
                 }
                 Ok(false) => {}
-                Err(why) => eprintln!("the saved page cannot be shown, keeping the last one:\n{why}"),
+                Err(why) => {
+                    eprintln!("the saved page cannot be shown, keeping the last one:\n{why}");
+                    self.files_asks.set_not_shown(id, Some(why));
+                }
             }
         }
         // Every page has looked at its file: a save from here on is new

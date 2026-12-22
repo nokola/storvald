@@ -638,8 +638,24 @@ declared (`Page::file_nodes`), the comparison reads those, and the rows
 are made again in the order they were first made, so each keeps its
 number; a keyed row is filled again from the item it held. An atlas is
 taken as built: the build keeps a number for what each `atlas` line said
-and a reload compares, reading no picture. Still a rebuild: a changed
-node list (the code's `NAMES` are numbers into it).
+and a reload compares, reading no picture.
+
+Nodes added, removed and moved (decided 2026-12-20, docs/todo-updates.md
+UP8). A node keeps its number for as long as the page lives
+(`crate::reshape`): the saved file is compiled and each node gets the
+number the same node has on the page, by name, else by place among the
+children of the same parent; a new one gets a number after all others,
+and a gone one leaves its number free. So `NAMES`, the rows, a press
+under way and every table of the runtime stay right with no map that
+every call would go through (about 200 calls, where one missed lands on
+the wrong node). Such a page lists the children of each node
+(`Page::children`), since they no longer lie side by side, and keeps the
+file's order for what reads it (`Page::node_in_order`: the nodes of one
+seat, the moves of nodes inside each other, a Tree's written rows). A
+template of a `repeat` stays one run of numbers, so a row that gains or
+loses a node is still a rebuild. Proved by gogo's whole suite with every
+page's nodes numbered in other orders, and by thousands of random edits
+of Storvald's pages, each shown as a new build of the file draws it.
 
 Kept: `arrangement` (user's call — a `state` unification was proposed and
 declined), snake_case keys, `#RRGGBBAA`, `text="x"/key`, `when` /

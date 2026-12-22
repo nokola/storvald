@@ -3,9 +3,6 @@
 Work on Storvald from inside Storvald: ask Claude for a change, hot reload
 UI changes, quick, in-place update for code changes.
 
-> Being built ([docs/todo-updates.md](docs/todo-updates.md)): a box added or
-> removed in a `.gogo` file shows after **Update**, not at once.
-
 ## Set up
 
 - Rust, with [rustup](https://rustup.rs).
@@ -25,7 +22,8 @@ UI changes, quick, in-place update for code changes.
 - Under **Working on**, press **+ New session** and type your prompt. Claude
   follows the rules in `.claude/`.
 - A `.gogo` file saved in `crates/storvald/ui/` shows at once, a box added
-  or removed too.
+  or removed too. **If the title bar says "shows after Update"**: the change
+  needs the build, which has started.
 - After a change to Rust source code, Claude builds Storvald (8-30 seconds).
   Storvald displays an **Update: 3 changes built** button to update in
   place.
