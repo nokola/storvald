@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 250da37bbc347aa843f793c42cbe61744f880179: instructions by function, 109907 in all.
+# `leave_and_come_back` at commit 4860dc55021da093759b37e6527d21e5bcd4eb61: instructions by function, 109907 in all.
 # A function's own code only: what it calls is counted at the called function.
 10544 _int_free_merge_chunk
 7826 free
