@@ -489,8 +489,11 @@ mod tests {
         assert_eq!(read("Shift+F10"), Ok((Key::F(10), Mods::SHIFT)));
         assert_eq!(read("Ctrl++"), Ok((Key::Char('+'), Mods::CTRL)));
         assert_eq!(read("Alt+Enter"), Ok((Key::Enter, Mods::ALT)));
-        for wrong in ["", "F0", "F25", "Del", "delete", "Cmd+N", "Ctrl+", "N", "Shift+N", "Ctrl+C", "Ctrl+v", "Ctrl+Shift"] {
+        for wrong in ["", "F0", "F25", "Del", "delete", "Cmd+N", "Ctrl+", "N", "Shift+N", "Ctrl+Shift"] {
             assert!(MenuKeys::read(wrong).is_err(), "{wrong}");
+        }
+        for (text, is_the_clipboards) in [("Ctrl+C", true), ("Ctrl+v", true), ("Ctrl+X", true), ("Ctrl+Shift+C", false), ("Alt+C", false), ("Ctrl+N", false)] {
+            assert_eq!(MenuKeys::read(text).expect("it reads").are_the_clipboards(), is_the_clipboards, "{text}");
         }
         assert!(MenuKeys::pressed(Key::Char('n'), Mods::CTRL) == MenuKeys::read("Ctrl+N").expect("it reads"), "a letter has no case");
         assert!(MenuKeys::pressed(Key::Char('n'), Mods::ALT) != MenuKeys::read("Ctrl+N").expect("it reads"));
