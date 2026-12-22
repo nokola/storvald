@@ -1,15 +1,15 @@
-# `dock_drop` at commit 4860dc55021da093759b37e6527d21e5bcd4eb61: instructions by function, 2229623 in all.
+# `dock_drop` at commit 4d10a172d9dbdf962c381c9fa562ef93f2661625: instructions by function, 2229098 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 167187 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_as_written
-124307 __memcmp_avx2_movbe
+124321 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
 119370 __memcpy_avx_unaligned_erms
 47158 gogo_ui::draw::walk'2
-43676 <gogo_ui::tree::PlacedTree>::build
+43100 <gogo_ui::tree::PlacedTree>::build
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 28505 gogo_ui::runtime::resolve_into::{closure#47}
 23527 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
@@ -28,8 +28,8 @@
 5528 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::retain::<<gogo_ui::runtime::Runtime>::clear_prop_by_id::{closure#0}>
 5080 <gogo_ui::layout::Lay>::show_all
 5000 <gogo_ui::tree::PlacedTree>::write_paint_order
+4340 <gogo_ui::layout::Lay>::inner_inset
 4323 __memset_avx2_unaligned_erms
-4278 <gogo_ui::layout::Lay>::inner_inset
 4255 <gogo_ui::layout::Lay>::size_at_flag'2
 4112 <gogo_ui::layout::Lay>::place_stack'2
 3868 <gogo_ui::layout::Lay>::size_at_flag
@@ -44,7 +44,7 @@
 1787 gogo_ui::draw::walk
 1755 <gogo_ui::layout::Lay>::content_min
 1732 gogo_ui::runtime::settle_seats
-1680 <gogo_ui::layout::LayoutCache>::full
+1679 <gogo_ui::layout::LayoutCache>::full
 1654 gogo_ui::layout::star_split
 1404 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 1344 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -100,10 +100,10 @@
 280 floorf
 280 gogo_ui::font_style::split_style
 258 gogo_ui::layout::list_is_row
-252 gogo_ui::draw::text_align
 250 <gogo_ui::runtime::Runtime>::dock_tabs
 249 <gogo_ui::runtime::Runtime>::pool_of
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+240 gogo_ui::draw::text_align
 231 free
 229 <gogo_ui::input::Input>::tick
 217 gogo_ui::draw::push_shown
@@ -111,6 +111,7 @@
 214 <gogo_ui::dock::Dock>::least
 214 <gogo_ui::runtime::Runtime>::show_rows
 213 <gogo_ui::input::Input>::tell_kept
+206 <gogo_ui::draw::DrawCache>::remember
 206 malloc
 205 gogo_ui::runtime::find_rule
 204 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::narrowest_wrap
@@ -121,7 +122,6 @@
 188 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 177 <alloc::vec::splice::Splice<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>> as core::ops::drop::Drop>::drop
 164 <turbodot::pages::PageUi>::frame
-161 <gogo_ui::draw::DrawCache>::remember
 156 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::list_seats::{closure#0}>
 149 <gogo_ui::layout::LayoutCache>::run
 147 gogo_ui::draw::walk::{closure#2}
@@ -155,13 +155,12 @@
 76 <gogo_ui::runtime::Runtime>::drop_in_dock
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
 72 <alloc::raw_vec::RawVec<char>>::grow_one
+72 <gogo_ui::input::Input>::touch
 70 <gogo_ui::runtime::Runtime>::picked_tab_row::<gogo_ui::page::NodeId>
 69 <turbodot::pages::PageStack>::next_autorepeats
-68 <gogo_ui::input::Input>::touch
 67 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>
 62 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements
-61 <gogo_ui::layout::LookCopy>::take
 61 gogo_ui::runtime::compose_anim
 60 <gogo_ui::dock::Dock>::note_use
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
