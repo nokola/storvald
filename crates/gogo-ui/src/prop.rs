@@ -645,6 +645,7 @@ keys! {
     FONT_COLOR: Color_Straight_Srgb_4xU8_RGBA = FontColor;
     SELECTION_COLOR: Color_Straight_Srgb_4xU8_RGBA = SelectionColor;
     HIGHLIGHT_COLOR: Color_Straight_Srgb_4xU8_RGBA = HighlightColor;
+    CARET_LINE_COLOR: Color_Straight_Srgb_4xU8_RGBA = CaretLineColor;
     // A picture.
     SOURCE: ImageKey = Source;
     // Pairs of plain numbers.

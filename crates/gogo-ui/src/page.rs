@@ -1425,6 +1425,11 @@ pub enum PropKey {
     /// highlighted (`Runtime::highlight_places`). Unset: the selection's
     /// color at half its strength.
     HighlightColor,
+    /// `caret_line_color=` on a Document that is typed in: the color behind
+    /// each line a caret is on, from its text to the box's right edge. The
+    /// line's number is in the text's own color then. Unset: no line is
+    /// marked.
+    CaretLineColor,
     /// `unused_keys_to=files` on an Input: the List or Tree that takes the
     /// keys the field does not use (Up, Down, Page Up, Page Down), and
     /// picks its rows by them while the field keeps the keyboard.
@@ -1595,6 +1600,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("scroll_past_end", PropKey::ScrollPastEnd),
     ("open_pages_inside", PropKey::OpenPagesInside),
     ("highlight_color", PropKey::HighlightColor),
+    ("caret_line_color", PropKey::CaretLineColor),
     ("unused_keys_to", PropKey::UnusedKeysTo),
     ("multiline", PropKey::Multiline),
     ("commit_on_enter", PropKey::CommitOnEnter),
@@ -1628,7 +1634,7 @@ impl PropKey {
     /// moves alpha alone, and whose anim layer stores `VNum` alphas for
     /// `compose_anim` to put on the ladder's hue.
     pub fn is_color(self) -> bool {
-        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+        matches!(self, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
     }
 
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
@@ -1941,7 +1947,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor, PropKey::CaretLineColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
         Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout]],
@@ -3248,7 +3254,7 @@ pub struct Page {
     /// See `StaticPage::key_claims`.
     pub key_claims: Vec<(NodeId, u8)>,
     /// Every `Popup` of the page, in the file's order, then those of
-    /// rows cloned since.
+    /// rows cloned since. A Toolbar's list comes before what its tools open.
     ///
     /// Needed as a list so a page with no Popup pays one length check
     /// where a frame seats them (`crate::popup`), and no walk of its

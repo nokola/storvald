@@ -297,6 +297,12 @@ pub trait Device: DeviceFacts {
         None
     }
 
+    /// The files on the system clipboard, copied in Explorer or Finder. Empty
+    /// when it holds none.
+    fn clipboard_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     // ---- Emoji --------------------------------------------------------------
 
     /// The OS's own emoji font files, in the order to try them: the text
@@ -700,6 +706,12 @@ impl Device for DesktopDevice {
                 None
             }
         }
+    }
+
+    /// An error is the usual case: the clipboard holds something else.
+    #[cfg(not(target_os = "android"))]
+    fn clipboard_files(&self) -> Vec<PathBuf> {
+        arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get().file_list()).unwrap_or_default()
     }
 
     #[cfg(not(target_os = "android"))]

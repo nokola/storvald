@@ -160,6 +160,7 @@ impl PlacedTree {
             let node: NodeId = page.node_in_order(at);
             let host = seat.get(node.index()).copied().unwrap_or(NO_NODE);
             if host != NO_NODE && host.index() < n && self.off[node.index()] {
+                self.link_lists_around(page, host, node);
                 self.link(host, node);
             }
         }
@@ -333,6 +334,20 @@ impl PlacedTree {
     /// by their raise: the node painted last is the last one.
     pub fn paint_order(&self) -> &[NodeId] {
         &self.paint_order
+    }
+
+    /// Links to `root` the lists of the Toolbars `popup` is written in, before
+    /// `popup` itself.
+    ///
+    /// Needed because a tool may be in its Toolbar's "…" list, and what it
+    /// opens (the list of a DropDown) lies over that one. In the file's order
+    /// the "…" list comes after every tool.
+    fn link_lists_around(&mut self, page: &Page, root: NodeId, popup: NodeId) {
+        for more in &page.toolbar_mores {
+            if more.list != popup && self.parent[more.list.index()] == root && self.off[more.list.index()] && page.is_under(popup, more.toolbar) {
+                self.link(root, more.list);
+            }
+        }
     }
 
     fn link(&mut self, p: NodeId, c: NodeId) {

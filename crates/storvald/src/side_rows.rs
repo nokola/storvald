@@ -254,18 +254,18 @@ pub fn work_rows(sessions: Sessions<'_>) -> Vec<SideRow> {
     // A chat's own word comes first, also when Claude Code lists it too.
     for session in &saved {
         if let (Some(status), Some(id)) = (status_of(session), session.conversation()) {
-            out.push(SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title()).with_status(status));
+            out.push(SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title_while_it_runs()).with_status(status));
         }
     }
     let live: Vec<&LiveSession> = live.iter().filter(|live| !saved.iter().any(|session| status_of(session).is_some() && session.conversations.contains(&live.id))).collect();
     let saved_of = |id: &str| saved.iter().find(|session| session.conversations.iter().any(|known| known == id));
     for session in saved.iter().filter(|session| running.contains(&session.folder.as_str())) {
         if let Some(id) = session.conversation().filter(|_| !session.conversations.iter().any(|id| live.iter().any(|live| live.id == *id))) {
-            out.push(SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title()).with_status(STARTING));
+            out.push(SideRow::leaf(RowKey::Session(id.to_string()), 1, &session.title_while_it_runs()).with_status(STARTING));
         }
     }
     for session in &live {
-        let title: String = session.name.clone().or_else(|| saved_of(&session.id).map(|session| session.title())).unwrap_or_else(|| "A session with no name yet".to_string());
+        let title: String = session.name.clone().or_else(|| saved_of(&session.id).map(|session| session.title_while_it_runs())).unwrap_or_else(|| "A session with no name yet".to_string());
         let status: String = match &session.runs_in {
             RunsIn::Editor(name) if session.status.is_empty() => name.clone(),
             RunsIn::Editor(name) => format!("{name}, {}", session.status),
@@ -429,7 +429,7 @@ mod tests {
         let listed: [LiveSession; 3] = [live("x", Some("In an editor"), "idle"), live("b", None, "busy"), live("y", None, "")];
         let running: [&str; 2] = ["2026-12-18-2300", "2026-12-18-2214-boss"];
         let all = Sessions { live: &listed, saved: &kept, running: &running, ..Sessions::default() };
-        let of_those_that_run: [&str; 7] = ["> Working on", "  + New session", "  + New session in a terminal", "  2026-12-18 23:00 [starting]", "  In an editor [VS Code, idle]", "  boss [busy]", "  A session with no name yet"];
+        let of_those_that_run: [&str; 7] = ["> Working on", "  + New session", "  + New session in a terminal", "  New session [starting]", "  In an editor [VS Code, idle]", "  boss [busy]", "  A session with no name yet"];
         assert_eq!(lines(&work_rows(all)), [&of_those_that_run[..], &["  > Earlier 2", "    2026-12-18 21:00", "    menu"]].concat());
         assert_eq!(lines(&work_rows(Sessions::default())), ["> Working on", "  + New session", "  + New session in a terminal", "  > Earlier", "    No earlier sessions yet"]);
         // What was held elsewhere is listed too, but a script's.

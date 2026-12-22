@@ -20,7 +20,7 @@ use storvald::update::OwnProgram;
 use storvald::ui::{project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
-use turbodot::gogo::{Key, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx};
+use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 /// Nodes of the window's page.
@@ -157,6 +157,8 @@ impl Drop for StandInConsole {
 pub struct ChatProgram {
     pub start: ProgramStart,
     /// The lines Storvald sent it.
+    /// Its asks for a name for the chat (`Agent::name_after`).
+    pub asked_for_a_name: Arc<Mutex<Vec<Value>>>,
     pub sent: Arc<Mutex<Vec<Value>>>,
     hear: Arc<Mutex<HearProgram>>,
     /// Its input was closed: it ends.
@@ -265,7 +267,7 @@ impl Programs for StandIn {
     /// after that line then comes.
     fn start_piped(&self, _key: &str, start: ProgramStart, hear: HearProgram) -> Sender<String> {
         let (to_program, lines): (Sender<String>, Receiver<String>) = mpsc::channel();
-        let chat = ChatProgram { start, sent: Arc::default(), hear: Arc::new(Mutex::new(hear)), is_let_go: Arc::default() };
+        let chat = ChatProgram { start, sent: Arc::default(), asked_for_a_name: Arc::default(), hear: Arc::new(Mutex::new(hear)), is_let_go: Arc::default() };
         self.chats.lock().unwrap().push(chat.clone());
         let mut recorded = self.recorded.lock().unwrap().clone().into_iter().peekable();
         let about_claude: Arc<Mutex<Option<AboutClaude>>> = self.about_claude.clone();
@@ -280,6 +282,11 @@ impl Programs for StandIn {
                 };
                 if let Some(answer) = answer {
                     chat.say(serde_json::json!({ "type": "control_response", "response": { "subtype": if answer.is_null() { "error" } else { "success" }, "request_id": line["request_id"], "response": answer } }));
+                    continue;
+                }
+                // So is a name for the chat, which a test gives it.
+                if line["request"]["subtype"] == "generate_session_title" {
+                    chat.asked_for_a_name.lock().unwrap().push(line);
                     continue;
                 }
                 chat.sent.lock().unwrap().push(line);
@@ -473,11 +480,20 @@ pub fn side_pane(program: &Program<AppState>) -> Vec<String> {
 }
 
 /// The sessions and what "Earlier" has: the rows under "+ New session in a
-/// terminal". An "Earlier" with no session is left out.
+/// terminal", "(no name)" for one that says when it started. An "Earlier" with
+/// no session is left out.
 pub fn working_on(program: &Program<AppState>) -> Vec<String> {
     let mut rows: Vec<String> = side_pane(program).into_iter().skip(3).take_while(|row| row != "Terminals").collect();
     if rows.ends_with(&["  Earlier".to_string(), "    No earlier sessions yet".to_string()]) {
         rows.truncate(rows.len() - 2);
+    }
+    // `2026-12-18 22:14`.
+    let is_time = |text: &str| text.len() == 16 && text.starts_with("20") && text.chars().all(|letter| letter.is_ascii_digit() || matches!(letter, '-' | ' ' | ':'));
+    for row in &mut rows {
+        let start: usize = row.len() - row.trim_start().len();
+        if row.get(start..start + 16).is_some_and(is_time) {
+            row.replace_range(start..start + 16, "(no name)");
+        }
     }
     rows
 }
@@ -522,22 +538,16 @@ pub fn session_key(program: &Program<AppState>, at: usize) -> RowKey {
     page(program).side_rows().iter().filter(|row| matches!(row.key, RowKey::Session(_))).nth(at).expect("a session's row").key.clone()
 }
 
-/// Presses "+ New session in a terminal", types `name` and presses Enter.
-pub fn start_session(program: &mut Program<AppState>, name: &str) {
-    start_session_by(program, &RowKey::NewSessionInTerminal, name);
+/// Presses "+ New session in a terminal".
+pub fn start_session(program: &mut Program<AppState>) {
+    start_session_by(program, &RowKey::NewSessionInTerminal);
 }
 
-/// Presses the row `row`, types `name` and presses Enter.
-pub fn start_session_by(program: &mut Program<AppState>, row: &RowKey, name: &str) {
+/// Presses the row `row`, which starts a session.
+pub fn start_session_by(program: &mut Program<AppState>, row: &RowKey) {
     tap(program, row);
-    assert!(is_shown(program, PROJECT.new_session), "the box for the name");
-    for letter in name.chars() {
-        program.key(Key::Char(letter), Mods::NONE);
-    }
-    program.key(Key::Enter, Mods::NONE);
     frame(program);
     frame(program);
-    assert!(!is_shown(program, PROJECT.new_session), "the box is gone");
     // A terminal's program starts on a thread.
     until(program, |program| {
         let folder: PathBuf = page(program).folder().to_path_buf();

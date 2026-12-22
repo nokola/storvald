@@ -87,9 +87,9 @@ fn tab_titles(program: &Program<AppState>) -> Vec<String> {
 
 /// A project with a new chat in it, opened by "+ New session". Returns its
 /// session's folder too.
-fn with_chat(place: &Place, name: &str) -> (Program<AppState>, String) {
+fn with_chat(place: &Place) -> (Program<AppState>, String) {
     let mut program: Program<AppState> = place.start_and_look();
-    start_session_by(&mut program, &RowKey::NewSession, name);
+    start_session_by(&mut program, &RowKey::NewSession);
     let [session] = place.sessions().try_into().expect("one session's folder");
     // Its page says so once it has read the chat's file, on a thread: a few
     // frames later on a busy machine.
@@ -116,25 +116,31 @@ fn reply(words: &str) -> [Value; 2] {
     [json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "content": [{ "type": "text", "text": words }] } }), json!({ "type": "result", "subtype": "success", "is_error": false })]
 }
 
-/// "+ New session" opens a chat in a pane of its own, named as typed, its box
-/// ready to write in, and has `claude` start at once, in lines and on a new
-/// conversation. The terminal's way stays below it.
+/// "+ New session" opens a chat in a pane of its own, its box ready to write
+/// in, and has `claude` start at once, in lines and on a new conversation.
+/// Pressed again before anything is said or typed there, it shows that one.
+///
+/// Red when a double press starts two, or a person with a message half
+/// written gets no second session.
 #[test]
 fn a_new_session_is_a_chat() {
     let place: Place = Place::new("chat_new", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss fight");
-    assert!(session.ends_with("-boss-fight"), "{session}");
+    let (mut program, session) = with_chat(&place);
+    assert_eq!(session.len(), "2026-12-18-2214".len(), "{session}");
     assert_eq!(page(&program).open_files(), [chat_path(&session)]);
     assert!(page(&program).temporary_files().is_empty(), "the next file does not take its place");
     let claude: ChatProgram = place.programs.chat(0);
-    for (word, after) in [("--input-format", "stream-json"), ("--output-format", "stream-json"), ("--permission-mode", "auto"), ("--permission-prompt-tool", "stdio"), ("--name", "Boss fight")] {
+    for (word, after) in [("--input-format", "stream-json"), ("--output-format", "stream-json"), ("--permission-mode", "auto"), ("--permission-prompt-tool", "stdio")] {
         assert_eq!(claude.arg_after(word).as_deref(), Some(after), "{word}");
     }
-    assert!(claude.arg_after("--session-id").is_some() && claude.arg_after("--resume").is_none());
+    assert!(claude.arg_after("--session-id").is_some() && claude.arg_after("--resume").is_none() && claude.arg_after("--name").is_none());
     assert!(claude.arg_after("--disallowedTools").is_none(), "it may ask questions with choices");
     assert!(claude.arg_after("--settings").is_some_and(|file| file.contains(&session)), "its own settings");
     assert!(place.programs.started.lock().unwrap().is_empty(), "no terminal");
-    assert_eq!(working_on(&program), ["  Boss fight [idle]"]);
+    assert_eq!((working_on(&program), tab_titles(&program)), (vec!["  New session [idle]".to_string()], vec!["New session".to_string()]));
+    tap(&mut program, &RowKey::File("main.rs".to_string()));
+    start_session_by(&mut program, &RowKey::NewSession);
+    assert_eq!((place.sessions().len(), page(&program).open_files().len()), (1, 2), "nothing was said in it: no second one");
     let picked: Vec<ItemKey> = content(&program).selected_keys(PROJECT.lists);
     assert_eq!(picked.iter().filter_map(RowKey::of).collect::<Vec<_>>(), [session_key(&program, 0)], "its row is picked");
     assert!(is_there(&program, &session, CHAT.nothing_said) && !is_there(&program, &session, CHAT.stop) && !is_there(&program, &session, CHAT.question));
@@ -146,9 +152,14 @@ fn a_new_session_is_a_chat() {
     assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
     // Enter sends, Shift+Enter starts a line. Claude hears it on a thread.
     until(&mut program, |_| claude.messages() == ["Make the boss\nfire rings"]);
-    until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
+    until(&mut program, |program| working_on(program) == ["  New session [busy]"]);
     say(&mut program, "   ");
     assert_eq!(claude.messages().len(), 1, "nothing to say");
+    start_session_by(&mut program, &RowKey::NewSession);
+    assert_eq!(place.sessions().len(), 2, "a second one");
+    program.key(Key::Char('a'), Mods::NONE);
+    start_session_by(&mut program, &RowKey::NewSession);
+    assert_eq!(place.sessions().len(), 3, "a message is begun in the second");
 }
 
 /// A press in the side pane takes the keyboard from the chat's box, which
@@ -158,7 +169,7 @@ fn a_new_session_is_a_chat() {
 #[test]
 fn a_press_in_the_side_pane_takes_the_keyboard() {
     let place: Place = Place::new("chat_keyboard", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss fight");
+    let (mut program, session) = with_chat(&place);
     program.key(Key::Char('a'), Mods::NONE);
     tap(&mut program, &RowKey::List(List::Todos));
     program.key(Key::Char('b'), Mods::NONE);
@@ -179,7 +190,7 @@ fn a_recorded_talk_shows_and_is_kept() {
     let place: Place = Place::new("chat_recorded", &["main.rs"]);
     let record: Vec<(bool, Value)> = recorded(&place.folder);
     *place.programs.recorded.lock().unwrap() = record.clone();
-    let (mut program, session) = with_chat(&place, "Notes");
+    let (mut program, session) = with_chat(&place);
     let messages: Vec<String> = record.iter().filter(|(is_sent, line)| *is_sent && line["type"] == "user").map(|(_, line)| line["message"]["content"][0]["text"].as_str().expect("words").to_string()).collect();
     let [hello, write, edit, secret, echo, count, last] = messages.try_into().expect("seven messages");
     let asks = |program: &Program<AppState>| program.app().chats[0].status() == Some("asks");
@@ -192,7 +203,7 @@ fn a_recorded_talk_shows_and_is_kept() {
     until(&mut program, asks);
     assert_eq!(label(&program, &session, CHAT.question_title), "Claude asks to use Write: notes.txt");
     assert_eq!(chat_ui(&program, &session).source_of(CHAT.question_detail), Some("[notes.txt](</notes.txt>)\n\n```diff\n+one\n+two\n+three\n```"));
-    assert_eq!(side_pane(&program)[3], "  Notes [asks]");
+    assert_eq!(working_on(&program), ["  New session [asks]"]);
     assert_eq!(label(&program, &session, CHAT.doing), "", "Claude waits");
     press(&mut program, &session, CHAT.allow);
     until(&mut program, is_at_rest);
@@ -250,7 +261,7 @@ fn a_recorded_talk_shows_and_is_kept() {
     until(&mut again, |program| !talk(program, &session).is_empty());
     assert_eq!(talk(&again, &session), said);
     assert_eq!(place.programs.chats.lock().unwrap().len(), 1, "nothing starts with Storvald");
-    assert_eq!(working_on(&again), ["  Earlier", "    Notes"]);
+    assert_eq!(working_on(&again), ["  Earlier", "    (no name)"]);
     // It opens at its end, once its text is laid out: a frame later on a busy
     // machine.
     until(&mut again, |program| chat_ui(program, &session).scroll_of(CHAT.talk).y > Epx::ZERO);
@@ -291,7 +302,7 @@ fn questions_with_choices_are_answered() {
     let place: Place = Place::new("chat_choices", &["main.rs"]);
     let record: Vec<(bool, Value)> = recorded_choices(&place.folder);
     *place.programs.recorded.lock().unwrap() = record.clone();
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let messages: Vec<String> = record.iter().filter(|(is_sent, line)| *is_sent && line["type"] == "user").map(|(_, line)| line["message"]["content"][0]["text"].as_str().expect("words").to_string()).collect();
     let [color, fruits, music] = messages.try_into().expect("three messages");
     let asks = |program: &Program<AppState>| program.app().chats[0].status() == Some("asks");
@@ -348,7 +359,7 @@ fn questions_with_choices_are_answered() {
 #[test]
 fn a_message_waits_for_the_turn_to_end() {
     let place: Place = Place::new("chat_waits", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     say(&mut program, "First");
     claude.say(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": "I will" } } }));
@@ -374,7 +385,7 @@ fn a_message_waits_for_the_turn_to_end() {
 #[test]
 fn a_closed_tab_stops_no_work() {
     let place: Place = Place::new("chat_closed", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     let close = |program: &mut Program<AppState>| {
         program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
@@ -384,13 +395,13 @@ fn a_closed_tab_stops_no_work() {
     say(&mut program, "Work");
     close(&mut program);
     assert!(page(&program).open_files().is_empty(), "the tab is closed");
-    assert_eq!(working_on(&program), ["  Boss [busy]"], "it goes on");
+    assert_eq!(working_on(&program), ["  New session [busy]"], "it goes on");
     for line in reply("Done.") {
         claude.say(line);
     }
     until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(pieces(&place, &session).iter().map(|piece| (piece.by, piece.text.as_str())).collect::<Vec<_>>(), [(Author::You, "Work"), (Author::Claude, "Done.")]);
-    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss"]);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    (no name)"]);
 
     // A press on its row shows it as it was.
     open_earlier(&mut program);
@@ -416,7 +427,7 @@ fn a_closed_tab_stops_no_work() {
 #[test]
 fn a_program_that_ends_says_why() {
     let place: Place = Place::new("chat_ended", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     say(&mut program, "Work");
     claude.say(json!({ "type": "result", "subtype": "success", "is_error": true, "result": "API Error: overloaded" }));
@@ -425,7 +436,7 @@ fn a_program_that_ends_says_why() {
     say(&mut program, "Again");
     claude.say(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": "Here:\n```rust\nfn x() {}" } } }));
     claude.end("error: out of memory");
-    until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss"]);
+    until(&mut program, |program| working_on(program) == ["  Earlier", "    (no name)"]);
     assert!(talk(&program, &session).ends_with("> Again\n\nHere:\n```rust\nfn x() {}\n```\n\n*Claude Code ended: error: out of memory*"), "its open block of code is closed: {}", talk(&program, &session));
     say(&mut program, "Go on");
     assert!(place.programs.chat(1).arg_after("--resume").is_some());
@@ -438,7 +449,7 @@ fn a_program_that_ends_says_why() {
 #[test]
 fn a_conversation_that_is_gone_starts_anew() {
     let place: Place = Place::new("chat_gone", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     say(&mut program, "Work");
     for line in reply("Done.") {
         place.programs.chat(0).say(line);
@@ -616,7 +627,7 @@ fn a_press_on_a_session_is_a_look() {
 #[test]
 fn a_chat_nothing_was_said_in_goes_with_its_tab() {
     let place: Place = Place::new("chat_unused", &["main.rs"]);
-    let (mut program, _) = with_chat(&place, "Boss");
+    let (mut program, _) = with_chat(&place);
     program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program);
     until(&mut program, |program| working_on(program).is_empty());
@@ -630,11 +641,11 @@ fn a_chat_nothing_was_said_in_goes_with_its_tab() {
 fn a_link_opens_its_file_and_a_name_is_taken() {
     let place: Place = Place::new("chat_link", &["main.rs"]);
     std::fs::write(place.folder.join("main.rs"), "one\ntwo\nthree\n").expect("the file can be written");
-    let (mut program, session) = with_chat(&place, "");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     say(&mut program, "Work");
-    until(&mut program, |_| claude.sent.lock().unwrap().len() == 2);
-    let asked: Value = claude.sent.lock().unwrap()[1].clone();
+    until(&mut program, |_| !claude.asked_for_a_name.lock().unwrap().is_empty());
+    let asked: Value = claude.asked_for_a_name.lock().unwrap()[0].clone();
     assert_eq!(asked["request"], json!({ "subtype": "generate_session_title", "description": "Work", "persist": true }));
     claude.say(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": asked["request_id"], "response": { "title": "Boss fight" } } }));
     claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t", "name": "Edit", "input": { "file_path": place.folder.join("main.rs").display().to_string() } }] } }));
@@ -660,7 +671,7 @@ fn a_link_opens_its_file_and_a_name_is_taken() {
 #[test]
 fn a_chat_that_cannot_start_keeps_the_words() {
     let place: Place = Place::new("chat_refused", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     say(&mut program, "Work");
     place.programs.chat(0).end("");
     until(&mut program, |program| program.app().chats.iter().all(|chat| !chat.is_running()));
@@ -675,7 +686,7 @@ fn a_chat_that_cannot_start_keeps_the_words() {
 #[test]
 fn a_torn_line_costs_itself_alone() {
     let place: Place = Place::new("chat_torn", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     say(&mut program, "Work");
     for line in reply("Done.") {
         place.programs.chat(0).say(line);
@@ -697,7 +708,7 @@ fn a_torn_line_costs_itself_alone() {
 #[test]
 fn a_stop_answers_what_is_asked() {
     let place: Place = Place::new("chat_stop", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     say(&mut program, "Work");
     for (id, command) in [("r1", "cargo run"), ("r2", "cargo test")] {
@@ -723,7 +734,7 @@ fn a_stop_answers_what_is_asked() {
 #[test]
 fn the_end_of_the_talk_stays_in_view() {
     let place: Place = Place::new("chat_end", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     say(&mut program, "Count");
     let scroll = |program: &Program<AppState>| chat_ui(program, &session).scroll_of(CHAT.talk).y;
@@ -768,7 +779,7 @@ fn the_end_of_the_talk_stays_in_view() {
 #[test]
 fn the_box_grows_and_the_wheel_moves_its_lines() {
     let place: Place = Place::new("chat_box", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Boss");
+    let (mut program, session) = with_chat(&place);
     let height = |program: &Program<AppState>| place_of(program, &session, CHAT.prompt).h;
     let one_line: Epx = height(&program);
     for line in 0..20 {
@@ -833,10 +844,10 @@ fn a_line_says_who_answers_and_how_full_its_memory_is() {
     let place: Place = Place::new("chat_about_claude", &["main.rs"]);
     let about = |model: &'static str, effort: Option<&'static str>, tokens: u64| Some(AboutClaude { model, effort, tokens, room: 600_000 });
     *place.programs.about_claude.lock().unwrap() = about("claude-opus-5-6", Some("xhigh"), 34_385);
-    let (mut program, session) = with_chat(&place, "Talk");
+    let (mut program, session) = with_chat(&place);
     let line = |program: &Program<AppState>| [CHAT.answers_as.node(), CHAT.context_use.node(), CHAT.context_nearly_full.node()].map(|node| label(program, &session, node));
     let says = |program: &mut Program<AppState>, wanted: [&str; 3]| until(program, |program| line(program) == wanted);
-    says(&mut program, ["Opus 5.6 · Extra High", "Context 6%", ""]);
+    says(&mut program, ["Opus 5.6 · Extra High", "· Context 6%", ""]);
     let send: RectEpx = place_of(&program, &session, CHAT.send);
 
     say(&mut program, "Which color is it?");
@@ -845,14 +856,96 @@ fn a_line_says_who_answers_and_how_full_its_memory_is() {
     let [mut red, end] = reply("Red");
     red["message"]["usage"] = json!({ "input_tokens": 2, "cache_creation_input_tokens": 90_000, "cache_read_input_tokens": 29_998, "output_tokens": 60_000 });
     claude.say(red);
-    says(&mut program, ["Opus 5.6 · Extra High", "Context 30%", ""]);
+    says(&mut program, ["Opus 5.6 · Extra High", "· Context 30%", ""]);
     *place.programs.about_claude.lock().unwrap() = about("claude-haiku-5-5", None, 480_000);
     claude.say(end);
-    says(&mut program, ["Haiku 5.5", "", "Context 80%"]);
+    says(&mut program, ["Haiku 5.5", "", "· Context 80%"]);
 
     claude.end("");
     says(&mut program, ["", "", ""]);
     assert_eq!(place_of(&program, &session, CHAT.send), send, "the box stays where it is");
+}
+
+/// The line says how many agents and commands work beside Claude's turn. The
+/// turn Claude begins by itself when one is done shows as any other, and a chat
+/// whose tab is closed goes on until then.
+///
+/// Red when such a turn has no "Stop", or a closed tab ends the agents with it.
+#[test]
+fn agents_in_the_background_are_counted_and_not_cut_off() {
+    let place: Place = Place::new("chat_background", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 0");
+    say(&mut program, "Look at both levels");
+    let tasks = |kinds: &[&str]| json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": kinds.iter().map(|kind| json!({ "task_id": "t", "task_type": kind })).collect::<Vec<_>>() });
+    claude.say(tasks(&["local_agent", "local_bash", "local_agent"]));
+    reply("Both are looked at.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |program| label(program, &session, CHAT.agents_count) == "Agents: 2 · Commands: 1");
+    assert!(is_there(&program, &session, CHAT.agents_work) && !is_there(&program, &session, CHAT.agents_rest) && !is_there(&program, &session, CHAT.stop));
+    assert_eq!(working_on(&program), ["  New session [busy]"]);
+
+    claude.say(json!({ "type": "system", "subtype": "init" }));
+    until(&mut program, |program| is_there(program, &session, CHAT.stop));
+    assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+    reply("One is done.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |program| !is_there(program, &session, CHAT.stop));
+
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program);
+    claude.say(tasks(&[]));
+    frame(&mut program);
+    assert!(!claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed), "Claude hears of it next");
+    claude.say(json!({ "type": "system", "subtype": "init" }));
+    reply("All is done.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(pieces(&place, &session).last().map(|piece| piece.text.clone()).as_deref(), Some("All is done."));
+}
+
+/// The switch turns Remote Control on and off, and says when it cannot; what
+/// the person says elsewhere shows in the talk.
+///
+/// Red when a failure leaves the switch on, or their words from the phone are
+/// missing or doubled.
+#[test]
+fn remote_control_is_turned_on_and_off() {
+    let place: Place = Place::new("chat_remote", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |program| is_there(program, &session, CHAT.remote));
+    let is_on = |program: &Program<AppState>| storvald::on_off_switch::is_on(chat_ui(program, &session), &CHAT.remote_control);
+    let asked = |at: usize| claude.sent.lock().unwrap().get(at).map(|line| (line["request_id"].clone(), line["request"].clone()));
+    assert!(!is_on(&program) && is_there(&program, &session, CHAT.remote_name));
+
+    press(&mut program, &session, CHAT.remote_control.root);
+    until(&mut program, |_| asked(0).is_some());
+    let (id, request) = asked(0).expect("asked");
+    assert_eq!(request, json!({ "subtype": "remote_control", "enabled": true }));
+    assert_eq!((is_on(&program), label(&program, &session, CHAT.remote_state)), (true, "Connecting…".to_string()));
+    claude.say(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "You are not signed in to claude.ai." } }));
+    until(&mut program, |program| !is_on(program));
+    assert_eq!(label(&program, &session, CHAT.problem), "Couldn't turn Remote Control on: You are not signed in to claude.ai.");
+
+    press(&mut program, &session, CHAT.remote_control.root);
+    assert_eq!(label(&program, &session, CHAT.problem), "");
+    claude.say(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": { "session_url": "https://claude.ai/code/s1" } } }));
+    until(&mut program, |program| is_there(program, &session, CHAT.remote_link));
+    assert!(is_on(&program) && !is_there(&program, &session, CHAT.remote_state));
+    claude.say(json!({ "type": "system", "subtype": "bridge_state", "state": "failed" }));
+    until(&mut program, |program| label(program, &session, CHAT.remote_state) == "Reconnecting…");
+
+    let said_there = |words: &str| json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": words }] } });
+    say(&mut program, "From here");
+    claude.say(said_there("From here"));
+    claude.say(said_there("From my phone"));
+    until(&mut program, |program| talk(program, &session).contains("From my phone"));
+    assert_eq!(pieces(&place, &session).iter().map(|piece| (piece.by, piece.text.as_str())).collect::<Vec<_>>(), [(Author::You, "From here"), (Author::You, "From my phone")]);
+
+    press(&mut program, &session, CHAT.remote_control.root);
+    until(&mut program, |_| claude.sent.lock().unwrap().last().is_some_and(|line| line["request"] == json!({ "subtype": "remote_control", "enabled": false })));
+    assert!(!is_on(&program) && is_there(&program, &session, CHAT.remote_name));
 }
 
 /// A picture of one color.
@@ -879,7 +972,7 @@ fn kept_pictures(place: &Place, session: &str) -> Vec<String> {
 #[test]
 fn a_pasted_picture_goes_with_the_message() {
     let place: Place = Place::new("chat_picture", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Talk");
+    let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     let shown = |program: &Program<AppState>, node: NodeId| chat_ui(program, &session).source_of(node).unwrap_or_default().matches("![picture](<").count();
     let sent = |at: usize| -> Vec<Value> { claude.sent.lock().unwrap().iter().filter(|line| line["type"] == "user").nth(at).map(|line| line["message"]["content"].as_array().expect("parts").clone()).unwrap_or_default() };
@@ -927,7 +1020,7 @@ fn a_pasted_picture_goes_with_the_message() {
     until(&mut program, |_| !sent(1).is_empty());
     assert_eq!(kinds(&sent(1)), ["image"]);
     let said: String = talk(&program, &session);
-    assert!(said.starts_with("> Which color is it?\n>\n> ![picture](<") && said.contains("\n\nBlue\n\n> ![picture](<"), "{said}");
+    assert!(said.starts_with("> Which color is it?\n>\n> [![picture](<") && said.contains("\n\nBlue\n\n> [![picture](<"), "{said}");
     assert_eq!(pieces(&place, &session).iter().map(|piece| piece.pictures.len()).collect::<Vec<_>>(), [1, 0, 1]);
     for line in reply("Green") {
         claude.say(line);
@@ -947,6 +1040,58 @@ fn a_pasted_picture_goes_with_the_message() {
     assert_eq!(talk(&again, &session), said);
 }
 
+/// Picture files dropped on the chat, or copied and pasted into its box, go
+/// with the message; a file that is no picture says so. A press on one shows it
+/// large, and Esc closes that before it stops Claude.
+///
+/// Red when a drop on another pane lands in the chat, or a picture of the talk
+/// cannot be pressed.
+#[test]
+fn picture_files_are_added_and_one_shows_large() {
+    let place: Place = Place::new("chat_picture_files", &["main.rs", "notes.txt"]);
+    let (boss, notes): (PathBuf, PathBuf) = (place.folder.join("boss.png"), place.folder.join("notes.txt"));
+    picture(300, 200, [200, 20, 20]).save_png(&boss).expect("written");
+    let (mut program, session) = with_chat(&place);
+    let count = |program: &Program<AppState>, node: NodeId| chat_ui(program, &session).source_of(node).unwrap_or_default().matches("![picture](<").count();
+    let tree: PointEpx = rect(&program, PROJECT.lists).center();
+    assert!(!program.give_files(std::slice::from_ref(&boss), Some(tree)), "the tree takes none");
+    let on_talk: PointEpx = place_of(&program, &session, CHAT.talk).center();
+    assert!(program.give_files(&[boss.clone(), notes], Some(on_talk)));
+    until(&mut program, |program| count(program, CHAT.pasted.node()) == 1 && !label(program, &session, CHAT.problem).is_empty());
+    assert_eq!(label(&program, &session, CHAT.problem), "Couldn't add notes.txt: it isn't a PNG, JPEG, WebP or BMP picture.");
+    assert!(program.give_files(&[boss], None), "pasted into the box, which has the keyboard");
+    until(&mut program, |program| count(program, CHAT.pasted.node()) == 2);
+    assert_eq!((label(&program, &session, CHAT.problem), kept_pictures(&place, &session).len()), (String::new(), 2));
+
+    // A press at the start of the box with them is on the first.
+    let press_first = |program: &mut Program<AppState>, node: NodeId, down: Epx| {
+        let rect: RectEpx = place_of(program, &session, node);
+        tap_at(program, PointEpx { x: rect.x + down + Epx(8.0), y: rect.bottom() - Epx(8.0) - down });
+        frame(program);
+    };
+    press_first(&mut program, CHAT.pasted.node(), Epx::ZERO);
+    assert!(is_there(&program, &session, CHAT.large) && kept_pictures(&place, &session).len() == 2);
+    press(&mut program, &session, CHAT.large);
+    frame(&mut program);
+    assert!(!is_there(&program, &session, CHAT.large));
+
+    say(&mut program, "Which color is it?");
+    until(&mut program, |program| is_there(program, &session, CHAT.stop));
+    let talk: RectEpx = place_of(&program, &session, CHAT.talk);
+    for down in (0..30).map(|step| Epx(6.0) * step as f32) {
+        tap_at(&mut program, PointEpx { x: talk.x + Epx(40.0), y: talk.y + Epx(10.0) + down });
+        frame(&mut program);
+        if is_there(&program, &session, CHAT.large) {
+            break;
+        }
+    }
+    assert!(is_there(&program, &session, CHAT.large), "one of the talk");
+    assert!(program.back());
+    frame(&mut program);
+    assert!(!is_there(&program, &session, CHAT.large) && is_there(&program, &session, CHAT.stop), "Claude goes on");
+    assert_eq!(label(&program, &session, CHAT.doing), "Claude is thinking…");
+}
+
 /// A chat with a question, for a look by eye: `target/pictures/chat.png`,
 /// `chat_asks.png`, `chat_new.png` and `chat_waits.png`.
 #[test]
@@ -956,7 +1101,7 @@ fn a_chat_is_drawn() {
     let record: Vec<(bool, Value)> = recorded(&place.folder);
     *place.programs.recorded.lock().unwrap() = record.clone();
     *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("xhigh"), tokens: 34_385, room: 600_000 });
-    let (mut program, session) = with_chat(&place, "Notes");
+    let (mut program, session) = with_chat(&place);
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let draw = |program: &mut Program<AppState>, name: &str| {
         for _ in 0..30 {
@@ -990,7 +1135,7 @@ fn a_chat_is_drawn() {
     let place: Place = Place::new("chat_drawn_choices", &["boss.rs"]);
     let record: Vec<(bool, Value)> = recorded_choices(&place.folder);
     *place.programs.recorded.lock().unwrap() = record.clone();
-    let (mut program, session) = with_chat(&place, "Fruits");
+    let (mut program, session) = with_chat(&place);
     say(&mut program, "Which color?");
     until(&mut program, is_waiting);
     draw(&mut program, "chat_choice.png");
@@ -1007,7 +1152,7 @@ fn a_chat_is_drawn() {
     // Pictures: one in the talk, two in the message that is written.
     let place: Place = Place::new("chat_drawn_pictures", &["boss.rs"]);
     *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("xhigh"), tokens: 510_000, room: 600_000 });
-    let (mut program, session) = with_chat(&place, "Colors");
+    let (mut program, session) = with_chat(&place);
     let paste = |program: &mut Program<AppState>, picture: turbodot::Picture, count: usize| {
         program.paste_picture(picture);
         until(program, |program| chat_ui(program, &session).source_of(CHAT.pasted).unwrap_or_default().matches("[Remove]").count() == count);
@@ -1030,7 +1175,7 @@ fn a_chat_is_drawn() {
 #[test]
 fn a_chat_zooms_whole() {
     let place: Place = Place::new("chat_zoom", &["main.rs"]);
-    let (mut program, session) = with_chat(&place, "Talk");
+    let (mut program, session) = with_chat(&place);
     let send: RectEpx = place_of(&program, &session, CHAT.send);
     let at: PointEpx = place_of(&program, &session, CHAT.talk).center();
     program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
@@ -1061,12 +1206,12 @@ fn every_control_has_a_name() {
     std::fs::write(place.folder.join("look.gogo"), "View look {\n    Label text=\"Hi\"\n}\n").expect("the file can be written");
     let mut program: Program<AppState> = place.start_and_look();
     named(&program, "a project");
-    start_session(&mut program, "Terminal work");
+    start_session(&mut program);
     named(&program, "a terminal");
     let rows: Vec<String> = program.access_nodes().into_iter().filter(|(_, node)| node.role == AccessRole::TreeRow).map(|(_, node)| node.name).collect();
     let at = |start: &str| rows.iter().position(|row| row.starts_with(start)).unwrap_or_else(|| panic!("{start}: {rows:?}"));
-    assert_eq!(at("Terminal work") + 1, at("Earlier"), "in the order they show: {rows:?}");
-    start_session_by(&mut program, &RowKey::NewSession, "Chat work");
+    assert_eq!(at("New session") + 1, at("Earlier"), "in the order they show: {rows:?}");
+    start_session_by(&mut program, &RowKey::NewSession);
     named(&program, "a chat");
     for file in ["main.rs", "README.md", "look.gogo"] {
         tap(&mut program, &RowKey::File(file.to_string()));

@@ -397,6 +397,52 @@ fn a_very_long_line_is_one_line_to_who_reads_it() {
     assert_eq!(fx.copy().as_deref(), Some(text.as_str()));
 }
 
+/// `caret_line_color=` is behind each line a caret is on, all its rows, from
+/// its words to the box's right edge, and its number is in the text's own
+/// color. A line with something selected is not marked, nor a text that is only
+/// read. The mark stays while the keyboard is elsewhere.
+///
+/// Red when the mark stays at a line the caret left, covers one row of a line
+/// of two, or shows through a selection.
+#[test]
+fn the_line_a_caret_is_on_is_marked() {
+    let mut fx: Fx = Fx::at("a\nb\nc\nd", 2);
+    let doc: NodeId = fx.doc();
+    let marked = |fx: &Fx| -> Vec<(i32, i32)> {
+        let rects = fx.draws.iter().filter_map(|draw| match draw {
+            Draw::Quad { rect, color, .. } if color.0 == [255, 255, 255, 20] => Some(*rect),
+            _ => None,
+        });
+        rects.inspect(|rect| assert_eq!(rect.right(), VIEW.right())).map(|rect| ((rect.y.0 / 25.0).round() as i32, (rect.h.0 / 25.0).round() as i32)).collect()
+    };
+    assert_eq!(marked(&fx), [], "no color, no mark");
+    fx.rt.set_prop(doc, prop::CARET_LINE_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 20]));
+    fx.rt.set_prop(doc, prop::LINE_NUMBERS, true);
+    fx.frame();
+    assert_eq!(marked(&fx), [(1, 1)]);
+    let strong = |fx: &Fx| -> Vec<String> { fx.draws.iter().filter_map(|draw| match draw { Draw::RichText { rich, color, .. } if color.0[3] == 255 => Some(fx.page.rich(*rich).text().to_string()), _ => None }).filter(|text| text.parse::<u32>().is_ok()).collect() };
+    assert_eq!(strong(&fx), ["2"]);
+    fx.key(Key::Down, Mods::NONE);
+    fx.key(Key::Down, CTRL_ALT);
+    assert_eq!((marked(&fx), strong(&fx)), (vec![(2, 1), (3, 1)], vec!["3".to_string(), "4".to_string()]), "two carets");
+    assert!(fx.input.drop_selection(&fx.page, &mut fx.rt), "one caret again");
+    fx.key(Key::Right, Mods::SHIFT);
+    assert_eq!((marked(&fx).len(), strong(&fx).len()), (0, 0), "a letter is selected");
+    fx.key(Key::Left, Mods::NONE);
+    let field: NodeId = fx.id("field");
+    fx.input.focus_on(&fx.page, &mut fx.rt, fx.kept.frame(), Some(field));
+    fx.frame();
+    assert_eq!(marked(&fx).len(), 1, "the keyboard is elsewhere");
+    fx.rt.set_prop(doc, prop::EDITABLE, false);
+    fx.frame();
+    assert_eq!(marked(&fx), [], "a text to read");
+
+    let mut fx: Fx = Fx::at(&"one two ".repeat(8), 50);
+    fx.rt.set_prop(doc, prop::CARET_LINE_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 20]));
+    fx.frame();
+    assert_eq!(marked(&fx), [(0, 2)], "a line of two rows");
+}
+
 /// Lines that go or come move the numbers of the lines under them, and the
 /// lines themselves.
 ///

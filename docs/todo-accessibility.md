@@ -40,7 +40,8 @@ sub-line.
 | AX5 | A window answers a reader on Windows and on a Mac | <span style='color:orange'>PENDING</span> - a person with Narrator or NVDA, and VoiceOver on a Mac; built 2026-12-22, build step 4; READER |
 | AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:orange'>PENDING</span> - the same person's ears; built 2026-12-22, build step 5; READER |
 | AX7 | Linux, Android, live announcements, layers that cover all | <span style='color:orange'>LATER</span> |
-| AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:red'>TODO</span>, found 2026-12-22 |
+| AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:red'>TODO</span>, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
+| AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:red'>TODO</span>, asked 2026-12-22 (the user, with AX8) |
 
 ## Built
 

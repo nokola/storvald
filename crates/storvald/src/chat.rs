@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, Answerer, ClaudeAgent, ContextUse, Hear, Heard, Question, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Question, RemoteControl, ToolCall};
 use crate::chat_pictures::in_markdown;
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
 use crate::claude_code::ProgramStart;
@@ -205,6 +205,10 @@ struct State {
     /// Shared with each look at it: the page asks once a frame.
     answerer: Option<Arc<Answerer>>,
     context: Option<ContextUse>,
+    background: Background,
+    remote_control: RemoteControl,
+    /// Why Remote Control could not be turned on; "" when nothing went wrong.
+    remote_trouble: String,
 }
 
 impl State {
@@ -216,6 +220,14 @@ impl State {
             AgentEvent::ContextNow(tokens) => {
                 if let Some(context) = &mut self.context {
                     context.tokens = tokens;
+                }
+            }
+            AgentEvent::Background(background) => self.background = background,
+            AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
+            AgentEvent::RemoteControlFailed(why) => {
+                if self.remote_control == RemoteControl::Connecting {
+                    self.remote_control = RemoteControl::Off;
+                    self.remote_trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
                 }
             }
             _ => {}
@@ -234,6 +246,12 @@ struct ChatNote {
     is_nameless: bool,
     name: Option<String>,
     answered: Vec<String>,
+    // Left out while there is nothing to say: a Storvald from before them
+    // reads the note too.
+    #[serde(default, skip_serializing_if = "Background::is_none")]
+    background: Background,
+    #[serde(default, skip_serializing_if = "RemoteControl::is_off")]
+    remote_control: RemoteControl,
 }
 
 /// What a page shows of a chat, from the last look on.
@@ -253,6 +271,12 @@ pub struct Look {
     /// while its program does not run, and in its first second.
     pub answerer: Option<Arc<Answerer>>,
     pub context: Option<ContextUse>,
+    /// What Claude has at work beside its turn, and whether the chat goes on
+    /// elsewhere too.
+    pub background: Background,
+    pub remote_control: RemoteControl,
+    /// Why it could not be turned on; "" when nothing went wrong.
+    pub remote_trouble: String,
 }
 
 /// One chat: a session of a project.
@@ -320,6 +344,7 @@ impl Chat {
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         state.agent = Some(Box::new(agent));
         (state.is_working, state.is_stopping, state.waiting, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.waiting, note.said, note.is_nameless, note.answered);
+        (state.background, state.remote_control) = (note.background, note.remote_control);
         state.name = note.name.or(state.name.take());
         if state.is_working {
             state.doing = if state.is_stopping { STOPPING } else { THINKING }.to_string();
@@ -335,7 +360,7 @@ impl Chat {
     /// Keeps what a window after a restart needs to know of this chat, when
     /// it changed.
     fn keep_note(&self, state: &mut State) {
-        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone() };
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: state.background, remote_control: state.remote_control.clone() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
             return;
@@ -421,6 +446,9 @@ impl Chat {
             waiting: state.waiting.clone(),
             answerer: state.answerer.clone().filter(|_| runs),
             context: state.context.filter(|_| runs),
+            background: if runs { state.background } else { Background::default() },
+            remote_control: if runs { state.remote_control.clone() } else { RemoteControl::Off },
+            remote_trouble: state.remote_trouble.clone(),
         }
     }
 
@@ -448,7 +476,7 @@ impl Chat {
         state.agent.as_ref()?;
         Some(if !state.questions.is_empty() {
             "asks"
-        } else if state.is_working {
+        } else if state.is_working || state.background.agents > 0 {
             "busy"
         } else {
             "idle"
@@ -469,6 +497,7 @@ impl Chat {
         let mut agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
         agent.tell_about_itself();
         state.agent = Some(Box::new(agent));
+        (state.background, state.remote_control, state.remote_trouble) = (Background::default(), RemoteControl::Off, String::new());
         state.is_nameless = is_nameless;
         self.say_what_waits(&mut state);
         self.keep_note(&mut state);
@@ -543,8 +572,20 @@ impl Chat {
         self.keep_note(&mut state);
     }
 
+    /// Turns Remote Control on or off. Does nothing while its program does not
+    /// run.
+    pub fn set_remote_control(&self, is_on: bool) {
+        let mut state = self.state();
+        state.remote_trouble.clear();
+        let Some(agent) = &mut state.agent else { return };
+        agent.set_remote_control(is_on);
+        state.remote_control = if is_on { RemoteControl::Connecting } else { RemoteControl::Off };
+        self.keep_note(&mut state);
+    }
+
     /// A page shows it (`true`), or its tab is closed. A chat with no page
-    /// goes on until Claude's turn is over, and its program then ends.
+    /// goes on until Claude's turn is over and nothing it started is at work,
+    /// and its program then ends.
     pub fn set_has_page(&self, has_page: bool) {
         let mut state = self.state();
         state.has_page = has_page;
@@ -552,7 +593,9 @@ impl Chat {
     }
 
     fn end_unseen(&self, state: &mut State) {
-        if !state.has_page && !state.is_working {
+        // What it started ends with it. The turn Claude begins when that is
+        // done comes here again.
+        if !state.has_page && !state.is_working && state.background.is_none() {
             state.agent = None;
         }
     }
@@ -579,6 +622,19 @@ impl Chat {
             state.markdown.push_str(&unfinished);
         }
         match event {
+            AgentEvent::TurnBegan => {
+                state.is_working = true;
+                if !state.is_stopping {
+                    state.doing = THINKING.to_string();
+                }
+            }
+            // What was said here may be heard back too.
+            AgentEvent::SaidElsewhere(words) => {
+                if !state.remote_control.is_off() && words.trim() != state.said.words.trim() {
+                    state.has_begun = true;
+                    self.keep(&mut state, Author::You, words);
+                }
+            }
             AgentEvent::Thinks => state.doing = THINKING.to_string(),
             AgentEvent::Words(words) => {
                 state.doing = WRITING.to_string();
@@ -613,7 +669,7 @@ impl Chat {
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) => state.hear_about_itself(event),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Background(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event),
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
@@ -671,7 +727,7 @@ impl Chat {
     /// person began after these lines does not show in them.
     fn hear_again(&self, state: &mut State, event: AgentEvent) {
         match event {
-            AgentEvent::Thinks => state.doing = THINKING.to_string(),
+            AgentEvent::Thinks | AgentEvent::TurnBegan => state.doing = THINKING.to_string(),
             AgentEvent::Words(words) => {
                 state.doing = WRITING.to_string();
                 state.unfinished.push_str(&words);
@@ -689,6 +745,8 @@ impl Chat {
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) => state.hear_about_itself(event),
+            // The note has them as they were last.
+            AgentEvent::Background(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) | AgentEvent::SaidElsewhere(_) => {}
             AgentEvent::TurnEnded(_) => {
                 state.unfinished.clear();
                 state.uses.clear();

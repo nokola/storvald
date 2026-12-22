@@ -359,7 +359,7 @@ fn a_closed_tab_ends_a_shell_at_rest() {
 fn a_closed_tab_leaves_a_session_at_work() {
     let place: Place = Place::new("terminal_session", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program, "Boss fight");
+    start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     assert_eq!(content(&program).selected_keys(PROJECT.lists), [ItemKey::from(&session_key(&program, 0))], "its row is picked");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
@@ -384,7 +384,7 @@ fn a_closed_tab_leaves_a_session_at_work() {
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
 
     // Opened and closed, before Claude Code lists it.
-    start_session(&mut program, "Nothing said");
+    start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
     program.with_child_page(SHELL.content, |page: &mut ProjectPage, host| page.close_pane(host, &terminal_path(1)));
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
@@ -486,7 +486,7 @@ fn esc_answers_the_question_before_it_leaves_settings() {
 fn the_window_asks_before_it_closes_over_claude() {
     let place: Place = Place::new("closing_claude", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program, "Boss fight");
+    start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     let claude: ConsoleProgram = place.programs.console(0);
     write(&mut program, &claude, "thinking", "thinking");
@@ -500,7 +500,7 @@ fn the_window_asks_before_it_closes_over_claude() {
     claude.end("");
     until(&mut program, |program| program.app().terminals.is_empty());
 
-    start_session(&mut program, "Says nothing now");
+    start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
     let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
@@ -508,7 +508,7 @@ fn the_window_asks_before_it_closes_over_claude() {
     place.programs.console(1).end("");
     until(&mut program, |program| program.app().terminals.is_empty());
 
-    start_session_by(&mut program, &RowKey::NewSession, "Notes");
+    start_session_by(&mut program, &RowKey::NewSession);
     until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()));
     assert!(close_window(&mut program), "it waits for a message");
     program.app().chats[0].say("Write them");
@@ -523,7 +523,7 @@ fn a_closed_project_ends_its_terminals_at_rest() {
     let place: Place = Place::new("terminal_project", &["main.rs"]);
     let (mut program, at_rest) = with_terminal(&place);
     tap(&mut program, &RowKey::NewTerminal);
-    start_session(&mut program, "Waits for me");
+    start_session(&mut program);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 3);
     let (at_work, session): (ConsoleProgram, ConsoleProgram) = (place.programs.console(1), place.programs.console(2));
     place.programs.at_work.lock().unwrap().push(101);
@@ -694,7 +694,7 @@ fn a_terminal_nobody_used_comes_back_as_it_was() {
 fn a_sessions_terminal_comes_back_on_its_conversation() {
     let place: Place = Place::new("terminal_session_back", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program, "Boss fight");
+    start_session(&mut program);
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.keep_conversation(&id, &[said_elsewhere("user", "hi", "2026-12-15T09:12:08.254Z")]);
     program.key(Key::Char('h'), Mods::NONE);
@@ -705,13 +705,13 @@ fn a_sessions_terminal_comes_back_on_its_conversation() {
     drop(program);
 
     let mut again: Program<AppState> = place.start();
-    assert_eq!((shown_terminal(&again), working_on(&again)), (None, vec!["  Earlier".to_string(), "    Boss fight".to_string()]));
+    assert_eq!((shown_terminal(&again), working_on(&again)), (None, vec!["  Earlier".to_string(), "    (no name)".to_string()]));
     assert_eq!(place.programs.started.lock().unwrap().len(), 1, "nobody sees it");
     open_earlier(&mut again);
     tap(&mut again, &RowKey::EarlierSession(place.sessions()[0].clone()));
     assert_eq!(shown_terminal(&again), Some(0), "the pane it had");
     assert_eq!(place.programs.arg_after(1, "--resume"), Some(id));
-    until(&mut again, |program| working_on(program) == ["  Boss fight [starting]"]);
+    until(&mut again, |program| working_on(program) == ["  New session [starting]"]);
     assert!(!place.data.join("terminals/0.txt").exists(), "Claude Code shows its talk again itself");
 }
 

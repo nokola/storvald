@@ -120,6 +120,9 @@ sub-line.
 | CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 | CL66 | A picture pasted into the message goes to Claude with it | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "Copy-paste image in claude message") |
 | CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
+| CL68 | A new session starts at once and names itself: nothing to type first | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "No need to name sessions anymore - new session just starts it and auto-names") |
+| CL69 | A picture file copied in Explorer is pasted, one dropped on the chat goes with the message, a press on a picture shows it large | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 (the user: "build all these") |
+| CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 |
 
 ## How Storvald runs Claude Code
 
@@ -1719,6 +1722,52 @@ user's PC:
     because a chat shows (CL29).
   - BUILT 2026-12-22 (Claude), as designed. Check:
     `a_line_says_who_answers_and_how_full_its_memory_is`.
+
+- <span style='color:orange'>PENDING</span> **CL68: A new session starts at once and names itself.**
+  The user, 2026-12-22: "No need to name sessions anymore - new session just
+  starts it and auto-names".
+  USER SEES: "+ New session" asks for a name first, which nobody needs: Claude
+  Code names the session after the first message.
+  - BUILT 2026-12-22 (Claude): "+ New session", its menu's rows and the pane's
+    "+" start one at once. Its tab says "New session" until Claude names it.
+    Pressed again while the new one is still empty, that one shows: a double
+    click makes no second.
+    Checks: `cargo test -p storvald --test sessions`.
+
+- <span style='color:orange'>PENDING</span> **CL69: Picture files: pasted, dropped, and shown large.**
+  The user, 2026-12-22, of what CL66 left out: "build all these: pasting
+  picture files copied in Explorer, dropping pictures in, and pressing one to
+  enlarge it".
+  - BUILT 2026-12-22 (Claude): TurboDot tells a page of files dropped on it or
+    pasted (`Page::files_given`); the chat takes the pictures among them and
+    says which file is none. A picture of the message or of the talk opens
+    over the chat at a press; a press, Esc or "Close" ends it. Checks:
+    `picture_files_are_added_and_one_shows_large`,
+    `a_file_that_is_no_picture_says_so`, `a_link_shows_no_file_outside_the_folder`,
+    TurboDot `dropped_files_come_to_the_page_under_the_mouse`. Not tried: a
+    real drag from Explorer and a real clipboard.
+  - Not built, not asked: a file dropped on a terminal writes its path there,
+    as Windows Terminal does; one dropped on the tabs opens it.
+
+- <span style='color:orange'>PENDING</span> **CL70: The line under the message says the memory at the left, Remote Control, and the agents at work.**
+  The user, 2026-12-22: ""Context x%" - move it to the left next to Opus 5.6
+  Extra high. Also show if remote control is on/off and background agents count
+  (see screenshot for one possible example)". Their picture is Claude Code's
+  own line: "Remote Control" as a button with a blue edge, then a gray dot and
+  "Agents".
+  - DESIGN 2026-12-22 (Claude), measured with one real run of 2.1.354 and read
+    in the types of its public SDK: `system/background_tasks_changed` lists
+    what works in the background; the control request `remote_control` turns it
+    on and answers with its page on claude.ai; `system/bridge_state` says when
+    the connection comes and goes.
+  - BUILT 2026-12-22 (Claude): "Opus 5.6 · Extra High · Context 6%", then
+    "Remote Control" with an On | Off switch (on, its name opens the session's
+    page), then a dot and "Agents: 2 · Commands: 1", there only while some
+    work. A chat whose agents still work counts as busy: closing its tab lets
+    them finish, and the turn Claude starts itself when one is done shows as
+    any other. Checks: `agents_in_the_background_are_counted_and_not_cut_off`,
+    `remote_control_is_turned_on_and_off`. Not tried: Remote Control for real,
+    which puts a session into the person's claude.ai account.
 
 ## Questions for the user
 

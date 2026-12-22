@@ -1182,6 +1182,18 @@ pub trait Page<A = ()>: Sized + 'static {
     /// thread.
     fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
 
+    /// The person gave this page `files`: dropped them on it, from Explorer or
+    /// Finder, or copied them there and pasted them (Ctrl+V) into a field of
+    /// it. A folder is one of them.
+    ///
+    /// WARNING: this runs in the frame of the drop. Read them on a thread.
+    ///
+    /// Returns whether the page takes them. `false`: a field gets the text that
+    /// was copied with them, if any; macOS copies a file's name so.
+    fn files_given(&mut self, _host: &mut Host<'_, A>, _files: &[PathBuf]) -> bool {
+        false
+    }
+
     /// Each picture of `group` is ready to show, after this page asked
     /// for the group (`host.assets.load_group(..)`): at the start of the
     /// frame after its last upload, before `frame`.
@@ -1480,6 +1492,11 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// As `Page::picture_pasted`.
     fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
 
+    /// As `Page::files_given`.
+    fn files_given(&mut self, _host: &mut Host<'_, A>, _files: &[PathBuf]) -> bool {
+        false
+    }
+
     /// As `Page::group_loaded`.
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         let _ = (host, group);
@@ -1595,6 +1612,7 @@ pub(crate) trait PageObject<A> {
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>);
     fn text_pasted(&mut self, host: &mut Host<'_, A>, text: Option<String>);
     fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture);
+    fn files_given(&mut self, host: &mut Host<'_, A>, files: &[PathBuf]) -> bool;
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
     /// type.
@@ -1926,6 +1944,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture) {
         self.0.picture_pasted(host, picture);
     }
+    fn files_given(&mut self, host: &mut Host<'_, A>, files: &[PathBuf]) -> bool {
+        self.0.files_given(host, files)
+    }
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         self.0.group_loaded(host, group);
     }
@@ -2094,6 +2115,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture) {
         self.0.picture_pasted(host, picture);
+    }
+    fn files_given(&mut self, host: &mut Host<'_, A>, files: &[PathBuf]) -> bool {
+        self.0.files_given(host, files)
     }
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         self.0.group_loaded(host, group);
@@ -2440,6 +2464,9 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn file_picked(&mut self, _host: &mut Host<'_, A>, _file: Option<PathBuf>) {}
     fn text_pasted(&mut self, _host: &mut Host<'_, A>, _text: Option<String>) {}
     fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
+    fn files_given(&mut self, _host: &mut Host<'_, A>, _files: &[PathBuf]) -> bool {
+        false
+    }
     fn group_loaded(&mut self, _host: &mut Host<'_, A>, _group: LoadGroup) {}
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {

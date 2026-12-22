@@ -1499,7 +1499,7 @@ pub struct Compiler<'a> {
 /// Whether a property holds a color, or a list of them: a bare word given to
 /// it is one of the palette's. `font_color=` counts (GPAR30).
 pub(crate) fn is_color_key(key: PropKey) -> bool {
-    matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
+    matches!(key, PropKey::Background | PropKey::Color | PropKey::BorderColor | PropKey::Stops | PropKey::FontColor | PropKey::SelectionColor | PropKey::HighlightColor | PropKey::CaretLineColor | PropKey::StopColor(_) | PropKey::HeaderBackground)
 }
 
 /// A value as the file spells it, for a message.

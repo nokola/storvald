@@ -597,6 +597,9 @@ pub(crate) struct DocumentView {
     /// The carets in view of a text that is typed in, from the text's
     /// top-left.
     carets: Vec<RectEpx>,
+    /// The blocks in view that are lines with a caret that selects nothing,
+    /// in order: each part of a line cut in pieces.
+    caret_lines: Vec<u32>,
     /// The brackets in view that the carets stand at, and those they belong
     /// to, from the text's top-left.
     brackets: Vec<RectEpx>,
@@ -674,6 +677,7 @@ impl DocumentView {
             columns_before: Vec::new(),
             column_places_before: Vec::new(),
             carets: Vec::new(),
+            caret_lines: Vec::new(),
             brackets: Vec::new(),
             composed: Vec::new(),
             newest_caret: None,
@@ -2456,6 +2460,10 @@ pub(crate) struct DocumentLook {
     pub(crate) selection: Color_Straight_Srgb_4xU8_RGBA,
     /// The color under the words code highlighted (`highlight_color=`).
     pub(crate) highlight: Color_Straight_Srgb_4xU8_RGBA,
+    /// The color behind the lines the carets are on (`caret_line_color=`).
+    pub(crate) caret_line: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// The right edge of the Document's box, inside its border.
+    pub(crate) right: Epx,
 }
 
 /// Pushes the draws of `view`'s shown blocks onto `out`, the text's
@@ -2477,6 +2485,10 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     for shown in &view.shown {
         let plate: RectEpx = moved(shown.plate);
         let words: RectEpx = moved(shown.words);
+        let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = look.caret_line.filter(|_| view.caret_lines.contains(&shown.index));
+        if let Some(color) = caret_line {
+            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x, w: (look.right - words.x).max(Epx::ZERO), ..plate }, color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+        }
         match shown.kind {
             BlockKind::Code => {
                 if let Some(color) = looks.code_plate {
@@ -2504,7 +2516,8 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let room: Epx = (view.gutter - em * LINE_NUMBER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - view.gutter, y: words.y, w: room, h: words.h };
                 let dim: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
-                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: dim, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+                let color: Color_Straight_Srgb_4xU8_RGBA = if caret_line.is_some() { look.color } else { dim };
+                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {
                 // Each line names the side of the row or cell it lies on,
@@ -2946,7 +2959,7 @@ mod tests {
         let (line, plate): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00));
         laid.view.set_looks(BlockLooks { table: TableLooks { border: Some(line), header_background: Some(plate), padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(10.0), y: Epx(20.0) }, &look, &mut draws);
         let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };
@@ -2977,7 +2990,7 @@ mod tests {
         let (line, rule): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF));
         laid.view.set_looks(BlockLooks { rule: Some(rule), table: TableLooks { border: Some(line), header_background: None, padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let lines_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<(RectEpx, Side)> { draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color: drawn, side } if *drawn == color => Some((*rect, *side)), _ => None }).collect() };
@@ -3012,7 +3025,7 @@ mod tests {
         let bar: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
         laid.view.set_looks(BlockLooks { quote_bar: Some(bar), ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let bars: Vec<RectEpx> = draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, side: Side::Left } if *color == bar => Some(*rect), _ => None }).collect();

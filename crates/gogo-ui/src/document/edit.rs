@@ -756,6 +756,13 @@ impl DocumentView {
         let breaks: Vec<(SourceByte, SourceByte)> = carets.iter().filter(|caret| !caret.is_empty()).map(|caret| (caret.range().start, caret.range().end)).collect();
         let selected: Vec<(usize, usize)> = breaks.iter().map(|(start, end)| (self.sources.words_at(*start), self.sources.words_at(*end))).filter(|(start, end)| start < end).collect();
         self.mark(&selected, &breaks, editing.has_handles, at, rich_texts, text);
+        self.caret_lines.clear();
+        for caret in carets.iter().filter(|caret| caret.is_empty()) {
+            let whole: Range<usize> = self.sources.whole_line(self.block_of(caret.row_place()));
+            // Two carets may be on one line.
+            let first: usize = self.caret_lines.last().map_or(0, |last| *last as usize + 1).max(whole.start).max(lines.start);
+            self.caret_lines.extend((first..whole.end.min(lines.end)).map(|line| line as u32));
+        }
         if are_carets_shown {
             let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height).zoomed(at.measure.zoom);
             let newest: Caret = edit.newest_caret();

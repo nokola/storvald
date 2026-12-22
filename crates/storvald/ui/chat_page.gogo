@@ -2,6 +2,7 @@
 // one Document that grows; under it what Claude does now, what it asks, and
 // the box the person writes in (`src/chat_page.rs`).
 uses "look.gogo"
+uses "on_off_switch.gogo"
 
 // The person's words are a quote with the accent's bar beside it, Claude's
 // are plain.
@@ -20,94 +21,120 @@ text_theme PastedText {
 }
 
 View chatPage background=$back {
-    Column chat width=fill, height=fill, on:zoom=ChatZoomed {
-        Layers width=fill, height=fill {
-            Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
-                accessibility_name="Chat",
-                on:run_activate=LinkPressed
-            Label nothingSaid text="What do you want to make or change?",
-                halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
-        }
-        // What Claude asks: whether it may do something, with the command or
-        // the lines it would change; or questions with choices.
-        Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
-            Label questionTitle text="", width=fill, wrap=true, font_size=13, bold=true, font_color=$warn
-            Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText
-            // Each question, its choices under it. A press on a choice picks
-            // it; where there is one question and one choice to make, it
-            // answers.
-            List choices width=fill, height=hug, max_height=360, select=off, spacing=4, visibility=gone, on:activate=ChoicePressed {
-                template ListItem for_type=question, $title="" {
-                    Label title text=$title, width=fill, wrap=true, font_size=14, font_color=$ink, margin_top=4, margin_bottom=2
-                    // Nothing to press.
-                    when held background=#00000000
-                    when focused background=#00000000
-                }
-                // `$corner`: a circle where one is picked, a box where more
-                // can be.
-                template ListItem for_type=choice, $title="", $about="", $about_shows=gone, $corner=8 {
-                    Row plate width=fill, padding=8, spacing=10, background=$rule, corner_radius=6 {
-                        Panel mark 16x16, corner_radius=$corner, border_color=$dim, border_thickness=1, valign=top
-                        Column width=fill, spacing=2 {
-                            Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
-                            Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
-                        }
+    Layers width=fill, height=fill {
+        Column chat width=fill, height=fill, on:zoom=ChatZoomed {
+            Layers width=fill, height=fill {
+                Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                    accessibility_name="Chat",
+                    on:run_activate=LinkPressed
+                Label nothingSaid text="What do you want to make or change?",
+                    halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone
+            }
+            // What Claude asks: whether it may do something, with the command or
+            // the lines it would change; or questions with choices.
+            Column question width=fill, padding=12, padding_left=16, padding_right=16, spacing=8, background=$side, visibility=gone {
+                Label questionTitle text="", width=fill, wrap=true, font_size=13, bold=true, font_color=$warn
+                Document questionDetail width=fill, height=hug, max_height=240, font_size=13, font_color=$ink, text_theme=ChatText
+                // Each question, its choices under it. A press on a choice picks
+                // it; where there is one question and one choice to make, it
+                // answers.
+                List choices width=fill, height=hug, max_height=360, select=off, spacing=4, visibility=gone, on:activate=ChoicePressed {
+                    template ListItem for_type=question, $title="" {
+                        Label title text=$title, width=fill, wrap=true, font_size=14, font_color=$ink, margin_top=4, margin_bottom=2
+                        // Nothing to press.
+                        when held background=#00000000
+                        when focused background=#00000000
                     }
-                    when hovered plate.background=$hover
-                    when held plate.background=$pick
-                    when focused plate.background=$hover
-                }
-                template ListItem for_type=picked, $title="", $about="", $about_shows=gone, $corner=8 {
-                    Row plate width=fill, padding=8, spacing=10, background=$pick, corner_radius=6 {
-                        Panel mark 16x16, corner_radius=$corner, background=$accent, border_color=$ink, border_thickness=2, valign=top
-                        Column width=fill, spacing=2 {
-                            Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
-                            Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
+                    // `$corner`: a circle where one is picked, a box where more
+                    // can be.
+                    template ListItem for_type=choice, $title="", $about="", $about_shows=gone, $corner=8 {
+                        Row plate width=fill, padding=8, spacing=10, background=$rule, corner_radius=6 {
+                            Panel mark 16x16, corner_radius=$corner, border_color=$dim, border_thickness=1, valign=top
+                            Column width=fill, spacing=2 {
+                                Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
+                                Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
+                            }
                         }
+                        when hovered plate.background=$hover
+                        when held plate.background=$pick
+                        when focused plate.background=$hover
                     }
-                    when held plate.background=$rule
-                    when focused plate.background=$hover
+                    template ListItem for_type=picked, $title="", $about="", $about_shows=gone, $corner=8 {
+                        Row plate width=fill, padding=8, spacing=10, background=$pick, corner_radius=6 {
+                            Panel mark 16x16, corner_radius=$corner, background=$accent, border_color=$ink, border_thickness=2, valign=top
+                            Column width=fill, spacing=2 {
+                                Label title text=$title, width=fill, wrap=true, font_size=13, font_color=$ink
+                                Label about text=$about, width=fill, wrap=true, font_size=12, font_color=$dim, visibility=$about_shows
+                            }
+                        }
+                        when held plate.background=$rule
+                        when focused plate.background=$hover
+                    }
+                    empty { }
+                    repeat choiceRows by $item.key {
+                        ListItem type=$item.type, title=$item.title, about=$item.about, about_shows=$item.about_shows, corner=$item.corner
+                    }
                 }
-                empty { }
-                repeat choiceRows by $item.key {
-                    ListItem type=$item.type, title=$item.title, about=$item.about, about_shows=$item.about_shows, corner=$item.corner
+                Row width=fill, spacing=8 {
+                    Row permissionButtons spacing=8 {
+                        Button allow .QuietButton, text="Allow", background=$accent, padding_left=16, padding_right=16, on:activate=AllowPressed
+                        Button deny .QuietButton, text="Deny", padding_left=16, padding_right=16, on:activate=DenyPressed
+                    }
+                    Row choiceButtons spacing=8, visibility=gone {
+                        Button answer .QuietButton, text="Answer", background=$accent, padding_left=16, padding_right=16, on:activate=AnswerPressed
+                        Button passOver .QuietButton, text="Skip", padding_left=16, padding_right=16, on:activate=PassedOver
+                        Label ownWords text="Or write your own answer below.", font_size=12, font_color=$dim, valign=center
+                    }
+                    Label moreQuestions text="", font_size=12, font_color=$dim, valign=center
                 }
             }
-            Row width=fill, spacing=8 {
-                Row permissionButtons spacing=8 {
-                    Button allow .QuietButton, text="Allow", background=$accent, padding_left=16, padding_right=16, on:activate=AllowPressed
-                    Button deny .QuietButton, text="Deny", padding_left=16, padding_right=16, on:activate=DenyPressed
+            Column width=fill, padding=10, padding_left=16, padding_right=16, spacing=6, background=$side {
+                // What Claude does now, or why a message could not go.
+                Label doing text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+                Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
+                // What was said while Claude is at work: it goes once that is over.
+                Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+                Document pasted width=fill, height=hug, max_height=180, font_size=12, font_color=$dim, text_theme=PastedText,
+                    visibility=gone, on:run_activate=PastedLinkPressed
+                Row width=fill, spacing=8 {
+                    Input prompt width=fill, multiline=true, commit_on_enter=true, max_height=220, font_size=14,
+                        placeholder_text="Message Claude (Shift+Enter for a new line)", on:key=PromptKey, on:edit=PromptTyped
+                    Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
+                    Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
                 }
-                Row choiceButtons spacing=8, visibility=gone {
-                    Button answer .QuietButton, text="Answer", background=$accent, padding_left=16, padding_right=16, on:activate=AnswerPressed
-                    Button passOver .QuietButton, text="Skip", padding_left=16, padding_right=16, on:activate=PassedOver
-                    Label ownWords text="Or write your own answer below.", font_size=12, font_color=$dim, valign=center
+                // Who answers and how full its memory of the chat is, whether the
+                // chat goes on elsewhere too, and what works beside it. In a
+                // narrow pane it takes more lines. It keeps the room of one while
+                // Claude has not said, so the box above it does not jump.
+                Flow aboutClaude width=fill, min_height=22, spacing=16 {
+                    Row height=22, spacing=3 {
+                        Label answersAs text="", valign=center, font_size=12, font_color=$dim
+                        Label contextUse text="", valign=center, font_size=12, font_color=$dim, visibility=gone
+                        Label contextNearlyFull text="", valign=center, font_size=12, font_color=$warn, visibility=gone
+                    }
+                    // On: its name opens the chat on claude.ai.
+                    Row remote height=22, spacing=6, visibility=gone {
+                        Label remoteName text="Remote Control", valign=center, font_size=12, font_color=$dim
+                        Label remoteLink text=rich"[Remote Control](openRemote)", valign=center, font_size=12, font_color=$dim, visibility=gone {
+                            Run openRemote font_color=$accent, underline=true, on:activate=RemoteOpened
+                        }
+                        OnOffSwitch remoteControl value=1, valign=center, accessibility_name="Remote Control", on:turned_off=RemoteTurnedOff
+                        Label remoteState text="", valign=center, font_size=12, font_color=$dim, visibility=gone
+                    }
+                    // Lit while one works.
+                    Row agents height=22, spacing=6, visibility=gone {
+                        Circle agentsRest 8x8, valign=center, color=$dim
+                        Circle agentsWork 8x8, valign=center, color=$accent, visibility=gone
+                        Label agentsCount text="", valign=center, font_size=12, font_color=$dim
+                    }
                 }
-                Label moreQuestions text="", font_size=12, font_color=$dim, valign=center
             }
         }
-        Column width=fill, padding=10, padding_left=16, padding_right=16, spacing=6, background=$side {
-            // What Claude does now, or why a message could not go.
-            Label doing text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
-            Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
-            // What was said while Claude is at work: it goes once that is over.
-            Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
-            Document pasted width=fill, height=hug, max_height=180, font_size=12, font_color=$dim, text_theme=PastedText,
-                visibility=gone, on:run_activate=PastedLinkPressed
-            Row width=fill, spacing=8 {
-                Input prompt width=fill, multiline=true, commit_on_enter=true, max_height=220, font_size=14,
-                    placeholder_text="Message Claude (Shift+Enter for a new line)", on:key=PromptKey, on:edit=PromptTyped
-                Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
-                Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
-            }
-            // Who answers, and how full its memory of the chat is. The line
-            // keeps its room while Claude has not said, so the box above it
-            // does not jump.
-            Row aboutClaude width=fill, height=16, spacing=8 {
-                Label answersAs text="", width=fill, clip_text=end, font_size=12, font_color=$dim
-                Label contextUse text="", font_size=12, font_color=$dim, visibility=gone
-                Label contextNearlyFull text="", font_size=12, font_color=$warn, visibility=gone
-            }
+        // A picture of the talk or of the message, large. A press anywhere, Enter
+        // and Esc close it.
+        Button large width=fill, height=fill, padding=16, background=#000000D9, corner_radius=0, visibility=gone,
+            accessibility_name="Close the picture", on:activate=LargeClosed {
+            Surface largePicture draw=picture, width=fill, height=fill, max_width=1, max_height=1, halign=center, valign=center
         }
     }
 }

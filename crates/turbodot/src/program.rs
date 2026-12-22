@@ -3443,6 +3443,25 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
+    /// Hands `files` to a page (`Page::files_given`): to the topmost one drawn
+    /// under `dropped_at`, a point of the window. `None`: they were pasted, or
+    /// nobody knows where they were dropped, and the page whose field has the
+    /// keyboard gets them.
+    ///
+    /// Returns whether a page took them.
+    pub fn give_files(&mut self, files: &[PathBuf], dropped_at: Option<PointEpx>) -> bool {
+        self.facts.last_input_secs = self.facts.now_secs;
+        self.settle_presses();
+        let to: Option<PageId> = match dropped_at {
+            Some(at) => self.stack.top_under(at),
+            None => self.stack.focused(),
+        };
+        let Some(id) = to else { return false };
+        let is_taken: bool = self.call(id, |page, host| page.files_given(host, files));
+        self.carry_out_requests();
+        is_taken
+    }
+
     /// Puts the carets of a Document that is typed in where the last clicks
     /// were, when no frame did yet.
     ///

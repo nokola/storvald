@@ -496,7 +496,7 @@ fn claude_finds_what_was_typed() {
     let mut open: Open = Open::with("typing_claude", &[("a.txt", "one\n")]);
     open.show("a.txt");
     open.type_at_start("a.txt", "x");
-    start_session(&mut open.program, "Looking");
+    start_session(&mut open.program);
     assert_eq!(open.on_disk("a.txt"), b"xone\n");
     assert_eq!(open.place.programs.started.lock().unwrap().len(), 1);
 }

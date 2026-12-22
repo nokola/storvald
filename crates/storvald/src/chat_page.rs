@@ -13,16 +13,17 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
-use turbodot::gogo::{Key, PointEpx};
+use turbodot::gogo::{Key, PointEpx, WholeSizePx};
 use turbodot::Picture;
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::{Answer, Asked, ContextUse, Question};
+use crate::agent::{Answer, Asked, Background, ContextUse, Question, RemoteControl};
 use crate::chat::{Chat, Look, Message};
 use crate::chat_pictures::{self, Pasted};
 use crate::chat_text::{answers_as, what_it_would_do};
 use crate::file_page::linked_file;
+use crate::on_off_switch;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
 use crate::ui::chat_page::{Handler, NAMES, PAGE};
@@ -128,12 +129,14 @@ pub struct ChatPage {
     end: TalkEnd,
     /// The box to write in takes the keyboard after the next layout.
     is_keyboard_due: bool,
-    /// The pictures of the message that is written now.
+    /// The pictures of the message that is written now, pasted or dropped.
     pasted: Pasted,
     /// One a thread writes to its file: its path, or why it could not.
     pasting: Vec<Receiver<Result<String, String>>>,
     /// The person sent the message before they were written.
     is_send_due: bool,
+    /// A picture lies over the chat (`show_large`).
+    is_large_shown: bool,
 }
 
 /// Whether a talk's end stays in view as the talk grows: until the person
@@ -177,7 +180,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false }
+        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -185,6 +188,12 @@ impl ChatPage {
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
         let node: NodeId = host.ui.input.focused().unwrap_or(NAMES.prompt);
         host.focus(node);
+    }
+
+    /// Whether nothing was said in the chat, and no message is begun.
+    pub fn is_unused(&self, host: &Host<AppState>) -> bool {
+        let is_box_empty: bool = host.ui.text_of(NAMES.prompt).unwrap_or_default().is_empty() && self.pasted.is_empty() && self.pasting.is_empty();
+        is_box_empty && self.look.waiting.is_empty() && self.reading.is_none() && self.shown == 0
     }
 
     /// Whether what was said is still being read.
@@ -244,6 +253,15 @@ impl ChatPage {
         if (&look.answerer, look.context) != (&self.look.answerer, self.look.context) {
             ChatPage::show_about_claude(host, &look);
         }
+        if (look.answerer.is_some(), look.background) != (self.look.answerer.is_some(), self.look.background) {
+            ChatPage::show_background(host, look.answerer.is_some(), look.background);
+        }
+        if (look.answerer.is_some(), &look.remote_control) != (self.look.answerer.is_some(), &self.look.remote_control) {
+            ChatPage::show_remote_control(host, look.answerer.is_some(), &look.remote_control);
+        }
+        if look.remote_trouble != self.look.remote_trouble {
+            ChatPage::say(host, NAMES.problem, &look.remote_trouble);
+        }
         let more: String = if look.more_questions > 0 { format!("and {} more", look.more_questions) } else { String::new() };
         host.ui.set_text(NAMES.more_questions, &more);
         self.look = look;
@@ -269,10 +287,36 @@ impl ChatPage {
         host.ui.set_text(NAMES.answers_as, &look.answerer.as_deref().map(answers_as).unwrap_or_default());
         let (mut used, mut nearly_full): (String, String) = (String::new(), String::new());
         if let Some(percent) = look.context.map(ContextUse::percent) {
-            *(if percent >= NEARLY_FULL { &mut nearly_full } else { &mut used }) = format!("Context {percent}%");
+            *(if percent >= NEARLY_FULL { &mut nearly_full } else { &mut used }) = format!("· Context {percent}%");
         }
         ChatPage::say(host, NAMES.context_use, &used);
         ChatPage::say(host, NAMES.context_nearly_full, &nearly_full);
+    }
+
+    /// Shows how many agents work in the background, and how many commands when
+    /// there are any. `is_there`: Claude Code has said who answers.
+    fn show_background(host: &mut Host<AppState>, is_there: bool, background: Background) {
+        let commands: String = if background.commands > 0 { format!(" · Commands: {}", background.commands) } else { String::new() };
+        host.ui.set_text(NAMES.agents_count, &format!("Agents: {}{commands}", background.agents));
+        host.ui.set_visible(NAMES.agents, is_there);
+        host.ui.set_visible(NAMES.agents_rest, background.is_none());
+        host.ui.set_visible(NAMES.agents_work, !background.is_none());
+    }
+
+    /// Shows whether Remote Control is on. `is_there`: as `show_background` has
+    /// it.
+    fn show_remote_control(host: &mut Host<AppState>, is_there: bool, remote_control: &RemoteControl) {
+        let (state, is_on): (&str, bool) = match remote_control {
+            RemoteControl::Off => ("", false),
+            RemoteControl::Connecting => ("Connecting…", false),
+            RemoteControl::On(_) => ("", true),
+            RemoteControl::Reconnecting(_) => ("Reconnecting…", true),
+        };
+        host.ui.set_visible(NAMES.remote, is_there);
+        host.ui.set_visible(NAMES.remote_name, !is_on);
+        host.ui.set_visible(NAMES.remote_link, is_on);
+        ChatPage::say(host, NAMES.remote_state, state);
+        on_off_switch::turn(&mut host.ui, &NAMES.remote_control, !remote_control.is_off());
     }
 
     /// Writes `words` on the Label `label`, which takes no room with none.
@@ -334,6 +378,49 @@ impl ChatPage {
         let started: Result<(), String> = host.app.start_chat(chat);
         ChatPage::say(host, NAMES.problem, started.as_ref().err().map(String::as_str).unwrap_or_default());
         started.is_ok()
+    }
+
+    /// Has the picture `read` gives go with the message, from a file a thread
+    /// writes.
+    fn add_picture(&mut self, host: &mut Host<AppState>, read: impl FnOnce() -> Result<Picture, String> + Send + 'static) {
+        let Some(chat) = self.chat.clone() else { return };
+        self.keep_open(host);
+        ChatPage::say(host, NAMES.problem, "");
+        let (to_page, of_thread) = mpsc::channel();
+        // An error: the OS has no thread to give, and the picture is lost.
+        let _ = std::thread::Builder::new().name("storvald-picture".to_string()).spawn(move || {
+            let kept: Result<String, String> = read().and_then(|picture| chat_pictures::keep(picture, chat.folder()));
+            // The page is gone: nothing sends it.
+            if let Err(mpsc::SendError(Ok(path))) = to_page.send(kept) {
+                let _ = std::fs::remove_file(chat.folder().join(path));
+            }
+        });
+        self.pasting.push(of_thread);
+    }
+
+    /// Shows the picture at `path` in the session's folder over the whole chat,
+    /// as large as it is, or as the pane. One that is gone from the disk shows
+    /// nothing.
+    fn show_large(&mut self, host: &mut Host<AppState>, path: &str) {
+        let Some(chat) = &self.chat else { return };
+        match chat_pictures::read(&chat.folder().join(path)) {
+            Ok(picture) => {
+                let size = WholeSizePx { w: picture.width, h: picture.height };
+                host.ui.runtime.set_prop(NAMES.large_picture, prop::MAX_WIDTH, Epx(size.w as f32));
+                host.ui.runtime.set_prop(NAMES.large_picture, prop::MAX_HEIGHT, Epx(size.h as f32));
+                host.ui.set_picture(NAMES.large_picture, size, picture.pixels.Bytes.into_vec());
+                host.ui.set_visible(NAMES.large, true);
+                self.is_large_shown = true;
+                host.focus(NAMES.large);
+            }
+            Err(why) => ChatPage::say(host, NAMES.problem, &why),
+        }
+    }
+
+    fn close_large(&mut self, host: &mut Host<AppState>) {
+        self.is_large_shown = false;
+        host.ui.set_visible(NAMES.large, false);
+        host.focus(NAMES.prompt);
     }
 
     /// Takes in the pictures that were written to their files, and shows them
@@ -434,24 +521,26 @@ impl Page<AppState> for ChatPage {
         self.is_reading() || !self.pasting.is_empty()
     }
 
-    /// A picture goes with the message, from a file a thread writes.
     fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
-        let Some(chat) = self.chat.clone() else { return };
-        self.keep_open(host);
-        let (to_page, of_thread) = mpsc::channel();
-        // An error: the OS has no thread to give, and the picture is lost.
-        let _ = std::thread::Builder::new().name("storvald-picture".to_string()).spawn(move || {
-            let kept: Result<String, String> = chat_pictures::keep(picture, chat.folder());
-            // The page is gone: nothing sends it.
-            if let Err(mpsc::SendError(Ok(path))) = to_page.send(kept) {
-                let _ = std::fs::remove_file(chat.folder().join(path));
-            }
-        });
-        self.pasting.push(of_thread);
+        self.add_picture(host, || Ok(picture));
     }
 
-    /// Back (Esc) stops Claude, as in its own terminal.
-    fn back(&mut self, _host: &mut Host<AppState>) -> Back {
+    /// Picture files dropped on the chat, or copied in Explorer and pasted.
+    fn files_given(&mut self, host: &mut Host<AppState>, files: &[PathBuf]) -> bool {
+        for file in files.iter().cloned() {
+            self.add_picture(host, move || chat_pictures::read(&file));
+        }
+        host.focus(NAMES.prompt);
+        true
+    }
+
+    /// Back (Esc) closes a picture shown large, else stops Claude, as in its
+    /// own terminal.
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        if self.is_large_shown {
+            self.close_large(host);
+            return Back::Stay;
+        }
         match &self.chat {
             Some(chat) if self.look.is_working => {
                 chat.stop();
@@ -478,6 +567,18 @@ impl Page<AppState> for ChatPage {
             // sends nothing.
             Handler::Prompt => {}
             Handler::PromptTyped => self.keep_open(host),
+            Handler::RemoteTurnedOff(is_off) => {
+                if let Some(chat) = &self.chat {
+                    chat.set_remote_control(!is_off);
+                }
+            }
+            Handler::RemoteOpened => {
+                if let RemoteControl::On(page) | RemoteControl::Reconnecting(page) = &self.look.remote_control
+                    && turbodot::is_web_or_mail(page)
+                {
+                    host.platform.open_url(page);
+                }
+            }
             Handler::ChatZoomed => host.app.take_zoom(ZoomPart::AiSessions, event.kind),
             Handler::SendPressed => {
                 self.send(host);
@@ -511,19 +612,26 @@ impl Page<AppState> for ChatPage {
                 }
             }
             Handler::PassedOver => self.answer(host, &Answer::Words(vec![None; self.choices.asked.len()])),
+            Handler::LargeClosed => self.close_large(host),
             Handler::PastedLinkPressed(link) => {
-                let at: Option<usize> = host.ui.link_url(NAMES.pasted, link).and_then(|address| address.strip_prefix("remove:")).and_then(|at| at.parse().ok());
-                if let Some(at) = at {
+                let Some(address) = host.ui.link_url(NAMES.pasted, link).map(str::to_string) else { return };
+                if let Some(path) = chat_pictures::shown_large(&address) {
+                    self.show_large(host, path);
+                } else if let Some(at) = address.strip_prefix("remove:").and_then(|at| at.parse().ok()) {
                     self.pasted.remove(at);
                     self.show_pasted(host);
                     host.focus(NAMES.prompt);
                 }
             }
-            // A web page opens in the browser (TurboDot). A file opens in a
-            // pane of its own, at the line the link names.
+            // A web page opens in the browser (TurboDot). A picture shows large.
+            // A file opens in a pane of its own, at the line the link names.
             Handler::LinkPressed(link) => {
                 let Some(address) = host.ui.link_url(NAMES.talk, link).map(str::to_string) else { return };
                 if turbodot::is_web_or_mail(&address) {
+                    return;
+                }
+                if let Some(path) = chat_pictures::shown_large(&address) {
+                    self.show_large(host, path);
                     return;
                 }
                 let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());

@@ -17,14 +17,16 @@ What changed in Storvald for the people who use it, newest first.
   done. Turn **Auto-build** off in the title bar to build only when you press
   **Build**.
 - **Claude Code** in a chat or a terminal: sessions by project under
-  **Working on**, Claude's questions as buttons. In a chat, Ctrl+V pastes a
-  picture into your message, and the line under it says which Claude answers
-  and how full its memory of the chat is.
+  **Working on**, Claude's questions as buttons. **+ New session** starts at
+  once, and Claude names it. In a chat, paste a picture into your message or
+  drop picture files on it; press one to see it large. The line under the
+  message says which Claude answers, how full its memory of the chat is and
+  how many agents work in the background, and turns **Remote Control** on.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
   your files and Claude's replies, and presses what is on them.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
-  carets. Files save by themselves, and typing not saved yet survives a
+  carets, the caret's line marked. Files save by themselves, and typing not saved yet survives a
   restart.
 - **Storvald's own pages** change at each save while its sources are open,
   boxes added or removed too.

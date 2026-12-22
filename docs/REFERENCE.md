@@ -6006,6 +6006,11 @@ host.frame(0.0);
   line's first row, in a margin as wide as the largest number: the words
   move right by it, and a press, a selection and its highlight follow
   them. A Markdown text has no lines to number and shows none.
+- **`caret_line_color=`** marks the line the caret is on, in a text that is
+  typed in (`editable=true`): this color behind it, from its words to the
+  box's right edge, and its number in the text's own color. With many
+  carets, each one's line. A line with something selected is not marked.
+  Unwritten, none is.
 - **`scroll_past_end=true`** lets the text scroll on past its end, as a
   code editor's does, until its last line is at the top of the view (of a
   Markdown text its last block): the line a person works in can be in the
@@ -6072,6 +6077,11 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
 - **A picture pasted into a field** (Ctrl+V with a screenshot on the
   clipboard) goes to the field's page: `Page::picture_pasted(host, picture)`.
   `picture.png()` makes a PNG file's bytes of it, on a thread.
+- **Files dropped on a page**, or copied in Explorer and pasted into a
+  field of it, come to `Page::files_given(host, &files)`, which returns
+  whether the page takes them. On Windows a drop goes to the page under
+  the mouse, elsewhere to the page with the keyboard. Read the files on a
+  thread.
 - **A new text keeps the view still** when the words at its top are in
   the new text too: lines that came or went above them move nothing you
   look at. That is a file another program saves while you read it.

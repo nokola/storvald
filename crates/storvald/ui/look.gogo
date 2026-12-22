@@ -17,6 +17,8 @@ $tabHover = #1B1D22
 $pick = #2F4C7A
 $accent = #5B8CFF
 $space = #05060B
+// The line of a file the caret is on.
+$caretLine = #FFFFFF0D
 // What is wrong: a file's mistake.
 $warn = #F2B35A
 

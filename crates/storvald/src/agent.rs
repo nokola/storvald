@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use base64::Engine as _;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::claude_code::ProgramStart;
@@ -50,6 +51,11 @@ pub trait Agent: Send {
     /// Has it say which model answers and how full its memory of the chat is.
     /// Heard as `AgentEvent::AnswersAs` and `AgentEvent::Context`, or never.
     fn tell_about_itself(&mut self);
+
+    /// Turns Remote Control on or off: with it on, the person goes on with the
+    /// chat from claude.ai or their phone. How that went is heard as
+    /// `AgentEvent::RemoteControl` or `AgentEvent::RemoteControlFailed`.
+    fn set_remote_control(&mut self, is_on: bool);
 }
 
 /// The model that answers in a chat.
@@ -77,6 +83,67 @@ impl ContextUse {
     pub fn percent(self) -> u64 {
         (self.tokens as f64 * 100.0 / self.room.max(1) as f64).round() as u64
     }
+}
+
+/// What an agent has at work beside its turn: it hears of their end by itself,
+/// and begins a turn of its own then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Background {
+    /// Helpers it started, each an agent of its own.
+    pub agents: usize,
+    /// Commands: a build, a server.
+    pub commands: usize,
+}
+
+impl Background {
+    pub fn is_none(&self) -> bool {
+        *self == Background::default()
+    }
+}
+
+/// Whether the person can go on with a chat from claude.ai or their phone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemoteControl {
+    #[default]
+    Off,
+    /// Turned on, and not connected yet.
+    Connecting,
+    /// On: the address of the chat's web page.
+    On(String),
+    /// The connection is lost, and the agent looks for it again.
+    Reconnecting(String),
+}
+
+impl RemoteControl {
+    pub fn is_off(&self) -> bool {
+        *self == RemoteControl::Off
+    }
+
+    /// Takes in what an agent says of it: `news`. A connection that comes up
+    /// again has the address it had.
+    pub fn hear(&mut self, news: RemoteNews) {
+        *self = match (std::mem::take(self), news) {
+            // Turned off meanwhile.
+            (RemoteControl::Off, _) | (_, RemoteNews::Ended) => RemoteControl::Off,
+            (_, RemoteNews::Connected(page)) => RemoteControl::On(page),
+            (RemoteControl::On(page), RemoteNews::Lost) => RemoteControl::Reconnecting(page),
+            (RemoteControl::Reconnecting(page), RemoteNews::Back) => RemoteControl::On(page),
+            (as_it_was, RemoteNews::Lost | RemoteNews::Back) => as_it_was,
+        };
+    }
+}
+
+/// What an agent says of Remote Control.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RemoteNews {
+    /// It is on, with this address.
+    Connected(String),
+    /// Its connection is lost, and comes back by itself.
+    Lost,
+    Back,
+    /// It is over: another program took the chat, or a rule of the person's
+    /// organization forbids it.
+    Ended,
 }
 
 /// What the person answers to a `Question`.
@@ -181,6 +248,8 @@ pub struct ToolEnd {
 /// What an agent does, as a chat hears it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AgentEvent {
+    /// A turn begins: the person said something, or a helper reported back.
+    TurnBegan,
     /// It thinks: no words yet.
     Thinks,
     /// More words of its reply.
@@ -202,6 +271,13 @@ pub enum AgentEvent {
     Context(ContextUse),
     /// Its memory of the chat holds this many tokens now, in the room it had.
     ContextNow(u64),
+    /// What it has at work beside its turn now.
+    Background(Background),
+    RemoteControl(RemoteNews),
+    /// Remote Control could not be turned on, and why.
+    RemoteControlFailed(String),
+    /// The person said this in it elsewhere: on claude.ai, on their phone.
+    SaidElsewhere(String),
     /// Its turn is over: it waits for the person. `None`: it did what it
     /// wanted, or was stopped; else why it could not go on.
     TurnEnded(Option<String>),
@@ -228,11 +304,14 @@ pub enum Heard {
 pub type Hear = Box<dyn FnMut(AgentEvent, Heard) + Send>;
 
 /// The numbers of what Storvald itself asks of Claude Code: to stop, a name
-/// for the chat, its settings, and how full its memory is.
+/// for the chat, its settings, how full its memory is, and to turn Remote
+/// Control on or off.
 const STOP_ID: &str = "storvald-stop";
 const NAME_ID: &str = "storvald-name";
 const SETTINGS_ID: &str = "storvald-settings";
 const CONTEXT_ID: &str = "storvald-context";
+const REMOTE_ON_ID: &str = "storvald-remote-on";
+const REMOTE_OFF_ID: &str = "storvald-remote-off";
 
 /// Claude Code, as a program that takes and gives lines.
 pub struct ClaudeAgent {
@@ -329,6 +408,10 @@ impl Agent for ClaudeAgent {
             self.send(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": asked } }));
         }
     }
+
+    fn set_remote_control(&mut self, is_on: bool) {
+        self.send(&json!({ "type": "control_request", "request_id": if is_on { REMOTE_ON_ID } else { REMOTE_OFF_ID }, "request": { "subtype": "remote_control", "enabled": is_on } }));
+    }
 }
 
 /// What Claude Code says when it has no conversation to go on with: it
@@ -365,7 +448,22 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
         }
     };
     match (line["type"].as_str().unwrap_or_default(), line["subtype"].as_str().unwrap_or_default()) {
-        ("system", "init") => hear(AgentEvent::Thinks),
+        ("system", "init") => hear(AgentEvent::TurnBegan),
+        // All that is at work, each time it changes. One marked `ambient` is
+        // no work: a watcher of files.
+        ("system", "background_tasks_changed") => {
+            let at_work = || line["tasks"].as_array().into_iter().flatten().filter(|task| task["ambient"] != true);
+            // `local_bash`, `local_agent`, `remote_agent`, …
+            let is_command = |task: &&Value| task["task_type"].as_str().is_some_and(|kind| kind.contains("bash") || kind.contains("shell") || kind.starts_with("monitor"));
+            let commands: usize = at_work().filter(is_command).count();
+            hear(AgentEvent::Background(Background { agents: at_work().count() - commands, commands }));
+        }
+        ("system", "bridge_state") => match line["state"].as_str() {
+            Some("policy_disabled") => hear(AgentEvent::RemoteControl(RemoteNews::Ended)),
+            Some("failed") => hear(AgentEvent::RemoteControl(if line["failure_kind"] == "ended_elsewhere" { RemoteNews::Ended } else { RemoteNews::Lost })),
+            Some("connected") => hear(AgentEvent::RemoteControl(RemoteNews::Back)),
+            _ => {}
+        },
         ("system", "session_title_changed") => name(&line["title"]),
         ("control_response", _) => {
             let answer: &Value = &line["response"]["response"];
@@ -382,6 +480,10 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                         hear(AgentEvent::Context(ContextUse { tokens, room }));
                     }
                 }
+                Some(REMOTE_ON_ID) => hear(match answer["session_url"].as_str() {
+                    Some(page) => AgentEvent::RemoteControl(RemoteNews::Connected(page.to_string())),
+                    None => AgentEvent::RemoteControlFailed(text(&line["response"]["error"])),
+                }),
                 _ => {}
             }
         }
@@ -411,6 +513,13 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
         ("user", _) => {
             for part in line["message"]["content"].as_array().into_iter().flatten().filter(|part| part["type"] == "tool_result") {
                 hear(AgentEvent::Used(text(&part["tool_use_id"]), ToolEnd { text: text_in(&part["content"]), is_error: part["is_error"] == true, result: line["tool_use_result"].clone() }));
+            }
+            // Words Claude Code itself puts in are marked so, or in brackets
+            // ("[Request interrupted by user]").
+            let words: String = text_in(&line["message"]["content"]);
+            let is_the_persons: bool = line["isSynthetic"] != true && (line["origin"].is_null() || line["origin"]["kind"] == "human") && !words.starts_with(['[', '<']);
+            if is_the_persons && !words.trim().is_empty() {
+                hear(AgentEvent::SaidElsewhere(words));
             }
         }
         ("control_request", _) if line["request"]["subtype"] == "can_use_tool" => {
@@ -472,6 +581,47 @@ mod tests {
         assert_eq!(heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": CONTEXT_ID, "error": "Unknown request" } })), []);
         let reply = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Red" }], "usage": { "input_tokens": 2, "cache_creation_input_tokens": 18072, "cache_read_input_tokens": 19102, "output_tokens": 3 } } });
         assert_eq!(heard(reply), [AgentEvent::Said("Red".to_string()), AgentEvent::ContextNow(37179)]);
+    }
+
+    /// What 2.1.354 says of its helpers and commands in the background, and the
+    /// answers its SDK gives for Remote Control.
+    #[test]
+    fn it_says_what_is_at_work_and_whether_it_is_reached_from_elsewhere() {
+        let tasks = |tasks: Value| heard(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
+        let at_work = json!([{ "task_id": "b", "task_type": "local_bash", "description": "Wait" }, { "task_id": "a", "task_type": "local_agent", "subagent_type": "general-purpose" }, { "task_id": "r", "task_type": "remote_agent" }, { "task_id": "w", "task_type": "local_bash", "ambient": true }]);
+        assert_eq!(tasks(at_work), [AgentEvent::Background(Background { agents: 2, commands: 1 })]);
+        assert_eq!(tasks(json!([])), [AgentEvent::Background(Background::default())]);
+
+        let on = heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": REMOTE_ON_ID, "response": { "session_url": "https://claude.ai/code/s1", "bridge_epoch": 1 } } }));
+        assert_eq!(on, [AgentEvent::RemoteControl(RemoteNews::Connected("https://claude.ai/code/s1".to_string()))]);
+        let failed = heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": REMOTE_ON_ID, "error": "Not signed in" } }));
+        assert_eq!(failed, [AgentEvent::RemoteControlFailed("Not signed in".to_string())]);
+        let link = |state: Value| heard(state).into_iter().map(|event| if let AgentEvent::RemoteControl(news) = event { news } else { panic!("{event:?}") }).collect::<Vec<_>>();
+        assert_eq!(link(json!({ "type": "system", "subtype": "bridge_state", "state": "failed" })), [RemoteNews::Lost]);
+        assert_eq!(link(json!({ "type": "system", "subtype": "bridge_state", "state": "failed", "failure_kind": "ended_elsewhere" })), [RemoteNews::Ended]);
+
+        let said = |message: Value| heard(message).len();
+        assert_eq!(heard(json!({ "type": "user", "message": { "content": [{ "type": "text", "text": "From my phone" }] } })), [AgentEvent::SaidElsewhere("From my phone".to_string())]);
+        assert_eq!(said(json!({ "type": "user", "message": { "content": [{ "type": "text", "text": "[Request interrupted by user]" }] } })), 0);
+        assert_eq!(said(json!({ "type": "user", "origin": { "kind": "task-notification" }, "message": { "content": "A helper ended" } })), 0);
+    }
+
+    /// Red when an answer that comes after the person turned it off turns it on
+    /// again, or a lost connection forgets its page.
+    #[test]
+    fn remote_control_is_what_was_said_last() {
+        let page = || "https://claude.ai/code/s1".to_string();
+        let mut remote: RemoteControl = RemoteControl::Connecting;
+        remote.hear(RemoteNews::Back);
+        assert_eq!(remote, RemoteControl::Connecting);
+        remote.hear(RemoteNews::Connected(page()));
+        remote.hear(RemoteNews::Lost);
+        assert_eq!(remote, RemoteControl::Reconnecting(page()));
+        remote.hear(RemoteNews::Back);
+        assert_eq!(remote, RemoteControl::On(page()));
+        remote.hear(RemoteNews::Ended);
+        remote.hear(RemoteNews::Connected(page()));
+        assert!(remote.is_off());
     }
 
     #[test]

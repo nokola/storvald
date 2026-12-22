@@ -465,6 +465,34 @@ fn one_in_the_list_of_a_toolbar_picks_and_closes_both() {
     assert!(!fx.rt.is_menu_open() && !fx.rt.has(more, SELECTED));
 }
 
+/// The list lies under its box and over the Toolbar's own list, however many
+/// tools wait there.
+///
+/// Red when it opens where the box was before the "…" list went to its place,
+/// or a press on one of its rows reaches the tool under it.
+#[test]
+fn one_in_the_list_of_a_toolbar_opens_over_it() {
+    let src = "View v { Toolbar tools width=120, height=30, overflow=more {
+        template More text=\"…\"
+        Button one text=\"First\", on:activate=One
+        DropDown size value=small, on:change=SizePicked { Radio small text=\"Small\"; Radio large text=\"Large\" }
+        DropDown paper value=plain, on:change=PaperPicked { Radio plain text=\"Plain\"; Radio lined text=\"Lined\" }
+        Button two text=\"Second\", on:activate=Two
+        Button three text=\"Third\", on:activate=Three
+    } }";
+    let mut fx = Fx::new(src);
+    let on_more: PointEpx = fx.rect("tools#more").center();
+    for (name, row, heard) in [("size", "Large", "SizePicked 1"), ("paper", "Lined", "PaperPicked 1")] {
+        fx.click(on_more);
+        let on_it: PointEpx = fx.rect(name).center();
+        fx.click(on_it);
+        let (list, own): (RectEpx, RectEpx) = (fx.list_of(name), fx.rect(name));
+        assert_eq!((list.x, list.y), (own.x, own.bottom()), "`{name}`: {list:?} under {own:?}");
+        let on_row: PointEpx = fx.middle_of_row(row);
+        assert_eq!(fx.click(on_row), [heard]);
+    }
+}
+
 #[test]
 fn a_right_click_opens_the_menu_written_in_it() {
     let mut fx = Fx::new("View v { DropDown size value=small, halign=left, valign=top, on:change=SizePicked { Radio small text=\"Small\"; Radio large text=\"Large\"; Menu { MenuItem text=\"Copy\", on:activate=Copy } } }");

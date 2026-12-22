@@ -285,14 +285,8 @@ View projectPage background=$back {
             }
         }
     }
-    // "+ New session" asks for a name, which may stay empty. Enter starts
-    // the session; Esc closes the box. It shows beside the row that was
-    // pressed: its left and top margins come from `src/project_page.rs`.
-    Column newSession width=320, halign=left, valign=top, padding=8, background=$side,
-        border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
-        Input sessionName width=fill, placeholder_text="Session name (leave empty to auto-name)", font_size=13, on:key=SessionNamed
-    }
     // "Delete" asks first, beside the row: Enter deletes, Esc closes the box.
+    // Its left and top margins come from `src/project_page.rs`.
     Column deleteQuestion width=320, halign=left, valign=top, padding=12, spacing=10, background=$side,
         border_color=$rule, border_thickness=1, corner_radius=6, visibility=gone {
         Label deleteWhat text="", width=fill, wrap=true, font_size=13, font_color=$ink

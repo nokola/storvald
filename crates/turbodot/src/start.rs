@@ -12,6 +12,7 @@
 
 use gogo_ui::prop;
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -819,6 +820,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     ime_barrier: bool,
     ime_barrier_drops: u32,
     cursor: PointPx,
+    /// The files dropped on the window since the last frame: winit says each
+    /// by itself, and a page gets them together.
+    dropped_files: Vec<PathBuf>,
     ui: Ui<A>,
     /// Clock for the time of a pointer sample from winit
     /// (`touch_from_winit`).
@@ -947,6 +951,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             ime_barrier: false,
             ime_barrier_drops: 0,
             cursor: PointPx::ZERO,
+            dropped_files: Vec::new(),
             ui,
             touch_clock: Instant::now(),
             takes_touch_from_device,
@@ -1902,6 +1907,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.carry_out_asks();
     }
 
+    /// Hands the files dropped on the window to the page they were dropped on.
+    fn hand_dropped_files(&mut self) {
+        if self.dropped_files.is_empty() {
+            return;
+        }
+        let files: Vec<PathBuf> = std::mem::take(&mut self.dropped_files);
+        let at: Option<PointEpx> = self.window.as_ref().and_then(|window| crate::dropped::mouse_in(window)).map(|at| at / self.px_per_epx());
+        self.ui.program.give_files(&files, at);
+        self.after_program_input();
+    }
+
     /// Ctrl+C/X/V (and the edit bar's taps) on the stack holding focus:
     /// gogo hands the selected text out and takes pasted text in — the
     /// clipboard IO is the device's (gogo stays clipboard-free).
@@ -1924,7 +1940,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     }
                 }
                 'v' => {
-                    if let Some(t) = device.clipboard_get() {
+                    let files: Vec<PathBuf> = device.clipboard_files();
+                    if !files.is_empty() && self.ui.program.give_files(&files, None) {
+                    } else if let Some(t) = device.clipboard_get() {
                         self.ui.program.paste(&t);
                     } else if let Some(picture) = device.clipboard_picture() {
                         self.ui.program.paste_picture(picture);
@@ -3539,7 +3557,14 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                     set_icon_from_program(window, scale_factor);
                 }
             }
+            WindowEvent::DroppedFile(file) => {
+                self.dropped_files.push(file);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::RedrawRequested => {
+                self.hand_dropped_files();
                 self.redraw();
                 self.redrawn_at = Instant::now();
                 self.hold_or_free_the_cursor();
@@ -3866,6 +3891,7 @@ pub(crate) mod tests {
     struct KeepsClipboard {
         text: std::sync::Mutex<Option<String>>,
         picture: std::sync::Mutex<Option<crate::Picture>>,
+        files: std::sync::Mutex<Vec<PathBuf>>,
     }
 
     impl crate::DeviceFacts for KeepsClipboard {
@@ -3901,6 +3927,10 @@ pub(crate) mod tests {
 
         fn clipboard_picture(&self) -> Option<crate::Picture> {
             self.picture.lock().unwrap().clone()
+        }
+
+        fn clipboard_files(&self) -> Vec<PathBuf> {
+            self.files.lock().unwrap().clone()
         }
     }
 
@@ -4082,6 +4112,11 @@ pub(crate) mod tests {
         fn picture_pasted(&mut self, _host: &mut crate::Host<'_, ()>, picture: crate::Picture) {
             self.note(format!("a picture {} x {}", picture.width, picture.height));
         }
+
+        fn files_given(&mut self, _host: &mut crate::Host<'_, ()>, files: &[PathBuf]) -> bool {
+            self.note(format!("files {files:?}"));
+            !files.contains(&PathBuf::from("not this"))
+        }
     }
 
     /// Ctrl+V in a field with a picture on the clipboard: the field's page
@@ -4116,6 +4151,27 @@ pub(crate) mod tests {
         paste(&mut app);
         assert_eq!(app.ui.program.ime_text().expect("the field holds the caret").0, "hello");
         assert!(!take().iter().any(|note| note.starts_with("a picture")), "the text alone");
+        *device.files.lock().unwrap() = vec!["a.png".into(), "b.png".into()];
+        paste(&mut app);
+        assert_eq!((take(), app.ui.program.ime_text().expect("the caret").0), (vec![r#"files ["a.png", "b.png"]"#.to_string()], "hello".to_string()), "the files alone");
+        *device.files.lock().unwrap() = vec!["not this".into()];
+        paste(&mut app);
+        assert_eq!(app.ui.program.ime_text().expect("the caret").0, "hellohello", "the page takes none: the field gets the text");
+    }
+
+    /// Files dropped on the window come to the page under the mouse, all of one
+    /// drop together, whether a field has the keyboard or not.
+    #[test]
+    fn dropped_files_come_to_the_page_under_the_mouse() {
+        let page: HearsKeys = HearsKeys::default();
+        let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+        let mut program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+        program.frame(SizeEpx { w: Epx(400.0), h: Epx(300.0) }, 0.016);
+        let files: [PathBuf; 2] = ["a.png".into(), "b.png".into()];
+        assert!(program.give_files(&files, Some(PointEpx { x: Epx(20.0), y: Epx(20.0) })));
+        assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), [r#"files ["a.png", "b.png"]"#]);
+        assert!(!program.give_files(&files, Some(PointEpx { x: Epx(-20.0), y: Epx(20.0) })), "beside the window");
+        assert!(!program.give_files(&files, None), "no field has the keyboard");
     }
 
     /// While a Surface with `on:key=` has the keyboard, the loop hands its

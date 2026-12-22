@@ -346,6 +346,8 @@ mod title_bar;
 mod window_color;
 #[cfg(all(feature = "window", not(target_os = "android")))]
 mod window_place;
+#[cfg(feature = "window")]
+mod dropped;
 #[cfg(all(feature = "gpu", target_os = "windows"))]
 mod cpu_frame;
 #[cfg(all(feature = "gpu", target_os = "windows"))]

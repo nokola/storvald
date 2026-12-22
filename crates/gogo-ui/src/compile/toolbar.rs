@@ -178,7 +178,9 @@ impl Compiler<'_> {
 
 impl Page {
     /// Lists each `Toolbar overflow=more` with the boxes the build made for
-    /// it (`Page::toolbar_mores`), once every node has its id.
+    /// it (`Page::toolbar_mores`), once every node has its id. In
+    /// `Page::popups` its list comes before what its tools open: that is
+    /// placed against a tool, which moves with the list.
     pub(crate) fn list_toolbar_mores(&mut self) {
         let made = |page: &Page, parent: NodeId, kind: Kind, end: &str| page.children(parent).find(|child| page.nodes[*child].kind == kind && page.str(page.nodes[*child].name).ends_with(end));
         let mut mores: Vec<ToolbarMore> = Vec::new();
@@ -187,6 +189,13 @@ impl Page {
             let Some(list) = self.children(more).find(|child| self.nodes[*child].kind == Kind::Popup) else { continue };
             let Some(column) = self.children(list).next() else { continue };
             mores.push(ToolbarMore { toolbar, more, list, column, away });
+        }
+        for more in &mores {
+            // The list is in the Toolbar itself: `first` is never after `own`.
+            let first: Option<usize> = self.popups.iter().position(|popup| self.is_under(*popup, more.toolbar));
+            if let Some((first, own)) = first.zip(self.popups.iter().position(|popup| *popup == more.list)) {
+                self.popups[first..=own].rotate_right(1);
+            }
         }
         self.toolbar_mores = mores;
     }

@@ -250,6 +250,7 @@ fn property(word: &str) -> &'static str {
         "scroll_past_end" => "`true`: it scrolls on until its last line is at the top.",
         "open_pages_inside" => "`true`: a page opened from the page in the box opens in the box.",
         "highlight_color" => "The color behind the words that the code marks.",
+        "caret_line_color" => "The color behind the line the caret is on.",
         "unused_keys_to" => "The List that Up and Down go to while the field is typed in.",
         "multiline" => "`true`: the field takes many lines.",
         "commit_on_enter" => "`true`: Enter sends the text, Shift+Enter starts a line.",

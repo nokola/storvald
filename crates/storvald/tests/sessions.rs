@@ -14,14 +14,14 @@ use storvald::sessions::chat_path;
 use storvald::side_rows::{List, RowKey};
 use turbodot::Program;
 use turbodot::prelude::ItemKey;
-use turbodot::gogo::{Kind, PointEpx, RectEpx, SizeEpx, TextMeasure};
+use turbodot::gogo::{Kind, PointEpx, RectEpx, TextMeasure};
 use turbodot::prelude::{Epx, PageUi, PxPerEpx};
 
-/// A session is started under the name typed, in a folder of its own, with
-/// Storvald's rules, skills and notes; its row says that it starts, then what
-/// it does, then sits in "Earlier", where a press goes on with it.
+/// A session is started at a press, in a folder of its own, with Storvald's
+/// rules, skills and notes; its row says that it starts, then what it does,
+/// then sits in "Earlier", where a press goes on with it.
 ///
-/// Red when Enter starts nothing, the session's row comes twice or jumps to
+/// Red when a press starts nothing or a second one, the session's row comes twice or jumps to
 /// "Earlier" while it starts, or going on starts a new conversation.
 #[test]
 fn a_session_is_started_followed_and_gone_on_with() {
@@ -29,24 +29,20 @@ fn a_session_is_started_followed_and_gone_on_with() {
     let mut program: Program<AppState> = place.start_and_look();
     assert_eq!(side_pane(&program), ["Working on", "  + New session", "  + New session in a terminal", "  Earlier", "    No earlier sessions yet", "Terminals", "  + New terminal"]);
 
-    tap(&mut program, &RowKey::NewSessionInTerminal);
-    assert!(is_shown(&program, PROJECT.new_session));
-    assert!(program.back(), "Esc closes the box");
-    frame(&mut program);
-    assert!(!is_shown(&program, PROJECT.new_session) && place.programs.started.lock().unwrap().is_empty() && page(&program).open_files().is_empty());
-
-    start_session(&mut program, "Boss fight");
+    start_session(&mut program);
+    start_session(&mut program);
+    assert_eq!(place.programs.started.lock().unwrap().len(), 1, "nothing was said in it: no second one");
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
-    assert_eq!(place.programs.arg_after(0, "--name").as_deref(), Some("Boss fight"));
+    assert_eq!(place.programs.arg_after(0, "--name"), None, "Claude names it");
     assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name(), "in the project's folder");
     let [folder] = place.sessions().try_into().expect("one session's folder");
-    assert!(folder.ends_with("-boss-fight"), "{folder}");
+    assert_eq!(folder.len(), "2026-12-18-2214".len(), "{folder}");
     let settings: PathBuf = PathBuf::from(place.programs.arg_after(0, "--settings").expect("settings of its own"));
     assert!(std::fs::read_to_string(&settings).expect("the file is there").contains("session-notes"));
     assert!(place.claude.join("rules/storvald/treat-repos-as-public.md").is_file(), "Storvald's rules");
     assert!(PathBuf::from(place.programs.arg_after(0, "--plugin-dir").expect("Storvald's skills")).join("skills/doc/SKILL.md").is_file());
 
-    assert_eq!(working_on(&program), ["  Boss fight [starting]"]);
+    assert_eq!(working_on(&program), ["  New session [starting]"]);
     let row: RowKey = session_key(&program, 0);
     place.programs.set_live(&[(100, &id, Some("Boss fight"), "busy", &place.folder)]);
     until(&mut program, |program| working_on(program) == ["  Boss fight [busy]"]);
@@ -78,8 +74,7 @@ fn a_session_is_started_followed_and_gone_on_with() {
 fn what_claude_code_says_of_a_session_is_kept() {
     let place: Place = Place::new("kept", &["main.rs"]);
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program, "");
-    assert_eq!(place.programs.arg_after(0, "--name"), None, "Claude names it");
+    start_session(&mut program);
     let id: String = place.programs.arg_after(0, "--session-id").expect("a new conversation");
     place.programs.set_live(&[(100, &id, None, "idle", &place.folder)]);
     until(&mut program, |program| working_on(program).first().is_some_and(|row| row.ends_with("[idle]")));
@@ -138,16 +133,19 @@ fn a_session_with_nothing_to_go_on_with_starts_anew_or_goes() {
     let is_earlier_open = |program: &Program<AppState>| content(program).is_opened(PROJECT.lists, &ItemKey::from(&RowKey::earlier()));
     let rows: Vec<String> = side_pane(&program);
     assert!(rows.windows(2).any(|rows| rows == ["  Earlier", "    No earlier sessions yet"]) && is_earlier_open(&program), "{rows:#?}");
-    start_session(&mut program, "Opened and closed");
+    start_session(&mut program);
     place.programs.console(0).end("");
     until(&mut program, |program| working_on(program).is_empty());
     assert!(place.sessions().is_empty());
 
-    start_session(&mut program, "Boss fight");
+    start_session(&mut program);
     let id: String = place.programs.arg_after(1, "--session-id").expect("a new conversation");
     let [folder] = place.sessions().try_into().expect("one session's folder");
     std::fs::write(place.folder.join(".storvald/sessions").join(&folder).join("notes-ai.md"), "The boss has three arms.").expect("Claude wrote a note");
+    place.programs.set_live(&[(101, &id, Some("Boss fight"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program) == ["  Boss fight [idle]"]);
     place.programs.console(1).end("");
+    place.programs.set_live(&[]);
     until(&mut program, |program| working_on(program) == ["  Earlier", "    Boss fight"]);
     assert!(is_earlier_open(&program));
     tap(&mut program, &RowKey::EarlierSession(folder));
@@ -289,7 +287,7 @@ fn without_claude_code_a_press_says_what_is_missing() {
     place.programs = Arc::new(StandIn::default());
     let mut program: Program<AppState> = place.start();
     for row in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
-        start_session_by(&mut program, &row, "boss");
+        start_session_by(&mut program, &row);
         assert!(content(&program).text_of(PROJECT.notice).is_some_and(|words| words.contains("not installed")));
     }
     assert!(page(&program).open_files().is_empty() && working_on(&program).is_empty() && place.sessions().is_empty() && !place.folder.join(".gitignore").exists());
@@ -313,37 +311,6 @@ fn a_change_wakes_the_window() {
     assert_eq!(watch.take().expect("a new list").live[0].status, "idle");
 }
 
-/// The box for a new session's name shows right under the row that was
-/// pressed, over it where the window ends too soon, and always with all of
-/// it in view: also when the window gets smaller while the box shows.
-///
-/// Red when the box lies on the words of its row, far from them, or over the
-/// window's edge.
-#[test]
-fn the_box_for_a_name_shows_beside_its_row() {
-    let place: Place = Place::new("beside", &["main.rs"]);
-    let mut program: Program<AppState> = place.start_and_look();
-    for key in [RowKey::NewSession, RowKey::NewSessionInTerminal] {
-        tap(&mut program, &key);
-        let places = |program: &mut Program<AppState>, window: SizeEpx| {
-            program.frame(window, 1.0 / 60.0);
-            program.frame(window, 1.0 / 60.0);
-            let page: RectEpx = rect(program, PROJECT.project_page);
-            let (row, name): (RectEpx, RectEpx) = (row_rect(program, &key), rect(program, PROJECT.new_session));
-            assert!(name.x >= page.x + Epx(8.0) && name.right() + Epx(8.0) <= page.right() && name.y >= page.y + Epx(8.0) && name.bottom() + Epx(8.0) <= page.bottom(), "{name:?} in {page:?}");
-            (row, name)
-        };
-        let (row, name) = places(&mut program, storvald::WINDOW_SIZE_EPX);
-        assert_eq!(name.y, row.bottom() + Epx(4.0), "{key:?}");
-        assert!(name.x > row.x && name.x < row.x + Epx(30.0), "{name:?} starts where the row's words do");
-        // Too narrow for the box to start where the row's words do, too.
-        let (row, name) = places(&mut program, SizeEpx::new(345.0, row.bottom().0 + 20.0));
-        assert_eq!(name.bottom() + Epx(4.0), row.y, "{key:?}, no room under it");
-        program.back();
-        assert!({ frame(&mut program); !is_shown(&program, PROJECT.new_session) });
-    }
-}
-
 /// The words in one line of a row stand on one row of pixels, however the
 /// screen is scaled, small ones beside large ones.
 ///
@@ -359,7 +326,7 @@ fn the_words_of_a_row_stand_on_one_line() {
     }
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &place.folder)]);
     let mut program: Program<AppState> = place.start_and_look();
-    start_session(&mut program, "Level loader");
+    start_session(&mut program);
     tap(&mut program, &RowKey::List(List::Todos));
     tap(&mut program, &RowKey::List(List::SkillsAndRules));
     tap(&mut program, &RowKey::Group("project".to_string()));
@@ -400,9 +367,8 @@ fn the_words_of_a_row_stand_on_one_line() {
     }
 }
 
-/// The side pane with its sessions, the question and the box for a name, for
-/// a look by eye: `target/pictures/side_pane_sessions.png` and
-/// `side_pane_new_session.png`.
+/// The side pane with its sessions and the question, for a look by eye:
+/// `target/pictures/side_pane_sessions.png`.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn the_sessions_are_drawn() {
@@ -416,11 +382,8 @@ fn the_sessions_are_drawn() {
         }
         gpu.draw_program(program).expect("the window is drawn").save_png(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(name)).expect("the picture is saved");
     };
-    start_session(&mut program, "Level loader");
+    start_session(&mut program);
     tap(&mut program, &RowKey::List(List::Terminals));
     tap(&mut program, &RowKey::NewTerminal);
     draw(&mut program, "side_pane_sessions.png");
-    tap(&mut program, &RowKey::Session("a".to_string()));
-    tap(&mut program, &RowKey::NewSession);
-    draw(&mut program, "side_pane_new_session.png");
 }

@@ -58,6 +58,12 @@ impl Session {
         }
     }
 
+    /// What its row and its tab say while it runs: its name, or that it is new,
+    /// until Claude Code names it after the first message.
+    pub fn title_while_it_runs(&self) -> String {
+        self.name.clone().unwrap_or_else(|| "New session".to_string())
+    }
+
     /// When it was started, in seconds since 1970, by its folder's name.
     pub fn started(&self) -> Option<i64> {
         let time = jiff::civil::DateTime::strptime("%Y-%m-%d-%H%M", self.folder.get(..15)?).ok()?;

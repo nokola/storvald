@@ -232,16 +232,16 @@ fn row_alone_in<'a>(rows: &'a [SideRow], key: &RowKey) -> Option<&'a RowKey> {
     inside.next().filter(|row| !row.is_leaf && inside.next().is_none()).map(|row| &row.key)
 }
 
-/// The place of the left top corner of the box for a new session's name, as
-/// large as `size`, in a page as large as `page`: right under `row`, the row
+/// The place of the left top corner of a box over the page, such as the
+/// question before a delete, as large as `size`, in a page as large as `page`: right under `row`, the row
 /// that was pressed, or right over it where the page ends too soon.
 ///
 /// Needed so the person finds the box where they look, with the row's words
 /// still in view. A page too small for either has all of the box in view, and
 /// the row may be under it.
 fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx {
-    /// A name typed in the box starts right under the words of the row, which
-    /// lie further in as the tree is zoomed.
+    /// The box starts under the words of the row, which lie further in as the
+    /// tree is zoomed.
     const INDENT: Epx = Epx(27.0);
     /// Between the row and the box.
     const GAP: Epx = Epx(4.0);
@@ -251,15 +251,6 @@ fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx
     let y: Epx = if under + size.h + EDGE <= page.h { under } else { row.y - GAP - size.h };
     let inside = |at: Epx, size: Epx, page: Epx| at.min(page - size - EDGE).max(EDGE);
     PointEpx { x: inside(row.x + INDENT * zoom, size.w, page.w), y: inside(y, size.h, page.h) }
-}
-
-/// The box for a new session's name while it shows.
-#[derive(Debug)]
-struct NewSession {
-    shown_in: ShownIn,
-    /// The box showed in this frame: its field takes the keyboard after the
-    /// layout that shows it.
-    is_focus_due: bool,
 }
 
 /// A project's page: the project's folder, the rows of its side pane as
@@ -304,8 +295,6 @@ pub struct ProjectPage {
     shows_folder_names: bool,
     /// The first answer of `claude` had the project set up.
     is_set_up: bool,
-    /// The box for a new session's name; `None` while it does not show.
-    new_session: Option<NewSession>,
     /// The rows the side pane has, in its order: every list's, whether it
     /// is open or not.
     side_rows: Vec<SideRow>,
@@ -426,7 +415,6 @@ impl ProjectPage {
             is_in_view: false,
             shows_folder_names: false,
             is_set_up: false,
-            new_session: None,
             side_rows: Vec::new(),
             reads_of_rows: 0,
             counted: HashMap::new(),
@@ -918,23 +906,6 @@ impl ProjectPage {
         }
     }
 
-    /// Shows the box for the name of a new session in `shown_in`, empty.
-    fn open_new_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) {
-        host.ui.set_text(NAMES.session_name, "");
-        host.ui.set_visible(NAMES.new_session, true);
-        self.new_session = Some(NewSession { shown_in, is_focus_due: true });
-    }
-
-    /// Puts the box beside the row that was pressed, after each layout.
-    fn place_new_session(&self, host: &mut Host<AppState>, layout: &Layout<'_>) {
-        let Some(new_session) = &self.new_session else { return };
-        let key: RowKey = match new_session.shown_in {
-            ShownIn::Chat => RowKey::NewSession,
-            ShownIn::Terminal => RowKey::NewSessionInTerminal,
-        };
-        ProjectPage::place_beside_row(host, layout, NAMES.new_session, &key);
-    }
-
     /// Puts `node`, a box over the page, beside the row with the key `key`: the
     /// window may have got smaller, or the tree scrolled. A row scrolled out
     /// of view leaves the box where it is.
@@ -952,16 +923,19 @@ impl ProjectPage {
         host.ui.runtime.set_prop(node, prop::MARGIN_TOP, at.y);
     }
 
-    /// Hides it.
-    fn close_new_session(&mut self, host: &mut Host<AppState>) {
-        self.new_session = None;
-        host.ui.set_visible(NAMES.new_session, false);
-    }
-
-    /// Starts a session called `name` ("": Claude names it) in `shown_in`.
-    fn start_session(&mut self, host: &mut Host<AppState>, name: &str, shown_in: ShownIn) {
+    /// Starts a session in `shown_in`. Claude Code names it after the first
+    /// message.
+    ///
+    /// One in which nothing was said yet shows in its place: a second press on
+    /// "+ New session" makes no second one.
+    fn start_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) {
+        if let Some(unused) = self.show_unused(host, shown_in) {
+            // Not "+ New session", which was pressed.
+            self.show_session_in_tree(host, &unused);
+            return;
+        }
         let id: String = new_session_id();
-        match make_session(&self.folder, &stamp_now(), name, &id) {
+        match make_session(&self.folder, &stamp_now(), "", &id) {
             Ok(session) => {
                 self.sessions.insert(0, session.clone());
                 let started: Result<(), String> = match shown_in {
@@ -978,6 +952,38 @@ impl ProjectPage {
             Err(why) => self.say(host, &why),
         }
         self.show_rows(host);
+    }
+
+    /// Shows the open session in `shown_in` in which nothing was said, and no
+    /// message is begun, and gives it the keyboard.
+    ///
+    /// Gotcha: letters typed in a terminal and not sent yet are not seen.
+    ///
+    /// Returns its folder's name; `None` when there is none.
+    fn show_unused(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
+        match shown_in {
+            ShownIn::Chat => {
+                let open: Vec<String> = self.open_files.iter().filter(|path| session_of_chat(path).is_some()).cloned().collect();
+                let is_unused = |host: &mut Host<AppState>, path: &str| {
+                    let mut is_unused: bool = false;
+                    if let Some((_, content)) = ProjectPage::box_of(host, path) {
+                        host.with_child_page(content, |chat: &mut ChatPage, host| is_unused = chat.is_unused(host));
+                    }
+                    is_unused
+                };
+                let path: String = open.into_iter().find(|path| is_unused(host, path))?;
+                let session: String = session_of_chat(&path)?.to_string();
+                self.open_chat(host, &session);
+                Some(session)
+            }
+            ShownIn::Terminal => {
+                let claude_folder: PathBuf = host.app.claude_folder.clone()?;
+                let is_unused = |terminal: &Terminal| terminal.session.as_ref().is_some_and(|session| self.sessions.iter().any(|kept| kept.folder == *session && !kept.was_used(&self.folder, &claude_folder)));
+                let terminal: Arc<Terminal> = self.terminals.iter().find(|terminal| is_unused(terminal))?.clone();
+                self.show_terminal(host, terminal.id);
+                terminal.session.clone()
+            }
+        }
     }
 
     /// Opens a chat for the new session `session`. Its `claude` starts now,
@@ -1215,7 +1221,9 @@ impl ProjectPage {
                 // called, and its pane has no line for a path: nobody looks
                 // for that file.
                 let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
-                let title: Option<String> = session.map(|folder| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), Session::title)).or_else(|| Some(terminal?.title.clone()));
+                let runs = |folder: &str| terminal.is_some_and(|terminal| !terminal.is_asleep()) || host.app.chats_of(&self.folder).any(|chat| chat.session == folder && chat.is_running());
+                let title_of = |folder: &str| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), if runs(folder) { Session::title_while_it_runs } else { Session::title });
+                let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone()));
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
                 // Small beside the name on the tab.
                 let folder: &str = if title.is_some() { "" } else { folder_beside(path, &files, self.shows_folder_names) };
@@ -1947,29 +1955,22 @@ impl Page<AppState> for ProjectPage {
         true
     }
 
-    /// Back (Esc) closes the Ctrl+P box, the one for a session's name, the
-    /// question before a delete, or the field for a name.
+    /// Back (Esc) closes the Ctrl+P box, the question before a delete, or the
+    /// field for a name.
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
         if self.go_to.is_some() {
             self.close_go_to(host);
-        } else if self.new_session.is_some() {
-            self.close_new_session(host);
         } else if !self.drop_question(host) && !self.close_name(host) {
             return Back::Leave;
         }
         Back::Stay
     }
 
-    /// Puts the box for a new session's name beside its row, and gives the
-    /// field of a box that just showed the keyboard, once it is laid out.
+    /// Puts the question before a delete beside its row, and gives the field of
+    /// a box that just showed the keyboard, once it is laid out.
     fn after_layout(&mut self, host: &mut Host<AppState>, layout: &Layout<'_>) {
-        self.place_new_session(host, layout);
         self.place_question(host, layout);
         self.focus_name(host);
-        if let Some(new_session) = self.new_session.as_mut().filter(|new_session| new_session.is_focus_due) {
-            new_session.is_focus_due = false;
-            host.focus(NAMES.session_name);
-        }
         let Some(go_to) = self.go_to.as_mut().filter(|go_to| go_to.is_focus_due) else { return };
         go_to.is_focus_due = false;
         host.focus(NAMES.go_to_text);
@@ -2175,8 +2176,8 @@ impl Page<AppState> for ProjectPage {
                 self.say(host, "");
                 match RowKey::of(&key) {
                     Some(RowKey::PrivateNote) => self.show_private_files(host),
-                    Some(RowKey::NewSession) => self.open_new_session(host, ShownIn::Chat),
-                    Some(RowKey::NewSessionInTerminal) => self.open_new_session(host, ShownIn::Terminal),
+                    Some(RowKey::NewSession) => self.start_session(host, ShownIn::Chat),
+                    Some(RowKey::NewSessionInTerminal) => self.start_session(host, ShownIn::Terminal),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
                     Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
@@ -2200,17 +2201,6 @@ impl Page<AppState> for ProjectPage {
             Handler::DeleteDropped => {
                 self.drop_question(host);
             }
-            // A key the field for a session's name does not use itself.
-            Handler::SessionNamed => {
-                if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
-                    let name: String = host.ui.text_of(NAMES.session_name).unwrap_or_default().to_string();
-                    let shown_in: ShownIn = self.new_session.as_ref().map_or(ShownIn::Chat, |new_session| new_session.shown_in);
-                    self.close_new_session(host);
-                    self.start_session(host, &name, shown_in);
-                }
-            }
-            // The field's `change`: Enter starts the session.
-            Handler::SessionName => {}
             Handler::SettingsOpened => host.nav.go(SettingsPage::default()),
             Handler::NeededGot => needed::get(host, self.needed(host.app)),
             Handler::NeededLookedFor => host.app.look_for_needed(true),

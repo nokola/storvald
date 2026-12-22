@@ -1,10 +1,10 @@
-//! Pictures the person pasted into a chat's message: each a PNG file in the
-//! session's folder (`pictures/`), so the chat shows it again at the next
-//! start (docs/todo-claude.md/CL66).
+//! Pictures the person gave a chat's message, pasted or dropped: each a PNG
+//! file in the session's folder (`pictures/`), so the chat shows it again at
+//! the next start (docs/todo-claude.md/CL66).
 
 use std::path::{Path, PathBuf};
 
-use turbodot::Picture;
+use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 
 /// Their folder, in the session's.
 const FOLDER: &str = "pictures";
@@ -16,6 +16,30 @@ const LONGEST: u32 = 2000;
 /// The most bytes of a picture's file: Claude takes 5 MB as text, which is a
 /// third longer than the bytes.
 const MOST_BYTES: usize = 3_700_000;
+
+/// The most bytes of a file that is read as a picture.
+const MOST_READ: u64 = 100 * 1024 * 1024;
+
+/// What a link to a picture of the chat starts with: its path in the session's
+/// folder follows. A press shows it large.
+pub const LINK: &str = "picture:";
+
+/// The picture in `file`, or why there is none, in words for the person.
+///
+/// WARNING: reads the disk, and decodes the picture: call it on a thread.
+pub fn read(file: &Path) -> Result<Picture, String> {
+    let name: String = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
+    let failed = |why: &str| format!("Couldn't add {name}: {why}");
+    match std::fs::metadata(file) {
+        Err(why) => return Err(failed(&why.to_string())),
+        Ok(is) if is.is_dir() => return Err(failed("it's a folder.")),
+        Ok(is) if is.len() > MOST_READ => return Err(failed("it's larger than 100 MB.")),
+        Ok(_) => {}
+    }
+    let bytes: Vec<u8> = std::fs::read(file).map_err(|why| failed(&why.to_string()))?;
+    let (size, pixels) = turbodot::pictures::decode_picture(&bytes).map_err(|_| failed("it isn't a PNG, JPEG, WebP or BMP picture."))?;
+    Ok(Picture { width: size.w, height: size.h, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: pixels.into_boxed_slice() } })
+}
 
 /// Keeps `picture` in the session's folder `session_folder`, made smaller to
 /// what Claude takes.
@@ -91,9 +115,17 @@ impl Drop for Pasted {
     }
 }
 
-/// The picture at `path` in the session's folder, as Markdown shows it.
+/// The picture at `path` in the session's folder, as Markdown shows it, with a
+/// link that shows it large (`LINK`).
 pub fn in_markdown(session_folder: &Path, path: &str) -> String {
-    format!("![picture](<{}>)", session_folder.join(path).display().to_string().replace('\\', "/"))
+    format!("[![picture](<{}>)](<{LINK}{path}>)", session_folder.join(path).display().to_string().replace('\\', "/"))
+}
+
+/// The path in the session's folder that `address`, a link in a chat, shows
+/// large. `None`: it is another link, or leads out of the folder.
+pub fn shown_large(address: &str) -> Option<&str> {
+    let path: &str = address.strip_prefix(LINK)?;
+    path.strip_prefix(FOLDER)?.strip_prefix('/').filter(|name| !name.contains(['/', '\\', ':'])).map(|_| path)
 }
 
 #[cfg(test)]
@@ -107,7 +139,7 @@ mod tests {
     }
 
     fn picture(width: u32, height: u32, byte: impl FnMut(u32) -> u8) -> Picture {
-        Picture { width, height, pixels: turbodot::Buf_Straight_Srgb_4xU8_RGBA { Bytes: (0..width * height * 4).map(byte).collect() } }
+        Picture { width, height, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: (0..width * height * 4).map(byte).collect() } }
     }
 
     fn size_of(file: &Path) -> (u32, u32) {
@@ -136,6 +168,30 @@ mod tests {
         std::fs::remove_dir_all(&folder).expect("deleted");
     }
 
+    /// A picture's file is read whatever its name says; what is none says so by
+    /// its own name.
+    #[test]
+    fn a_file_that_is_no_picture_says_so() {
+        let folder: PathBuf = folder("read");
+        std::fs::create_dir_all(folder.join("levels")).unwrap();
+        std::fs::write(folder.join("boss.dat"), picture(3, 2, |_| 200).png()).unwrap();
+        std::fs::write(folder.join("notes.txt"), "notes").unwrap();
+        let read = |name: &str| read(&folder.join(name)).map(|picture| (picture.width, picture.height, picture.at(2, 1)));
+        assert_eq!(read("boss.dat"), Ok((3, 2, [200; 4])));
+        assert_eq!(read("notes.txt"), Err("Couldn't add notes.txt: it isn't a PNG, JPEG, WebP or BMP picture.".to_string()));
+        assert_eq!(read("levels"), Err("Couldn't add levels: it's a folder.".to_string()));
+        assert!(read("gone.png").is_err_and(|why| why.starts_with("Couldn't add gone.png: ")));
+        std::fs::remove_dir_all(&folder).expect("deleted");
+    }
+
+    #[test]
+    fn a_link_shows_no_file_outside_the_folder() {
+        assert_eq!(shown_large("picture:pictures/a.png"), Some("pictures/a.png"));
+        for other in ["pictures/a.png", "picture:a.png", "picture:pictures/../../secret.png", "picture:C:/a.png", "https://a.b"] {
+            assert_eq!(shown_large(other), None, "{other}");
+        }
+    }
+
     /// Red when a picture that was taken out, or whose message was never
     /// sent, stays on the disk, or a sent one is deleted.
     #[test]
@@ -152,7 +208,7 @@ mod tests {
         pasted.add(write("a"));
         pasted.add(write("b"));
         let whole: String = folder.display().to_string().replace('\\', "/");
-        assert_eq!(pasted.markdown(), format!("![picture](<{whole}/pictures/a.png>)\u{2002}[Remove](remove:0)\u{2003}\u{2003}![picture](<{whole}/pictures/b.png>)\u{2002}[Remove](remove:1)"));
+        assert_eq!(pasted.markdown(), format!("[![picture](<{whole}/pictures/a.png>)](<picture:pictures/a.png>)\u{2002}[Remove](remove:0)\u{2003}\u{2003}[![picture](<{whole}/pictures/b.png>)](<picture:pictures/b.png>)\u{2002}[Remove](remove:1)"));
         pasted.remove(0);
         pasted.remove(7);
         assert_eq!(there(), ["b.png"]);

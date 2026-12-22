@@ -4996,6 +4996,7 @@ let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
   start show the file as it was with `set_text`, and put the typing back with
   `edit_text`: Ctrl+Z still takes it out.
 - Ctrl+Tab still goes to the next tab; Tab indents.
+- **`caret_line_color=#FFFFFF0C`** marks the line the caret is on.
 - **`scroll_past_end=true`** lets the last line come up to the top of the
   view, as VS Code does. Leave it out for a log or a chat, whose newest
   words belong at the bottom.

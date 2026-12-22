@@ -1555,7 +1555,8 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 let mut half: Color_Straight_Srgb_4xU8_RGBA = selection;
                 half.0[3] /= 2;
                 let highlight: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::HighlightColor, opacity).unwrap_or(half);
-                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight };
+                let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = tinted(page, res, id, PropKey::CaretLineColor, opacity).filter(|_| res.bool(page, id, PropKey::Editable).unwrap_or(false));
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight, caret_line, right: rect.right() - border };
                 crate::document::push_draws(view, origin, &look, out);
             }
         }

@@ -1811,3 +1811,17 @@ use/read/maintain/write/understand, rust-y ergonomics".
 
 Not asked for: GT68 and GT69 (more Ctrl+click), and the fix of GT76 (the user
 asked for the explanation).
+
+## The day of 2026-12-22, in this order
+
+The user, after reading the night's report: "yes to all four docs choices, and
+fix the dropdown list bug", then five more.
+
+1. A DropDown in the "…" list: [todo-gogo-tools.md](todo-gogo-tools.md) GT76.
+2. The caret's line marked: GT78.
+3. A new session starts at once: [todo-claude.md](todo-claude.md) CL68.
+4. The line under the message: CL70.
+5. Picture files pasted, dropped, shown large: CL69.
+6. Tab reaches a link in a sentence, a new reply is read out:
+   [todo-accessibility.md](todo-accessibility.md) AX8, AX9.
+7. The docs of the word you are on: GT18.
