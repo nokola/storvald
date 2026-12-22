@@ -51,6 +51,9 @@ pub struct StandIn {
     /// What a chat's `claude` answers: a recorded one (`recorded`), from its
     /// first line on. Empty: what a test has it say (`ChatProgram::say`).
     pub recorded: Mutex<Vec<(bool, Value)>>,
+    /// What a chat's `claude` says of itself when Storvald asks, which it does
+    /// at its start and after each turn. `None`: nothing, as an older one.
+    pub about_claude: Arc<Mutex<Option<AboutClaude>>>,
     /// The programs that have a window, or an editor's over them.
     pub with_window: Mutex<Vec<u32>>,
     /// Those that run in VS Code.
@@ -65,6 +68,15 @@ pub struct StandIn {
     pub no_delete: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
     pub missing: Mutex<Vec<Needed>>,
+}
+
+/// Which model answers in a chat, and how full its memory of the chat is.
+#[derive(Clone, Copy)]
+pub struct AboutClaude {
+    pub model: &'static str,
+    pub effort: Option<&'static str>,
+    pub tokens: u64,
+    pub room: u64,
 }
 
 /// The program in a terminal, as a test sees it.
@@ -256,9 +268,21 @@ impl Programs for StandIn {
         let chat = ChatProgram { start, sent: Arc::default(), hear: Arc::new(Mutex::new(hear)), is_let_go: Arc::default() };
         self.chats.lock().unwrap().push(chat.clone());
         let mut recorded = self.recorded.lock().unwrap().clone().into_iter().peekable();
+        let about_claude: Arc<Mutex<Option<AboutClaude>>> = self.about_claude.clone();
         std::thread::spawn(move || {
             for line in lines {
-                chat.sent.lock().unwrap().push(serde_json::from_str(&line).expect("Storvald sends JSON"));
+                let line: Value = serde_json::from_str(&line).expect("Storvald sends JSON");
+                // Asked at no cost, and no part of a recording.
+                let answer: Option<Value> = match (line["request"]["subtype"].as_str(), *about_claude.lock().unwrap()) {
+                    (Some("get_settings"), about) => Some(about.map_or(Value::Null, |about| serde_json::json!({ "applied": { "model": about.model, "effort": about.effort } }))),
+                    (Some("get_context_usage"), about) => Some(about.map_or(Value::Null, |about| serde_json::json!({ "totalTokens": about.tokens, "maxTokens": about.room }))),
+                    _ => None,
+                };
+                if let Some(answer) = answer {
+                    chat.say(serde_json::json!({ "type": "control_response", "response": { "subtype": if answer.is_null() { "error" } else { "success" }, "request_id": line["request_id"], "response": answer } }));
+                    continue;
+                }
+                chat.sent.lock().unwrap().push(line);
                 recorded.next_if(|(is_sent, _)| *is_sent);
                 while let Some((_, said)) = recorded.next_if(|(is_sent, _)| !*is_sent) {
                     chat.say(said);

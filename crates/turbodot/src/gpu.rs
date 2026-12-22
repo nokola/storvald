@@ -1,13 +1,11 @@
 //! A GPU device with no window, and a program's pages drawn to a picture.
 
-use std::fs::File;
-use std::io::BufWriter;
-use std::path::Path;
 use std::time::Duration;
 
 use gogo_wgpu::UiRenderer;
 
 use crate::app::App;
+use crate::picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 use crate::program::Program;
 use gogo_ui::{PxPerEpx, SizeEpx, WholeSizePx};
 
@@ -46,59 +44,6 @@ pub fn depth_buffer(device: &wgpu::Device, format: wgpu::TextureFormat, size: Wh
 /// phone's GPU then never writes it out of its tile memory.
 pub fn depth_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassDepthStencilAttachment<'_> {
     wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }
-}
-
-/// 8-bit sRGB pixels: straight alpha, 4 bytes per pixel, RGBA, row by row
-/// from the top. The same bytes a decoded PNG holds.
-///
-/// Needed because a plain `Vec<u8>` does not say whether its colors are
-/// multiplied by alpha. The renderer's tile is, a PNG is not, and a mix-up
-/// darkens every half-transparent edge with nothing failing.
-#[allow(non_camel_case_types, non_snake_case)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Buf_Straight_Srgb_4xU8_RGBA {
-    pub Bytes: Box<[u8]>,
-}
-
-/// A page as it was drawn, in device pixels.
-///
-/// Needed so a test or an AI agent sees what a page looks like without a
-/// window on the user's desktop: `at` reads one pixel, `save_png` writes a
-/// file to look at.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Picture {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Buf_Straight_Srgb_4xU8_RGBA,
-}
-
-impl Picture {
-    /// The pixel at (`x`, `y`) from the top left, as [red, green, blue,
-    /// alpha].
-    ///
-    /// WARNING: panics for a point outside the picture.
-    pub fn at(&self, x: u32, y: u32) -> [u8; 4] {
-        assert!(x < self.width && y < self.height, "({x}, {y}) is outside a picture of {} x {}", self.width, self.height);
-        let i: usize = ((y * self.width + x) * 4) as usize;
-        let b: &[u8] = &self.pixels.Bytes;
-        [b[i], b[i + 1], b[i + 2], b[i + 3]]
-    }
-
-    /// Writes the picture as a PNG file, making the folders above it.
-    ///
-    /// Returns why the file could not be written.
-    pub fn save_png(&self, path: &Path) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        let file: File = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut encoder = png::Encoder::new(BufWriter::new(file), self.width, self.height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| format!("{}: {e}", path.display()))?;
-        writer.write_image_data(&self.pixels.Bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        writer.finish().map_err(|e| format!("{}: {e}", path.display()))
-    }
 }
 
 /// A program's draw lists, then a host's own pages' above them.
@@ -263,7 +208,7 @@ impl Gpu {
 /// a PNG holds them as they are: saved unchanged, every half-transparent
 /// edge would come out too dark.
 fn straight_from_premul(bytes: &mut [u8]) {
-    for pixel in bytes.chunks_exact_mut(4) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         let alpha: u32 = pixel[3] as u32;
         if alpha == 0 || alpha == 255 {
             continue;

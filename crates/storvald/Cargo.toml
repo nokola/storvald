@@ -24,6 +24,7 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 # features: those rustls is built with for TurboDot's web client, so nothing
 # more is compiled.
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+base64 = "0.23.1"
 # Takes an update's program out of its zip (`unzip`). Features: the ones
 # `png` and `ureq` build it with, so nothing more is compiled.
 flate2 = "1.1.11"

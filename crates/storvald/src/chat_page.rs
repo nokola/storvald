@@ -10,16 +10,18 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 use turbodot::gogo::{Key, PointEpx};
+use turbodot::Picture;
 use turbodot::prelude::*;
 
 use crate::AppState;
-use crate::agent::{Answer, Asked, Question};
-use crate::chat::{Chat, Look};
-use crate::chat_text::what_it_would_do;
+use crate::agent::{Answer, Asked, ContextUse, Question};
+use crate::chat::{Chat, Look, Message};
+use crate::chat_pictures::{self, Pasted};
+use crate::chat_text::{answers_as, what_it_would_do};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
@@ -126,6 +128,12 @@ pub struct ChatPage {
     end: TalkEnd,
     /// The box to write in takes the keyboard after the next layout.
     is_keyboard_due: bool,
+    /// The pictures of the message that is written now.
+    pasted: Pasted,
+    /// One a thread writes to its file: its path, or why it could not.
+    pasting: Vec<Receiver<Result<String, String>>>,
+    /// The person sent the message before they were written.
+    is_send_due: bool,
 }
 
 /// Whether a talk's end stays in view as the talk grows: until the person
@@ -169,7 +177,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due }
+        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(ZoomPart::AiSessions), reading: None, shown: 0, look: Look::default(), choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -225,13 +233,16 @@ impl ChatPage {
         ChatPage::say(host, NAMES.doing, &look.doing);
         let waits: String = match look.waiting.as_slice() {
             [] => String::new(),
-            [one] => format!("Goes when Claude is done: {}", one.lines().next().unwrap_or_default()),
+            [one] => format!("Goes when Claude is done: {}", one.words.lines().next().unwrap_or("a picture")),
             more => format!("{} messages go when Claude is done.", more.len()),
         };
         ChatPage::say(host, NAMES.waits, &waits);
         host.ui.set_visible(NAMES.stop, look.is_working);
         if look.question != self.look.question {
             self.show_question(host, look.question.as_ref());
+        }
+        if (&look.answerer, look.context) != (&self.look.answerer, self.look.context) {
+            ChatPage::show_about_claude(host, &look);
         }
         let more: String = if look.more_questions > 0 { format!("and {} more", look.more_questions) } else { String::new() };
         host.ui.set_text(NAMES.more_questions, &more);
@@ -248,6 +259,20 @@ impl ChatPage {
         if self.end.is_to_be_shown(host.ui.scroll_of(NAMES.talk).y, host.ui.scroll_range(NAMES.talk).y, has_news) {
             host.ui.set_scroll(NAMES.talk, PAST_THE_END);
         }
+    }
+
+    /// Shows which Claude answers, and how full its memory of the chat is.
+    fn show_about_claude(host: &mut Host<AppState>, look: &Look) {
+        /// From here on, in percent, Claude is about to sum the chat up and
+        /// forget the rest: the number has the warning's color.
+        const NEARLY_FULL: u64 = 80;
+        host.ui.set_text(NAMES.answers_as, &look.answerer.as_deref().map(answers_as).unwrap_or_default());
+        let (mut used, mut nearly_full): (String, String) = (String::new(), String::new());
+        if let Some(percent) = look.context.map(ContextUse::percent) {
+            *(if percent >= NEARLY_FULL { &mut nearly_full } else { &mut used }) = format!("Context {percent}%");
+        }
+        ChatPage::say(host, NAMES.context_use, &used);
+        ChatPage::say(host, NAMES.context_nearly_full, &nearly_full);
     }
 
     /// Writes `words` on the Label `label`, which takes no room with none.
@@ -311,20 +336,56 @@ impl ChatPage {
         started.is_ok()
     }
 
+    /// Takes in the pictures that were written to their files, and shows them
+    /// above the box. The message goes once all are there, when it was sent.
+    fn take_pasted(&mut self, host: &mut Host<AppState>) {
+        if self.pasting.is_empty() {
+            return;
+        }
+        let mut news: Vec<Result<String, String>> = Vec::new();
+        self.pasting.retain(|pasting| match pasting.try_recv() {
+            Ok(kept) => {
+                news.push(kept);
+                false
+            }
+            Err(why) => why == TryRecvError::Empty,
+        });
+        for kept in news {
+            match kept {
+                Ok(path) => self.pasted.add(path),
+                Err(why) => ChatPage::say(host, NAMES.problem, &why),
+            }
+        }
+        self.show_pasted(host);
+        if self.pasting.is_empty() && std::mem::take(&mut self.is_send_due) {
+            self.send(host);
+        }
+    }
+
+    fn show_pasted(&self, host: &mut Host<AppState>) {
+        host.ui.set_markdown(NAMES.pasted, &self.pasted.markdown());
+        host.ui.set_visible(NAMES.pasted, !self.pasted.is_empty());
+    }
+
     /// Says what is in the box, and empties it. While Claude asks a question
     /// with choices, the words are the answer. A chat whose program does not
     /// run starts it first; when that cannot be, the words stay.
     fn send(&mut self, host: &mut Host<AppState>) {
         let words: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().trim().to_string();
-        let Some(chat) = self.chat.clone().filter(|_| !words.is_empty()) else { return };
+        if !self.pasting.is_empty() {
+            self.is_send_due = true;
+            return;
+        }
+        let Some(chat) = self.chat.clone().filter(|_| !words.is_empty() || (!self.pasted.is_empty() && self.choices.asked.is_empty())) else { return };
         if !self.choices.asked.is_empty() {
             self.answer(host, &Answer::Words(self.choices.words(Some(&words))));
             host.ui.set_text(NAMES.prompt, "");
             return;
         }
         if self.start(host, &chat) {
-            chat.say(&words);
+            chat.say(Message { words, pictures: self.pasted.take() });
             host.ui.set_text(NAMES.prompt, "");
+            self.show_pasted(host);
             // What is said shows: it is at the end.
             host.ui.set_scroll(NAMES.talk, PAST_THE_END);
             self.follow(host);
@@ -341,6 +402,7 @@ impl Page<AppState> for ChatPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let chat: Arc<Chat> = host.app.chat(&self.folder, &self.session);
         chat.set_has_page(true);
+        self.pasted = Pasted::new(chat.folder().to_path_buf());
         let (to_page, of_thread) = mpsc::channel();
         let (of_chat, reader): (Arc<Chat>, TextReader) = (chat.clone(), host.ui.text_reader(NAMES.talk));
         // An error: the OS has no thread to give, and the page hears that the
@@ -364,11 +426,28 @@ impl Page<AppState> for ChatPage {
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
         self.zoom.follow(host, &[NAMES.chat]);
         self.take_read(host, Duration::ZERO);
+        self.take_pasted(host);
         self.follow(host);
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading()
+        self.is_reading() || !self.pasting.is_empty()
+    }
+
+    /// A picture goes with the message, from a file a thread writes.
+    fn picture_pasted(&mut self, host: &mut Host<AppState>, picture: Picture) {
+        let Some(chat) = self.chat.clone() else { return };
+        self.keep_open(host);
+        let (to_page, of_thread) = mpsc::channel();
+        // An error: the OS has no thread to give, and the picture is lost.
+        let _ = std::thread::Builder::new().name("storvald-picture".to_string()).spawn(move || {
+            let kept: Result<String, String> = chat_pictures::keep(picture, chat.folder());
+            // The page is gone: nothing sends it.
+            if let Err(mpsc::SendError(Ok(path))) = to_page.send(kept) {
+                let _ = std::fs::remove_file(chat.folder().join(path));
+            }
+        });
+        self.pasting.push(of_thread);
     }
 
     /// Back (Esc) stops Claude, as in its own terminal.
@@ -432,6 +511,14 @@ impl Page<AppState> for ChatPage {
                 }
             }
             Handler::PassedOver => self.answer(host, &Answer::Words(vec![None; self.choices.asked.len()])),
+            Handler::PastedLinkPressed(link) => {
+                let at: Option<usize> = host.ui.link_url(NAMES.pasted, link).and_then(|address| address.strip_prefix("remove:")).and_then(|at| at.parse().ok());
+                if let Some(at) = at {
+                    self.pasted.remove(at);
+                    self.show_pasted(host);
+                    host.focus(NAMES.prompt);
+                }
+            }
             // A web page opens in the browser (TurboDot). A file opens in a
             // pane of its own, at the line the link names.
             Handler::LinkPressed(link) => {

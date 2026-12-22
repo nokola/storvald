@@ -97,7 +97,7 @@ sub-line.
 | GT15 | **Colored code** by what a word is: a kind, a keyword, a style, a property, a `$name`, a number. Any program's code: [todo-richtext.md](todo-richtext.md) RT12 (`editor/gogo_highlight.gd`) | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-17 (the user: "do syntax highlighting for gogo"): a `.gogo` file's text first; BUILT 2026-12-17 (FanRust D329; Claude's choices, for review): gogo `TextReader::read_code(text, Syntax::Gogo)` colors a keyword, a kind that begins a line, a property before its `=`, a `$value`, a `.Style`, quoted words, a number or a color, a comment (`syntax::gogo_words`, with the parser's keywords); a dark page's set for light text, a light page's for dark text, read again when the text's color turns. Storvald reads every `.gogo` file so. Not built: text theme words for the colors, other languages. Tests `a_gogo_lines_words_are_what_they_are`, `gogo_code_shows_its_words_in_their_colors`, `a_gogo_files_text_has_colors_and_line_numbers` CHANGED 2026-12-17 (the user: "for colors/syntax highlighting - use godot color scheme"): the colors of Godot's own script editor, its default theme (`text_editor/theme/highlighting/…`); PENDING - the build. BUILT 2026-12-17 (FanRust D330; the roles as gogo's Godot plugin colored them, `FantasiaGodot/addons/gogo/editor/gogo_highlight.gd`, for review): a keyword in Godot's `keyword_color`, the first word of a line in `engine_type_color`, a name in `function_color`, a property in `member_variable_color`, a word after `=` in `control_flow_keyword_color`, a `$value` and a text's `/key` in `annotation_color`, a `.Style` in `user_type_color`, quoted words in `string_color`, a number in `number_color` with its unit dimmed, a comment in `comment_color`, `{ } , = .` in `symbol_color`; Godot's dark theme's set for light text, its light theme's for dark text. Tests `a_gogo_lines_words_are_what_they_are`, `code_wears_godots_colors`; ten red checks went red. |
 | GT16 | **A color's own color** beside it, for `#5B8CFF` and for `$accent` (panel:2107) | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-19 (the user: "do 1, 2, design for 3"). BUILT 2026-12-19 (Claude's choices, for review): a small square filled with the color, with a thin edge so a dark one shows, before each color: one written out, a `$name` (a file it `uses` counts), a palette word where a color is asked for (`font_color=red`, not the `red` in a `text=`), with its `/0.5`. A name has the color of the theme with no variant on. No square for a widget's own `$tint`: the line that places the widget says its color. The squares follow the typing, also in the other file; a name that half a line typed hides from the compiler keeps its color until then. In a line that folds right before a color the square stands at the end of the row above, and is left out when that row is full. gogo `Runtime::show_colors`, asked for a line's colors through the trait `ColorsInLine`, so another language can have them too; the room of a square is a `LetterRoom` of the rich text, no letter. Tests `a_line_says_its_colors`, `a_square_stands_before_each_color`, `squares_follow_their_lines_as_they_fold`, `a_caret_stands_at_its_letter_beside_a_square`, `another_color_measures_the_lines_that_say_it`, `colors_show_beside_their_words`; 10 red checks went red. The start of no case got slower (`.gogo` file 75 ms, was 76; five files 87, was 88); picture `target/pictures/names_gogo.png`. REPLACED by GT70's bars, 2026-12-19 |
 | GT17 | **Ctrl+click goes to where it is written**: a `$name`, a `.Style`, a widget, a `uses` file, in another file too (assist:350) | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-19 (the user: "do 1, 2, design for 3"). BUILT 2026-12-19 (Claude's choices, for review): with Ctrl held the name under the mouse has a line under it and the hand over it, and a click goes to the line that writes it, the name selected and the keyboard there. F12 does it from the caret. Beside the four asked for: an `anim`, an arrangement, a signal, a box's name (`menu` of `menu.visibility`), a `text_theme`, the `$task` of a `repeat`, the file of a `page=`, and a picture or a font. The file you came from stays open, its typing saved. The names come from the preview's compile (`Compiled::written_names`), so they follow the compiler's rules and cost no second read; a file with a mistake has them too. gogo `Runtime::link_place`, `Runtime::letter_at`; TurboDot `Host::letter_at`, and a page hears function keys in `Page::shortcut` (F12 turns an app's developer's switch only when no page takes it). Tests `each_kind_of_name_leads_to_its_line`, `the_name_that_counts_at_a_line_is_taken`, `what_is_no_name_leads_nowhere`, `a_link_for_a_while`, `a_name_leads_to_where_it_is_written`, `a_pictures_name_leads_to_the_picture`, `a_page_hears_a_function_key_before_the_developers_switch`; 13 red checks went red |
-| GT18 | **The docs of the word you are on**, in a pane: gogo's cards (`docs/cards`), an example, and for an error its page of `docs/gogo-errors.md`. What you open by a link stays until you go back (panel:2777, 4374) | <span style='color:red'>TODO</span> |
+| GT18 | **The docs of the word you are on**, in a pane: gogo's cards (`docs/cards`), an example, and for an error its page of `docs/gogo-errors.md`. What you open by a link stays until you go back (panel:2777, 4374) | <span style='color:red'>TODO</span> - the user, 2026-12-22: "do it", the design first. PROPOSED 2026-12-22 (Claude), for the user to read: [below](#the-docs-of-a-word-gt18-the-design-for-review) |
 | GT19 | **Find in the file** (Ctrl+F): how many, next, previous; the selected words are looked for first (panel:2025). For any text file | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-17 (the user: "Ctrl+F for search in file"); BUILT 2026-12-17 (FanRust D329; Claude's choices, for review): Ctrl+F over a file's text, Markdown too, shows a find bar: words typed are looked for with no notice of capitals (A to Z), the first place from the selection on is selected and in view, "2 of 5"; Enter and Down go on, Up back, round at the ends; words selected on one line fill the field; Esc and the cross close it; a save looks again. TurboDot `Page::shortcut`, `Host::focus`, back asked of a child page with the keyboard. Not built: every place lit at once. Test `ctrl_f_finds_words_in_a_files_text` DECIDED 2026-12-17 (the user: "highlight all Ctrl+F matches. also for gogo files - show the search bar on the text side only, not in the preview side"); PENDING - the build. BUILT 2026-12-17 (FanRust D330): every place found is lit, the selected one stronger (gogo `Runtime::highlight_places`, `highlight_color=` on a Document); the bar lies over the text side alone, a `.gogo` file's preview where it was. Tests `ctrl_f_finds_words_in_a_files_text`, `a_gogo_files_text_has_colors_and_line_numbers`, gogo `code_highlights_every_place_a_search_found`; ten red checks went red. FOUND 2026-12-17 (the user, trying the exe: "after pressing Enter once, second Enter does not move/cycle through find matches.. up/down arrow doesn't seem to work"): a text field raises `change` at Enter only when its text changed since the last Enter, so `on:change=FindNext` heard the first Enter alone; and the arrow keys were never built (the bar's "Up" and "Down" are buttons), they move the keyboard out of the field. DECIDED 2026-12-17 (the user picked it of three): gogo `on:key=` on an Input hears Enter at every press, Shift told apart, and the keys the field does not use (Up, Down, Page Up, Page Down), which then stay in the field; the find bar's Enter and Down go to the next place, Shift+Enter and Up to the one before. PENDING - the build. BUILT 2026-12-17 (FanRust D331): gogo raises `key` on an Input with `on:key=` at every Enter, after `change` when the text changed, Shift in the event's `mods`, and at Up, Down, Page Up and Page Down, which then stay in the field (with `unused_keys_to=` they still pick rows); a field without the line is as before. The find bar wears `on:key=FindKey`: Enter and Down go on, Shift+Enter and Up go back, the field keeps the keyboard. Input card, REFERENCE, gogo-spec and the COOKBOOK recipe say so (the recipe wore `on:change=` and had the same fault). Tests gogo `a_field_with_on_key_hears_every_enter_and_its_unused_keys`, `ctrl_f_finds_words_in_a_files_text`; ten red checks went red. |
 | GT20 | **Open a file by a part of its name**, the last ones opened first (panel:2542). For any file | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-17 (the user: "Ctrl+P jump to file"); BUILT 2026-12-17 (FanRust D329; Claude's choices, for review): Ctrl+P shows a box over the project: with no letters the files opened last; typed letters list the files whose path has them in order, those with all in their own name first, then the fewest letters between, then the shortest path, 50 at most, never what git ignores; Enter opens the first, a press or Enter on a row that one, and the tree selects it; Esc closes it. Not built: Up and Down in the field (Down moves the keyboard into the list). Test `ctrl_p_opens_a_file_by_letters_of_its_name` DECIDED 2026-12-17 (the user: "Do Up/Down in Ctrl+P"); PENDING - the gogo word that says a field's unused keys go to a List (in talk: the user's `unused_keys_target`, Claude's `unused_keys_to`), then the build. DECIDED 2026-12-17 (the user: "go with unused_keys_to, build Up/Down in Ctrl+P"). BUILT 2026-12-17 (FanRust D330): gogo `unused_keys_to=` on an Input sends Up, Down, Page Up and Page Down to the List or Tree it names, which picks its rows by them, scrolled into view, while the field keeps the keyboard (G2039 for a name of no List or Tree); Ctrl+P's field sends them to its list, the first row picked as letters are typed, Enter opens the row picked. Tests `ctrl_p_opens_a_file_by_letters_of_its_name`, gogo `a_fields_unused_keys_pick_the_rows_of_its_list`, `a_widgets_field_picks_in_its_own_list`, `unused_keys_to_names_a_list_or_a_tree`; thirteen red checks went red. FOUND 2026-12-17 (Claude, fixing GT19's Enter): Enter opened nothing at the first Ctrl+P with no letters typed, the files opened last listed and one picked: the field's `on:change=` hears Enter only on new text. FIXED 2026-12-17 (FanRust D331): the field wears `on:key=GoToPicked`, so every Enter opens the row picked. Test `ctrl_p_opens_a_file_by_letters_of_its_name` (Down, then Enter with no letters, at the first Ctrl+P); one red check went red. |
 | GT35 | NEW **Line numbers** beside every text that shows as text (code, `.gogo`, any file not read as Markdown). The user, 2026-12-17: "line numbers for all text docs when in text view" | <span style='color:orange'>PENDING</span> - the user's eyes on it. DECIDED 2026-12-17 (the user). BUILT 2026-12-17 (FanRust D329; Claude's choices, for review): gogo `line_numbers=true` on a Document numbers each line of a plain text at its left, dimmed, on the line's first row, in a margin as wide as the largest number; a Markdown text has none. Storvald's text of every file has it. Test `a_plain_texts_lines_show_their_numbers` |
@@ -401,6 +401,85 @@ Worked out 2026-12-20 from the code, and built so (`compile/drop_down.rs`,
 2. **Which rows of the toolbar become drop-downs.** Proposed: the states, the
    arrangements, the variants and the made-up rows. The size stays as
    buttons: it is picked most, and one press is better than two.
+
+## The docs of a word (GT18): the design, for review
+
+The user, 2026-12-22, of "docs of the word you are on, in a pane": "do it",
+the design first. PROPOSED 2026-12-22 (Claude), nothing built.
+
+**What it is for.** The list that offers words says one sentence about each.
+To know more, a person leaves Storvald today and searches a file of 390 KB
+(`REFERENCE.md`).
+
+### What the person sees
+
+```text
+┌ effect_select.gogo ──────────────┬ Preview ─────────────────────┐
+│ Label title text=$title,         │                              │
+│     width=fill, clip_te|xt=end   │      (the page)              │
+│                                  ├ Docs ────────────────────────┤
+│                                  │ clip_text          Label     │
+│                                  │ What to cut of a text too    │
+│                                  │ long for its box.            │
+│                                  │                              │
+│                                  │ `end` cuts it at the box's   │
+│                                  │ edge. `path` keeps the name… │
+│                                  │                              │
+│                                  │ Label text="…", clip_text=end│
+│                                  │                      [Copy]  │
+└──────────────────────────────────┴──────────────────────────────┘
+```
+
+- **F1 on a word opens "Docs"**, a pane under the preview. "Docs of
+  `clip_text`" in the text's right-click menu does the same.
+- **While it is open it follows the caret**, once the caret rests 0.3 s: the
+  word it is on, else the kind its line begins with. With the pane closed
+  nothing is looked up.
+- **It shows**: the word and what it belongs to; its sentence; its card
+  (`docs/cards`); an example with "Copy". On a line with an error, the page of
+  that error comes first (`gogo-errors.md`, in the program already).
+- **A name of the project** (`$accent`, `.QuietButton`, a widget): the comment
+  over its definition, the definition's lines, and a link that goes there.
+- **A link stays**: a word pressed in the docs opens its page, and the pane
+  stops following until "Back" or F1. The other panes' caret does not take it
+  away.
+- One pane for the project, not one a file. It is dragged, closed and comes
+  back at the next start like any other.
+
+### What there is, and what is missing
+
+- The sentence: `completion/explained.rs`, 292 words, all of them.
+- The card: 170 of the 292 have one (`Label.md`, `prop/aspect.md`,
+  `keyword/when.md`; `padding_left` takes `padding`'s). **122 have none**, most
+  of the newer words: `clip_text`, `wrap`, `Tabs`, `Tree`, `on:activate`. Their
+  row in the tables of `REFERENCE.md` says it: a word with no card shows that
+  row. Cards can follow one by one.
+- Which word the caret is on, and as what (`selected` is a property and a
+  state): completion knows it already (`About`).
+
+### How it is made
+
+1. `scripts/` makes one file of the cards and the rows,
+   `crates/storvald/assets/gogo-words.md`, about 300 KB; a test fails when it
+   is older than the docs, as the error catalog's does.
+2. gogo: `word_at(text, place) -> Option<Word>`, from completion's own reader,
+   so both agree. A test: each word the list offers has a page.
+3. Storvald: a `DocsPage`, one `Document`. Its page is looked up in the file by
+   a table of places made at the first F1: a start costs nothing.
+4. F1, the menu's row, links, "Back", "Copy".
+
+Later, if wanted: the example drawn under its text, as the preview draws a page.
+
+### Questions for the user
+
+- **GQ1: Where?** Under the preview (recommended: text, page and docs are in
+  view at once), or a tab of its own beside the file?
+- **GQ2: F1?** VS Code opens its list of commands with it; Storvald has none.
+  Recommended: F1.
+- **GQ3: Does it follow the caret?** Recommended: yes, while it is open. Else
+  only F1 changes it.
+- **GQ4: Rust and other languages?** Recommended: no; gogo's words alone. In
+  another file the pane keeps what it shows.
 
 ## Left out
 

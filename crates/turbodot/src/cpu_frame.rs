@@ -33,7 +33,7 @@ use vello_cpu::kurbo::{BezPath, Circle, Rect, RoundedRect, RoundedRectRadii, Sha
 use vello_cpu::{Level, Pixmap, RasterizerSettings, RenderContext, RenderSettings, Resources, TargetInit};
 
 use crate::app::App;
-use crate::gpu::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
+use crate::picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 use crate::Program;
 
 /// How many draw commands of a frame the CPU has no drawing for, by

@@ -76,6 +76,7 @@ pub mod at_work;
 pub mod call;
 pub mod chat;
 pub mod chat_page;
+pub mod chat_pictures;
 pub mod chat_text;
 pub mod claude_code;
 pub mod conversations;

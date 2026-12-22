@@ -15,6 +15,7 @@ use crate::language::Language;
 use crate::script_fonts::{ScriptFont, ScriptFonts};
 use std::path::PathBuf;
 
+use crate::picture::Picture;
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 use crate::files::{Files, FilesAsks};
 use crate::sound::{Sound, SoundAsks};
@@ -1172,6 +1173,15 @@ pub trait Page<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for the clipboard's text (`host.platform`) and has no `Page::text_pasted`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// The person pasted a picture (Ctrl+V) into a field of this page: a
+    /// screenshot, one copied in a browser. A field takes text alone, so it
+    /// comes here; with a text on the clipboard too, the field takes the text.
+    ///
+    /// WARNING: this runs in the frame of the key. To make the picture smaller
+    /// or a file of it (`Picture::shrunk_to`, `Picture::png`), hand it to a
+    /// thread.
+    fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
+
     /// Each picture of `group` is ready to show, after this page asked
     /// for the group (`host.assets.load_group(..)`): at the start of the
     /// frame after its last upload, before `frame`.
@@ -1467,6 +1477,9 @@ pub trait CachedPage<A = ()>: Sized + 'static {
         debug_assert!(false, "page `{}` asked for the clipboard's text (`host.platform`) and has no `CachedPage::text_pasted`: the answer is lost", std::any::type_name::<Self>());
     }
 
+    /// As `Page::picture_pasted`.
+    fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
+
     /// As `Page::group_loaded`.
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         let _ = (host, group);
@@ -1581,6 +1594,7 @@ pub(crate) trait PageObject<A> {
     fn folder_picked(&mut self, host: &mut Host<'_, A>, folder: Option<PathBuf>);
     fn file_picked(&mut self, host: &mut Host<'_, A>, file: Option<PathBuf>);
     fn text_pasted(&mut self, host: &mut Host<'_, A>, text: Option<String>);
+    fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture);
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup);
     /// `CachedPage::reopened` with `fresh`: struct of this page's own
     /// type.
@@ -1909,6 +1923,9 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn text_pasted(&mut self, host: &mut Host<'_, A>, text: Option<String>) {
         self.0.text_pasted(host, text);
     }
+    fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture) {
+        self.0.picture_pasted(host, picture);
+    }
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         self.0.group_loaded(host, group);
     }
@@ -2074,6 +2091,9 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn text_pasted(&mut self, host: &mut Host<'_, A>, text: Option<String>) {
         self.0.text_pasted(host, text);
+    }
+    fn picture_pasted(&mut self, host: &mut Host<'_, A>, picture: Picture) {
+        self.0.picture_pasted(host, picture);
     }
     fn group_loaded(&mut self, host: &mut Host<'_, A>, group: LoadGroup) {
         self.0.group_loaded(host, group);
@@ -2419,6 +2439,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn folder_picked(&mut self, _host: &mut Host<'_, A>, _folder: Option<PathBuf>) {}
     fn file_picked(&mut self, _host: &mut Host<'_, A>, _file: Option<PathBuf>) {}
     fn text_pasted(&mut self, _host: &mut Host<'_, A>, _text: Option<String>) {}
+    fn picture_pasted(&mut self, _host: &mut Host<'_, A>, _picture: Picture) {}
     fn group_loaded(&mut self, _host: &mut Host<'_, A>, _group: LoadGroup) {}
     fn reopened(&mut self, _fresh: Box<dyn Any>) {}
     fn into_page(self: Box<Self>) -> Box<dyn Any> {

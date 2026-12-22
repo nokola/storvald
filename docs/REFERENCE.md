@@ -6069,6 +6069,9 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   code quotes or hands on. **`selected_words`** gives the words as they
   show: what a copy puts on the clipboard. In TurboDot, code puts any
   text there with `host.platform.copy_text(&words)`.
+- **A picture pasted into a field** (Ctrl+V with a screenshot on the
+  clipboard) goes to the field's page: `Page::picture_pasted(host, picture)`.
+  `picture.png()` makes a PNG file's bytes of it, on a thread.
 - **A new text keeps the view still** when the words at its top are in
   the new text too: lines that came or went above them move nothing you
   look at. That is a file another program saves while you read it.

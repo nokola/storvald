@@ -10,6 +10,13 @@ text_theme ChatText {
     link font_color=$accent
     quote font_color=$ink
     quote_bar color=$accent, width=3
+    picture max_width=480, max_height=320, corner_radius=4
+}
+
+// The pictures of the message that is written now.
+text_theme PastedText {
+    link font_color=$accent
+    picture max_width=160, max_height=72, corner_radius=4
 }
 
 View chatPage background=$back {
@@ -84,11 +91,21 @@ View chatPage background=$back {
             Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
             // What was said while Claude is at work: it goes once that is over.
             Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+            Document pasted width=fill, height=hug, max_height=180, font_size=12, font_color=$dim, text_theme=PastedText,
+                visibility=gone, on:run_activate=PastedLinkPressed
             Row width=fill, spacing=8 {
                 Input prompt width=fill, multiline=true, commit_on_enter=true, max_height=220, font_size=14,
                     placeholder_text="Message Claude (Shift+Enter for a new line)", on:key=PromptKey, on:edit=PromptTyped
                 Button send .QuietButton, text="Send", valign=bottom, height=36, padding_left=14, padding_right=14, on:activate=SendPressed
                 Button stop .QuietButton, text="Stop", valign=bottom, height=36, padding_left=14, padding_right=14, visibility=gone, on:activate=StopPressed
+            }
+            // Who answers, and how full its memory of the chat is. The line
+            // keeps its room while Claude has not said, so the box above it
+            // does not jump.
+            Row aboutClaude width=fill, height=16, spacing=8 {
+                Label answersAs text="", width=fill, clip_text=end, font_size=12, font_color=$dim
+                Label contextUse text="", font_size=12, font_color=$dim, visibility=gone
+                Label contextNearlyFull text="", font_size=12, font_color=$warn, visibility=gone
             }
         }
     }

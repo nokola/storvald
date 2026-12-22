@@ -1917,6 +1917,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 'v' => {
                     if let Some(t) = device.clipboard_get() {
                         self.ui.program.paste(&t);
+                    } else if let Some(picture) = device.clipboard_picture() {
+                        self.ui.program.paste_picture(picture);
                     }
                 }
                 _ => {}
@@ -3823,6 +3825,7 @@ pub(crate) mod tests {
     #[derive(Default)]
     struct KeepsClipboard {
         text: std::sync::Mutex<Option<String>>,
+        picture: std::sync::Mutex<Option<crate::Picture>>,
     }
 
     impl crate::DeviceFacts for KeepsClipboard {
@@ -3854,6 +3857,10 @@ pub(crate) mod tests {
 
         fn clipboard_get(&self) -> Option<String> {
             self.text.lock().unwrap().clone()
+        }
+
+        fn clipboard_picture(&self) -> Option<crate::Picture> {
+            self.picture.lock().unwrap().clone()
         }
     }
 
@@ -4031,6 +4038,44 @@ pub(crate) mod tests {
         fn text_pasted(&mut self, _host: &mut crate::Host<'_, ()>, text: Option<String>) {
             self.note(format!("pasted {text:?}"));
         }
+
+        fn picture_pasted(&mut self, _host: &mut crate::Host<'_, ()>, picture: crate::Picture) {
+            self.note(format!("a picture {} x {}", picture.width, picture.height));
+        }
+    }
+
+    /// Ctrl+V in a field with a picture on the clipboard: the field's page
+    /// hears it. With a text there too the field takes the text, and with no
+    /// field in use nobody hears of it.
+    ///
+    /// Red when a pasted screenshot is dropped, or comes beside a text.
+    #[test]
+    fn a_pasted_picture_comes_to_the_page_of_the_field() {
+        use winit::keyboard::Key as WinitKey;
+        let device: Arc<KeepsClipboard> = Arc::new(KeepsClipboard::default());
+        *device.picture.lock().unwrap() = Some(crate::Picture { width: 3, height: 2, pixels: crate::Buf_Straight_Srgb_4xU8_RGBA { Bytes: vec![255; 24].into_boxed_slice() } });
+        let page: HearsKeys = HearsKeys::default();
+        let heard: Arc<std::sync::Mutex<Vec<String>>> = page.0.clone();
+        let take = || std::mem::take(&mut *heard.lock().unwrap());
+        let program: Program<()> = Program::new(&ui::BUILT, (), page).expect("the test page can be shown");
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(device.clone(), options, program, NoHooks);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        app.mods = Mods::CTRL;
+        let paste = |app: &mut Loop<(), NoHooks>| app.key_raw(WinitKey::Character("v".into()));
+        paste(&mut app);
+        assert!(!take().iter().any(|note| note.starts_with("a picture")), "no field has the keyboard");
+        let at: PointEpx = PointEpx { x: Epx(20.0), y: Epx(150.0) };
+        app.ui.program.pointer(Touch::mouse(Phase::Down, at, 0.0, Buttons::PRIMARY));
+        app.ui.program.pointer(Touch::mouse(Phase::Up, at, 0.1, Buttons::NONE));
+        assert!(app.ui.program.has_focus());
+        take();
+        paste(&mut app);
+        assert_eq!(take(), ["a picture 3 x 2"]);
+        device.clipboard_set("hello");
+        paste(&mut app);
+        assert_eq!(app.ui.program.ime_text().expect("the field holds the caret").0, "hello");
+        assert!(!take().iter().any(|note| note.starts_with("a picture")), "the text alone");
     }
 
     /// While a Surface with `on:key=` has the keyboard, the loop hands its

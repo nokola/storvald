@@ -303,6 +303,8 @@ pub mod pages;
 #[cfg(feature = "window")]
 pub mod panic;
 #[cfg(feature = "ui")]
+mod picture;
+#[cfg(feature = "ui")]
 pub mod pictures;
 #[cfg(feature = "ui")]
 mod load_groups;
@@ -380,7 +382,9 @@ pub use wgpu;
 pub use ads::{AdBannerPlace, AdEvent, AdService, ConsentDebugGeography};
 pub use billing::PurchaseEvent;
 #[cfg(feature = "gpu")]
-pub use gpu::{Buf_Straight_Srgb_4xU8_RGBA, DEPTH_FORMAT, Gpu, Picture, depth_attachment, depth_buffer};
+pub use gpu::{DEPTH_FORMAT, Gpu, depth_attachment, depth_buffer};
+#[cfg(feature = "ui")]
+pub use picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 #[cfg(feature = "ui")]
 pub use app::{App, AppHost, AppPlatform};
 #[cfg(feature = "ui")]

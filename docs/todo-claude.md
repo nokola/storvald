@@ -118,8 +118,8 @@ sub-line.
 | CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
-| CL66 | A picture pasted into the message goes to Claude with it | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "Copy-paste image in claude message") |
-| CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
+| CL66 | A picture pasted into the message goes to Claude with it | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "Copy-paste image in claude message") |
+| CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
 
 ## How Storvald runs Claude Code
 
@@ -1675,7 +1675,7 @@ user's PC:
     Under load, four at a time, 14 of 60 runs of `tests/chat.rs` failed
     before.
 
-- <span style='color:red'>TODO</span> **CL66: A picture pasted into the message goes to Claude with it.**
+- <span style='color:orange'>PENDING</span> **CL66: A picture pasted into the message goes to Claude with it.**
   The user, 2026-12-22: "Copy-paste image in claude message", "I'd like these
   if practical".
   USER SEES: Ctrl+V with a screenshot on the clipboard does nothing.
@@ -1691,8 +1691,17 @@ user's PC:
   - It shows small above the box, with "Remove". It goes with the next message;
     a message may be pictures alone. In the talk it stands under the person's
     words, and is there again at the next start (`Piece::pictures`).
+  - BUILT 2026-12-22 (Claude), as designed (`chat_pictures`). Enter pressed
+    while the picture is still written waits for it. One taken out, or never
+    sent, is deleted from the disk. A file larger than 3.7 MB is made smaller
+    until Claude takes it. Checks: `a_pasted_picture_goes_with_the_message`,
+    `a_picture_is_kept_as_large_as_claude_takes`, `what_is_not_sent_is_deleted`,
+    TurboDot `a_pasted_picture_comes_to_the_page_of_the_field`. Not tried: a
+    real clipboard, since a test would overwrite the person's.
+  - Not built, for the user to say: a picture file copied in Explorer, one
+    dropped on the chat, a click that opens a picture of the talk large.
 
-- <span style='color:red'>TODO</span> **CL67: Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is.**
+- <span style='color:orange'>PENDING</span> **CL67: Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is.**
   The user, 2026-12-22: "show context %, and AI e.g. Opus 5.6 Extra High on
   bottom of message window for AI".
   DESIGN 2026-12-22 (Claude), measured with real runs of 2.1.354: Claude Code
@@ -1708,6 +1717,8 @@ user's PC:
     follows the tokens each reply says it read (`message.usage`).
   - A chat whose `claude` does not run says nothing there: no `claude` starts
     because a chat shows (CL29).
+  - BUILT 2026-12-22 (Claude), as designed. Check:
+    `a_line_says_who_answers_and_how_full_its_memory_is`.
 
 ## Questions for the user
 

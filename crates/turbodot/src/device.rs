@@ -19,6 +19,7 @@ use std::time::Instant;
 use gogo_ui::{Phase, PointPx, Px, PxPerDp, Tool};
 use crate::SharedImage;
 use crate::orientation::SetOrientation;
+use crate::picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 
 use crate::android::{DecodedImage, PlatformEvent, PlatformTouch, SaveResult};
 pub use crate::device_facts::{DeviceFacts, LocalDate, Os};
@@ -287,6 +288,12 @@ pub trait Device: DeviceFacts {
     /// Returns `None` when the clipboard is empty, holds no text, or
     /// cannot be read.
     fn clipboard_get(&self) -> Option<String> {
+        None
+    }
+
+    /// The picture on the system clipboard. Asked for when a person pastes
+    /// and there is no text on it.
+    fn clipboard_picture(&self) -> Option<Picture> {
         None
     }
 
@@ -693,6 +700,19 @@ impl Device for DesktopDevice {
                 None
             }
         }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn clipboard_picture(&self) -> Option<Picture> {
+        let picture = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_image()).inspect_err(|e| log::info!("TURBODOT_CLIPBOARD picture: {e}")).ok()?;
+        let (width, height): (u32, u32) = (picture.width.try_into().ok()?, picture.height.try_into().ok()?);
+        let mut bytes: Vec<u8> = picture.bytes.into_owned();
+        // Some programs leave the fourth byte of a pixel empty: read as
+        // written, the whole picture would be see-through.
+        if bytes.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
+            bytes.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = 255);
+        }
+        Some(Picture { width, height, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
     }
 }
 

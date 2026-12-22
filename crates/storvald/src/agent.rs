@@ -16,6 +16,7 @@
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::claude_code::ProgramStart;
@@ -24,8 +25,9 @@ use crate::programs::{FromProgram, HearProgram, Programs};
 /// What a chat asks of its agent. Each call returns at once: what comes of
 /// it is heard as events.
 pub trait Agent: Send {
-    /// Says `words` to it, the person's.
-    fn say(&mut self, words: &str);
+    /// Says `words` to it, the person's, with `pictures` beside them: the bytes
+    /// of PNG files. One of the two may be empty.
+    fn say(&mut self, words: &str, pictures: &[Vec<u8>]);
 
     /// Has it name the chat after `words`, the first the person said in it.
     /// The name is heard as `AgentEvent::Named`, or never.
@@ -44,6 +46,37 @@ pub trait Agent: Send {
     /// Its turn is over: what it said in it is not needed again after a
     /// restart (`Programs::turn_over`).
     fn turn_over(&mut self);
+
+    /// Has it say which model answers and how full its memory of the chat is.
+    /// Heard as `AgentEvent::AnswersAs` and `AgentEvent::Context`, or never.
+    fn tell_about_itself(&mut self);
+}
+
+/// The model that answers in a chat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answerer {
+    /// The agent's own name for it (`claude-opus-5-6`).
+    pub model: String,
+    /// How hard it thinks before it answers, in the agent's own word
+    /// (`xhigh`). `None` for a model that has no such choice.
+    pub effort: Option<String>,
+}
+
+/// How much of a chat's memory is in use. The agent sums a chat up when it is
+/// nearly full, and forgets the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextUse {
+    /// The pieces of words (tokens) the agent reads again with each message.
+    pub tokens: u64,
+    /// How many of them it can hold.
+    pub room: u64,
+}
+
+impl ContextUse {
+    /// In whole percent, as Claude Code itself rounds it.
+    pub fn percent(self) -> u64 {
+        (self.tokens as f64 * 100.0 / self.room.max(1) as f64).round() as u64
+    }
 }
 
 /// What the person answers to a `Question`.
@@ -163,6 +196,12 @@ pub enum AgentEvent {
     AskGone(String),
     /// It gave the chat a name.
     Named(String),
+    /// Which model answers.
+    AnswersAs(Answerer),
+    /// How full its memory of the chat is.
+    Context(ContextUse),
+    /// Its memory of the chat holds this many tokens now, in the room it had.
+    ContextNow(u64),
     /// Its turn is over: it waits for the person. `None`: it did what it
     /// wanted, or was stopped; else why it could not go on.
     TurnEnded(Option<String>),
@@ -188,10 +227,12 @@ pub enum Heard {
 /// What hears an agent's events, on a thread of its own.
 pub type Hear = Box<dyn FnMut(AgentEvent, Heard) + Send>;
 
-/// The numbers of what Storvald itself asks of Claude Code: to stop, and a
-/// name for the chat.
+/// The numbers of what Storvald itself asks of Claude Code: to stop, a name
+/// for the chat, its settings, and how full its memory is.
 const STOP_ID: &str = "storvald-stop";
 const NAME_ID: &str = "storvald-name";
+const SETTINGS_ID: &str = "storvald-settings";
+const CONTEXT_ID: &str = "storvald-context";
 
 /// Claude Code, as a program that takes and gives lines.
 pub struct ClaudeAgent {
@@ -242,8 +283,14 @@ impl ClaudeAgent {
 }
 
 impl Agent for ClaudeAgent {
-    fn say(&mut self, words: &str) {
-        self.send(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": words }] } }));
+    fn say(&mut self, words: &str, pictures: &[Vec<u8>]) {
+        let picture = |bytes: &Vec<u8>| json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(bytes) } });
+        // Before the words, where Claude reads them best.
+        let mut content: Vec<Value> = pictures.iter().map(picture).collect();
+        if !words.is_empty() {
+            content.push(json!({ "type": "text", "text": words }));
+        }
+        self.send(&json!({ "type": "user", "message": { "role": "user", "content": content } }));
     }
 
     /// Claude Code names a session in a terminal by itself, and one that
@@ -272,6 +319,15 @@ impl Agent for ClaudeAgent {
 
     fn turn_over(&mut self) {
         self.programs.turn_over(&self.key);
+    }
+
+    /// Two requests, answered in a second with no word said to the model, at
+    /// no cost. A version that does not know them says so, which is heard as
+    /// nothing.
+    fn tell_about_itself(&mut self) {
+        for (id, asked) in [(SETTINGS_ID, "get_settings"), (CONTEXT_ID, "get_context_usage")] {
+            self.send(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": asked } }));
+        }
     }
 }
 
@@ -311,7 +367,24 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
     match (line["type"].as_str().unwrap_or_default(), line["subtype"].as_str().unwrap_or_default()) {
         ("system", "init") => hear(AgentEvent::Thinks),
         ("system", "session_title_changed") => name(&line["title"]),
-        ("control_response", _) if line["response"]["request_id"] == NAME_ID => name(&line["response"]["response"]["title"]),
+        ("control_response", _) => {
+            let answer: &Value = &line["response"]["response"];
+            match line["response"]["request_id"].as_str() {
+                Some(NAME_ID) => name(&answer["title"]),
+                Some(SETTINGS_ID) => {
+                    let applied: &Value = &answer["applied"];
+                    if let Some(model) = applied["model"].as_str() {
+                        hear(AgentEvent::AnswersAs(Answerer { model: model.to_string(), effort: applied["effort"].as_str().map(str::to_string) }));
+                    }
+                }
+                Some(CONTEXT_ID) => {
+                    if let Some((tokens, room)) = answer["totalTokens"].as_u64().zip(answer["maxTokens"].as_u64()) {
+                        hear(AgentEvent::Context(ContextUse { tokens, room }));
+                    }
+                }
+                _ => {}
+            }
+        }
         ("stream_event", _) => {
             let event: &Value = &line["event"];
             if event["content_block"]["type"] == "thinking" {
@@ -327,6 +400,12 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
                     Some("tool_use") => hear(AgentEvent::Uses(text(&part["id"]), ToolCall { name: text(&part["name"]), input: part["input"].clone() })),
                     _ => {}
                 }
+            }
+            // What this reply read, and wrote: all of it is read again with
+            // the next one.
+            let usage: &Value = &line["message"]["usage"];
+            if usage["input_tokens"].is_u64() {
+                hear(AgentEvent::ContextNow(["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().filter_map(|part| usage[*part].as_u64()).sum()));
             }
         }
         ("user", _) => {
@@ -380,6 +459,19 @@ mod tests {
         assert_eq!(heard(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "done" })), [AgentEvent::TurnEnded(None)]);
         assert_eq!(heard(json!({ "type": "result", "subtype": "success", "is_error": true, "result": "API Error: overloaded" })), [AgentEvent::TurnEnded(Some("API Error: overloaded".to_string()))]);
         assert_eq!(heard(json!({ "type": "result", "subtype": "error_max_turns" })), [AgentEvent::TurnEnded(Some("error max turns".to_string()))]);
+    }
+
+    /// What Claude Code 2.1.354 answers when it is asked about itself. A
+    /// version that does not know the question answers with an error.
+    #[test]
+    fn it_says_who_answers_and_how_full_its_memory_is() {
+        let answer = |id: &str, answer: Value| heard(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": answer } }));
+        assert_eq!(answer(SETTINGS_ID, json!({ "effective": { "model": "opus" }, "applied": { "model": "claude-opus-5-6", "effort": "xhigh", "ultracode": false } })), [AgentEvent::AnswersAs(Answerer { model: "claude-opus-5-6".to_string(), effort: Some("xhigh".to_string()) })]);
+        assert_eq!(answer(CONTEXT_ID, json!({ "totalTokens": 37176, "maxTokens": 400_000, "percentage": 9, "model": "claude-haiku-5-5" })), [AgentEvent::Context(ContextUse { tokens: 37176, room: 400_000 })]);
+        assert_eq!(ContextUse { tokens: 37176, room: 400_000 }.percent(), 9);
+        assert_eq!(heard(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": CONTEXT_ID, "error": "Unknown request" } })), []);
+        let reply = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Red" }], "usage": { "input_tokens": 2, "cache_creation_input_tokens": 18072, "cache_read_input_tokens": 19102, "output_tokens": 3 } } });
+        assert_eq!(heard(reply), [AgentEvent::Said("Red".to_string()), AgentEvent::ContextNow(37179)]);
     }
 
     #[test]

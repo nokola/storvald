@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, ClaudeAgent, Hear, Heard, Question, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, ClaudeAgent, ContextUse, Hear, Heard, Question, ToolCall};
+use crate::chat_pictures::in_markdown;
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, used};
 use crate::claude_code::ProgramStart;
 use crate::conversations::{Talk, file_of, talk_in};
@@ -49,12 +50,68 @@ pub struct Piece {
     pub by: Author,
     /// The words as they were said; a tool's are Markdown (`chat_text::used`).
     pub text: String,
+    /// The pictures the person sent with them: paths in the session's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
 }
 
-/// Adds `piece` to `markdown`, whose last piece is `last`'s.
-fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece) {
+/// What the person says at once: words, pictures, or both.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "KeptMessage", into = "KeptMessage")]
+pub struct Message {
+    pub words: String,
+    /// Paths in the session's folder (`chat_pictures`).
+    pub pictures: Vec<String>,
+}
+
+impl Message {
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty() && self.pictures.is_empty()
+    }
+
+    /// What `messages` say one after another, as one.
+    fn joined(messages: Vec<Message>) -> Message {
+        let (words, pictures): (Vec<String>, Vec<Vec<String>>) = messages.into_iter().map(|message| (message.words, message.pictures)).unzip();
+        Message { words: words.into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join("\n\n"), pictures: pictures.concat() }
+    }
+}
+
+impl From<&str> for Message {
+    fn from(words: &str) -> Message {
+        Message { words: words.to_string(), pictures: Vec::new() }
+    }
+}
+
+/// A message in a `ChatNote`. One of words alone is a text there, as a
+/// Storvald without pictures wrote it: the note goes from one version to the
+/// next over an update.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum KeptMessage {
+    Words(String),
+    Whole { words: String, pictures: Vec<String> },
+}
+
+impl From<KeptMessage> for Message {
+    fn from(kept: KeptMessage) -> Message {
+        match kept {
+            KeptMessage::Words(words) => Message { words, pictures: Vec::new() },
+            KeptMessage::Whole { words, pictures } => Message { words, pictures },
+        }
+    }
+}
+
+impl From<Message> for KeptMessage {
+    fn from(Message { words, pictures }: Message) -> KeptMessage {
+        if pictures.is_empty() { KeptMessage::Words(words) } else { KeptMessage::Whole { words, pictures } }
+    }
+}
+
+/// Adds `piece` to `markdown`, whose last piece is `last`'s. `folder` is the
+/// session's.
+fn add_to(markdown: &mut String, last: &mut Option<Author>, piece: &Piece, folder: &Path) {
     let text: String = match piece.by {
-        Author::You => said_by_the_person(&piece.text),
+        Author::You => said_by_the_person(&piece.text, &piece.pictures.iter().map(|path| in_markdown(folder, path)).collect::<Vec<_>>()),
         Author::Claude => said_by_the_agent(&piece.text),
         Author::Tool => format!("- {}", piece.text),
         Author::Storvald => format!("*{}*", plain(piece.text.trim())),
@@ -128,9 +185,9 @@ struct State {
     questions: VecDeque<Question>,
     /// What the person said while Claude was at work: said once its turn is
     /// over.
-    waiting: Vec<String>,
+    waiting: Vec<Message>,
     /// What was said to this program last.
-    said: String,
+    said: Message,
     /// The name Claude Code gave it.
     name: Option<String>,
     /// The person gave it none: Claude Code names it after the next words.
@@ -145,6 +202,25 @@ struct State {
     answered: Vec<String>,
     /// The note kept last (`Agent::keep_note`).
     noted: Option<serde_json::Value>,
+    /// Shared with each look at it: the page asks once a frame.
+    answerer: Option<Arc<Answerer>>,
+    context: Option<ContextUse>,
+}
+
+impl State {
+    /// Takes in what the agent says of itself.
+    fn hear_about_itself(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::AnswersAs(answerer) => self.answerer = Some(Arc::new(answerer)),
+            AgentEvent::Context(context) => self.context = Some(context),
+            AgentEvent::ContextNow(tokens) => {
+                if let Some(context) = &mut self.context {
+                    context.tokens = tokens;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// What a chat keeps for a window after a restart, beside its agent's own
@@ -153,8 +229,8 @@ struct State {
 struct ChatNote {
     is_working: bool,
     is_stopping: bool,
-    waiting: Vec<String>,
-    said: String,
+    waiting: Vec<Message>,
+    said: Message,
     is_nameless: bool,
     name: Option<String>,
     answered: Vec<String>,
@@ -172,7 +248,11 @@ pub struct Look {
     pub question: Option<Question>,
     pub more_questions: usize,
     /// What the person said that waits for Claude's turn to end.
-    pub waiting: Vec<String>,
+    pub waiting: Vec<Message>,
+    /// Which model answers, and how full its memory of the chat is. `None`
+    /// while its program does not run, and in its first second.
+    pub answerer: Option<Arc<Answerer>>,
+    pub context: Option<ContextUse>,
 }
 
 /// One chat: a session of a project.
@@ -198,6 +278,11 @@ impl Chat {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The session's folder.
+    pub fn folder(&self) -> &Path {
+        self.file.parent().unwrap_or(&self.project)
     }
 
     /// What its agent's program is known by (`Programs::start_piped`).
@@ -230,7 +315,8 @@ impl Chat {
             return true;
         }
         state.program += 1;
-        let Some((agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
+        let Some((mut agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
+        agent.tell_about_itself();
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         state.agent = Some(Box::new(agent));
         (state.is_working, state.is_stopping, state.waiting, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.waiting, note.said, note.is_nameless, note.answered);
@@ -273,7 +359,7 @@ impl Chat {
             let mut last: Option<Author> = None;
             for piece in pieces_in(&text) {
                 state.has_begun |= piece.by == Author::You;
-                add_to(&mut markdown, &mut last, &piece);
+                add_to(&mut markdown, &mut last, &piece, self.folder());
                 state.newest = Some(piece);
             }
             (state.markdown, state.last) = (markdown, last);
@@ -325,6 +411,7 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let state = self.state();
+        let runs: bool = state.agent.is_some();
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
@@ -332,6 +419,8 @@ impl Chat {
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             waiting: state.waiting.clone(),
+            answerer: state.answerer.clone().filter(|_| runs),
+            context: state.context.filter(|_| runs),
         }
     }
 
@@ -377,18 +466,19 @@ impl Chat {
             return;
         }
         state.program += 1;
-        let agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
+        let mut agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
+        agent.tell_about_itself();
         state.agent = Some(Box::new(agent));
         state.is_nameless = is_nameless;
         self.say_what_waits(&mut state);
         self.keep_note(&mut state);
     }
 
-    /// Says `words`, the person's, to Claude: now, or once its turn is over.
+    /// Says `message`, the person's, to Claude: now, or once its turn is over.
     /// Its program must run (`start`).
-    pub fn say(&self, words: &str) {
+    pub fn say(&self, message: impl Into<Message>) {
         let mut state = self.state();
-        state.waiting.push(words.to_string());
+        state.waiting.push(message.into());
         self.say_what_waits(&mut state);
         self.keep_note(&mut state);
     }
@@ -398,18 +488,27 @@ impl Chat {
         if state.is_working || !state.is_loaded || state.waiting.is_empty() || state.agent.is_none() {
             return;
         }
-        let words: String = std::mem::take(&mut state.waiting).join("\n\n");
-        self.keep(state, Author::You, words.clone());
-        (state.has_begun, state.is_working) = (true, true);
-        state.doing = THINKING.to_string();
-        let is_nameless: bool = std::mem::take(&mut state.is_nameless);
-        if let Some(agent) = &mut state.agent {
-            agent.say(&words);
-            if is_nameless {
-                agent.name_after(&words);
+        let said: Message = Message::joined(std::mem::take(&mut state.waiting));
+        self.add(state, &Piece { at: now(), by: Author::You, text: said.words.clone(), pictures: said.pictures.clone() });
+        let mut pictures: Vec<Vec<u8>> = Vec::new();
+        for path in &said.pictures {
+            match std::fs::read(self.folder().join(path)) {
+                Ok(bytes) => pictures.push(bytes),
+                Err(why) => self.keep(state, Author::Storvald, format!("Claude did not get {path}: {why}")),
             }
         }
-        state.said = words;
+        (state.has_begun, state.is_working) = (true, true);
+        state.doing = THINKING.to_string();
+        // A picture alone gives no name: the next words do.
+        let is_named_now: bool = state.is_nameless && !said.words.is_empty();
+        state.is_nameless &= !is_named_now;
+        if let Some(agent) = &mut state.agent {
+            agent.say(&said.words, &pictures);
+            if is_named_now {
+                agent.name_after(&said.words);
+            }
+        }
+        state.said = said;
     }
 
     /// Answers the question with the number `id`, when it still stands.
@@ -514,6 +613,7 @@ impl Chat {
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) => state.hear_about_itself(event),
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
@@ -528,6 +628,10 @@ impl Chat {
                 }
                 self.say_what_waits(&mut state);
                 self.end_unseen(&mut state);
+                // The turn filled its memory, and may have changed its model.
+                if let Some(agent) = &mut state.agent {
+                    agent.tell_about_itself();
+                }
             }
             AgentEvent::Ended(why) => {
                 state.agent = None;
@@ -544,7 +648,7 @@ impl Chat {
                 self.end_turn(&mut state);
                 state.has_begun = false;
                 self.keep(&mut state, Author::Storvald, FORGOT.to_string());
-                let said: String = std::mem::take(&mut state.said);
+                let said: Message = std::mem::take(&mut state.said);
                 if !said.is_empty() {
                     state.waiting.insert(0, said);
                 }
@@ -584,6 +688,7 @@ impl Chat {
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) => state.hear_about_itself(event),
             AgentEvent::TurnEnded(_) => {
                 state.unfinished.clear();
                 state.uses.clear();
@@ -610,25 +715,25 @@ impl Chat {
 
     /// Adds a finished piece to what shows and to the file.
     fn keep(&self, state: &mut State, by: Author, text: String) {
-        self.add(state, &Piece { at: now(), by, text });
+        self.add(state, &Piece { at: now(), by, text, pictures: Vec::new() });
     }
 
     /// As `keep`, with the time `piece` has.
     fn add(&self, state: &mut State, piece: &Piece) {
         let State { markdown, last, .. } = &mut *state;
-        add_to(markdown, last, piece);
+        add_to(markdown, last, piece, self.folder());
         self.append(state, piece);
     }
 
     /// Adds a finished piece that shows already to the file.
     fn write(&self, state: &mut State, by: Author, text: String) {
-        self.append(state, &Piece { at: now(), by, text });
+        self.append(state, &Piece { at: now(), by, text, pictures: Vec::new() });
     }
 
     /// Adds `piece` to the end of the file. One that cannot be written is
     /// told of in the chat, which goes on.
     fn append(&self, state: &mut State, piece: &Piece) {
-        if piece.text.trim().is_empty() {
+        if piece.text.trim().is_empty() && piece.pictures.is_empty() {
             return;
         }
         state.newest = Some(piece.clone());
@@ -741,6 +846,19 @@ mod tests {
         value.to_string()
     }
 
+    /// A Storvald from before pictures wrote a message as a text: its note is
+    /// read by the one it is updated to, and the other way round.
+    #[test]
+    fn a_note_goes_from_one_version_to_the_next() {
+        let note = json!({ "is_working": true, "is_stopping": false, "waiting": ["then the boss"], "said": "Make it fire", "is_nameless": false, "name": null, "answered": [] });
+        let read: ChatNote = serde_json::from_value(note.clone()).expect("the note of the version before");
+        assert_eq!((read.waiting.as_slice(), &read.said), (["then the boss".into()].as_slice(), &"Make it fire".into()));
+        assert_eq!(serde_json::to_value(&read).expect("written"), note);
+        let with_picture = ChatNote { waiting: vec![Message { words: String::new(), pictures: vec!["pictures/a.png".to_string()] }], ..read };
+        let kept: serde_json::Value = serde_json::to_value(&with_picture).expect("written");
+        assert_eq!(serde_json::from_value::<ChatNote>(kept).expect("read"), with_picture);
+    }
+
     /// A chat in the middle of Claude's turn as Storvald restarts: what the
     /// window before kept stays as it was, once; what Claude does shows again;
     /// a question the person answered does not come back; the words of a reply
@@ -754,7 +872,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let file: PathBuf = folder.join(FILE_NAME);
-        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string() }).unwrap();
+        let kept = |by: Author, text: &str| serde_json::to_string(&Piece { at: "2026-12-20T10:00:00".to_string(), by, text: text.to_string(), pictures: Vec::new() }).unwrap();
         std::fs::write(&file, [kept(Author::You, "Why is the boss slow?"), kept(Author::Claude, "Looking."), kept(Author::Tool, "Read `boss.rs`")].join("\n") + "\n").unwrap();
         let ask = |id: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "ls" } } }));
         let again: Vec<FromProgram> = [

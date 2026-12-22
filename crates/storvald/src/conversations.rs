@@ -211,7 +211,7 @@ fn pieces_of(lines: &str, project: &Path) -> Vec<Piece> {
         let at: String = line["timestamp"].as_str().and_then(|at| at.parse::<jiff::Timestamp>().ok()).map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default();
         let mut keep = |by: Author, text: String| {
             if !text.trim().is_empty() {
-                pieces.push(Piece { at: at.clone(), by, text });
+                pieces.push(Piece { at: at.clone(), by, text, pictures: Vec::new() });
             }
         };
         let content: &Value = &line["message"]["content"];

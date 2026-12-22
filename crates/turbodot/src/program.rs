@@ -25,6 +25,7 @@ use crate::page::PageGpu;
 use crate::page::{Back, Fonts, Host, IntoPage, KeptOffScreen, MakePage, Nav, OffScreenPage, OtherLivePages, PageKind, PageObject, Request, SignalsToHear};
 use crate::page_ui::MiddleButton;
 use crate::pages::{PageFit, PageUi, PageId, PagePlatform, PagePose, PageStack, UiAssets, is_same_locale};
+use crate::picture::Picture;
 use crate::platform::{PickedImage, Platform, PlatformAsk, PlatformAsks, SaveFailure, SavedImage, SharedImage};
 use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, SavedPages, WaitingAsk};
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
@@ -3430,6 +3431,16 @@ impl<A: App> Program<A> {
         let page: &mut PageUi = self.stack.get_mut(id);
         let events: EventList = page.input.paste(&mut page.page, &mut page.runtime, text);
         self.hand_events(id, &events);
+    }
+
+    /// Paste of a picture: hands it to the page whose field has the keyboard
+    /// (`Page::picture_pasted`). Does nothing when no field has it.
+    pub fn paste_picture(&mut self, picture: Picture) {
+        self.facts.last_input_secs = self.facts.now_secs;
+        self.settle_presses();
+        let Some(id) = self.stack.focused() else { return };
+        self.call(id, |page, host| page.picture_pasted(host, picture));
+        self.carry_out_requests();
     }
 
     /// Puts the carets of a Document that is typed in where the last clicks

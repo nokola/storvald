@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::agent::{Asked, DENIED, ToolCall, ToolEnd};
+use crate::agent::{Answerer, Asked, DENIED, ToolCall, ToolEnd};
 use crate::claude_code::is_in_project;
 
 /// How many lines of a change a chat shows, and of what a command wrote.
@@ -77,9 +77,40 @@ fn first_lines<'a>(lines: impl Iterator<Item = &'a str>, most: usize) -> (String
     (shown.join("\n"), more)
 }
 
-/// `words` the person said: a quote, each line on a line of its own.
-pub fn said_by_the_person(words: &str) -> String {
-    words.trim().lines().map(|line| format!("> {}", line.trim_end())).collect::<Vec<_>>().join("  \n")
+/// Which model answers and how hard it thinks, as a person says it:
+/// `claude-opus-5-6` and `xhigh` are "Opus 5.6 · Extra High". A model that is
+/// no Claude keeps the name it has.
+pub fn answers_as(answerer: &Answerer) -> String {
+    let capital = |word: &str| word.chars().next().map(|first| first.to_uppercase().chain(word.chars().skip(1)).collect::<String>()).unwrap_or_default();
+    let words: String = answerer.model.split_once("claude-").map_or_else(
+        || answerer.model.clone(),
+        |(_, model)| {
+            let (model, is_long): (&str, bool) = model.strip_suffix("[1m]").map_or((model, false), |model| (model, true));
+            let is_number = |part: &&str| part.bytes().all(|byte| byte.is_ascii_digit());
+            // The date a model came out (`20251101`), and a seller's number
+            // for it (`v1:0`), say nothing.
+            let parts = || model.split('-').filter(|part| !(part.contains(':') || is_number(part) && part.len() == 8));
+            let name: Vec<String> = parts().filter(|part| !is_number(part)).map(capital).collect();
+            let version: Vec<&str> = parts().filter(is_number).collect();
+            format!("{} {}{}", name.join(" "), version.join("."), if is_long { " (1M)" } else { "" }).trim().to_string()
+        },
+    );
+    match answerer.effort.as_deref() {
+        None | Some("") => words,
+        Some("xhigh") => format!("{words} · Extra High"),
+        Some(effort) => format!("{words} · {}", capital(effort)),
+    }
+}
+
+/// `words` the person said: a quote, each line on a line of its own. Under
+/// them their `pictures`, each as Markdown, side by side.
+pub fn said_by_the_person(words: &str, pictures: &[String]) -> String {
+    let words: String = words.trim().lines().map(|line| format!("> {}", line.trim_end())).collect::<Vec<_>>().join("  \n");
+    if pictures.is_empty() {
+        return words;
+    }
+    let pictures: String = format!("> {}", pictures.join(" "));
+    if words.is_empty() { pictures } else { format!("{words}\n>\n{pictures}") }
 }
 
 /// `words` of the agent, with a block of code it left open closed: what
@@ -278,11 +309,24 @@ mod tests {
         ToolCall { name: name.to_string(), input }
     }
 
+    /// The models of today and of other sellers, and one nobody knows.
+    #[test]
+    fn a_model_is_named_as_a_person_says_it() {
+        let named = |model: &str, effort: Option<&str>| answers_as(&Answerer { model: model.to_string(), effort: effort.map(str::to_string) });
+        assert_eq!(named("claude-opus-5-6", Some("xhigh")), "Opus 5.6 · Extra High");
+        assert_eq!(named("claude-haiku-5-5", None), "Haiku 5.5");
+        assert_eq!(named("claude-sonnet-5[1m]", Some("low")), "Sonnet 5 (1M) · Low");
+        assert_eq!(named("claude-3-5-haiku-20241022", None), "Haiku 3.5");
+        assert_eq!(named("us.anthropic.claude-opus-4-5-20251101-v1:0", Some("medium")), "Opus 4.5 · Medium");
+        assert_eq!(named("claude-of-tomorrow", None), "Of Tomorrow");
+        assert_eq!(named("gpt-oss:20b", None), "gpt-oss:20b");
+    }
+
     /// What anybody says stays theirs: no mark in it reaches what comes
     /// after it.
     #[test]
     fn words_stay_their_own() {
-        assert_eq!(said_by_the_person("Make it fire\n\n```rust\nfn x() {"), "> Make it fire  \n>   \n> ```rust  \n> fn x() {");
+        assert_eq!(said_by_the_person("Make it fire\n\n```rust\nfn x() {", &[]), "> Make it fire  \n>   \n> ```rust  \n> fn x() {");
         assert_eq!(said_by_the_agent("Here:\n```rust\nfn x() {}\n"), "Here:\n```rust\nfn x() {}\n```");
         assert_eq!(said_by_the_agent("Here:\n````md\n```\na\n```\n````\nDone.\n"), "Here:\n````md\n```\na\n```\n````\nDone.");
         assert_eq!(plain("a_b [x] 1*2"), "a\\_b \\[x\\] 1\\*2");

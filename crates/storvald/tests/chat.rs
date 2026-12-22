@@ -821,6 +821,132 @@ fn a_program_is_spoken_with_in_lines() {
     assert!(matches!(missing.as_slice(), [FromProgram::Ended(why)] if why.starts_with("no-such-program: ")), "{missing:?}");
 }
 
+/// Under the box stands which Claude answers and how hard it thinks, and how
+/// full its memory of the chat is: at the start with nothing said, within a
+/// turn as it reads more, and after each turn, when the model may be another.
+/// The box stays where it is as the line comes and goes.
+///
+/// Red when Claude is not asked at the start or after a turn, or a chat whose
+/// program has ended still names a model.
+#[test]
+fn a_line_says_who_answers_and_how_full_its_memory_is() {
+    let place: Place = Place::new("chat_about_claude", &["main.rs"]);
+    let about = |model: &'static str, effort: Option<&'static str>, tokens: u64| Some(AboutClaude { model, effort, tokens, room: 600_000 });
+    *place.programs.about_claude.lock().unwrap() = about("claude-opus-5-6", Some("xhigh"), 34_385);
+    let (mut program, session) = with_chat(&place, "Talk");
+    let line = |program: &Program<AppState>| [CHAT.answers_as.node(), CHAT.context_use.node(), CHAT.context_nearly_full.node()].map(|node| label(program, &session, node));
+    let says = |program: &mut Program<AppState>, wanted: [&str; 3]| until(program, |program| line(program) == wanted);
+    says(&mut program, ["Opus 5.6 · Extra High", "Context 6%", ""]);
+    let send: RectEpx = place_of(&program, &session, CHAT.send);
+
+    say(&mut program, "Which color is it?");
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |_| claude.messages().len() == 1);
+    let [mut red, end] = reply("Red");
+    red["message"]["usage"] = json!({ "input_tokens": 2, "cache_creation_input_tokens": 90_000, "cache_read_input_tokens": 29_998, "output_tokens": 60_000 });
+    claude.say(red);
+    says(&mut program, ["Opus 5.6 · Extra High", "Context 30%", ""]);
+    *place.programs.about_claude.lock().unwrap() = about("claude-haiku-5-5", None, 480_000);
+    claude.say(end);
+    says(&mut program, ["Haiku 5.5", "", "Context 80%"]);
+
+    claude.end("");
+    says(&mut program, ["", "", ""]);
+    assert_eq!(place_of(&program, &session, CHAT.send), send, "the box stays where it is");
+}
+
+/// A picture of one color.
+fn picture(width: u32, height: u32, color: [u8; 3]) -> turbodot::Picture {
+    let pixel: [u8; 4] = [color[0], color[1], color[2], 255];
+    turbodot::Picture { width, height, pixels: turbodot::Buf_Straight_Srgb_4xU8_RGBA { Bytes: pixel.repeat((width * height) as usize).into_boxed_slice() } }
+}
+
+/// The pictures the chat keeps in its session's folder.
+fn kept_pictures(place: &Place, session: &str) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(place.folder.join(chat_path(session)).parent().expect("the session's folder").join("pictures")) else { return Vec::new() };
+    let mut names: Vec<String> = files.map(|file| file.expect("a file").file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+/// A picture pasted into the box shows above it, can be taken out again, and
+/// goes with the message, before its words. The talk shows it, at the next
+/// start too. A picture alone is a message, also one sent before its file is
+/// written.
+///
+/// Red when Claude gets no picture, or one that was taken out, or the talk
+/// forgets it.
+#[test]
+fn a_pasted_picture_goes_with_the_message() {
+    let place: Place = Place::new("chat_picture", &["main.rs"]);
+    let (mut program, session) = with_chat(&place, "Talk");
+    let claude: ChatProgram = place.programs.chat(0);
+    let shown = |program: &Program<AppState>, node: NodeId| chat_ui(program, &session).source_of(node).unwrap_or_default().matches("![picture](<").count();
+    let sent = |at: usize| -> Vec<Value> { claude.sent.lock().unwrap().iter().filter(|line| line["type"] == "user").nth(at).map(|line| line["message"]["content"].as_array().expect("parts").clone()).unwrap_or_default() };
+    let kinds = |parts: &[Value]| parts.iter().map(|part| part["type"].as_str().expect("a kind").to_string()).collect::<Vec<_>>();
+    press(&mut program, &session, CHAT.prompt);
+    program.paste_picture(picture(300, 200, [200, 20, 20]));
+    until(&mut program, |program| shown(program, CHAT.pasted.node()) == 1);
+    let red: String = kept_pictures(&place, &session)[0].clone();
+    program.paste_picture(picture(300, 200, [20, 20, 200]));
+    until(&mut program, |program| shown(program, CHAT.pasted.node()) == 2);
+    assert_eq!(kept_pictures(&place, &session).len(), 2);
+
+    // "Remove" stands at the foot of its picture, or beside its word while a
+    // thread reads it.
+    for along in (0..60).map(|step| Epx(4.0) * step as f32) {
+        let pasted: RectEpx = place_of(&program, &session, CHAT.pasted);
+        tap_at(&mut program, PointEpx { x: pasted.x + along, y: pasted.y + pasted.h - Epx(7.0) });
+        if kept_pictures(&place, &session).len() < 2 {
+            break;
+        }
+    }
+    let kept: Vec<String> = kept_pictures(&place, &session);
+    assert!(kept.len() == 1 && kept[0] != red, "the first is gone from the disk: {kept:?}");
+    frame(&mut program);
+    assert_eq!(shown(&program, CHAT.pasted.node()), 1);
+
+    say(&mut program, "Which color is it?");
+    until(&mut program, |_| !sent(0).is_empty());
+    let parts: Vec<Value> = sent(0);
+    assert_eq!(kinds(&parts), ["image", "text"]);
+    assert_eq!(parts[1]["text"], "Which color is it?");
+    assert_eq!((parts[0]["source"]["type"].as_str(), parts[0]["source"]["media_type"].as_str()), (Some("base64"), Some("image/png")));
+    assert!(parts[0]["source"]["data"].as_str().expect("its bytes").starts_with("iVBORw0KGgo"), "a PNG file");
+    frame(&mut program);
+    assert!(!is_there(&program, &session, CHAT.pasted), "it went with the message");
+    assert_eq!(kept_pictures(&place, &session), kept, "and stays with the chat");
+    for line in reply("Blue") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+
+    // Alone, and Enter at once.
+    program.paste_picture(picture(20, 20, [20, 200, 20]));
+    say(&mut program, "");
+    until(&mut program, |_| !sent(1).is_empty());
+    assert_eq!(kinds(&sent(1)), ["image"]);
+    let said: String = talk(&program, &session);
+    assert!(said.starts_with("> Which color is it?\n>\n> ![picture](<") && said.contains("\n\nBlue\n\n> ![picture](<"), "{said}");
+    assert_eq!(pieces(&place, &session).iter().map(|piece| piece.pictures.len()).collect::<Vec<_>>(), [1, 0, 1]);
+    for line in reply("Green") {
+        claude.say(line);
+    }
+    until(&mut program, is_at_rest);
+
+    // Pasted and never sent: gone with the page.
+    program.paste_picture(picture(20, 20, [0, 0, 0]));
+    until(&mut program, |program| shown(program, CHAT.pasted.node()) == 1);
+    assert_eq!(kept_pictures(&place, &session).len(), 3);
+    let said: String = talk(&program, &session);
+    program.quitting();
+    drop(program);
+    assert_eq!(kept_pictures(&place, &session).len(), 2);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| !talk(program, &session).is_empty());
+    assert_eq!(talk(&again, &session), said);
+}
+
 /// A chat with a question, for a look by eye: `target/pictures/chat.png`,
 /// `chat_asks.png`, `chat_new.png` and `chat_waits.png`.
 #[test]
@@ -829,6 +955,7 @@ fn a_chat_is_drawn() {
     let place: Place = Place::new("chat_drawn", &["boss.rs", "todo-levels.md"]);
     let record: Vec<(bool, Value)> = recorded(&place.folder);
     *place.programs.recorded.lock().unwrap() = record.clone();
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("xhigh"), tokens: 34_385, room: 600_000 });
     let (mut program, session) = with_chat(&place, "Notes");
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let draw = |program: &mut Program<AppState>, name: &str| {
@@ -875,6 +1002,27 @@ fn a_chat_is_drawn() {
         pick(&mut program, &session, key);
     }
     draw(&mut program, "chat_choices.png");
+    drop(program);
+
+    // Pictures: one in the talk, two in the message that is written.
+    let place: Place = Place::new("chat_drawn_pictures", &["boss.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: Some("xhigh"), tokens: 510_000, room: 600_000 });
+    let (mut program, session) = with_chat(&place, "Colors");
+    let paste = |program: &mut Program<AppState>, picture: turbodot::Picture, count: usize| {
+        program.paste_picture(picture);
+        until(program, |program| chat_ui(program, &session).source_of(CHAT.pasted).unwrap_or_default().matches("[Remove]").count() == count);
+    };
+    paste(&mut program, picture(800, 400, [60, 90, 160]), 1);
+    say(&mut program, "Make the sky like this:");
+    paste(&mut program, picture(300, 200, [200, 60, 60]), 1);
+    paste(&mut program, picture(200, 300, [60, 160, 90]), 2);
+    // Read on a thread, and drawn once: each picture of the window has a
+    // renderer of its own here, and the first one gets them.
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        frame(&mut program);
+    }
+    draw(&mut program, "chat_pictures.png");
 }
 
 /// Ctrl and the wheel zoom the whole chat, the box one writes in too. What
