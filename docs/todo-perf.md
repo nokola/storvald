@@ -1955,6 +1955,13 @@ ideas, and what the code says:
     part to fill in at each call, `updates`: `Program::frame` +4,
     `carry_out_requests` +2, and `memcmp` by where things lie. Its cost, nothing
     to repair.
+  - RED 2026-12-22, GitHub's run of `2511ed51` (gogo's own widgets, EA5): the
+    controls page's file compiles +0.57 %, 18,402 instructions of 3,255,039.
+    `OwnWidget::is_named_in` is 25,644 of it: before a file is compiled, all its
+    lines are walked three times, once for each of gogo's own widgets. A frame
+    while a page slides in is +7 of 2,913, all `memcmp`, by where things lie.
+    TODO, small: one walk for the three names. It would keep the cost the same
+    as more widgets come.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
