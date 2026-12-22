@@ -2024,6 +2024,15 @@ What stands out:
       splitter's drag 7,692,716, a list page's second first frame 8,294,447. A
       third of what was left is gone, and no count went up. Against `4199972`:
       +0.23 %, +0.57 %, +0.43 %. Nothing more to repair.
+  - GitHub's run of `597a43d` (2026-12-22: a screen reader, MP34), against
+    `e003d4a`: red. A frame in which something changed, about 900 instructions
+    more: a slider's drag +1.4 % (62,790 to 63,684), a new text in a label
+    +1.4 %, a mouse move +0.8 %. A still frame and a scroll step as before.
+    - Cause: the new code walks a box's children too (`Children::next`), and
+      the compiler went back to one shared copy of that step, which the draw
+      then calls. `#[inline]` there only asked.
+    - It says `#[inline(always)]` from the next push on. To compare with that
+      push's run.
 
 ## Verified clean
 
