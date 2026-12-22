@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit a2b01ba2cf184c279b416a570a5a17ccfe80c097: instructions by function, 4132707 in all.
+# `first_frame_of_controls_page` at commit f6f72d680a9801ba393cfec5aa1d0502862edeba: instructions by function, 4132707 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -338,7 +338,7 @@
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
 71 gogo_ui::zoom::settle
-70 0x00000000051e8680
+70 0x00000000051e7680
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 gogo_ui::runtime::find_rule

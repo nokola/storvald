@@ -1,10 +1,10 @@
-# `open_code_page` at commit a2b01ba2cf184c279b416a570a5a17ccfe80c097: instructions by function, 121337550 in all.
+# `open_code_page` at commit f6f72d680a9801ba393cfec5aa1d0502862edeba: instructions by function, 121593596 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875046 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13600782 __memcmp_avx2_movbe
-5547691 __memcpy_avx_unaligned_erms
+13856786 __memcmp_avx2_movbe
+5547679 __memcpy_avx_unaligned_erms
 3239829 core::slice::memchr::memchr_aligned
 2439893 gogo_ui::document::read_start_of_code_line
 2054496 <gogo_ui::document::DocumentView>::guess
@@ -12,7 +12,7 @@
 1455254 <gogo_ui::blocks::Blocks>::block
 1198499 gogo_ui::document::read_code
 471788 floorf
-365600 <gogo_ui::document::DocumentView>::lay_out
+365601 <gogo_ui::document::DocumentView>::lay_out
 358652 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 342634 <gogo_ui::document::DocumentView>::end_read
 229611 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
@@ -116,7 +116,7 @@
 1288 <harfrust::plan::ShapePlan>::from_layout
 1267 <harfrust::ot::lookup::context::ChainContext3>::new
 1256 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
-1232 <gogo_ui::page::Page>::from_static
+1246 <gogo_ui::page::Page>::from_static
 1198 parley::analysis::analyze_text::<u16>
 1085 <alloc::vec::Vec<harfrust::ot::lookup::coverage::Coverage> as alloc::vec::spec_from_iter::SpecFromIter<harfrust::ot::lookup::coverage::Coverage, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>>::from_iter
 1080 <harfrust::ot::lookup::build::Source>::assemble
@@ -167,7 +167,7 @@
 450 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 448 <harfrust::buffer::Buffer>::set_glyph_flags
 441 <alloc::boxed::Box<[harfrust::ot::lookup::coverage::Coverage]> as core::iter::traits::collect::FromIterator<harfrust::ot::lookup::coverage::Coverage>>::from_iter::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>
-440 0x00000000051e8680
+440 0x00000000051e7680
 427 <gogo_ui::tree::PlacedTree>::build
 423 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
 420 <gogo_ui::layout::Lay>::inner_inset
@@ -523,6 +523,7 @@
 41 <gogo_ui::draw::DrawCache>::run
 41 <parley::resolve::ResolvedStyle<()>>::as_layout_style
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
+39 <alloc::vec::Vec<gogo_ui::rich::RichText> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::rich::RichText, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_ui::page::Sentence>, <gogo_ui::page::Page>::from_static::{closure#1}>>>::from_iter
 39 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::get_or_init<<read_fonts::model::font::SharedFont>::unicode_charmap::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 38 <fontique::collection::Collection>::family_by_name
 38 <gogo_ui::layout::Lay>::aspect_drive
