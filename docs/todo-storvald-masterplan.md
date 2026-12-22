@@ -1847,22 +1847,22 @@ Then, the same day, from the user:
     UP2's switch, in the title bar, Home, Settings and the chat.
     - DONE 2026-12-22: on "Off" its plate is gray.
 15. A home page for the docs, and pinning, as the Godot addon had them: GT84.
-    - PENDING - the user's hands on it. Built 2026-12-22.
+    - DONE 2026-12-22, tried by the user: "tried 1-6, all look good".
 16. The docs' head says what a name is: "Pill widget", not "Pill of this
     project" ("For widgets, show e.g. "Pill widget" instead of "Pill of this
     project""): GT85.
     - DONE 2026-12-22.
 17. "Stop" beside each agent under "Agents" ("Yes add stop button"): CL73.
-    - PENDING - the user's hands on it. Built 2026-12-22.
+    - DONE 2026-12-22, tried by the user: "tried 1-6, all look good".
 18. Claude sees the `.gogo` pages it makes, only when asked for: "Do the
     ability to see gogo pages from claude. Lets make sure it's if requested
     not always on to potentially save tokens": todo-ai-dev.md AD8, AD9.
-    - PENDING - the user's eyes on it. Built 2026-12-22.
+    - DONE 2026-12-22, tried by the user: "tried 1-6, all look good".
 19. "Move fanrust to today's turbodot and install on oneplus": SV172.
     - DONE 2026-12-22: FanRust builds Storvald `5b4d556` (its D355); on the
       OnePlus frames, start and library size as before.
 20. Ctrl+click on a handler goes to its Rust line ("3. Yes"): GT68.
-    - PENDING - the user's hands on it. Built 2026-12-22.
+    - DONE 2026-12-22, tried by the user: "tried 1-6, all look good".
 21. "Narrator - tried sounds good": AX5, AX6, AX9, MP34 on Windows.
     - DONE 2026-12-22.
 22. Rules and facts at three levels: "I thought that's working already?" It
@@ -1881,3 +1881,6 @@ Then, the same day, from the user:
     just storvald and report": the report first, nothing moved before the user
     has read it: [todo-for-every-app.md](todo-for-every-app.md).
     - PENDING - the user's reading and picks. Reported 2026-12-22.
+27. "for queued messages say "queued" and have a remove button": the chat,
+    todo-claude.md CL74.
+    - PENDING - the user's hands on it. Built 2026-12-22.

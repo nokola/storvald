@@ -102,7 +102,17 @@ View chatPage background=$back {
                 Label doing text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
                 Label problem text="", width=fill, wrap=true, font_size=12, font_color=$warn, visibility=gone
                 // What was said while Claude is at work: it goes once that is over.
-                Label waits text="", width=fill, clip_text=end, font_size=12, font_color=$dim, visibility=gone
+                Scroll queuedList width=fill, height=hug, max_height=140, visibility=gone {
+                    Column width=fill, spacing=6 {
+                        repeat queued by $item.id {
+                            Row width=fill, spacing=8 {
+                                Label text="Queued", valign=center, font_size=12, font_color=$dim
+                                Label text=$item.words, width=fill, clip_text=end, valign=center, font_size=13, font_color=$ink
+                                Button removeQueued .ChatTool, text="Remove", accessibility_name=$item.remove_name, on:activate=RemoveQueued
+                            }
+                        }
+                    }
+                }
                 // What works beside Claude now: "Agents" under the message shows it
                 // and takes it away.
                 Column tasksPane width=fill, padding=10, spacing=8, background=$back, corner_radius=6, visibility=gone {

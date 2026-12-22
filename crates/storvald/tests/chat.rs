@@ -56,6 +56,24 @@ fn place_of(program: &Program<AppState>, session: &str, node: impl NodeName) -> 
 /// Each task in the list that "Agents" opens: what it does, more about it, and
 /// its "Stop" when that shows.
 fn tasks_shown(program: &Program<AppState>, session: &str) -> Vec<(String, String, Option<NodeId>)> {
+    rows_shown(program, session, CHAT.tasks)
+}
+
+/// The messages that are queued, each with its "Remove".
+fn queued(program: &Program<AppState>, session: &str) -> Vec<(String, NodeId)> {
+    let row = |(says, words, remove): (String, String, Option<NodeId>)| {
+        assert_eq!(says, "Queued");
+        (words, remove.expect("it shows"))
+    };
+    rows_shown(program, session, CHAT.queued).into_iter().map(row).collect()
+}
+
+fn queued_words(program: &Program<AppState>, session: &str) -> Vec<String> {
+    queued(program, session).into_iter().map(|(words, _)| words).collect()
+}
+
+/// The rows of `list`: two texts each, and its button when that shows.
+fn rows_shown(program: &Program<AppState>, session: &str, list: impl turbodot::gogo::RepeatName) -> Vec<(String, String, Option<NodeId>)> {
     fn boxes_in(ui: &PageUi, node: NodeId, out: &mut Vec<NodeId>) {
         out.push(node);
         for child in ui.page.children(node).collect::<Vec<NodeId>>() {
@@ -63,14 +81,14 @@ fn tasks_shown(program: &Program<AppState>, session: &str) -> Vec<(String, Strin
         }
     }
     let ui: &PageUi = chat_ui(program, session);
-    let task = |row: &NodeId| {
+    let shown = |row: &NodeId| {
         let mut boxes: Vec<NodeId> = Vec::new();
         boxes_in(ui, *row, &mut boxes);
         let of_kind = |kind: Kind| boxes.iter().copied().filter(move |node| ui.page.nodes[*node].kind == kind);
         let words: Vec<String> = of_kind(Kind::Label).map(|label| ui.text_of(label).unwrap_or_default().to_string()).collect();
         (words[0].clone(), words[1].clone(), of_kind(Kind::Button).find(|button| ui.layout().expect("laid out").rect(*button).h > Epx::ZERO))
     };
-    ui.runtime.items(&ui.page, CHAT.tasks).iter().map(task).collect()
+    ui.runtime.items(&ui.page, list).iter().map(shown).collect()
 }
 
 fn is_there(program: &Program<AppState>, session: &str, node: impl NodeName) -> bool {
@@ -375,8 +393,10 @@ fn questions_with_choices_are_answered() {
     assert!(is_there(&program, &session, CHAT.allow) && is_there(&program, &session, CHAT.question_detail) && !is_there(&program, &session, CHAT.choices) && !is_there(&program, &session, CHAT.pass_over));
 }
 
-/// What the person says while Claude is at work goes once its turn is over,
-/// and shows after what Claude said.
+/// What the person says while Claude is at work is queued, a row each, goes once
+/// its turn is over, and shows after what Claude said. "Remove" takes one back.
+///
+/// Red when a message that was taken back is said, or another one is taken.
 #[test]
 fn a_message_waits_for_the_turn_to_end() {
     let place: Place = Place::new("chat_waits", &["main.rs"]);
@@ -386,9 +406,16 @@ fn a_message_waits_for_the_turn_to_end() {
     claude.say(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": "I will" } } }));
     frame(&mut program);
     say(&mut program, "Second");
-    assert_eq!(label(&program, &session, CHAT.waits), "Goes when Claude is done: Second");
+    assert_eq!(queued_words(&program, &session), ["Second"]);
+    say(&mut program, "Not this one");
     say(&mut program, "Third");
-    assert_eq!(label(&program, &session, CHAT.waits), "2 messages go when Claude is done.");
+    frame(&mut program);
+    let shown: Vec<(String, NodeId)> = queued(&program, &session);
+    assert_eq!(shown[1].0, "Not this one");
+    press(&mut program, &session, shown[1].1);
+    frame(&mut program);
+    assert_eq!(queued_words(&program, &session), ["Second", "Third"]);
+    assert_eq!(chat_ui(&program, &session).input.focused(), Some(CHAT.prompt), "the next words go in the box");
     assert_eq!(talk(&program, &session), "> First\n\nI will");
     until(&mut program, |_| claude.messages() == ["First"]);
     for line in reply("I will do it.") {
@@ -397,7 +424,7 @@ fn a_message_waits_for_the_turn_to_end() {
     frame(&mut program);
     assert_eq!(talk(&program, &session), "> First\n\nI will do it.\n\n> Second  \n>   \n> Third");
     until(&mut program, |_| claude.messages() == ["First", "Second\n\nThird"]);
-    assert_eq!(label(&program, &session, CHAT.waits), "");
+    assert!(queued(&program, &session).is_empty() && !is_there(&program, &session, CHAT.queued_list));
 }
 
 /// A chat whose tab is closed while Claude works goes on to the end of the
@@ -490,10 +517,10 @@ fn a_conversation_that_is_gone_starts_anew() {
     until(&mut program, |_| anew.messages() == ["More"]);
     frame(&mut program);
     assert!(talk(&program, &session).ends_with("> More\n\n*Claude Code does not have this conversation any more. It starts a new one, and does not know what is above.*\n\n> More"), "{}", talk(&program, &session));
-    assert_eq!(label(&program, &session, CHAT.waits), "");
+    assert!(queued(&program, &session).is_empty());
 
     say(&mut program, "And then");
-    assert_eq!(label(&program, &session, CHAT.waits), "Goes when Claude is done: And then");
+    assert_eq!(queued_words(&program, &session), ["And then"]);
     anew.end("error: out of memory");
     until(&mut program, |_| place.programs.chats.lock().unwrap().len() == 4);
     let next: ChatProgram = place.programs.chat(3);
@@ -1354,7 +1381,7 @@ fn picture_files_are_added_and_one_shows_large() {
 }
 
 /// A chat with a question, for a look by eye: `target/pictures/chat.png`,
-/// `chat_asks.png`, `chat_new.png`, `chat_waits.png` and more.
+/// `chat_asks.png`, `chat_new.png`, `chat_queued.png` and more.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn a_chat_is_drawn() {
@@ -1404,8 +1431,10 @@ fn a_chat_is_drawn() {
     program.key(Key::Enter, SHIFT);
     draw(&mut program, "chat_asks.png");
     program.key(Key::Enter, Mods::NONE);
+    frame(&mut program);
     press(&mut program, &session, CHAT.allow);
-    draw(&mut program, "chat_waits.png");
+    say(&mut program, "Make the ship's fire longer while it speeds up, and shorter as it lands, so a person sees how hard its engine works at any time");
+    draw(&mut program, "chat_queued.png");
     drop(program);
 
     // Questions with choices: two at once, some picked.

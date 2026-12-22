@@ -19,7 +19,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Claude Code** in a chat or a terminal: sessions by project under
   **Working on**, Claude's questions as buttons. **+ New session** starts at
   once, and Claude names it. In a chat, paste a picture into your message or
-  drop picture files on it; press one to see it large. The bar under the
+  drop picture files on it; press one to see it large. What you say while Claude
+  works is **Queued**, and **Remove** takes it back. The bar under the
   message says which Claude answers, how full its memory of the chat is and
   how many agents work in the background. Press the model to pick another one
   or how hard it thinks, **Context** to compact the conversation, **Agents**

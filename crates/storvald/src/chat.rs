@@ -193,7 +193,7 @@ struct State {
     questions: VecDeque<Question>,
     /// What the person said while Claude was at work: said once its turn is
     /// over.
-    waiting: Vec<Message>,
+    queued: Vec<Message>,
     /// What was said to this program last.
     said: Message,
     /// The name Claude Code gave it.
@@ -286,7 +286,9 @@ impl State {
 struct ChatNote {
     is_working: bool,
     is_stopping: bool,
-    waiting: Vec<Message>,
+    /// Under the name it had before: another version of Storvald reads it.
+    #[serde(rename = "waiting")]
+    queued: Vec<Message>,
     said: Message,
     is_nameless: bool,
     name: Option<String>,
@@ -311,7 +313,7 @@ pub struct Look {
     pub question: Option<Question>,
     pub more_questions: usize,
     /// What the person said that waits for Claude's turn to end.
-    pub waiting: Vec<Message>,
+    pub queued: Vec<Message>,
     /// Its program runs.
     pub is_running: bool,
     /// Which model answers, and how full its memory of the chat is. While its
@@ -395,7 +397,7 @@ impl Chat {
         agent.list_models();
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         state.agent = Some(Box::new(agent));
-        (state.is_working, state.is_stopping, state.waiting, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.waiting, note.said, note.is_nameless, note.answered);
+        (state.is_working, state.is_stopping, state.queued, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.queued, note.said, note.is_nameless, note.answered);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
         state.name = note.name.or(state.name.take());
         if state.is_working {
@@ -412,7 +414,7 @@ impl Chat {
     /// Keeps what a window after a restart needs to know of this chat, when
     /// it changed.
     fn keep_note(&self, state: &mut State) {
-        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, waiting: state.waiting.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone() };
+        let note: ChatNote = ChatNote { is_working: state.is_working, is_stopping: state.is_stopping, queued: state.queued.clone(), said: state.said.clone(), is_nameless: state.is_nameless, name: state.name.clone(), answered: state.answered.clone(), background: Background::clone(&state.background), remote_control: state.remote_control.clone() };
         let Ok(note) = serde_json::to_value(note) else { return };
         if state.noted.as_ref() == Some(&note) {
             return;
@@ -444,7 +446,7 @@ impl Chat {
             self.catch_up(&mut state, conversation.as_deref());
             self.recall(&mut state, conversation.as_deref());
             // Said before the file was read.
-            self.say_what_waits(&mut state);
+            self.say_queued(&mut state);
         } else if state.agent.is_none() {
             let conversation: Option<PathBuf> = self.conversation();
             self.catch_up(&mut state, conversation.as_deref());
@@ -566,7 +568,7 @@ impl Chat {
             doing: if state.is_working && state.questions.is_empty() { state.doing.clone() } else { String::new() },
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
-            waiting: state.waiting.clone(),
+            queued: state.queued.clone(),
             is_running: state.agent.is_some(),
             answerer: state.answerer.clone(),
             context: state.context,
@@ -632,7 +634,7 @@ impl Chat {
         state.agent = Some(Box::new(agent));
         state.trouble.clear();
         state.is_nameless = is_nameless;
-        self.say_what_waits(&mut state);
+        self.say_queued(&mut state);
         self.keep_note(&mut state);
     }
 
@@ -640,17 +642,33 @@ impl Chat {
     /// Its program must run (`start`).
     pub fn say(&self, message: impl Into<Message>) {
         let mut state = self.state();
-        state.waiting.push(message.into());
-        self.say_what_waits(&mut state);
+        state.queued.push(message.into());
+        self.say_queued(&mut state);
         self.keep_note(&mut state);
     }
 
-    /// Says what waits, all of it at once, when Claude waits for the person.
-    fn say_what_waits(&self, state: &mut State) {
-        if state.is_working || !state.is_loaded || state.waiting.is_empty() || state.agent.is_none() {
+    /// Takes back `message`, the one queued at `at`, with its pictures. Does
+    /// nothing once it was said.
+    ///
+    /// Both are asked for: the turn can end, and all that is queued be said,
+    /// between the look at it (`Look::queued`) and the press.
+    pub fn remove_queued(&self, at: usize, message: &Message) {
+        let mut state = self.state();
+        if state.queued.get(at) != Some(message) {
             return;
         }
-        let said: Message = Message::joined(std::mem::take(&mut state.waiting));
+        for picture in state.queued.remove(at).pictures {
+            let _ = std::fs::remove_file(self.folder().join(picture));
+        }
+        self.keep_note(&mut state);
+    }
+
+    /// Says what is queued, all of it at once, when Claude waits for the person.
+    fn say_queued(&self, state: &mut State) {
+        if state.is_working || !state.is_loaded || state.queued.is_empty() || state.agent.is_none() {
+            return;
+        }
+        let said: Message = Message::joined(std::mem::take(&mut state.queued));
         self.add(state, &Piece { at: now(), by: Author::You, text: said.words.clone(), pictures: said.pictures.clone() });
         let mut pictures: Vec<Vec<u8>> = Vec::new();
         for path in &said.pictures {
@@ -845,7 +863,7 @@ impl Chat {
                 } else if was_stopped {
                     self.keep(&mut state, Author::Storvald, "Stopped.".to_string());
                 }
-                self.say_what_waits(&mut state);
+                self.say_queued(&mut state);
                 self.end_unseen(&mut state);
                 // The turn filled its memory, and may have changed its model.
                 if let Some(agent) = &mut state.agent {
@@ -870,7 +888,7 @@ impl Chat {
                 self.keep(&mut state, Author::Storvald, FORGOT.to_string());
                 let said: Message = std::mem::take(&mut state.said);
                 if !said.is_empty() {
-                    state.waiting.insert(0, said);
+                    state.queued.insert(0, said);
                 }
             }
             // Shown above: the words of a reply that has not ended yet.
@@ -1082,9 +1100,9 @@ mod tests {
     fn a_note_goes_from_one_version_to_the_next() {
         let note = json!({ "is_working": true, "is_stopping": false, "waiting": ["then the boss"], "said": "Make it fire", "is_nameless": false, "name": null, "answered": [] });
         let read: ChatNote = serde_json::from_value(note.clone()).expect("the note of the version before");
-        assert_eq!((read.waiting.as_slice(), &read.said), (["then the boss".into()].as_slice(), &"Make it fire".into()));
+        assert_eq!((read.queued.as_slice(), &read.said), (["then the boss".into()].as_slice(), &"Make it fire".into()));
         assert_eq!(serde_json::to_value(&read).expect("written"), note);
-        let with_picture = ChatNote { waiting: vec![Message { words: String::new(), pictures: vec!["pictures/a.png".to_string()] }], ..read };
+        let with_picture = ChatNote { queued: vec![Message { words: String::new(), pictures: vec!["pictures/a.png".to_string()] }], ..read };
         let kept: serde_json::Value = serde_json::to_value(&with_picture).expect("written");
         assert_eq!(serde_json::from_value::<ChatNote>(kept).expect("read"), with_picture);
     }

@@ -118,14 +118,15 @@ sub-line.
 | CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
-| CL66 | A picture pasted into the message goes to Claude with it | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "Copy-paste image in claude message") |
-| CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
+| CL66 | A picture pasted into the message goes to Claude with it | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22, asked 2026-12-22 (the user: "Copy-paste image in claude message") |
+| CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22, asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
 | CL68 | A new session starts at once and names itself: nothing to type first | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "No need to name sessions anymore - new session just starts it and auto-names") |
-| CL69 | A picture file copied in Explorer is pasted, one dropped on the chat goes with the message, a press on a picture shows it large | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 (the user: "build all these") |
-| CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 |
-| CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
-| CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
-| CL73 | NEW "Stop" beside each agent and command that "Agents" lists | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22. Proposed 2026-12-22 (Claude); the user the same day: "Yes add stop button" |
+| CL69 | A picture file copied in Explorer is pasted, one dropped on the chat goes with the message, a press on a picture shows it large | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22, asked 2026-12-22 (the user: "build all these") |
+| CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22, asked 2026-12-22 |
+| CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. The user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
+| CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
+| CL73 | NEW "Stop" beside each agent and command that "Agents" lists | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. Proposed 2026-12-22 (Claude); the user the same day: "Yes add stop button" |
+| CL74 | NEW A message sent while Claude works says "Queued", with a button that takes it back. The user, 2026-12-22: "for queued messages say "queued" and have a remove button" | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22: over the box a row each, "Queued", the words in one line, "Remove"; pictures go with their message. Check `a_message_waits_for_the_turn_to_end`; picture `chat_queued.png` |
 
 ## How Storvald runs Claude Code
 
@@ -779,7 +780,8 @@ user's PC:
       (`--resume`).
     - Enter sends, Shift+Enter starts a line, Esc or "Stop" stops Claude.
     - What is said while Claude works waits in Storvald ("Goes when Claude
-      is done: …") and goes once the turn is over.
+      is done: …") and goes once the turn is over. A row each since
+      2026-12-22 (CL74).
     - A closed tab stops no work: Claude ends its turn, then its program
       ends. An open chat at rest keeps its program.
     - A chat that asks says `asks` in its row, in the color of a warning.

@@ -216,7 +216,7 @@ impl ChatPage {
     /// Whether nothing was said in the chat, and no message is begun.
     pub fn is_unused(&self, host: &Host<AppState>) -> bool {
         let is_box_empty: bool = host.ui.text_of(NAMES.prompt).unwrap_or_default().is_empty() && self.pasted.is_empty() && self.pasting.is_empty();
-        is_box_empty && self.look.waiting.is_empty() && self.reading.is_none() && self.shown == 0
+        is_box_empty && self.look.queued.is_empty() && self.reading.is_none() && self.shown == 0
     }
 
     /// Whether what was said is still being read.
@@ -265,16 +265,13 @@ impl ChatPage {
             return;
         }
         // Its program ended with something left to say to it: another says it.
-        if !look.waiting.is_empty() && !chat.is_running() {
+        if !look.queued.is_empty() && !chat.is_running() {
             self.start(host, &chat);
         }
         ChatPage::say(host, NAMES.doing, &look.doing);
-        let waits: String = match look.waiting.as_slice() {
-            [] => String::new(),
-            [one] => format!("Goes when Claude is done: {}", one.words.lines().next().unwrap_or("a picture")),
-            more => format!("{} messages go when Claude is done.", more.len()),
-        };
-        ChatPage::say(host, NAMES.waits, &waits);
+        if look.queued != self.look.queued {
+            ChatPage::show_queued(host, &look.queued);
+        }
         host.ui.set_visible(NAMES.stop, look.is_working);
         if look.question != self.look.question {
             self.show_question(host, look.question.as_ref());
@@ -311,6 +308,16 @@ impl ChatPage {
         if self.end.is_to_be_shown(host.ui.scroll_of(NAMES.talk).y, host.ui.scroll_range(NAMES.talk).y, has_news) {
             host.ui.set_scroll(NAMES.talk, PAST_THE_END);
         }
+    }
+
+    /// Shows the messages that are queued, a row each.
+    fn show_queued(host: &mut Host<AppState>, queued: &[Message]) {
+        let row = |(at, message): (usize, &Message)| {
+            let words: String = in_a_line(message);
+            Item::Record([("id", at.to_string()), ("remove_name", format!("Remove {words}")), ("words", words)].map(|(field, text)| (field.to_string(), ItemValue::Str(text))).to_vec())
+        };
+        host.ui.set_items(NAMES.queued, &queued.iter().enumerate().map(row).collect::<Vec<_>>()).expect("each message has a place of its own");
+        host.ui.set_visible(NAMES.queued_list, !queued.is_empty());
     }
 
     /// Shows which Claude answers, and how full its memory of the chat is: in
@@ -689,6 +696,12 @@ impl Page<AppState> for ChatPage {
                 }
                 host.focus(NAMES.prompt);
             }
+            Handler::RemoveQueued(row) => {
+                if let (Some(chat), Some(message)) = (&self.chat, self.look.queued.get(row)) {
+                    chat.remove_queued(row, message);
+                }
+                host.focus(NAMES.prompt);
+            }
             Handler::RemoteTurnedOff(is_off) => {
                 let Some(chat) = self.chat.clone() else { return };
                 // A chat at rest starts its program first: that is what the
@@ -773,6 +786,17 @@ impl Page<AppState> for ChatPage {
     }
 }
 
+/// `message` in one line: its words, then how many pictures go with them.
+fn in_a_line(message: &Message) -> String {
+    let words: String = message.words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let pictures: String = match message.pictures.len() {
+        0 => return words,
+        1 => "1 picture".to_string(),
+        count => format!("{count} pictures"),
+    };
+    if words.is_empty() { pictures } else { format!("{words} ({pictures})") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,6 +827,12 @@ mod tests {
         assert!(!end.is_to_be_shown(Epx(300.0), Epx(620.0), true), "it grew");
         assert!(!end.is_to_be_shown(Epx(620.0), Epx(620.0), false), "back at the end");
         assert!(end.is_to_be_shown(Epx(620.0), Epx(700.0), true), "it grew");
+    }
+
+    #[test]
+    fn a_message_is_said_in_a_line() {
+        let line = |words: &str, pictures: usize| in_a_line(&Message { words: words.to_string(), pictures: vec!["a.png".to_string(); pictures] });
+        assert_eq!([line("Make it\n\n  fire", 0), line("", 1), line("Like these", 2)], ["Make it fire", "1 picture", "Like these (2 pictures)"]);
     }
 
     /// Words the person wrote answer what has nothing picked. With something
