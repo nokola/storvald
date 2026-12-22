@@ -1,15 +1,13 @@
-Value drag (horizontal). `min=`/`max=`/`value=` set the range and the
-start; `step=` snaps. `held` holds while the thumb is dragged (the drag IS
-the press — style it like a button's). Each drag tick fires `edit` (the
-live stream); release commits and fires `change` — once, only if the value
-genuinely differs. Arrow-key steps are complete gestures and commit
-directly (`change` per step). `on:press=` / `on:release=` bracket the drag
-when you need the gesture itself.
+Picks a number with a drag. `min=` and `max=` are its ends, `value=` is where it starts. With `step=` it takes only the numbers of those steps.
 
 ```gogo
 style Scrubby { when held scale=1.02 }
 Slider sizeSlider .Scrubby min=1, max=300, value=80, width=fill,
     on:change=sizeChanged
-// `on:change=sizeChanged` gives `Handler::SizeChanged(f32)`, the committed
-// value; `on:edit=` is the live stream, only when you need it
+// in code: Handler::SizeChanged(80.0)
 ```
+
+- **`on:change=`** comes once, when it is let go at another number. **`on:edit=`** comes at every step of the drag.
+- The arrow keys move it one step, and each is a `change`.
+- `when held` is how it looks during the drag.
+- `on:press=` and `on:release=` hear the drag start and end.

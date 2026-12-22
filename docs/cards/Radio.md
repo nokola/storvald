@@ -1,8 +1,4 @@
-One-of-N inside a `choice { }` scope — every Radio in the scope joins one
-exclusive group and renders radio visuals. The NAME is a variant of the
-choice's enum (`Size::Large`), the pick its handler carries;
-the picked Radio holds `selected`. `on:change` lives on the GROUP — a
-Radio refuses it (the value is "which one", not on/off).
+One of the answers in a `choice` or a `DropDown`. To pick one lets go of the others.
 
 ```gogo
 Column sizePick spacing=4 {
@@ -12,6 +8,8 @@ Column sizePick spacing=4 {
         Radio large  text="Large"
     }
 }
-// the Change event comes from the picked Radio, names the handler `size`
-// and carries that Radio's place: Handler::Size(Size::Large)
+// in code: Handler::Size(Size::Large)
 ```
+
+- The `choice` hears the pick, not the Radio: `Handler::Size(Size::Large)`, by the names of both.
+- `when selected` is how the picked one looks.

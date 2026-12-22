@@ -1,7 +1,4 @@
-RETIRED — the `signals` word is gone (G5010). It marked the node inside a
-widget that an instance's `on:` line went to. A widget declares what it
-tells the page with a `signal` line now; a node inside raises it with
-`emit`, and the line that places the widget wires it:
+Gone. A widget names what it tells the page on a `signal` line now. A box in it raises that with `emit`, and the page hears it with `on:<signal>=`.
 
 ```gogo
 widget LabeledSlider $label="" {

@@ -1,7 +1,7 @@
-One cheap solid fill — guaranteed to stay a plain color quad; it takes
-`corner_radius=` and a border (`border_color=`, `border_thickness=`) too.
-A fade is a `Gradient`; a box with padding is a `Panel`.
+One flat color. It can have a `corner_radius=` and a border.
 
 ```gogo
 Rectangle swatch color=#EB6428, width=24, height=24
 ```
+
+For colors that run into each other take a `Gradient`, for a box with something in it a `Panel`.

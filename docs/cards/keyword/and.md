@@ -1,4 +1,4 @@
-The joining connective: `and` runs this anim step TOGETHER with the previous one — same start. A run of `and`-joined steps is a CLUSTER; a following `then` waits for every end in it. The first step of a chain stands alone (nothing before it to join), and a second step with no connective is an error — sequencing is always written, never defaulted.
+In an `anim`: starts this step together with the one before it. `then` starts it after that one instead. The first step has neither, and each later one needs one of the two.
 
 ```gogo
 anim appear {
@@ -10,3 +10,5 @@ Panel card background=panel, padding=10, on:show=play(appear) {
     Label cardText text="slide and fade, then pop", font_size=14
 }
 ```
+
+A `then` after some `and`s waits for all of them.

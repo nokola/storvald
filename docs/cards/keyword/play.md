@@ -1,4 +1,4 @@
-One word, two registers. As a trigger value, `on:<event>=play(animName)` runs an anim when the event fires — no host handler needed; `on:show`/`on:hide` are the visibility pair (show also plays when the node starts out visible, hide plays first and hides on finish); from code it's `Runtime::play`. As an anim STEP, `play <name>` runs another anim inline — a parallel arm gets internal sequence without nesting blocks. The played anim's internal names stay its own (never reachable from the caller), a `repeat=forever` anim can't be a step (it never completes), and its `speed=` is folded in.
+At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. As a step of an anim, `play badgeIntro` plays another one in it.
 
 ```gogo
 anim badgeIntro {
@@ -18,16 +18,9 @@ Layers stage width=240, height=100, on:show=play(panelOpen) {
 }
 ```
 
-**Stopping from code.** `Runtime::stop` ends the anim without playing it
-out — it is not reported as finished (`Runtime::take_finished`) — and,
-with `restore = true`, puts every property it animated back to what the
-file says without the anim: the declared value, or the `when` value
-holding at the time, or a finished anim's end pose the play started from
-(that is a standing value the author chose, so it stays). With
-`restore = false` the values stay where the stop found them.
-`Runtime::is_playing`
-asks. One property has one writer: while an anim plays it owns what it
-animates; when it ends its end pose stands until the next writer.
+An anim with `repeat=forever` can't be a step: it never ends.
+
+**From code**: `Runtime::play`, `Runtime::is_playing`, `Runtime::stop`. With `restore = true`, `stop` puts everything back as it is without the anim. With `false` it stays where it was. An anim that ends by itself leaves everything where it ended.
 
 ```gogo
 anim pulse repeat=forever {
@@ -41,8 +34,6 @@ Layers stage2 width=120, height=60 {
         Circle dot width=24, height=24, color=accent, halign=center, valign=center
     }
 }
-// code:  play `pulse`   the dot breathes 1 -> 1.2 -> 1 ...
-//        stop `pulse`   back to scale 1 — declared, nothing held
-//   (with the button held, `when held scale=0.9` is what the file says:
-//   the dot lands on 0.9, not on 1)
+// code plays `pulse`: the dot grows to 1.2 and back, again and again
+// code stops it: the dot is at 1 again, or at 0.9 while it is held
 ```

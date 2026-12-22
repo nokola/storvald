@@ -1,4 +1,4 @@
-Touch-pannable scrolling (a pan cancels the child's press). One child; size the Scroll, let the content grow. With no `allow=` a Scroll pans down only: its width is a box's width like any other, and a `hug` height fits the content, so nothing is left to scroll. `allow=vertical|horizontal|both` names the pan axes outright (listed axes scroll, the rest are off): a strip that pans sideways is `allow=horizontal`. A menu hugs its width and pans down:
+Scrolls one box that is larger than itself. Give the `Scroll` a size and let what is in it grow. A finger drags it, the mouse's wheel turns it. A drag that starts on a button scrolls, and does not press the button.
 
 ```gogo
 Scroll height=100, width=hug {
@@ -9,11 +9,10 @@ Scroll height=100, width=hug {
 }
 ```
 
-On an axis that does not pan, sideways by default, the content is held to the Scroll: a `fill` column is the Scroll's width, wrap text wraps there, and one line too long to wrap is cut at the edge on its own instead of widening every row with it.
-
-`bars=auto|never|always|reserve` says when the scroll bar shows — `auto` (default) over the content, coming and going with the mouse and the scroll; `never` hides it but the axis still pans (the handheld look); `reserve` comes and goes beside the content, in room held for it; `always` is always there. The mouse drags a bar; a finger drags the content.
-
-A capped hug axis scrolls PAST its cap: `height=hug, max_height=300` follows the content up to 300 epx, then the axis scrolls — the `List` doctrine, on Scroll. The Scroll's own minimum stops at the cap, so it works under containers too:
+- **Which way**: down. `allow=horizontal` scrolls sideways, `allow=both` both ways.
+- **The way it does not scroll**, what is in it is as wide as the `Scroll`: a text with `wrap=true` goes on in the next line there, and a long line is cut at the edge.
+- **Its bars**: `bars=auto`, the default, shows them over the content, while the mouse is on it or it scrolls. `reserve` keeps room for them beside it, `always` and `never` do as they say. It scrolls with `never` too.
+- **As high as what is in it, up to a limit**: `height=hug` with `max_height=`. With `height=hug` alone it never scrolls.
 
 ```gogo
 Scroll menu width=hug, height=hug, max_height=300, bars=never {

@@ -1,7 +1,4 @@
-A uniform default height for every `row { }` block: an epx number,
-`hug` (as tall as the row's cells), `fill` or `fill(n)` (the rows share
-the Grid's height). A `row height=` on one block overrides it for that
-row. Row-form only: areas rows each carry their own `: height` instead.
+How high each `row` of a `Grid` is: a number, `hug` for as high as its cells, `fill` for an equal part of the room.
 
 ```gogo
 Grid cols=[hug, fill], row_height=28 {
@@ -15,3 +12,5 @@ Grid cols=[hug, fill], row_height=28 {
     }
 }
 ```
+
+A `row height=` counts more, for that row. With `areas=` each row says its own height.

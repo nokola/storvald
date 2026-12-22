@@ -1,8 +1,4 @@
-On a `transition` rule: choreography played WITH the flip (`anim=pop`).
-The condition ending cancels it and puts what it moved back at once.
-One writer per property: an `anim=` here may not drive a property a
-`when` in the same scope also holds — pick the held value or the
-choreography.
+In a `transition`: an `anim` that plays with the change. When the state ends, it stops, and what it moved goes back at once.
 
 ```gogo
 arrangement expanded
@@ -18,3 +14,5 @@ Layers stage width=220, height=140 {
     }
 }
 ```
+
+What the anim moves can't be what the `when` sets too: leave it to one of them.

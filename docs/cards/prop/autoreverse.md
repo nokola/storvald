@@ -1,4 +1,4 @@
-Plays the journey out and straight back (WPF AutoReverse) — pulse, breathe, pop. A step word: on a property line it doubles that line; on a `group` it distributes to every line inside (a line's own setting wins). `then` and `after=` wait for the return leg too. Pair with the header's `repeat=forever` for ambient loops.
+In an `anim`: `autoreverse=true` plays a step there and back again. On a `group` or on the `anim` line it is for every step in it.
 
 ```gogo
 anim pulse repeat=forever {
@@ -6,3 +6,5 @@ anim pulse repeat=forever {
 }
 Circle dot width=24, height=24, color=accent, on:show=play(pulse)
 ```
+
+What waits for the step waits for the way back too. With `repeat=forever` on the `anim` line it goes on and on.

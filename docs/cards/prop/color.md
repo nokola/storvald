@@ -1,9 +1,5 @@
 <!-- also: property color.a -->
-The fill of nodes that OWN a plain color — `Rectangle` and `Circle`,
-whose fill IS their color; also an `Arc`'s stroke and the filled part of
-a `Slider`. On anything else it errors and points to the
-right channel: text is `font_color=`, a box fill is `background=`, a
-`Gradient` paints its `stops=`, a whole-control fade is `opacity=`.
+The color of what is one color: a `Rectangle`, a `Circle`, the line of an `Arc`, the filled part of a `Slider`.
 
 ```gogo
 Row spacing=10 {
@@ -11,3 +7,5 @@ Row spacing=10 {
     Circle    dot    color=accent, width=28, height=28
 }
 ```
+
+Other boxes have other words: `font_color=` for text, `background=` for what is behind a box, `stops=` for a Gradient. `opacity=` makes a whole box faint.

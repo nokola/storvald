@@ -1,18 +1,15 @@
-Three-state visibility: `visible` shows; `gone` hides and RELEASES the
-space (siblings and hug parents close over it); `space_only` hides but
-the node keeps holding its layout slot — toggling `visible <->
-space_only` never moves a neighbor (WPF `Visibility="Hidden"`). Hidden
-is hidden either way: hit-inert and unfocusable. Initial `visibility=gone` is state, never identity — `on:show`
-/ `on:hide` track the pixels, so entering `visible` from either hidden
-mode plays the show.
-
-`space_only` holds its space under any parent. Code flips between
-`visible` and `gone` with `Runtime::set_visible`.
+Whether a box shows.
 
 ```gogo
 Layers strip width=hug, height=hug, halign=left, valign=top {
     Rectangle a color=#4488CCFF, width=120, height=24
-    // hidden, but the strip still hugs this 200x48 seat
+    // not seen, and the strip is still 200x48
     Rectangle seat color=#CC8844FF, width=200, height=48, visibility=space_only
 }
 ```
+
+- **`visible`**: it does.
+- **`gone`**: it does not, and takes no room. The others close up.
+- **`space_only`**: it does not, and its room stays empty. Nothing moves when it comes and goes.
+
+A box that does not show takes no press and no key. As it comes, `on:show=` plays, also at the first time. `Runtime::set_visible` turns it from `visible` to `gone` and back.

@@ -1,8 +1,4 @@
-Picks a `List`'s items panel — how the rows arrange. A closed set, each
-mode owning its scroll axis and cursor keys; the block's props style the
-panel itself (`spacing=` here is ROW spacing, separate from the List's
-statics spacing). An inventory bag — items wrap into a grid, arrows walk
-it in 2D, taps select:
+How the rows of a List lie. What its line says is for the rows alone: `spacing=` is the room between them.
 
 ```gogo
 List bag select=one {
@@ -21,16 +17,11 @@ List bag select=one {
 }
 ```
 
-`Runtime::set_items` fills `loot`; a `Change` event on `bag` reports a
-pick — the List's surface is unchanged by the panel choice.
+| Word | How the rows lie | The List scrolls |
+|---|---|---|
+| `layout Column` | one below the other, as without the block | down |
+| `layout Row` | side by side | sideways |
+| `layout Flow` | side by side, then on in the next row | down |
+| `layout Tiles` | in `cols=` columns that are all as wide | down |
 
-| panel | rows | scrolls | arrows |
-|---|---|---|---|
-| `Column` | top-to-bottom — the default, no block needed | vertically | up/down |
-| `Row` | left-to-right (a strip) | horizontally | left/right |
-| `Flow` | wrap to the next line | vertically | geometric (2D) |
-| `Tiles` | unit-lattice mosaic (`cols=`) | vertically | geometric (2D) |
-
-The block holds exactly the List's one `repeat`; statics and `empty` sit
-on the List body beside it (G9017 fences misuse). Under `layout Row` the
-content-following words transpose: `width=hug` + `max_width=`.
+The arrow keys go the way the rows lie. In the block stands the `repeat` alone: `empty` and all else stand beside the block. With `layout Row`, `width=hug` makes the List as wide as its rows, up to `max_width=`.

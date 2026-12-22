@@ -1,4 +1,4 @@
-The sequencing connective: `then` starts this anim step AFTER the previous step — and everything `and`-joined to it — completes (autoreverse's way back included). A group placed by reference (`after=<group>`) stands outside this order: a `then` written after it waits for the step before that group, not for the group. Shift the start with `offset=` (negative overlaps the previous step's tail); a bare timed wait in the chain is the `delay=` step.
+In an `anim`: starts this step when the one before it is over, and all that runs together with that one. `and` starts it at the same time instead.
 
 ```gogo
 anim toast {
@@ -10,3 +10,7 @@ Panel plate background=panel, padding=10, on:show=play(toast) {
     Label plateText text="saved", font_size=14
 }
 ```
+
+- `offset=0.1` starts it that much later, `offset=-0.1` that much sooner.
+- `then delay=2` waits.
+- A group with `after=` is not in this order: a `then` that follows it waits for the step before the group.

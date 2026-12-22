@@ -1,17 +1,7 @@
-Holds while the node has focus AND an indicator is warranted (D129):
-focus arrived by keyboard, or a key was pressed while focused — a
-tap/click moves focus *without showing it*, so no ring or shade is left
-standing after every touch. Text fields are the exception: a clicked
-`Input` always indicates (the caret is coming). This is the CSS
-`:focus-visible` model with the short name — there is no separate raw
-spelling; code asks `Input::focused()` which node holds focus.
-
-Buttons ship a default: a ring that shows only while `focused` holds.
-Authoring `when focused` replaces that default — your response IS the
-focus look.
+While the keyboard is on the box, after Tab or an arrow. A press puts it there too but shows nothing, so no ring stays behind after a click. A text field always shows it.
 
 ```gogo
-// keyboard menu: the focused entry pops, WP-style — replaces the ring
+// a menu: the row the keyboard is on is larger, in place of the ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
     when focused background=accent/0.3, scale=1.05
@@ -23,5 +13,6 @@ Column spacing=8 {
 }
 ```
 
-The container flavor is `focus_within` — the row/pane lights while the
-focus is anywhere inside it.
+A Button has a ring by itself. A `when focused` of yours takes its place. To light up the row around a control, take `focus_within`.
+
+From code, `Input::focused()` says which box has the keyboard.

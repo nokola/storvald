@@ -1,19 +1,15 @@
-An empty socket a `when` can move a declared node into —
-`seat <name>` in the tree, `x.seat = <name>` in the response. Needed
-because a margin can't reparent: the seat is the declared landing spot, so
-the file tells the whole layout story (no code-behind RemoveChild/AddChild
-half).
+A place that another box can move to: a bar that is below on a phone and beside on a tablet. `seat sideSeat` keeps the place. `savedStack.seat = sideSeat` in a `when` moves the box there. When the `when` ends, the box goes back.
 
 ```gogo
 Row {
     Column mainColumn {
         Rectangle recents color=#444444FF, 36x180
-        // savedStack rests here, below the recents
+        // savedStack is here most of the time
         Column savedStack {
             Rectangle saved color=#888888FF, 36x36
         }
     }
-    seat sideSeat                    // the landscape home, beside them
+    seat sideSeat                    // its place on a wide screen
 }
 
 when screen.landscapeSmall {
@@ -21,42 +17,17 @@ when screen.landscapeSmall {
 }
 ```
 
-Rules (each one a build error when broken): a seat is EMPTY (its occupant
-is declared in its own resting home) and takes a name; size words on its
-line (`seat socket width=200`) size the socket, looks are refused —
-it hugs to zero alone, to the occupant's minimum when occupied, fitting
-the occupant to its full rect. A seat may sit under any parent, and so
-may the occupant's resting home (a `Layers` as well as a `Row`). One
-occupant per seat under one condition — two different arrangements are
-exclusive, so their claims may share a seat; an arrangement claim and a
-screen claim on one seat are legal too: while both hold, the later line
-in the file wins. One occupant's `.seat` claimed by a
-bare class `when` AND a bare orientation `when` refuses outright (G3005
-— both hold at once and a node sits in one seat; compose them instead).
-Gotcha: in a row with `spacing=N` an empty seat still costs ONE spacing
-gap — zero wide, but a child slot. Bare rows have no gap (D244), and a
-seat declared last leaves any gap trailing the visible content.
-
-A move is legal from every top-level `when`: `when screen.<class>` /
-`when screen.<orientation>`, the composed pairs
-(`when <arrangement> screen.<class or orientation>`,
-`when screen.<orientation> screen.<class>`), and a plain
-`when <arrangement>`, timed or not. The node changes parent at once;
-where a `transition` rule times the arrangement, its box glides from the
-old spot to the seat over the rule's duration (the Godot addon refused
-that with G3003; the Rust crate accepts it on purpose). Contested seats
-follow the placement rule: more conditions win (a composed pair over a
-single), equal count → the later line in the file. Dropping every
-condition returns the node to its declared home, parent AND position.
-Under a screen `when` or an untimed arrangement the move is instant; it
-re-asserts on hot reload, and a view built after the class or
-orientation was named starts seated.
+- Leave the seat empty, and write the box where it is most of the time.
+- An empty seat takes no room, but in a `Row` with `spacing=` it counts as one box more. A size on its line (`seat socket width=200`) keeps that room.
+- One box at a time can be in it.
+- The `when` is one at the top of the file: a screen's size, an arrangement, or both. Of two that hold, the one with more conditions counts, else the later line.
+- The box moves at once. With a `transition` for the arrangement it glides.
 
 ```gogo
-arrangement previewAbove             // no transition rule -> instant
+arrangement previewAbove
 
 when previewAbove {
-    ball.seat = aboveSeat            // the host-driven move, one line
+    ball.seat = aboveSeat
 }
 
 Row strip {
@@ -67,18 +38,16 @@ Row strip {
 }
 ```
 
-`x.seat = home` is the reserved target: sit at the declared home — parent
-and position — while THIS condition holds. Needed because a more specific
-condition may want the node back where a less specific one moved it from:
+`home` is the box's own place. Write it in a `when` with more conditions than the one that moved the box away:
 
 ```gogo
 arrangement open
 
 when screen.landscapeSmall {
-    band.seat = barSlot        // rest: the band moves into the bar's slot
+    band.seat = barSlot        // closed: the band is in the bar
 }
 when open screen.landscapeSmall {
-    band.seat = home           // open hides the bar — band back at its spot
+    band.seat = home           // open: the band is at its own place
 }
 
 Column page {
@@ -92,7 +61,4 @@ Column page {
 }
 ```
 
-`home` can't name a declared seat (a build error says so).
-
-Not `slot`: a slot is where a widget's CALLER puts content at build time;
-a seat is where a `when` puts an existing node at runtime.
+A `slot` is something else: there a page puts its boxes into a widget.

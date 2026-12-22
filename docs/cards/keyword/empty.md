@@ -1,9 +1,4 @@
-A `repeat`'s zero-items content — shown iff the collection is empty (the
-initial state included, before the first `set_items`). A plain repeat may
-leave it out; a `List` must have one, on the List's body (G9016). Write
-it FIRST in the body: the base case reads before the per-item case, and
-everything after it is per-item. Genuinely nothing to show? A literal
-`empty { }` says so explicitly.
+What shows while a `repeat` has no rows, also at the start, before the code gave any. Write it first in the `repeat`.
 
 ```gogo
 Column {
@@ -16,6 +11,4 @@ Column {
 }
 ```
 
-It replaces only the repeat's own expansion — static siblings (headers,
-footers) stay regardless. A block, not a `when`: it swaps structure, which
-property overlays can't.
+What is beside the `repeat` stays, such as a title. A `List` must have an `empty`, beside its `repeat` and not in it. `empty { }` says that nothing shows.

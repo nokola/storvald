@@ -1,6 +1,4 @@
-In a widget: names the INPUT BEHAVIOR that answers every instance — the
-runtime routes the finger, the keys and the wheel to it and takes back
-one value write per event.
+In a widget: what a drag, the keys and the mouse's wheel do to its value. gogo has two, `slider` and `toggle`.
 
 ```gogo partial
 widget Switch $value=0, $min=0, $max=1 {
@@ -13,24 +11,9 @@ widget Vol $value=5, $min=0, $max=10, $step=0 {
 }
 ```
 
-`by $value in $min..$max` is spelled in full; `step=` (0 = continuous)
-and `key_unit=` (a continuous slider's key/wheel step — `5%` of the range
-or a value amount) are the words. The behaviors gogo ships: `slider`
-(press-jump, drag over the `track` slot, arrows/Home/End/wheel step) and
-`toggle` (a tap glides to the other end, a drag settles nearest, Enter and
-Space flip; reads `slot track` and `slot thumb`). A host adds its own in
-Rust: a type implementing `gogo_ui::Behavior` with a `BehaviorSpec` (the
-name, the slots it reads, the key groups it owns), named to the compiler
-(`CompileOptions::behaviors`) and seated on the page's `Input`
-(`input.register`).
-
-The runtime owns the law around any behavior — `held`, `press` before
-the first write, `edit` per changed write, `change` on a changed release,
-restore on cancel, `release` after the commit (once per press, a
-cancelled drag included), `selected` derived from the value when
-declared, direct writes while held and a glide by the `transition` rule
-otherwise — so a behavior is only pointer math and never sees nodes.
-Those events are the body root's: `on:change=emit(value_changed)` there
-raises a signal of the widget. One `behavior` line per widget; an unknown
-name lists the behaviors the build knows; a `keys` claim on a group the
-behavior owns refuses (G0082).
+- **`slider`**: a press or a drag on its `slot track` moves the value. The arrows, Home, End and the wheel step it.
+- **`toggle`**: a tap, Enter or Space takes it to its other end, a drag to the end that is nearer. In it stand a `slot track` and a `slot thumb`.
+- **`by $value in $min..$max`** says which value it moves, and from where to where. With `step=` it takes only those steps. Without it, `key_unit=` is how far a key goes: a number, or `5%` of the way.
+- **The box of the widget hears it**: `on:edit=` during the drag, `on:change=` when it is let go at another value, `on:press=` and `on:release=` at the start and the end. `on:change=emit(value_changed)` tells the page.
+- **States**: `held` holds during the drag. With `selected` in `state_builtin`, that holds while the value is past the middle.
+- **One of your own**: a Rust type that is a `gogo_ui::Behavior`, named to the build (`CompileOptions::behaviors`) and given to the page's `Input` (`input.register`).

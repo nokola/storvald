@@ -1,8 +1,4 @@
-The box's border stroke width (epx) — pairs with `border_color`. Content
-sits `border_thickness + padding` from the edge, so a border never paints
-over content. Fractional values keep their declared thickness, in layout
-math and in the painted stroke alike. On a `Circle` it
-strokes the ring (inward).
+How thick a box's border is. It needs `border_color=` too: one alone draws nothing.
 
 ```gogo
 Panel outlined background=panel, border_color=border, border_thickness=1.5,
@@ -10,3 +6,5 @@ Panel outlined background=panel, border_color=border, border_thickness=1.5,
     Label outlinedText text="outlined", font_size=14
 }
 ```
+
+The border lies inside the box. What is in the box starts after the border and its `padding=`. A number such as 1.5 is fine.

@@ -1,23 +1,5 @@
 <!-- also: step exponent, step power, step amplitude, step bounces, step bounciness, step oscillations, step springiness -->
-The motion curve — WPF-compatible easing math. Set it on a `group` (shared by its chain), per property
-line, per `key` (eases INTO that key), or on a `transition` rule.
-
-| base | feel |
-|---|---|
-| `linear` | constant speed |
-| `sine` | soft, gentle ease |
-| `quad`, `cubic`, `quart`, `quint` | polynomial family, gentler to sharper |
-| `circle` | quarter-circle arc — late, hard turn |
-| `expo` | sharpest of the family (`exponent=` tunes it) |
-| `power` | the polynomials with a fractional dial (`power=2.5`) |
-| `back` | pulls past the target, then settles (`amplitude=`) |
-| `bounce` | hits the target and bounces (`bounces=`, `bounciness=`) |
-| `elastic` | springs around the target (`oscillations=`, `springiness=`) |
-
-Every base takes a mode suffix: `_out` decelerates (UI entrances), `_in`
-accelerates (exits), `_in_out` both ends. A bare name (`cubic`) means
-`_out` — the friendly default. Tuning params are written as sibling properties:
-`easing=bounce, bounces=2, bounciness=3`.
+How a movement speeds up and slows down. Write it on a step, on a `key`, on a `group` or an `anim` for all steps in it, or on a `transition`.
 
 ```gogo
 anim drop {
@@ -25,3 +7,19 @@ anim drop {
 }
 Circle badge width=24, height=24, color=danger, on:show=play(drop)
 ```
+
+| Name | How it moves |
+|---|---|
+| `linear` | always as fast |
+| `sine` | very softly |
+| `quad`, `cubic`, `quart`, `quint` | softly to sharply, in this order |
+| `circle` | turns late and hard |
+| `expo` | the sharpest; `exponent=` says how sharp |
+| `power` | as `quad` to `quint`, with any number: `power=2.5` |
+| `back` | goes past its end and comes back; `amplitude=` says how far |
+| `bounce` | bounces at its end; `bounces=` says how often, `bounciness=` how they get smaller |
+| `elastic` | swings around its end, as a spring; `oscillations=` says how often, `springiness=` how that fades |
+
+`_out` after the name slows down at the end: good for what comes in. `_in` starts slowly: good for what leaves. `_in_out` does both. Without one it is `_out`.
+
+Write the numbers beside it: `easing=bounce, bounces=2, bounciness=3`.

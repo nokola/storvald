@@ -1,9 +1,4 @@
-The `transition` wildcard — one side of a rule: `any -> held` times
-every entry into held, `held -> any` every exit, and a bare
-`transition duration=…` is `any -> any`, the default for every change.
-Specificity: exact pair, then entering (`any -> X`), then leaving
-(`X -> any`), then bare. `any` is never a pose — poses are declared with
-`arrangement`.
+In a `transition`: every state. `any -> held` is for each way into `held`, `held -> any` for each way out of it. A `transition` with no arrow is for every change.
 
 ```gogo
 style Springy min_width=88, min_height=36 {
@@ -13,3 +8,5 @@ style Springy min_width=88, min_height=36 {
 }
 Button pushButton .Springy text="Push"
 ```
+
+Where more than one fits, the most exact counts: `hovered -> held` before `any -> held`, that before `held -> any`, and the one with no arrow last.

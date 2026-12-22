@@ -1,9 +1,4 @@
-The universal off-switch condition: `disabled=true` flips the `disabled`
-state the node's `when disabled` responses read. On a control that takes
-input (Button, Slider, Input, ...) it blocks the input and dims the
-control; on any other box it dims the box and switches off every control
-inside it. The dim is the theme's `disabled_opacity` (0.3 unless the file
-sets it); a `when disabled opacity=` on the node replaces it.
+`disabled=true`: the box can't be used, and looks faint. On a box with controls in it, none of them can be used.
 
 ```gogo
 style ToolButton {
@@ -12,7 +7,6 @@ style ToolButton {
 Button saveButton .ToolButton text="Save", disabled=true
 ```
 
-Code flips it while the program runs with
-`rt.set_state(node, DISABLED, true)`; the `when disabled` responses follow
-either way. `interactive=false` is the hit-invisible switch that never
-restyles — `disabled` is the one that shows.
+How faint, the theme's `disabled_opacity` says: 0.3 when it is not written. A `when disabled opacity=` on the box takes its place.
+
+Code turns it on with `rt.set_state(node, DISABLED, true)`. For a control that takes no press but looks as ever, write `interactive=false`.

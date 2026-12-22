@@ -1,11 +1,11 @@
-Wrap-to-next-line: children flow like words in a paragraph. `spacing=`
-covers both directions (default 0 — no gap you didn't write);
-`orientation=vertical` flows in columns.
+Puts boxes side by side, and goes on in the next row when one is full, as words do. `spacing=` is the room between them, both ways.
 
 ```gogo
 Flow spacing=6 {
     Button tag1 text="red"
     Button tag2 text="green"
-    Button tag3 text="blue"    // wraps when the row runs out of width
+    Button tag3 text="blue"    // in the next row, when this one is full
 }
 ```
+
+With `orientation=vertical` they go down, then on in the next column.

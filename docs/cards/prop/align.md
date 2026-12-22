@@ -1,5 +1,4 @@
-Where a `Popup` sits along the side it opens on: `start`, `center` or
-`end`. Unwritten: `center`.
+Where a `Popup` is along the side it opens on: `start`, `center` or `end`. Without it: `center`.
 
 ```gogo
 View page {
@@ -12,8 +11,5 @@ View page {
 }
 ```
 
-- Along a `top` or `bottom` side: `start` puts the left edges in line,
-  `end` the right edges.
-- Along a `left` or `right` side: `start` puts the top edges in line,
-  `end` the bottom edges.
-- `center` puts the two middles in line.
+- On `side=top` and `side=bottom`, `start` puts the left edges in line, `end` the right ones.
+- On `side=left` and `side=right`, `start` puts the top edges in line, `end` the bottom ones.

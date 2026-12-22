@@ -1,8 +1,4 @@
-The label/button/input literal. A `/key` suffix marks a translation term:
-the literal is the English source text, the key indexes the locale tables
-(`text="new stroke"/newStroke`). Escapes: `\"` `\\` `\n` `\t`. Text
-inside a Label's own box aligns with `horizontal_alignment=` /
-`vertical_alignment=` (not `halign=`, which places the control).
+The words that a box shows.
 
 ```gogo
 Column spacing=6 {
@@ -10,3 +6,8 @@ Column spacing=6 {
     Button okButton text="OK", min_width=100
 }
 ```
+
+- `/newStroke` after the words is their name in the files of other languages: `text="new stroke"/newStroke`.
+- `\n` starts a line, `\t` is a tab, `\"` and `\\` are the signs themselves.
+- `text=rich"…"` reads Markdown's marks: see `Label`.
+- Where they are in the box, `horizontal_alignment=` and `vertical_alignment=` say.

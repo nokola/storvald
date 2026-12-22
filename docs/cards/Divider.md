@@ -11,4 +11,4 @@ Column width=200, spacing=8 {
 
 It has the same weight everywhere on the page, on every screen: its thickness is a whole number of pixels. A `Rectangle` one unit high may be one pixel or two, by where it lands.
 
-A Divider in any other box doesn't build (G7030). Placed by its margins over other boxes, a line is a `Rectangle`.
+In any other box, or placed by its margins over other boxes, a line is a `Rectangle`.

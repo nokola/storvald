@@ -1,7 +1,4 @@
-A `key` line's time in seconds — ABSOLUTE from the line's start, not
-relative to the previous key. A keyframed line's duration IS its last
-key's `t=` (a `duration=` alongside keys is an error — keys own the
-timeline). The same `t` twice makes a hard step.
+On a `key` of an `anim`: the moment of its value, in seconds from the start of the step, not from the key before.
 
 ```gogo
 anim nod {
@@ -13,3 +10,5 @@ anim nod {
 }
 Circle dot width=24, height=24, color=accent, on:show=play(nod)
 ```
+
+The last key ends the step, so the step has no `duration=`. Two keys with the same `t=` jump.

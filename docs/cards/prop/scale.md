@@ -1,8 +1,5 @@
 <!-- also: property scale.x, property scale.y -->
-Visual scale on the motion channel, from the node's center (pivot 0.5) —
-rendering only, layout never moves. `scale=0.97` is uniform (the classic
-press dip); `scale.x` / `scale.y` take one axis. In a `when` response it
-holds; in an anim it tweens.
+How large a box is drawn, from its middle: 1 is its own size. `scale.x` and `scale.y` are for one way. The boxes beside it stay where they are.
 
 ```gogo
 style Pressy {
@@ -12,3 +9,5 @@ style Pressy {
 }
 Button okButton .Pressy text="OK"
 ```
+
+`zoom=` makes a box larger and makes room for it. `pivot=` names another point to grow from.

@@ -1,7 +1,4 @@
-The one-of-N scope: erased at build (children parent flat), every `Radio`
-inside joins one exclusive group — nesting layout works. `value=` picks
-the initial Radio by name; the group reports the chosen Radio, as the
-choice's enum in code (`Size::Large`).
+Radios of which one is picked. Put them into rows and columns as you like: all in the `choice` are one group.
 
 ```gogo
 Column pickHost spacing=4 {
@@ -12,7 +9,7 @@ Column pickHost spacing=4 {
         }
     }
 }
-// a Change event carries the picked Radio's place; the handler is `size`
-// (or on:change=Handler) and carries the pick: Handler::Size(Size::Large)
-// on:change lives on the GROUP — a Radio inside refuses it
+// in code: Handler::Size(Size::Large)
 ```
+
+`value=` is the one picked at first. The code hears the pick by the names of both: `Handler::Size(Size::Large)`.

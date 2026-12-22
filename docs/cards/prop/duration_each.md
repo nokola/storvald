@@ -1,4 +1,4 @@
-The distributing duration — on an anim or `group` header, `duration_each=N` is the default length of EACH step inside; a line's own `duration=` wins, nearest scope first. The word carries the law: it is never the container's total, so `anim x duration_each=0.2 { a then b then c }` honestly runs 0.6 seconds. Plain `duration=` on a header refuses and points here.
+How many seconds each step of an `anim` or a `group` takes. A step's own `duration=` counts more.
 
 ```gogo
 anim appear duration_each=0.3, easing=cubic_out {
@@ -10,3 +10,5 @@ Panel card background=panel, padding=10, on:show=play(appear) {
     Label cardText text="three steps, one default", font_size=14
 }
 ```
+
+It is not the time of the whole: with 0.2, three steps one after the other take 0.6 seconds.

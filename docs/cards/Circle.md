@@ -1,6 +1,4 @@
-Discs and rings — the radius self-derives from the box (min of the two
-axes). Blank until told: `color=` fills, `border_color=` +
-`border_thickness=` stroke a ring.
+A disc with `color=`, a ring with `border_color=` and `border_thickness=`, or both. It is as large as fits its box. With no color it draws nothing.
 
 ```gogo
 Circle dot color=accent, width=12, height=12

@@ -1,14 +1,8 @@
-How many degrees of turn something covers. Two homes:
-
-- On an `Arc`: the length of the drawn ring segment (`from=` says where it
-  starts; `sweep=360` is a full ring).
-- Inside a radial kind's config — `automatic=arc(from=-135, sweep=270)`
-  or `angle(...)`: how far the full `$min`→`$max` travel of the value
-  goes around the circle — a knob with `sweep=270` turns three quarters
-  of a circle from its minimum to its maximum.
-
-Degrees, clockwise, counted from the top (the compass) in both homes.
+How far round something goes, in degrees, clockwise.
 
 ```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```
+
+- On an `Arc`: how much of the ring is drawn, from `from=` on. 360 is all of it.
+- In `automatic=arc(from=-135, sweep=270)` of a knob: how far it turns from its smallest value to its largest.

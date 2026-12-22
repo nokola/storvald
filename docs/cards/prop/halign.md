@@ -1,10 +1,4 @@
-WHERE the control sits on x: `left` / `center` / `right` — position only,
-sizing stays with `width=`. `halign=center, width=fill` is an error (fill
-leaves nothing to position — use hug), UNLESS the fill is capped: on a
-`width=fill, max_width=380` axis the side says where the box sits when
-the cap leaves space over, and with no side it is centered (D245, see
-`max_width`). Don't confuse with
-`horizontal_alignment`, which places TEXT inside a Label's own box.
+Where a box is from left to right: `left`, `center` or `right`. How wide it is, `width=` says.
 
 ```gogo
 Column spacing=8, width=220 {
@@ -13,3 +7,7 @@ Column spacing=8, width=220 {
     Button rightButton  text="right",  halign=right
 }
 ```
+
+A box with `width=fill` has no room to move in, unless it has a `max_width=`: then `halign=` says where it is in the room that is left.
+
+For the words in a Label's box take `horizontal_alignment=`.

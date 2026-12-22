@@ -1,13 +1,4 @@
-N children from data — a lowercase structure word that draws nothing and
-takes no room: the rows lay out as children of the repeat's parent (a
-`Column`'s spacing spaces them). The collection arrives from code through
-the repeat's node, found by its NAME; each assignment reconciles by key —
-a kept key keeps its row, changed data is written onto that row, an
-absent key frees its row, order follows the collection.
-
-Default binding — the item is `$item`, `by` keys it, and the `empty`
-block is the zero-items screen (a plain repeat may leave it out; a
-literal `empty { }` is legal: "considered, show nothing"):
+Makes what is in it once for each item that the code gives. `$item` is the item, and `by $item.id` is what tells the items apart. The rows are boxes of what is around the `repeat`: in a `Column` they go down.
 
 ```gogo
 Column spacing=8 {
@@ -19,8 +10,7 @@ Column spacing=8 {
 }
 ```
 
-`as` renames the binding — for readability, or when `$item` would shadow a
-theme value or widget param in scope:
+`as $brush` gives the item another name. It reads better, and is needed where `$item` is taken.
 
 ```gogo
 Column spacing=4 {
@@ -32,9 +22,7 @@ Column spacing=4 {
 }
 ```
 
-**To wire it up**, code hands the repeat its collection by the repeat's
-node (`page.find("brushes")`, or the generated `NAMES.brushes`), every
-time the collection changes. An item is a record of named fields:
+**In code**, give the `repeat` all of its items each time one changes, by its name (`NAMES.tasks`). An item is a record of fields. A row whose key is still there keeps its box, with the new data on it.
 
 ```rust
 fn task(id: i64, title: &str, done: bool) -> Item {
@@ -43,22 +31,10 @@ fn task(id: i64, title: &str, done: bool) -> Item {
 ```
 
 ```rust
-    // The whole collection, every time it changes. Rows are matched by
-    // key: a kept key keeps its row.
     host.rt.set_items(&mut host.page, tasks, &[task(1, "Buy milk", false), task(2, "Call mom", true)]).expect("two rows with different keys");
 ```
 
-An event from inside a row carries the node it happened on, and
-`Runtime::item_key(&page, ev.node)` is the key of the row around it. A
-handler written in the row carries the row's place first:
-`on:activate=CellPicked` gives `Handler::CellPicked(row)`.
-
-`by` makes the repeat keyed — String or int keys; a duplicate key refuses
-the whole assignment and the last good items stay live. A repeat with no
-`by` is the counted form: code shows the first N rows with
-`Runtime::set_count` and fills them itself (`capacity=` reserves rows up
-front). Names inside the body are per-item local.
-
-When the items need SELECTION (selected rows, a keyboard cursor,
-activation) or SCROLLING, put the repeat inside a `List` instead of a
-`Column` — there the row template's root must be a `ListItem`.
+- **An event in a row** tells which row: `on:activate=CellPicked` gives `Handler::CellPicked(row)`, and `Runtime::item_key(&page, event.node)` is its key.
+- **Two items with the same key**: nothing changes, and `set_items` returns the error.
+- **Without `by`**, code says how many rows there are (`Runtime::set_count`) and fills them itself.
+- **For rows to pick, or that scroll**, put the `repeat` in a `List`, with a `ListItem` in it.

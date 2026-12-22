@@ -1,8 +1,4 @@
-The Grid's track signature — every row is checked against it. Tracks are
-the sizing triad: epx numbers, `hug` (max cell minimum), `fill(n)`
-(weighted share of the leftover). There is no `rows=` list: row heights
-come from each `row` block. Weights belong to TRACKS — `width=fill(2)` on a
-cell errors and routes here.
+How wide the columns of a `Grid` are, from left to right.
 
 ```gogo
 Grid cols=[hug, fill, 60] {
@@ -13,3 +9,9 @@ Grid cols=[hug, fill, 60] {
     }
 }
 ```
+
+- A number is that wide.
+- `hug` is as wide as the widest cell in it.
+- `fill` takes the room that is left. `fill(2)` takes twice as much of it as `fill`.
+
+Each `row` says how high it is. In a `Tiles`, `cols=` is how many columns there are.

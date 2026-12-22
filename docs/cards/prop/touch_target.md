@@ -1,8 +1,4 @@
-`touch_target=off` marks a deliberately small interactive control: small
-is the design (a dense desktop toolbar). The Godot addon warned about any
-control under 44 epx and this word silenced the warning; the Rust crate
-accepts the word and has no such warning yet, so keeping phone controls
-at least 44 epx is yours to do.
+`touch_target=off` says that a control is small on purpose, as in the toolbar of a program for the PC. gogo doesn't warn of small controls yet. A finger needs about 44 by 44.
 
 ```gogo
 Button tinyButton text="×", size=20x20, touch_target=off

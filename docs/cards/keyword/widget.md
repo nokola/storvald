@@ -1,7 +1,4 @@
-A reusable part: `$params` with defaults, one body root, `slot`s where an
-instance's children go, and a `signal` line for what it tells the page
-that places it. A node inside raises a signal with `emit`; the line that
-places the widget wires it to a handler with `on:<signal>=`.
+A part to use again. A `$value` on its line is what each use can set, with what it is when nobody sets it. All that it shows is in one box.
 
 ```gogo
 widget LabeledSlider $label="", $min=0, $max=100 {
@@ -16,13 +13,7 @@ LabeledSlider sizeSlider label="Size", min=1, max=300,
     on:changed=SizeChanged
 ```
 
-Lines beside the root say what else a widget does: `behavior` (a finger
-moves its value), `state_builtin` and `state` (its states), `keys` (the
-keys it takes), `code` (a Rust struct of its own). A `$value` on the
-`widget` line is a live value: a behavior, the widget's code or the
-page's code moves it, and every property that reads it follows. Scoped
-`anim` and `style` directives sit beside the root too.
-
-A signal no placement wires goes nowhere. A Button, Check, Toggle,
-Slider or Input in a widget with no `on:` line sends nothing, and the
-build warns (G5009).
+- **`slot`** is where the boxes go that a page puts into it.
+- **`signal`** is what it tells the page. A box in it raises the signal with `emit(…)`, the page hears it with `on:<signal>=`. One that the page does not name goes nowhere.
+- **When a `$value` changes**, all that reads it follows. A `behavior`, the widget's code or the page's code changes it.
+- **Lines beside the box** say what else it has: `behavior` (what a drag does), `state_builtin` and `state` (its states), `keys` (the keys it hears), `code` (a Rust struct of its own), `anim` and `style`.

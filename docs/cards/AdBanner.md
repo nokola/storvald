@@ -21,8 +21,7 @@ View home {
   wide. With no width the box is the standard banner (320 dp wide on a
   phone).
 - **Height** is the ad's: the ad service says how tall a banner is for
-  the box's width, before any ad loads. Writing a height is an error
-  (G7022). The box is never taller than its banner: in a seat or a Row
+  the box's width, before any ad loads: write none. The box is never taller than its banner: in a seat or a Row
   that would stretch it, it stays at the top with the banner's height.
 - **No ads, no room.** While the program shows no ads (the user bought
   the ad-free version, the platform has no ad service, the program was

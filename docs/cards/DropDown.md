@@ -13,10 +13,10 @@ View page {
 }
 ```
 
-- **Everything is a `choice`'s**: the name names the enum
-  (`Handler::PaperPicked(Paper::Letter)`), `value=` picks the start, and
-  code picks with `rt.pick(NAMES.paper, Paper::Letter)`. A `choice` that
-  got too long for its row becomes one by its first word.
+- **It works as a `choice`**: `value=` is picked at first, and the code
+  hears `Handler::PaperPicked(Paper::Letter)` and picks with
+  `rt.pick(NAMES.paper, Paper::Letter)`. For a `choice` that is too long
+  for its row, change that word to `DropDown`.
 - **A row is its words**: a `Radio` with `text=`, no body. The box is as
   wide as the widest one, so a pick moves nothing beside it.
 - **Closed**, Up, Down, Home, End and letters pick. **Open**, they go from

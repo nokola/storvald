@@ -1,6 +1,4 @@
-Shared tracks and spans — `cols=` is the signature every row is checked
-against. Rows either spell structure (`row { }` blocks) or bind by name
-(`areas=`); one Grid uses one form.
+Boxes in rows and columns that line up. `cols=` says how wide the columns are: a number, `hug` for as wide as the widest cell, `fill` for the room that is left. The boxes of each `row` go into them from left to right.
 
 ```gogo
 Grid cols=[20, fill, 30] {
@@ -18,6 +16,8 @@ Grid cols=[20, fill, 30] {
 }
 ```
 
+Or give each cell a name. Each text of `areas=` is a row: names, then the row's height. A box goes where its name is, and a name written twice makes it that much wider.
+
 ```gogo
 Grid cols=[200, fill], height=fill,
     areas = ["header header : 50",
@@ -29,3 +29,5 @@ Grid cols=[200, fill], height=fill,
     Panel footer background=purple
 }
 ```
+
+One Grid takes one of the two ways.

@@ -1,9 +1,4 @@
-Text color — the text half of `background=` (what
-WPF calls Foreground and CSS calls color). Pairs with `font_size`. A
-`font_color` response inside `when` slides under a `transition` rule and
-hands back when the condition ends. With no `font_color=` on the node it
-starts from the color the text shows: the one a box above it or the
-theme gives, else white.
+The color of a box's words. Without it, they take that of the box around them, else the theme's, else white.
 
 ```gogo
 Column spacing=6 {

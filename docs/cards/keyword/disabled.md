@@ -1,6 +1,4 @@
-Holds while the node is disabled (`disabled=true`): it stops
-receiving input, and the `when disabled` response
-styles the grayed-out look. Flip it from code to gate actions.
+While the box can't be used, because of `disabled=true`. It hears no press and no key. `when disabled` is how it looks then.
 
 ```gogo
 style Dimmy min_width=88, min_height=36 {
@@ -11,3 +9,5 @@ Row spacing=8 {
     Button lockedButton .Dimmy text="Locked", disabled=true
 }
 ```
+
+Code turns it on and off.

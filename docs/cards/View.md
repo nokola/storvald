@@ -1,9 +1,6 @@
-THE root keyword — a view file opens with it: this node is the screen.
-Children place freely (`halign`/`valign` + margins, no wrapper);
-injects `width=fill`, `height=fill` and a transparent background unless the
-file says otherwise (per axis). `background=`/`corner_radius=` draw the root
-plate; `padding` insets every declared child's placement and counts into the
-derived minimum.
+The page: every other box is inside it. A file that makes a page starts with `View`.
+
+It fills the window and has no color of its own. You place what is in it freely, with `halign=`, `valign=` and margins, and boxes may lie over each other. `padding=` keeps them away from the page's edges.
 
 ```gogo
 View settingsSheet {
@@ -14,3 +11,5 @@ View settingsSheet {
     Button closeButton text="X", 44x44, halign=right, valign=top
 }
 ```
+
+`background=` and `corner_radius=` give the page a plate of its own.

@@ -1,6 +1,4 @@
-The `repeat` rename clause — declares the item binding, sigil and all
-(like every `$` introduction). Omitted, the binding is `$item` (defined
-sugar). Keyword-anchored and comma-free; `as` comes before `by`.
+Gives the item of a `repeat` a name of its own, in place of `$item`. It stands before `by`.
 
 ```gogo
 Column {
@@ -12,6 +10,4 @@ Column {
 }
 ```
 
-Rename when `$item` would shadow a theme value or widget param in scope
-(that collision is a build error pointing here), or for readability in
-bigger templates.
+It reads better in a long row, and is needed where the file has another `$item`.

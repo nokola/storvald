@@ -1,19 +1,9 @@
-Press / toggle. `activate` is the button's trigger gesture — a completed
-tap (slide-off clears, slide-back re-arms) or Enter/Space while focused.
-It reaches code as an `Activate` event; the handler it names is the
-button's own name (`okButton`) unless `on:activate=` names another.
-`toggle=true` gives it an on/off value: it holds `selected` while ON and
-fires `change(bool)`.
-Content minimums derive from free children, positive margins included
-(an exact size clamps; a negative margin takes that much off the child's
-claim, never below zero).
-`wrap=true` folds the Button's own text where its width binds it, as on
-a Label, and the Button grows as tall as its lines.
+Does something when it is pressed: a click, a tap, or Enter and Space while it has the keyboard. The press counts when it is let go over the button.
 
 ```gogo
 style ToolButton min_height=36 {
     when held background=white/0.13
-    when selected background=accent    // toggle=true holds it while ON
+    when selected background=accent    // while it is on
 }
 Row spacing=10 {
     Button okButton .ToolButton text="OK"
@@ -23,3 +13,8 @@ Row spacing=10 {
     }
 }
 ```
+
+- **In code** the press is `Handler::OkButton`, by the button's name, or what `on:activate=` names.
+- **`toggle=true`** makes a button that stays on until the next press. `when selected` is how it looks then, and `on:change=` hears on and off.
+- **Its size** is that of its words or of what is in it, at least `min_width=` and `min_height=`.
+- **`wrap=true`** lets its words go on in the next line. The button grows with them.

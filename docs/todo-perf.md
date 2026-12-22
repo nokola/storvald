@@ -2050,8 +2050,11 @@ What stands out:
     - Cause: the ring around a link was handed the text's color, so each Label
       looked it up twice, with no link in the page too
       (`override_of_by_id` +12,843, `deref` +12,560).
-    - The ring asks for the color itself from the next push on. To compare with
-      that push's run.
+    - The ring asks for the color itself from the next push on.
+    - GitHub's run of `c2ec857` (2026-12-22): gone. Drawing the list page
+      2,704,012, a scroll step 3,357,925. Red for one count alone: coloring a
+      megabyte of code +0.43 % (92,391,905), which has come and gone with
+      `memcmp` before, while its code did not change.
     - A still frame +62 instructions of 2,215: a loop of `tell_kept`, whose code
       did not change, is no longer built into it. Nothing to repair.
 

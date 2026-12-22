@@ -1,6 +1,4 @@
-A `List`'s selection mode — `one` (default), `many`, or `off`. Closed set;
-`off` is gogo's shipped opt-out word (activation and focus still work —
-menus).
+How many rows of a `List` can be picked.
 
 ```gogo
 List picker select=many {
@@ -11,10 +9,8 @@ List picker select=many {
 }
 ```
 
-Under `one`, a tap selects the row and tapping the selected row never
-deselects (only code clears it); under `many` taps toggle; under `off`
-code writes are refused. Code reads the selection with
-`Runtime::selected_keys` and writes it with `Runtime::set_selected`. A
-`Change` event on the List fires on genuine selection change, and every
-completed tap (or Enter/Space on a focused row) then fires `Activate` on
-the row, under `off` too.
+- **`one`**, the default: a press picks the row and lets go of the other. A press on the picked row leaves it picked.
+- **`many`**: a press picks the row or lets go of it.
+- **`off`**: none. A press is still heard, as in a menu.
+
+`Runtime::selected_keys` and `Runtime::set_selected` read and write the pick from code. `on:change=` comes when the pick is another, then `on:activate=` at every press.

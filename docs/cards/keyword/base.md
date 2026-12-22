@@ -1,9 +1,4 @@
-The predeclared resting arrangement: the declarations THEMSELVES. It needs
-no `when` — every `when <pose>` override tweens home when the view returns
-to base (`go(base)`, or `toggle(pose)` coming back). As a `transition`
-endpoint it names one direction of a flip: `base -> expanded` times
-leaving rest, and the way home takes the same timing unless a rule of its
-own (`expanded -> base`) times it.
+The page as it is written, with no arrangement on. `go(base)` goes back to it, and so does the second press of a `toggle(name)`.
 
 ```gogo
 arrangement expanded
@@ -19,3 +14,5 @@ Layers stage width=220, height=160 {
         valign=bottom, on:activate=toggle(expanded)
 }
 ```
+
+In a `transition`, `base -> expanded` is for the way there. The way back takes the same time, unless `expanded -> base` says another.

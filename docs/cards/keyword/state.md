@@ -1,21 +1,13 @@
-In a widget: declares the widget's OWN states — what they mean is up to
-the code, which raises and lowers them (`Runtime::set_custom`).
+In a widget: a state of its own, such as `clipping`. Code turns it on and off (`Runtime::set_custom`), and `when clipping` is how the widget looks then.
 
 ```gogo partial
 widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
-    state clipping              // code: rt.set_custom(&page, fader, "clipping", true)
+    state clipping   // code: rt.set_custom(&page, fader, "clipping", true)
     ...
 }
 
-Fader vol { when clipping opacity=0.85 }   // styled like any state
+Fader vol { when clipping opacity=0.85 }
 ```
 
-Built-in names (`hovered`, `held`, ...) are reserved — opting into those is
-`state_builtin`. Priority when several states hold: custom states sit between
-`held` and `disabled`; among themselves a `when` on the instance beats
-one a style or the widget's own body carries, and of two written in the
-same place the later one wins.
-
-At TOP level, `state` is the retired pose directive — declare an
-`arrangement` instead.
+The states that gogo keeps itself, such as `hovered`, are on the `state_builtin` line. A state of your own counts more than `held` and less than `disabled`.

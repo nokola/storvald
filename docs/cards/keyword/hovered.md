@@ -1,6 +1,4 @@
-Holds while the mouse is OVER the node — desktop-only feedback: touch
-has no hover, so never hide functionality behind it; treat it as polish on
-top of a look that works without it.
+While the mouse is over the box. A finger never is, so let nothing depend on it.
 
 ```gogo
 style Hovery min_width=88, min_height=36 {

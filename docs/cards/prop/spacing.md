@@ -1,6 +1,4 @@
-Uniform air between EVERY pair of a container's children (epx). The
-one-off bigger break between groups is `gap`; air inside a box's own
-edges is `padding`.
+The room between each two boxes of a `Column`, a `Row`, a `Flow`, a `Grid` or a `Tiles`.
 
 ```gogo
 Column spacing=8 {
@@ -9,3 +7,5 @@ Column spacing=8 {
     Label third  text="three", font_size=15
 }
 ```
+
+For more room at one place take `gap`, for the room at the edges `padding=`.

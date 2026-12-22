@@ -1,6 +1,4 @@
-How a condition flip FEELS — duration/easing (and optionally `anim=`)
-for the standing values a `when` declares. Control scope times one side
-at a time; arrangements are timed at the top level.
+How long a change takes, and how it moves. `any -> held` is for the way there, `held -> any` for the way back. In a style or a box it is about that box's states, at the top of a file about an `arrangement`.
 
 ```gogo
 style ToolButton {
@@ -14,8 +12,7 @@ Button toolButton .ToolButton text="press me", min_height=36,
     on:activate=go(expanded)
 ```
 
-A rule alone subscribes its endpoint state (D182) — a press pulse needs
-no standing `when held` response:
+`anim=` plays an anim at that change. It needs no `when`:
 
 ```gogo
 anim nudge { self.scale to=0.95, duration=0.1, autoreverse=true }

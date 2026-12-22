@@ -1,7 +1,4 @@
-The box's border stroke color — pairs with `border_thickness` (neither
-draws alone on a blank panel until both say so; the border can never
-paint over content because padding stacks inside it). On a `Circle` the
-pair strokes the RING instead (inward — it never overflows the box).
+The color of a box's border. It needs `border_thickness=` too: one alone draws nothing.
 
 ```gogo
 Row spacing=10 {
@@ -12,3 +9,5 @@ Row spacing=10 {
     Circle ring width=44, height=44, border_color=accent, border_thickness=2
 }
 ```
+
+A `Circle` with the two is a ring.

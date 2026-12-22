@@ -1,7 +1,4 @@
-Whole-node fade, 0..1. It is also a motion word — anims
-and `when` responses drive it (`when disabled opacity=0.4`), and it
-tweens under `transition` rules. Per-color alpha belongs to the color
-itself: the `/opacity` suffix (`black/0.5`).
+How solid a box is, with all in it: 1 as it is, 0 not to be seen.
 
 ```gogo
 Row spacing=10 {
@@ -9,3 +6,5 @@ Row spacing=10 {
     Rectangle faded color=accent, size=60x28, opacity=0.35
 }
 ```
+
+An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `black/0.5`.

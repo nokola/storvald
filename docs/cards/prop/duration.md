@@ -1,4 +1,4 @@
-Seconds — a property line's OWN length. Plain `duration=` lives on lines only: on an anim or `group` header it would read as the total ("this anim is 1 second") and a `then`-chain would make that reading false, so headers refuse it and take `duration_each=` instead — the distributing default every step falls back to, nearest scope first, a line's own always winning. On a `transition` it times the flip between standing truths. A keyframed line refuses it — the last key's `t=` IS the duration.
+How many seconds a step of an `anim` takes. In a `transition`, how long the change takes.
 
 ```gogo
 anim disappear duration_each=0.25, easing=cubic_in {
@@ -9,3 +9,5 @@ Panel card background=panel, padding=10, on:hide=play(disappear) {
     Label cardText text="fades out", font_size=15
 }
 ```
+
+On the `anim` line or a `group` write `duration_each=`, for each step in it. A step with `key` lines has none: its last key's `t=` ends it.

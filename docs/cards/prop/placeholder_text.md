@@ -1,4 +1,4 @@
-An Input's hint text, shown while it's empty. The typed content is `text=`.
+The words in an `Input` while it is empty. What is typed is `text=`.
 
 ```gogo
 Input searchBox placeholder_text="Search brushes…", width=220

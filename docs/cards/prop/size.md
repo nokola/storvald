@@ -1,7 +1,4 @@
-Exact-size shorthand for both axes (epx): `size=220x110`, or bare on the
-node line (`Button b 44x36`). Omit a component to leave that axis alone
-(`size=x72` sets height only). Exact means exact — containers don't
-stretch it; the stretchy spelling is `min_size=`.
+How wide and how high a box is, both at once: `size=220x110`. Without the word it is the same: `Button b 44x36`. `220x` and `x110` are one of the two.
 
 ```gogo
 Column spacing=8 {
@@ -9,3 +6,5 @@ Column spacing=8 {
     Rectangle tall color=purple, size=60x44
 }
 ```
+
+The box is exactly that size. For one that can grow, take `min_size=`.

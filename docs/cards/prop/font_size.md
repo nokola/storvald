@@ -1,9 +1,4 @@
-Font size in epx. Only a box that shows text takes it (Label, Button,
-Check, Toggle, Radio, Input), and text inside that box follows it: a
-Label in a `Button font_size=18` draws at 18. For a whole page the
-spelling is a theme entry (`theme { font_size = 15 }` in a
-shared include), with a node's own value still winning where set. Without
-either, text is 15 epx.
+How big the letters are. All words in the box follow it: a Label in a `Button font_size=18` is 18 too.
 
 ```gogo
 theme { font_size = 14 }
@@ -12,3 +7,5 @@ Column spacing=6 {
     Label body  text="themed default size"
 }
 ```
+
+For a whole page write it in the `theme`. Without any it is 15.

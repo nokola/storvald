@@ -1,4 +1,4 @@
-Sequencing by NAME — the escape hatch for dependencies that CROSS the `and`/`then` flow: `group d after=b { }` starts d when group b's chain completes (its longest line, autoreverse's way back included), no matter what else is running. A referenced step stands alone — no connective; the reference IS its placement, and a connective plus `after=` on one step is an error (two placements). Only named `group`s can be referenced; names are anim-flat (forward references legal, wrappers reachable-into), unknown names and cycles refuse at build. To overlap the anchor's tail, add `offset=` (`after=b, offset=-0.05`).
+In an `anim`, on a `group`: starts it when the group it names is over, whatever else plays meanwhile. It is for what does not fit into the order of `and` and `then`.
 
 ```gogo
 anim openMenu {
@@ -17,3 +17,7 @@ Layers stage width=200, height=140, on:show=play(openMenu) {
     }
 }
 ```
+
+- Such a group has no `and` or `then`: the name says when it starts.
+- Only a `group` with a name can be waited for. It may stand later in the anim.
+- With `offset=-0.05` it starts a little before the other is over.

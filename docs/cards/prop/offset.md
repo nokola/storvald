@@ -1,4 +1,4 @@
-A SIGNED shift on an anim step (a property line, with or without `key` children, a `group`, an `each` or a `play` step): moves the step's start relative to wherever it was placed — by a connective or by `after=`. Positive is later, negative is earlier; negative creates overlap (`then card.scale ..., offset=-0.05` bites into the previous step's tail; `after=b, offset=-0.05` into b's). One sign convention, every placement; a shifted start never goes before the anim's own start (it clamps at 0). Use negative offsets sparingly — they reintroduce read-the-numbers timing. A pause is a different word: `delay=` is a step, always positive.
+In an `anim`: starts a step later (`offset=0.1`) or sooner (`offset=-0.05`) than its `and`, `then` or `after=` says, in seconds.
 
 ```gogo
 anim landing {
@@ -9,3 +9,5 @@ Panel card background=panel, padding=10, on:show=play(landing) {
     Label cardText text="lands, pops early", font_size=14
 }
 ```
+
+A step never starts before its anim does. To wait between two steps, write `then delay=0.5`.

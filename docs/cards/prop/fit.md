@@ -1,19 +1,4 @@
-How the bitmap maps into the Image's OWN rectangle when their shapes
-disagree. "Rectangle" = the space layout gives the Image node itself —
-NOT the Panel or Column holding it: in `Panel { Image width=96,
-height=48 }` it is that 96x48 slot inside the panel. An `Image` prop
-only (children are laid out, never scaled). `contain` letterboxes —
-the whole bitmap stays visible, bars fill the slack (the default every
-Image is built with); `cover` fills the rectangle and clips the
-overhang; `distort` stretches the bitmap to the rectangle, named for
-what it does (the CSS/WPF word for it is `fill`, which is gogo's
-sizing word). Slack in `contain` centers (v1 — no alignment knob).
-
-When the Image's rectangle already matches the bitmap's shape, all
-three draw the same pixels — `fit=` only acts once you've forced a
-mismatched rectangle (an exact `WxH`, or an `aspect=` that differs
-from the asset). Pair with `aspect=natural` when you want the
-rectangle ITSELF to take the bitmap's shape instead.
+How an `Image` puts its picture into a box of another shape.
 
 ```gogo
 Row spacing=8 {
@@ -22,3 +7,9 @@ Row spacing=8 {
     Image c source="res://icon.svg", width=96, height=48, fit=distort
 }
 ```
+
+- **`contain`**, the default: all of the picture shows, in the middle, with room at two sides.
+- **`cover`**: the box is full, and what is over the edge is cut.
+- **`distort`**: the picture is pulled to the box's shape.
+
+The box is the Image's own, not the Panel around it. When both have the same shape the three look alike. To give the box the picture's shape, write `aspect=natural`.

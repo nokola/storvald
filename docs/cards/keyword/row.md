@@ -1,5 +1,4 @@
-One Grid row — a lowercase structure word (never named; in the built page it is a plain `row` node between the Grid and its cells).
-Cells walk the `cols=` signature left to right; `height=` goes on the row.
+One row of a `Grid`. Its boxes go into the columns of `cols=`, from left to right. `height=` is how high the row is.
 
 ```gogo
 Grid cols=[hug, fill] {

@@ -1,5 +1,4 @@
-An empty Grid track — spells interior holes and the tracks a `row_span`
-covers from above, so the bookkeeping stays visible.
+A cell of a `Grid` with nothing in it. Write it for a hole, and where a box of the row above reaches down with `row_span=`.
 
 ```gogo
 Grid cols=[60, 60] {
@@ -9,7 +8,7 @@ Grid cols=[60, 60] {
     }
     row {
         Rectangle b color=green, height=24
-        skip                    // the span above owns this track
+        skip                    // `tall` reaches down to here
     }
 }
 ```

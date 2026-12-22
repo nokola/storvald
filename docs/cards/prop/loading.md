@@ -1,9 +1,4 @@
-How an `Image`'s picture gets to the screen: `eager` (the default —
-decoded before the first frame that shows it) or `lazy` — the host program
-decodes it off the frame and it lands when ready, in declaration order, so
-the top of the file fills first. Use it on
-image-heavy pages (galleries, pickers) so the UI appears instantly and
-the pictures stream in.
+When an `Image`'s picture is made ready. `eager`, the default: before the first frame that shows it. `lazy`: the page shows first, and each picture comes once it is ready, those written first before the others.
 
 ```gogo
 Tiles cols=2 {
@@ -12,6 +7,4 @@ Tiles cols=2 {
 }
 ```
 
-Only an `Image` loads lazily — `loading=` on anything else is a
-build error. See the cookbook: "How do I open an image-heavy page fast
-(lazy images)?"
+Take `lazy` on a page of many pictures.

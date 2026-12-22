@@ -1,10 +1,4 @@
-"This one is chosen" — universal on every node, dormant until a provider
-flips it: a toggle-mode button (`toggle=true`) holds it while ON, a
-`choice`'s Radios carry it, `Check` and `Toggle` hold it while ON (Toggle
-flips it live as the thumb crosses the middle), a `List` flips it on the
-selected item's root. It persists until the next flip, unlike the
-momentary `held`; a standing state of the whole screen is an
-`arrangement`.
+While the box is on, or picked: a Button with `toggle=true`, a Check, a Toggle, the picked Radio, a picked row or tab. It stays until the next press, where `held` ends with the press.
 
 ```gogo
 style Chosen min_width=88, min_height=36 {
@@ -14,8 +8,7 @@ style Chosen min_width=88, min_height=36 {
 Button muteButton .Chosen text="Mute", toggle=true
 ```
 
-Inside a `List`, style the `ListItem` row root — the List drives the state
-on the ROOT, so a `when selected` on a node inside the row never fires:
+In a List it is about the row. Write `when selected` on the `ListItem`, not on a box in it.
 
 ```gogo
 style TaskLook { when selected background=accent }

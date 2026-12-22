@@ -1,7 +1,4 @@
-A Tiles cell prop: take N lattice units of width (default 1). A span wider
-than the remaining row wraps whole to the next row — first-fit, the vacated
-tail stays empty. `span=` past the Tiles' `cols=` is a build error. The whole
-row is `full_row=true`, not a maximal span (it survives `cols=` changes).
+How many columns of a `Tiles` a tile takes. Without it: 1.
 
 ```gogo
 Tiles cols=3 {
@@ -11,3 +8,5 @@ Tiles cols=3 {
     Panel c background=yellow, height=40
 }
 ```
+
+A tile that does not fit into the row goes on in the next one, and the room it left stays empty. For a whole row take `full_row=true`.

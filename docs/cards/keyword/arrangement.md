@@ -1,19 +1,4 @@
-Declares one named configuration of the view (drawer open, toolbar
-expanded). Responses live in top-level `when <name> { }` blocks — dotted
-`node.prop` pairs. Margin overlays need free (`Layers`) children; size
-keys (`width`/`height`/`min_width`/`min_height`) pose ANY child and
-behave exactly as if the file had declared them, for as long as the
-block applies — a declared `min_width` floor still clamps every posed
-width (D249). Timing comes from `transition` rules; flip with `go(name)`,
-`toggle(name)` (between the arrangement and base — the disclosure button)
-or `Runtime::go` from code. `base` is the predeclared declarations.
-
-An arrangement NO `transition` rule times changes instantly. Its `when`
-blocks may also re-anchor (`halign`/`valign`) and move seats
-(`x.seat = <seatName>`), like a screen `when` — timed or not: under a
-timed arrangement the box glides to its new anchor or its seat over the
-rule's duration (the Godot addon refused both; the Rust crate accepts
-them on purpose).
+A name for another way that the page can be: a drawer open, a toolbar large. `when <name>` at the top of the file says what is different then, by box and property.
 
 ```gogo
 arrangement expanded
@@ -29,11 +14,11 @@ Layers stage width=220, height=160 {
 }
 ```
 
-Inside a `widget` body the word declares an arrangement of
-that widget. Each instance is in its own: `when name` in the body
-answers it, `go(name)` in the body sets it for the instance the tapped
-node is in, and code sets it with `Runtime::go_in`. A tap on the left
-drawer below opens the left one only.
+- **To change to it**: `go(name)` at a press, `toggle(name)` for there and back, `Runtime::go` from code. `base` is the page as it is written.
+- **A `transition`** says how long the change takes. Without one it happens at once.
+- **What can change**: the size of any box, the margins, `halign=` and `valign=` of a box in a `Layers` or a `View`, and where a box is (`seat`). `min_width=` holds in it too.
+
+In a widget, each one placed has its own. A tap on the left drawer opens the left one alone. From code: `Runtime::go_in`.
 
 ```gogo
 widget Drawer {

@@ -1,10 +1,4 @@
-The Grid's placement-by-NAME form (CSS grid-template-areas with heights
-riding each row): one quoted string per row — area names + `: height`
-after the colon (REQUIRED on every row; `row_height=` belongs to the row
-form); `.` marks an empty region; every area must be one contiguous
-rectangle. Children bind by NODE NAME; an unbound area is a warning.
-Heights are literals here ($refs need the row form). One Grid uses
-cols= + row blocks OR areas=, never both.
+The cells of a `Grid` by name, one text for each row: the names from left to right, then `:` and the row's height. A box goes where its name is.
 
 ```gogo
 Grid cols=[90, fill], height=200,
@@ -15,3 +9,7 @@ Grid cols=[90, fill], height=200,
     Rectangle body   color=purple
 }
 ```
+
+- A name in cells side by side, or in rows below each other, makes the box that large. Its cells must make a rectangle.
+- `.` is a cell with nothing in it.
+- Every row needs its height here: `row_height=` is for a Grid with `row` blocks.

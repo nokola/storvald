@@ -1,7 +1,4 @@
-A `key` line's value at its time `t=` — a number (epx on length
-properties). A color line takes no keys: it spells its legs as chained
-steps (`then box.background to=red, duration=0.2`).
-The journey eases INTO each key with that key's `easing=`.
+On a `key` of an `anim`: the value at that moment. `easing=` says how it gets there.
 
 ```gogo
 anim blink {
@@ -13,3 +10,5 @@ anim blink {
 }
 Circle dot width=24, height=24, color=accent, on:show=play(blink)
 ```
+
+It is a number. For colors take steps, one after the other: `then box.background to=red, duration=0.2`.

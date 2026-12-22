@@ -1,10 +1,4 @@
-WHERE the control sits on y: `top` / `center` / `bottom`, and in a Row
-`baseline` — position only, sizing stays with `height=`. The classic Row use: `valign=center` on a
-label next to a taller control. `valign=center` on a `height=fill` axis
-is an error (`top`/`bottom` there are accepted and move nothing) — unless
-the fill is capped (`max_height=`), where the side places the box and no
-side means centered (D245, see `max_width`). Don't confuse with `vertical_alignment`,
-which places TEXT inside a Label's own box.
+Where a box is from top to bottom: `top`, `center` or `bottom`. How high it is, `height=` says.
 
 ```gogo
 Row spacing=8, height=44 {
@@ -13,11 +7,7 @@ Row spacing=8, height=44 {
 }
 ```
 
-`baseline` stands the letters of a Row's or a Toolbar's boxes on one line,
-whatever their font sizes. Write it on each box that shares the line: a text,
-a button or a field stands with its first line of letters, a picture with its
-bottom. No other word lines up two sizes: each text stands on a pixel of its
-own. Out of both, and on a box that holds boxes, it does not build (G1022).
+**`baseline`**, in a Row or a Toolbar, puts the letters of several boxes on one line, whatever their size. Write it on each of them. A picture stands on that line with its bottom.
 
 ```gogo
 Row spacing=8 {
@@ -25,3 +15,5 @@ Row spacing=8 {
     Label status text="busy", font_size=12, valign=baseline
 }
 ```
+
+A box with `height=fill` has no room to move in, unless it has a `max_height=`. For the words in a Label's box take `vertical_alignment=`.

@@ -1,7 +1,4 @@
-A Tiles cell prop: the cell takes the whole row regardless of `cols=` —
-section headers, banners and list-style rows inside a tile mosaic. Height
-stays the cell's own content. Exclusive with `span=` (a full row IS the
-whole span).
+`full_row=true`: the tile is as wide as the whole row of its `Tiles`, however many columns there are. For a title or a banner among tiles.
 
 ```gogo
 Tiles cols=2 {
@@ -11,3 +8,5 @@ Tiles cols=2 {
     Panel banner full_row=true, background=orange, height=32
 }
 ```
+
+It takes the place of `span=`.

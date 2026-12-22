@@ -1,18 +1,12 @@
-How the program's code fills a `Surface`. Required on every Surface;
-there is no default, so nobody gets one kind of drawing by forgetting to
-ask for another (G7015).
+How your code fills a `Surface`. Each Surface needs it.
 
-- `draw=picture` — the code hands over one picture. The Surface draws it
-  as an Image draws a file (`fit=`, `window=`, `sampling=`).
-- `draw=commands` — the code writes gogo draw commands, which gogo keeps
-  from frame to frame.
-- `draw=gpu` — the code makes GPU draw calls of its own, inside the pass
-  that draws the pages, in a viewport on the Surface.
+- **`draw=picture`**: your code gives one picture. It is drawn as an Image is, with `fit=`, `window=` and `sampling=`.
+- **`draw=commands`**: your code gives gogo's own draw commands. gogo keeps them from frame to frame.
+- **`draw=gpu`**: your code draws with the graphics card itself.
 
 ```gogo
 Surface preview 240x80, draw=picture, fit=distort
 Surface chart draw=commands, width=200, height=120
 ```
 
-Written on the Surface's own line only: a `when` cannot change it,
-because the Surface's name in the code has a type by it.
+A `when` can't change it.

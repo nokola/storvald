@@ -1,11 +1,10 @@
-Two homes. On a `Slider`: the current value, between `min=` and `max=`
-(a `Toggle` takes it too: `value=1` starts it on). On a `choice` line:
-the pre-selected Radio's NAME (omit for
-none selected) — the same name its `change` wiring reports.
+**On a `Slider`**: the number it starts with. On a `Toggle`, 1 starts it on.
 
 ```gogo
 Slider sizeSlider min=1, max=100, value=40, width=200
 ```
+
+**On a `choice`** or a `DropDown`: the name of the Radio that is picked at first. Without it none is.
 
 ```gogo
 Column sizePick spacing=4 {

@@ -1,21 +1,13 @@
-The on/off switch. Its states (`selected`, `held`, plus the universal
-hovered/focused/disabled) respond in styles.
+A switch, on or off. `value=1` starts it on.
 
 ```gogo
 Toggle mute value=1, on:change=OnMuteChange
 ```
 
-Under the hood one number is the truth: `value` runs 0..1, the thumb follows
-it, and `selected` flips as it crosses the middle — live while a finger
-drags (`held` holds through the drag, off the Toggle's box too). A tap
-glides the knob to the other end in 0.12 s; a
-drag settles on the side it lands. `change(bool)` fires on settle, and
-only if the value differs from before the gesture — wiggling across the
-middle is zero changes; state is live presentation, `change` is
-commitment. `on:change=OnMuteChange` gives `Handler::OnMuteChange(bool)`,
-the new side; code writes the value with `Runtime::set_value`.
-
-A named Toggle on a page needs no `on:` line: `Toggle mute` gives `Handler::Mute(bool)`, called once a change with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
+- **`on:change=`** comes once the switch rests on its other side: `Handler::OnMuteChange(bool)`. Without an `on:` line the handler has its name: `Toggle mute` gives `Handler::Mute(bool)`.
+- **`when selected`** is how it looks while on. It follows the knob during a drag too; `change` waits until the knob is let go.
+- Code turns it with `Runtime::set_value`.
+- `wrap=true` lets its words go on in the next line.
 
 ```gogo
 style DimWhenOff for=Toggle {
@@ -25,9 +17,7 @@ style DimWhenOff for=Toggle {
 Toggle wifi .DimWhenOff opacity=0.7
 ```
 
-A `transition` line in the Toggle's block sets the knob's time
-(`duration=0` makes it jump); a key and a write from code move the knob
-the same way a tap does:
+A tap moves the knob over in 0.12 seconds. A `transition` says how long it takes, `duration=0` makes it jump:
 
 ```gogo
 Toggle slowSwitch text="Slow" {
@@ -35,8 +25,4 @@ Toggle slowSwitch text="Slow" {
 }
 ```
 
-Its text takes `wrap=true`, in the width the pill leaves.
-
-The pill and the knob take no restyle today: a `slot.` path on a Toggle is
-build error G3002. A switch with its own look is a widget with
-`behavior toggle` over a `slot track` holding a `slot thumb`.
+The switch and the knob keep their look. For another one, write a widget with `behavior toggle`, and in it a `slot track` with a `slot thumb`.

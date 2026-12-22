@@ -1,6 +1,4 @@
-A value control's lower bound — Sliders mostly. Pairs with
-`max=` and `value=`. Not a size — minimum sizing is `min_width=` /
-`min_height=` / `min_size=`.
+The smallest number of a `Slider`, or of a widget's value. How small a box can be, `min_width=` and `min_height=` say.
 
 ```gogo
 Slider brushSlider min=1, max=300, value=80, width=220

@@ -1,5 +1,4 @@
-The side of its parent's rectangle a `Popup` opens on: `top`, `bottom`,
-`left` or `right`. Required: there is no default (G7020).
+The side of its box where a `Popup` opens: `top`, `bottom`, `left` or `right`. Each Popup needs it.
 
 ```gogo
 View page {
@@ -12,9 +11,6 @@ View page {
 }
 ```
 
-- `side=top`: the Popup's bottom edge on the parent's top edge.
-  `side=right`: its left edge on the parent's right edge. And so on.
-- A Popup that would reach past the page is moved back inside it. It
-  then covers a part of its parent; it is not flipped to the other
-  side.
-- A `when` may write it: `when screen.landscape hint.side = left`.
+- It touches that side from outside: with `side=top` it stands on the box.
+- One that would reach over the page's edge is moved back in, and may then cover a part of its box. It does not change sides.
+- A `when` can write it: `when screen.landscape hint.side = left`.

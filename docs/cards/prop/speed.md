@@ -1,6 +1,4 @@
-A rate multiplier on the anim envelope: `speed=2` plays the whole anim
-twice as fast without retiming every lane (durations, delays and `after=`
-anchors all scale together). Tuning one journey is its own `duration=`.
+On an `anim`: how fast all of it plays. 2 is twice as fast, 0.5 half as fast. To change one step, change its `duration=`.
 
 ```gogo
 anim zip speed=2 {

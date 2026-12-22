@@ -1,7 +1,4 @@
-In an animation played FOR a node — a style's `transition ... anim=x`,
-a widget-scoped anim — `self` targets that node: the style can't know
-its wearers' names, so `self` always means "the one this is happening
-to". In plain view-level anims, target the node's real name instead.
+In an `anim`: the box that the anim plays for. A style can't know the names of the boxes that take it, so an anim that it plays says `self`.
 
 ```gogo
 style Pressy min_height=36, min_width=120 {
@@ -14,3 +11,5 @@ Column spacing=8 {
     Button go .Pressy text="Press me"
 }
 ```
+
+In an anim of the page, write the box's name.

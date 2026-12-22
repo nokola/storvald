@@ -1,9 +1,4 @@
-The depth container: children stack in z, each placed with
-`halign`/`valign` + margins. Sized to its biggest child;
-input-transparent by default. `padding=` (or `padding_left=` and its
-three siblings) insets every child's placement (and grows the minimum)
-— inner air with no `Panel` wrapper. A `background=` or a border draws
-behind the children here too, as on any box.
+Puts boxes over each other: the last one written is on top. `halign=`, `valign=` and margins say where each one is.
 
 ```gogo
 Layers padding_left=10, padding_right=10 {
@@ -11,3 +6,7 @@ Layers padding_left=10, padding_right=10 {
     Label caption text="on top", halign=center, valign=bottom, font_size=13
 }
 ```
+
+It is as big as its biggest box. A press goes through it to what is under it, except on a box in it that takes the press.
+
+`padding=` keeps every box in it away from its edges. `background=` and a border are drawn behind them.

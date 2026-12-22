@@ -1,4 +1,4 @@
-A PAUSE in an anim chain — `delay=N` is its own step, placed like any other (`then delay=0.5` waits, then waits half a second more). Always positive: a pause that starts something EARLY isn't a pause — that's `offset=` on the step you want shifted. The old delay ATTRIBUTE (on anim headers and track lines) retired with the connective grammar; a shift relative to placement is `offset=`.
+In an `anim`: a step that waits. `then delay=0.5` waits half a second more.
 
 ```gogo
 anim reveal {
@@ -13,3 +13,5 @@ Layers stage width=200, height=120, on:show=play(reveal) {
     }
 }
 ```
+
+To start a step a little later or sooner, write `offset=` on that step.

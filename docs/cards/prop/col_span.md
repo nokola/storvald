@@ -1,7 +1,4 @@
-A Grid cell prop: cover N tracks to the right (plain WPF ColumnSpan, no
-coordinates). Spans past the last column are build errors (WPF silently
-clamps). Overlapping spans are unrepresentable by design — a whole-grid
-overlay is a `Layers` sibling instead.
+How many columns a box in a `Grid` takes, from its own to the right.
 
 ```gogo
 Grid cols=[60, fill, 60] {
@@ -15,3 +12,5 @@ Grid cols=[60, fill, 60] {
     }
 }
 ```
+
+Boxes in a Grid never lie over each other. For one over the whole Grid, put both into a `Layers`.

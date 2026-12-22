@@ -1928,7 +1928,7 @@ fn docs_are_drawn() {
     let mut open: Open = Open::with("typing_docs_drawn", &[("look.gogo", LOOK_FILE), ("menu.gogo", DOCS_FILE)]);
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     open.show("menu.gogo");
-    for (name, words) in [("property", "paddi"), ("widget", "    Col"), ("project", "        Pil")] {
+    for (name, words) in [("property", "paddi"), ("widget", "    Lab"), ("project", "        Pil")] {
         open.caret_after("menu.gogo", words);
         let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("docs_{name}.png"));
         gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");

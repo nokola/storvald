@@ -1,6 +1,4 @@
-A styled box + padding — blank canvas until told (no theme gray leaks).
-`background=`, `corner_radius=`, `border_color=`/`border_thickness=`,
-`padding=` are its vocabulary.
+A box with a look: `background=`, `corner_radius=`, and `border_color=` with `border_thickness=`. `padding=` keeps what is in it away from its edges. With none of these it draws nothing.
 
 ```gogo
 Panel card background=#27282C, corner_radius=6, padding=12 {
@@ -8,6 +6,4 @@ Panel card background=#27282C, corner_radius=6, padding=12 {
 }
 ```
 
-At a FILE's root, `Panel` announces a COMPONENT: the root IS the box (a
-toast banner, a progress track), with no wrapper around it. Screens open
-with `View` instead.
+A file can start with a `Panel` instead of a `View`. It then makes a part, such as a toast or a progress bar, not a whole page.

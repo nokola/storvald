@@ -1,12 +1,4 @@
-Wearer fan-out inside an `anim`: `each <node|.Style|self>` names who its
-step chain drives — every wearer of a style gets its own copy (in file
-order: a wearer before the wearers inside it), shifted by `stagger_by=N`.
-Lines inside an each are BARE (the
-each names the target; prefixing errors). With `stagger_by` > 0 the
-each's length depends on how many wearers it finds at play time, so
-nothing may sequence AFTER it — keep it the tail of its chain. The Main
-Menu example (the `_example-mainmenu` card) adds a `then` pop for a
-settle-then-pop entrance.
+In an `anim`: one movement for many boxes. `each .Chip` is every box with that style, in the order of the file. `stagger_by=` is how much later each one starts than the one before it.
 
 ```gogo
 style Chip min_height=28
@@ -24,3 +16,5 @@ Row spacing=6, on:show=play(wave) {
     Button cButton .Chip text="three"
 }
 ```
+
+The lines in it name no box: `each` did. Write an `each` with `stagger_by=` as the last step. How long it takes depends on how many boxes there are, so nothing can follow it.

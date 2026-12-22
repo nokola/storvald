@@ -1,6 +1,4 @@
-Stacking on x. Children TOUCH unless the file says so: `spacing=`
-separates every child (default 0 — no gap you didn't write); `gap` adds
-space at one spot.
+Puts boxes side by side. They touch, unless you write `spacing=`: the room between each two of them. `gap` makes room at one place.
 
 ```gogo
 Row spacing=10 {

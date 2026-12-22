@@ -1,12 +1,4 @@
-The box's fill color — it RECOLORS, never reshapes. Panels (and `View`
-roots) start as a blank canvas: nothing draws until a key says so.
-A Button starts with a default plate (dark gray, 60% opaque);
-`background=` changes only its color and leaves the corner radius and
-borders as written. A Button has no press feedback of its own, with or
-without `background=`: it is yours to author with `when held background=`.
-Inside `when held` the tween starts from the button's resting color and
-hands back when the press ends. Text color is `font_color=`; a
-`Rectangle`/`Circle` fill is `color=`.
+The color behind what is in a box. It changes the color and nothing else.
 
 ```gogo
 Panel plate background=charcoal, corner_radius=6, padding=10 {
@@ -15,3 +7,7 @@ Panel plate background=charcoal, corner_radius=6, padding=10 {
     }
 }
 ```
+
+- A Panel and a View have none until you write one. A Button starts with a dark plate.
+- A Button does not change by itself while it is pressed: write `when held background=…`.
+- For the color of words take `font_color=`, for a Rectangle or a Circle `color=`.

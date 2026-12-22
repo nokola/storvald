@@ -24,8 +24,7 @@ View home {
   wide. With no width the box is the standard banner (320 dp wide on a
   phone).
 - **Height** is the ad's: the ad service says how tall a banner is for
-  the box's width, before any ad loads. Writing a height is an error
-  (G7022). The box is never taller than its banner: in a seat or a Row
+  the box's width, before any ad loads: write none. The box is never taller than its banner: in a seat or a Row
   that would stretch it, it stays at the top with the banner's height.
 - **No ads, no room.** While the program shows no ads (the user bought
   the ad-free version, the platform has no ad service, the program was
@@ -43,39 +42,23 @@ View home {
 In a page shown here, with no program behind it, the box takes no room.
 
 <!-- line Arc -->
-A ring SEGMENT drawn in the box — the radial cousin of `Circle`'s ring.
-The radius self-derives from the box (min side / 2); `thickness=` strokes
-inward from the rim (`width=` stays the sizing key). Angles are degrees on
-the compass: 0° = up, clockwise positive; defaults `from=0, sweep=360`
-draw a full ring.
+A part of a ring. `from=` is where it starts and `sweep=` how far it goes: degrees, clockwise, with 0 at the top. Without them it is a whole ring.
 
 ```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```
 
-Inside a widget, an arc slot's default content is typically a bare full
-ring — the slot's WEDGE (`automatic=arc(from=..., sweep=...) by $value in $min..$max`)
-does the revealing, so the aperture is written once, as the kind's config.
-The wedge counts its angles as the `Arc` does: a ring drawn over exactly
-the knob's range takes the same `from=` and `sweep=`.
+It is as large as fits its box, and `thickness=` goes inward from there.
+
+In a knob, draw the whole ring in a `slot` and let the slot show a part of it: `automatic=arc(from=…, sweep=…) by $value in $min..$max`. A ring that covers no more than the knob's range takes the same `from=` and `sweep=`.
 
 <!-- line Button -->
-Press / toggle. `activate` is the button's trigger gesture — a completed
-tap (slide-off clears, slide-back re-arms) or Enter/Space while focused.
-It reaches code as an `Activate` event; the handler it names is the
-button's own name (`okButton`) unless `on:activate=` names another.
-`toggle=true` gives it an on/off value: it holds `selected` while ON and
-fires `change(bool)`.
-Content minimums derive from free children, positive margins included
-(an exact size clamps; a negative margin takes that much off the child's
-claim, never below zero).
-`wrap=true` folds the Button's own text where its width binds it, as on
-a Label, and the Button grows as tall as its lines.
+Does something when it is pressed: a click, a tap, or Enter and Space while it has the keyboard. The press counts when it is let go over the button.
 
 ```gogo
 style ToolButton min_height=36 {
     when held background=white/0.13
-    when selected background=accent    // toggle=true holds it while ON
+    when selected background=accent    // while it is on
 }
 Row spacing=10 {
     Button okButton .ToolButton text="OK"
@@ -86,22 +69,23 @@ Row spacing=10 {
 }
 ```
 
+- **In code** the press is `Handler::OkButton`, by the button's name, or what `on:activate=` names.
+- **`toggle=true`** makes a button that stays on until the next press. `when selected` is how it looks then, and `on:change=` hears on and off.
+- **Its size** is that of its words or of what is in it, at least `min_width=` and `min_height=`.
+- **`wrap=true`** lets its words go on in the next line. The button grows with them.
+
 <!-- line Check -->
-Independent on/off — never joins an exclusive group (inside `choice`,
-use `Radio`). Holds `selected` while ON; `change(bool)` fires once per
-flip a tap or a key makes. A write from code flips it and reports nothing.
-Its text takes `wrap=true`, in the width the box leaves.
+A box to tick. Each is on or off for itself: for one answer of several take a `Radio`.
 
 ```gogo
 Check gridToggle text="Show grid", selected=true, on:change=gridChanged
-// `on:change=gridChanged` gives `Handler::GridChanged(bool)`: the new side
+// in code: Handler::GridChanged(true)
 ```
 
-A named Check on a page needs no `on:` line: `Check gridToggle text="Show grid"` gives `Handler::GridToggle(bool)`, called once a flip with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
-
-With no body of its own a Check is drawn by gogo: a box edged in its text color, filled with the theme's accent and a white check mark once on.
-
-A task in Markdown on a Label or a Document (`- [ ] buy milk`) is a Check too, in its line. The page's `theme { Check … }` styles it as every Check, and a text theme's `task .TaskCheck` gives its tasks a style of their own. Its tap reaches the Label's or the Document's `on:task_toggle=`, not its own `change`; a tap on the task's words ticks it too.
+- **`on:change=`** comes each time the person turns it. Without an `on:` line the handler has the Check's name: `Check gridToggle` gives `Handler::GridToggle(bool)`. When code turns it, nothing comes.
+- **Its look**: gogo draws a box, with a check mark on the theme's accent while it is on. Put boxes in it to draw your own, and `when selected` for how it looks while on.
+- `wrap=true` lets its words go on in the next line.
+- A task in a Markdown text (`- [ ] buy milk`) is a Check too and looks like the others. A press on it, or on its words, goes to the text's `on:task_toggle=`. `task .TaskCheck` in the `text_theme` gives tasks a style of their own.
 
 <!-- line ChildPage -->
 An empty box the program's code sets another page into: a child page.
@@ -137,14 +121,12 @@ View home {
   stays in reach. Without it they cover the whole window.
 - **`visibility=gone`** or `space_only` on the box hides the child page
   with it.
-- The box holds no nodes of its own (G7023).
+- Write no boxes in it: it holds the child page alone.
 
 In a page shown here, with no program behind it, the box is empty.
 
 <!-- line Circle -->
-Discs and rings — the radius self-derives from the box (min of the two
-axes). Blank until told: `color=` fills, `border_color=` +
-`border_thickness=` stroke a ring.
+A disc with `color=`, a ring with `border_color=` and `border_thickness=`, or both. It is as large as fits its box. With no color it draws nothing.
 
 ```gogo
 Circle dot color=accent, width=12, height=12
@@ -152,9 +134,7 @@ Circle ring border_color=accent, border_thickness=1.5, width=50, height=50
 ```
 
 <!-- line Column -->
-Stacking on y. Children TOUCH unless the file says so: `spacing=`
-separates every child (default 0 — no gap you didn't write); `gap` adds
-space at one spot.
+Puts boxes one below the other. They touch, unless you write `spacing=`: the room between each two of them. `gap` makes room at one place.
 
 ```gogo
 Column spacing=4 {
@@ -177,7 +157,7 @@ Column width=200, spacing=8 {
 
 It has the same weight everywhere on the page, on every screen: its thickness is a whole number of pixels. A `Rectangle` one unit high may be one pixel or two, by where it lands.
 
-A Divider in any other box doesn't build (G7030). Placed by its margins over other boxes, a line is a `Rectangle`.
+In any other box, or placed by its margins over other boxes, a line is a `Rectangle`.
 
 <!-- line Dock, line Pane -->
 Panes a person arranges: they drag a pane by its tab to another place,
@@ -239,7 +219,7 @@ View page {
   `host.ui.reset_layout()` goes back to the file's.
 
 <!-- line Document -->
-A long text that code writes, shown a block at a time: a Markdown file, a log, an AI's reply that grows a few words at a time. Only the blocks near its view are laid out, so a file of megabytes shows its first lines at the next frame. Code writes its text with `set_markdown`, `set_text` (a block a line) or `append_markdown` (words added to the end); its text theme gives each part its look. A long file is read into blocks on another thread: `text_reader` gives what that thread needs, and `set_read_text` shows what it read.
+Shows a long text: a Markdown file, a log, an AI's reply that grows. Only what is in view is laid out, so a file of megabytes shows at once.
 
 ```gogo
 Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed {
@@ -247,7 +227,12 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 }
 ```
 
-It scrolls itself, as a List does: never put it in a `Scroll`. With `height=hug, max_height=…` it is as tall as its words, to the cap, then it scrolls: a short text that may run long, such as an error the reader may copy. Nodes written inside it stack above its text and scroll with it. The reader selects its words with the mouse (a drag, a double or triple click) or a held finger, and copies them with Ctrl+C; the arrows, Page Up, Page Down, Home and End scroll it while it has the keyboard; code reads the selection with `selected_source` (as written) and `selected_words` (as copied), hears each change of it with `on:select=`, reads where a click put it with `selection_start`, and selects a part of the text and brings it into view with `select_places`. A press on a link reaches `on:run_activate=` first, then TurboDot opens its address if it is a web page's or a mail's; the mouse shows the system's hand over a link's words. A task (`- [ ] buy milk`) shows as a `Check`; with `on:task_toggle=` the reader ticks it with a tap on the Check or on the task's words, and code writes the tick into its text (`TaskToggle::write_into`). `selection_color=` paints the selection; code highlights places, every place a search found, with `highlight_places`, over `highlight_color=`; `bars=` takes a Scroll's words; `line_numbers=true` shows each line of a plain text with its number at its left, a code view's margin; `scroll_past_end=true` lets the text scroll on until its last line is at the top of the view, as a code editor's does. With `editable=true` a plain text or a file of code is typed in, with a code editor's keys (many carets, undo, lines moved with Alt and the arrows; the bracket that belongs to the one at the caret gets a frame, and `caret_line_color=` marks the line the caret is on): `on:edit=` hears each change, `on:change=` that the keyboard left a text that changed, `source_of` has the text, and code changes it beside the person with `edit_text`, `undo` and `redo`.
+- **It scrolls itself**: never put it in a `Scroll`. With `height=hug` and `max_height=` it is as high as its words up to there, then scrolls. Boxes written in it stand above its text and scroll with it.
+- **Its text** comes from code: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
+- **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link goes to `on:run_activate=`, then a web address opens in the browser. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
+- **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many, such as all that a search found.
+- **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
+- **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
 <!-- line DropDown -->
 One of several in the room of one: a `choice` that shows the row picked,
@@ -265,10 +250,10 @@ View page {
 }
 ```
 
-- **Everything is a `choice`'s**: the name names the enum
-  (`Handler::PaperPicked(Paper::Letter)`), `value=` picks the start, and
-  code picks with `rt.pick(NAMES.paper, Paper::Letter)`. A `choice` that
-  got too long for its row becomes one by its first word.
+- **It works as a `choice`**: `value=` is picked at first, and the code
+  hears `Handler::PaperPicked(Paper::Letter)` and picks with
+  `rt.pick(NAMES.paper, Paper::Letter)`. For a `choice` that is too long
+  for its row, change that word to `DropDown`.
 - **A row is its words**: a `Radio` with `text=`, no body. The box is as
   wide as the widest one, so a pick moves nothing beside it.
 - **Closed**, Up, Down, Home, End and letters pick. **Open**, they go from
@@ -288,28 +273,29 @@ View page {
 ```
 
 <!-- line Flow -->
-Wrap-to-next-line: children flow like words in a paragraph. `spacing=`
-covers both directions (default 0 — no gap you didn't write);
-`orientation=vertical` flows in columns.
+Puts boxes side by side, and goes on in the next row when one is full, as words do. `spacing=` is the room between them, both ways.
 
 ```gogo
 Flow spacing=6 {
     Button tag1 text="red"
     Button tag2 text="green"
-    Button tag3 text="blue"    // wraps when the row runs out of width
+    Button tag3 text="blue"    // in the next row, when this one is full
 }
 ```
 
+With `orientation=vertical` they go down, then on in the next column.
+
 <!-- line Gradient -->
-Generated gradient fills. `stops=` is required (one color is a
-`Rectangle`); `fill=linear|radial|conic`; `@position` pins a stop,
-`/opacity` is allowed; `angle=` aims linear fills (CSS compass: 0 = to
-top, 90 = to right). Size the box — a Gradient has no natural size.
+Colors that run into each other. `stops=` lists them. After a color, `/0.5` says how solid it is and `@0.24` where it is, from 0 to 1.
 
 ```gogo
 Gradient fade fill=linear, angle=90, stops=[white@0, blue/0.5@0.24, accent@1],
     height=40, width=100
 ```
+
+- **`fill=`** says how they run: `linear` along a line, `radial` from the middle out, `conic` around the middle.
+- **`angle=`** turns a linear one: at 0 it runs up, at 90 to the right.
+- Give it a size: it has none of its own.
 
 ```gogo
 Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1],
@@ -317,9 +303,7 @@ Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1],
 ```
 
 <!-- line Grid -->
-Shared tracks and spans — `cols=` is the signature every row is checked
-against. Rows either spell structure (`row { }` blocks) or bind by name
-(`areas=`); one Grid uses one form.
+Boxes in rows and columns that line up. `cols=` says how wide the columns are: a number, `hug` for as wide as the widest cell, `fill` for the room that is left. The boxes of each `row` go into them from left to right.
 
 ```gogo
 Grid cols=[20, fill, 30] {
@@ -337,6 +321,8 @@ Grid cols=[20, fill, 30] {
 }
 ```
 
+Or give each cell a name. Each text of `areas=` is a row: names, then the row's height. A box goes where its name is, and a name written twice makes it that much wider.
+
 ```gogo
 Grid cols=[200, fill], height=fill,
     areas = ["header header : 50",
@@ -349,68 +335,53 @@ Grid cols=[200, fill], height=fill,
 }
 ```
 
+One Grid takes one of the two ways.
+
 <!-- line Image -->
-Bitmaps: the picture scales to fit the box (Uniform), centered. It gives
-the box no minimum size unless the file asks: `width=hug` / `height=hug`
-is the picture's own size, `aspect=natural` follows its shape, and a bare
-Image (no size word) in a `Column` takes the Column's width and the
-height the picture's shape gives there. `source=` names the picture
-file, scheme first: `res://path` is an asset embedded at build time; an
-`.svg` is drawn at the size the box shows it, sharp at any size (see
-`source=`). A
-picture the program's code makes goes in a `Surface draw=picture`, not
-in an Image — see the `Surface` card.
+Shows a picture file. `source=` names it: `res://`, then its path in the program. An `.svg` is sharp at every size.
 
 ```gogo
 Image logo source="res://icon.svg", width=44, height=44
 ```
 
-`loading=lazy` asks the host program to decode the picture off the frame,
-starting at its first draw; the node shows empty until the pixels land.
-gogo decodes nothing itself: the word is kept on the node for the host to
-read. For image-heavy catalogs; default is `eager`.
+- **All of the picture shows**, in the middle of the box. `fit=` says otherwise.
+- **Its size** is what you write. `width=hug` and `height=hug` take the picture's own, `aspect=natural` its shape. In a `Column`, an Image with no size is as wide as the Column and as high as its shape asks.
+- **`loading=lazy`** shows the page first, and the picture once it is ready. For a page of many pictures.
+- A picture that code makes goes into a `Surface draw=picture`.
 
 <!-- line Input -->
-Text entry of one line, or of many (`multiline=true`), with `placeholder_text=` for the hint and
-`max_length=` for a limit (code may write it: typing, a paste and the phone keyboard stop at the last number written). `padding=` insets the text
-within the field's box (WPF TextBox Padding, verbatim). Each keystroke
-that changes the text fires `edit` (the live stream; a letter typed into
-a full field changes nothing and fires nothing); Enter or focus loss commits and fires
-`change(String)` — once per genuine change. With `on:key=` the field also raises `key` at every Enter, after a `change`, so Enter can act again on the same text (find the next match); the event's `mods` tell Shift+Enter apart. It raises `key` too for the keys the field does not use (Up, Down, Page Up, Page Down), which then stay in the field instead of moving the keyboard to the nearest box. `unused_keys_to=results` sends those keys to the List or Tree `results` instead: they pick its rows, scrolled into view, while the field keeps the keyboard and its typing, so a search field picks in the list it sorts out. A text written from code
-(`Runtime::set_text`) shows and fires nothing at the write. The field's
-plate takes the box words of a Panel: `background=`, a border,
-`border_dash=`, `corner_radius=` and the four corner radii.
-
-Ctrl+Z undoes what was typed a word at a time and Ctrl+Y brings it again; Ctrl with an arrow, Backspace or Delete goes by words. Letters being composed (Japanese, an accent typed before its letter) show at once, with a line under them.
-
-With `multiline=true` the text has many lines and folds at the field's width. The field is as tall as its text (`height=hug`, the default) up to its `max_height=`, or has a height of its own (`height=fill`, a number); text taller than the field scrolls inside it. Enter starts a line and Ctrl+Enter commits; with `commit_on_enter=true` Enter commits and Shift+Enter starts a line. Up, Down, Home, End and the page keys go from line to line; with `on:key=` the field raises `key` for Up on the first line and Down on the last.
+A field to type in. `placeholder_text=` is the hint while it is empty, `max_length=` is how many letters fit. It takes the look of a `Panel`: `background=`, a border, `corner_radius=`, `padding=`.
 
 ```gogo
 Input nameInput placeholder_text="Painting name", width=fill
-// a Change event carries the committed text (handler: `nameInput`);
-// Edit events carry the text per keystroke that changes it, only when you need it
+// in code: Handler::NameInput(text), once it is done
 ```
+
+- **`on:change=`** comes once the text is done and is another: at Enter, or when the keyboard leaves the field. **`on:edit=`** comes at every letter.
+- **`on:key=`** hears every Enter, on the same text too, and tells Shift+Enter apart. It also hears the keys that a field does not use: Up, Down, Page Up, Page Down.
+- **`unused_keys_to=results`** gives those keys to the List `results`: they pick its rows while the person types on.
+- Ctrl+Z and Ctrl+Y undo and redo. Ctrl with an arrow, Backspace or Delete goes by words.
+- A text that code writes (`set_text`) raises nothing.
+
+**Many lines**: `multiline=true`. The field grows with its text up to `max_height=`, then scrolls. Enter starts a line and Ctrl+Enter is done with the text. With `commit_on_enter=true` Enter is done and Shift+Enter starts a line, as in a chat. `on:key=` then hears Up on the first line and Down on the last.
 
 ```gogo
 Input prompt multiline=true, max_height=200, commit_on_enter=true,
     placeholder_text="What shall we make?", width=fill
-// grows with its text to 200, then scrolls; Enter commits, Shift+Enter starts a line
+// grows with its text to 200, then scrolls
 ```
 
 <!-- line Label -->
-Display text. A Label with no `font_size=` takes the nearest one above it
-(a `theme font_size=` line in an ancestor's body, or the `font_size=` of
-a Button it sits in), else the `theme { font_size = … }` default, else
-15. `padding=` insets the text within the label's box (a list row
-breathes without a wrapper); `background=` and a border draw a plate
-behind the text, as on any box.
+Shows words.
 
 ```gogo
 Label title text="Brush size", font_size=18, font_color=text
 Label row text="Round brush", font_size=15, padding=8
 ```
 
-`bold=true` and `italic=true` turn the Label's whole text. A variable font file brings its own bold, with wider letters; any other font is drawn bold in the room its regular letters take. A Label a `when` turns bold keeps the room of its bold text, so the flip moves nothing; with `wrap=true` its lines end where the bold text ends them in both looks, so no word changes line.
+- Their size is `font_size=`, else that of the nearest box around the Label that has one, else the theme's, else 15.
+- `padding=`, `background=` and a border make a plate for the words.
+- `bold=true` and `italic=true` are for all of its words. A Label that a `when` turns bold has the room of its bold words from the start, so nothing moves.
 
 ```gogo
 Label picked text="Files", bold=true
@@ -419,7 +390,7 @@ Label tab text="Notes" {
 }
 ```
 
-A Label shows rich text too. `text=rich"…"` reads Markdown's marks: `**bold**`, `*italic*`, and `[words](name)` with a `Run` child that gives the words a look, a press or an address. Code writes Markdown on any Label with `set_markdown`, each part in the Label's `text_theme`. A long text belongs on a `Document`, which lays out only what is in view and lets the reader select and copy.
+A few words can look different, or be a link. Write `text=rich"…"` with Markdown's marks: `**bold**`, `*italic*`, `[words](name)`. The `Run` with that name says how those words look and what a press on them does.
 
 ```gogo
 Label saved wrap=true, width=fill, text=rich"Saved to **notes.md**. [Open it](open)" {
@@ -427,13 +398,10 @@ Label saved wrap=true, width=fill, text=rich"Saved to **notes.md**. [Open it](op
 }
 ```
 
+Code shows Markdown in any Label with `set_markdown`. For a long text, or one to select and copy, take a `Document`.
+
 <!-- line Layers -->
-The depth container: children stack in z, each placed with
-`halign`/`valign` + margins. Sized to its biggest child;
-input-transparent by default. `padding=` (or `padding_left=` and its
-three siblings) insets every child's placement (and grows the minimum)
-— inner air with no `Panel` wrapper. A `background=` or a border draws
-behind the children here too, as on any box.
+Puts boxes over each other: the last one written is on top. `halign=`, `valign=` and margins say where each one is.
 
 ```gogo
 Layers padding_left=10, padding_right=10 {
@@ -442,12 +410,12 @@ Layers padding_left=10, padding_right=10 {
 }
 ```
 
+It is as big as its biggest box. A press goes through it to what is under it, except on a box in it that takes the press.
+
+`padding=` keeps every box in it away from its edges. `background=` and a border are drawn behind them.
+
 <!-- line List -->
-Selection over repeated items — the one control that owns "which one is
-chosen". Its body: statics, the required `empty` view, and exactly ONE
-`repeat` whose row root is a `ListItem` — arranged by the optional
-`layout` panel (no block = a vertical column, `spacing=` like a Column's)
-inside the List's own scroll viewport.
+Rows to pick from, one for each item that the code gives. In it stand `empty`, what shows while there are no rows, and one `repeat` with a `ListItem`, the row.
 
 ```gogo
 style TaskLook padding=8 {
@@ -463,8 +431,7 @@ List picker select=many, spacing=4 {
 }
 ```
 
-The same surface arranges any way the `layout` panel says — an inventory
-bag wrapping into a grid:
+The rows go down. `layout` puts them another way: `layout Row` side by side, `layout Flow` on in the next row when one is full, `layout Tiles` in columns.
 
 ```gogo
 List bag select=one {
@@ -483,85 +450,16 @@ List bag select=one {
 }
 ```
 
-- **It scrolls itself** (WP feel: touch pan, fling, spring edges; with a mouse,
-  the wheel and a drag of the scroll bar). The
-  List's box is the VIEWPORT: unplaced, it takes the space its parent
-  offers; `height=` pins it. Statics scroll with the
-  rows, and the keyboard cursor stays in view. No `Scroll` wrapper — ever.
-  The bar lies over the rows and comes and goes; `bars=never|always|reserve`
-  says otherwise (D138 — the same word `Scroll` takes; `never` is the
-  handheld look, the axis still pans). The axis itself is the layout's — `allow=` is Scroll vocabulary.
-- **`layout` picks the items panel** (D128): `layout Row|Flow|Tiles { repeat
-  ... }` — strips (horizontal pan, left/right cursor, `width=hug` +
-  `max_width=`), wrap galleries and tile grids (vertical scroll, geometric
-  2D arrows). No block = today's vertical column. Panel props live on the
-  block (`layout Flow spacing=8` — row spacing, separate from the statics').
-  See the `layout` keyword card.
-- **`empty` lives on the List body** (D128): the zero-items view, REQUIRED
-  (G9016) — shown beside the statics while no items are present, hidden
-  when data arrives. Free placement inside (`Layers` for centered art).
-  A List's repeat carries no inner `empty`.
-- **Fixed content sizes the box; rows never do** (D127). Statics and the
-  `empty` block count into the List's minimum like any authored content —
-  a bare list in a centered menu shows its header and "none yet" text out
-  of the box. The ROWS stay the viewport's business: in a hug parent they
-  starve — provable cases warn at build time (G9015: `valign=`-anchored
-  Column chains, `Scroll` pages); for the rest nothing warns at run time,
-  and a host can ask `gogo_ui::layout::starved` which Lists got less than
-  a row's worth of room.
-- **`height=hug` sizes the box to the items** — the menu-sized list.
-  `height=hug` flips the List's minimum to its whole content's, so the
-  menu grows with its items; the explicit trade: a bare hug List does not
-  scroll — content past the screen overflows.
-- **`max_height=` bounds the hug** — `height=hug, max_height=400`: the box
-  follows the items UP TO 400 epx, then stops and the internal scroll
-  takes over. The centered-menu arc in one line: grows while there's room,
-  scrolls when there isn't (WPF's `MaxHeight` answer — infinite-measure
-  parents give a list no bound of its own, there either).
-- **`ListItem` is the row root, always.** It is the unit selection
-  (`selected`), the focus cursor and taps attach to — and a drawn box like
-  `Panel` (`background=`/`padding=`), so the row's looks live ON it:
-  `when selected` for selection, `when held` for press feedback (legal
-  here, like on buttons), `when focused` for the keyboard cursor.
-  Multi-part rows lay out with a `Row`/`Column` inside.
-- **A bare list looks like a list.** Unstyled rows show selection, the
-  cursor and the press out of the box — a white fill at 30% for the
-  selection, a half-strength shade while held (it clears when the finger
-  slides off the row), and a faint echo for the cursor that draws only
-  when the KEYBOARD moved it — a tap parks the cursor silently (see the
-  ListItem card). Your `when selected` / `when focused` / `when held`
-  replaces that state's default entirely, per state.
-- `select=` — `one` (default), `many`, or `off` (activation/focus only —
-  menus).
-- **A tap selects AND activates** — every completed tap on a row, and
-  Enter or Space on the focused row, gives an `Activate` event whose node
-  is the row; `Runtime::item_key(&page, ev.node)` is its key. Selection
-  is the mode's business — `one` selects (tapping the selected item never
-  deselects; code clears it with `Runtime::set_selected` and no keys),
-  `many` toggles, `off` nothing. When the selection actually changed, a
-  `Change` event on the List comes first (`on:change=` on the List line
-  names its handler; `on:activate=` on the List line names one handler
-  for every row, and a `ListItem` line may name its own). A
-  `Button` inside a row takes its own presses — tapping it fires the
-  button, not the row.
-- **The selection** is read and written from code as a list of keys:
-  `Runtime::selected_keys` reads it (empty = none, at most one key under
-  `one`) and `Runtime::set_selected` writes it. Selected keys with no
-  present item are **inert** — they render nothing, error nothing, and read
-  back until the item arrives (select-then-load) or you reassign. Invalid
-  writes are refused whole (G9104); the last good selection stays.
-- **A screen reader** hears each row's words, its place among all the rows
-  ("3 of 40"), and whether it is selected. See the Accessibility card.
-
-Items arrive through the repeat's node, as always:
-`rt.set_items(&mut page, tasks, &items)` — reconcile keeps selection by key
-across reorders and edits. A hot reload carries the rows and the
-selection.
+- **It scrolls itself**: never put it in a `Scroll`. What stands in the List beside its rows scrolls with them. `bars=` says when its scroll bar shows.
+- **How high it is**: `height=`, or the room that is left for it. `height=hug` is as high as all its rows. With `max_height=` it grows up to there, then scrolls. In a box that is only as big as what is in it, give the List a height: its rows alone ask for no room.
+- **How many can be picked**: `select=one`, the default, `many`, or `off` for a menu.
+- **A press on a row**, or Enter: `on:change=` if another one is picked, then `on:activate=`. On the List's line they hear all rows, and `Runtime::item_key(&page, event.node)` says which. A Button in a row takes its own press.
+- **The look of a row**: gogo shows the picked one, the pressed one and where the keyboard is. A `when selected`, `when held` or `when focused` of yours takes the place of that one.
+- **From code**: `rt.set_items(&mut page, tasks, &items)` gives the rows. `Runtime::selected_keys` and `Runtime::set_selected` read and write the pick, by the rows' keys. A key with no row yet is picked once its row comes.
+- **A screen reader** says a row's words, "3 of 40", and whether it is picked.
 
 <!-- line ListItem -->
-A `List` row's root — the selectable, focusable, tappable unit, spelled by
-you (WPF generates its ListBoxItem behind your back; gogo never inserts
-wrappers). Required as the row template's root, legal nowhere else.
+One row of a `List`. The `repeat` of a List holds it, with the rest of the row in it.
 
 ```gogo
 style RowLook padding=8 {
@@ -581,40 +479,13 @@ List picker {
 }
 ```
 
-- **The row's states live here.** The List flips `selected` on it
-  (selection) and `held` while a press holds it (WP press feedback — legal
-  on rows like on buttons); focus is the keyboard cursor
-  (`when focused` styles it).
-- **Default looks, out of the box** (D122): an unstyled row still SHOWS
-  selection, the cursor and the press — `selected` fills the row with a
-  selection color, `focused` with a quarter-strength echo, `held` with a
-  half-strength fill while the press is held (an unselected row shades up, a
-  selected one dims — `held` outranks `selected`). Same doctrine as
-  a Button's default plate: the default is the base look, `when` overrides it —
-  your `when selected` (or `when focused`/`when held`) replaces that
-  state's default entirely, per state. `hovered` stays opt-in. Under
-  `select=off` the selected default is skipped (no selection to show);
-  menus still flash on press.
-- **The press shade mirrors "release here would tap"**: it clears the
-  moment the pointer slides off the row (or a pan takes over) and returns
-  if it slides back — a release anywhere off the row leaves no residue.
-- **The cursor echo obeys focus-visible**: it draws only while the
-  KEYBOARD last moved the cursor. A tap moves focus to the row
-  silently — no shade survives a press-and-wander. (Your authored
-  `when focused` follows the same rule: after a tap it stays off until
-  a key is pressed.)
-- **A drawn box like `Panel`**: `background=`, `padding=`, `corner_radius=`,
-  `border_color=`/`border_thickness=` — blank until told. One child fills
-  it; multi-part rows lay out with a `Row`/`Column` inside.
-- **One tap surface.** The row claims taps wherever the finger lands;
-  interactive children (the `Button` above) take their own presses first —
-  tapping the button fires the button, not the row.
-- **Where a row sits is the List's to say.** `valign=`, `aspect=`,
-  `overlay=` and the margins are build errors on a ListItem; a row takes
-  `halign=`, `width=`, `max_width=` and `max_height=`.
-- Names inside are per-item local; an event from inside the row carries
-  the node it happened on, and `Runtime::item_key(&page, ev.node)` gives
-  the row's key.
+- **Its look** is that of a `Panel`: `background=`, `padding=`, `corner_radius=`, a border. One box in it fills it. Put more than one into a `Row` or a `Column`.
+- **Its states**: `selected` while it is picked, `held` while it is pressed, `focused` while the keyboard is on it. gogo shows all three by itself, until a `when` of yours says how. `hovered` shows nothing until you write one.
+- **The pressed look goes** when the finger slides off the row: lifting it there does nothing.
+- **Where the keyboard is** shows after a key only. A press puts it on the row unseen.
+- **A press counts anywhere on the row**, except on a control in it, such as a Button, which takes its own.
+- **Where it is** the List says: it takes `halign=`, `width=`, `max_width=` and `max_height=`, but no `valign=`, `aspect=`, `overlay=` or margins.
+- `Runtime::item_key(&page, event.node)` says which row an event came from.
 
 <!-- line Menu, line MenuItem -->
 What a right click opens, at the mouse. Written inside what it belongs
@@ -665,9 +536,7 @@ It holds `MenuItem`s, `Divider`s and a `repeat` of `MenuItem`s. What
 opens beside a control on a tap is a `Popup`.
 
 <!-- line Panel -->
-A styled box + padding — blank canvas until told (no theme gray leaks).
-`background=`, `corner_radius=`, `border_color=`/`border_thickness=`,
-`padding=` are its vocabulary.
+A box with a look: `background=`, `corner_radius=`, and `border_color=` with `border_thickness=`. `padding=` keeps what is in it away from its edges. With none of these it draws nothing.
 
 ```gogo
 Panel card background=#27282C, corner_radius=6, padding=12 {
@@ -675,9 +544,7 @@ Panel card background=#27282C, corner_radius=6, padding=12 {
 }
 ```
 
-At a FILE's root, `Panel` announces a COMPONENT: the root IS the box (a
-toast banner, a progress track), with no wrapper around it. Screens open
-with `View` instead.
+A file can start with a `Panel` instead of a `View`. It then makes a part, such as a toast or a progress bar, not a whole page.
 
 <!-- line Popup -->
 What a control opens beside itself: a menu, a strip of choices, a hint.
@@ -714,11 +581,7 @@ A dialog is a page, not a Popup: any page can open it, and it blocks
 what is under it.
 
 <!-- line Radio -->
-One-of-N inside a `choice { }` scope — every Radio in the scope joins one
-exclusive group and renders radio visuals. The NAME is a variant of the
-choice's enum (`Size::Large`), the pick its handler carries;
-the picked Radio holds `selected`. `on:change` lives on the GROUP — a
-Radio refuses it (the value is "which one", not on/off).
+One of the answers in a `choice` or a `DropDown`. To pick one lets go of the others.
 
 ```gogo
 Column sizePick spacing=4 {
@@ -728,23 +591,23 @@ Column sizePick spacing=4 {
         Radio large  text="Large"
     }
 }
-// the Change event comes from the picked Radio, names the handler `size`
-// and carries that Radio's place: Handler::Size(Size::Large)
+// in code: Handler::Size(Size::Large)
 ```
 
+- The `choice` hears the pick, not the Radio: `Handler::Size(Size::Large)`, by the names of both.
+- `when selected` is how the picked one looks.
+
 <!-- line Rectangle -->
-One cheap solid fill — guaranteed to stay a plain color quad; it takes
-`corner_radius=` and a border (`border_color=`, `border_thickness=`) too.
-A fade is a `Gradient`; a box with padding is a `Panel`.
+One flat color. It can have a `corner_radius=` and a border.
 
 ```gogo
 Rectangle swatch color=#EB6428, width=24, height=24
 ```
 
+For colors that run into each other take a `Gradient`, for a box with something in it a `Panel`.
+
 <!-- line Row -->
-Stacking on x. Children TOUCH unless the file says so: `spacing=`
-separates every child (default 0 — no gap you didn't write); `gap` adds
-space at one spot.
+Puts boxes side by side. They touch, unless you write `spacing=`: the room between each two of them. `gap` makes room at one place.
 
 ```gogo
 Row spacing=10 {
@@ -755,7 +618,7 @@ Row spacing=10 {
 ```
 
 <!-- line Run -->
-Part of a Label's sentence (`text=rich"…"`): `[words](name)` gives the words the look of the `Run` named `name`. A Run takes no room and draws nothing of its own. It holds a look (`font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=`), the states `hovered` and `held`, a press (`on:activate=`) and an address (`url=`), which TurboDot opens in the system's browser after the handler, unless the handler calls `event.prevent_default()`.
+How a few words of a Label look, and what a press on them does. The words are `[words](name)` in the Label's `text=rich"…"`, and the `Run` has that name.
 
 ```gogo
 Label tip wrap=true, width=fill, text=rich"Read the [guide](guide) first." {
@@ -766,10 +629,13 @@ Label tip wrap=true, width=fill, text=rich"Read the [guide](guide) first." {
 }
 ```
 
-A press counts on the words' letters, on every line they wrap to; a finger also counts a little above and below them. A recolor on hover lays nothing out. A `when` that turns the words bold (`when hovered { bold=true }`) moves no word after them: each of the Run's words keeps the room of its bold letters, bold or not.
+- It takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=`, `when hovered` and `when held`.
+- `on:activate=` hears the press. `url=` then opens the address in the browser, unless the handler calls `event.prevent_default()`.
+- A press counts on the letters, on every line they are on. For a finger, a little above and below them too.
+- Words that turn bold under the mouse move nothing: they have the room of their bold letters from the start.
 
 <!-- line Scroll -->
-Touch-pannable scrolling (a pan cancels the child's press). One child; size the Scroll, let the content grow. With no `allow=` a Scroll pans down only: its width is a box's width like any other, and a `hug` height fits the content, so nothing is left to scroll. `allow=vertical|horizontal|both` names the pan axes outright (listed axes scroll, the rest are off): a strip that pans sideways is `allow=horizontal`. A menu hugs its width and pans down:
+Scrolls one box that is larger than itself. Give the `Scroll` a size and let what is in it grow. A finger drags it, the mouse's wheel turns it. A drag that starts on a button scrolls, and does not press the button.
 
 ```gogo
 Scroll height=100, width=hug {
@@ -780,11 +646,10 @@ Scroll height=100, width=hug {
 }
 ```
 
-On an axis that does not pan, sideways by default, the content is held to the Scroll: a `fill` column is the Scroll's width, wrap text wraps there, and one line too long to wrap is cut at the edge on its own instead of widening every row with it.
-
-`bars=auto|never|always|reserve` says when the scroll bar shows — `auto` (default) over the content, coming and going with the mouse and the scroll; `never` hides it but the axis still pans (the handheld look); `reserve` comes and goes beside the content, in room held for it; `always` is always there. The mouse drags a bar; a finger drags the content.
-
-A capped hug axis scrolls PAST its cap: `height=hug, max_height=300` follows the content up to 300 epx, then the axis scrolls — the `List` doctrine, on Scroll. The Scroll's own minimum stops at the cap, so it works under containers too:
+- **Which way**: down. `allow=horizontal` scrolls sideways, `allow=both` both ways.
+- **The way it does not scroll**, what is in it is as wide as the `Scroll`: a text with `wrap=true` goes on in the next line there, and a long line is cut at the edge.
+- **Its bars**: `bars=auto`, the default, shows them over the content, while the mouse is on it or it scrolls. `reserve` keeps room for them beside it, `always` and `never` do as they say. It scrolls with `never` too.
+- **As high as what is in it, up to a limit**: `height=hug` with `max_height=`. With `height=hug` alone it never scrolls.
 
 ```gogo
 Scroll menu width=hug, height=hug, max_height=300, bars=never {
@@ -796,21 +661,19 @@ Scroll menu width=hug, height=hug, max_height=300, bars=never {
 ```
 
 <!-- line Slider -->
-Value drag (horizontal). `min=`/`max=`/`value=` set the range and the
-start; `step=` snaps. `held` holds while the thumb is dragged (the drag IS
-the press — style it like a button's). Each drag tick fires `edit` (the
-live stream); release commits and fires `change` — once, only if the value
-genuinely differs. Arrow-key steps are complete gestures and commit
-directly (`change` per step). `on:press=` / `on:release=` bracket the drag
-when you need the gesture itself.
+Picks a number with a drag. `min=` and `max=` are its ends, `value=` is where it starts. With `step=` it takes only the numbers of those steps.
 
 ```gogo
 style Scrubby { when held scale=1.02 }
 Slider sizeSlider .Scrubby min=1, max=300, value=80, width=fill,
     on:change=sizeChanged
-// `on:change=sizeChanged` gives `Handler::SizeChanged(f32)`, the committed
-// value; `on:edit=` is the live stream, only when you need it
+// in code: Handler::SizeChanged(80.0)
 ```
+
+- **`on:change=`** comes once, when it is let go at another number. **`on:edit=`** comes at every step of the drag.
+- The arrow keys move it one step, and each is a `change`.
+- `when held` is how it looks during the drag.
+- `on:press=` and `on:release=` hear the drag start and end.
 
 <!-- line Splitter -->
 The bar between two panes of a Row or a Column. Drag it to give one pane
@@ -864,7 +727,7 @@ it. `draw=` is required, and there is no default:
   among the nodes. gogo sets the viewport to the Surface's rectangle and
   the scissor to the part that shows, so the drawing moves with a page
   that slides and is cut where the Surface is cut. It cannot be turned:
-  `rotate=` on it or on a node above it is an error (G7017).
+  no `rotate=` on it or on a box it is in.
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 
@@ -924,19 +787,7 @@ What belongs to a tab is written beside the Tabs, not in it. The code hears whic
 - Ctrl+Tab goes to the next tab, Ctrl+Shift+Tab to the one before.
 
 <!-- line Tiles -->
-A wrap panel over a unit lattice (the phone-launcher mosaic): `cols=` splits
-the width into equal units; cells flow in declaration order and wrap —
-first-fit, no backfill. A cell is one unit unless `span=N` widens it or
-`full_row=true` takes the whole row. `spacing=N` puts N between the
-columns and between the rows (none written: the cells touch). Cell HEIGHT
-is the cell's own content:
-give a tile an `Image` with `aspect=natural` and the bitmap's ratio sizes
-it (square bitmaps make square tiles).
-
-Cells never shrink content below its minimum — an oversized child OVERLAPS
-its neighbors (nothing warns). Clip it: `clip_text=end` on a
-Label caption, a `clip_contents=true` wrapper otherwise, or widen the cell
-(`span=`).
+Tiles in columns that are all as wide, as on a phone's start page. `cols=` says how many columns. The tiles go in the order you write them, and on in the next row when one does not fit.
 
 ```gogo
 Tiles cols=2 {
@@ -947,25 +798,22 @@ Tiles cols=2 {
 }
 ```
 
+- `span=2` makes a tile two columns wide, `full_row=true` as wide as the row.
+- `spacing=` is the room between tiles, both ways. Without it they touch.
+- A tile is as high as what is in it. With `aspect=natural` an `Image` keeps its shape, so square pictures make square tiles.
+- What is too wide for its tile lies over the next one. Cut it, with `clip_text=end` on a Label or `clip_contents=true` on a box, or make the tile wider.
+
 <!-- line Toggle -->
-The on/off switch. Its states (`selected`, `held`, plus the universal
-hovered/focused/disabled) respond in styles.
+A switch, on or off. `value=1` starts it on.
 
 ```gogo
 Toggle mute value=1, on:change=OnMuteChange
 ```
 
-Under the hood one number is the truth: `value` runs 0..1, the thumb follows
-it, and `selected` flips as it crosses the middle — live while a finger
-drags (`held` holds through the drag, off the Toggle's box too). A tap
-glides the knob to the other end in 0.12 s; a
-drag settles on the side it lands. `change(bool)` fires on settle, and
-only if the value differs from before the gesture — wiggling across the
-middle is zero changes; state is live presentation, `change` is
-commitment. `on:change=OnMuteChange` gives `Handler::OnMuteChange(bool)`,
-the new side; code writes the value with `Runtime::set_value`.
-
-A named Toggle on a page needs no `on:` line: `Toggle mute` gives `Handler::Mute(bool)`, called once a change with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
+- **`on:change=`** comes once the switch rests on its other side: `Handler::OnMuteChange(bool)`. Without an `on:` line the handler has its name: `Toggle mute` gives `Handler::Mute(bool)`.
+- **`when selected`** is how it looks while on. It follows the knob during a drag too; `change` waits until the knob is let go.
+- Code turns it with `Runtime::set_value`.
+- `wrap=true` lets its words go on in the next line.
 
 ```gogo
 style DimWhenOff for=Toggle {
@@ -975,9 +823,7 @@ style DimWhenOff for=Toggle {
 Toggle wifi .DimWhenOff opacity=0.7
 ```
 
-A `transition` line in the Toggle's block sets the knob's time
-(`duration=0` makes it jump); a key and a write from code move the knob
-the same way a tap does:
+A tap moves the knob over in 0.12 seconds. A `transition` says how long it takes, `duration=0` makes it jump:
 
 ```gogo
 Toggle slowSwitch text="Slow" {
@@ -985,11 +831,7 @@ Toggle slowSwitch text="Slow" {
 }
 ```
 
-Its text takes `wrap=true`, in the width the pill leaves.
-
-The pill and the knob take no restyle today: a `slot.` path on a Toggle is
-build error G3002. A switch with its own look is a widget with
-`behavior toggle` over a `slot track` holding a `slot thumb`.
+The switch and the knob keep their look. For another one, write a widget with `behavior toggle`, and in it a `slot track` with a `slot thumb`.
 
 <!-- line Toolbar -->
 A row of tools, as over a text editor or a painting: buttons, a switch,
@@ -1044,12 +886,9 @@ The arrow is the file's own: gogo draws none. For rows from the code, write a `r
 A press on a row picks it, opens or closes it, and then raises `activate`. The events carry the row's key, not its number, which changes as a row above it opens. A Tree scrolls by itself: never put it in a `Scroll`.
 
 <!-- line View -->
-THE root keyword — a view file opens with it: this node is the screen.
-Children place freely (`halign`/`valign` + margins, no wrapper);
-injects `width=fill`, `height=fill` and a transparent background unless the
-file says otherwise (per axis). `background=`/`corner_radius=` draw the root
-plate; `padding` insets every declared child's placement and counts into the
-derived minimum.
+The page: every other box is inside it. A file that makes a page starts with `View`.
+
+It fills the window and has no color of its own. You place what is in it freely, with `halign=`, `valign=` and margins, and boxes may lie over each other. `padding=` keeps them away from the page's edges.
 
 ```gogo
 View settingsSheet {
@@ -1060,6 +899,8 @@ View settingsSheet {
     Button closeButton text="X", 44x44, halign=right, valign=top
 }
 ```
+
+`background=` and `corner_radius=` give the page a plate of its own.
 
 <!-- event activate -->
 When a box is pressed: a click, a tap, or Enter and Space while it has the keyboard. The press counts when it lifts on the box.
@@ -1310,7 +1151,7 @@ View debugPage {
 A Scroll's `allow=` is another word: which ways it scrolls.
 
 <!-- line and, state and -->
-The joining connective: `and` runs this anim step TOGETHER with the previous one — same start. A run of `and`-joined steps is a CLUSTER; a following `then` waits for every end in it. The first step of a chain stands alone (nothing before it to join), and a second step with no connective is an error — sequencing is always written, never defaulted.
+In an `anim`: starts this step together with the one before it. `then` starts it after that one instead. The first step has neither, and each later one needs one of the two.
 
 ```gogo
 anim appear {
@@ -1323,11 +1164,13 @@ Panel card background=panel, padding=10, on:show=play(appear) {
 }
 ```
 
+A `then` after some `and`s waits for all of them.
+
 <!-- line anim, state anim -->
-Transient choreography on the motion channel (`translate`/`scale`/`rotate`/`opacity` + animatable props). An anim is a CHAIN of steps: property lines, `group { }`, `play <anim>`, `each ... { }` and `delay=` pauses. Every step after the first says when it runs — `and` (with the previous step) or `then` (after it) — or, on a `group`, carries `after=<group>` instead (on any other step `after=` is G0062). Play with `Runtime::play` from code, `on:show=play(x)` or a transition's `anim=`.
+A movement that plays and is over. Each step says what moves, `from=` where, `to=` where, and for how long. `and` starts a step together with the one before it, `then` after it.
 
 ```gogo
-// sidebar floats in and content fades in, then the title pops
+// the side pane comes in and the content appears, then the title grows a little
 anim appear {
     sidebar.translate.x from=-60, to=0, duration=0.5, easing=cubic_out
     and  content.opacity from=0,   to=1, duration=0.5
@@ -1341,12 +1184,16 @@ Row strip spacing=8, on:show=play(appear) {
 }
 ```
 
+**To play it**: `on:show=play(appear)` as the page shows, `on:activate=play(nudge)` at a press, `anim=` in a `transition` as a state changes, or `Runtime::play` from code.
+
+`each .MenuButton` moves every box with that style, one after the other:
+
 ```gogo
-// staggered menu entrance: slide in, springy settle, then a little pop
+// each button slides in, a little too far and back, then grows a little
 style MenuButton min_width=160, min_height=48
 anim enter duration_each=0.4 {
     each .MenuButton stagger_by=0.1 {
-        translate.x from=140, to=0, easing=back_out   // settle = overshoot
+        translate.x from=140, to=0, easing=back_out   // too far, and back
         and opacity from=0,   to=1
         then scale.x to=1.05, duration=0.08, autoreverse=true
     }
@@ -1358,25 +1205,23 @@ Column menu spacing=12, on:show=play(enter) {
 }
 ```
 
+`autoreverse=true` goes there and back:
+
 ```gogo
-// attention pulse — autoreverse comes back to rest
+// a button that asks to be seen
 anim nudge {
     saveButton.scale to=1.1, duration=0.12, autoreverse=true
 }
 Button saveButton text="Save", on:activate=play(nudge)
 ```
 
-An `anim` beside the body of a `widget` is copied for every instance: `play(x)` in the body plays the copy of the instance the node is in, and code plays one instance's copy with `Runtime::play_in(page, &NAMES.<instance>, <Widget>Anim::<Name>, …)`.
-
-The anim header carries playback (`repeat=forever`, `speed=`) and honestly-named defaults: `duration_each=` is EVERY step's default duration (the word says per-step — a `then`-chain can't make it lie), `easing=` and `autoreverse=true` distribute the same way, and a line's own words always win, through any depth of `group`s. The Main Menu example (the `_example-mainmenu` card) is the staggered entrance as a complete screen.
+- **What can move**: the place (`translate`), the size (`scale`), the turn (`rotate`), `opacity`, and the numbers and colors of a box.
+- **On the `anim` line**, for all steps: `duration_each=`, `easing=`, `autoreverse=true`. What a step says itself counts more. `repeat=forever` and `speed=` are for the whole.
+- **More steps**: `group { }` holds some that belong together, `play other` plays another anim, `delay=` waits.
+- **In a widget** each one placed has its own: `play(x)` in it plays that one, `Runtime::play_in` does it from code.
 
 <!-- line any, state any -->
-The `transition` wildcard — one side of a rule: `any -> held` times
-every entry into held, `held -> any` every exit, and a bare
-`transition duration=…` is `any -> any`, the default for every change.
-Specificity: exact pair, then entering (`any -> X`), then leaving
-(`X -> any`), then bare. `any` is never a pose — poses are declared with
-`arrangement`.
+In a `transition`: every state. `any -> held` is for each way into `held`, `held -> any` for each way out of it. A `transition` with no arrow is for every change.
 
 ```gogo
 style Springy min_width=88, min_height=36 {
@@ -1387,23 +1232,10 @@ style Springy min_width=88, min_height=36 {
 Button pushButton .Springy text="Push"
 ```
 
-<!-- line arrangement, state arrangement -->
-Declares one named configuration of the view (drawer open, toolbar
-expanded). Responses live in top-level `when <name> { }` blocks — dotted
-`node.prop` pairs. Margin overlays need free (`Layers`) children; size
-keys (`width`/`height`/`min_width`/`min_height`) pose ANY child and
-behave exactly as if the file had declared them, for as long as the
-block applies — a declared `min_width` floor still clamps every posed
-width (D249). Timing comes from `transition` rules; flip with `go(name)`,
-`toggle(name)` (between the arrangement and base — the disclosure button)
-or `Runtime::go` from code. `base` is the predeclared declarations.
+Where more than one fits, the most exact counts: `hovered -> held` before `any -> held`, that before `held -> any`, and the one with no arrow last.
 
-An arrangement NO `transition` rule times changes instantly. Its `when`
-blocks may also re-anchor (`halign`/`valign`) and move seats
-(`x.seat = <seatName>`), like a screen `when` — timed or not: under a
-timed arrangement the box glides to its new anchor or its seat over the
-rule's duration (the Godot addon refused both; the Rust crate accepts
-them on purpose).
+<!-- line arrangement, state arrangement -->
+A name for another way that the page can be: a drawer open, a toolbar large. `when <name>` at the top of the file says what is different then, by box and property.
 
 ```gogo
 arrangement expanded
@@ -1419,11 +1251,11 @@ Layers stage width=220, height=160 {
 }
 ```
 
-Inside a `widget` body the word declares an arrangement of
-that widget. Each instance is in its own: `when name` in the body
-answers it, `go(name)` in the body sets it for the instance the tapped
-node is in, and code sets it with `Runtime::go_in`. A tap on the left
-drawer below opens the left one only.
+- **To change to it**: `go(name)` at a press, `toggle(name)` for there and back, `Runtime::go` from code. `base` is the page as it is written.
+- **A `transition`** says how long the change takes. Without one it happens at once.
+- **What can change**: the size of any box, the margins, `halign=` and `valign=` of a box in a `Layers` or a `View`, and where a box is (`seat`). `min_width=` holds in it too.
+
+In a widget, each one placed has its own. A tap on the left drawer opens the left one alone. From code: `Runtime::go_in`.
 
 ```gogo
 widget Drawer {
@@ -1442,9 +1274,7 @@ Row drawers spacing=12, halign=center, valign=top {
 ```
 
 <!-- line as, state as -->
-The `repeat` rename clause — declares the item binding, sigil and all
-(like every `$` introduction). Omitted, the binding is `$item` (defined
-sugar). Keyword-anchored and comma-free; `as` comes before `by`.
+Gives the item of a `repeat` a name of its own, in place of `$item`. It stands before `by`.
 
 ```gogo
 Column {
@@ -1456,9 +1286,7 @@ Column {
 }
 ```
 
-Rename when `$item` would shadow a theme value or widget param in scope
-(that collision is a build error pointing here), or for readability in
-bigger templates.
+It reads better in a long row, and is needed where the file has another `$item`.
 
 <!-- line atlas, state atlas, line slice -->
 One picture file that holds many small ones: a sheet of icons, of stickers. The picture is read once, however many of its parts show.
@@ -1482,12 +1310,7 @@ View page {
 `from="res://art/ui.json"` in place of `source=` takes the list that a packing program wrote. `edge=12` keeps the outer 12 pixels as they are when the picture is stretched: a frame, a speech bubble.
 
 <!-- line base, state base -->
-The predeclared resting arrangement: the declarations THEMSELVES. It needs
-no `when` — every `when <pose>` override tweens home when the view returns
-to base (`go(base)`, or `toggle(pose)` coming back). As a `transition`
-endpoint it names one direction of a flip: `base -> expanded` times
-leaving rest, and the way home takes the same timing unless a rule of its
-own (`expanded -> base`) times it.
+The page as it is written, with no arrangement on. `go(base)` goes back to it, and so does the second press of a `toggle(name)`.
 
 ```gogo
 arrangement expanded
@@ -1504,10 +1327,10 @@ Layers stage width=220, height=160 {
 }
 ```
 
+In a `transition`, `base -> expanded` is for the way there. The way back takes the same time, unless `expanded -> base` says another.
+
 <!-- line behavior, state behavior -->
-In a widget: names the INPUT BEHAVIOR that answers every instance — the
-runtime routes the finger, the keys and the wheel to it and takes back
-one value write per event.
+In a widget: what a drag, the keys and the mouse's wheel do to its value. gogo has two, `slider` and `toggle`.
 
 ```gogo partial
 widget Switch $value=0, $min=0, $max=1 {
@@ -1520,33 +1343,15 @@ widget Vol $value=5, $min=0, $max=10, $step=0 {
 }
 ```
 
-`by $value in $min..$max` is spelled in full; `step=` (0 = continuous)
-and `key_unit=` (a continuous slider's key/wheel step — `5%` of the range
-or a value amount) are the words. The behaviors gogo ships: `slider`
-(press-jump, drag over the `track` slot, arrows/Home/End/wheel step) and
-`toggle` (a tap glides to the other end, a drag settles nearest, Enter and
-Space flip; reads `slot track` and `slot thumb`). A host adds its own in
-Rust: a type implementing `gogo_ui::Behavior` with a `BehaviorSpec` (the
-name, the slots it reads, the key groups it owns), named to the compiler
-(`CompileOptions::behaviors`) and seated on the page's `Input`
-(`input.register`).
-
-The runtime owns the law around any behavior — `held`, `press` before
-the first write, `edit` per changed write, `change` on a changed release,
-restore on cancel, `release` after the commit (once per press, a
-cancelled drag included), `selected` derived from the value when
-declared, direct writes while held and a glide by the `transition` rule
-otherwise — so a behavior is only pointer math and never sees nodes.
-Those events are the body root's: `on:change=emit(value_changed)` there
-raises a signal of the widget. One `behavior` line per widget; an unknown
-name lists the behaviors the build knows; a `keys` claim on a group the
-behavior owns refuses (G0082).
+- **`slider`**: a press or a drag on its `slot track` moves the value. The arrows, Home, End and the wheel step it.
+- **`toggle`**: a tap, Enter or Space takes it to its other end, a drag to the end that is nearer. In it stand a `slot track` and a `slot thumb`.
+- **`by $value in $min..$max`** says which value it moves, and from where to where. With `step=` it takes only those steps. Without it, `key_unit=` is how far a key goes: a number, or `5%` of the way.
+- **The box of the widget hears it**: `on:edit=` during the drag, `on:change=` when it is let go at another value, `on:press=` and `on:release=` at the start and the end. `on:change=emit(value_changed)` tells the page.
+- **States**: `held` holds during the drag. With `selected` in `state_builtin`, that holds while the value is past the middle.
+- **One of your own**: a Rust type that is a `gogo_ui::Behavior`, named to the build (`CompileOptions::behaviors`) and given to the page's `Input` (`input.register`).
 
 <!-- line by, state by -->
-The `repeat` identity clause. With it, items reconcile by key: reorder,
-insert and remove keep per-item state attached to the right items. A
-repeat with no `by` is the counted form: code shows the first N rows with
-`Runtime::set_count` and fills them itself.
+What tells the items of a `repeat` apart. With it, a row keeps what it has when the items are sorted, added or taken out: its pick, what is typed in it.
 
 ```gogo
 Column {
@@ -1557,18 +1362,12 @@ Column {
 }
 ```
 
-The path starts at the item binding (pure by grammar — no calls, operators
-or literals; a dotted path such as `$item.meta.uuid` names ONE field,
-`meta.uuid`, because an item is a flat record; bare `by $item` = the item
-IS its key), so every keyed repeat line shows its binding at least once.
-Keys must be String or int; duplicates refuse the whole assignment,
-loudly, and the last good items stay live.
+- The key is a text or a whole number. `by $item` takes the item itself. `$item.meta.uuid` is one field, with the name `meta.uuid`.
+- Two items with the same key: nothing changes, and `set_items` returns the error.
+- Without `by`, code says how many rows there are (`Runtime::set_count`) and fills them itself.
 
 <!-- line choice, state choice -->
-The one-of-N scope: erased at build (children parent flat), every `Radio`
-inside joins one exclusive group — nesting layout works. `value=` picks
-the initial Radio by name; the group reports the chosen Radio, as the
-choice's enum in code (`Size::Large`).
+Radios of which one is picked. Put them into rows and columns as you like: all in the `choice` are one group.
 
 ```gogo
 Column pickHost spacing=4 {
@@ -1579,10 +1378,10 @@ Column pickHost spacing=4 {
         }
     }
 }
-// a Change event carries the picked Radio's place; the handler is `size`
-// (or on:change=Handler) and carries the pick: Handler::Size(Size::Large)
-// on:change lives on the GROUP — a Radio inside refuses it
+// in code: Handler::Size(Size::Large)
 ```
+
+`value=` is the one picked at first. The code hears the pick by the names of both: `Handler::Size(Size::Large)`.
 
 <!-- line code, state code -->
 The Rust struct behind each of these widgets, by its full path. The widget's `on:` lines then name handlers of that struct, not of the page, and the struct raises the widget's signals.
@@ -1605,16 +1404,14 @@ View counterPage {
 The build writes `StepperHandler`, `StepperSignal` and `StepperNames` for it. The struct implements `Widget`: `new` with its names, `handle` for its handlers. A placement needs a name (`count`): the page keeps the struct in a field of that name.
 
 <!-- line control, state control -->
-RETIRED — `control` is gone (G5006). gogo has one word, `widget`, and a
-widget takes input by its own lines: `behavior`, `state_builtin`,
-`state`, `keys`.
+Gone: gogo has one word, `widget`. A widget that is dragged or pressed says so with `behavior`, `state_builtin`, `state` and `keys`.
 
 ```gogo
 widget Fader $value=0, $min=0, $max=100, $step=0 {
     behavior slider by $value in $min..$max, step=$step
-    state_builtin hovered, focused, disabled, held   // held: the drag IS a press
+    state_builtin hovered, focused, disabled, held   // held: during the drag
     signal value_changed(f64), drag_started, drag_ended
-    transition duration=0.12, easing=cubic_out       // default feel
+    transition duration=0.12, easing=cubic_out
 
     Layers on:change=emit(value_changed), on:press=emit(drag_started),
         on:release=emit(drag_ended) {
@@ -1629,17 +1426,10 @@ widget Fader $value=0, $min=0, $max=100, $step=0 {
 Fader gain value=25, on:value_changed=GainChanged
 ```
 
-The behavior takes the finger on the whole body and moves `$value`. Its
-events are the body root's: `press` when a drag begins, `edit` for each
-changed value, `change` once on the release when the value differs, and
-`release` last, once per press, a cancelled drag included. A widget can
-take its input in code instead: a `code` line, `on:pointer=<Handler>` on
-a node in its body, and `keys`.
+A widget's own Rust can hear the mouse and the finger instead: write a `code` line, `on:pointer=` on a box in it, and `keys`.
 
 <!-- line disabled, state disabled -->
-Holds while the node is disabled (`disabled=true`): it stops
-receiving input, and the `when disabled` response
-styles the grayed-out look. Flip it from code to gate actions.
+While the box can't be used, because of `disabled=true`. It hears no press and no key. `when disabled` is how it looks then.
 
 ```gogo
 style Dimmy min_width=88, min_height=36 {
@@ -1651,16 +1441,10 @@ Row spacing=8 {
 }
 ```
 
+Code turns it on and off.
+
 <!-- line each, state each -->
-Wearer fan-out inside an `anim`: `each <node|.Style|self>` names who its
-step chain drives — every wearer of a style gets its own copy (in file
-order: a wearer before the wearers inside it), shifted by `stagger_by=N`.
-Lines inside an each are BARE (the
-each names the target; prefixing errors). With `stagger_by` > 0 the
-each's length depends on how many wearers it finds at play time, so
-nothing may sequence AFTER it — keep it the tail of its chain. The Main
-Menu example (the `_example-mainmenu` card) adds a `then` pop for a
-settle-then-pop entrance.
+In an `anim`: one movement for many boxes. `each .Chip` is every box with that style, in the order of the file. `stagger_by=` is how much later each one starts than the one before it.
 
 ```gogo
 style Chip min_height=28
@@ -1679,11 +1463,10 @@ Row spacing=6, on:show=play(wave) {
 }
 ```
 
+The lines in it name no box: `each` did. Write an `each` with `stagger_by=` as the last step. How long it takes depends on how many boxes there are, so nothing can follow it.
+
 <!-- line emit, state emit -->
-Inside a widget, `on:<event>=emit(<signal>)` raises one of the widget's
-signals (its `signal` line declares them). The line that places the
-widget wires the signal: to the page's handler (`on:saved=Save`), or on
-to a signal of the widget around it (`on:saved=emit(saved)`).
+In a widget: raises one of its signals. `on:activate=emit(saved)` tells it to whatever the widget is in, which hears it with `on:saved=`. That is the page, or another widget that passes it on.
 
 ```gogo
 widget EditBar {
@@ -1696,7 +1479,7 @@ widget EditBar {
 widget Editor {
     signal saved
     Column {
-        EditBar tools on:saved=emit(saved)   // passed on as the Editor's own
+        EditBar tools on:saved=emit(saved)   // the Editor passes it on
         Label text="Draft"
     }
 }
@@ -1704,21 +1487,12 @@ widget Editor {
 Editor editor on:saved=Save
 ```
 
-`emit` takes the signal's name alone. A signal with a value takes it
-from the event (the `signal` card says which). In a widget with a `code`
-line, a node's `emit` goes straight out to the placement, past the code;
-the code's handlers are the lines that name one (`on:activate=StepUp`).
-
-On a page there is no widget around a node: write the handler's name,
-`on:activate=Save`. `emit` there is refused (G5014).
+- The widget names the signal on its `signal` line. A signal with a value takes it from the event.
+- In a widget with a `code` line, `emit` goes past the code. A line that names a handler (`on:activate=StepUp`) goes to it.
+- On a page there is no widget around the box: write the handler's name, `on:activate=Save`.
 
 <!-- line empty, state empty -->
-A `repeat`'s zero-items content — shown iff the collection is empty (the
-initial state included, before the first `set_items`). A plain repeat may
-leave it out; a `List` must have one, on the List's body (G9016). Write
-it FIRST in the body: the base case reads before the per-item case, and
-everything after it is per-item. Genuinely nothing to show? A literal
-`empty { }` says so explicitly.
+What shows while a `repeat` has no rows, also at the start, before the code gave any. Write it first in the `repeat`.
 
 ```gogo
 Column {
@@ -1731,21 +1505,14 @@ Column {
 }
 ```
 
-It replaces only the repeat's own expansion — static siblings (headers,
-footers) stay regardless. A block, not a `when`: it swaps structure, which
-property overlays can't.
+What is beside the `repeat` stays, such as a title. A `List` must have an `empty`, beside its `repeat` and not in it. `empty { }` says that nothing shows.
 
 <!-- line focus_within, state focus_within -->
-True while the focus is on this node or anywhere inside it (CSS
-`:focus_within`, WPF `IsKeyboardFocusWithin`). The game-menu staple: the
-thing that HOLDS focus is a leaf (a slider, a button), but the thing that
-should LIGHT UP is the container around it — the settings row, the active
-pane, the shop card. Same visible-focus flavor as `focused`: key-driven
-focus lights it, a tap into a descendant parks silently.
+While the keyboard is on this box or on anything in it. On a page of settings the slider has the keyboard, and its whole row lights up.
 
 ```gogo
-// controller settings menu: D-pad up/down moves between rows, left/right
-// drives the slider INSIDE the row — the whole row highlights.
+// a page of settings: Up and Down go from row to row, Left and Right move
+// the slider in the row, and the whole row lights up
 style SettingsRow padding=8, corner_radius=4 {
     transition duration=0.08
     when focus_within background=#FFFFFF1E
@@ -1766,9 +1533,7 @@ Column spacing=2 {
 }
 ```
 
-Also the two-pane pattern: inventory + chest side by side, the pane whose
-descendant holds focus brightens so the player knows where the D-pad
-acts (`when` recolors — a border change is a second Panel state away):
+With two panes, the one the person works in can be lighter:
 
 ```gogo
 style ActivePane border_thickness=1, border_color=#FFFFFF30, background=#00000000 {
@@ -1776,24 +1541,13 @@ style ActivePane border_thickness=1, border_color=#FFFFFF30, background=#0000000
 }
 ```
 
-Priority: `focus_within` ranks below every other state — it is ambience,
-input feedback layers on top.
+It shows after a key, not after a press. Every other state of the box counts more.
 
 <!-- line focused, state focused -->
-Holds while the node has focus AND an indicator is warranted (D129):
-focus arrived by keyboard, or a key was pressed while focused — a
-tap/click moves focus *without showing it*, so no ring or shade is left
-standing after every touch. Text fields are the exception: a clicked
-`Input` always indicates (the caret is coming). This is the CSS
-`:focus-visible` model with the short name — there is no separate raw
-spelling; code asks `Input::focused()` which node holds focus.
-
-Buttons ship a default: a ring that shows only while `focused` holds.
-Authoring `when focused` replaces that default — your response IS the
-focus look.
+While the keyboard is on the box, after Tab or an arrow. A press puts it there too but shows nothing, so no ring stays behind after a click. A text field always shows it.
 
 ```gogo
-// keyboard menu: the focused entry pops, WP-style — replaces the ring
+// a menu: the row the keyboard is on is larger, in place of the ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
     when focused background=accent/0.3, scale=1.05
@@ -1805,34 +1559,27 @@ Column spacing=8 {
 }
 ```
 
-The container flavor is `focus_within` — the row/pane lights while the
-focus is anywhere inside it.
+A Button has a ring by itself. A `when focused` of yours takes its place. To light up the row around a control, take `focus_within`.
+
+From code, `Input::focused()` says which box has the keyboard.
 
 <!-- line gap, state gap -->
-Space in a `Row`/`Column` stack — a lowercase structure word, never named.
-Space you must style or animate is a layout element (use a real node).
+Room at one place of a `Row` or a `Column`. A number is that much room. `fill` is all that is left: it pushes what follows to the far end.
 
 ```gogo
 Column {
     Label a text="above", font_size=14
-    gap 12        // fixed epx along the stack's axis
+    gap 12        // this much
     Label b text="below", font_size=14
-    gap fill      // elastic: pushes what follows to the far end
+    gap fill      // all that is left: OK goes to the bottom
     Button okButton text="OK"
 }
 ```
 
-<!-- line go, state go -->
-`on:<event>=go(arrangementName)` flips the view's arrangement — `go(base)`
-returns home. The flip tweens with the matching `transition` rule, and the
-active pose re-asserts on rotation and hot reload. From code:
-`Runtime::go` (`rt.go(Arrangement::Expanded)`, the enum a build generates;
-`Runtime::go_id` on a page compiled while the program runs). One button
-that flips back AND forth is `toggle(name)`.
+It draws nothing and has no name. For room with a look, take a box.
 
-Written in the body of a `widget` that declares `arrangement` lines of
-its own, `go(name)` sets that widget's arrangement for the instance the
-node is in, and `go(base)` puts that instance back with none on.
+<!-- line go, state go -->
+At a press, or another event: changes the page to an `arrangement`. `go(base)` goes back. A `transition` says how long it takes.
 
 ```gogo
 arrangement expanded
@@ -1848,21 +1595,10 @@ Layers stage width=220, height=160 {
 }
 ```
 
+For there and back with one button take `toggle(name)`. From code it is `Runtime::go`. In a widget that has arrangements of its own, it changes the widget that the box is in.
+
 <!-- line group, state group -->
-An anim step block with two jobs, neither of them sequencing: it DISTRIBUTES step words (`duration_each=`, `easing=`, `autoreverse=`) to the chain inside — a line resolves each word from the nearest enclosing scope that sets it (anim header included), a line's own always winning — and it CARRIES the name `after=` references. `duration_each` says what it means: each step's default, never the group's total. Names are opt-in: only a referenced group needs one. A group contains its own `and`/`then` chain; several properties running together is a chain of `and`s, never a bare block.
-
-What a property line can drive:
-
-| target | drives |
-|---|---|
-| `translate.x` / `translate.y` | visual offset in epx, one axis per line |
-| `scale` | uniform scale from the center |
-| `scale.x` / `scale.y` | one-axis scale |
-| `rotate` | degrees, around the center |
-| `opacity` | whole-node fade, 0..1 |
-| `background`, `font_color`, … | the words a `transition` rule can time: the color words (whole, or `.a` for the alpha alone), `corner_radius`, `border_thickness`, `font_size`, a Gradient's `angle` and its live stops, and `width`, `height`, `min_width`, `min_height`, the `margin_*` and the `padding_*` sides (these move the box, which is laid out again on every frame). Not every number: `spacing=` is refused (G0063) |
-
-An anim line on a size, a margin or a padding (`card.width to=200`) moves the box itself, and the box and what is around it are laid out again on every frame of the play. Where only the picture has to move, use `scale` or `translate`. A pose that changes and STAYS is arrangement + `when` + `transition` territory.
+In an `anim`: steps that belong together. What its line says is for each of them: `duration_each=`, `easing=`, `autoreverse=`. What a step says itself counts more. With a name, another group can start after it (`after=dim`).
 
 ```gogo
 anim open {
@@ -1877,14 +1613,24 @@ Layers stage width=200, height=120, on:show=play(open) {
 }
 ```
 
+`duration_each=` is how long each step takes, not all of them. The steps in a group need their `and` or `then` too.
+
+What a step can move:
+
+| Word | What moves |
+|---|---|
+| `translate.x`, `translate.y` | where the box is drawn, to the right and down |
+| `scale`, `scale.x`, `scale.y` | how large it is drawn |
+| `rotate` | how far it is turned, in degrees |
+| `opacity` | how solid it is, from 0 to 1 |
+| `background`, `font_color` and the other colors | the color, or how solid it is alone: `background.a` |
+| `corner_radius`, `border_thickness`, `font_size`, a Gradient's `angle` and `stops` | that number, those colors |
+| `width`, `height`, `min_width`, `min_height`, each side's margin and padding | the box itself |
+
+The last row lays the page out again at every frame. Where only the look has to move, take `scale` or `translate`. For a change that stays, take an `arrangement`.
+
 <!-- line held, state held -->
-Holds while the pointer or finger is DOWN on the node — momentary input
-feedback (a quick tap is a brief flash). A look that should stick is
-`selected` or an arrangement. Time it with `transition` rules; motion words
-(`scale=`, `translate.x=`, `rotate=`) are legal standing responses.
-Press surfaces only: the Button family, a `List` row's `ListItem` root,
-`Slider` and `Toggle` (their drag IS the press — no separate word), and
-composites that declare `state_builtin held`.
+While the mouse or a finger is down on the box. `when held` is how it looks then.
 
 ```gogo
 style Pressy min_width=88, min_height=36 {
@@ -1895,10 +1641,10 @@ style Pressy min_width=88, min_height=36 {
 Button tryButton .Pressy text="Press me"
 ```
 
+It is for what can be pressed: a Button and its like, a Slider and a Toggle during their drag, a row of a List, and a widget with `state_builtin held`. For a look that stays take `selected`.
+
 <!-- line hovered, state hovered -->
-Holds while the mouse is OVER the node — desktop-only feedback: touch
-has no hover, so never hide functionality behind it; treat it as polish on
-top of a look that works without it.
+While the mouse is over the box. A finger never is, so let nothing depend on it.
 
 ```gogo
 style Hovery min_width=88, min_height=36 {
@@ -1909,10 +1655,7 @@ Button overButton .Hovery text="Hover me"
 ```
 
 <!-- line key, state key -->
-A keyframe inside a braced property line: `key t=<seconds>, v=<value>`
-with optional `easing=` (into this key) and `jump=true` (snap). Times are
-absolute from the line's start; the last key's `t=` is the line's
-duration; the same `t` twice makes a hard step.
+In an `anim`: the value at one moment. `t=` is the moment, in seconds from the start of the step, `v=` the value then, and `easing=` how it gets there. The last key ends the step.
 
 ```gogo
 anim bounce {
@@ -1924,6 +1667,8 @@ anim bounce {
 }
 Circle dot width=24, height=24, color=accent, on:show=play(bounce)
 ```
+
+`jump=true` gets there at once. Two keys with the same `t=` do so too.
 
 <!-- line keys, state keys -->
 In a widget that takes input: the groups of keys it hears while it has the keyboard. The groups are `arrows`, `home_end`, `enter` and `space`. Each press comes as `on:key=` on the widget's box.
@@ -1942,11 +1687,7 @@ Stepper count on:stepped=CountStepped
 Tab is never one of them: it is the way out of the widget. A widget with a `behavior slider` or `behavior toggle` has that behavior's keys already. A `MenuItem`'s `keys=` is another word: the keys that do the same as a press on the item.
 
 <!-- line layout, state layout -->
-Picks a `List`'s items panel — how the rows arrange. A closed set, each
-mode owning its scroll axis and cursor keys; the block's props style the
-panel itself (`spacing=` here is ROW spacing, separate from the List's
-statics spacing). An inventory bag — items wrap into a grid, arrows walk
-it in 2D, taps select:
+How the rows of a List lie. What its line says is for the rows alone: `spacing=` is the room between them.
 
 ```gogo
 List bag select=one {
@@ -1965,19 +1706,14 @@ List bag select=one {
 }
 ```
 
-`Runtime::set_items` fills `loot`; a `Change` event on `bag` reports a
-pick — the List's surface is unchanged by the panel choice.
+| Word | How the rows lie | The List scrolls |
+|---|---|---|
+| `layout Column` | one below the other, as without the block | down |
+| `layout Row` | side by side | sideways |
+| `layout Flow` | side by side, then on in the next row | down |
+| `layout Tiles` | in `cols=` columns that are all as wide | down |
 
-| panel | rows | scrolls | arrows |
-|---|---|---|---|
-| `Column` | top-to-bottom — the default, no block needed | vertically | up/down |
-| `Row` | left-to-right (a strip) | horizontally | left/right |
-| `Flow` | wrap to the next line | vertically | geometric (2D) |
-| `Tiles` | unit-lattice mosaic (`cols=`) | vertically | geometric (2D) |
-
-The block holds exactly the List's one `repeat`; statics and `empty` sit
-on the List body beside it (G9017 fences misuse). Under `layout Row` the
-content-following words transpose: `width=hug` + `max_width=`.
+The arrow keys go the way the rows lie. In the block stands the `repeat` alone: `empty` and all else stand beside the block. With `layout Row`, `width=hug` makes the List as wide as its rows, up to `max_width=`.
 
 <!-- line menu_opened, state menu_opened -->
 The state of the box whose `Menu` is open: the row that was clicked, so the person sees what the menu is about. With no `when menu_opened`, gogo draws a line in the accent color around it.
@@ -2030,7 +1766,7 @@ page {
 - `backdrop` draws the page over the program's backdrop page, which stays still while this one slides. `backdrop in=stage` shows it in the box `stage` alone.
 
 <!-- line play, state play -->
-One word, two registers. As a trigger value, `on:<event>=play(animName)` runs an anim when the event fires — no host handler needed; `on:show`/`on:hide` are the visibility pair (show also plays when the node starts out visible, hide plays first and hides on finish); from code it's `Runtime::play`. As an anim STEP, `play <name>` runs another anim inline — a parallel arm gets internal sequence without nesting blocks. The played anim's internal names stay its own (never reachable from the caller), a `repeat=forever` anim can't be a step (it never completes), and its `speed=` is folded in.
+At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. As a step of an anim, `play badgeIntro` plays another one in it.
 
 ```gogo
 anim badgeIntro {
@@ -2050,16 +1786,9 @@ Layers stage width=240, height=100, on:show=play(panelOpen) {
 }
 ```
 
-**Stopping from code.** `Runtime::stop` ends the anim without playing it
-out — it is not reported as finished (`Runtime::take_finished`) — and,
-with `restore = true`, puts every property it animated back to what the
-file says without the anim: the declared value, or the `when` value
-holding at the time, or a finished anim's end pose the play started from
-(that is a standing value the author chose, so it stays). With
-`restore = false` the values stay where the stop found them.
-`Runtime::is_playing`
-asks. One property has one writer: while an anim plays it owns what it
-animates; when it ends its end pose stands until the next writer.
+An anim with `repeat=forever` can't be a step: it never ends.
+
+**From code**: `Runtime::play`, `Runtime::is_playing`, `Runtime::stop`. With `restore = true`, `stop` puts everything back as it is without the anim. With `false` it stays where it was. An anim that ends by itself leaves everything where it ended.
 
 ```gogo
 anim pulse repeat=forever {
@@ -2073,23 +1802,12 @@ Layers stage2 width=120, height=60 {
         Circle dot width=24, height=24, color=accent, halign=center, valign=center
     }
 }
-// code:  play `pulse`   the dot breathes 1 -> 1.2 -> 1 ...
-//        stop `pulse`   back to scale 1 — declared, nothing held
-//   (with the button held, `when held scale=0.9` is what the file says:
-//   the dot lands on 0.9, not on 1)
+// code plays `pulse`: the dot grows to 1.2 and back, again and again
+// code stops it: the dot is at 1 again, or at 0.9 while it is held
 ```
 
 <!-- line repeat, state repeat -->
-N children from data — a lowercase structure word that draws nothing and
-takes no room: the rows lay out as children of the repeat's parent (a
-`Column`'s spacing spaces them). The collection arrives from code through
-the repeat's node, found by its NAME; each assignment reconciles by key —
-a kept key keeps its row, changed data is written onto that row, an
-absent key frees its row, order follows the collection.
-
-Default binding — the item is `$item`, `by` keys it, and the `empty`
-block is the zero-items screen (a plain repeat may leave it out; a
-literal `empty { }` is legal: "considered, show nothing"):
+Makes what is in it once for each item that the code gives. `$item` is the item, and `by $item.id` is what tells the items apart. The rows are boxes of what is around the `repeat`: in a `Column` they go down.
 
 ```gogo
 Column spacing=8 {
@@ -2101,8 +1819,7 @@ Column spacing=8 {
 }
 ```
 
-`as` renames the binding — for readability, or when `$item` would shadow a
-theme value or widget param in scope:
+`as $brush` gives the item another name. It reads better, and is needed where `$item` is taken.
 
 ```gogo
 Column spacing=4 {
@@ -2114,9 +1831,7 @@ Column spacing=4 {
 }
 ```
 
-**To wire it up**, code hands the repeat its collection by the repeat's
-node (`page.find("brushes")`, or the generated `NAMES.brushes`), every
-time the collection changes. An item is a record of named fields:
+**In code**, give the `repeat` all of its items each time one changes, by its name (`NAMES.tasks`). An item is a record of fields. A row whose key is still there keeps its box, with the new data on it.
 
 ```rust
 fn task(id: i64, title: &str, done: bool) -> Item {
@@ -2125,29 +1840,16 @@ fn task(id: i64, title: &str, done: bool) -> Item {
 ```
 
 ```rust
-    // The whole collection, every time it changes. Rows are matched by
-    // key: a kept key keeps its row.
     host.rt.set_items(&mut host.page, tasks, &[task(1, "Buy milk", false), task(2, "Call mom", true)]).expect("two rows with different keys");
 ```
 
-An event from inside a row carries the node it happened on, and
-`Runtime::item_key(&page, ev.node)` is the key of the row around it. A
-handler written in the row carries the row's place first:
-`on:activate=CellPicked` gives `Handler::CellPicked(row)`.
-
-`by` makes the repeat keyed — String or int keys; a duplicate key refuses
-the whole assignment and the last good items stay live. A repeat with no
-`by` is the counted form: code shows the first N rows with
-`Runtime::set_count` and fills them itself (`capacity=` reserves rows up
-front). Names inside the body are per-item local.
-
-When the items need SELECTION (selected rows, a keyboard cursor,
-activation) or SCROLLING, put the repeat inside a `List` instead of a
-`Column` — there the row template's root must be a `ListItem`.
+- **An event in a row** tells which row: `on:activate=CellPicked` gives `Handler::CellPicked(row)`, and `Runtime::item_key(&page, event.node)` is its key.
+- **Two items with the same key**: nothing changes, and `set_items` returns the error.
+- **Without `by`**, code says how many rows there are (`Runtime::set_count`) and fills them itself.
+- **For rows to pick, or that scroll**, put the `repeat` in a `List`, with a `ListItem` in it.
 
 <!-- line row, state row -->
-One Grid row — a lowercase structure word (never named; in the built page it is a plain `row` node between the Grid and its cells).
-Cells walk the `cols=` signature left to right; `height=` goes on the row.
+One row of a `Grid`. Its boxes go into the columns of `cols=`, from left to right. `height=` is how high the row is.
 
 ```gogo
 Grid cols=[hug, fill] {
@@ -2157,27 +1859,17 @@ Grid cols=[hug, fill] {
 ```
 
 <!-- line screen, state screen, state screen.portrait, state screen.landscape, state screen.portraitSmall, state screen.portraitMedium, state screen.portraitLarge, state screen.landscapeSmall, state screen.lotsOfSpace -->
-Poses the view for the screen — two independent axes, one keyword:
+How the page is on another screen. You can ask two things:
 
-- **Size class** — `when screen.<class> { ... }`: how much room there is.
-  Five classes, fixed: `portraitSmall`, `portraitMedium`, `portraitLarge`,
-  `landscapeSmall`, `lotsOfSpace`.
-- **Orientation** — `when screen.portrait` / `when screen.landscape`
-  (D265): which way the screen runs (landscape = wider than tall). Two
-  values, fixed. A layout that asks "is it sideways?" keys the
-  orientation; enumerating the landscape-ish classes instead silently
-  catches big PORTRAIT tablets — `lotsOfSpace` covers both shapes.
-
-The host program names both whenever the screen changes size
-(`Runtime::set_screen`); nobody flips these from a button. No declaration
-line; an unknown name is a build error listing both vocabularies.
+- **Which way it stands**: `when screen.portrait`, higher than wide, or `when screen.landscape`.
+- **How much room there is**: `when screen.portraitSmall`, `portraitMedium`, `portraitLarge`, `landscapeSmall` or `lotsOfSpace`.
 
 ```gogo
 when screen.landscape {
-    optionsPane.halign = left    // a posed alignment replaces the declared
-    optionsPane.width = 280      // word only: declared margins and size stay
+    optionsPane.halign = left    // in place of what its own line says
+    optionsPane.width = 280      // all else stays as its line says
     optionsPane.margin_left = 60
-    hintLabel.opacity = 0.5      // style props flip through the states
+    hintLabel.opacity = 0.5
 }
 
 Layers stage {
@@ -2186,88 +1878,41 @@ Layers stage {
 }
 ```
 
-**One vocabulary per target (G3005).** A class and an orientation hold AT
-THE SAME TIME, so one property, one node's placement, or one seat move
-posed from both would be settled by file order alone, silently — that
-mix is a build error. Say the intersection with the composed spelling
-instead: `when screen.landscape screen.lotsOfSpace { ... }` (orientation
-first, class second) — one condition, active only while both hold.
+- **For "is it sideways?"** ask which way it stands: `lotsOfSpace` is a large tablet held either way.
+- **Both hold at once**, so one property can hang on one of them only. To ask for the two together: `when screen.landscape screen.lotsOfSpace`, which way first.
+- **Together with an arrangement**: `when expanded screen.landscapeSmall`, the arrangement first.
+- **Where two blocks set the same thing**, the one with more conditions counts, else the later one in the file.
+- **What can change**: how a box looks, the size of any box, its `halign=` and `valign=`, the margins of a box in a `Layers` or a `View`, and where a box is (`seat`). A `min_width=` on the box holds in it too.
+- **It changes at once**, as the window does. No `transition` applies.
+- **In a style or a box** it works too: `when screen.landscape opacity=0.5`.
 
-Independent of arrangements: a view can hold its expanded pose on a
-rotated screen. Where both re-pin the SAME node, each contested key goes
-to the block written LATER in the file (the two rank equal — one
-condition each) and the other pose keeps its keys — and closing the
-arrangement lands back on the screen pose, not on base. The whole rule:
-more conditions win (a composed pair beats any single), equal count →
-the later line in the file wins. Flips are instant by design (a rotation is the OS snapping
-the window; `transition` rules don't apply).
-
-A composed block holds only while BOTH its conditions do — `when expanded
-screen.landscapeSmall { ... }` (arrangement first; the second slot takes a
-class or an orientation), for a pose neither axis owns alone. It is more
-specific than either half, so its keys win; either half dropping releases
-it back to whichever single-axis pose still holds. Alignment keys are
-legal here and in a plain arrangement `when`, timed or not: where a
-`transition` rule times the arrangement, the box glides to its new anchor
-over the rule's duration (the Godot addon refused that as G3004; the Rust
-crate has no such error); the screen-first pair has no arrangement half
-and is always instant.
-
-A pose may also RESIZE any child — a `width`/`height`/`min_width`/
-`min_height` written here behaves exactly as if the file had declared it,
-for as long as the condition applies (D249), on flow and free children
-alike; a posed `width`/`height` on a fill child stops it taking the
-leftover, and the pose dropping restores the declared axis. A declared
-`min_width`/`min_height` floor still clamps every posed size, and a posed
-`min_*` replaces the declared floor. Margins on the children of a
-`Column`, `Row`, `Flow`, `Grid` or `Tiles` stay build errors (G1014): the
-parent seats its children. A posed alignment on a stack's child is
-legal: it moves the child across the stack.
-
-A `when` may also MOVE a node to a declared socket — `x.seat = sideSeat`
-(see the seat card) — the one response that reparents. Legal from screen
-whens, composed blocks and arrangement whens, timed or not (the Rust
-crate has no G3003: under a timed arrangement the box glides to its
-seat); `x.seat = home` sends it back while a more specific condition
-holds. Contested seats follow the same rule as placement keys above.
-
-The active class and orientation hold across a hot reload. A `screen.*`
-condition also works in a style and in a node's own block
-(`when screen.landscape opacity=0.5`), where it answers for that node.
+TurboDot tells gogo the screen's size. Another program does it with `Runtime::set_screen`.
 
 <!-- line script, state script -->
-RETIRED — the Godot addon's word: a widget's behavior was a GDScript file
-there. A widget names its input behavior with `behavior` now:
+Gone, with the Godot addon. `behavior` says what a drag does to a widget now.
 
 ```gogo partial
 widget Knob $value=0, $min=0, $max=1 {
-    behavior slider by $value in $min..$max   // or a behavior of your own
+    behavior slider by $value in $min..$max   // or one of your own
     ...
 }
 ```
 
-A `script` line is a build error pointing here (G0082); a widget that
-takes its input in code has a `code` line and writes
-`on:pointer=<Handler>` on a body node (plus `keys` for the groups it
-wants).
+A widget that hears the mouse in its own Rust has a `code` line, and `on:pointer=` on a box in it.
 
 <!-- line seat, state seat -->
-An empty socket a `when` can move a declared node into —
-`seat <name>` in the tree, `x.seat = <name>` in the response. Needed
-because a margin can't reparent: the seat is the declared landing spot, so
-the file tells the whole layout story (no code-behind RemoveChild/AddChild
-half).
+A place that another box can move to: a bar that is below on a phone and beside on a tablet. `seat sideSeat` keeps the place. `savedStack.seat = sideSeat` in a `when` moves the box there. When the `when` ends, the box goes back.
 
 ```gogo
 Row {
     Column mainColumn {
         Rectangle recents color=#444444FF, 36x180
-        // savedStack rests here, below the recents
+        // savedStack is here most of the time
         Column savedStack {
             Rectangle saved color=#888888FF, 36x36
         }
     }
-    seat sideSeat                    // the landscape home, beside them
+    seat sideSeat                    // its place on a wide screen
 }
 
 when screen.landscapeSmall {
@@ -2275,42 +1920,17 @@ when screen.landscapeSmall {
 }
 ```
 
-Rules (each one a build error when broken): a seat is EMPTY (its occupant
-is declared in its own resting home) and takes a name; size words on its
-line (`seat socket width=200`) size the socket, looks are refused —
-it hugs to zero alone, to the occupant's minimum when occupied, fitting
-the occupant to its full rect. A seat may sit under any parent, and so
-may the occupant's resting home (a `Layers` as well as a `Row`). One
-occupant per seat under one condition — two different arrangements are
-exclusive, so their claims may share a seat; an arrangement claim and a
-screen claim on one seat are legal too: while both hold, the later line
-in the file wins. One occupant's `.seat` claimed by a
-bare class `when` AND a bare orientation `when` refuses outright (G3005
-— both hold at once and a node sits in one seat; compose them instead).
-Gotcha: in a row with `spacing=N` an empty seat still costs ONE spacing
-gap — zero wide, but a child slot. Bare rows have no gap (D244), and a
-seat declared last leaves any gap trailing the visible content.
-
-A move is legal from every top-level `when`: `when screen.<class>` /
-`when screen.<orientation>`, the composed pairs
-(`when <arrangement> screen.<class or orientation>`,
-`when screen.<orientation> screen.<class>`), and a plain
-`when <arrangement>`, timed or not. The node changes parent at once;
-where a `transition` rule times the arrangement, its box glides from the
-old spot to the seat over the rule's duration (the Godot addon refused
-that with G3003; the Rust crate accepts it on purpose). Contested seats
-follow the placement rule: more conditions win (a composed pair over a
-single), equal count → the later line in the file. Dropping every
-condition returns the node to its declared home, parent AND position.
-Under a screen `when` or an untimed arrangement the move is instant; it
-re-asserts on hot reload, and a view built after the class or
-orientation was named starts seated.
+- Leave the seat empty, and write the box where it is most of the time.
+- An empty seat takes no room, but in a `Row` with `spacing=` it counts as one box more. A size on its line (`seat socket width=200`) keeps that room.
+- One box at a time can be in it.
+- The `when` is one at the top of the file: a screen's size, an arrangement, or both. Of two that hold, the one with more conditions counts, else the later line.
+- The box moves at once. With a `transition` for the arrangement it glides.
 
 ```gogo
-arrangement previewAbove             // no transition rule -> instant
+arrangement previewAbove
 
 when previewAbove {
-    ball.seat = aboveSeat            // the host-driven move, one line
+    ball.seat = aboveSeat
 }
 
 Row strip {
@@ -2321,18 +1941,16 @@ Row strip {
 }
 ```
 
-`x.seat = home` is the reserved target: sit at the declared home — parent
-and position — while THIS condition holds. Needed because a more specific
-condition may want the node back where a less specific one moved it from:
+`home` is the box's own place. Write it in a `when` with more conditions than the one that moved the box away:
 
 ```gogo
 arrangement open
 
 when screen.landscapeSmall {
-    band.seat = barSlot        // rest: the band moves into the bar's slot
+    band.seat = barSlot        // closed: the band is in the bar
 }
 when open screen.landscapeSmall {
-    band.seat = home           // open hides the bar — band back at its spot
+    band.seat = home           // open: the band is at its own place
 }
 
 Column page {
@@ -2346,19 +1964,10 @@ Column page {
 }
 ```
 
-`home` can't name a declared seat (a build error says so).
-
-Not `slot`: a slot is where a widget's CALLER puts content at build time;
-a seat is where a `when` puts an existing node at runtime.
+A `slot` is something else: there a page puts its boxes into a widget.
 
 <!-- line selected, state selected -->
-"This one is chosen" — universal on every node, dormant until a provider
-flips it: a toggle-mode button (`toggle=true`) holds it while ON, a
-`choice`'s Radios carry it, `Check` and `Toggle` hold it while ON (Toggle
-flips it live as the thumb crosses the middle), a `List` flips it on the
-selected item's root. It persists until the next flip, unlike the
-momentary `held`; a standing state of the whole screen is an
-`arrangement`.
+While the box is on, or picked: a Button with `toggle=true`, a Check, a Toggle, the picked Radio, a picked row or tab. It stays until the next press, where `held` ends with the press.
 
 ```gogo
 style Chosen min_width=88, min_height=36 {
@@ -2368,8 +1977,7 @@ style Chosen min_width=88, min_height=36 {
 Button muteButton .Chosen text="Mute", toggle=true
 ```
 
-Inside a `List`, style the `ListItem` row root — the List drives the state
-on the ROOT, so a `when selected` on a node inside the row never fires:
+In a List it is about the row. Write `when selected` on the `ListItem`, not on a box in it.
 
 ```gogo
 style TaskLook { when selected background=accent }
@@ -2382,10 +1990,7 @@ List picker {
 ```
 
 <!-- line self, state self -->
-In an animation played FOR a node — a style's `transition ... anim=x`,
-a widget-scoped anim — `self` targets that node: the style can't know
-its wearers' names, so `self` always means "the one this is happening
-to". In plain view-level anims, target the node's real name instead.
+In an `anim`: the box that the anim plays for. A style can't know the names of the boxes that take it, so an anim that it plays says `self`.
 
 ```gogo
 style Pressy min_height=36, min_width=120 {
@@ -2399,11 +2004,10 @@ Column spacing=8 {
 }
 ```
 
+In an anim of the page, write the box's name.
+
 <!-- line signal, state signal -->
-Declares what a widget tells the line that places it:
-`signal <name>[(<type>)], …`. A node in the widget raises one with
-`emit`, and the placement wires it to a handler of the page with
-`on:<signal>=`.
+What a widget tells the page that uses it. A box in the widget raises it with `emit(saved)`, and the page hears it with `on:saved=`.
 
 ```gogo
 widget EditBar {
@@ -2417,32 +2021,13 @@ widget EditBar {
 EditBar tools on:saved=Save, on:undone=Undo
 ```
 
-A signal carries at most one value, its type in parentheses:
-`signal value_changed(f64)`. In a widget with no code the value comes
-from the event that raises it, so the signal carries what the event
-does: a Slider's `change` and `edit` (and those of a `behavior` root) a
-number (`f64`, `f32`), a Check's or a Toggle's `change` on or off
-(`bool`). A Button's tap carries nothing. Any other type (`i32`, a
-struct of the app written by its full path, `crate::model::Pick`) comes
-from the widget's code (`cx.emit`), G5007.
-
-The page hears each wired signal as a variant of its `Handler`, with the
-value: `Handler::VolumeChanged(0.5)`. A signal no placement wires goes
-nowhere; one wired to `go(…)`, `toggle(…)` or `play(…)` runs the action
-with no handler. A widget inside a widget passes its signal on with `emit`:
-`CustomStepperWithInt32 stepper on:changed=emit(stepped)`, and the value keeps
-its type.
-
-A signal's name says what happened, in the widget's words
-(`value_changed`, `undo_pressed`). An event word (`change`, `press`) is
-refused (G0077): `on:change=` on a placement could not say which it
-means.
+- **It can carry one value**, with its type: `signal value_changed(f64)`. The value comes from what raises it: a number from a Slider, `bool` from a Check or a Toggle, none from a Button. A value of another type comes from the widget's code (`cx.emit`).
+- **In code** it is `Handler::VolumeChanged(0.5)`. `on:saved=go(…)`, `toggle(…)` and `play(…)` need no code.
+- **A widget in a widget** passes it on: `on:changed=emit(stepped)`.
+- **Its name** says what happened, in the widget's words: `value_changed`, `undo_pressed`. gogo's own events, such as `change`, are taken.
 
 <!-- line signals, state signals -->
-RETIRED — the `signals` word is gone (G5010). It marked the node inside a
-widget that an instance's `on:` line went to. A widget declares what it
-tells the page with a `signal` line now; a node inside raises it with
-`emit`, and the line that places the widget wires it:
+Gone. A widget names what it tells the page on a `signal` line now. A box in it raises that with `emit`, and the page hears it with `on:<signal>=`.
 
 ```gogo
 widget LabeledSlider $label="" {
@@ -2457,8 +2042,7 @@ LabeledSlider sizeSlider label="Size", on:changed=SizeChanged
 ```
 
 <!-- line skip, state skip -->
-An empty Grid track — spells interior holes and the tracks a `row_span`
-covers from above, so the bookkeeping stays visible.
+A cell of a `Grid` with nothing in it. Write it for a hole, and where a box of the row above reaches down with `row_span=`.
 
 ```gogo
 Grid cols=[60, 60] {
@@ -2468,16 +2052,13 @@ Grid cols=[60, 60] {
     }
     row {
         Rectangle b color=green, height=24
-        skip                    // the span above owns this track
+        skip                    // `tall` reaches down to here
     }
 }
 ```
 
 <!-- line slot, state slot -->
-Where a widget instance's children land. A body may also NAME slots
-(`slot header { Label text="untitled" }`, the braces holding the default
-content): an instance fills one with its own `slot header { ... }` child,
-and its other children land in the bare `slot`.
+Where the boxes go that a page puts into a widget.
 
 ```gogo
 widget Card {
@@ -2489,55 +2070,40 @@ widget Card {
 Card { Label text="I fill the slot", font_size=14 }
 ```
 
+A widget can have more than one, with names: `slot header { Label text="untitled" }`. What is in the braces shows when the page puts nothing there. The page fills it with a `slot header { … }` of its own, and its other boxes go into the `slot` with no name.
+
 <!-- line state, state state -->
-In a widget: declares the widget's OWN states — what they mean is up to
-the code, which raises and lowers them (`Runtime::set_custom`).
+In a widget: a state of its own, such as `clipping`. Code turns it on and off (`Runtime::set_custom`), and `when clipping` is how the widget looks then.
 
 ```gogo partial
 widget Fader $value=0, $min=0, $max=100 {
     behavior slider by $value in $min..$max
-    state clipping              // code: rt.set_custom(&page, fader, "clipping", true)
+    state clipping   // code: rt.set_custom(&page, fader, "clipping", true)
     ...
 }
 
-Fader vol { when clipping opacity=0.85 }   // styled like any state
+Fader vol { when clipping opacity=0.85 }
 ```
 
-Built-in names (`hovered`, `held`, ...) are reserved — opting into those is
-`state_builtin`. Priority when several states hold: custom states sit between
-`held` and `disabled`; among themselves a `when` on the instance beats
-one a style or the widget's own body carries, and of two written in the
-same place the later one wins.
-
-At TOP level, `state` is the retired pose directive — declare an
-`arrangement` instead.
+The states that gogo keeps itself, such as `hovered`, are on the `state_builtin` line. A state of your own counts more than `held` and less than `disabled`.
 
 <!-- line state_builtin, state state_builtin -->
-In a widget: opts into RUNTIME-MAINTAINED states from the
-built-in set — `hovered`, `focused`, `focus_within`, `disabled`, `held`,
-`selected`. The runtime maintains them (hover's touch rules, focus order,
-input blocking); nothing but the runtime writes them.
+In a widget: which states gogo keeps for it. They are `hovered`, `focused`, `focus_within`, `disabled`, `held` and `selected`. A `when` on the widget can ask only for those that this line lists.
 
 ```gogo partial
 widget Knob $value=0, $min=0, $max=1 {
     behavior slider by $value in $min..$max
-    state_builtin hovered, focused, disabled   // focused: keyboard needs it
+    state_builtin hovered, focused, disabled
     ...
 }
 ```
 
-A `when` on a widget can name only what this line lists: any of the
-six the line leaves out is a build error (G0036), on an instance and in
-a style it wears — `hovered`, `focused`, `focus_within` and `disabled`
-included. Listing `focused` also makes the widget reachable by Tab and
-the arrows. `held` is maintained by the
-runtime from the gesture bracket on the root (a behavior never flips it);
-`selected` on a widget with a `behavior` line DERIVES from the value —
-live, as a drag crosses the midpoint.
+- `focused` also lets Tab and the arrow keys reach the widget.
+- `held` holds while it is pressed or dragged.
+- `selected`, in a widget with a `behavior`, holds while its value is past the middle.
 
 <!-- line style, state style -->
-A named property bag worn with `.Name` (local props win). Holds `when`
-condition responses and `transition` timing; `extends=` chains.
+A look with a name. A box takes it with `.Name`, and what the box says itself counts more.
 
 ```gogo
 style ToolButton min_height=36 {
@@ -2548,6 +2114,8 @@ style ToolButton min_height=36 {
 
 Button paintButton .ToolButton text="Paint"
 ```
+
+It can hold `when`, how the box looks while it is pressed or picked, and `transition`, how long that change takes. With `extends=` it starts from another style.
 
 <!-- line template, state template -->
 What each row looks like, written once: `template ListItem` in a List, `template TreeItem` in a Tree, `template Tab` in a Tabs or a Dock. The row's own line gives what differs, by the template's `$` names.
@@ -2572,7 +2140,7 @@ List people width=240, height=120 {
 - `template More` in a Toolbar is the "…" button for the tools that don't fit.
 
 <!-- line text_theme, state text_theme, property text_theme, part h1, part h2, part h3, part h4, part h5, part h6, part code, part link, part quote, part code_block, part quote_bar, part rule, part list, part picture, part table, part task -->
-The looks of a rich text's parts, written once: its headings (`h1` to `h6`), `code`, `link`, `quote`, list bullets and tasks' boxes (`task`), and on a Document its blocks of code (`code_block`), quote bars, rules, list indents, pictures and tables. A part it writes nothing for keeps gogo's look, made from the text's own size and color. A page picks one with `theme { text_theme = Reader }`, a box with `theme text_theme=Reader`, a Label or a Document with `text_theme=Reader`; the nearest pick wins.
+How the parts of a Markdown text look, written once: the headings (`h1` to `h6`), `code`, `link`, `quote`, the items of a `list`, each `task`. A Document also has `code_block`, `quote_bar`, `rule`, `picture` and `table`. A part it does not name keeps gogo's look.
 
 ```gogo
 text_theme Reader spacing=12 {
@@ -2598,23 +2166,26 @@ View notesPage {
 }
 ```
 
-`extends=` starts from another text theme's words. `theme dark { text_theme = Night }` gives the dark variant its own; a text theme is never named like a variant (G6007).
+- **To use it**: `text_theme=Reader` on a Label or a Document, `theme text_theme=Reader` in a box for all texts in it, or `theme { text_theme = Reader }` for the page. The nearest one counts.
+- **`extends=`** starts from another one.
+- **For a dark page**: `theme dark { text_theme = Night }`. Give it another name than the variant's.
 
 <!-- line theme, state theme -->
-Three shapes, one keyword. Top level: `theme { }` holds document defaults,
-`theme dark { }` a variant that wins while active. Inside a node's body:
-`theme font_size=15` is the PROPAGATING subtree default: every Label
-below with no `font_size=` of its own takes it.
+What the boxes of a page share. It has three forms:
+
+- **`theme { … }`** at the top of a file: `$values`, colors, and how each kind of box looks. A `$value` can stand outside of it too.
+- **`theme dark { … }`**: other values, for as long as the code picks `dark` (`Runtime::set_theme_variant`).
+- **`theme font_size=15`** in a box: the size of every text in it that has none of its own.
 
 ```gogo
 $accent = #E51400
 theme dark {
-    $accent = #FF6B4A     // wins while the variant "dark" is active
-    red = #FF5C49         // built-in color keywords remap too
+    $accent = #FF6B4A     // while the page is dark
+    red = #FF5C49         // gogo's own color names too
 }
 
 View root {
-    theme font_size=15    // every descendant Label without its own size
+    theme font_size=15    // each Label in the page with no size of its own
     Column spacing=6 {
         Label themed text="reads the subtree default"
         Rectangle stripe color=$accent, size=140x10
@@ -2623,7 +2194,7 @@ View root {
 ```
 
 <!-- line then, state then -->
-The sequencing connective: `then` starts this anim step AFTER the previous step — and everything `and`-joined to it — completes (autoreverse's way back included). A group placed by reference (`after=<group>`) stands outside this order: a `then` written after it waits for the step before that group, not for the group. Shift the start with `offset=` (negative overlaps the previous step's tail); a bare timed wait in the chain is the `delay=` step.
+In an `anim`: starts this step when the one before it is over, and all that runs together with that one. `and` starts it at the same time instead.
 
 ```gogo
 anim toast {
@@ -2636,20 +2207,19 @@ Panel plate background=panel, padding=10, on:show=play(toast) {
 }
 ```
 
+- `offset=0.1` starts it that much later, `offset=-0.1` that much sooner.
+- `then delay=2` waits.
+- A group with `after=` is not in this order: a `then` that follows it waits for the step before the group.
+
 <!-- line toggle, state toggle -->
-`on:<event>=toggle(arrangementName)` flips between the pose and base —
-the disclosure button: press expands, press again collapses (from a
-different pose it goes to the named one). Keep the button MOMENTARY and
-style it through the pose; button `toggle=true` next to `toggle(pose)` is
-two separate on/off states that drift apart.
-`toggle(base)` is a build error (G0050) — `go(base)` returns home.
+At a press, or another event: changes the page to an `arrangement`, and back at the next press.
 
 ```gogo
 arrangement expanded
 transition duration=0.2, easing=cubic_out
 when expanded {
     bar.height = 120
-    moreButton.rotate = 180   // the chevron points back up
+    moreButton.rotate = 180   // the arrow points up
 }
 Layers stage width=240, height=200 {
     Rectangle bar color=accent, width=200, height=50, halign=center,
@@ -2659,10 +2229,10 @@ Layers stage width=240, height=200 {
 }
 ```
 
+Let the arrangement's `when` say how the button looks. A `toggle=true` on the button is a second thing that is on or off, and the two could come to differ.
+
 <!-- line transition, state transition -->
-How a condition flip FEELS — duration/easing (and optionally `anim=`)
-for the standing values a `when` declares. Control scope times one side
-at a time; arrangements are timed at the top level.
+How long a change takes, and how it moves. `any -> held` is for the way there, `held -> any` for the way back. In a style or a box it is about that box's states, at the top of a file about an `arrangement`.
 
 ```gogo
 style ToolButton {
@@ -2676,8 +2246,7 @@ Button toolButton .ToolButton text="press me", min_height=36,
     on:activate=go(expanded)
 ```
 
-A rule alone subscribes its endpoint state (D182) — a press pulse needs
-no standing `when held` response:
+`anim=` plays an anim at that change. It needs no `when`:
 
 ```gogo
 anim nudge { self.scale to=0.95, duration=0.1, autoreverse=true }
@@ -2687,27 +2256,17 @@ Button saveButton text="Save" {
 ```
 
 <!-- line uses, state uses -->
-Brings another file's theme values, styles, widgets and anims into scope.
-A style or a widget defined again later replaces the earlier one; a
-`$value`, an anim or an arrangement defined twice is a build error (G6002,
-G0030, G0033). Paths are relative to THIS file.
+Takes the values, styles, widgets and anims of another file. The path starts at this file's folder.
 
 ```gogo partial
 uses "styles/theme.gogo"
 uses "widgets.gogo"
 ```
 
+A style or a widget written again later takes the place of the first one. A `$value`, an anim or an arrangement can be written once only.
+
 <!-- line when, state when -->
-Standing values for as long as a condition applies. In a style or node
-block the condition is a state of the node (`held`/`hovered`/`focused`/
-`disabled`/`selected`); at the top level it's a declared arrangement (a
-view pose — margin overlays there need free `Layers` children; size keys
-pose any child and behave exactly as if declared, D249), a screen size
-class or orientation (`when screen.landscapeSmall { ... }`,
-`when screen.landscape { ... }` — see the screen card), or two composed
-(`when expanded screen.landscapeSmall { ... }` arrangement first;
-`when screen.landscape screen.lotsOfSpace { ... }` orientation first —
-each applies only while BOTH do).
+What is different while something is so. It ends by itself.
 
 ```gogo
 style ToolButton {
@@ -2715,7 +2274,7 @@ style ToolButton {
 }
 arrangement expanded
 when expanded {
-    bar.height = 90     // top level: node.prop pairs, dots from the root
+    bar.height = 90     // the box's name, then what changes
 }
 Layers stage width=220, height=160 {
     Rectangle bar color=teal, width=200, height=50, halign=center,
@@ -2725,11 +2284,14 @@ Layers stage width=220, height=160 {
 }
 ```
 
+- **In a style or a box**, it is about that box: `held`, `hovered`, `focused`, `disabled`, `selected`.
+- **At the top of a file** you write the box's name too (`bar.height = 90`), and it is about an `arrangement` (`when expanded`), or the screen (`when screen.landscape`, `when screen.landscapeSmall`).
+- **Two at once**: `when expanded screen.landscapeSmall`, the arrangement first, or `when screen.landscape screen.lotsOfSpace`, the orientation first.
+
+`transition` says how long the change takes.
+
 <!-- line widget, state widget -->
-A reusable part: `$params` with defaults, one body root, `slot`s where an
-instance's children go, and a `signal` line for what it tells the page
-that places it. A node inside raises a signal with `emit`; the line that
-places the widget wires it to a handler with `on:<signal>=`.
+A part to use again. A `$value` on its line is what each use can set, with what it is when nobody sets it. All that it shows is in one box.
 
 ```gogo
 widget LabeledSlider $label="", $min=0, $max=100 {
@@ -2744,16 +2306,10 @@ LabeledSlider sizeSlider label="Size", min=1, max=300,
     on:changed=SizeChanged
 ```
 
-Lines beside the root say what else a widget does: `behavior` (a finger
-moves its value), `state_builtin` and `state` (its states), `keys` (the
-keys it takes), `code` (a Rust struct of its own). A `$value` on the
-`widget` line is a live value: a behavior, the widget's code or the
-page's code moves it, and every property that reads it follows. Scoped
-`anim` and `style` directives sit beside the root too.
-
-A signal no placement wires goes nowhere. A Button, Check, Toggle,
-Slider or Input in a widget with no `on:` line sends nothing, and the
-build warns (G5009).
+- **`slot`** is where the boxes go that a page puts into it.
+- **`signal`** is what it tells the page. A box in it raises the signal with `emit(…)`, the page hears it with `on:<signal>=`. One that the page does not name goes nowhere.
+- **When a `$value` changes**, all that reads it follows. A `behavior`, the widget's code or the page's code changes it.
+- **Lines beside the box** say what else it has: `behavior` (what a drag does), `state_builtin` and `state` (its states), `keys` (the keys it hears), `code` (a Rust struct of its own), `anim` and `style`.
 
 <!-- property accessibility_name, step accessibility_name -->
 What a screen reader says for a box. Needed where there are no words: a button with a picture alone, a slider with no Label before it.
@@ -2769,7 +2325,7 @@ Row spacing=8 {
 A box with words is called by them, and a control after a Label by that Label: the slider here is "Volume" already. Say what it does ("Undo"), not what it looks like.
 
 <!-- property after, step after -->
-Sequencing by NAME — the escape hatch for dependencies that CROSS the `and`/`then` flow: `group d after=b { }` starts d when group b's chain completes (its longest line, autoreverse's way back included), no matter what else is running. A referenced step stands alone — no connective; the reference IS its placement, and a connective plus `after=` on one step is an error (two placements). Only named `group`s can be referenced; names are anim-flat (forward references legal, wrappers reachable-into), unknown names and cycles refuse at build. To overlap the anchor's tail, add `offset=` (`after=b, offset=-0.05`).
+In an `anim`, on a `group`: starts it when the group it names is over, whatever else plays meanwhile. It is for what does not fit into the order of `and` and `then`.
 
 ```gogo
 anim openMenu {
@@ -2789,9 +2345,12 @@ Layers stage width=200, height=140, on:show=play(openMenu) {
 }
 ```
 
+- Such a group has no `and` or `then`: the name says when it starts.
+- Only a `group` with a name can be waited for. It may stand later in the anim.
+- With `offset=-0.05` it starts a little before the other is over.
+
 <!-- property align, step align -->
-Where a `Popup` sits along the side it opens on: `start`, `center` or
-`end`. Unwritten: `center`.
+Where a `Popup` is along the side it opens on: `start`, `center` or `end`. Without it: `center`.
 
 ```gogo
 View page {
@@ -2804,14 +2363,11 @@ View page {
 }
 ```
 
-- Along a `top` or `bottom` side: `start` puts the left edges in line,
-  `end` the right edges.
-- Along a `left` or `right` side: `start` puts the top edges in line,
-  `end` the bottom edges.
-- `center` puts the two middles in line.
+- On `side=top` and `side=bottom`, `start` puts the left edges in line, `end` the right ones.
+- On `side=left` and `side=right`, `start` puts the top edges in line, `end` the bottom ones.
 
 <!-- property allow, step allow -->
-Which axes a `Scroll` pans — `vertical`, `horizontal`, or `both`. Without it a Scroll pans down only, and only when its height is no bare `hug` (a `hug` height is content-sized: nothing to scroll). With it, `allow=` owns BOTH axes — the listed ones scroll, the rest are off. That is the word for a strip that pans sideways (`allow=horizontal`) or a picture that pans both ways (`allow=both`).
+Which ways a `Scroll` goes: `vertical`, `horizontal` or `both`. Without it, down.
 
 ```gogo
 Scroll page height=120, allow=vertical, bars=never {
@@ -2822,17 +2378,12 @@ Scroll page height=120, allow=vertical, bars=never {
 }
 ```
 
-The axis left out holds the content to the Scroll's size: with `allow=vertical`, or no `allow=`, a `fill` column is exactly the Scroll's width, so wrap text wraps on screen and one line too long to wrap is cut at the edge on its own.
-
-Naming a bare `hug` axis is a build error (G1020): a side that pans asks its parent for no room, so the Scroll would be 0 long there. A capped hug axis (`width=hug, max_width=300`) is fine to name: it scrolls past its cap (see `max_width`). Leaving a capped axis OUT of a written `allow=` is the same error: what the cap cuts could not be reached.
-
-`Scroll` only. A `List` picks its axis with `layout` (`layout Row` pans sideways); other nodes don't scroll.
+- The way it does not go, what is in it is as wide as the `Scroll`: a text with `wrap=true` goes on in the next line there.
+- A way that it goes needs a size: a number, `fill`, or `hug` with a limit (`width=hug, max_width=300`). With `hug` alone all of it shows, and nothing is left to scroll.
+- A `List` goes the way its `layout` says: `layout Row` sideways.
 
 <!-- property angle, step angle -->
-Aims a LINEAR Gradient — the CSS compass: 0 = to top, 90 = to right,
-degrees clockwise. Round fills have no direction (`angle=` on one is an
-error); on a linear fill, spelling both `angle=` and `from=`/`to=` is an
-error.
+Which way the colors of a linear Gradient run, in degrees, clockwise: 0 is up, 90 to the right.
 
 ```gogo
 Row spacing=8 {
@@ -2841,12 +2392,10 @@ Row spacing=8 {
 }
 ```
 
+It is for `fill=linear` alone. Write it, or `from=` and `to=`, not both.
+
 <!-- property anim, step anim -->
-On a `transition` rule: choreography played WITH the flip (`anim=pop`).
-The condition ending cancels it and puts what it moved back at once.
-One writer per property: an `anim=` here may not drive a property a
-`when` in the same scope also holds — pick the held value or the
-choreography.
+In a `transition`: an `anim` that plays with the change. When the state ends, it stops, and what it moved goes back at once.
 
 ```gogo
 arrangement expanded
@@ -2863,14 +2412,10 @@ Layers stage width=220, height=140 {
 }
 ```
 
+What the anim moves can't be what the `when` sets too: leave it to one of them.
+
 <!-- property areas, step areas -->
-The Grid's placement-by-NAME form (CSS grid-template-areas with heights
-riding each row): one quoted string per row — area names + `: height`
-after the colon (REQUIRED on every row; `row_height=` belongs to the row
-form); `.` marks an empty region; every area must be one contiguous
-rectangle. Children bind by NODE NAME; an unbound area is a warning.
-Heights are literals here ($refs need the row form). One Grid uses
-cols= + row blocks OR areas=, never both.
+The cells of a `Grid` by name, one text for each row: the names from left to right, then `:` and the row's height. A box goes where its name is.
 
 ```gogo
 Grid cols=[90, fill], height=200,
@@ -2882,26 +2427,12 @@ Grid cols=[90, fill], height=200,
 }
 ```
 
-<!-- property aspect, step aspect -->
-The shape of this node's OWN rectangle — the space layout gives the
-node itself, not the Panel or Column holding it — as a relation between
-its two axes: width/height as one number (`aspect=1` square,
-`aspect=1.78` 16:9), or `natural` — an `Image` bitmap's own ratio. One
-rule: **the axis you spelled drives, the axis you didn't is derived.**
-`width=fill, aspect=1.78` — height follows whatever width turns out to
-be, live across resizes. Both axes `fill` + aspect = the largest
-ratio rectangle that fits the space the parent offers, centered (WPF
-Uniform — the color-wheel shape). Both axes spelled + aspect is an
-error (drop one); `hug` and `max_*=` don't combine with it (v1).
+- A name in cells side by side, or in rows below each other, makes the box that large. Its cells must make a rectangle.
+- `.` is a cell with nothing in it.
+- Every row needs its height here: `row_height=` is for a Grid with `row` blocks.
 
-Numbers solve under free parents (Layers / slot).
-`aspect=natural` works by the picture instead: the Image's MINIMUM follows
-the bitmap's ratio from the driving axis (the WPF UniformToFill
-measure) — works under containers and free parents alike. The layout
-asks the host for the picture's size (`TextMeasure::image_size`): until
-the host knows it (a `loading=lazy` picture it has not measured yet) the
-Image has no ratio to follow and gets no height from it. Nothing
-spelled: width drives.
+<!-- property aspect, step aspect -->
+The shape of a box: its width divided by its height. 1 is a square, 1.78 a wide screen. You write one side, and the other follows.
 
 ```gogo
 Layers {
@@ -2911,12 +2442,18 @@ Layers {
 }
 ```
 
+- With `fill` on both sides the box is the largest of that shape that fits, in the middle.
+- With both sides written as numbers there is nothing left to follow: leave one out.
+- **`aspect=natural`** is the shape of an `Image`'s own picture. A picture with `loading=lazy` has no shape until its size is known.
+
 ```gogo
 Tiles cols=2 {
     Panel a background=#222222FF { Image source="res://icon.svg", aspect=natural }
     Panel b background=#444444FF { Image source="res://icon.svg", aspect=natural }
 }
 ```
+
+A number works in a `Layers`, a `View` or a `slot`, `natural` everywhere.
 
 <!-- property automatic, step automatic -->
 # Automatic slots: restyle any part of a widget without breaking it
@@ -3133,7 +2670,7 @@ Button plus text="+", 40x40, autorepeat_after_sec=0.5,
 `autorepeat_per_sec=10` keeps one pace. `[5, 30]` starts at 5 a second and goes up to 30, in the seconds that `autorepeat_speed_up_sec=` says.
 
 <!-- property autoreverse, step autoreverse -->
-Plays the journey out and straight back (WPF AutoReverse) — pulse, breathe, pop. A step word: on a property line it doubles that line; on a `group` it distributes to every line inside (a line's own setting wins). `then` and `after=` wait for the return leg too. Pair with the header's `repeat=forever` for ambient loops.
+In an `anim`: `autoreverse=true` plays a step there and back again. On a `group` or on the `anim` line it is for every step in it.
 
 ```gogo
 anim pulse repeat=forever {
@@ -3142,16 +2679,10 @@ anim pulse repeat=forever {
 Circle dot width=24, height=24, color=accent, on:show=play(pulse)
 ```
 
+What waits for the step waits for the way back too. With `repeat=forever` on the `anim` line it goes on and on.
+
 <!-- property background, step background -->
-The box's fill color — it RECOLORS, never reshapes. Panels (and `View`
-roots) start as a blank canvas: nothing draws until a key says so.
-A Button starts with a default plate (dark gray, 60% opaque);
-`background=` changes only its color and leaves the corner radius and
-borders as written. A Button has no press feedback of its own, with or
-without `background=`: it is yours to author with `when held background=`.
-Inside `when held` the tween starts from the button's resting color and
-hands back when the press ends. Text color is `font_color=`; a
-`Rectangle`/`Circle` fill is `color=`.
+The color behind what is in a box. It changes the color and nothing else.
 
 ```gogo
 Panel plate background=charcoal, corner_radius=6, padding=10 {
@@ -3161,8 +2692,12 @@ Panel plate background=charcoal, corner_radius=6, padding=10 {
 }
 ```
 
+- A Panel and a View have none until you write one. A Button starts with a dark plate.
+- A Button does not change by itself while it is pressed: write `when held background=…`.
+- For the color of words take `font_color=`, for a Rectangle or a Circle `color=`.
+
 <!-- property bars, step bars -->
-When the scroll bar of a `Scroll` (or a `List`) shows. `auto` (default): it lies over the content and takes no room, fades in while the mouse is over the box or the box scrolls, and fades out after. `never`: hidden; the axis still pans — the handheld look. `reserve`: comes and goes as `auto` does, beside the content, in room that is held for it at all times. `always`: in that room, and always there.
+When the scroll bar of a `Scroll`, a `List` or a `Document` shows. It scrolls with each of them.
 
 ```gogo
 Scroll page height=120, bars=never {
@@ -3172,9 +2707,12 @@ Scroll page height=120, bars=never {
 }
 ```
 
-`bars=` never picks WHICH axes scroll — that is `allow=` or the sizing triad on a `Scroll`, `layout` on a `List` (`List picker bars=never { ... }` is about the List's own bar). On a non-scrolling axis it is inert.
+- **`auto`**, the default: over the content, while the mouse is on the box or it scrolls.
+- **`reserve`**: comes and goes in the same way, beside the content, in room that is always kept for it.
+- **`always`**: always there, in that room.
+- **`never`**: not at all, as on a phone.
 
-Per-axis bar policy (auto vertical, hidden horizontal) is the one thing the word can't say.
+`bars=` is for both ways at once. Which way a box scrolls, `allow=` says.
 
 <!-- property bold, step bold, property italic -->
 `bold=true` makes a box's own words bold, `italic=true` makes them lean. In a `when` they change nothing but the letters: the box keeps the room of its bold words, so a tab that turns bold moves no other.
@@ -3189,10 +2727,7 @@ Column spacing=6 {
 The words are the box's own: a Label in a bold Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`.
 
 <!-- property border_color, step border_color -->
-The box's border stroke color — pairs with `border_thickness` (neither
-draws alone on a blank panel until both say so; the border can never
-paint over content because padding stacks inside it). On a `Circle` the
-pair strokes the RING instead (inward — it never overflows the box).
+The color of a box's border. It needs `border_thickness=` too: one alone draws nothing.
 
 ```gogo
 Row spacing=10 {
@@ -3203,6 +2738,8 @@ Row spacing=10 {
     Circle ring width=44, height=44, border_color=accent, border_thickness=2
 }
 ```
+
+A `Circle` with the two is a ring.
 
 <!-- property border_dash, step border_dash -->
 Makes a box's border dashes: the first number is how long a dash is, the second the room after it, and so on round the box. They count in thicknesses: `[4, 2]` on a border 2 thick is a dash of 8, then 4 of room. `[3]` is a dash and a gap alike.
@@ -3215,11 +2752,7 @@ Panel drop 200x80, border_color=accent, border_thickness=2,
 It needs `border_thickness=` and `border_color=`: with no border there is nothing to cut.
 
 <!-- property border_thickness, step border_thickness -->
-The box's border stroke width (epx) — pairs with `border_color`. Content
-sits `border_thickness + padding` from the edge, so a border never paints
-over content. Fractional values keep their declared thickness, in layout
-math and in the painted stroke alike. On a `Circle` it
-strokes the ring (inward).
+How thick a box's border is. It needs `border_color=` too: one alone draws nothing.
 
 ```gogo
 Panel outlined background=panel, border_color=border, border_thickness=1.5,
@@ -3227,6 +2760,8 @@ Panel outlined background=panel, border_color=border, border_thickness=1.5,
     Label outlinedText text="outlined", font_size=14
 }
 ```
+
+The border lies inside the box. What is in the box starts after the border and its `padding=`. A number such as 1.5 is fine.
 
 <!-- property bullet, step bullet -->
 In a `text_theme`, on `list`: the sign before each item of a list. `•` when not written. It is the same in every language, so it takes no translation key.
@@ -3242,9 +2777,7 @@ View page {
 ```
 
 <!-- property capture_mouse, step capture_mouse -->
-Gives a `Surface` the mouse with no place: the cursor is hidden and
-held, and the mouse's moves do not stop at the edge of the screen. A game
-turns its camera that way, a 3D editor turns a model.
+Gives a `Surface` the mouse for itself: the cursor is gone, and a move does not end at the edge of the screen. A game turns its camera that way.
 
 ```gogo
 Surface world draw=gpu, depth=true, width=fill, height=fill,
@@ -3252,24 +2785,12 @@ Surface world draw=gpu, depth=true, width=fill, height=fill,
     capture_mouse=true
 ```
 
-- True or false like any other such word: the file's line, a `when` or
-  the code writes it. Code writes true when play starts and false at a
-  pause.
-- In effect only while the word is true, the Surface's page is the top
-  page, and the window has the keyboard. A page that opens over it (a
-  pause menu) has the cursor with no code; when that page leaves, the
-  Surface has the mouse again.
-- While in effect, everything the mouse does goes to this Surface: a
-  move with no button down to `on:hover=`, a move with one down and each
-  button to `on:pointer=` (every button: `mouse_buttons=` is not read),
-  the wheel to `on:wheel=`.
-- A sample's `dx` and `dy` are then the mouse's own counts, before the
-  system speeds a cursor up: multiply them by your own sensitivity. Every
-  move the mouse reports is one event.
-- With no cursor the user can press no button. Give them a key that ends
-  it (Esc is the back request).
-- One Surface of a page at a time: the first in the file whose word is
-  true. On a device with no mouse the word does nothing.
+- Write true or false in the file, in a `when` or from code: true as play starts, false at a pause.
+- It counts while the Surface's page is on top and the window has the keyboard. A page that opens over it has the cursor back by itself.
+- The Surface then hears all that the mouse does: moves with `on:hover=`, moves with a button down and every button with `on:pointer=`, the wheel with `on:wheel=`.
+- `dx` and `dy` of a move are the mouse's own steps, not sped up by the system. Multiply them by a number of your own.
+- Nobody can press a button without a cursor: give them a key that ends it, such as Esc.
+- One Surface of a page has it at a time, the first in the file that asks.
 
 <!-- property caret_line_color, step caret_line_color -->
 The color behind the line the caret is on, in a `Document` with `editable=true`. Take a faint one: the words lie over it.
@@ -3319,10 +2840,7 @@ A cut Label asks for no width, so a long name doesn't push its neighbors away. I
 For a text that goes on in the next line, write `wrap=true`. `clip_text=none` is for a `when` that ends the cut.
 
 <!-- property col_span, step col_span -->
-A Grid cell prop: cover N tracks to the right (plain WPF ColumnSpan, no
-coordinates). Spans past the last column are build errors (WPF silently
-clamps). Overlapping spans are unrepresentable by design — a whole-grid
-overlay is a `Layers` sibling instead.
+How many columns a box in a `Grid` takes, from its own to the right.
 
 ```gogo
 Grid cols=[60, fill, 60] {
@@ -3337,12 +2855,10 @@ Grid cols=[60, fill, 60] {
 }
 ```
 
+Boxes in a Grid never lie over each other. For one over the whole Grid, put both into a `Layers`.
+
 <!-- property color, step color, property color.a -->
-The fill of nodes that OWN a plain color — `Rectangle` and `Circle`,
-whose fill IS their color; also an `Arc`'s stroke and the filled part of
-a `Slider`. On anything else it errors and points to the
-right channel: text is `font_color=`, a box fill is `background=`, a
-`Gradient` paints its `stops=`, a whole-control fade is `opacity=`.
+The color of what is one color: a `Rectangle`, a `Circle`, the line of an `Arc`, the filled part of a `Slider`.
 
 ```gogo
 Row spacing=10 {
@@ -3351,12 +2867,10 @@ Row spacing=10 {
 }
 ```
 
+Other boxes have other words: `font_color=` for text, `background=` for what is behind a box, `stops=` for a Gradient. `opacity=` makes a whole box faint.
+
 <!-- property cols, step cols -->
-The Grid's track signature — every row is checked against it. Tracks are
-the sizing triad: epx numbers, `hug` (max cell minimum), `fill(n)`
-(weighted share of the leftover). There is no `rows=` list: row heights
-come from each `row` block. Weights belong to TRACKS — `width=fill(2)` on a
-cell errors and routes here.
+How wide the columns of a `Grid` are, from left to right.
 
 ```gogo
 Grid cols=[hug, fill, 60] {
@@ -3368,6 +2882,12 @@ Grid cols=[hug, fill, 60] {
 }
 ```
 
+- A number is that wide.
+- `hug` is as wide as the widest cell in it.
+- `fill` takes the room that is left. `fill(2)` takes twice as much of it as `fill`.
+
+Each `row` says how high it is. In a `Tiles`, `cols=` is how many columns there are.
+
 <!-- property commit_on_enter, step commit_on_enter -->
 In an `Input` with `multiline=true`: Enter is done with the text (`on:change=` hears it), and Shift+Enter starts a line, as in a chat. Without it, Enter starts a line and Ctrl+Enter is done.
 
@@ -3376,7 +2896,7 @@ Input message width=240, multiline=true, commit_on_enter=true
 ```
 
 <!-- property corner_radius, step corner_radius, property corner_radius_top_left, property corner_radius_top_right, property corner_radius_bottom_right, property corner_radius_bottom_left -->
-Rounds the box's corners (epx) — one knob of the box family (`background` / `corner_radius` / `padding` / `border_*`), each changing exactly its one thing. A `Circle` has no box to round — its error names what a Circle has instead: `color=` and a ring (`border_thickness=`, `border_color=`).
+How round the corners of a box are.
 
 ```gogo
 Panel card background=panel, corner_radius=10, padding=12 {
@@ -3384,7 +2904,7 @@ Panel card background=panel, corner_radius=10, padding=12 {
 }
 ```
 
-Each corner also has its own key — named, so there is no corner order to memorize: `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`. The uniform writes all four corners, a per-corner key writes one, and later on the line wins — exactly how `padding` and `padding_left` layer. A sheet docked to the screen's bottom edge rounds only its top:
+Each corner has a word of its own: `corner_radius_top_left`, `corner_radius_top_right`, `corner_radius_bottom_right`, `corner_radius_bottom_left`. The later one on the line counts. A sheet at the bottom of the screen is round at the top only:
 
 ```gogo
 Panel sheet background=panel, corner_radius=12,
@@ -3404,7 +2924,7 @@ Arc busy 48x48, sweep=270, thickness=4, color=accent, dash=[3, 2]
 A box's border has `border_dash=`.
 
 <!-- property delay, step delay -->
-A PAUSE in an anim chain — `delay=N` is its own step, placed like any other (`then delay=0.5` waits, then waits half a second more). Always positive: a pause that starts something EARLY isn't a pause — that's `offset=` on the step you want shifted. The old delay ATTRIBUTE (on anim headers and track lines) retired with the connective grammar; a shift relative to placement is `offset=`.
+In an `anim`: a step that waits. `then delay=0.5` waits half a second more.
 
 ```gogo
 anim reveal {
@@ -3420,10 +2940,10 @@ Layers stage width=200, height=120, on:show=play(reveal) {
 }
 ```
 
+To start a step a little later or sooner, write `offset=` on that step.
+
 <!-- property depth, step depth -->
-Gives the GPU draw calls of a `Surface draw=gpu` a depth buffer: what
-the code draws nearer hides what it draws farther, whatever the order of
-its calls. For a 3D world.
+For a 3D world in a `Surface draw=gpu`: what your code draws nearer hides what is farther, in whatever order it draws.
 
 ```gogo
 Layers width=fill, height=fill {
@@ -3432,26 +2952,13 @@ Layers width=fill, height=fill {
 }
 ```
 
-- Only with `draw=gpu` (G7016): gogo's own drawing is in paint order and
-  never tests or writes depth. The label above is drawn over the world,
-  however near the code drew.
-- One Surface that says `depth=true`, in any page, gives every frame of
-  the program a depth buffer. A program with none never makes one and
-  pays nothing. So the word is written on the Surface's own line, never
-  in a `when` (G7018).
-- The depth inside the Surface is 1.0, the far end, when its code is
-  called. Two such Surfaces in one frame do not see each other's depth.
-- In a program that has a depth buffer, every pipeline the code draws
-  with in a `draw=gpu` Surface names the depth buffer's format, also in
-  a Surface without `depth=true`. The code is handed the format.
+- gogo's own boxes know no depth. The Label above is over the world, however near that is.
+- One Surface with `depth=true`, on any page, gives every frame of the program a depth buffer. A program with none pays nothing. So write it on the Surface's line, not in a `when`.
+- Your code starts with a depth of 1.0, the far end. Two such Surfaces don't see each other's depth.
+- In such a program, every pipeline you draw with in a `draw=gpu` Surface names the depth buffer's format, with `depth=true` or without. Your code is given the format.
 
 <!-- property disabled, step disabled -->
-The universal off-switch condition: `disabled=true` flips the `disabled`
-state the node's `when disabled` responses read. On a control that takes
-input (Button, Slider, Input, ...) it blocks the input and dims the
-control; on any other box it dims the box and switches off every control
-inside it. The dim is the theme's `disabled_opacity` (0.3 unless the file
-sets it); a `when disabled opacity=` on the node replaces it.
+`disabled=true`: the box can't be used, and looks faint. On a box with controls in it, none of them can be used.
 
 ```gogo
 style ToolButton {
@@ -3460,10 +2967,9 @@ style ToolButton {
 Button saveButton .ToolButton text="Save", disabled=true
 ```
 
-Code flips it while the program runs with
-`rt.set_state(node, DISABLED, true)`; the `when disabled` responses follow
-either way. `interactive=false` is the hit-invisible switch that never
-restyles — `disabled` is the one that shows.
+How faint, the theme's `disabled_opacity` says: 0.3 when it is not written. A `when disabled opacity=` on the box takes its place.
+
+Code turns it on with `rt.set_state(node, DISABLED, true)`. For a control that takes no press but looks as ever, write `interactive=false`.
 
 <!-- property disabled_opacity, step disabled_opacity -->
 How faint a box is that can't be used (`disabled=true`): 1 as solid as ever, 0 gone. 0.3 when it is not written. One number for all pages: it stands in the `theme`.
@@ -3479,27 +2985,21 @@ View page {
 ```
 
 <!-- property draw, step draw -->
-How the program's code fills a `Surface`. Required on every Surface;
-there is no default, so nobody gets one kind of drawing by forgetting to
-ask for another (G7015).
+How your code fills a `Surface`. Each Surface needs it.
 
-- `draw=picture` — the code hands over one picture. The Surface draws it
-  as an Image draws a file (`fit=`, `window=`, `sampling=`).
-- `draw=commands` — the code writes gogo draw commands, which gogo keeps
-  from frame to frame.
-- `draw=gpu` — the code makes GPU draw calls of its own, inside the pass
-  that draws the pages, in a viewport on the Surface.
+- **`draw=picture`**: your code gives one picture. It is drawn as an Image is, with `fit=`, `window=` and `sampling=`.
+- **`draw=commands`**: your code gives gogo's own draw commands. gogo keeps them from frame to frame.
+- **`draw=gpu`**: your code draws with the graphics card itself.
 
 ```gogo
 Surface preview 240x80, draw=picture, fit=distort
 Surface chart draw=commands, width=200, height=120
 ```
 
-Written on the Surface's own line only: a `when` cannot change it,
-because the Surface's name in the code has a type by it.
+A `when` can't change it.
 
 <!-- property duration, step duration -->
-Seconds — a property line's OWN length. Plain `duration=` lives on lines only: on an anim or `group` header it would read as the total ("this anim is 1 second") and a `then`-chain would make that reading false, so headers refuse it and take `duration_each=` instead — the distributing default every step falls back to, nearest scope first, a line's own always winning. On a `transition` it times the flip between standing truths. A keyframed line refuses it — the last key's `t=` IS the duration.
+How many seconds a step of an `anim` takes. In a `transition`, how long the change takes.
 
 ```gogo
 anim disappear duration_each=0.25, easing=cubic_in {
@@ -3511,8 +3011,10 @@ Panel card background=panel, padding=10, on:hide=play(disappear) {
 }
 ```
 
+On the `anim` line or a `group` write `duration_each=`, for each step in it. A step with `key` lines has none: its last key's `t=` ends it.
+
 <!-- property duration_each, step duration_each -->
-The distributing duration — on an anim or `group` header, `duration_each=N` is the default length of EACH step inside; a line's own `duration=` wins, nearest scope first. The word carries the law: it is never the container's total, so `anim x duration_each=0.2 { a then b then c }` honestly runs 0.6 seconds. Plain `duration=` on a header refuses and points here.
+How many seconds each step of an `anim` or a `group` takes. A step's own `duration=` counts more.
 
 ```gogo
 anim appear duration_each=0.3, easing=cubic_out {
@@ -3525,26 +3027,10 @@ Panel card background=panel, padding=10, on:show=play(appear) {
 }
 ```
 
+It is not the time of the whole: with 0.2, three steps one after the other take 0.6 seconds.
+
 <!-- property easing, step easing, step exponent, step power, step amplitude, step bounces, step bounciness, step oscillations, step springiness -->
-The motion curve — WPF-compatible easing math. Set it on a `group` (shared by its chain), per property
-line, per `key` (eases INTO that key), or on a `transition` rule.
-
-| base | feel |
-|---|---|
-| `linear` | constant speed |
-| `sine` | soft, gentle ease |
-| `quad`, `cubic`, `quart`, `quint` | polynomial family, gentler to sharper |
-| `circle` | quarter-circle arc — late, hard turn |
-| `expo` | sharpest of the family (`exponent=` tunes it) |
-| `power` | the polynomials with a fractional dial (`power=2.5`) |
-| `back` | pulls past the target, then settles (`amplitude=`) |
-| `bounce` | hits the target and bounces (`bounces=`, `bounciness=`) |
-| `elastic` | springs around the target (`oscillations=`, `springiness=`) |
-
-Every base takes a mode suffix: `_out` decelerates (UI entrances), `_in`
-accelerates (exits), `_in_out` both ends. A bare name (`cubic`) means
-`_out` — the friendly default. Tuning params are written as sibling properties:
-`easing=bounce, bounces=2, bounciness=3`.
+How a movement speeds up and slows down. Write it on a step, on a `key`, on a `group` or an `anim` for all steps in it, or on a `transition`.
 
 ```gogo
 anim drop {
@@ -3552,6 +3038,22 @@ anim drop {
 }
 Circle badge width=24, height=24, color=danger, on:show=play(drop)
 ```
+
+| Name | How it moves |
+|---|---|
+| `linear` | always as fast |
+| `sine` | very softly |
+| `quad`, `cubic`, `quart`, `quint` | softly to sharply, in this order |
+| `circle` | turns late and hard |
+| `expo` | the sharpest; `exponent=` says how sharp |
+| `power` | as `quad` to `quint`, with any number: `power=2.5` |
+| `back` | goes past its end and comes back; `amplitude=` says how far |
+| `bounce` | bounces at its end; `bounces=` says how often, `bounciness=` how they get smaller |
+| `elastic` | swings around its end, as a spring; `oscillations=` says how often, `springiness=` how that fades |
+
+`_out` after the name slows down at the end: good for what comes in. `_in` starts slowly: good for what leaves. `_in_out` does both. Without one it is `_out`.
+
+Write the numbers beside it: `easing=bounce, bounces=2, bounciness=3`.
 
 <!-- property editable, step editable -->
 With `editable=true` a `Document`'s text can be typed in, with the keys of a code editor: many carets, undo, lines moved with Alt and the arrows. Without it, the text can be read, selected and copied.
@@ -3564,10 +3066,7 @@ Document code width=fill, height=fill, editable=true, line_numbers=true,
 `on:edit=` hears each change, `on:change=` that the keyboard left a text that changed. The code reads the text with `source_of`. For a name or a message, take an `Input`.
 
 <!-- property extends, step extends -->
-Single style inheritance: the parent's props and when/transition blocks
-apply first, the child's override per key (the same last-writer rule as
-listing two styles on a node). Chains work across `uses` imports; cycles
-and unknown parents are build errors.
+What a `style` starts from: all of that style, with its `when` and `transition`. What the new one says itself counts more.
 
 ```gogo
 style Base min_height=36, corner_radius=6
@@ -3577,13 +3076,10 @@ style Warn extends=Base, background=danger {
 Button deleteButton .Warn text="Delete"
 ```
 
+The other style can be in a file that this one `uses`, and can start from another one itself.
+
 <!-- property fill, step fill -->
-The Gradient's pattern: `linear` (default), `radial`, `conic`.
-Round fills center in the box and reach its edges; `from=`/`to=` are
-accepted on them and move nothing yet. A linear fill aims with `angle=`
-or `from=`/`to=`. Not to be confused with the
-sizing word `fill` on `width=`/`height=` — that one is a value, not this
-key.
+How the colors of a Gradient run: `linear` along a line, `radial` from the middle out, `conic` around the middle. Without it: `linear`.
 
 ```gogo
 Row spacing=8 {
@@ -3594,23 +3090,12 @@ Row spacing=8 {
 }
 ```
 
-<!-- property fit, step fit -->
-How the bitmap maps into the Image's OWN rectangle when their shapes
-disagree. "Rectangle" = the space layout gives the Image node itself —
-NOT the Panel or Column holding it: in `Panel { Image width=96,
-height=48 }` it is that 96x48 slot inside the panel. An `Image` prop
-only (children are laid out, never scaled). `contain` letterboxes —
-the whole bitmap stays visible, bars fill the slack (the default every
-Image is built with); `cover` fills the rectangle and clips the
-overhang; `distort` stretches the bitmap to the rectangle, named for
-what it does (the CSS/WPF word for it is `fill`, which is gogo's
-sizing word). Slack in `contain` centers (v1 — no alignment knob).
+Which way a linear one runs, `angle=` says, or `from=` and `to=`.
 
-When the Image's rectangle already matches the bitmap's shape, all
-three draw the same pixels — `fit=` only acts once you've forced a
-mismatched rectangle (an exact `WxH`, or an `aspect=` that differs
-from the asset). Pair with `aspect=natural` when you want the
-rectangle ITSELF to take the bitmap's shape instead.
+The `fill` in `width=fill` is another word: it takes the room that is left.
+
+<!-- property fit, step fit -->
+How an `Image` puts its picture into a box of another shape.
 
 ```gogo
 Row spacing=8 {
@@ -3619,6 +3104,12 @@ Row spacing=8 {
     Image c source="res://icon.svg", width=96, height=48, fit=distort
 }
 ```
+
+- **`contain`**, the default: all of the picture shows, in the middle, with room at two sides.
+- **`cover`**: the box is full, and what is over the edge is cut.
+- **`distort`**: the picture is pulled to the box's shape.
+
+The box is the Image's own, not the Panel around it. When both have the same shape the three look alike. To give the box the picture's shape, write `aspect=natural`.
 
 <!-- property font, step font -->
 The font of a box's words: a `.ttf` or `.otf` file of the program, by its `res://` path. The Labels in the box take it too, unless they name one.
@@ -3636,12 +3127,7 @@ View page {
 Written in the `theme`, it is the font of every page that `uses` the file. The build puts the font into the program. With none, gogo takes a plain one of its own.
 
 <!-- property font_color, step font_color -->
-Text color — the text half of `background=` (what
-WPF calls Foreground and CSS calls color). Pairs with `font_size`. A
-`font_color` response inside `when` slides under a `transition` rule and
-hands back when the condition ends. With no `font_color=` on the node it
-starts from the color the text shows: the one a box above it or the
-theme gives, else white.
+The color of a box's words. Without it, they take that of the box around them, else the theme's, else white.
 
 ```gogo
 Column spacing=6 {
@@ -3651,12 +3137,7 @@ Column spacing=6 {
 ```
 
 <!-- property font_size, step font_size -->
-Font size in epx. Only a box that shows text takes it (Label, Button,
-Check, Toggle, Radio, Input), and text inside that box follows it: a
-Label in a `Button font_size=18` draws at 18. For a whole page the
-spelling is a theme entry (`theme { font_size = 15 }` in a
-shared include), with a node's own value still winning where set. Without
-either, text is 15 epx.
+How big the letters are. All words in the box follow it: a Label in a `Button font_size=18` is 18 too.
 
 ```gogo
 theme { font_size = 14 }
@@ -3665,6 +3146,8 @@ Column spacing=6 {
     Label body  text="themed default size"
 }
 ```
+
+For a whole page write it in the `theme`. Without any it is 15.
 
 <!-- property for, step for -->
 In a `style`: the kind of box the style is for, first on its line. The build then checks each word of the style against that kind, and the style can change a control's parts.
@@ -3680,18 +3163,9 @@ Button start .Loud text="Start"
 In a `widget`: `widget Swatch for=Button` makes the widget a Button with another inside, so it takes a press as one.
 
 <!-- property from, step from -->
-Three homes. On an anim line, `from=` pins the journey's start. On the
-first step that moves a property it also holds from play start —
-staggered entrances never flash their base look — and on a later step it
-is where that step starts; `to=`
-alone starts from the live value read when its STEP begins (the
-interruptible-fade capture rule — a `then` leg glides from wherever the
-previous leg left the property). On a `Gradient`, `from=`/`to=` are box points (0..1 of the box,
-`0.5x0.5` = center) aiming a linear pattern (a round fill accepts them and
-stays centered). On an `Arc`, `from=` is the start ANGLE in degrees on the
-compass: 0° points up, positive turns clockwise (`sweep=` says how far it
-goes). Inside a radial kind's config,
-`automatic=arc(from=-135, sweep=270)`, `from=` is on the same compass.
+Where something starts.
+
+**In an `anim`**: the value at the start of the step. The first step that moves something shows it from the start of the anim, so nothing blinks while it waits. Without `from=` a step starts at the value of that moment.
 
 ```gogo
 anim slideIn { card.translate.x from=-40, to=0, duration=0.25 }
@@ -3700,16 +3174,17 @@ Panel card background=panel, padding=10, on:show=play(slideIn) {
 }
 ```
 
+**On a `Gradient`**: the point where its colors start, from `0x0`, the top left corner, to `1x1`, the bottom right. `to=` is where they end.
+
 ```gogo
 Gradient beam fill=linear, from=0x0.5, to=1x0.5,
     stops=[accent@0, accent/0@1], width=120, height=40
 ```
 
+**On an `Arc`**: the degrees where it starts, clockwise from the top. `sweep=` says how far it goes. In `automatic=arc(…)` it is the same.
+
 <!-- property full_row, step full_row -->
-A Tiles cell prop: the cell takes the whole row regardless of `cols=` —
-section headers, banners and list-style rows inside a tile mosaic. Height
-stays the cell's own content. Exclusive with `span=` (a full row IS the
-whole span).
+`full_row=true`: the tile is as wide as the whole row of its `Tiles`, however many columns there are. For a title or a banner among tiles.
 
 ```gogo
 Tiles cols=2 {
@@ -3720,14 +3195,10 @@ Tiles cols=2 {
 }
 ```
 
+It takes the place of `span=`.
+
 <!-- property halign, step halign -->
-WHERE the control sits on x: `left` / `center` / `right` — position only,
-sizing stays with `width=`. `halign=center, width=fill` is an error (fill
-leaves nothing to position — use hug), UNLESS the fill is capped: on a
-`width=fill, max_width=380` axis the side says where the box sits when
-the cap leaves space over, and with no side it is centered (D245, see
-`max_width`). Don't confuse with
-`horizontal_alignment`, which places TEXT inside a Label's own box.
+Where a box is from left to right: `left`, `center` or `right`. How wide it is, `width=` says.
 
 ```gogo
 Column spacing=8, width=220 {
@@ -3736,6 +3207,10 @@ Column spacing=8, width=220 {
     Button rightButton  text="right",  halign=right
 }
 ```
+
+A box with `width=fill` has no room to move in, unless it has a `max_width=`: then `halign=` says where it is in the room that is left.
+
+For the words in a Label's box take `horizontal_alignment=`.
 
 <!-- property header_background, step header_background -->
 In a `text_theme`, on `table`: the color behind the first row of a table, which names its columns.
@@ -3751,16 +3226,7 @@ View page {
 ```
 
 <!-- property height, step height -->
-HOW BIG on y — the sizing triad: a number = exactly that many epx (and
-don't stretch); `hug` = natural content size; `fill` = take the leftover
-space; `fill(2)` = a double-weighted share. An axis with NO placement key
-takes what the parent gives (a Column's cross axis fills). "At least N but
-stretchy" is `min_height=`. A number smaller than the content holds: the
-box keeps that size and cuts what pokes past it, and the build says
-nothing; scroll it (`Scroll height=100 { ... }`)
-or let it `hug`. On a `Scroll`, `hug` fits the content and turns that
-axis' scrolling off — unless capped: `height=hug, max_height=300` follows
-the content to 300, then the axis scrolls (see `max_height`, `allow`).
+How high a box is.
 
 ```gogo
 Column spacing=8, width=120, height=200 {
@@ -3769,6 +3235,13 @@ Column spacing=8, width=120, height=200 {
     Label     tag text="hugged", font_size=14, height=hug
 }
 ```
+
+- **A number**: exactly that high. What is in it and higher is cut.
+- **`hug`**: as high as what is in it.
+- **`fill`**: takes the room that is left. `fill(2)` takes twice as much of it as `fill`.
+- **Without it** the box takes what the box around it gives.
+
+For "at least" and "at most" take `min_height=` and `max_height=`. A `Scroll` with `height=hug` shows all and scrolls only past its `max_height=`.
 
 <!-- property highlight_color, step highlight_color -->
 The color behind the places of a `Document` that the code marks, such as every word a search found. Not written: `selection_color=` at half its strength, so that the place that is selected stands out.
@@ -3805,26 +3278,20 @@ Tree files width=240, height=100, indent=24 {
 What is in the row moves, not the row's own box: lit, it is lit from edge to edge.
 
 <!-- property interactive, step interactive -->
-THE input switch. Interactive controls (Button, Check, Toggle, Radio,
-ListItem, Slider, Input, Scroll, List)
-answer input by default, everything else is transparent — `interactive=`
-overrides that for THIS control only, like any property. `true` claims
-input (a drag surface, a blocking plate, a catcher); `false` makes an
-interactive control hit-invisible — unlike `disabled`, nothing restyles.
-Legal in `when` blocks (applies instantly, restores on release).
+`interactive=true`: the box takes the mouse and the finger, so nothing under it does. `false`: they go through it.
 
 ```gogo
 Panel card interactive=true, background=#1F1F1FFF {
     Label text="taps stop here"
 }
-Rectangle shield interactive=true, color=#00000000   // the catcher idiom
-Button ghost text="soon", interactive=false          // hit-invisible, undimmed
+Rectangle shield interactive=true, color=#00000000   // not seen, and takes every press
+Button ghost text="soon", interactive=false          // looks as ever, takes none
 ```
 
+A control takes them without the word, any other box lets them through. A control with `interactive=false` looks as ever, where `disabled=true` makes it faint. A `when` can write it.
+
 <!-- property jump, step jump -->
-`jump=true` on a `key` line snaps to that key's value instead of easing
-into it — the discrete step inside an otherwise smooth journey (WPF's
-DiscreteKeyFrame).
+On a `key` of an `anim`: `jump=true` goes to its value at once.
 
 ```gogo
 anim tick {
@@ -3838,23 +3305,13 @@ Circle dot width=24, height=24, color=teal, on:show=play(tick)
 ```
 
 <!-- property keyboard_target, step keyboard_target -->
-Makes a deliberately TOUCH-ONLY button: with `keyboard_target=off` it takes
-taps but never takes keyboard focus — Tab and the arrows skip it, and no
-focus indicator ever shows. Right for WP-style app bars (phone surfaces
-with no keyboard). The `touch_target=off` sibling marks the other
-deliberate exception (a small target).
+`keyboard_target=off`: Tab and the arrow keys pass the control by, and it never shows a focus ring. It still takes a press.
 
 ```gogo
 Button dotsButton 50x90, keyboard_target=off, text="…"
 ```
 
-Code may write the word too (`set_prop` with `off`): Tab, the arrows and
-a tap's focus then skip the control, which keeps its look and still
-takes taps — the way to take a control out of the Tab order without
-disabling it.
-`clear_prop` gives the file's word back. A control switched off while it
-has the focus keeps its place, so Tab goes on from it, and answers no
-key meanwhile.
+Code can write it too, and `clear_prop` gives back what the file says. A control that has the keyboard at that moment keeps its place for the next Tab, and hears no key until then.
 
 <!-- property keys, step keys -->
 The keys that do the same as a press on a `MenuItem`, while its menu is closed. They show at the item's right.
@@ -3939,12 +3396,7 @@ Document code width=fill, height=fill, line_numbers=true
 ```
 
 <!-- property loading, step loading -->
-How an `Image`'s picture gets to the screen: `eager` (the default —
-decoded before the first frame that shows it) or `lazy` — the host program
-decodes it off the frame and it lands when ready, in declaration order, so
-the top of the file fills first. Use it on
-image-heavy pages (galleries, pickers) so the UI appears instantly and
-the pictures stream in.
+When an `Image`'s picture is made ready. `eager`, the default: before the first frame that shows it. `lazy`: the page shows first, and each picture comes once it is ready, those written first before the others.
 
 ```gogo
 Tiles cols=2 {
@@ -3953,23 +3405,10 @@ Tiles cols=2 {
 }
 ```
 
-Only an `Image` loads lazily — `loading=` on anything else is a
-build error. See the cookbook: "How do I open an image-heavy page fast
-(lazy images)?"
+Take `lazy` on a page of many pictures.
 
 <!-- property margin, step margin, property margin_left, property margin_top, property margin_right, property margin_bottom -->
-Margins CARVE the box the other keys produce, on a free (`Layers`)
-child — SIGNED distances from the parent's matching edge:
-positive sits inside, negative hangs past it. On a filled axis they inset;
-on an aligned axis they offset the near edge; on a centered axis the box
-is centered in the room the margins leave, so one margin shifts it by
-half (`halign=center, margin_left=20` sits 10 right of center); on a
-hug/exact axis they pin. `margin=N` alone is breathing room all around;
-per-edge keys are `margin_left/-top/-right/-bottom`; `margin=safe` reads
-the safe-area insets. A box that places its children itself (Column, Row,
-Choice, Flow, Grid, Tiles, a List's rows) refuses margins on them (G1014)
-— space them with `spacing`, `gap` or `padding`. The one body of a
-`Scroll` takes margins: they inset it and scroll with it.
+The room around a box in a `Layers` or a `View`, measured from the edges of what it is in. `margin=12` is for all four sides. `margin_left=`, `margin_top=`, `margin_right=` and `margin_bottom=` are for one.
 
 ```gogo
 Layers screen width=240, height=160 {
@@ -3981,18 +3420,20 @@ Layers screen width=240, height=160 {
 }
 ```
 
+- A number below 0 lets the box hang over the edge.
+- In the middle, a margin on one side moves the box by half: `halign=center, margin_left=20` is 10 right of the middle.
+- `margin=safe` keeps the box clear of a phone's camera and rounded corners.
+- In a `Column`, a `Row`, a `Grid`, a `Tiles` or a List, boxes have no margins: take `spacing=`, `gap` or `padding=`. The one box in a `Scroll` can have them.
+
 <!-- property max, step max -->
-A value control's upper bound — Sliders mostly. Pairs with
-`min=` and `value=`.
+The largest number of a `Slider`, or of a widget's value.
 
 ```gogo
 Slider opacitySlider min=0, max=1, value=0.5, step=0.01, width=220
 ```
 
 <!-- property max_height, step max_height -->
-The size cap, height edition. On `height=hug` (D132): natural content size, at most the cap, re-fitting live as content changes. On `height=fill` (D245): the available space, at most the cap, with `valign` stating where the box sits when the cap binds (centered when none is stated) — see `max_width` for the full shape (margins inset the measuring space; floor beats cap). `max_height=fill` caps at what a `fill` axis would get (parent frame minus region padding minus margins, live across resizes). The cap holds for any box under any parent, free or container: the box never reports more than its cap, and content taller than the cap is cut at the box's edge. `Scroll` and `List` scroll past the cap instead — see below. Two shapes are refused: a cap that reads the parent's space (`max_height=fill`, or any cap on `height=fill`) on a Column child — along the Column's own axis the slot is the frame; cap the Column itself — and `max_height=fill` inside a `Flow`. Adding `min_height` forms the min/max band (D135) — the floor beats the cap (WPF clamp order); see `max_width`.
-
-On a `List` (and since D138 a `Scroll` — the same doctrine) it is the upper bound when the box sizes to its content: it follows the content up to the cap (epx), then stops and the scroll takes over — the centered menu grows while there's room, scrolls when there isn't (WPF's `MaxHeight` answer). The minimum stops at the cap, so the parent gives it exactly that.
+How high a box is at most. With `height=hug` it is as high as what is in it, up to there. With `height=fill` it takes the room there is, up to there.
 
 ```gogo
 Column menu {
@@ -4006,11 +3447,12 @@ Column menu {
 }
 ```
 
-On a List the cap requires `height=hug` (the capped-fill pairing stays
-off Lists — a plain viewport List already takes exactly what its parent
-offers; cap that with `height=`). Bare `height=hug` is the uncapped
-form: it grows with the items forever, and content past the screen
-overflows instead of scrolling.
+- **What is higher is cut**, but a `Scroll`, a `List` and a `Document` scroll then. That makes a menu that grows with its rows and scrolls only when it must.
+- **`max_height=fill`** is as much as `fill` would take.
+- **A `min_height=`** that is more counts more.
+- **In a `Column`** a box can't have `height=fill` with a limit, nor `max_height=fill`: write the limit on the Column.
+
+A List takes it with `height=hug` alone: without that it has the room it is given.
 
 <!-- property max_length, step max_length -->
 How many letters fit in an `Input`. At the last one, typing, a paste and a phone's keyboard add no more. A line break counts as a letter.
@@ -4022,13 +3464,9 @@ Input name width=200, placeholder_text="Your name", max_length=20
 The code may change it while the page shows. A text that is longer already stays as it is.
 
 <!-- property max_width, step max_width -->
-The size cap — pairs with `width=hug` (content size, at most the cap) or `width=fill` (available space, at most the cap; D245 — see below).
+How wide a box is at most.
 
-On a hug axis: natural content size, at most the cap. Wrap-capable text hugs its UNWRAPPED extent and starts wrapping only when the cap binds; that is how a wrapping `Label` hugs instead of collapsing toward its longest word. Once the cap binds the box is as wide as the cap (a number and `fill` alike) and as tall as the wrapped lines, and a parent that hugs it is that tall too. The box re-fits live when code-behind swaps its text. The cap holds for any box under any parent, free or container: the box never reports more than its cap, and content wider than the cap is cut at the box's edge. `Scroll` and `List` carry it by their own doctrine: the capped axis SCROLLS past its cap (D138/D124). Two shapes are refused: a cap that reads the parent's space (`max_width=fill`, or any cap on `width=fill`) on a Row child — along the Row's own axis the slot is the frame; cap the Row itself — and `max_width=fill` inside a `Flow`.
-
-Adding `min_width` forms the band (D135): `width=hug, min_width=100, max_width=300` clamps the natural size into the pair. The floor beats the cap (WPF clamp order) — a runtime `$param` floor that crosses above the cap wins; a literal floor above a literal cap refuses at build (G1013: "`min_width` above `max_width`").
-
-`max_width=fill` caps at what a `fill` axis would get — parent frame minus region padding minus margins, live across resizes. On a `Scroll`, `width=hug, max_width=fill` is a build error (G1020): that side would grow with its content and never scroll — for a Scroll that fills its frame and scrolls, spell `width=fill`; for one that follows its content up to a size and then scrolls, cap at a number. On a fill-capped axis margins bind the measuring frame like they inset fill, whatever the alignment (a centered box sits in the middle of the room they leave):
+**With `width=hug`** it is as wide as what is in it, up to there. A Label with `wrap=true` then goes on in the next line only when it must.
 
 ```gogo
 Layers {
@@ -4039,29 +3477,31 @@ Layers {
 }
 ```
 
-**Capped fill (D245)** — `width=fill, max_width=N`: take the available space, never more than N. On screens narrower than the cap the box fills edge to edge exactly like plain `fill`; when the screen is wider, the box stops at N and the stated side places it in the leftover (`halign=center`/`left`/`right`). With no side stated the box is centered, as in WPF: the compiler does not ask for one. This is the classic centered-column-with-a-maximum shape (CSS `width:100%; max-width:N; margin:auto`, WPF `MaxWidth` + Stretch):
+**With `width=fill`** it takes the room there is, up to there: a phone is filled from edge to edge, and on a tablet the box stays in the middle. `halign=` says where instead.
 
 ```gogo
 Layers {
     Tiles catalog width=fill, max_width=380, halign=center, cols=2 {
-        // fills a phone edge to edge; stops at 380 and centers on a tablet
+        // all of a phone, 380 in the middle of a tablet
     }
 }
 ```
 
-A capped fill works under a free parent (Layers/View root/slot) and across a stack (a Column child's width, a Row child's height). Along the stack's own axis (a Row child's `width=fill, max_width=N`) the compiler refuses it: wrap the box in a `Layers` (the Layers takes the Row's slot, the capped box places itself inside). Margins inset the measuring space on every side choice, like they inset plain fill. A `min_width` floor still beats the cap (D135); content wider than N does not: it is cut at the box's edge. A `Scroll` takes a capped fill too and still scrolls. `width=fill, max_width=fill` builds and changes nothing, since a fill axis already takes that room; with `halign=center` it is refused like a centered plain fill (G1011): nothing is left to position. A cap beside an EXACT width on the same line is a build error (G1019): the exact width is the width and the cap is never read — a box that takes the room it is given up to 40 is `width=fill, max_width=40`.
+- **What is wider is cut**, but a `Scroll` or a `List` that goes sideways scrolls then.
+- **`max_width=fill`** is as much as `fill` would take.
+- **A `min_width=`** that is more counts more.
+- **In a `Row`** a box can't have `width=fill` with a limit, nor `max_width=fill`: write the limit on the Row, or put the box into a `Layers`.
+- With a number as `width=` it says nothing, and does not build.
 
 <!-- property min, step min -->
-A value control's lower bound — Sliders mostly. Pairs with
-`max=` and `value=`. Not a size — minimum sizing is `min_width=` /
-`min_height=` / `min_size=`.
+The smallest number of a `Slider`, or of a widget's value. How small a box can be, `min_width=` and `min_height=` say.
 
 ```gogo
 Slider brushSlider min=1, max=300, value=80, width=220
 ```
 
 <!-- property min_height, step min_height -->
-Minimum height only (epx) — the control still stretches with its container: the "at least N, stretchy" spelling. An exact `height=N` means N and no stretching; `min_height` sets the floor and keeps the flex. The usual home for touch-friendly control heights (36–44 epx), often in a style every button wears.
+How high a box is at least. It can still grow, with what is in it or with the room there is.
 
 ```gogo
 style ToolButton min_height=36
@@ -4071,10 +3511,10 @@ Row spacing=10 {
 }
 ```
 
-Next to an exact `height=` on the same line the floor is a build error (G1019): an exact height is the height. Two forms build, and in both the floor wins in every parent (WPF's MinHeight-over-Height order): a `when` block poses the height on the node, or the floor comes from another line (the style above beside `height=30` on a Button that wears it: the Button is 36 tall). With a hug cap it forms the min/max band (D135); the floor beats the cap (WPF clamp order) — see `min_width`/`max_width`.
+A finger needs about 44 to hit a button. `min_height=` counts more than a `height=` that comes from a `when` or a style, and more than `max_height=`. On one line with a number as `height=` it does not build.
 
 <!-- property min_size, step min_size -->
-Minimum size on both axes at once — `min_size=WxH` is the two-axis spelling of `min_width` + `min_height` (epx; the control still stretches). Omit a component to leave that axis alone: `min_size=44x` / `min_size=x36` (a `min_width` or `min_height` written on the same line stays). One number is both sides: `min_size=44` is `min_size=44x44`. The bare `WxH` shorthand (`Button b 44x36`) is the EXACT size instead — min_size keeps the flex. Each declared component follows the same laws as `min_width`/`min_height` (D135): refused beside an exact size for that side on the same line (G1019), and forming the min/max band under a hug cap.
+How wide and how high a box is at least: `min_size=44x36`. One number is both sides, `44x` and `x36` are one of them. The box can still grow.
 
 ```gogo
 Row spacing=8 {
@@ -4083,8 +3523,10 @@ Row spacing=8 {
 }
 ```
 
+`Button b 44x36`, with no word, is exactly that size. See `min_width=` for what counts more.
+
 <!-- property min_width, step min_width -->
-Minimum width only (epx) — the control still stretches with its container: the "at least N, stretchy" spelling. An exact `width=N` means N and no stretching; `min_width` sets the floor and keeps the flex. On a button it merges with the derived content minimum via max.
+How wide a box is at least. It can still grow, with what is in it or with the room there is.
 
 ```gogo
 Column spacing=8 {
@@ -4093,27 +3535,19 @@ Column spacing=8 {
 }
 ```
 
-Next to an exact `width=` on the same line the floor is a build error (G1019): an exact width is the width, so the floor says nothing or contradicts it. Two forms build, because there the floor has a job, and in both the floor wins in every parent (WPF's MinWidth-over-Width order). One: a `when` block poses the width on the node (`min_width=30, width=50` with `when small { n.width=20 }` renders 30). Two: the floor and the width come from different lines — a style or a widget's body carries `min_width=48` and the line that uses it writes `width=20`: the box is 48 wide. With a hug cap it forms the min/max band (D135): `width=hug, min_width=100, max_width=300` clamps the natural size into the pair, and the floor beats the cap (WPF clamp order) — see `max_width`.
+`min_width=` counts more than a `width=` that comes from a `when` or a style, and more than `max_width=`. On one line with a number as `width=` it does not build. `width=hug, min_width=100, max_width=300` is as wide as what is in it, from 100 to 300.
 
 <!-- property mouse_buttons, step mouse_buttons -->
-Lets a press of any button of the mouse into a box's `on:pointer=` (or
-`on:pointer_multi=`) code. A painting pans with the middle button that way.
+`mouse_buttons=any`: the box's `on:pointer=` or `on:pointer_multi=` hears every button of the mouse. A painting pans with the middle one.
 
 ```gogo
 Layers painting width=fill, height=fill, interactive=true,
     on:pointer_multi=paint, on:wheel=zoom, mouse_buttons=any
 ```
 
-- `any`: the right and the middle button reach the box too. The
-  sample's `buttons` says which are down; a button that goes down or
-  lifts during a press comes as a move with another set.
-- `primary`, or no word: the primary button alone, as every control
-  takes it. A press of another button lands nowhere: its moves and its
-  lift reach no code either, so code that knows only the primary button
-  keeps no flag for the others.
-- Beside `on:pointer=` or `on:pointer_multi=` alone (G0088).
-- A Surface that has the mouse (`capture_mouse=true`) hears every button
-  whatever this word says.
+- `buttons` of each move says which are down. A second button that goes down or up during a press comes as a move.
+- `primary`, or no word: the first button alone. A press of another one is heard by nobody.
+- A Surface with `capture_mouse=true` hears every button anyway.
 
 <!-- property multiline, step multiline -->
 With `multiline=true` an `Input` takes many lines: a message, a note. It is as high as its text, or as `height=` says, and scrolls when there is more.
@@ -4126,7 +3560,7 @@ Input message width=240, multiline=true, max_height=120,
 Enter starts a line, Ctrl+Enter raises `change`. With `commit_on_enter=true` it is Shift+Enter and Enter.
 
 <!-- property offset, step offset -->
-A SIGNED shift on an anim step (a property line, with or without `key` children, a `group`, an `each` or a `play` step): moves the step's start relative to wherever it was placed — by a connective or by `after=`. Positive is later, negative is earlier; negative creates overlap (`then card.scale ..., offset=-0.05` bites into the previous step's tail; `after=b, offset=-0.05` into b's). One sign convention, every placement; a shifted start never goes before the anim's own start (it clamps at 0). Use negative offsets sparingly — they reintroduce read-the-numbers timing. A pause is a different word: `delay=` is a step, always positive.
+In an `anim`: starts a step later (`offset=0.1`) or sooner (`offset=-0.05`) than its `and`, `then` or `after=` says, in seconds.
 
 ```gogo
 anim landing {
@@ -4138,37 +3572,10 @@ Panel card background=panel, padding=10, on:show=play(landing) {
 }
 ```
 
+A step never starts before its anim does. To wait between two steps, write `then delay=0.5`.
+
 <!-- property on, step on -->
-Wiring: `on:<event>=` binds a discrete moment. The events are bare stems —
-`activate` (a node's trigger gesture: a Button's completed tap or
-Enter/Space, a List row's tap), `press` / `release` (a finger landed on a
-press surface, and that gesture ended), `change` (the committed value is
-now different — once per genuine change a finger or key makes; a write
-from code raises no event), `edit`
-(the live uncommitted stream: Slider drag ticks, Input keystrokes that change the text), the
-visibility pair `show`/`hide` (show also plays when a node starts out
-visible; hide plays first, then hides), `uncover` (plays when the host
-says the page shows again after the page that covered it left), and
-`pointer` (every touch phase with its position, for a box the host draws
-itself). Any other word after `on:` is build error G0049.
-
-The value is a handler name (`on:activate=SaveBrush`), or a call (`on:show`, `on:hide` and `on:uncover` take `play(anim)` only, G0084):
-`play(anim)` runs a flourish, `go(arrangement)` flips the view's pose,
-`toggle(arrangement)` flips between the pose and base (press expands,
-press again collapses), and inside a widget `emit(<signal>)` raises one
-of the widget's signals.
-
-On a page, a named node needs no `on:` line to be heard: with none, the
-handler an event names is the node's own name (`okButton`, `brushSize`).
-A Check's or a Toggle's name hears its change and carries its new side
-(`Toggle mute` gives `Handler::Mute(bool)`).
-So `on:` is for another name and for the declarative calls. Inside a
-widget, a node is heard only through its `on:` line: the page knows the
-widget's signals, not the nodes inside it (G5009).
-
-On the line that places a widget, `on:<signal>=` wires one of the
-widget's signals instead of an event:
-`Fader volume on:value_changed=VolumeChanged` (G5005).
+What happens at an event: `on:activate=SaveBrush` has your code hear a press, by the name `Handler::SaveBrush`.
 
 ```gogo
 anim appear {
@@ -4177,15 +3584,24 @@ anim appear {
 Panel panel background=panel, padding=10, on:show=play(appear) {
     Button okButton text="OK", on:activate=OnConfirm
     Slider brushSize min=1, max=300, value=80, width=fill
-    // no on: line needed: its Change and Edit events name `brushSize`
+    // no `on:` needed: Handler::BrushSize
 }
 ```
 
+**Without code**, in place of a name:
+
+- `play(appear)` plays an anim. It is all that `on:show=`, `on:hide=` and `on:uncover=` take.
+- `go(expanded)` changes the page to an arrangement, `toggle(expanded)` there and back.
+- `emit(saved)`, in a widget, raises one of its signals.
+
+**A name is enough** for what is on a page: `Button okButton` gives `Handler::OkButton`, `Toggle mute` gives `Handler::Mute(bool)`. Write `on:` for another name, or for one of the four above.
+
+**In a widget** nothing is heard without an `on:` line. Where the widget is used, `on:value_changed=VolumeChanged` hears its signal.
+
+Each event has its own page: `activate`, `change`, `edit`, `press`, `show`, `pointer` and the others.
+
 <!-- property opacity, step opacity -->
-Whole-node fade, 0..1. It is also a motion word — anims
-and `when` responses drive it (`when disabled opacity=0.4`), and it
-tweens under `transition` rules. Per-color alpha belongs to the color
-itself: the `/opacity` suffix (`black/0.5`).
+How solid a box is, with all in it: 1 as it is, 0 not to be seen.
 
 ```gogo
 Row spacing=10 {
@@ -4193,6 +3609,8 @@ Row spacing=10 {
     Rectangle faded color=accent, size=60x28, opacity=0.35
 }
 ```
+
+An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `black/0.5`.
 
 <!-- property open_pages_inside, step open_pages_inside -->
 With `open_pages_inside=true` a page that is opened from the page in a `ChildPage` opens in that box too. What is beside the box stays: the tabs over it, a side pane.
@@ -4204,9 +3622,7 @@ ChildPage content width=fill, height=fill, open_pages_inside=true
 Without it, the new page covers the whole window.
 
 <!-- property orientation, step orientation -->
-A Flow's wrap direction: `horizontal` (default — fill a row, wrap to the
-next) or `vertical` (fill a column, wrap to the next). Rows and Columns
-don't take it — they ARE their direction.
+Which way a `Flow` goes. `horizontal`, the default: side by side, then on in the next row. `vertical`: down, then on in the next column.
 
 ```gogo
 Flow chips orientation=horizontal, spacing=6, width=200 {
@@ -4232,17 +3648,7 @@ Toolbar tools width=160, height=32, spacing=4, overflow=more {
 With `more`, a `template More` says how the "…" button looks. The tools in the list are the same ones, with their state.
 
 <!-- property overlay, step overlay -->
-THE layout-negotiation switch, completing the node-role trio: `interactive=`
-is a control's relationship to input routing, `overlay=` to layout
-negotiation, `visibility=` to rendering presence. `overlay=true` cuts
-exactly one thing — the box's upward size contribution: no ancestor
-hug/minimum (and no scroll range) counts it. Everything else is untouched:
-placement works as declared (signed margins may hang the box past the
-parent's edges), draw order stays declaration order, a `Scroll` viewport
-still clips it (a box that must beat a scroller is a popup — a different
-concept), hit order stays draw order, focus and event routing don't change.
-For boxes that sit on a parent without sizing it: a touch-slop surface wider
-than the strip it serves, a finger puck, a drag marker, a corner badge.
+`overlay=true`: the box asks for no room, so what it lies on does not grow for it. For a badge at a corner, a mark under a finger.
 
 ```gogo
 Panel chip width=120, height=48, background=#1F1F1FFF {
@@ -4254,34 +3660,13 @@ Panel chip width=120, height=48, background=#1F1F1FFF {
 }
 ```
 
-The badge hangs past the chip's corner and the chip never grows for it.
-A box with a written size cuts a child that pokes past it; an overlay
-child is never cut. Free parents only (permanent law): under `Column`/`Row`/`Grid`
-a child holds a seat it can't refuse — wrap the flowed content in `Layers`
-and declare the overlay beside it. The overlay's own inside is a box like
-any other: its written size cuts its own children, and a nested overlay
-is left alone only by its own parent. Two contradictions refuse at build:
-`overlay` with `visibility=space_only` (a seat-holder is not an overlay — a
-hidden overlay is `visibility=gone`), and `overlay` with `fill` on an axis
-the parent hugs with no non-overlay child (nothing determines the size).
+- It is placed as ever, with `halign=`, `valign=` and margins, and may hang over the edge. It is not cut there, except by a `Scroll`.
+- It is drawn, pressed and reached by Tab as any other box.
+- It works in a `Layers`, a `View` or a `slot`. In a `Column`, a `Row` or a `Grid`, put the box and the overlay into a `Layers`.
+- To hide it, take `visibility=gone`.
 
 <!-- property padding, step padding, property padding_left, property padding_top, property padding_right, property padding_bottom -->
-Air between a node's box and its CONTENT — children or text. Inside the
-border, part of the box family: content sits `border_thickness +
-padding` from the edge (WPF/CSS stacking), and padding counts into a
-hug/derived minimum. Per-side variants mirror margins:
-`padding_left/-top/-right/-bottom`; `padding=safe` reads the safe-area
-insets (scroll content that must glide under a cutout pads the CONTENT,
-not the viewport). Measured air around button content also goes here —
-`Panel padding=6 { Row { ... } }` is the WPF Padding analog — and text
-leaves inset their own text: `Label`/`Input` pad like buttons (WPF's
-TextBlock/TextBox Padding, verbatim). On free-placement regions —
-`Layers`, the `View` root, slot lines — the same word insets every
-declared child's placement instead. Containers
-(`Column`/`Row`/`Grid`/...) take it too, as air between their edges and
-their children; space between children is
-`spacing=`/`gap`. Drawing leaves (`Rectangle`,
-`Circle`, `Image`) have nothing inside — outer air is `margin`.
+The room between the edge of a box and what is in it. `padding=12` is for all four sides. `padding_left=`, `padding_top=`, `padding_right=` and `padding_bottom=` are for one.
 
 ```gogo
 Panel plate background=panel, corner_radius=6, padding=12 {
@@ -4289,6 +3674,11 @@ Panel plate background=panel, corner_radius=6, padding=12 {
 }
 Label chip text="padded text", font_size=15, padding=8
 ```
+
+- It comes after the border: with a border of 2 and a padding of 10, what is in the box starts at 12.
+- A Label and an Input have it around their words, a Column, a Row and a Grid around their boxes, a Layers and a View around each box in them.
+- `padding=safe` keeps clear of a phone's camera and rounded corners. In a `Scroll`, write it on what is in it, so that this goes under the camera as it scrolls.
+- For the room between boxes take `spacing=` or `gap`, for the room around one `margin=`.
 
 <!-- property page, step page -->
 Which page a `ChildPage` shows: the page's file, in the same folder. The page itself is made and handed over by the code.
@@ -4312,7 +3702,7 @@ Panel door 60x90, background=accent, pivot=0x0.5 {
 This door turns on its left edge.
 
 <!-- property placeholder_text, step placeholder_text -->
-An Input's hint text, shown while it's empty. The typed content is `text=`.
+The words in an `Input` while it is empty. What is typed is `text=`.
 
 ```gogo
 Input searchBox placeholder_text="Search brushes…", width=220
@@ -4328,15 +3718,14 @@ Image photo source="res://icon.svg", width=200, loading=lazy, release=unused
 Every line that names the picture must say it: one without keeps the picture. For an atlas, write it on the `atlas` line. A box that hides or scrolls away frees nothing: its page still has the picture.
 
 <!-- property repeat, step repeat -->
-Two homes, one word. On a `Gradient`: `repeat=none|repeat|mirror` — how
-the ramp tiles past its end (mirrored stops declare only the first half,
-positions up to 0.5). On an `anim` header: `repeat=forever` loops the
-whole animation (pair with a line's `autoreverse=true` for breathing).
+**On a `Gradient`**: what comes after its last color. `repeat` starts again, `mirror` goes back the way it came, `none` stays with the last color. With `mirror`, the places of the colors go up to 0.5.
 
 ```gogo
 Gradient stripes fill=linear, angle=90, repeat=mirror,
     stops=[charcoal@0, silver@0.5], width=120, height=40
 ```
+
+**On an `anim`**: `repeat=forever` plays it again and again.
 
 ```gogo
 anim breathe repeat=forever {
@@ -4346,18 +3735,7 @@ Circle dot width=28, height=28, color=accent, on:show=play(breathe)
 ```
 
 <!-- property reveal, step reveal, property reveal_x, property reveal_y -->
-The node's LAYOUT SPACE as a fraction, 0..1 — the smooth-slide primitive.
-`reveal_y=0` conceals (no height earned, still alive);
-a pose reveals it and the `transition` rule tweens the slide, parent
-reflowing included. `reveal_x=` is the horizontal twin. It works under any
-parent: in a stack the siblings close up, under `Layers` the box shows its
-fraction from the edge its alignment names (`halign=right` keeps the
-right end, `halign=center` the middle). What the box holds is cut at the
-part it shows, and takes no touch outside it; it keeps its size and
-travels with the box, so a sheet with `valign=bottom` slides out through
-the bottom. Pair with `opacity` for the
-fade. `visibility=gone` stays the
-instant switch.
+How much of a box shows, from 0 to 1, for one that slides open. `reveal_y=0` takes no height, `1` all of it, and `reveal_x=` is for its width. What is beside the box moves with it.
 
 ```gogo
 arrangement open
@@ -4374,11 +3752,13 @@ Panel box padding=8 {
 }
 ```
 
+- With a `transition` it slides. `opacity=` beside it fades it too.
+- The box keeps its size: only a part of it shows. What does not show takes no press.
+- In a `Layers` it opens from the side that `halign=` or `valign=` names: with `valign=bottom` a sheet comes in from the bottom.
+- `visibility=gone` hides a box at once.
+
 <!-- property rotate, step rotate -->
-Visual rotation on the motion channel — degrees, clockwise, around the
-node's center; rendering only. Takes no component (`rotate to=90`, never
-`rotate.x`). A motion word, so an anim and the layout never share a
-writer.
+How far a box is turned, in degrees, clockwise, around its middle. The boxes beside it stay.
 
 ```gogo
 anim spin repeat=forever {
@@ -4387,11 +3767,10 @@ anim spin repeat=forever {
 Circle dial width=40, height=40, color=accent, on:show=play(spin)
 ```
 
+`pivot=` names another point to turn around.
+
 <!-- property row_height, step row_height -->
-A uniform default height for every `row { }` block: an epx number,
-`hug` (as tall as the row's cells), `fill` or `fill(n)` (the rows share
-the Grid's height). A `row height=` on one block overrides it for that
-row. Row-form only: areas rows each carry their own `: height` instead.
+How high each `row` of a `Grid` is: a number, `hug` for as high as its cells, `fill` for an equal part of the room.
 
 ```gogo
 Grid cols=[hug, fill], row_height=28 {
@@ -4406,10 +3785,10 @@ Grid cols=[hug, fill], row_height=28 {
 }
 ```
 
+A `row height=` counts more, for that row. With `areas=` each row says its own height.
+
 <!-- property row_span, step row_span -->
-A Grid cell prop: cover N rows downward. A row_span OWNS the tracks it
-covers below — each covered track is written `skip` in those rows (the
-error walks you through it). Spans past the last row are build errors.
+How many rows a box in a `Grid` takes, from its own down. In the rows below, write `skip` for the cells it covers.
 
 ```gogo
 Grid cols=[60, fill] {
@@ -4432,10 +3811,7 @@ Image hero source="res://icon.svg", 128x128, sampling=pixel
 ```
 
 <!-- property scale, step scale, property scale.x, property scale.y -->
-Visual scale on the motion channel, from the node's center (pivot 0.5) —
-rendering only, layout never moves. `scale=0.97` is uniform (the classic
-press dip); `scale.x` / `scale.y` take one axis. In a `when` response it
-holds; in an anim it tweens.
+How large a box is drawn, from its middle: 1 is its own size. `scale.x` and `scale.y` are for one way. The boxes beside it stay where they are.
 
 ```gogo
 style Pressy {
@@ -4446,6 +3822,8 @@ style Pressy {
 Button okButton .Pressy text="OK"
 ```
 
+`zoom=` makes a box larger and makes room for it. `pivot=` names another point to grow from.
+
 <!-- property scroll_past_end, step scroll_past_end -->
 With `scroll_past_end=true` a `Document` scrolls on until its last line is at the top of the view, as a code editor's text does: the last lines can stand where they are easy to read.
 
@@ -4454,7 +3832,7 @@ Document code width=fill, height=fill, scroll_past_end=true
 ```
 
 <!-- property scrollbar_side, step scrollbar_side -->
-Which side of its box a scroll bar lies at. `top` and `bottom` place the bar that goes sideways, `left` and `right` the one that goes down. With no word: at the bottom and at the right, and at the top of a `Tabs`.
+The side of a box where its scroll bar is: `top` or `bottom` for the one that goes sideways, `left` or `right` for the one that goes down. Without it: at the bottom and at the right, and at the top of a `Tabs`.
 
 ```gogo
 Scroll strip width=200, height=60, allow=horizontal, scrollbar_side=top {
@@ -4464,7 +3842,7 @@ Scroll strip width=200, height=60, allow=horizontal, scrollbar_side=top {
 }
 ```
 
-A side the box never has a bar at is an error: `top` on a `Tree`, which scrolls down only. `bars=` says when the bar shows.
+`bars=` says when the bar shows.
 
 <!-- property seat, step seat -->
 In a `when`: moves the box to another place of the page, which a `seat` line keeps for it. `home` is where its own line is. For a pane that is beside the page on a wide screen and under it on a narrow one.
@@ -4490,9 +3868,7 @@ View page {
 A `seat` with nothing in it takes no room. One box fits in it at a time.
 
 <!-- property select, step select -->
-A `List`'s selection mode — `one` (default), `many`, or `off`. Closed set;
-`off` is gogo's shipped opt-out word (activation and focus still work —
-menus).
+How many rows of a `List` can be picked.
 
 ```gogo
 List picker select=many {
@@ -4503,13 +3879,11 @@ List picker select=many {
 }
 ```
 
-Under `one`, a tap selects the row and tapping the selected row never
-deselects (only code clears it); under `many` taps toggle; under `off`
-code writes are refused. Code reads the selection with
-`Runtime::selected_keys` and writes it with `Runtime::set_selected`. A
-`Change` event on the List fires on genuine selection change, and every
-completed tap (or Enter/Space on a focused row) then fires `Activate` on
-the row, under `off` too.
+- **`one`**, the default: a press picks the row and lets go of the other. A press on the picked row leaves it picked.
+- **`many`**: a press picks the row or lets go of it.
+- **`off`**: none. A press is still heard, as in a menu.
+
+`Runtime::selected_keys` and `Runtime::set_selected` read and write the pick from code. `on:change=` comes when the pick is another, then `on:activate=` at every press.
 
 <!-- property selected, step selected -->
 What is on, or picked, as the page starts: a `Check`, a `Toggle`, a Button with `toggle=true`, a row of a List, a tab.
@@ -4535,8 +3909,7 @@ Input name text="Select me", width=200, selection_color=#5B8CFF66
 Give it an alpha: the words lie over it.
 
 <!-- property side, step side -->
-The side of its parent's rectangle a `Popup` opens on: `top`, `bottom`,
-`left` or `right`. Required: there is no default (G7020).
+The side of its box where a `Popup` opens: `top`, `bottom`, `left` or `right`. Each Popup needs it.
 
 ```gogo
 View page {
@@ -4549,18 +3922,12 @@ View page {
 }
 ```
 
-- `side=top`: the Popup's bottom edge on the parent's top edge.
-  `side=right`: its left edge on the parent's right edge. And so on.
-- A Popup that would reach past the page is moved back inside it. It
-  then covers a part of its parent; it is not flipped to the other
-  side.
-- A `when` may write it: `when screen.landscape hint.side = left`.
+- It touches that side from outside: with `side=top` it stands on the box.
+- One that would reach over the page's edge is moved back in, and may then cover a part of its box. It does not change sides.
+- A `when` can write it: `when screen.landscape hint.side = left`.
 
 <!-- property size, step size -->
-Exact-size shorthand for both axes (epx): `size=220x110`, or bare on the
-node line (`Button b 44x36`). Omit a component to leave that axis alone
-(`size=x72` sets height only). Exact means exact — containers don't
-stretch it; the stretchy spelling is `min_size=`.
+How wide and how high a box is, both at once: `size=220x110`. Without the word it is the same: `Button b 44x36`. `220x` and `x110` are one of the two.
 
 ```gogo
 Column spacing=8 {
@@ -4569,40 +3936,23 @@ Column spacing=8 {
 }
 ```
 
+The box is exactly that size. For one that can grow, take `min_size=`.
+
 <!-- property source, step source -->
-An Image's picture, named by a path string that always carries a scheme:
-
-- `res://path` — an asset under the build's resource root, checked and
-  embedded at build time. A bare `icon.png` is refused (G0071; the check
-  knows `.png`, `.jpg`, `.jpeg` and `.svg` names): a bare
-  word could be a label or a path, the scheme says which.
-- An atlas slice: `animals[12]`, `toolbar.play`.
-
-Any other name is an error (G2023): an Image shows a file. A picture the
-program's code makes (a live brush preview, the tiles of a canvas) goes
-in a `Surface draw=picture`, which takes no `source=`: the code hands it
-the picture.
-
-A `.png` or `.jpg` is carried as it is and decoded at its first show. An
-`.svg` is carried as outlines: the build imports it (TurboDot's `import`
-feature, under `[build-dependencies]`), and its pixels are drawn at the
-size the Image shows it, so it is sharp at any size. Its own size, for
-`width=hug` and `aspect=natural`, is its `width` and `height` (its view
-box when it has none). An SVG with a filter, text or a picture inside is
-refused at the build, with its line (`docs/asset-errors.md`).
-
-An empty string means no picture (no load attempt — safe widget
-`$icon=""` defaults). The box sizes with the normal vocabulary; the
-picture fits `contain`, centered, unless `fit=` says otherwise.
+The file of an `Image`'s picture.
 
 ```gogo
 Image logo source="res://icon.svg", width=48, height=48
 ```
 
+- **`res://path`** is a file of the program. The build looks whether it is there, and puts it into the program.
+- **`animals[12]`** or **`toolbar.play`** is one picture of an `atlas`.
+- **`""`** is no picture.
+- An **`.svg`** is sharp at every size. Its own size is the one in the file. One with a filter, words or a picture in it does not build. It needs TurboDot's `import` feature under `[build-dependencies]`.
+- For a picture that your code makes, take a `Surface draw=picture`.
+
 <!-- property spacing, step spacing -->
-Uniform air between EVERY pair of a container's children (epx). The
-one-off bigger break between groups is `gap`; air inside a box's own
-edges is `padding`.
+The room between each two boxes of a `Column`, a `Row`, a `Flow`, a `Grid` or a `Tiles`.
 
 ```gogo
 Column spacing=8 {
@@ -4612,11 +3962,10 @@ Column spacing=8 {
 }
 ```
 
+For more room at one place take `gap`, for the room at the edges `padding=`.
+
 <!-- property span, step span -->
-A Tiles cell prop: take N lattice units of width (default 1). A span wider
-than the remaining row wraps whole to the next row — first-fit, the vacated
-tail stays empty. `span=` past the Tiles' `cols=` is a build error. The whole
-row is `full_row=true`, not a maximal span (it survives `cols=` changes).
+How many columns of a `Tiles` a tile takes. Without it: 1.
 
 ```gogo
 Tiles cols=3 {
@@ -4627,10 +3976,10 @@ Tiles cols=3 {
 }
 ```
 
+A tile that does not fit into the row goes on in the next one, and the room it left stays empty. For a whole row take `full_row=true`.
+
 <!-- property speed, step speed -->
-A rate multiplier on the anim envelope: `speed=2` plays the whole anim
-twice as fast without retiming every lane (durations, delays and `after=`
-anchors all scale together). Tuning one journey is its own `duration=`.
+On an `anim`: how fast all of it plays. 2 is twice as fast, 0.5 half as fast. To change one step, change its `duration=`.
 
 ```gogo
 anim zip speed=2 {
@@ -4640,10 +3989,7 @@ Rectangle chip color=teal, size=80x28, on:show=play(zip)
 ```
 
 <!-- property stagger_by, step stagger_by -->
-On an `each` block: shifts successive wearers' copies of its step chain
-by N seconds (in file order) — the cascading-entrance one-liner. Pair with
-a pinned `from=` so waiting wearers hold their start pose instead of
-flashing the base look.
+On an `each` of an `anim`: how many seconds later each box starts than the one before it.
 
 ```gogo
 style MenuItem min_height=32
@@ -4662,63 +4008,41 @@ Column menu spacing=6, on:show=play(cascade) {
 }
 ```
 
+Give the steps a `from=`: the boxes that wait then show it, and not how they look at rest.
+
 <!-- property step, step step -->
-The grid a slider's value snaps to, counted from `min=`. With `min=0,
-max=100, step=5` a drag lands on 0, 5, 10, … 100 — never 7.3. Arrow keys
-move by exactly one step. `step=0` turns snapping off (continuous values);
-the default is 1.
+The numbers a `Slider` stops at, counted from `min=`. With `min=0, max=100, step=5` those are 0, 5, 10 and so on. An arrow key goes one step. Without it: 1. With `step=0` it takes every number.
 
 ```gogo
 Slider volume value=30, min=0, max=100, step=5
 ```
 
-The same word appears inside `round($value, step)` — there it is the
-unit a shown number is rounded to, not this property.
+In `round($value, step)` it is another thing: what a number is rounded to as it shows.
 
 <!-- property stops, step stops -->
-The Gradient's color ramp — REQUIRED (no hidden default). Entries are any
-color spelling (hex, palette names, `$refs`, the `/opacity` suffix is allowed),
-optionally pinned with `@position` (0..1, always after any `/`): no
-positions = even spacing; if one entry is pinned, ALL must be; positions
-never decrease (equal = a hard step); under `repeat=mirror` they stop at
-0.5. One stop errors with a machine fix — a solid is a `Rectangle`. Stops
-stay live: `stop_1_color`, `stop_1_offset`, ... are real per-stop
-properties whens and anims drive — numbered from 1 in declaration order
-(`stop_1` = the first stop in `stops=[...]`, not an array index).
-
-Fading out: stops mix with their alpha multiplied in (premultiplied
-Oklab), so the RGB under alpha 0 adds nothing — `white/0` and `#00000000`
-both fade the neighboring color out clean. Bare `transparent` is still
-refused in `stops=` (G2006): write `white/0` or `black/0`. (Porting note:
-WPF's DEFAULT stop color is transparent black, and in WPF such a stop
-fades dark; in gogo it fades clean.)
+The colors of a `Gradient`, one after the other, at least two.
 
 ```gogo
 Gradient fade fill=linear, angle=90,
     stops=[white@0, blue/0.5@0.24, accent@1], height=40, width=100
 ```
 
+- **`@0.24`** after a color says where it is, from 0 to 1. Write it for all of them, or for none: then they are as far from each other. Two at one place make a hard edge.
+- **`/0.5`** says how solid it is. It comes before the `@`. To let a color fade out, end with `white/0`.
+- **To change one** in a `when` or an `anim`: `stop_1_color` and `stop_1_offset` are those of the first one, `stop_2_color` of the second.
+
 <!-- property sweep, step sweep -->
-How many degrees of turn something covers. Two homes:
-
-- On an `Arc`: the length of the drawn ring segment (`from=` says where it
-  starts; `sweep=360` is a full ring).
-- Inside a radial kind's config — `automatic=arc(from=-135, sweep=270)`
-  or `angle(...)`: how far the full `$min`→`$max` travel of the value
-  goes around the circle — a knob with `sweep=270` turns three quarters
-  of a circle from its minimum to its maximum.
-
-Degrees, clockwise, counted from the top (the compass) in both homes.
+How far round something goes, in degrees, clockwise.
 
 ```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```
 
+- On an `Arc`: how much of the ring is drawn, from `from=` on. 360 is all of it.
+- In `automatic=arc(from=-135, sweep=270)` of a knob: how far it turns from its smallest value to its largest.
+
 <!-- property t, step t -->
-A `key` line's time in seconds — ABSOLUTE from the line's start, not
-relative to the previous key. A keyframed line's duration IS its last
-key's `t=` (a `duration=` alongside keys is an error — keys own the
-timeline). The same `t` twice makes a hard step.
+On a `key` of an `anim`: the moment of its value, in seconds from the start of the step, not from the key before.
 
 ```gogo
 anim nod {
@@ -4731,6 +4055,8 @@ anim nod {
 Circle dot width=24, height=24, color=accent, on:show=play(nod)
 ```
 
+The last key ends the step, so the step has no `duration=`. Two keys with the same `t=` jump.
+
 <!-- property tap_pulse, step tap_pulse -->
 With `tap_pulse=true` a Button swings a little each time it is tapped, so the person sees that the tap was heard. It plays by itself and moves nothing else on the page.
 
@@ -4741,11 +4067,7 @@ Button save .ToolButton text="Save"
 ```
 
 <!-- property text, step text -->
-The label/button/input literal. A `/key` suffix marks a translation term:
-the literal is the English source text, the key indexes the locale tables
-(`text="new stroke"/newStroke`). Escapes: `\"` `\\` `\n` `\t`. Text
-inside a Label's own box aligns with `horizontal_alignment=` /
-`vertical_alignment=` (not `halign=`, which places the control).
+The words that a box shows.
 
 ```gogo
 Column spacing=6 {
@@ -4753,6 +4075,11 @@ Column spacing=6 {
     Button okButton text="OK", min_width=100
 }
 ```
+
+- `/newStroke` after the words is their name in the files of other languages: `text="new stroke"/newStroke`.
+- `\n` starts a line, `\t` is a tab, `\"` and `\\` are the signs themselves.
+- `text=rich"…"` reads Markdown's marks: see `Label`.
+- Where they are in the box, `horizontal_alignment=` and `vertical_alignment=` say.
 
 <!-- property text_fit, step text_fit, property text_flip -->
 `text_fit=stretch` pulls a Label's one letter over the whole box: a big quote mark, an ornament from a font. `text_flip=horizontal`, `vertical` or `both` then shows it as in a mirror.
@@ -4768,33 +4095,26 @@ Row spacing=8 {
 For one letter alone. Words are made larger with `font_size=`.
 
 <!-- property thickness, step thickness -->
-How thick an `Arc`'s stroke is, in epx. The ring strokes INWARD from the
-rim, so it never overflows the box — same rule as `Circle`'s
-`border_thickness=`. Not `width=`: width sizes the node, thickness paints
-the line.
+How thick a line is: that of an `Arc`, a `Divider` or a `Splitter`. An Arc's goes inward from the edge of its box.
 
 ```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red
 ```
 
 <!-- property to, step to -->
-Two homes. On an anim line, `to=` is the journey's destination — alone it
-starts from the LIVE value when the step begins (WPF "To" animations,
-perfect for interruptible fades); add `from=` to pin the start. On a
-`Gradient`, `from=`/`to=` are box points (0..1) aiming a linear pattern (a
-round fill accepts them and stays centered).
+Where something ends.
+
+**In an `anim`**: the value at the end of the step. Without `from=` the step starts at the value of that moment, so an anim that breaks into another one does not jump.
 
 ```gogo
 anim fadeOut { veil.opacity to=0, duration=0.4 }
 Rectangle veil color=charcoal, size=120x40, on:show=play(fadeOut)
 ```
 
+**On a `Gradient`**: the point where its colors end, from `0x0`, the top left corner, to `1x1`, the bottom right. `from=` is where they start.
+
 <!-- property toggle, step toggle -->
-`toggle=true` makes a Button latch — activating
-flips it and the `selected` condition styles the latched look (it
-persists, where `held` is only while the press is held); each genuine flip
-fires `change(bool)`. One-of-N latching is `choice` + `Radio`, not
-toggles.
+`toggle=true`: a press turns the Button on, the next one off. `when selected` is how it looks while on, and `on:change=` hears each turn.
 
 ```gogo
 Button paintButton text="Paint", toggle=true, min_height=36 {
@@ -4802,38 +4122,31 @@ Button paintButton text="Paint", toggle=true, min_height=36 {
 }
 ```
 
+For one button of several that is on, take Radios in a `choice`.
+
 <!-- property touch_margin, step touch_margin, property touch_margin_left, property touch_margin_top, property touch_margin_right, property touch_margin_bottom -->
-Lets a box that takes input take the mouse and a finger past its rectangle. Two buttons with room between them then leave no place where a mouse that crosses them is over neither.
+How far around a control a press still hits it. Give it to two buttons with room between them, and the mouse is over one or the other all the way.
 
 ```gogo
 Button newGame text="New Game", height=52, touch_margin=7
 ```
 
-- `touch_margin=7`: 7 past the box's rectangle on every side. A side has a word of its own, which wins over `touch_margin=`: `touch_margin_left=`, `touch_margin_top=`, `touch_margin_right=`, `touch_margin_bottom=`.
-- What the box draws, its size and its place in the layout stay as they are. The margin is where a hover, a press and a press's lift count as on the box.
-- Two margins that hold one place: the box whose rectangle is nearer takes it, and the one drawn later when both are as near.
-- A margin never takes a place another control draws on beside it, and a control drawn over a margin takes what it draws on. A margin does take its place from what its box sits on: the list a row is in, a surface a button floats over.
-- A parent that clips (`clip_contents=true`, a `Scroll`, a `List`) cuts a margin where it cuts the picture.
-- A `when` can write it (`when hovered touch_margin=20` makes a button hard to leave), and so can code (`prop::TOUCH_MARGIN`).
-- On a box that takes input alone, and 0 or more (G0090).
+- `touch_margin=7` is for all sides, `touch_margin_left=` and its three sisters are for one.
+- What the control looks like and where it is stay as they are.
+- Where two of them meet, the control that is nearer takes the press.
+- It never takes a press from another control, only from what the control lies on.
+- What a `Scroll`, a `List` or `clip_contents=true` cuts is cut from it too.
+- A `when` can write it: `when hovered touch_margin=20` makes a button hard to leave.
 
 <!-- property touch_target, step touch_target -->
-`touch_target=off` marks a deliberately small interactive control: small
-is the design (a dense desktop toolbar). The Godot addon warned about any
-control under 44 epx and this word silenced the warning; the Rust crate
-accepts the word and has no such warning yet, so keeping phone controls
-at least 44 epx is yours to do.
+`touch_target=off` says that a control is small on purpose, as in the toolbar of a program for the PC. gogo doesn't warn of small controls yet. A finger needs about 44 by 44.
 
 ```gogo
 Button tinyButton text="×", size=20x20, touch_target=off
 ```
 
 <!-- property translate, step translate, property translate.x, property translate.y -->
-Visual offset on the motion channel — moves the node's RENDERING in epx;
-layout never sees it, so nothing reflows. One axis per line:
-`translate.x` / `translate.y` (positive x right, positive y down). In an
-anim it tweens (`from=`/`to=`); in a `when` response it holds while the
-condition does.
+How far from its place a box is drawn: `translate.x` to the right, `translate.y` down. The boxes beside it stay.
 
 ```gogo
 anim slidein {
@@ -4843,6 +4156,8 @@ Panel card background=panel, padding=10, on:show=play(slidein) {
     Label cardText text="hi", font_size=15
 }
 ```
+
+An `anim` moves it, a `when` keeps it moved for as long as it holds.
 
 <!-- property type, step type -->
 Which `template` a row takes, where a List or a Tree has one for each sort of row: `type=folder` takes `template TreeItem for_type=folder`.
@@ -4903,10 +4218,7 @@ Label help text=rich"More in the [guide](guide)." {
 With `on:activate=` too, the code hears the press first and can keep the address from opening (`event.prevent_default()`).
 
 <!-- property v, step v -->
-A `key` line's value at its time `t=` — a number (epx on length
-properties). A color line takes no keys: it spells its legs as chained
-steps (`then box.background to=red, duration=0.2`).
-The journey eases INTO each key with that key's `easing=`.
+On a `key` of an `anim`: the value at that moment. `easing=` says how it gets there.
 
 ```gogo
 anim blink {
@@ -4919,14 +4231,10 @@ anim blink {
 Circle dot width=24, height=24, color=accent, on:show=play(blink)
 ```
 
+It is a number. For colors take steps, one after the other: `then box.background to=red, duration=0.2`.
+
 <!-- property valign, step valign -->
-WHERE the control sits on y: `top` / `center` / `bottom`, and in a Row
-`baseline` — position only, sizing stays with `height=`. The classic Row use: `valign=center` on a
-label next to a taller control. `valign=center` on a `height=fill` axis
-is an error (`top`/`bottom` there are accepted and move nothing) — unless
-the fill is capped (`max_height=`), where the side places the box and no
-side means centered (D245, see `max_width`). Don't confuse with `vertical_alignment`,
-which places TEXT inside a Label's own box.
+Where a box is from top to bottom: `top`, `center` or `bottom`. How high it is, `height=` says.
 
 ```gogo
 Row spacing=8, height=44 {
@@ -4935,11 +4243,7 @@ Row spacing=8, height=44 {
 }
 ```
 
-`baseline` stands the letters of a Row's or a Toolbar's boxes on one line,
-whatever their font sizes. Write it on each box that shares the line: a text,
-a button or a field stands with its first line of letters, a picture with its
-bottom. No other word lines up two sizes: each text stands on a pixel of its
-own. Out of both, and on a box that holds boxes, it does not build (G1022).
+**`baseline`**, in a Row or a Toolbar, puts the letters of several boxes on one line, whatever their size. Write it on each of them. A picture stands on that line with its bottom.
 
 ```gogo
 Row spacing=8 {
@@ -4948,15 +4252,16 @@ Row spacing=8 {
 }
 ```
 
+A box with `height=fill` has no room to move in, unless it has a `max_height=`. For the words in a Label's box take `vertical_alignment=`.
+
 <!-- property value, step value -->
-Two homes. On a `Slider`: the current value, between `min=` and `max=`
-(a `Toggle` takes it too: `value=1` starts it on). On a `choice` line:
-the pre-selected Radio's NAME (omit for
-none selected) — the same name its `change` wiring reports.
+**On a `Slider`**: the number it starts with. On a `Toggle`, 1 starts it on.
 
 ```gogo
 Slider sizeSlider min=1, max=100, value=40, width=200
 ```
+
+**On a `choice`** or a `DropDown`: the name of the Radio that is picked at first. Without it none is.
 
 ```gogo
 Column sizePick spacing=4 {
@@ -4969,38 +4274,24 @@ Column sizePick spacing=4 {
 ```
 
 <!-- property visibility, step visibility -->
-Three-state visibility: `visible` shows; `gone` hides and RELEASES the
-space (siblings and hug parents close over it); `space_only` hides but
-the node keeps holding its layout slot — toggling `visible <->
-space_only` never moves a neighbor (WPF `Visibility="Hidden"`). Hidden
-is hidden either way: hit-inert and unfocusable. Initial `visibility=gone` is state, never identity — `on:show`
-/ `on:hide` track the pixels, so entering `visible` from either hidden
-mode plays the show.
-
-`space_only` holds its space under any parent. Code flips between
-`visible` and `gone` with `Runtime::set_visible`.
+Whether a box shows.
 
 ```gogo
 Layers strip width=hug, height=hug, halign=left, valign=top {
     Rectangle a color=#4488CCFF, width=120, height=24
-    // hidden, but the strip still hugs this 200x48 seat
+    // not seen, and the strip is still 200x48
     Rectangle seat color=#CC8844FF, width=200, height=48, visibility=space_only
 }
 ```
 
+- **`visible`**: it does.
+- **`gone`**: it does not, and takes no room. The others close up.
+- **`space_only`**: it does not, and its room stays empty. Nothing moves when it comes and goes.
+
+A box that does not show takes no press and no key. As it comes, `on:show=` plays, also at the first time. `Runtime::set_visible` turns it from `visible` to `gone` and back.
+
 <!-- property width, step width -->
-HOW BIG on x — the sizing triad: a number = exactly that many epx (and
-don't stretch); `hug` = natural content size; `fill` = take the leftover
-space; `fill(2)` = a double-weighted share of it. Weights split what
-remains AFTER fixed/hug siblings take their minimums. "At least N but
-stretchy" is `min_width=`, not a number here. A number smaller than the
-content holds: the box keeps that size and cuts what pokes past it, and
-the build says nothing; scroll it or let
-it `hug`. On a `Scroll`, `hug` fits the content and turns that axis'
-scrolling off — unless capped: `width=hug, max_width=300` follows the
-content to 300, then the axis scrolls (see `max_width`, `allow`).
-`fill` takes a cap too (D245): `width=fill, max_width=380, halign=center`
-fills up to 380, then the stated side places the box — see `max_width`.
+How wide a box is.
 
 ```gogo
 Row spacing=8, height=40 {
@@ -5009,6 +4300,13 @@ Row spacing=8, height=40 {
     Rectangle twice color=orange, width=fill(2)
 }
 ```
+
+- **A number**: exactly that wide. What is in it and wider is cut.
+- **`hug`**: as wide as what is in it.
+- **`fill`**: takes the room that is left by the others. `fill(2)` takes twice as much of it as `fill`.
+- **Without it** the box takes what the box around it gives.
+
+For "at least" and "at most" take `min_width=` and `max_width=`: `width=fill, max_width=380, halign=center` fills a phone and stays in the middle of a tablet.
 
 <!-- property window, step window -->
 Which part of its picture an `Image` shows: `[left, top, width, height]`, in the picture's own pixels. `fit=` then fits that part.
@@ -5030,7 +4328,7 @@ Label help text="Hold Ctrl and turn the wheel to zoom the page.", width=160,
 It needs a width to fold at: `width=`, `max_width=`, or `width=fill` in a box that has one. To cut a long text in place of folding it, write `clip_text=end`.
 
 <!-- property zoom, step zoom -->
-Shows a box and all in it larger, and lays it out again: letters, padding, gaps, row heights. 1 is the size as written, 0.1 the least, 10 the most. A zoomed box in a zoomed box multiplies.
+Makes a box and all in it larger, and lays it out again: letters, room, rows. 1 is the size as written, 0.1 the least, 10 the most. In a box that is zoomed too, the two multiply.
 
 ```gogo
 Column zoom=1.5, padding=8, spacing=4, background=#202830 {
@@ -5039,4 +4337,4 @@ Column zoom=1.5, padding=8, spacing=4, background=#202830 {
 }
 ```
 
-With `on:zoom=<name>` on the box, Ctrl and the mouse wheel zoom it: the code hears the zoom to take, and writes it (`prop::ZOOM`). To make a picture of the box larger and move nothing around it, use `scale=`.
+With `on:zoom=<name>` Ctrl and the mouse's wheel zoom it: your code hears the zoom to take, and writes it (`prop::ZOOM`). To make a box larger and leave the others where they are, take `scale=`.

@@ -1,7 +1,4 @@
-On an `each` block: shifts successive wearers' copies of its step chain
-by N seconds (in file order) — the cascading-entrance one-liner. Pair with
-a pinned `from=` so waiting wearers hold their start pose instead of
-flashing the base look.
+On an `each` of an `anim`: how many seconds later each box starts than the one before it.
 
 ```gogo
 style MenuItem min_height=32
@@ -19,3 +16,5 @@ Column menu spacing=6, on:show=play(cascade) {
     Button cButton .MenuItem text="Save"
 }
 ```
+
+Give the steps a `from=`: the boxes that wait then show it, and not how they look at rest.

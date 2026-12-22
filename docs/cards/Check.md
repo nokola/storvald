@@ -1,15 +1,11 @@
-Independent on/off — never joins an exclusive group (inside `choice`,
-use `Radio`). Holds `selected` while ON; `change(bool)` fires once per
-flip a tap or a key makes. A write from code flips it and reports nothing.
-Its text takes `wrap=true`, in the width the box leaves.
+A box to tick. Each is on or off for itself: for one answer of several take a `Radio`.
 
 ```gogo
 Check gridToggle text="Show grid", selected=true, on:change=gridChanged
-// `on:change=gridChanged` gives `Handler::GridChanged(bool)`: the new side
+// in code: Handler::GridChanged(true)
 ```
 
-A named Check on a page needs no `on:` line: `Check gridToggle text="Show grid"` gives `Handler::GridToggle(bool)`, called once a flip with the new side. With `on:change=` or `on:activate=` written, its name is no handler.
-
-With no body of its own a Check is drawn by gogo: a box edged in its text color, filled with the theme's accent and a white check mark once on.
-
-A task in Markdown on a Label or a Document (`- [ ] buy milk`) is a Check too, in its line. The page's `theme { Check … }` styles it as every Check, and a text theme's `task .TaskCheck` gives its tasks a style of their own. Its tap reaches the Label's or the Document's `on:task_toggle=`, not its own `change`; a tap on the task's words ticks it too.
+- **`on:change=`** comes each time the person turns it. Without an `on:` line the handler has the Check's name: `Check gridToggle` gives `Handler::GridToggle(bool)`. When code turns it, nothing comes.
+- **Its look**: gogo draws a box, with a check mark on the theme's accent while it is on. Put boxes in it to draw your own, and `when selected` for how it looks while on.
+- `wrap=true` lets its words go on in the next line.
+- A task in a Markdown text (`- [ ] buy milk`) is a Check too and looks like the others. A press on it, or on its words, goes to the text's `on:task_toggle=`. `task .TaskCheck` in the `text_theme` gives tasks a style of their own.

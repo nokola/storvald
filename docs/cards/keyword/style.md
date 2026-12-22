@@ -1,5 +1,4 @@
-A named property bag worn with `.Name` (local props win). Holds `when`
-condition responses and `transition` timing; `extends=` chains.
+A look with a name. A box takes it with `.Name`, and what the box says itself counts more.
 
 ```gogo
 style ToolButton min_height=36 {
@@ -10,3 +9,5 @@ style ToolButton min_height=36 {
 
 Button paintButton .ToolButton text="Paint"
 ```
+
+It can hold `when`, how the box looks while it is pressed or picked, and `transition`, how long that change takes. With `extends=` it starts from another style.

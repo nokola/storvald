@@ -1,16 +1,4 @@
-A wrap panel over a unit lattice (the phone-launcher mosaic): `cols=` splits
-the width into equal units; cells flow in declaration order and wrap —
-first-fit, no backfill. A cell is one unit unless `span=N` widens it or
-`full_row=true` takes the whole row. `spacing=N` puts N between the
-columns and between the rows (none written: the cells touch). Cell HEIGHT
-is the cell's own content:
-give a tile an `Image` with `aspect=natural` and the bitmap's ratio sizes
-it (square bitmaps make square tiles).
-
-Cells never shrink content below its minimum — an oversized child OVERLAPS
-its neighbors (nothing warns). Clip it: `clip_text=end` on a
-Label caption, a `clip_contents=true` wrapper otherwise, or widen the cell
-(`span=`).
+Tiles in columns that are all as wide, as on a phone's start page. `cols=` says how many columns. The tiles go in the order you write them, and on in the next row when one does not fit.
 
 ```gogo
 Tiles cols=2 {
@@ -20,3 +8,8 @@ Tiles cols=2 {
     Panel wide span=2, background=orange, height=60
 }
 ```
+
+- `span=2` makes a tile two columns wide, `full_row=true` as wide as the row.
+- `spacing=` is the room between tiles, both ways. Without it they touch.
+- A tile is as high as what is in it. With `aspect=natural` an `Image` keeps its shape, so square pictures make square tiles.
+- What is too wide for its tile lies over the next one. Cut it, with `clip_text=end` on a Label or `clip_contents=true` on a box, or make the tile wider.

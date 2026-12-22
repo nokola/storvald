@@ -1,6 +1,4 @@
-A Grid cell prop: cover N rows downward. A row_span OWNS the tracks it
-covers below — each covered track is written `skip` in those rows (the
-error walks you through it). Spans past the last row are build errors.
+How many rows a box in a `Grid` takes, from its own down. In the rows below, write `skip` for the cells it covers.
 
 ```gogo
 Grid cols=[60, fill] {

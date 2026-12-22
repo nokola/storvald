@@ -1,7 +1,4 @@
-Aims a LINEAR Gradient — the CSS compass: 0 = to top, 90 = to right,
-degrees clockwise. Round fills have no direction (`angle=` on one is an
-error); on a linear fill, spelling both `angle=` and `from=`/`to=` is an
-error.
+Which way the colors of a linear Gradient run, in degrees, clockwise: 0 is up, 90 to the right.
 
 ```gogo
 Row spacing=8 {
@@ -9,3 +6,5 @@ Row spacing=8 {
     Gradient right angle=90, stops=[charcoal, accent], width=70, height=40
 }
 ```
+
+It is for `fill=linear` alone. Write it, or `from=` and `to=`, not both.

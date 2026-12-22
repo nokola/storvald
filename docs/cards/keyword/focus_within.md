@@ -1,13 +1,8 @@
-True while the focus is on this node or anywhere inside it (CSS
-`:focus_within`, WPF `IsKeyboardFocusWithin`). The game-menu staple: the
-thing that HOLDS focus is a leaf (a slider, a button), but the thing that
-should LIGHT UP is the container around it — the settings row, the active
-pane, the shop card. Same visible-focus flavor as `focused`: key-driven
-focus lights it, a tap into a descendant parks silently.
+While the keyboard is on this box or on anything in it. On a page of settings the slider has the keyboard, and its whole row lights up.
 
 ```gogo
-// controller settings menu: D-pad up/down moves between rows, left/right
-// drives the slider INSIDE the row — the whole row highlights.
+// a page of settings: Up and Down go from row to row, Left and Right move
+// the slider in the row, and the whole row lights up
 style SettingsRow padding=8, corner_radius=4 {
     transition duration=0.08
     when focus_within background=#FFFFFF1E
@@ -28,9 +23,7 @@ Column spacing=2 {
 }
 ```
 
-Also the two-pane pattern: inventory + chest side by side, the pane whose
-descendant holds focus brightens so the player knows where the D-pad
-acts (`when` recolors — a border change is a second Panel state away):
+With two panes, the one the person works in can be lighter:
 
 ```gogo
 style ActivePane border_thickness=1, border_color=#FFFFFF30, background=#00000000 {
@@ -38,5 +31,4 @@ style ActivePane border_thickness=1, border_color=#FFFFFF30, background=#0000000
 }
 ```
 
-Priority: `focus_within` ranks below every other state — it is ambience,
-input feedback layers on top.
+It shows after a key, not after a press. Every other state of the box counts more.

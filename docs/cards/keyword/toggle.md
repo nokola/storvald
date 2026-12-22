@@ -1,16 +1,11 @@
-`on:<event>=toggle(arrangementName)` flips between the pose and base —
-the disclosure button: press expands, press again collapses (from a
-different pose it goes to the named one). Keep the button MOMENTARY and
-style it through the pose; button `toggle=true` next to `toggle(pose)` is
-two separate on/off states that drift apart.
-`toggle(base)` is a build error (G0050) — `go(base)` returns home.
+At a press, or another event: changes the page to an `arrangement`, and back at the next press.
 
 ```gogo
 arrangement expanded
 transition duration=0.2, easing=cubic_out
 when expanded {
     bar.height = 120
-    moreButton.rotate = 180   // the chevron points back up
+    moreButton.rotate = 180   // the arrow points up
 }
 Layers stage width=240, height=200 {
     Rectangle bar color=accent, width=200, height=50, halign=center,
@@ -19,3 +14,5 @@ Layers stage width=240, height=200 {
         valign=bottom, on:activate=toggle(expanded)
 }
 ```
+
+Let the arrangement's `when` say how the button looks. A `toggle=true` on the button is a second thing that is on or off, and the two could come to differ.

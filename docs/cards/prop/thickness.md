@@ -1,7 +1,4 @@
-How thick an `Arc`'s stroke is, in epx. The ring strokes INWARD from the
-rim, so it never overflows the box — same rule as `Circle`'s
-`border_thickness=`. Not `width=`: width sizes the node, thickness paints
-the line.
+How thick a line is: that of an `Arc`, a `Divider` or a `Splitter`. An Arc's goes inward from the edge of its box.
 
 ```gogo
 Arc gauge 48x48, from=-90, sweep=180, thickness=3, color=red

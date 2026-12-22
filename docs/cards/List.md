@@ -1,8 +1,4 @@
-Selection over repeated items — the one control that owns "which one is
-chosen". Its body: statics, the required `empty` view, and exactly ONE
-`repeat` whose row root is a `ListItem` — arranged by the optional
-`layout` panel (no block = a vertical column, `spacing=` like a Column's)
-inside the List's own scroll viewport.
+Rows to pick from, one for each item that the code gives. In it stand `empty`, what shows while there are no rows, and one `repeat` with a `ListItem`, the row.
 
 ```gogo
 style TaskLook padding=8 {
@@ -18,8 +14,7 @@ List picker select=many, spacing=4 {
 }
 ```
 
-The same surface arranges any way the `layout` panel says — an inventory
-bag wrapping into a grid:
+The rows go down. `layout` puts them another way: `layout Row` side by side, `layout Flow` on in the next row when one is full, `layout Tiles` in columns.
 
 ```gogo
 List bag select=one {
@@ -38,77 +33,10 @@ List bag select=one {
 }
 ```
 
-- **It scrolls itself** (WP feel: touch pan, fling, spring edges; with a mouse,
-  the wheel and a drag of the scroll bar). The
-  List's box is the VIEWPORT: unplaced, it takes the space its parent
-  offers; `height=` pins it. Statics scroll with the
-  rows, and the keyboard cursor stays in view. No `Scroll` wrapper — ever.
-  The bar lies over the rows and comes and goes; `bars=never|always|reserve`
-  says otherwise (D138 — the same word `Scroll` takes; `never` is the
-  handheld look, the axis still pans). The axis itself is the layout's — `allow=` is Scroll vocabulary.
-- **`layout` picks the items panel** (D128): `layout Row|Flow|Tiles { repeat
-  ... }` — strips (horizontal pan, left/right cursor, `width=hug` +
-  `max_width=`), wrap galleries and tile grids (vertical scroll, geometric
-  2D arrows). No block = today's vertical column. Panel props live on the
-  block (`layout Flow spacing=8` — row spacing, separate from the statics').
-  See the `layout` keyword card.
-- **`empty` lives on the List body** (D128): the zero-items view, REQUIRED
-  (G9016) — shown beside the statics while no items are present, hidden
-  when data arrives. Free placement inside (`Layers` for centered art).
-  A List's repeat carries no inner `empty`.
-- **Fixed content sizes the box; rows never do** (D127). Statics and the
-  `empty` block count into the List's minimum like any authored content —
-  a bare list in a centered menu shows its header and "none yet" text out
-  of the box. The ROWS stay the viewport's business: in a hug parent they
-  starve — provable cases warn at build time (G9015: `valign=`-anchored
-  Column chains, `Scroll` pages); for the rest nothing warns at run time,
-  and a host can ask `gogo_ui::layout::starved` which Lists got less than
-  a row's worth of room.
-- **`height=hug` sizes the box to the items** — the menu-sized list.
-  `height=hug` flips the List's minimum to its whole content's, so the
-  menu grows with its items; the explicit trade: a bare hug List does not
-  scroll — content past the screen overflows.
-- **`max_height=` bounds the hug** — `height=hug, max_height=400`: the box
-  follows the items UP TO 400 epx, then stops and the internal scroll
-  takes over. The centered-menu arc in one line: grows while there's room,
-  scrolls when there isn't (WPF's `MaxHeight` answer — infinite-measure
-  parents give a list no bound of its own, there either).
-- **`ListItem` is the row root, always.** It is the unit selection
-  (`selected`), the focus cursor and taps attach to — and a drawn box like
-  `Panel` (`background=`/`padding=`), so the row's looks live ON it:
-  `when selected` for selection, `when held` for press feedback (legal
-  here, like on buttons), `when focused` for the keyboard cursor.
-  Multi-part rows lay out with a `Row`/`Column` inside.
-- **A bare list looks like a list.** Unstyled rows show selection, the
-  cursor and the press out of the box — a white fill at 30% for the
-  selection, a half-strength shade while held (it clears when the finger
-  slides off the row), and a faint echo for the cursor that draws only
-  when the KEYBOARD moved it — a tap parks the cursor silently (see the
-  ListItem card). Your `when selected` / `when focused` / `when held`
-  replaces that state's default entirely, per state.
-- `select=` — `one` (default), `many`, or `off` (activation/focus only —
-  menus).
-- **A tap selects AND activates** — every completed tap on a row, and
-  Enter or Space on the focused row, gives an `Activate` event whose node
-  is the row; `Runtime::item_key(&page, ev.node)` is its key. Selection
-  is the mode's business — `one` selects (tapping the selected item never
-  deselects; code clears it with `Runtime::set_selected` and no keys),
-  `many` toggles, `off` nothing. When the selection actually changed, a
-  `Change` event on the List comes first (`on:change=` on the List line
-  names its handler; `on:activate=` on the List line names one handler
-  for every row, and a `ListItem` line may name its own). A
-  `Button` inside a row takes its own presses — tapping it fires the
-  button, not the row.
-- **The selection** is read and written from code as a list of keys:
-  `Runtime::selected_keys` reads it (empty = none, at most one key under
-  `one`) and `Runtime::set_selected` writes it. Selected keys with no
-  present item are **inert** — they render nothing, error nothing, and read
-  back until the item arrives (select-then-load) or you reassign. Invalid
-  writes are refused whole (G9104); the last good selection stays.
-- **A screen reader** hears each row's words, its place among all the rows
-  ("3 of 40"), and whether it is selected. See the Accessibility card.
-
-Items arrive through the repeat's node, as always:
-`rt.set_items(&mut page, tasks, &items)` — reconcile keeps selection by key
-across reorders and edits. A hot reload carries the rows and the
-selection.
+- **It scrolls itself**: never put it in a `Scroll`. What stands in the List beside its rows scrolls with them. `bars=` says when its scroll bar shows.
+- **How high it is**: `height=`, or the room that is left for it. `height=hug` is as high as all its rows. With `max_height=` it grows up to there, then scrolls. In a box that is only as big as what is in it, give the List a height: its rows alone ask for no room.
+- **How many can be picked**: `select=one`, the default, `many`, or `off` for a menu.
+- **A press on a row**, or Enter: `on:change=` if another one is picked, then `on:activate=`. On the List's line they hear all rows, and `Runtime::item_key(&page, event.node)` says which. A Button in a row takes its own press.
+- **The look of a row**: gogo shows the picked one, the pressed one and where the keyboard is. A `when selected`, `when held` or `when focused` of yours takes the place of that one.
+- **From code**: `rt.set_items(&mut page, tasks, &items)` gives the rows. `Runtime::selected_keys` and `Runtime::set_selected` read and write the pick, by the rows' keys. A key with no row yet is picked once its row comes.
+- **A screen reader** says a row's words, "3 of 40", and whether it is picked.

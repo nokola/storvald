@@ -1,7 +1,4 @@
-A keyframe inside a braced property line: `key t=<seconds>, v=<value>`
-with optional `easing=` (into this key) and `jump=true` (snap). Times are
-absolute from the line's start; the last key's `t=` is the line's
-duration; the same `t` twice makes a hard step.
+In an `anim`: the value at one moment. `t=` is the moment, in seconds from the start of the step, `v=` the value then, and `easing=` how it gets there. The last key ends the step.
 
 ```gogo
 anim bounce {
@@ -13,3 +10,5 @@ anim bounce {
 }
 Circle dot width=24, height=24, color=accent, on:show=play(bounce)
 ```
+
+`jump=true` gets there at once. Two keys with the same `t=` do so too.

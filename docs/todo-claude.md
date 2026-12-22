@@ -123,6 +123,8 @@ sub-line.
 | CL68 | A new session starts at once and names itself: nothing to type first | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22, asked 2026-12-22 (the user: "No need to name sessions anymore - new session just starts it and auto-names") |
 | CL69 | A picture file copied in Explorer is pasted, one dropped on the chat goes with the message, a press on a picture shows it large | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 (the user: "build all these") |
 | CL70 | The line under the message: "Context 6%" at the left beside the model; Remote Control on or off; how many agents work in the background | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, asked 2026-12-22 |
+| CL71 | NEW The line under the message shows in a session at rest too: which Claude, how full its memory was | <span style='color:red'>TODO</span> - the user, 2026-12-22: "chat: on idle sessions - I don't see the sattus line for model name etc." |
+| CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:red'>TODO</span> - the user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
 
 ## How Storvald runs Claude Code
 

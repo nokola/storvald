@@ -1,9 +1,5 @@
 <!-- also: property translate.x, property translate.y -->
-Visual offset on the motion channel — moves the node's RENDERING in epx;
-layout never sees it, so nothing reflows. One axis per line:
-`translate.x` / `translate.y` (positive x right, positive y down). In an
-anim it tweens (`from=`/`to=`); in a `when` response it holds while the
-condition does.
+How far from its place a box is drawn: `translate.x` to the right, `translate.y` down. The boxes beside it stay.
 
 ```gogo
 anim slidein {
@@ -13,3 +9,5 @@ Panel card background=panel, padding=10, on:show=play(slidein) {
     Label cardText text="hi", font_size=15
 }
 ```
+
+An `anim` moves it, a `when` keeps it moved for as long as it holds.

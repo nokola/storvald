@@ -1,7 +1,4 @@
-The `repeat` identity clause. With it, items reconcile by key: reorder,
-insert and remove keep per-item state attached to the right items. A
-repeat with no `by` is the counted form: code shows the first N rows with
-`Runtime::set_count` and fills them itself.
+What tells the items of a `repeat` apart. With it, a row keeps what it has when the items are sorted, added or taken out: its pick, what is typed in it.
 
 ```gogo
 Column {
@@ -12,9 +9,6 @@ Column {
 }
 ```
 
-The path starts at the item binding (pure by grammar — no calls, operators
-or literals; a dotted path such as `$item.meta.uuid` names ONE field,
-`meta.uuid`, because an item is a flat record; bare `by $item` = the item
-IS its key), so every keyed repeat line shows its binding at least once.
-Keys must be String or int; duplicates refuse the whole assignment,
-loudly, and the last good items stay live.
+- The key is a text or a whole number. `by $item` takes the item itself. `$item.meta.uuid` is one field, with the name `meta.uuid`.
+- Two items with the same key: nothing changes, and `set_items` returns the error.
+- Without `by`, code says how many rows there are (`Runtime::set_count`) and fills them itself.

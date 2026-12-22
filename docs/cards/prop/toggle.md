@@ -1,11 +1,9 @@
-`toggle=true` makes a Button latch — activating
-flips it and the `selected` condition styles the latched look (it
-persists, where `held` is only while the press is held); each genuine flip
-fires `change(bool)`. One-of-N latching is `choice` + `Radio`, not
-toggles.
+`toggle=true`: a press turns the Button on, the next one off. `when selected` is how it looks while on, and `on:change=` hears each turn.
 
 ```gogo
 Button paintButton text="Paint", toggle=true, min_height=36 {
     when selected background=accent
 }
 ```
+
+For one button of several that is on, take Radios in a `choice`.

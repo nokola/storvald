@@ -1,6 +1,4 @@
-A Flow's wrap direction: `horizontal` (default — fill a row, wrap to the
-next) or `vertical` (fill a column, wrap to the next). Rows and Columns
-don't take it — they ARE their direction.
+Which way a `Flow` goes. `horizontal`, the default: side by side, then on in the next row. `vertical`: down, then on in the next column.
 
 ```gogo
 Flow chips orientation=horizontal, spacing=6, width=200 {

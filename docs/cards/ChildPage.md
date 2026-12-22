@@ -31,6 +31,6 @@ View home {
   stays in reach. Without it they cover the whole window.
 - **`visibility=gone`** or `space_only` on the box hides the child page
   with it.
-- The box holds no nodes of its own (G7023).
+- Write no boxes in it: it holds the child page alone.
 
 In a page shown here, with no program behind it, the box is empty.

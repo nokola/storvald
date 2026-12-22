@@ -1,6 +1,4 @@
-`jump=true` on a `key` line snaps to that key's value instead of easing
-into it — the discrete step inside an otherwise smooth journey (WPF's
-DiscreteKeyFrame).
+On a `key` of an `anim`: `jump=true` goes to its value at once.
 
 ```gogo
 anim tick {

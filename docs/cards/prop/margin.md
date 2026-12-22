@@ -1,16 +1,5 @@
 <!-- also: property margin_left, property margin_top, property margin_right, property margin_bottom -->
-Margins CARVE the box the other keys produce, on a free (`Layers`)
-child — SIGNED distances from the parent's matching edge:
-positive sits inside, negative hangs past it. On a filled axis they inset;
-on an aligned axis they offset the near edge; on a centered axis the box
-is centered in the room the margins leave, so one margin shifts it by
-half (`halign=center, margin_left=20` sits 10 right of center); on a
-hug/exact axis they pin. `margin=N` alone is breathing room all around;
-per-edge keys are `margin_left/-top/-right/-bottom`; `margin=safe` reads
-the safe-area insets. A box that places its children itself (Column, Row,
-Choice, Flow, Grid, Tiles, a List's rows) refuses margins on them (G1014)
-— space them with `spacing`, `gap` or `padding`. The one body of a
-`Scroll` takes margins: they inset it and scroll with it.
+The room around a box in a `Layers` or a `View`, measured from the edges of what it is in. `margin=12` is for all four sides. `margin_left=`, `margin_top=`, `margin_right=` and `margin_bottom=` are for one.
 
 ```gogo
 Layers screen width=240, height=160 {
@@ -21,3 +10,8 @@ Layers screen width=240, height=160 {
     }
 }
 ```
+
+- A number below 0 lets the box hang over the edge.
+- In the middle, a margin on one side moves the box by half: `halign=center, margin_left=20` is 10 right of the middle.
+- `margin=safe` keeps the box clear of a phone's camera and rounded corners.
+- In a `Column`, a `Row`, a `Grid`, a `Tiles` or a List, boxes have no margins: take `spacing=`, `gap` or `padding=`. The one box in a `Scroll` can have them.

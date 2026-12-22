@@ -1,13 +1,4 @@
-`on:<event>=go(arrangementName)` flips the view's arrangement — `go(base)`
-returns home. The flip tweens with the matching `transition` rule, and the
-active pose re-asserts on rotation and hot reload. From code:
-`Runtime::go` (`rt.go(Arrangement::Expanded)`, the enum a build generates;
-`Runtime::go_id` on a page compiled while the program runs). One button
-that flips back AND forth is `toggle(name)`.
-
-Written in the body of a `widget` that declares `arrangement` lines of
-its own, `go(name)` sets that widget's arrangement for the instance the
-node is in, and `go(base)` puts that instance back with none on.
+At a press, or another event: changes the page to an `arrangement`. `go(base)` goes back. A `transition` says how long it takes.
 
 ```gogo
 arrangement expanded
@@ -22,3 +13,5 @@ Layers stage width=220, height=160 {
         valign=bottom, on:activate=go(expanded)
 }
 ```
+
+For there and back with one button take `toggle(name)`. From code it is `Runtime::go`. In a widget that has arrangements of its own, it changes the widget that the box is in.
