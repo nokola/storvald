@@ -2485,7 +2485,7 @@ fn a_gogo_files_text_has_colors_and_line_numbers() {
     tap_at(&mut program, text, 2.0);
     program.key(Key::Char('f'), Mods { ctrl: true, ..Mods::NONE });
     frame(&mut program, 1.0 / 60.0);
-    let (bar, split, preview): (RectEpx, RectEpx, RectEpx) = in_file(&mut program, "ui/menu.gogo", |_, host| (rect(host.ui, FILE.find_bar), rect(host.ui, FILE.split), rect(host.ui, FILE.preview)));
+    let (bar, split, preview): (RectEpx, RectEpx, RectEpx) = in_file(&mut program, "ui/menu.gogo", |_, host| (rect(host.ui, FILE.find.root), rect(host.ui, FILE.split), rect(host.ui, FILE.preview)));
     assert!(bar.h > Epx::ZERO && bar.right() <= split.x && preview.y == preview_top, "over the text alone: {bar:?} {split:?} {preview:?}");
 }
 
@@ -2517,8 +2517,8 @@ fn ctrl_f_finds_words_in_a_files_text() {
     };
     let look = |program: &mut Program<AppState>| -> (bool, String, String) {
         in_file(program, "notes.txt", |_, host| {
-            let is_shown: bool = rect(host.ui, FILE.find_bar).h > Epx::ZERO;
-            let count: String = host.ui.text_of(FILE.find_count.node()).unwrap_or_default().to_string();
+            let is_shown: bool = rect(host.ui, FILE.find.root).h > Epx::ZERO;
+            let count: String = host.ui.text_of(FILE.find.count.node()).unwrap_or_default().to_string();
             let selected: String = host.ui.runtime.selected_source(FILE.code).unwrap_or_default().to_string();
             (is_shown, count, selected)
         })
@@ -2555,14 +2555,14 @@ fn ctrl_f_finds_words_in_a_files_text() {
     assert_eq!(press(&mut program, Key::Down, Mods::NONE), "3 of 3", "Down: the next");
     assert_eq!(press(&mut program, Key::Up, Mods::NONE), "2 of 3", "Up: the one before");
     let focused: Option<NodeId> = in_file(&mut program, "notes.txt", |_, host| host.ui.input.focused());
-    assert_eq!(focused, Some(FILE.find_text.node()), "the field keeps the keyboard");
+    assert_eq!(focused, Some(FILE.find.text.node()), "the field keeps the keyboard");
     let button = |program: &mut Program<AppState>, node: NodeId| in_file(program, "notes.txt", |_, host| rect(host.ui, node).center());
-    let back: PointEpx = button(&mut program, FILE.find_back.node());
+    let back: PointEpx = button(&mut program, FILE.find.back.node());
     tap_at(&mut program, back, 3.0);
     assert_eq!(look(&mut program).1, "1 of 3", "Up: the one before");
     tap_at(&mut program, back, 3.5);
     assert_eq!(look(&mut program), (true, "3 of 3".to_string(), "ONE".to_string()), "round at the start");
-    let next: PointEpx = button(&mut program, FILE.find_next.node());
+    let next: PointEpx = button(&mut program, FILE.find.next.node());
     tap_at(&mut program, next, 4.0);
     assert_eq!(look(&mut program).1, "1 of 3", "round at the end");
     assert!(program.back(), "Esc is the bar's");
@@ -2570,9 +2570,9 @@ fn ctrl_f_finds_words_in_a_files_text() {
     assert!(!look(&mut program).0, "Esc closes the bar");
     assert_eq!(lit(&mut program), 0, "and nothing stays lit");
     // The words selected now, "One", fill the field.
-    in_file(&mut program, "notes.txt", |_, host| host.ui.set_text(FILE.find_text.node(), "four"));
+    in_file(&mut program, "notes.txt", |_, host| host.ui.set_text(FILE.find.text.node(), "four"));
     ctrl_f(&mut program);
-    let words: String = in_file(&mut program, "notes.txt", |_, host| host.ui.text_of(FILE.find_text.node()).unwrap_or_default().to_string());
+    let words: String = in_file(&mut program, "notes.txt", |_, host| host.ui.text_of(FILE.find.text.node()).unwrap_or_default().to_string());
     assert_eq!(words, "One", "the selected words");
     assert_eq!(look(&mut program).1, "1 of 3");
 }
@@ -2622,10 +2622,10 @@ fn ctrl_f_finds_in_the_file_whose_tab_shows() {
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(finding(&mut program), (true, false), "Ctrl+F in the first file");
     // The bar's Down button: a press parks the keyboard on it.
-    let down: PointEpx = in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.find_next.node()).center());
+    let down: PointEpx = in_file(&mut program, "ui/first.gogo", |_, host| rect(host.ui, FILE.find.next.node()).center());
     tap_at(&mut program, down, 3.0);
     let focused: Option<NodeId> = in_file(&mut program, "ui/first.gogo", |_, host| host.ui.input.focused());
-    assert_eq!(focused, Some(FILE.find_next.node()), "the button has the keyboard");
+    assert_eq!(focused, Some(FILE.find.next.node()), "the button has the keyboard");
     assert!(program.back(), "Esc is the bar's");
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(finding(&mut program), (false, false), "Esc closes it");
@@ -2638,7 +2638,7 @@ fn ctrl_f_finds_in_the_file_whose_tab_shows() {
     read_file_to_the_end(&mut program, "ui/second.gogo");
     ctrl_f(&mut program);
     assert_eq!(finding(&mut program), (false, true), "Ctrl+F in the file whose tab shows");
-    let shown: RectEpx = in_file(&mut program, "ui/second.gogo", |_, host| rect(host.ui, FILE.find_bar));
+    let shown: RectEpx = in_file(&mut program, "ui/second.gogo", |_, host| rect(host.ui, FILE.find.root));
     assert!(shown.h > Epx::ZERO, "its bar shows: {shown:?}");
 }
 

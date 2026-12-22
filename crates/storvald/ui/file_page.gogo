@@ -2,6 +2,7 @@
 // the four boxes shows, by what the file is; a `.gogo` file's text has the
 // page it makes beside it (`src/file_page.rs`).
 uses "look.gogo"
+uses "find_bar.gogo"
 
 // Code in letters all one width, in a Markdown file too.
 text_theme FileText {
@@ -64,19 +65,9 @@ View filePage background=$back {
             // them trades their room.
             Row text width=fill, height=fill, visibility=gone {
                 Column textSide width=fill, height=fill, min_width=200 {
-                    // Ctrl+F, over the text alone: the words typed are looked
-                    // for in it, with no notice of capitals; every place is lit,
-                    // and the first from the selection on is selected. Enter or
-                    // Down goes to the next place, Shift+Enter or Up to the one
-                    // before, as do the bar's buttons; Esc and the cross close it.
-                    Row findBar width=fill, padding=6, padding_left=16, spacing=6, background=$side, visibility=gone {
-                        Input findText width=260, placeholder_text="Find in the file", font_size=13,
-                            on:edit=FindTyped, on:key=FindKey
-                        Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
-                        Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
-                        Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
-                        Button findClose .TabClose, text="x", accessibility_name="Close", valign=center, on:activate=FindClosed
-                    }
+                    // Ctrl+F, over the text alone.
+                    FindBar find placeholder="Find in the file", visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey,
+                        on:back_pressed=FindBack, on:next_pressed=FindNext, on:closed=FindClosed
                     // Ctrl+H, under the words looked for: Enter or "Replace"
                     // puts these in the place of the one selected and goes to
                     // the next.
@@ -172,6 +163,10 @@ View filePage background=$back {
                             // On: the page stays while the caret moves.
                             Button docsPin .ToolPick, text="Pin", font_size=12, font_color=$ink, toggle=true, valign=center, on:change=DocsPinned
                         }
+                        // Ctrl+F while the keyboard is in the docs: after a
+                        // press in them. It looks in the page that shows.
+                        FindBar docsFind placeholder="Find on this page", field=fill, room=hug, visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey,
+                            on:back_pressed=FindBack, on:next_pressed=FindNext, on:closed=FindClosed
                         Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
                             text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed
                     }

@@ -1961,6 +1961,19 @@ impl DocumentView {
         self.handles.map(|handle| handle.map(|point| PointEpx { x: point.x + self.text_origin.x, y: point.y + self.text_origin.y - self.scroll }))
     }
 
+    /// Every place whose words show `words` (`Runtime::find_words`), each in
+    /// one block: two blocks' letters follow each other with nothing between.
+    pub(crate) fn find_words(&self, words: &str) -> Vec<std::ops::Range<SourceByte>> {
+        let letters: &str = self.blocks.letters();
+        let mut found: Vec<std::ops::Range<SourceByte>> = Vec::new();
+        for index in 0..self.blocks.len() {
+            let start: usize = self.blocks.letters_start(index);
+            let own: &str = &letters[start..self.blocks.letters_end(index)];
+            found.extend(crate::runtime::places_in(own, words).map(|place| self.sources.source_at(start + place.start, false)..self.sources.source_at(start + place.end, true)));
+        }
+        found
+    }
+
     /// The words of the blocks' letters `from` to `to`, as a copy hands
     /// them on: as shown, with no bullet, no number and no mark; a line
     /// break between two lines of plain text, two items of a list or two

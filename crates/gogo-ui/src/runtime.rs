@@ -6137,6 +6137,27 @@ impl Runtime {
         self.dirty = true;
     }
 
+    /// Every place where the Document `node` shows `words`, in order, big and
+    /// small letters taken as the same: ranges of the text code wrote, as
+    /// `highlight_places` and `select_places` take them.
+    ///
+    /// Needed by a find bar (Ctrl+F). The text itself, searched, finds what
+    /// nobody sees in a Markdown one: the address of a link.
+    ///
+    /// Gotcha: words that start in one paragraph and end in the next are not
+    /// found.
+    ///
+    /// Returns `None` for a Markdown text written since the last frame, which
+    /// has not shown yet: ask again after the next layout.
+    pub fn find_words(&self, page: &Page, node: impl NodeName, words: &str) -> Option<Vec<std::ops::Range<SourceByte>>> {
+        let node: NodeId = node.node();
+        let Some(kept) = self.document_sources.iter().find(|kept| kept.node == node) else { return Some(Vec::new()) };
+        if !kept.is_markdown {
+            return Some(places_in(kept.text(), words).map(|place| SourceByte(place.start)..SourceByte(place.end)).collect());
+        }
+        page.documents.iter().find(|view| view.node == node && !kept.is_owed).map(|view| view.find_words(words))
+    }
+
     /// Shows the colors that `colors` finds in the text of the Document `node`,
     /// from the next frame on, in a text that shows as it is written
     /// (`set_text`, `TextReader::read_code`): a thick bar of its color under
@@ -7862,6 +7883,10 @@ impl Runtime {
     }
 
     /// Writes a Scroll's offset from code — the one door for it (B31).
+    /// Not for a Document that got a new text in the same frame: the range is
+    /// still the old text's, and a short one holds it at the top
+    /// (`set_place_at_top` goes there).
+    ///
     /// Marks the page dirty (a raw `scroll[n] = …` never did, so the
     /// strip drew stale) and asks the input tick to clamp the value to
     /// the content range once the node is idle. The clamp waits because
@@ -9980,6 +10005,17 @@ fn document_rows<'a>(page: &'a Page, node: NodeId, measure: &'a dyn TextMeasure)
         Some(view) => rows_of(page, view, measure),
         None => DocumentRows::new(measure, None, crate::layout::DEFAULT_FONT_SIZE, Epx(1.0e7), Epx(1.0e7)),
     }
+}
+
+/// Every place `text` says `words`, big and small letters taken as the same,
+/// none over another.
+pub(crate) fn places_in<'a>(text: &'a str, words: &'a str) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+    let mut from: usize = 0;
+    std::iter::from_fn(move || {
+        let found: std::ops::Range<usize> = gogo_edit::find_any_case(text, words, from)?;
+        from = found.end;
+        Some(found)
+    })
 }
 
 /// The text code wrote on a Document (`Runtime::set_markdown`,

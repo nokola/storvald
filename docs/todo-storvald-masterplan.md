@@ -1868,3 +1868,16 @@ Then, the same day, from the user:
 22. Rules and facts at three levels: "I thought that's working already?" It
     is: MP13.
     - DONE 2026-12-22: the row said otherwise.
+23. "The how do I .. - I want on back to return to the same place that I left,
+    not to top of old doc": todo-gogo-tools.md GT86.
+    - PENDING - the user's hands on it. Built 2026-12-22.
+24. "Also have Ctrl+F search in docs pane": GT87.
+    - PENDING - the user's hands on it. Built 2026-12-22.
+25. "Issue - clicking line X and then quicly clicking line Y registers it as
+    double-click incorrectly. Is this gogo logic?": GT88. It was.
+    - DONE 2026-12-22.
+26. "audit things like app auto-upadte and others that can be part of gogo or
+    turbodot if not already to enable similar experiences for other apps, not
+    just storvald and report": the report first, nothing moved before the user
+    has read it: [todo-for-every-app.md](todo-for-every-app.md).
+    - PENDING - the user's reading and picks. Reported 2026-12-22.

@@ -45,8 +45,11 @@ impl SameWords {
     }
 }
 
-/// `words` in `text` from `from` on, big and small letters taken as the same.
-fn find_any_case(text: &str, words: &str, from: usize) -> Option<Range<usize>> {
+/// The first place `text` says `words` from byte `from` on, big and small
+/// letters taken as the same: what a find bar means by it.
+///
+/// Returns `None` for no words.
+pub fn find_any_case(text: &str, words: &str, from: usize) -> Option<Range<usize>> {
     let first: char = words.chars().next()?;
     let is_same = |a: char, b: char| if a.is_ascii() && b.is_ascii() { a.eq_ignore_ascii_case(&b) } else { a == b || a.to_lowercase().eq(b.to_lowercase()) };
     text[from..].char_indices().filter(|(_, c)| is_same(*c, first)).find_map(|(start, _)| {

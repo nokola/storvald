@@ -222,6 +222,13 @@ impl PageUi {
         self.runtime.selected_words(&self.page, node)
     }
 
+    /// As `Runtime::find_words`: every place where the Document `node` shows
+    /// `words`, for a find bar. `None`: a text written since the last frame
+    /// shows first; ask again in `Page::after_layout`.
+    pub fn find_words(&self, node: impl NodeName, words: &str) -> Option<Vec<std::ops::Range<gogo_ui::SourceByte>>> {
+        self.runtime.find_words(&self.page, node, words)
+    }
+
     /// Adds `text` to the last run of the rich text `node` shows, in that
     /// run's format: for words that arrive one by one.
     #[inline]
@@ -778,6 +785,9 @@ impl PageUi {
 
     /// Writes how far content of a Scroll or List has moved: `x` left,
     /// `y` up. gogo holds the far end on next frame.
+    ///
+    /// Not for a Document that got a new text in the same frame:
+    /// `Runtime::set_place_at_top` goes there.
     pub fn set_scroll(&mut self, scroll: NodeId, offset: PointEpx) {
         self.runtime.set_scroll(scroll, offset);
     }

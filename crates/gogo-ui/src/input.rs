@@ -212,6 +212,10 @@ pub enum DeadZone {
     Drag,
     /// A lift this near the press is a tap.
     Tap,
+    /// A second press this near the first is the second of a double click
+    /// on a text. A finger's two taps land further apart than its lift is
+    /// from its press.
+    SecondPress,
 }
 
 impl DeadZone {
@@ -223,6 +227,7 @@ impl DeadZone {
             DeadZone::Pan => Dp(if is_mouse { 4.0 } else { 16.0 }),
             DeadZone::Drag => Dp(if is_mouse { 2.0 } else { 6.0 }),
             DeadZone::Tap => Dp(if is_mouse { 4.0 } else { 12.0 }),
+            DeadZone::SecondPress => Dp(if is_mouse { 4.0 } else { 40.0 }),
         }
     }
 }
@@ -1037,6 +1042,15 @@ struct Press {
     began_at: f64,
 }
 
+/// A press on a text, kept until the next one (`Input::follows_text_press`).
+#[derive(Clone, Copy, Debug)]
+struct TextPress {
+    node: NodeId,
+    /// When it landed (`Touch::t`), and where in the page.
+    t: f64,
+    at: PointEpx,
+}
+
 /// A tap on a node that wires `on:double_click=`, kept until the next tap
 /// (`Input::raise_double_click`).
 #[derive(Debug)]
@@ -1451,9 +1465,9 @@ pub struct Input {
     /// Kept by key, as the selection is: the row may be handed again in
     /// another place.
     range_anchor: Option<(NodeId, ItemKey)>,
-    /// The last press that landed in a field (time, node) — a second
-    /// press there in a row (`is_in_a_row`) selects the word under it.
-    last_field_press: Option<(f64, NodeId)>,
+    /// The last press that landed in a field or a Document: a second one on
+    /// the same place in a row (`follows_text_press`) selects the word under it.
+    last_text_press: Option<TextPress>,
     /// The last tap, when its node wires `on:double_click=`: a second one
     /// on it in a row (`is_in_a_row`) is a double click.
     last_tap: Option<LastTap>,
@@ -1481,8 +1495,8 @@ pub struct Input {
     /// The live selection was born of touch (long-press, double-tap,
     /// the bar's All) — published as `Runtime::sel_handles`.
     touch_sel: bool,
-    /// How many presses in a row (`is_in_a_row`) landed on one Document: 1
-    /// selects a letter's place, 2 a word, 3 a block.
+    /// How many presses in a row (`follows_text_press`) landed on one place of
+    /// a Document: 1 selects a letter's place, 2 a word, 3 a block.
     clicks: u8,
     /// The pointer whose press on a Document selects its words: the
     /// mouse's, a finger's after its long press, a handle's. `None`
@@ -2495,6 +2509,17 @@ impl Input {
     fn is_in_a_row(&self, id: u64, before: f64, t: f64) -> bool {
         let most: Duration = if id == MOUSE_ID { self.double_click_time.unwrap_or(DOUBLE_CLICK) } else { DOUBLE_TAP };
         t - before < most.as_secs_f64()
+    }
+
+    /// Whether the press `t` on the text of `node` is the next one in a row
+    /// there: soon after the one before (`is_in_a_row`), and on the same place
+    /// (`DeadZone::SecondPress`). Notes it for the one after.
+    ///
+    /// Needed because a text is one node: a click on a line and a quick one on
+    /// another line are two clicks, and no double click.
+    fn follows_text_press(&mut self, rt: &Runtime, node: NodeId, t: &Touch) -> bool {
+        let before: Option<TextPress> = self.last_text_press.replace(TextPress { node, t: t.t, at: t.at });
+        before.is_some_and(|before| before.node == node && self.is_in_a_row(t.id, before.t, t.t) && (t.at - before.at).length() <= rt.dead_zone(DeadZone::SecondPress, t.tool))
     }
 
 
@@ -4998,9 +5023,7 @@ impl Input {
                     // to jump to the end of the text); a second press
                     // in a row selects the word there.
                     let idx = index_under(page, rt, res, rects, measure, node, t.at);
-                    let dbl = self.last_field_press.is_some_and(|(pt, pn)| pn == node && self.is_in_a_row(t.id, pt, t.t));
-                    self.last_field_press = Some((t.t, node));
-                    if dbl {
+                    if self.follows_text_press(rt, node, &t) {
                         let (lo, hi) = word_at(input_text(page, rt, node), idx);
                         self.anchor = (lo != hi).then_some(lo);
                         self.caret = hi;
@@ -5710,9 +5733,7 @@ impl Input {
             return;
         }
         self.selecting = Some(t.id);
-        let is_again: bool = self.last_field_press.is_some_and(|(at, pressed)| pressed == node && self.is_in_a_row(t.id, at, t.t));
-        self.clicks = if is_again { self.clicks.saturating_add(1) } else { 1 };
-        self.last_field_press = Some((t.t, node));
+        self.clicks = if self.follows_text_press(rt, node, t) { self.clicks.saturating_add(1) } else { 1 };
         let unit: SelectUnit = match self.clicks {
             1 => SelectUnit::Letter,
             2 => SelectUnit::Word,

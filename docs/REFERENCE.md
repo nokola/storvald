@@ -5244,6 +5244,7 @@ by a page's own gesture code alike:
 | `Pan` | when does a `Scroll` or `List` take the press from the child under it | 16 | 4 |
 | `Drag` | when does a `Toggle`'s knob, or a handle, start to follow the pointer | 6 | 2 |
 | `Tap` | how near the press must a lift be to count as a tap | 12 | 4 |
+| `SecondPress` | how near the first press on a text must a quick second one be to select the word | 40 | 4 |
 
 The lengths are in `Dp`: a finger rolls the same way on the glass
 whatever the view's scale. A mouse's are shorter because a pressed
@@ -6013,9 +6014,10 @@ host.frame(0.0);
   `host.ui.link_url(NAMES.readme, link)`).
 - **The reader selects its words with the mouse**: a press and a drag.
   A double click selects a word, a triple click its block (in a table,
-  its cell), a shift click moves the selection's end there. A drag past the Document's top or
-  bottom scrolls it, and the selection follows. The mouse's drag
-  selects; the wheel and the bar scroll.
+  its cell), a shift click moves the selection's end there. Two quick
+  clicks on two places are two clicks (`DeadZone::SecondPress`). A drag
+  past the Document's top or bottom scrolls it, and the selection
+  follows. The mouse's drag selects; the wheel and the bar scroll.
 - **With a finger, a drag scrolls.** A finger held still on a word for
   half a second selects it, shows a handle under each end of the
   selection, and raises the edit bar with Copy and All. Drag a handle to
@@ -6127,10 +6129,18 @@ assert_eq!(host.rt.selected_words(&host.page, readme).as_deref(), Some("Read me\
   code and brings it into view: where it shows, when it shows whole,
   else a third down from the Document's top. Storvald shows the line
   that wrote a box picked in a page with it.
+- **`find_words(&page, node, words)`** gives every place where the text
+  shows `words`, big and small letters taken as the same: what a find bar
+  hands to `highlight_places`, and one of them to `select_places`. In a
+  Markdown text only what a reader sees is found, not a link's address.
+  `None` for one written since the last frame: ask again in
+  `Page::after_layout`. In TurboDot: `host.ui.find_words(NAMES.readme, words)`.
 - **`place_at_top(&page, node)`** says which place in the text shows at the
   top of the view, and **`set_place_at_top(node, place)`** scrolls there at
   the next frame: the same part of a file as it reads and as it is written,
-  or where a program's last run left it. In TurboDot:
+  where a program's last run left it, or where a reader who goes back to a
+  page was (`set_scroll` is held to the length of the text before). In
+  TurboDot:
   `host.ui.place_at_top(NAMES.readme)`.
 - **Errors**: a `Run` is G2028 (its parts' looks are its text theme's); `text=` is G2002
   (code writes a Document's text; a short text a file writes is a

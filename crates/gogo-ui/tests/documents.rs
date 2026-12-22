@@ -831,6 +831,62 @@ fn a_document_says_when_its_selection_changes() {
     assert_eq!(fx.rt.scroll_of(doc), scroll, "a line in view stays where it is");
 }
 
+/// Two quick clicks on two lines are two clicks: the second puts the caret
+/// where it landed, and nothing is selected. Nor do they count for the click
+/// after them. On one place, a little apart, they are a double click.
+///
+/// Red when gogo compares only when the clicks came (the user: "clicking line X
+/// and then quickly clicking line Y registers it as double-click").
+#[test]
+fn quick_clicks_on_two_lines_are_no_double_click() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    fx.rt.set_text(&mut fx.page, doc, "alpha beta\nsecond line\nthird");
+    fx.frame();
+    let (first, second): (PointEpx, PointEpx) = (fx.letter("alpha", 1), fx.letter("second", 3));
+    fx.click(first, 1.0, Mods::NONE);
+    fx.click(second, 0.1, Mods::NONE);
+    assert_eq!((fx.selected(), fx.rt.selection_start(doc)), (None, Some(SourceByte(14))), "where the second landed");
+    fx.click(first, 0.1, Mods::NONE);
+    assert_eq!(fx.selected(), None, "back on the first line: not its second");
+    // On one line, two words apart.
+    fx.click(fx.letter("alpha", 7), 0.1, Mods::NONE);
+    assert_eq!(fx.selected(), None);
+    // A hand moves a little between the two.
+    fx.click(second, 1.0, Mods::NONE);
+    fx.click(PointEpx { x: second.x + Epx(2.0), y: second.y + Epx(1.0) }, 0.1, Mods::NONE);
+    assert_eq!(fx.selected().as_deref(), Some("second"));
+}
+
+/// A find bar gets every place where the words show, with no notice of
+/// capitals: across the marks of a bold word, in code and in a table's cell,
+/// not in a link's address. The places are of the text as it is written, and
+/// light and select there.
+///
+/// Red when what nobody sees is found, when a place is off by the marks before
+/// it, or when a text that did not show yet is answered with the one before.
+#[test]
+fn words_are_found_where_they_show() {
+    let mut fx: Fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let text: &str = "# Find me\n\nA [link to it](word:find/me) and **fi**nd `find=1`.\n\n| a | b |\n|---|---|\n| find | x |\n";
+    fx.rt.set_markdown(&mut fx.page, doc, text);
+    assert_eq!(fx.rt.find_words(&fx.page, doc, "find"), None, "it did not show yet");
+    fx.frame();
+    let found = |fx: &Fx, words: &str| -> Vec<String> { fx.rt.find_words(&fx.page, doc, words).expect("it shows").into_iter().map(|place| text[place.start.0..place.end.0].to_string()).collect() };
+    assert_eq!(found(&fx, "find"), ["Find", "fi**nd", "find", "find"]);
+    assert_eq!(found(&fx, "LINK TO"), ["link to"]);
+    assert_eq!((found(&fx, "word:"), found(&fx, "me a"), found(&fx, "")), (Vec::new(), Vec::new(), Vec::new()), "an address, two paragraphs, no words");
+    let places = fx.rt.find_words(&fx.page, doc, "find").unwrap();
+    fx.rt.highlight_places(doc, &places);
+    fx.rt.select_places(doc, places[1].clone());
+    fx.frame();
+    assert_eq!(fx.rt.selected_words(&fx.page, doc).as_deref(), Some("find"));
+    // A plain text, at once, and what is typed in it.
+    fx.rt.set_text(&mut fx.page, doc, "one\nONE two");
+    assert_eq!(fx.rt.find_words(&fx.page, doc, "one"), Some(vec![SourceByte(0)..SourceByte(3), SourceByte(4)..SourceByte(7)]));
+}
+
 /// A double click selects a word, a triple click its block, and a shift
 /// click moves the selection's end; the places stand in Markdown's text,
 /// a selected bold word without its stars, code without its backticks.

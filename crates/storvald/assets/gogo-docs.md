@@ -230,7 +230,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 - **It scrolls itself**: never put it in a `Scroll`. With `height=hug` and `max_height=` it is as high as its words up to there, then scrolls. Boxes written in it stand above its text and scroll with it.
 - **Its text** comes from code: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
 - **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link goes to `on:run_activate=`, then a web address opens in the browser. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
-- **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many, such as all that a search found.
+- **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
@@ -6917,7 +6917,7 @@ asked first.
 
 The page then shows its field (`host.ui.set_visible(...)`), and gives
 it the keyboard after the layout that shows it, in `Page::after_layout`,
-with `host.focus(NAMES.find_text)`: a box that was hidden at the last
+with `host.focus(NAMES.find.text)`: a box that was hidden at the last
 layout takes no keyboard. `host.focus` makes every other page let go of
 the keyboard too, so the keys typed reach the field and not the text a
 page below it still held.
@@ -6935,8 +6935,15 @@ asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`
 when it closed something.
 
-Storvald's file page does all three for its find bar (`src/file_page.rs`),
-its project page for Ctrl+P (`src/project_page.rs`).
+For the words themselves, `host.ui.find_words(NAMES.readme, words)` gives
+every place where the text shows them: hand the list to
+`highlight_places`, and one of them to `select_places`, which scrolls to
+it. In a Markdown text it finds only what the reader sees, not the
+address of a link.
+
+Storvald's find bar does all of this over a file's text and over its docs
+(`src/find_bar.rs`, `ui/find_bar.gogo`), its project page for Ctrl+P
+(`src/project_page.rs`).
 
 <!-- question How do I let a search field pick in the list it sorts out? -->
 Someone types "pln" in your program's search field, and the list under
@@ -6978,7 +6985,7 @@ Down and presses Enter, with nothing typed, would open nothing. With
 A field without `unused_keys_to=` hears Up, Down, Page Up and Page
 Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
 steps through the matches it found that way: Enter and Down go to the
-next, Shift+Enter and Up to the one before (`src/file_page.rs`).
+next, Shift+Enter and Up to the one before (`src/find_bar.rs`).
 
 A name that is no List or Tree does not build. With `results` a Label
 in the page above, saved as `page.gogo`:

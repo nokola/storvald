@@ -2196,7 +2196,7 @@ asked first.
 
 The page then shows its field (`host.ui.set_visible(...)`), and gives
 it the keyboard after the layout that shows it, in `Page::after_layout`,
-with `host.focus(NAMES.find_text)`: a box that was hidden at the last
+with `host.focus(NAMES.find.text)`: a box that was hidden at the last
 layout takes no keyboard. `host.focus` makes every other page let go of
 the keyboard too, so the keys typed reach the field and not the text a
 page below it still held.
@@ -2214,8 +2214,15 @@ asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`
 when it closed something.
 
-Storvald's file page does all three for its find bar (`src/file_page.rs`),
-its project page for Ctrl+P (`src/project_page.rs`).
+For the words themselves, `host.ui.find_words(NAMES.readme, words)` gives
+every place where the text shows them: hand the list to
+`highlight_places`, and one of them to `select_places`, which scrolls to
+it. In a Markdown text it finds only what the reader sees, not the
+address of a link.
+
+Storvald's find bar does all of this over a file's text and over its docs
+(`src/find_bar.rs`, `ui/find_bar.gogo`), its project page for Ctrl+P
+(`src/project_page.rs`).
 
 ---
 
@@ -2260,7 +2267,7 @@ Down and presses Enter, with nothing typed, would open nothing. With
 A field without `unused_keys_to=` hears Up, Down, Page Up and Page
 Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
 steps through the matches it found that way: Enter and Down go to the
-next, Shift+Enter and Up to the one before (`src/file_page.rs`).
+next, Shift+Enter and Up to the one before (`src/find_bar.rs`).
 
 A name that is no List or Tree does not build. With `results` a Label
 in the page above, saved as `page.gogo`:

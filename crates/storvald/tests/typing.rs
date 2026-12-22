@@ -947,30 +947,30 @@ fn replace_and_go_to_line() {
     open.type_at_start("a.txt", "");
     open.key(Key::Char('h'), Mods::CTRL);
     open.type_words("one");
-    assert_eq!(open.words("a.txt", FILE.find_count), "1 of 3");
+    assert_eq!(open.words("a.txt", FILE.find.count), "1 of 3");
     open.press("a.txt", FILE.replace_text);
     open.type_words("1");
     open.key(Key::Enter, Mods::NONE);
-    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\nOne\nthree one\n", "1 of 2"));
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find.count).as_str()), ("1 two\nOne\nthree one\n", "1 of 2"));
     assert_eq!(open.on_disk("a.txt"), b"1 two\nOne\nthree one\n");
     // The person pressed elsewhere: the next place shows before it is replaced.
     open.press("a.txt", FILE.code);
     open.press("a.txt", FILE.replace_one);
     assert_eq!(open.text("a.txt"), "1 two\nOne\nthree one\n");
     open.press("a.txt", FILE.replace_all);
-    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\n1\nthree 1\n", "2 replaced"));
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find.count).as_str()), ("1 two\n1\nthree 1\n", "2 replaced"));
     open.press("a.txt", FILE.code);
     open.key(Key::Char('z'), Mods::CTRL);
-    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find_count).as_str()), ("1 two\nOne\nthree one\n", "2 of 2"), "with the place that was selected");
+    assert_eq!((open.text("a.txt").as_str(), open.words("a.txt", FILE.find.count).as_str()), ("1 two\nOne\nthree one\n", "2 of 2"), "with the place that was selected");
     open.key(Key::Home, Mods::CTRL);
     open.type_words("one ");
-    assert_eq!(open.words("a.txt", FILE.find_count), "3 results", "found again as it is typed");
-    open.press("a.txt", FILE.find_next);
+    assert_eq!(open.words("a.txt", FILE.find.count), "3 results", "found again as it is typed");
+    open.press("a.txt", FILE.find.next);
     let selected = |open: &mut Open| open.in_file("a.txt", |_, host| host.ui.runtime.selected_places(FILE.code).map(|places| (places.start.0, places.end.0)));
-    assert_eq!((selected(&mut open), open.words("a.txt", FILE.find_count)), (Some((10, 13)), "2 of 3".to_string()), "the next after the caret");
+    assert_eq!((selected(&mut open), open.words("a.txt", FILE.find.count)), (Some((10, 13)), "2 of 3".to_string()), "the next after the caret");
     assert!(open.program.back());
     frame(&mut open.program);
-    assert_eq!((open.rect("a.txt", FILE.find_bar).h, open.rect("a.txt", FILE.replace_bar).h), (Epx::ZERO, Epx::ZERO));
+    assert_eq!((open.rect("a.txt", FILE.find.root).h, open.rect("a.txt", FILE.replace_bar).h), (Epx::ZERO, Epx::ZERO));
 
     open.key(Key::Char('g'), Mods::CTRL);
     assert_eq!(open.words("a.txt", FILE.line_count), "of 4");
@@ -2009,6 +2009,117 @@ fn a_page_of_the_docs_can_be_pinned() {
     assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open)), ("padding", (false, false)));
 }
 
+/// The words that the docs show, each with how far from the top of the window.
+fn docs_in_view(open: &mut Open, path: &str) -> Vec<(String, f32)> {
+    let pane: RectEpx = open.rect(path, FILE.docs);
+    open.in_file(path, |_, host| {
+        let shown = |draw: &Draw| if let Draw::RichText { rect, rich, .. } = draw { Some((host.ui.page.rich(*rich).text().to_string(), *rect)) } else { None };
+        host.ui.draws.iter().filter_map(shown).filter(|(_, rect)| rect.x >= pane.x && rect.y >= pane.y && rect.bottom() <= pane.bottom()).map(|(words, rect)| (words, rect.y.0)).collect()
+    })
+}
+
+/// "Back" from an answer shows the questions as they were left: the line that
+/// was pressed is where it was, but for the room between two paragraphs. From an
+/// answer that fits the pane, and from a longer one.
+///
+/// Red when the place is a distance: held to the length of the answer, it was
+/// the top after one that fits (the user: "I want on back to return to the same
+/// place that I left, not to top of old doc"), and the end of the list after a
+/// longer one.
+#[test]
+fn back_in_the_docs_shows_what_was_left() {
+    const FILE_PATH: &str = "menu.gogo";
+    let mut open: Open = Open::with("typing_docs_back", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
+    open.show(FILE_PATH);
+    frames_asked_for(&mut open.program);
+    // Higher than the first two answers.
+    open.in_file(FILE_PATH, |_, host| host.ui.runtime.set_prop(FILE.docs_pane, turbodot::gogo::prop::HEIGHT, turbodot::gogo::prop::Sizing::Exact(Epx(480.0))));
+    open.press(FILE_PATH, FILE.docs_home);
+    press_docs_link(&mut open, FILE_PATH, "docs:questions");
+    for down in [194.0, 873.0, 1455.0] {
+        // Rolled there, line by line of what is in between.
+        for part in 1..=10 {
+            open.in_file(FILE_PATH, |_, host| host.ui.set_scroll(FILE.docs, PointEpx::new(0.0, down * part as f32 / 10.0)));
+            frames_asked_for(&mut open.program);
+        }
+        let left: Vec<(String, f32)> = docs_in_view(&mut open, FILE_PATH).into_iter().filter(|(words, _)| words.ends_with('?')).collect();
+        assert!(left.len() > 5, "{left:?}");
+        // A question in the middle of the view: its link.
+        let (question, was): (String, f32) = left[left.len() / 2].clone();
+        let at: PointEpx = open.in_file(FILE_PATH, |_, host| {
+            let rects = host.ui.layout().expect("laid out");
+            let pane: RectEpx = rects.rect(FILE.docs);
+            pane.origin() + PointEpx::new(60.0, 0.0) + PointEpx::new(0.0, was - pane.y.0 + 6.0)
+        });
+        tap_at(&mut open.program, at);
+        frames_asked_for(&mut open.program);
+        assert_ne!(docs(&mut open, FILE_PATH)[0], "How do I…?", "an answer");
+        open.press(FILE_PATH, FILE.docs_back);
+        frames_asked_for(&mut open.program);
+        assert_eq!(docs(&mut open, FILE_PATH)[0], "How do I…?");
+        let back: Vec<(String, f32)> = docs_in_view(&mut open, FILE_PATH);
+        let now: f32 = back.iter().find(|(words, _)| *words == question).unwrap_or_else(|| panic!("`{question}` is out of view: {back:?}")).1;
+        assert!((now - was).abs() <= 12.0, "{down}: `{question}` was at {was} and is at {now}");
+    }
+}
+
+/// Ctrl+F after a press in the docs finds in them: the words that show, not the
+/// address of a link, every one lit and the first from the view's top on
+/// selected. F3 and Shift+F3 go on and back, a link that is followed keeps the
+/// words lit on the page it leads to, and Esc closes the bar. A press in the
+/// text, and Ctrl+F is the text's again.
+///
+/// Red when Ctrl+F opens the text's bar, finds what nobody sees, or a page that
+/// comes later has none of the words lit.
+#[test]
+fn ctrl_f_finds_in_the_docs() {
+    const FILE_PATH: &str = "menu.gogo";
+    let mut open: Open = Open::with("typing_docs_find", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
+    open.show(FILE_PATH);
+    frames_asked_for(&mut open.program);
+    open.press(FILE_PATH, FILE.docs_home);
+    frames_asked_for(&mut open.program);
+    // Which of the two bars shows, what the docs' says, and what is selected.
+    let look = |open: &mut Open| -> (bool, bool, String, String) {
+        frames_asked_for(&mut open.program);
+        let (text, docs): (Epx, Epx) = (open.rect(FILE_PATH, FILE.find.root).h, open.rect(FILE_PATH, FILE.docs_find.root).h);
+        let selected: String = open.in_file(FILE_PATH, |_, host| host.ui.selected_words(FILE.docs).unwrap_or_default());
+        (text > Epx::ZERO, docs > Epx::ZERO, open.words(FILE_PATH, FILE.docs_find.count), selected)
+    };
+    open.key(Key::Char('f'), Mods::CTRL);
+    open.type_words("word:");
+    let (text, docs, count, _) = look(&mut open);
+    assert_eq!((text, docs, count.as_str()), (false, true, "No results"), "an address is not seen");
+    open.key(Key::Char('a'), Mods::CTRL);
+    open.type_words("scroll");
+    let (_, _, count, selected) = look(&mut open);
+    let of: usize = count.strip_prefix("1 of ").unwrap_or_else(|| panic!("{count}")).parse().unwrap();
+    assert!(of > 1 && selected.eq_ignore_ascii_case("scroll"), "{count} {selected}");
+    open.key(Key::F(3), Mods::NONE);
+    assert_eq!(look(&mut open).2, format!("2 of {of}"));
+    open.key(Key::F(3), Mods::SHIFT);
+    open.key(Key::Up, Mods::NONE);
+    assert_eq!(look(&mut open).2, format!("{of} of {of}"), "round at the start");
+    // To another page: its places, and it stays at its top.
+    press_docs_link(&mut open, FILE_PATH, "word:property/scrollbar_side");
+    let (_, is_shown, count, selected) = look(&mut open);
+    assert!(is_shown && (count.ends_with(" results") || count == "1 result") && selected.is_empty(), "{count} {selected}");
+    assert_eq!(open.in_file(FILE_PATH, |_, host| host.ui.scroll_of(FILE.docs).y), Epx::ZERO);
+    assert!(open.program.back());
+    assert_eq!((look(&mut open).0, look(&mut open).1), (false, false), "Esc closes it");
+    // The keyboard is in the docs still, after "Back" too, then in the text.
+    open.press(FILE_PATH, FILE.docs_back);
+    open.key(Key::Char('f'), Mods::CTRL);
+    assert_eq!((look(&mut open).0, look(&mut open).1), (false, true));
+    open.press(FILE_PATH, FILE.code);
+    open.key(Key::Char('f'), Mods::CTRL);
+    assert_eq!((look(&mut open).0, look(&mut open).1), (true, true));
+    assert!(open.program.back());
+    assert_eq!((look(&mut open).0, look(&mut open).1), (false, true), "the one in use closes first");
+    assert!(open.program.back());
+    assert_eq!((look(&mut open).0, look(&mut open).1), (false, false));
+}
+
 /// "Docs" in the page's toolbar turns the docs off in every open file and in the
 /// next runs, and F1 turns them on again at the word at the caret. The height
 /// they are dragged to is kept too.
@@ -2101,6 +2212,13 @@ fn docs_are_drawn() {
             press_docs_link(&mut open, "menu.gogo", link);
         }
     }
+    // Ctrl+F in the docs.
+    open.press("menu.gogo", FILE.docs_home);
+    open.key(Key::Char('f'), Mods::CTRL);
+    open.type_words("scroll");
+    frames_asked_for(&mut open.program);
+    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_find.png"));
+    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     // The text's own menu.
     let word: PointEpx = open.point_of("menu.gogo", "$accent");
     open.program.mouse_button(Buttons::SECONDARY, true, word, 30.0, Mods::NONE);

@@ -48,11 +48,11 @@ pub(super) struct Docs {
     shown: Option<DocsOf>,
     /// "Pin" was pressed: the page that shows stays while the caret moves.
     is_pinned: bool,
-    /// The pages that were left by a link, and how far each was scrolled. While
-    /// there is one, the page that shows is pinned too.
-    left: Vec<(DocsOf, PointEpx)>,
-    /// How far the next page that shows is scrolled.
-    scroll_to: PointEpx,
+    /// The pages that were left by a link, and the place at the top of each.
+    /// While there is one, the page that shows is pinned too.
+    left: Vec<(DocsOf, SourceByte)>,
+    /// The place at the top of the next page that shows.
+    top: SourceByte,
     /// The Markdown of the page that shows, and its examples as "Copy" copies
     /// them.
     page: String,
@@ -94,6 +94,9 @@ impl FilePage {
             // At the start of Storvald the page shows first, its docs after it.
             self.docs.looks_in_secs = shows_docs.then_some(REST_SECS);
             host.ui.set_visible(NAMES.docs_pane, shows_docs);
+            if !shows_docs {
+                self.close_find(host, true);
+            }
             host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| preview.show_docs_picked(host, shows_docs));
         }
         if !shows_docs {
@@ -148,6 +151,15 @@ impl FilePage {
         } else {
             self.unpin_docs(host);
         }
+    }
+
+    /// Whether `node` is in the docs' pane, and whether the keyboard is.
+    pub(super) fn is_docs(host: &Host<AppState>, node: NodeId) -> bool {
+        host.ui.page.is_under(node, NAMES.docs_pane)
+    }
+
+    pub(super) fn is_in_docs(host: &Host<AppState>) -> bool {
+        host.ui.input.focused().is_some_and(|node| FilePage::is_docs(host, node))
     }
 
     /// Shows on the head over the page whether it is pinned, and whether there
@@ -242,7 +254,7 @@ impl FilePage {
     /// Shows `text` under `name` and `about`, what that is ("Pill", "widget"),
     /// with "Copy" under each of its examples.
     fn show_page(&mut self, host: &mut Host<AppState>, name: &str, about: &str, text: String) {
-        let scroll: PointEpx = std::mem::replace(&mut self.docs.scroll_to, PointEpx::ZERO);
+        let top: SourceByte = std::mem::take(&mut self.docs.top);
         // As it shows already: what was scrolled to and copied stays.
         if self.docs.page == text {
             return;
@@ -254,16 +266,21 @@ impl FilePage {
         host.ui.set_text(NAMES.docs_sort, about);
         host.ui.set_visible(NAMES.docs_head, true);
         host.ui.set_markdown(NAMES.docs, &page);
-        host.ui.set_scroll(NAMES.docs, scroll);
+        // A place, no distance: a page's parts have their height once they were
+        // in view, and a distance shows others until then.
+        host.ui.runtime.set_place_at_top(NAMES.docs, top);
+        self.docs_find.text_changed();
     }
 
     /// Shows `page` in place of the one that shows, which "Back" goes back to.
+    /// The docs take the keyboard.
     fn go_to_page(&mut self, host: &mut Host<AppState>, page: DocsPage) {
         let page: DocsOf = DocsOf::Page(page);
         if let Some(shown) = self.docs.shown.clone().filter(|shown| *shown != page) {
-            self.docs.left.push((shown, host.ui.scroll_of(NAMES.docs)));
+            self.docs.left.push((shown, host.ui.place_at_top(NAMES.docs).unwrap_or_default()));
             self.show_pinned(host);
             self.show_docs(host, page);
+            host.focus(NAMES.docs);
         }
     }
 
@@ -279,6 +296,7 @@ impl FilePage {
         if let Some(at) = address.strip_prefix("copy:").and_then(|at| at.parse::<usize>().ok()).filter(|at| *at < self.docs.examples.len()) {
             host.platform.copy_text(&self.docs.examples[at]);
             host.ui.set_markdown(NAMES.docs, &with_copy(&self.docs.page, Some(at)).0);
+            self.docs_find.text_changed();
         } else if let Some(page) = DocsPage::at(&address) {
             self.go_to_page(host, page);
         } else if address == "place:"
@@ -291,12 +309,15 @@ impl FilePage {
     /// "Back": to the page the link was in, where it was read. From the first
     /// one on they follow the caret again, unless it is pinned.
     pub(super) fn docs_back(&mut self, host: &mut Host<AppState>) {
-        let Some((page, scroll)) = self.docs.left.pop() else { return };
-        self.docs.scroll_to = scroll;
+        let Some((page, top)) = self.docs.left.pop() else { return };
+        self.docs.top = top;
         self.show_docs(host, page);
         self.show_pinned(host);
         // The caret may have moved since: the docs look once it moves again.
         self.docs.caret = host.ui.runtime.selection_start(NAMES.code);
+        // The button may be gone now: the arrows, Page Down and Ctrl+F are the
+        // docs'.
+        host.focus(NAMES.docs);
     }
 
     /// The bar over the docs was let go: their height, for every file and the

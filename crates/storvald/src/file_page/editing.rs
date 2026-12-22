@@ -136,9 +136,7 @@ impl FilePage {
     /// whether it is saved.
     pub(super) fn text_changed(&mut self, host: &mut Host<AppState>) {
         self.is_formatted_stale = true;
-        if let Some(find) = &mut self.find {
-            find.are_places_stale = true;
-        }
+        self.find.text_changed();
         self.forget_link(host);
         self.tell_unsaved(host);
         if self.is_listed_unsaved {
@@ -438,9 +436,9 @@ impl FilePage {
         host.ui.set_text(NAMES.edit_toggle, if is_source { "Done" } else { "Edit" });
         self.is_text_focus_due = true;
         // The places found are the other text's.
-        if let Some(words) = self.find.as_ref().map(|find| find.words.clone()) {
+        if self.find.is_open() {
             host.ui.runtime.highlight_places(if is_source { NAMES.markdown } else { NAMES.code }, &[]);
-            self.find_words(host, words);
+            self.find.look_in(host, self.searched());
         }
     }
 

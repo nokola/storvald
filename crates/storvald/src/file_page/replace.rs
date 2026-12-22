@@ -41,7 +41,7 @@ impl FilePage {
     /// words found. A Markdown file turns to its text as it is written.
     pub(super) fn open_replace(&mut self, host: &mut Host<AppState>) {
         self.show_source(host, true);
-        self.open_find(host);
+        self.open_find(host, false);
         host.ui.set_visible(NAMES.replace_bar, true);
     }
 
@@ -49,32 +49,33 @@ impl FilePage {
     /// selected, and goes to the next. With another place selected, only goes
     /// to the next: what is replaced was in view before.
     pub(super) fn replace_one(&mut self, host: &mut Host<AppState>) {
-        self.find_again(host);
-        let Some(find) = &self.find else { return };
-        let length: usize = find.words.len();
-        let found: Option<usize> = find.at.map(|at| find.places[at]).filter(|start| host.ui.runtime.selected_places(NAMES.code) == Some(SourceByte(*start)..SourceByte(start + length)));
-        let Some(start) = found.filter(|_| self.can_type()) else {
-            self.find_step(host, false);
+        self.find.look_again(host, NAMES.code);
+        let found: Option<Range<SourceByte>> = self.find.found().filter(|found| self.can_type() && host.ui.selected_places(NAMES.code).as_ref() == Some(found));
+        let Some(found) = found else {
+            self.find.step(host, NAMES.code, false);
             return;
         };
         let new: String = host.ui.text_of(NAMES.replace_text).unwrap_or_default().to_string();
-        host.ui.edit_text(NAMES.code, [(SourceByte(start)..SourceByte(start + length), new.as_str())]).expect("a place found in the text as it is");
+        let after: SourceByte = SourceByte(found.start.0 + new.len());
+        host.ui.edit_text(NAMES.code, [(found, new.as_str())]).expect("a place found in the text as it is");
         self.replaced(host);
-        self.find_from(host, start + new.len());
+        self.find.go_from(host, NAMES.code, after);
     }
 
     /// Puts the words of the Replace field in the place of all that are
     /// found, in one step of undo, and says how many they were.
     pub(super) fn replace_all(&mut self, host: &mut Host<AppState>) {
-        self.find_again(host);
-        let Some(find) = self.find.as_ref().filter(|find| !find.places.is_empty() && self.can_type()) else { return };
-        let (count, length): (usize, usize) = (find.places.len(), find.words.len());
+        self.find.look_again(host, NAMES.code);
+        let count: usize = self.find.places().len();
+        if count == 0 || !self.can_type() {
+            return;
+        }
         let new: String = host.ui.text_of(NAMES.replace_text).unwrap_or_default().to_string();
-        let edits = find.places.iter().map(|start| (SourceByte(*start)..SourceByte(start + length), new.as_str()));
+        let edits = self.find.places().iter().map(|place| (place.clone(), new.as_str()));
         host.ui.edit_text(NAMES.code, edits).expect("places found in the text as it is, none over another");
         self.replaced(host);
-        self.find_again(host);
-        host.ui.set_text(NAMES.find_count, &format!("{count} replaced"));
+        self.find.look_again(host, NAMES.code);
+        self.find.say(host, &format!("{count} replaced"));
     }
 
     /// The text changed while the keyboard was in a bar: nobody leaves the
