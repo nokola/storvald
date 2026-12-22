@@ -101,8 +101,8 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT28: A tap on a task's words does not tick it | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a tap on a task's words ticks it (`Tap::Task`); was TODO; the user 2026-12-13: "Clicking 'a task done' should check/uncheck its task. Right now only clicking the small checkbox does it"; "fix all" | DESIGN | in a Markdown task list, only a tap on the small box ticks a task; a tap on the task's words does nothing |
 | RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
 | RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed: a `cursor=` word (`cursor=hand`, `text`, `arrow`), and the text cursor by itself over an Input and a Document's words | DESIGN | over a field or a text the reader can select the mouse stays an arrow; a page cannot give a custom button the hand |
-| RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-22, not agreed; asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
-| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-22, not agreed; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
+| RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user), waits for their go; asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
+| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user) but for very long lines, waits for their go; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
 
 ## The points
 
@@ -4824,6 +4824,8 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: `the_mouse_selects_as_in_a_code_editor` (`tests/document_edit.rs`)
   with a drag in one row, over three, and back.
   DESIGN.
+  - DECIDED 2026-12-22 (the user): as proposed. "don't write any code until I
+    say go since other session is working".
 
 - P2 · <span style='color:red'>TODO</span> · **RT32: A Document whose lines do not fold (`wrap=false`).**
   Asked 2026-12-22 by another project, which has a patch on `333a02fc`
@@ -4844,6 +4846,22 @@ For goal 5, PROPOSED by Claude, not agreed:
   Check: a caret typed past the right edge shows; the numbers stay; the
   view's top line stays when `wrap` turns; a file of 1 MB in the perf suite.
   DESIGN.
+  - DECIDED 2026-12-22 (the user): "wrap=false, by default. existing pages will
+    change. Alt+Z to wrap, also add "wrap on/off" toggle next to copy for text
+    pages. remember the setting for all pages; the other points (1-5) sound
+    good. except maybe 5 - explain with examples". So a Document with no word
+    does not fold plain text or code, as a Label; not as proposed above. No code
+    until the user's go.
+  - What the new default changes in this repository (Claude, read 2026-12-22):
+    two Documents of Storvald show plain text, `code` in `file_page.gogo` and
+    `problem` in `preview_page.gogo`; the rest show Markdown. PROPOSED, not
+    agreed: `problem` gets `wrap=true`, as a mistake is a sentence.
+  - The toggle, PROPOSED, not agreed: a button "Wrap" beside the path's "Copy"
+    (`project_page.gogo`), lit while on, as "Pin" is. Not over a picture, nor
+    over a Markdown file as it reads. One setting for every file, kept between
+    runs (`Settings`).
+  - OPEN for the user: very long lines (cut into rows, as proposed); whether
+    Storvald's editor starts with wrap off.
 
 ## What is out there
 
