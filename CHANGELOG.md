@@ -28,6 +28,9 @@ What changed in Storvald for the people who use it, newest first.
   your files and Claude's replies, and presses what is on them. It says each
   reply and each question of Claude's as it comes. Tab goes to the links in a
   text too, and Enter opens one; the arrows and Page Down scroll it.
+- **Claude sees your `.gogo` pages**: ask it to look at one, and it draws the
+  page and reads the picture. Ask it to check them, and it lists each mistake.
+  It does neither by itself.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets, the caret's line marked, Cut, Copy and Paste on a right click. Files
@@ -44,8 +47,8 @@ What changed in Storvald for the people who use it, newest first.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click or
-  **Go to definition** goes to where a name is written. Alt+Left goes back to
-  where you were.
+  **Go to definition** goes to where a name is written, from a handler to its
+  Rust code. Alt+Left goes back to where you were.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
   as you left it. A row of file tabs has its scroll bar at the top.
 - **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the

@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(files.system.rules.files[0].path, format!("{}/CLAUDE.md", path_text(&home)), "a whole path: it lies in no project");
         let nowhere: AiFiles = AiFiles::read(&AiFolders { project: folder.join("nowhere"), system: None });
         assert!(nowhere.project.is_empty());
-        assert_eq!(says(&nowhere.system.skills), ["Storvald's: doc explain-comments make-todo noise-free-copy"]);
+        assert_eq!(says(&nowhere.system.skills), ["Storvald's: doc explain-comments make-todo noise-free-copy see-pages"]);
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -406,7 +406,7 @@ mod tests {
         let (rule, skill, fact) = (beside("storvald:/rules/ui-text.md", "yours is used"), beside("storvald:/skills/doc/SKILL.md", "yours is used"), beside(&format!("{home}/memory/ai/public/treat-repos-as-public.md"), "twice"));
         let read: AiFiles = files();
         assert_eq!(read.beside, [rule.clone(), fact.clone(), skill.clone()]);
-        assert_eq!(says(&read.system.skills), ["Yours: doc land", "Storvald's: doc explain-comments make-todo noise-free-copy"]);
+        assert_eq!(says(&read.system.skills), ["Yours: doc land", "Storvald's: doc explain-comments make-todo noise-free-copy see-pages"]);
         assert_eq!(says(&read.system.rules), ["Yours: ui-text.md", "Claude's: mine.md", "Storvald's: docs-text.md treat-repos-as-public.md ui-text.md"]);
         std::fs::write(folder.join("rules/human/ui-text.md"), RULES.iter().find(|(name, _)| *name == "ui-text.md").expect("carried").1).expect("the file can be written");
         assert_eq!(files().beside, [rule, beside(&format!("{home}/rules/human/ui-text.md"), "as Storvald's"), fact, skill]);

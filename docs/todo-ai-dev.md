@@ -350,8 +350,8 @@ a whole app with its own code needs the engine (AD14).
 | id | scope | status |
 |---|---|---|
 | AD7 | A GPU device with no window, and its pixels read back, in the gogo repo | <span style='color:red'>TODO</span> `turbodot::Gpu` landed 2026-11-22; remaining: the GPU tests in FanRust (GM31) |
-| AD8 | A command that compiles every page of a project and lists the errors | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "Do the ability to see gogo pages from claude. Lets make sure it's if requested not always on to potentially save tokens") |
-| AD9 | A command that draws one page to a picture file, with no window | <span style='color:red'>TODO</span> landed 2026-11-22 as a call (`Gpu::draw`); remaining: the command, asked 2026-12-22 with AD8 |
+| AD8 | A command that compiles every page of a project and lists the errors | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22: `storvald check-pages`. asked 2026-12-22 (the user: "Do the ability to see gogo pages from claude. Lets make sure it's if requested not always on to potentially save tokens") |
+| AD9 | A command that draws one page to a picture file, with no window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-22: `storvald draw-page`. landed 2026-11-22 as a call (`Gpu::draw`); remaining: the command, asked 2026-12-22 with AD8 |
 | AD10 | A command that prints a page's nodes with their rectangles | <span style='color:red'>TODO</span> landed 2026-11-22 as a call (`Ui::outline`); remaining: the command |
 | AD11 | Touches and keys from a script, on a clock the script sets | <span style='color:red'>TODO</span> PROPOSED |
 
@@ -377,6 +377,27 @@ a whole app with its own code needs the engine (AD14).
   compiler. A command of its own answers in the time gogo takes.
   Check: a page with a known error is listed with its code; a clean project
   lists nothing and exits 0.
+  - BUILT 2026-12-22 (Claude), with AD9, asked by the user the same day: "Do the
+    ability to see gogo pages from claude. Lets make sure it's if requested not
+    always on to potentially save tokens".
+    - `storvald check-pages [<file or folder>…]` and `storvald draw-page
+      <file.gogo> …` (`crates/storvald/src/page_commands.rs`). They compile as
+      the preview beside a file's text does (`preview_page/compiled.rs`).
+    - Only when asked: the skill `system/skills/see-pages` tells Claude of them.
+      Its description, 64 tokens, is all that a session always reads, and it
+      says never to act by itself. A picture is 500 tokens for a phone, 1,400
+      for a tablet; a check of clean pages is one line.
+    - Storvald gives each session the variable `STORVALD`, its own program
+      (`sessions::write_settings`). Tried with Claude Code 2.1.354, no message
+      sent: the variable reaches what a session runs, and the skill is listed.
+    - A file that another page `uses` is checked as a part of that page, as a
+      build reads it: alone, a file of styles or an overlay widget has mistakes
+      that no build has. 74 pages of FanRust take 0.3 s, a picture 1.7 s, both
+      in a debug build.
+    - Pictures go to `.storvald/pictures` of the project, which Git leaves out.
+    - Checks: `mistakes_are_those_a_build_has`, `a_page_is_drawn`,
+      `how_to_draw_is_read_from_the_call`. Not tried: a real talk in which Claude
+      is asked for it.
 - <span style='color:red'>TODO</span> AD9: a command that draws one page to a
   picture file with no window, at a size, a theme and a language given on
   the command line. It lets an agent look at what it made without touching

@@ -16,7 +16,7 @@ use turbodot::prelude::*;
 use super::{FilePage, NAMES, PlaceToShow};
 use crate::AppState;
 use crate::gogo_docs::{DocsPage, sort_in_words};
-use crate::gogo_names::NamePlace;
+use crate::gogo_names::{LeadsTo, NamePlace};
 use crate::preview_page::PreviewPage;
 use crate::settings::PreviewLook;
 
@@ -182,7 +182,8 @@ impl FilePage {
         let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
         let text: &str = host.ui.source_of(NAMES.code)?;
         // A file has no line that writes it: `uses` says more.
-        let written = |place: NamePlace| place.line.is_some().then_some(DocsOf::Name(place));
+        // A handler's Rust is no docs: `on:activate=` says more.
+        let written = |leads_to: LeadsTo| if let LeadsTo::Place(place) = leads_to { place.line.is_some().then_some(DocsOf::Name(place)) } else { None };
         let start: usize = text.get(..caret.0)?.rfind('\n').map_or(0, |end| end + 1);
         if text[start..].lines().next().is_none_or(|line| line.trim().is_empty()) {
             return Some(DocsOf::Page(DocsPage::Home));

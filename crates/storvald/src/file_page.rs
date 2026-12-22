@@ -1193,6 +1193,7 @@ impl Page<AppState> for FilePage {
         self.follow_file(host, wait);
         self.find_again(host);
         self.follow_ctrl(host);
+        self.follow_handler(host);
         self.keep_in_time(host, dt_sec);
         self.text_zoom.follow(host, &text_boxes());
         self.markdown_zoom.follow(host, &markdown_boxes());
@@ -1232,7 +1233,7 @@ impl Page<AppState> for FilePage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due()
+        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due() || self.is_handler_due()
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G

@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use turbodot::gogo::{ColorNames, FileSort, LeadsTo, NameInText, SourceByte, WrittenNames};
+use turbodot::gogo::{self, ColorNames, FileSort, NameInText, SourceByte, WrittenNames};
 
 use crate::ai_files::path_text;
 use crate::file_page::PlaceToShow;
@@ -32,7 +32,7 @@ pub struct GogoNames {
     pub(crate) has_mistake: bool,
 }
 
-/// Where a name leads.
+/// Where a name is written, or the file it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamePlace {
     /// The file, from the project's folder. `None`: the one that says the name.
@@ -44,6 +44,16 @@ pub struct NamePlace {
     pub sort: String,
 }
 
+/// What a name of a `.gogo` file leads to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeadsTo {
+    /// A line of a `.gogo` file, or a file.
+    Place(NamePlace),
+    /// The Rust code that hears the handler of this name, which is to be
+    /// looked for (`rust_handlers::find`).
+    Handler(String),
+}
+
 impl GogoNames {
     /// The name at `at` of `text`, the file's text now: its letters, and where
     /// it leads.
@@ -52,16 +62,18 @@ impl GogoNames {
     /// file that the project does not have.
     ///
     /// WARNING: looks on the disk for a picture: not for each frame.
-    pub fn at(&self, text: &str, at: SourceByte) -> Option<(Range<SourceByte>, NamePlace)> {
+    pub fn at(&self, text: &str, at: SourceByte) -> Option<(Range<SourceByte>, LeadsTo)> {
         let NameInText { bytes, leads_to } = self.written.at(text, at.0)?;
+        let letters: Range<SourceByte> = SourceByte(bytes.start)..SourceByte(bytes.end);
         let (file, line, sort): (String, Option<PlaceToShow>, &str) = match leads_to {
-            LeadsTo::Line { file, line, name, sort } => (if file.is_empty() { self.path.clone() } else { self.found(file)? }, Some(PlaceToShow::Name { line, name }), sort),
-            LeadsTo::File(file) => (self.found(&file)?, None, ""),
-            LeadsTo::Asset(key) => (self.asset(&key)?, None, ""),
+            gogo::LeadsTo::Line { file, line, name, sort } => (if file.is_empty() { self.path.clone() } else { self.found(file)? }, Some(PlaceToShow::Name { line, name }), sort),
+            gogo::LeadsTo::File(file) => (self.found(&file)?, None, ""),
+            gogo::LeadsTo::Asset(key) => (self.asset(&key)?, None, ""),
+            gogo::LeadsTo::Handler(name) => return Some((letters, LeadsTo::Handler(name))),
         };
         // Two files may use each other: this one is found by its name too.
         let place: NamePlace = NamePlace { file: (file != self.path).then_some(file), line, sort: sort.to_string() };
-        Some((SourceByte(bytes.start)..SourceByte(bytes.end), place))
+        Some((letters, LeadsTo::Place(place)))
     }
 
     /// The colors its words stand for.

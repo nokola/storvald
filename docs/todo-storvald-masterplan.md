@@ -1857,11 +1857,11 @@ Then, the same day, from the user:
 18. Claude sees the `.gogo` pages it makes, only when asked for: "Do the
     ability to see gogo pages from claude. Lets make sure it's if requested
     not always on to potentially save tokens": todo-ai-dev.md AD8, AD9.
-    - TODO
+    - PENDING - the user's eyes on it. Built 2026-12-22.
 19. "Move fanrust to today's turbodot and install on oneplus": SV172.
     - TODO
 20. Ctrl+click on a handler goes to its Rust line ("3. Yes"): GT68.
-    - TODO
+    - PENDING - the user's hands on it. Built 2026-12-22.
 21. "Narrator - tried sounds good": AX5, AX6, AX9, MP34 on Windows.
     - DONE 2026-12-22.
 22. Rules and facts at three levels: "I thought that's working already?" It

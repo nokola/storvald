@@ -1,17 +1,21 @@
 //! The names in an open `.gogo` file: with Ctrl held, the one under the mouse
-//! is a link to where it is written, and F12 goes there from the caret; under
-//! each color, a bar of it.
+//! is a link to where it is written, and F12 goes there from the caret; a
+//! handler's leads to the Rust code that hears it. Under each color, a bar of
+//! it.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use turbodot::gogo::{ColorNames, FileSort, LinkId, Mods, SourceByte};
 use turbodot::prelude::*;
 
 use super::{FilePage, NAMES};
 use crate::AppState;
-use crate::gogo_names::{GogoNames, NamePlace};
+use crate::gogo_names::{GogoNames, LeadsTo, NamePlace};
 use crate::preview_page::PreviewPage;
 use crate::project_page::ProjectPage;
+use crate::rust_handlers;
 
 /// The link the name under the mouse is. There is one at a time.
 const NAME_LINK: LinkId = LinkId(0);
@@ -25,7 +29,19 @@ pub(super) struct Names {
     colors: Arc<ColorNames>,
     /// While Ctrl is held: the letter under the mouse, and where the name it
     /// is of leads.
-    under_mouse: Option<(SourceByte, Option<NamePlace>)>,
+    under_mouse: Option<(SourceByte, Option<LeadsTo>)>,
+    /// The Rust code of a handler, looked for on a thread.
+    handler: Option<HandlerLooked>,
+}
+
+/// A handler whose Rust code was looked for (`rust_handlers::find`).
+#[derive(Debug)]
+struct HandlerLooked {
+    name: String,
+    /// `Err`: the thread still looks. `Ok(None)`: no Rust code says it.
+    found: Result<Option<NamePlace>, Receiver<Option<NamePlace>>>,
+    /// F12 or the link was pressed before it was found.
+    is_gone_to: bool,
 }
 
 impl FilePage {
@@ -75,24 +91,94 @@ impl FilePage {
     /// the mouse at rest. A letter that was looked at is not looked at again.
     pub(super) fn follow_ctrl(&mut self, host: &mut Host<AppState>) {
         let is_held: bool = host.device.mods() == Mods { ctrl: true, ..Mods::NONE };
+        // The code may change before Ctrl is held again.
+        if !is_held && self.names.handler.as_ref().is_some_and(|looked| !looked.is_gone_to) {
+            self.names.handler = None;
+        }
         let letter: Option<SourceByte> = host.device.mouse_at().filter(|_| is_held && self.shows_text && self.names.found.is_some()).and_then(|at| host.letter_at(NAMES.code, at));
         if letter == self.names.under_mouse.as_ref().map(|(letter, _)| *letter) {
             return;
         }
-        let name = letter.and_then(|letter| self.name_at(host, letter));
+        let mut name = letter.and_then(|letter| self.name_at(host, letter));
+        // A handler is a link once its code is found: with none, there is
+        // nowhere to go.
+        if let Some((_, LeadsTo::Handler(handler))) = &name {
+            match self.look_for_handler(host, handler.clone()) {
+                Ok(Some(_)) => {}
+                Ok(None) => name = None,
+                // Looked at again in the next frame.
+                Err(()) => return,
+            }
+        }
         let (letters, place) = name.map_or((None, None), |(letters, place)| (Some((letters, NAME_LINK)), Some(place)));
         self.names.under_mouse = letter.map(|letter| (letter, place));
         host.ui.link_place(NAMES.code, letters);
     }
 
-    /// The name `at` is in: its letters, and where it is written.
-    pub(super) fn name_at(&self, host: &Host<AppState>, at: SourceByte) -> Option<(std::ops::Range<SourceByte>, NamePlace)> {
+    /// The Rust code that hears `name`, as `HandlerLooked::found`. The first
+    /// ask starts the look.
+    fn look_for_handler(&mut self, host: &Host<AppState>, name: String) -> Result<Option<&NamePlace>, ()> {
+        if self.names.handler.as_ref().is_none_or(|looked| looked.name != name) {
+            let (to_page, found) = mpsc::channel();
+            let (project, page, handler, wake): (PathBuf, String, String, _) = (self.folder.clone(), self.path.clone(), name.clone(), host.app.wake.clone());
+            // An error: the OS has no thread to give, and nothing is found.
+            let _ = std::thread::Builder::new().name("storvald-handler".to_string()).spawn(move || {
+                let _ = to_page.send(rust_handlers::find(&project, &page, &handler));
+                if let Some(wake) = wake {
+                    wake();
+                }
+            });
+            self.names.handler = Some(HandlerLooked { name, found: Err(found), is_gone_to: false });
+        }
+        let looked: &mut HandlerLooked = self.names.handler.as_mut().expect("just made");
+        if let Err(of_thread) = &looked.found {
+            match of_thread.try_recv() {
+                Ok(found) => looked.found = Ok(found),
+                Err(TryRecvError::Disconnected) => looked.found = Ok(None),
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        looked.found.as_ref().map(Option::as_ref).map_err(|_| ())
+    }
+
+    /// A handler's code is looked for.
+    pub(super) fn is_handler_due(&self) -> bool {
+        self.names.handler.as_ref().is_some_and(|looked| looked.found.is_err() || looked.is_gone_to)
+    }
+
+    /// Goes to the code of a handler that was asked for before it was found.
+    pub(super) fn follow_handler(&mut self, host: &mut Host<AppState>) {
+        let Some(looked) = self.names.handler.as_ref().filter(|looked| looked.is_gone_to) else { return };
+        let Ok(found) = self.look_for_handler(host, looked.name.clone()) else { return };
+        let found: Option<NamePlace> = found.cloned();
+        self.names.handler = None;
+        if let Some(place) = found {
+            self.go_to_name(host, place);
+        }
+    }
+
+    /// Goes to what a name leads to, at once or once it is found.
+    fn go_to(&mut self, host: &mut Host<AppState>, leads_to: LeadsTo) {
+        match leads_to {
+            LeadsTo::Place(place) => self.go_to_name(host, place),
+            LeadsTo::Handler(name) => {
+                let _ = self.look_for_handler(host, name);
+                if let Some(looked) = &mut self.names.handler {
+                    looked.is_gone_to = true;
+                }
+                self.follow_handler(host);
+            }
+        }
+    }
+
+    /// The name `at` is in: its letters, and what it leads to.
+    pub(super) fn name_at(&self, host: &Host<AppState>, at: SourceByte) -> Option<(std::ops::Range<SourceByte>, LeadsTo)> {
         self.names.found.as_ref()?.at(host.ui.source_of(NAMES.code)?, at)
     }
 
-    /// Where the name the caret is at is written. A caret right after a name is
-    /// at it too.
-    pub(super) fn name_at_caret(&self, host: &Host<AppState>) -> Option<NamePlace> {
+    /// What the name the caret is at leads to. A caret right after a name is at
+    /// it too.
+    pub(super) fn name_at_caret(&self, host: &Host<AppState>) -> Option<LeadsTo> {
         let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
         let name = self.name_at(host, caret).or_else(|| self.name_at(host, SourceByte(caret.0.checked_sub(1)?)));
         name.map(|(_, place)| place)
@@ -100,8 +186,8 @@ impl FilePage {
 
     /// The link was pressed: goes to where the name is written.
     pub(super) fn go_to_name_under_mouse(&mut self, host: &mut Host<AppState>) {
-        if let Some((_, Some(place))) = self.names.under_mouse.clone() {
-            self.go_to_name(host, place);
+        if let Some((_, Some(leads_to))) = self.names.under_mouse.clone() {
+            self.go_to(host, leads_to);
         }
     }
 
@@ -120,8 +206,8 @@ impl FilePage {
         if self.names.found.is_none() {
             return false;
         }
-        if let Some(place) = self.name_at_caret(host) {
-            self.go_to_name(host, place);
+        if let Some(leads_to) = self.name_at_caret(host) {
+            self.go_to(host, leads_to);
         }
         true
     }

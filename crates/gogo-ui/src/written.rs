@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::ast::{AstItem, AstNode, AstValue, Document};
 use crate::compile::spell;
+use crate::emit::pascal_case;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey};
 use crate::syntax::{CodeWord, ColorInLine, ColorsInLine, LineState, gogo_words};
 
@@ -118,6 +119,10 @@ pub enum LeadsTo<'a> {
     File(String),
     /// A picture or a font: `res://assets/play.svg`.
     Asset(String),
+    /// A handler, by its name in the program's Rust code: `SavePressed` of
+    /// `on:activate=SavePressed` is `Handler::SavePressed` there. No `.gogo`
+    /// file says which line hears it.
+    Handler(String),
 }
 
 impl WrittenNames {
@@ -280,6 +285,7 @@ impl WrittenNames {
         let leads_to: LeadsTo<'_> = match word.says {
             Says::File => LeadsTo::File(word.name.to_string()),
             Says::Asset => LeadsTo::Asset(word.name.to_string()),
+            Says::Handler => LeadsTo::Handler(pascal_case(word.name)),
             Says::Name(kind) => {
                 // The line that writes it: there is nowhere to go.
                 if self.names.iter().any(|name| (name.kind, name.file, name.line) == (kind, 0, number) && name.name == word.name && word.is_at_its_line) {
@@ -415,6 +421,7 @@ enum Says {
     Name(NameKind),
     File,
     Asset,
+    Handler,
 }
 
 /// A word in a line of a `.gogo` file that leads somewhere.
@@ -480,6 +487,7 @@ impl<'a> WordInLine<'a> {
                 "for" => whole(Says::Name(NameKind::Widget)),
                 "anim" => whole(Says::Name(NameKind::Anim)),
                 "in" | "seat" | "unused_keys_to" | "keyboard_target" => whole(Says::Name(NameKind::Box)),
+                key if key.starts_with("on:") => whole(Says::Handler),
                 "source" => box_of_path().map(|word| WordInLine { says: Says::Name(NameKind::Atlas), ..word }),
                 _ => None,
             },

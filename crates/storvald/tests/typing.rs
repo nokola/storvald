@@ -1203,6 +1203,45 @@ fn a_name_leads_to_where_it_is_written() {
     assert!(open.rect("look.gogo", FILE.code).h > Epx::ZERO);
 }
 
+/// Ctrl+click and F12 on a handler go to the Rust line that hears it, as "Go to
+/// definition" does. One that no Rust code hears is no link.
+///
+/// Red when it leads to another page's handler of the same name, or a handler
+/// with no code looks as if it led somewhere.
+#[test]
+fn a_handler_leads_to_the_rust_code_that_hears_it() {
+    const PAGE: &str = "View menu {\n    Button save text=\"Save\", on:activate=SavePressed\n    Button gone text=\"Gone\", on:activate=NobodyHears\n}\n";
+    const CODE: &str = "use crate::ui::menu::{Handler, NAMES};\n\nfn handle(handler: Handler) {\n    match handler {\n        Handler::SavePressed => save(),\n        _ => {}\n    }\n}\n";
+    const OTHER: &str = "use crate::ui::about::Handler;\nfn handle() { match h { Handler::SavePressed => {} } }\n";
+    let mut open: Open = Open::with("typing_handlers", &[("Cargo.toml", "[package]\n"), ("about.rs", OTHER), ("menu.gogo", PAGE), ("menu.rs", CODE)]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let nobody: PointEpx = open.point_of("menu.gogo", "NobodyHears");
+    open.hover(nobody, Mods::CTRL);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.underlines("menu.gogo"), 0);
+    let save: PointEpx = open.point_of("menu.gogo", "SavePressed");
+    open.hover(save, Mods::CTRL);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.underlines("menu.gogo"), 1);
+    open.click(save, Mods::CTRL);
+    open.read("menu.rs");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected("menu.rs"), "SavePressed");
+    // By the key, with nothing looked for yet.
+    open.show("menu.gogo");
+    open.press("menu.gogo", FILE.code);
+    open.caret_after("menu.gogo", "on:activate=Save");
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert!(open.rect("menu.rs", FILE.code).h > Epx::ZERO, "its tab shows");
+    open.show("menu.gogo");
+    open.caret_after("menu.gogo", "on:activate=Nobody");
+    open.key(Key::F(12), Mods::NONE);
+    frames_asked_for(&mut open.program);
+    assert!(open.rect("menu.gogo", FILE.code).h > Epx::ZERO, "nowhere to go");
+}
+
 /// A right click in a text opens its menu there, the caret on the word under
 /// the mouse: Cut, Copy and Paste do what their keys do, and in a `.gogo` file
 /// "Go to definition" and "Docs" are about that word. A click on selected words

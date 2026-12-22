@@ -18,28 +18,31 @@ use crate::project_files::folder_of;
 use crate::typed_gogo::Texts;
 
 /// What a compile of a file brought.
-pub(super) struct Preview {
+pub(crate) struct Preview {
     /// The page with its pictures and fonts, when the file has no mistake.
-    pub(super) page: Option<PageWithFiles>,
+    pub(crate) page: Option<PageWithFiles>,
     /// The first mistake in words, with its line; beside a page, the first
     /// picture or font file it names that is not there.
-    pub(super) problem: Option<String>,
+    pub(crate) problem: Option<String>,
+    /// Every mistake of the file and of those it `uses`, as `problem` says
+    /// the first (`mistakes`).
+    errors: Vec<String>,
     /// The code of the mistake (`G2028`), whose entry of gogo's error
     /// catalog shows under it; `None` for a problem of no code.
     pub(super) code: Option<String>,
     /// The files the page is made from besides the file, from the project's
     /// folder: those it `uses`, and the picture and font files it names.
     /// One not found is listed where it was looked for.
-    pub(super) uses: Vec<String>,
+    pub(crate) uses: Vec<String>,
     /// What the file and those files hold, as one number: the same files
     /// give the same page.
     pub(super) stamp: u64,
     /// Where each box of the page was written.
     pub(super) lines: BoxLines,
     /// The arrangements the page's file declares, in its order.
-    pub(super) arrangements: Vec<String>,
+    pub(crate) arrangements: Vec<String>,
     /// The theme variants the page's files declare, by name.
-    pub(super) variants: Vec<String>,
+    pub(crate) variants: Vec<String>,
     /// The page's boxes, as one number: their kinds and names, in order.
     /// Two pages of the same number have the same boxes, and a page made
     /// again keeps the state of the one before (`keeping_state`).
@@ -57,7 +60,21 @@ pub(super) struct Preview {
 impl Preview {
     /// A compile that brought no page: `problem` says why.
     pub(super) fn without_page(problem: String, uses: Vec<String>, stamp: u64) -> Preview {
-        Preview { page: None, problem: Some(problem), code: None, uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default(), names: None }
+        Preview { page: None, problem: Some(problem), errors: Vec::new(), code: None, uses, stamp, lines: BoxLines::default(), arrangements: Vec::new(), variants: Vec::new(), shape: 0, has_repeats: false, words: Words::default(), names: None }
+    }
+
+    /// Everything that is wrong with the file at `path`, a line each, as a
+    /// build prints it. Empty for a page with no mistake, for a file of styles
+    /// alone, and for one of widgets that show in no page of their own: the
+    /// page that places them does.
+    pub(crate) fn mistakes(&self, path: &str) -> Vec<String> {
+        match self.problem.as_deref() {
+            _ if !self.errors.is_empty() => self.errors.clone(),
+            None | Some(NOTHING_TO_SHOW) => Vec::new(),
+            Some(_) if self.page.is_none() && self.code.is_some() => Vec::new(),
+            // A picture that is not there, a crash.
+            Some(problem) => vec![format!("{path}: {problem}")],
+        }
     }
 
     /// This preview, its problem a mistake of code `code` (`G2028`).
@@ -298,7 +315,7 @@ fn widgets_page(file: &str, widgets: &[&WidgetInfo]) -> (String, Vec<(RangeInclu
 ///
 /// Gotcha: a stack overflow is no crash a thread can catch: it ends the
 /// program.
-pub(super) fn compile_or_crash(compile: impl FnOnce() -> Preview) -> Preview {
+pub(crate) fn compile_or_crash(compile: impl FnOnce() -> Preview) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(compile)).unwrap_or_else(|crash| {
         let why: &str = crash.downcast_ref::<&str>().copied().or_else(|| crash.downcast_ref::<String>().map(String::as_str)).unwrap_or("a crash with no message");
         Preview::without_page(internal_error(why), Vec::new(), 0)
@@ -347,16 +364,26 @@ struct ResFolders {
 /// hundreds of FanRust's pictures in older versions.
 fn res_folders_of(folder: &Path, path: &str) -> ResFolders {
     let start: PathBuf = folder.join(folder_of(path));
-    // Each folder with a `Cargo.toml`, from the file's up, nearest first.
-    let crates: Vec<&Path> = start.ancestors().filter(|at| at.join("Cargo.toml").is_file()).collect();
-    let Some(workspace) = crates.iter().copied().find(|at| declares_workspace(at)).or_else(|| crates.first().copied()) else {
+    let Some(workspace) = workspace_of(&start) else {
         return ResFolders { folders: vec![folder.to_path_buf()], workspace_above: None };
     };
     let is_above: bool = !workspace.starts_with(folder);
     let top: &Path = if is_above { folder } else { workspace };
     let mut folders: Vec<PathBuf> = vec![top.to_path_buf()];
-    folders.extend(crates.iter().rev().filter(|at| at.starts_with(top) && **at != top).map(|at| at.to_path_buf()));
+    folders.extend(crates_above(&start).into_iter().rev().filter(|at| at.starts_with(top) && *at != top).map(Path::to_path_buf));
     ResFolders { folders, workspace_above: is_above.then(|| workspace.to_path_buf()) }
+}
+
+/// Each folder with a `Cargo.toml`, from `folder` up, nearest first.
+fn crates_above(folder: &Path) -> Vec<&Path> {
+    folder.ancestors().filter(|at| at.join("Cargo.toml").is_file()).collect()
+}
+
+/// The folder of the Cargo workspace that `folder` is in, or of its crate when
+/// that is in none (`res_folders_of`). `None`: it is in no crate.
+pub(crate) fn workspace_of(folder: &Path) -> Option<&Path> {
+    let crates: Vec<&Path> = crates_above(folder);
+    crates.iter().copied().find(|at| declares_workspace(at)).or_else(|| crates.first().copied())
 }
 
 /// Whether the `Cargo.toml` in `folder` makes it a workspace's: a
@@ -375,7 +402,7 @@ fn declares_workspace(folder: &Path) -> bool {
 /// `typed`: what the files say that are typed in, in place of the disk's.
 ///
 /// WARNING: reads the disk and compiles: call it on a thread.
-pub(super) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool) -> Preview {
+pub(crate) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_texts: bool) -> Preview {
     let read = |path: &str| -> std::io::Result<String> {
         let file: PathBuf = folder.join(path);
         typed.get(&file).map_or_else(|| std::fs::read_to_string(&file), |text| Ok(text.to_string()))
@@ -414,7 +441,9 @@ pub(super) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
     };
     let options = || CompileOptions { source_name: name, assets: Some(&read_asset), keeps_word_lines: true, ..CompileOptions::default() };
     let mut compiled: Compiled = compile_with(&text, &loader, options());
-    let mistake: Option<(String, String)> = compiled.diags.iter().find(|diag| diag.severity == Severity::Error).map(|diag| (problem_text(diag, path, &asked.borrow()), diag.code.clone()));
+    let errors = || compiled.diags.iter().filter(|diag| diag.severity == Severity::Error);
+    let mistake: Option<String> = errors().next().map(|diag| diag.code.clone());
+    let errors: Vec<String> = errors().map(|diag| problem_text(diag, path, &asked.borrow())).collect();
     // Those the file itself says: the page made of its widgets is another text.
     let names: Arc<GogoNames> = Arc::new(GogoNames {
         written: std::mem::take(&mut compiled.written_names),
@@ -441,8 +470,8 @@ pub(super) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
     }
     let mut uses: Vec<String> = uses.into_inner();
     let mut stamp: DefaultHasher = stamp.into_inner();
-    if let Some((mistake, code)) = mistake {
-        return Preview::without_page(mistake, uses, stamp.finish()).with_code(&code).with_names(names);
+    if let Some(code) = mistake {
+        return Preview { errors: errors.clone(), ..Preview::without_page(errors[0].clone(), uses, stamp.finish()).with_code(&code).with_names(names) };
     }
     if has_longer_texts {
         compiled.page.lengthen_texts();
@@ -476,7 +505,7 @@ pub(super) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
         problem = Some(Diagnostic { file, ..refused.clone() }.to_text(""));
         code = Some(refused.code.clone());
     }
-    Preview { page: Some(page), problem, code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words, names: Some(names) }
+    Preview { page: Some(page), problem, errors: Vec::new(), code, uses, stamp: stamp.finish(), lines, arrangements, variants, shape, has_repeats, words, names: Some(names) }
 }
 
 #[cfg(test)]

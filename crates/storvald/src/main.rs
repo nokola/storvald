@@ -3,7 +3,9 @@
 //! Storvald is in development (<https://github.com/nokola/storvald>). A
 //! bare `storvald` opens its window as it was left: a first start on Home,
 //! the first of its tabs. `storvald session-notes <folder>` is for Claude
-//! Code, which runs it at the start of a session. `storvald self-check` and
+//! Code, which runs it at the start of a session, and `storvald check-pages`
+//! and `storvald draw-page <file.gogo>` for an AI agent that is asked to look
+//! at a page (`page_commands`). `storvald self-check` and
 //! `storvald --data-folder <folder>` are for Storvald itself, when it updates
 //! (`update`), and `storvald keeper <folder>` runs the programs of its
 //! terminals and chats (`keeper`).
@@ -19,7 +21,7 @@ use storvald::{Start, WindowHooks};
 use turbodot::StartOptions;
 
 /// What the command says when asked for help or for its version.
-const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nhttps://github.com/nokola/storvald");
+const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nstorvald check-pages [<file or folder>…] lists the mistakes of .gogo pages\nstorvald draw-page <file.gogo> draws one into a picture\nhttps://github.com/nokola/storvald");
 
 /// Opens the window as it was left, on Home at a first start, and stays
 /// until it is closed.
@@ -52,6 +54,30 @@ fn main() -> ExitCode {
         Call::SessionNotes(folder) => {
             println!("{}", storvald::sessions::notes_for_claude(&folder));
             ExitCode::SUCCESS
+        }
+        Call::CheckPages(places) => match std::env::current_dir().map_err(|why| why.to_string()).and_then(|works_in| storvald::page_commands::check(&places, &works_in)) {
+            Ok((said, is_fine)) => {
+                println!("{said}");
+                if is_fine { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+            }
+            Err(why) => {
+                eprintln!("storvald: {why}");
+                ExitCode::from(2)
+            }
+        },
+        Call::DrawPage(page) => match std::env::current_dir().map_err(|why| why.to_string()).and_then(|works_in| storvald::page_commands::draw(&page, &works_in)) {
+            Ok(said) => {
+                println!("{said}");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }
+        },
+        Call::Misused(why) => {
+            eprintln!("storvald: {why}");
+            ExitCode::from(2)
         }
         Call::Keeper(data_folder) => {
             // As the window does (`window`): no library is looked for in a

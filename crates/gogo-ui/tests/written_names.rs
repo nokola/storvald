@@ -78,6 +78,7 @@ fn leads(names: &WrittenNames, source: &str, place: &str, name: &str) -> Option<
         LeadsTo::Line { file, line, name, .. } => format!("{said} -> {file}:{line} {name}"),
         LeadsTo::File(file) => format!("{said} -> file {file}"),
         LeadsTo::Asset(asset) => format!("{said} -> asset {asset}"),
+        LeadsTo::Handler(handler) => format!("{said} -> handler {handler}"),
     })
 }
 
@@ -119,6 +120,20 @@ fn each_kind_of_name_leads_to_its_line() {
     for (place, name, wanted) in cases {
         assert_eq!(leads(&names, PAGE, place, name).as_deref(), Some(*wanted), "`{name}` of `{place}`");
     }
+}
+
+/// A handler leads to its name in Rust, whatever letters it is written in. An
+/// action is none: `play(fade)` leads to the anim.
+///
+/// Red when a handler leads nowhere, or an action's name is taken for one.
+#[test]
+fn a_handler_leads_to_its_name_in_rust() {
+    const TEXT: &str = "View v {\n    Button save text=\"Save\", on:activate=SavePressed, on:press=savePressed\n    Button more on:activate=play(fade)\n}\nanim fade { more.opacity to=0, duration=1 }\n";
+    let (names, _) = names_of(TEXT);
+    assert_eq!(leads(&names, TEXT, "on:activate=SavePressed", "SavePressed").as_deref(), Some("SavePressed -> handler SavePressed"));
+    assert_eq!(leads(&names, TEXT, "on:press=savePressed", "savePressed").as_deref(), Some("savePressed -> handler SavePressed"));
+    assert_eq!(leads(&names, TEXT, "play(fade)", "fade").as_deref(), Some("fade -> :5 fade"));
+    assert_eq!(leads(&names, TEXT, "text=\"Save\"", "Save"), None);
 }
 
 /// A name says what it is, in words to show beside it.

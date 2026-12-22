@@ -32,7 +32,7 @@ use crate::typed_gogo::{Texts, TypedGogo};
 use crate::ui::preview_page::{Handler, LaidOutAs, NAMES, Orientation, PAGE, SampleRows, ShownAs, Signal, Size};
 use crate::zoom_levels::{ZoomFollower, ZoomPart};
 
-mod compiled;
+pub(crate) mod compiled;
 
 use compiled::{Preview, Words, compile_file, compile_or_crash, error_card, internal_error};
 
@@ -189,6 +189,10 @@ impl ClassTried {
     }
 }
 
+/// A phone's screen and a tablet's, held upright.
+pub(crate) const PHONE: SizeEpx = SizeEpx { w: Epx(412.0), h: Epx(915.0) };
+pub(crate) const TABLET: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(1280.0) };
+
 /// The screen the page is laid out on for `size` held as `orientation`
 /// says, both picks of the preview's toolbar: a phone's or a tablet's, which
 /// on its side is a laptop's window. `None`: the pane (Fill), whatever class
@@ -200,8 +204,8 @@ impl ClassTried {
 fn screen_of(size: Size, orientation: Orientation) -> Option<SizeEpx> {
     let upright: SizeEpx = match size {
         Size::Fill => return None,
-        Size::Phone => SizeEpx::new(412.0, 915.0),
-        Size::Tablet => SizeEpx::new(800.0, 1280.0),
+        Size::Phone => PHONE,
+        Size::Tablet => TABLET,
     };
     Some(match orientation {
         Orientation::Portrait => upright,

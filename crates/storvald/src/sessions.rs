@@ -26,6 +26,10 @@ const AI_NOTES: &str = "notes-ai.md";
 /// How long the name in a folder's name is at most.
 const NAME_LETTERS: usize = 40;
 
+/// The variable that says where Storvald's program is, for what a session's
+/// `claude` runs.
+const PROGRAM_VARIABLE: &str = "STORVALD";
+
 /// How many letters of notes Claude Code takes from a hook.
 const NOTES_LETTERS: usize = 9_000;
 
@@ -208,7 +212,8 @@ pub fn sessions_of(project: &Path) -> Vec<Session> {
 /// Writes the settings a session's `claude` starts with into the session's
 /// folder `folder`: at its start, and again once its conversation was made
 /// short, Claude Code asks `storvald` (at `storvald_program`) for the
-/// session's notes.
+/// session's notes. The variable `STORVALD` of all that `claude` runs is that
+/// program: a skill has Claude call it (`system/skills/see-pages`).
 ///
 /// Needed in a file: a terminal's own rules for quotes would break them in
 /// the command.
@@ -218,7 +223,7 @@ pub fn write_settings(folder: &Path, storvald_program: &Path) -> Result<PathBuf,
     // Git Bash runs the command on Windows: with `/`, its quotes are plain.
     let text = |path: &Path| path.display().to_string().replace('\\', "/");
     let command: String = format!("\"{}\" {} \"{}\"", text(storvald_program), crate::call::SESSION_NOTES, text(folder));
-    let settings = serde_json::json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": command }] }] } });
+    let settings = serde_json::json!({ "env": { PROGRAM_VARIABLE: text(storvald_program) }, "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": command }] }] } });
     let file: PathBuf = folder.join("claude-settings.json");
     write_whole(&file, &settings)?;
     Ok(file)
@@ -349,6 +354,7 @@ mod tests {
         let command: &str = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().expect("a command");
         assert!(command.starts_with("\"") && command.contains("storvald.exe\" session-notes \"") && command.ends_with("\""), "{command}");
         assert!(!cfg!(windows) || !command.contains('\\'), "{command}");
+        assert!(settings["env"]["STORVALD"].as_str().is_some_and(|program| program.ends_with("/storvald.exe") || !cfg!(windows)), "{settings}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

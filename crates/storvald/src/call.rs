@@ -2,11 +2,13 @@
 
 use std::path::PathBuf;
 
+use crate::page_commands::{CHECK_PAGES, DRAW_PAGE, DRAW_USAGE, DrawPage};
+
 /// The command Claude Code runs at a session's start (`sessions`).
 pub const SESSION_NOTES: &str = "session-notes";
 
 /// What one call of the command asks for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     /// A bare `storvald`: open the window.
     Window,
@@ -21,6 +23,13 @@ pub enum Call {
     /// `session-notes <folder>`: print what Claude is told of the session
     /// in that folder.
     SessionNotes(PathBuf),
+    /// `check-pages [<file or folder>…]`: list the mistakes of the `.gogo`
+    /// pages there, of every page of this folder when none is named.
+    CheckPages(Vec<PathBuf>),
+    /// `draw-page <file.gogo> …`: draw a page into a picture file.
+    DrawPage(DrawPage),
+    /// A command written wrong: what is wrong, and how it is written.
+    Misused(String),
     /// Anything else: a command this version does not have, as written.
     Unknown(String),
 }
@@ -39,6 +48,8 @@ impl Call {
             return Call::Note;
         }
         match args {
+            [name, places @ ..] if name == CHECK_PAGES => return Call::CheckPages(places.iter().map(PathBuf::from).collect()),
+            [name, words @ ..] if name == DRAW_PAGE => return DrawPage::parse(words).map_or_else(|why| Call::Misused(format!("{why}\n{DRAW_USAGE}")), Call::DrawPage),
             [name, folder] if name == SESSION_NOTES => return Call::SessionNotes(PathBuf::from(folder)),
             [name] if name == crate::update::SELF_CHECK => return Call::SelfCheck,
             [name, folder] if name == crate::keeper::KEEPER => return Call::Keeper(PathBuf::from(folder)),
@@ -86,6 +97,14 @@ mod tests {
     fn a_session_asks_for_its_notes_by_its_folder() {
         assert_eq!(call(&["session-notes", "C:/g/s"]), Call::SessionNotes(PathBuf::from("C:/g/s")));
         assert_eq!(call(&["session-notes"]), Call::Unknown("session-notes".to_string()), "of which session?");
+    }
+
+    #[test]
+    fn pages_are_checked_and_drawn() {
+        assert_eq!(call(&["check-pages"]), Call::CheckPages(Vec::new()));
+        assert_eq!(call(&["check-pages", "ui", "a.gogo"]), Call::CheckPages(vec![PathBuf::from("ui"), PathBuf::from("a.gogo")]));
+        assert!(matches!(call(&["draw-page", "a.gogo"]), Call::DrawPage(page) if page.file.to_str() == Some("a.gogo")));
+        assert!(matches!(call(&["draw-page"]), Call::Misused(why) if why.starts_with("name a .gogo file\nstorvald draw-page <file.gogo>")));
     }
 
     #[test]

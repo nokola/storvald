@@ -2705,7 +2705,8 @@ View home {
   `written_names.at(text, byte)` says what the name at that place of the
   file's text leads to, as `LeadsTo::Line { file, line, name, sort }` (a `$value`,
   a `.Style`, a widget, an `anim`, an arrangement, a signal, a box), a
-  `.gogo` file (`uses`, `page=`) or a picture or font file. `file` is `""`
+  `.gogo` file (`uses`, `page=`), a picture or font file, or a handler by its
+  name in Rust (`LeadsTo::Handler`). `file` is `""`
   for the file itself, else the name its `uses` line has. Of two of one name
   the one that counts at that line is taken: a widget's own `$label` before
   the theme's. A line that writes a name leads nowhere, nor does a name that
