@@ -195,6 +195,14 @@ pub struct AccessNode {
     pub link: Option<LinkId>,
 }
 
+/// Where a screen reader is (`Input::read_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadAt {
+    pub node: NodeId,
+    /// The link code wrote in the text `node`, as `AccessNode::link` has it.
+    pub link: Option<LinkId>,
+}
+
 /// What a reader asks of a node (`Input::carry_out_ask`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum AccessAsk {
@@ -216,6 +224,8 @@ pub enum AccessAsk {
     Select(AccessCaret),
     /// A click on a link code wrote, in a Label or a Document.
     PressLink(LinkId),
+    /// The keyboard goes to that link.
+    FocusLink(LinkId),
     /// The list of a DropDown, a Tree's row.
     Open,
     Close,

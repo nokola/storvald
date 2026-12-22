@@ -23,6 +23,7 @@
 //! press holds the hovered look until release. Coordinates are epx.
 
 mod access;
+mod links;
 mod menu;
 
 use crate::prop;
@@ -1682,6 +1683,13 @@ fn reachable(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId) -> bool {
     rt.takes_keys(page, node) && !rt.disabled(page, node) && !is_out_of_sight(page, res, node)
 }
 
+/// Whether Tab stops at `node`: it takes the keyboard, or is a Label with a
+/// link in it. The arrows go by `reachable` alone: they go from control to
+/// control, and a sentence is none.
+fn is_tab_stop(page: &Page, rt: &Runtime, res: &Resolved, node: NodeId) -> bool {
+    reachable(page, rt, res, node) || (links::has_link(page, rt, res, node) && !rt.disabled(page, node) && !is_out_of_sight(page, res, node))
+}
+
 /// The first Tab stop among `nodes`, a walk of the placed tree, with the
 /// nodes under `past` left out (`Input::tab_target`).
 fn first_stop(page: &Page, rt: &Runtime, res: &Resolved, nodes: impl Iterator<Item = NodeId>, mut past: Option<NodeId>) -> Option<(RowAt, u32)> {
@@ -1695,7 +1703,7 @@ fn first_stop(page: &Page, rt: &Runtime, res: &Resolved, nodes: impl Iterator<It
                 return Some(stop);
             }
             past = Some(node);
-        } else if reachable(page, rt, res, node) {
+        } else if is_tab_stop(page, rt, res, node) {
             return Some((RowAt::Made(node), 0));
         }
     }
@@ -1731,7 +1739,7 @@ fn last_stop(page: &Page, rt: &Runtime, res: &Resolved, root: NodeId, until: Opt
         if res.row_window(node).is_some() {
             last = rt.items_shown(node).rev().find_map(|item| stop_in_item(page, rt, res, item, true)).or(last);
             past = Some(node);
-        } else if reachable(page, rt, res, node) {
+        } else if is_tab_stop(page, rt, res, node) {
             last = Some((RowAt::Made(node), 0));
         }
     }
@@ -1747,7 +1755,7 @@ fn stop_in_item(page: &Page, rt: &Runtime, res: &Resolved, item: RowAt, is_last:
         return None;
     }
     let Some(row) = rt.row_like(page, item) else { return is_row_reachable(page, rt, res, item).then_some((item, 0)) };
-    let mut stops = res.tree.subtree(row).filter(|node| reachable(page, rt, res, *node));
+    let mut stops = res.tree.subtree(row).filter(|node| is_tab_stop(page, rt, res, *node));
     let found: NodeId = if is_last { stops.last()? } else { stops.next()? };
     // The nodes of a row lie one after the other, its own first.
     Some((item, (found.index() - row.index()) as u32))
@@ -2805,6 +2813,7 @@ impl Input {
         rt.is_mouse_over = false;
         self.focus_visible = false;
         rt.caret = None;
+        rt.focused_link = None;
         rt.selection = None;
         rt.sel_handles = false;
         rt.edit_bar = None;
@@ -2946,11 +2955,19 @@ impl Input {
         }
         match k {
             Key::Tab | Key::TabBack => {
-                let target: Option<NodeId> = self.tab_stop(page, rt, res, self.focus, k == Key::TabBack);
-                let target: Option<NodeId> = self.tab_past_toolbars(page, rt, res, target, k == Key::TabBack);
-                self.grant(page, rt, res, rects, target.or(self.focus), true, &mut events);
+                let is_back: bool = k == Key::TabBack;
+                if self.tab_inside_text(page, rt, res, rects, is_back) {
+                    return events;
+                }
+                let target: Option<NodeId> = self.tab_stop(page, rt, res, self.focus, is_back);
+                let target: Option<NodeId> = self.tab_past_toolbars(page, rt, res, target, is_back).or(self.focus);
+                self.grant(page, rt, res, rects, target, true, &mut events);
+                if let Some(text) = target {
+                    self.tab_into_text(page, rt, res, rects, text, is_back);
+                }
                 return events;
             }
+            Key::Enter if self.press_focused_link(page, rt, res, rects, &mut events) => return events,
             // Section 5.5: the focused control claims its actions BEFORE
             // traversal — a claimed arrow never moves focus (Tab is the
             // way off a Slider or Toggle, matching the shipped router).
@@ -3356,6 +3373,7 @@ impl Input {
         if moved {
             self.blur(page, rt, events);
         }
+        rt.focused_link = None;
         self.tell_kept(rt);
         let Some(n) = node else { return };
         self.focus = Some(n);
@@ -3405,8 +3423,14 @@ impl Input {
     /// `follow_focus`) — clamped to the pannable range, never an
     /// overscroll; a glide on that Scroll stands down.
     fn scroll_into_view(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], node: NodeId) {
-        let mut s = scroll_ancestor(page, res, node);
         let at: RectEpx = rt.rect_now(page, node, rects);
+        self.scroll_place_into_view(page, rt, res, rects, scroll_ancestor(page, res, node), at);
+    }
+
+    /// `scroll_into_view` for a place of the page, `at`, in the Scroll
+    /// `scroll` and those around it.
+    fn scroll_place_into_view(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], scroll: Option<NodeId>, at: RectEpx) {
+        let mut s = scroll;
         while let Some(sc) = s {
             let v = rects[sc];
             let r = at;

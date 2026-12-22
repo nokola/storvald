@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
+use turbodot::gogo::markdown::markdown_words;
 use turbodot::gogo::{Key, PointEpx, WholeSizePx};
 use turbodot::Picture;
 use turbodot::prelude::*;
@@ -35,6 +36,22 @@ const WAIT_FOR_CHAT: Duration = Duration::from_millis(10);
 
 /// Further down than any chat goes: gogo brings it back to its end.
 const PAST_THE_END: PointEpx = PointEpx { x: Epx::ZERO, y: Epx(1.0e9) };
+
+/// The title of a question for leave to use a tool.
+fn asks_to_use(question: &Question) -> String {
+    let about: String = if question.about.trim().is_empty() { String::new() } else { format!(": {}", question.about.trim()) };
+    format!("Claude asks to use {}{about}", question.call.name)
+}
+
+/// What a screen reader says as `question` comes: `asked` with their choices,
+/// or which tool it is about.
+fn asked_aloud(question: &Question, asked: &[Asked]) -> String {
+    if asked.is_empty() {
+        return asks_to_use(question);
+    }
+    let one = |asked: &Asked| format!("{} {}", asked.question, asked.choices.iter().map(|choice| choice.label.as_str()).collect::<Vec<&str>>().join(", "));
+    format!("Claude asks: {}", asked.iter().map(one).collect::<Vec<String>>().join("\n"))
+}
 
 /// What the page shows of questions with choices (`ToolCall::asked`).
 #[derive(Debug, Default)]
@@ -224,6 +241,9 @@ impl ChatPage {
             return;
         }
         let Some(chat) = self.chat.clone() else { return };
+        for said in chat.take_unheard() {
+            host.platform.announce(&markdown_words(&said));
+        }
         let mut look: Look = chat.look(self.shown);
         let more: String = std::mem::take(&mut look.more);
         if !more.is_empty() {
@@ -316,7 +336,7 @@ impl ChatPage {
         host.ui.set_visible(NAMES.remote_name, !is_on);
         host.ui.set_visible(NAMES.remote_link, is_on);
         ChatPage::say(host, NAMES.remote_state, state);
-        on_off_switch::turn(&mut host.ui, &NAMES.remote_control, !remote_control.is_off());
+        on_off_switch::turn(host.ui, &NAMES.remote_control, !remote_control.is_off());
     }
 
     /// Writes `words` on the Label `label`, which takes no room with none.
@@ -330,6 +350,7 @@ impl ChatPage {
         host.ui.set_visible(NAMES.question, question.is_some());
         self.choices = Choices::new(question.map(|question| question.call.asked()).unwrap_or_default());
         let Some(question) = question else { return };
+        host.platform.announce(&asked_aloud(question, &self.choices.asked));
         let has_choices: bool = !self.choices.asked.is_empty();
         host.ui.set_visible(NAMES.question_detail, !has_choices);
         host.ui.set_visible(NAMES.permission_buttons, !has_choices);
@@ -342,8 +363,7 @@ impl ChatPage {
             host.ui.set_scroll(NAMES.choices, PointEpx::ZERO);
             return;
         }
-        let about: String = if question.about.trim().is_empty() { String::new() } else { format!(": {}", question.about.trim()) };
-        host.ui.set_text(NAMES.question_title, &format!("Claude asks to use {}{about}", question.call.name));
+        host.ui.set_text(NAMES.question_title, &asks_to_use(question));
         host.ui.set_markdown(NAMES.question_detail, &what_it_would_do(&question.call, &self.folder));
         host.ui.set_scroll(NAMES.question_detail, PointEpx::ZERO);
     }
@@ -527,7 +547,8 @@ impl Page<AppState> for ChatPage {
 
     /// Picture files dropped on the chat, or copied in Explorer and pasted.
     fn files_given(&mut self, host: &mut Host<AppState>, files: &[PathBuf]) -> bool {
-        for file in files.iter().cloned() {
+        for file in files {
+            let file: PathBuf = file.clone();
             self.add_picture(host, move || chat_pictures::read(&file));
         }
         host.focus(NAMES.prompt);

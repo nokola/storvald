@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use accesskit::{Action, ActionData, TextPosition, TextSelection, ActionHandler, ActionRequest, ActivationHandler, Affine, DeactivationHandler, Node, NodeId as KitId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
-use gogo_ui::access::{AccessAsk, AccessCaret, AccessLine, AccessNode, AccessPoint, AccessRole, AccessValue, read_page};
-use gogo_ui::{NO_NODE, NodeId, RectEpx};
+use accesskit::{Action, ActionData, TextPosition, TextSelection, ActionHandler, ActionRequest, ActivationHandler, Affine, DeactivationHandler, Live, Node, NodeId as KitId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+use gogo_ui::access::{AccessAsk, AccessCaret, AccessLine, AccessNode, AccessPoint, AccessRole, AccessValue, ReadAt, read_page};
+use gogo_ui::{LinkId, NO_NODE, NodeId, RectEpx};
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
@@ -35,6 +35,10 @@ const TELL_GAP: Duration = Duration::from_millis(50);
 ///
 /// No page's node has it: `Runtime`s count from 1 (`page_root`).
 const WINDOW: KitId = KitId(0);
+
+/// The node of what is announced (`WindowReader::announce`), each time the
+/// other one: a node that comes is said, one with the words it had is not.
+const ANNOUNCED: [KitId; 2] = [KitId(1), KitId(2)];
 
 /// What Windows or macOS asked for, from whichever thread it asks on.
 struct Asked {
@@ -134,6 +138,17 @@ impl WindowReader {
         }).collect()
     }
 
+    /// Has the reader say `words` at the next `tell`.
+    ///
+    /// Returns whether a reader is on.
+    pub(crate) fn announce(&mut self, words: String) -> bool {
+        let is_on: bool = self.asked.is_on.load(Ordering::Acquire);
+        if is_on && !words.trim().is_empty() {
+            self.told.to_announce.push(words);
+        }
+        is_on
+    }
+
     /// Tells the reader what changed since the last call.
     ///
     /// Returns whether something is left to tell, for want of time since the
@@ -175,10 +190,10 @@ impl<A: App> Program<A> {
     }
 
     /// Where a reader is (`gogo_ui::Input::read_at`), and on which page.
-    fn read_at(&self) -> Option<(PageId, NodeId)> {
+    fn read_at(&self) -> Option<(PageId, ReadAt)> {
         let id: PageId = self.page_with_menu().or_else(|| self.stack.focused())?;
         let page: &PageUi = self.stack.get(id);
-        page.input.read_at(&page.runtime).map(|node| (id, node))
+        page.input.read_at(&page.runtime).map(|at| (id, at))
     }
 }
 
@@ -196,7 +211,11 @@ struct Told {
     window: Option<Node>,
     pages: Vec<ToldPage>,
     /// `None`: nothing told yet.
-    focus: Option<(PageId, NodeId)>,
+    focus: Option<(PageId, ReadAt)>,
+    /// What the pages had announced since the last update, and the node of what
+    /// they had before.
+    to_announce: Vec<String>,
+    announced: Option<KitId>,
 }
 
 struct ToldPage {
@@ -204,6 +223,8 @@ struct ToldPage {
     seen: Seen,
     /// Each node's box, by its id: a List's row goes from box to box.
     ids: HashMap<NodeId, KitId>,
+    /// The links in its texts, each by the text it is in.
+    links: HashMap<(NodeId, LinkId), KitId>,
     nodes: HashMap<KitId, Node>,
 }
 
@@ -284,6 +305,9 @@ impl Told {
         if self.focus != program.read_at() || self.window.is_none() {
             return Some(Behind::Focus);
         }
+        if !self.to_announce.is_empty() {
+            return Some(Behind::Pages);
+        }
         let pages: Vec<PageToRead> = program.pages_to_read();
         let is_told = pages.len() == self.pages.len() && pages.iter().zip(&self.pages).all(|(page, told)| *page == told.page && Seen::of(program, page, &pages) == told.seen);
         (!is_told || self.window != Some(self.window_node(program, title))).then_some(Behind::Pages)
@@ -306,13 +330,21 @@ impl Told {
                 last => ToldPage::read(program, *page, seen, last, &mut changed),
             });
         }
+        if !self.to_announce.is_empty() {
+            let id: KitId = ANNOUNCED[usize::from(self.announced == Some(ANNOUNCED[0]))];
+            let mut announced: Node = Node::new(Role::Label);
+            announced.set_value(std::mem::take(&mut self.to_announce).join("\n"));
+            announced.set_live(Live::Polite);
+            self.announced = Some(id);
+            changed.push((id, announced));
+        }
         let is_first: bool = self.window.is_none();
         let window: Node = self.window_node(program, title);
         if self.window.as_ref() != Some(&window) {
             self.window = Some(window.clone());
             changed.push((WINDOW, window));
         }
-        let focus: Option<(PageId, NodeId)> = program.read_at();
+        let focus: Option<(PageId, ReadAt)> = program.read_at();
         if changed.is_empty() && focus == self.focus {
             return None;
         }
@@ -329,15 +361,18 @@ impl Told {
         if let Some(language) = program.shown_language() {
             window.set_language(language);
         }
-        window.set_children(self.pages.iter().filter(|told| told.page.parent.is_none()).map(|told| page_root(program.stack.get(told.page.id))).collect::<Vec<KitId>>());
+        window.set_children(self.pages.iter().filter(|told| told.page.parent.is_none()).map(|told| page_root(program.stack.get(told.page.id))).chain(self.announced).collect::<Vec<KitId>>());
         window
     }
 
     /// The node told of where the keyboard is, or the nearest one it is in:
     /// AccessKit stops the program at a focus it was not told of.
     fn focus_id<A: App>(&self, program: &Program<A>) -> KitId {
-        let Some((id, mut node)) = self.focus else { return WINDOW };
+        let Some((id, ReadAt { mut node, link })) = self.focus else { return WINDOW };
         let Some(told) = self.pages.iter().find(|told| told.page.id == id) else { return WINDOW };
+        if let Some(id) = link.and_then(|link| told.links.get(&(node, link))) {
+            return *id;
+        }
         let page: &PageUi = program.stack.get(id);
         while node != NO_NODE {
             if let Some(id) = told.ids.get(&node) {
@@ -378,7 +413,7 @@ impl ToldPage {
             }
         }
         let last: HashMap<KitId, Node> = last.map(|last| last.nodes).unwrap_or_default();
-        let mut told: ToldPage = ToldPage { page, seen, ids: HashMap::with_capacity(read.len()), nodes: HashMap::with_capacity(read.len()) };
+        let mut told: ToldPage = ToldPage { page, seen, ids: HashMap::with_capacity(read.len()), links: HashMap::new(), nodes: HashMap::with_capacity(read.len()) };
         for ((node, id), mut inside) in read.iter().zip(ids).zip(inside) {
             inside.extend(told.seen.boxes.iter().filter(|(of, _)| *of == node.node).map(|(_, root)| *root));
             let mut kit: Node = kit_node(node, inside);
@@ -406,6 +441,9 @@ impl ToldPage {
             }
             // The first is the box; what follows is a part of its text.
             told.ids.entry(node.node).or_insert(id);
+            if let Some(link) = node.link {
+                told.links.insert((node.node, link), id);
+            }
         }
         told
     }
@@ -614,7 +652,7 @@ fn asks_of(node: &AccessNode) -> &'static [Action] {
 fn ask_of(request: &ActionRequest, node: &AccessNode) -> Option<AccessAsk> {
     Some(match (request.action, &request.data) {
         (Action::Click, _) => node.link.map_or(AccessAsk::Press, AccessAsk::PressLink),
-        (Action::Focus, _) => AccessAsk::Focus,
+        (Action::Focus, _) => node.link.map_or(AccessAsk::Focus, AccessAsk::FocusLink),
         (Action::Increment, _) => AccessAsk::StepUp,
         (Action::Decrement, _) => AccessAsk::StepDown,
         (Action::SetValue, Some(ActionData::NumericValue(number))) => AccessAsk::SetNumber(*number as f32),
@@ -820,6 +858,60 @@ mod tests {
         fx.program.key(Key::Tab, Mods::NONE);
         fx.frame();
         assert!(fx.told.node_of(&fx.program, KitId(7)).is_none(), "one it was never told");
+    }
+
+    /// Tab to a link in a text: the reader is told of the link, not of the text
+    /// around it, and can put the keyboard there itself.
+    #[test]
+    fn a_reader_is_told_which_link_has_the_keyboard() {
+        let mut fx: Fx = Fx::new();
+        fx.program.with_page::<HoldsPages>(|_, host| host.ui.set_markdown(NAMES.words, "See [why](https://example.com/why) and [how](https://example.com/how)."));
+        fx.frame();
+        fx.frame();
+        let link = |fx: &Fx, name: &str| -> KitId { all_of(&fx.tree).iter().find(|(_, _, node)| node.role() == Role::Link && node.label() == Some(name)).expect("a link").1 };
+        let (why, how): (KitId, KitId) = (link(&fx, "why"), link(&fx, "how"));
+        let request = ActionRequest { action: Action::Focus, target_tree: TreeId::ROOT, target_node: how, data: None };
+        let (page, node) = fx.told.node_of(&fx.program, how).expect("it is there");
+        fx.program.carry_out_ask(page, node.node, &ask_of(&request, &node).expect("an ask gogo knows"));
+        fx.frame();
+        assert_eq!(fx.tree.state().focus_in_tree().locate().0, how);
+        fx.program.key(Key::TabBack, Mods::NONE);
+        fx.frame();
+        assert_eq!(fx.tree.state().focus_in_tree().locate().0, why);
+    }
+
+    /// What a page announces is said once, by a node that comes: the same words
+    /// again are said again.
+    #[test]
+    fn what_a_page_announces_is_said() {
+        /// The announcements among the nodes that come.
+        #[derive(Default)]
+        struct Said(Vec<String>);
+        impl TreeChangeHandler for Said {
+            fn node_added(&mut self, node: &NodeRef) {
+                if node.live() == Live::Polite {
+                    self.0.push(node.value().expect("words"));
+                }
+            }
+            fn node_updated(&mut self, _old_node: &NodeRef, new_node: &NodeRef) {
+                assert_eq!(new_node.live(), Live::Off);
+            }
+            fn focus_moved(&mut self, _old_node: Option<&NodeRef>, _new_node: Option<&NodeRef>) {}
+            fn node_removed(&mut self, _node: &NodeRef) {}
+        }
+        let mut fx: Fx = Fx::new();
+        let mut said: Said = Said::default();
+        for words in [&["Done."] as &[&str], &["Done."], &[], &["One.", "Two."]] {
+            fx.told.to_announce.extend(words.iter().map(|words| words.to_string()));
+            assert_eq!(fx.told.behind(&fx.program, "Test"), (!words.is_empty()).then_some(Behind::Pages));
+            if let Some(update) = fx.told.update(&fx.program, "Test") {
+                fx.tree.update_and_process_changes(update, &mut said);
+            }
+            assert_eq!(fx.told.behind(&fx.program, "Test"), None);
+        }
+        assert_eq!(said.0, ["Done.", "Done.", "One.\nTwo."]);
+        fx.program.with_page::<HoldsPages>(|_, host| host.platform.announce("Hi"));
+        assert_eq!(fx.program.take_platform_ask(), Some(crate::PlatformAsk::Announce { words: "Hi".to_string() }));
     }
 
     /// The lines of a text, what is selected in it, and where a reader puts the

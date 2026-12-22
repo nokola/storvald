@@ -72,7 +72,7 @@ pub mod widget;
 pub mod written;
 pub mod zoom;
 
-pub use access::{AccessAsk, AccessCaret, AccessId, AccessLine, AccessNode, AccessPoint, AccessNumber, AccessPlace, AccessRole, AccessValue};
+pub use access::{AccessAsk, AccessCaret, AccessId, AccessLine, AccessNode, AccessPoint, AccessNumber, AccessPlace, AccessRole, AccessValue, ReadAt};
 pub use choice::{Choice, PickName};
 pub use document::{ReadText, TextReader};
 pub use syntax::{CodeColors, CodeWord, ColorInLine, ColorsInLine, LineState, Syntax};

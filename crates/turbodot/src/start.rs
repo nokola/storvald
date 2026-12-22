@@ -1827,6 +1827,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Does to the window what a page asked (`host.platform`).
     fn carry_out_window_ask(&mut self, ask: WindowAsk) {
         match ask {
+            WindowAsk::Announce(words) => {
+                if self.reader.as_mut().is_some_and(|reader| reader.announce(words)) {
+                    self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+                }
+            }
             WindowAsk::Close if !self.exit_requested => {
                 self.say_goodbye();
                 self.exit_after_next_frame();

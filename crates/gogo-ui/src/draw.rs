@@ -1535,6 +1535,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     font: res.font(page, id).unwrap_or(NO_STR),
                 });
             }
+            push_link_ring(res, id, rect, text_color(), out);
             if is_cut_at_padding {
                 out.push(Draw::ClipPop);
             }
@@ -1558,6 +1559,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = tinted(page, res, id, PropKey::CaretLineColor, opacity).filter(|_| res.bool(page, id, PropKey::Editable).unwrap_or(false));
                 let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight, caret_line, right: rect.right() - border };
                 crate::document::push_draws(view, origin, &look, out);
+                push_link_ring(res, id, rect, text_color(), out);
             }
         }
         Kind::Slider => {
@@ -2580,6 +2582,37 @@ fn tap_at(res: &Resolved, label: NodeId, label_rect: RectEpx, at: PointEpx, reac
     best.and_then(|(_, tap)| tap)
 }
 
+/// How far a link's ring stands from its letters at their sides, and from
+/// their line above and below: clear of the line under a link.
+const LINK_RING_GAP: Epx = Epx(3.0);
+const LINK_RING_GAP_ABOVE: Epx = Epx(2.0);
+
+/// Draws a ring around the link of `text` that the keyboard is on
+/// (`Runtime::focused_link`), one on each line it is folded onto. `rect`: the
+/// text's box.
+fn push_link_ring(res: &Resolved, text: NodeId, rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut Vec<Draw>) {
+    let Some((_, link)) = res.focused_link.filter(|(of, _)| *of == text) else { return };
+    let mut push = |line: RectEpx| {
+        let ring: RectEpx = RectEpx { x: rect.x + line.x - LINK_RING_GAP, y: rect.y + line.y - LINK_RING_GAP_ABOVE, w: line.w + LINK_RING_GAP * 2.0, h: line.h + LINK_RING_GAP_ABOVE * 2.0 };
+        push_shown(out, Draw::Quad { rect: ring, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, corner: LINK_RING_GAP, border: crate::page::BUTTON_FOCUS_RING_EPX, border_color: color });
+    };
+    // Bold words in a link have a place of their own.
+    let mut line: Option<RectEpx> = None;
+    for place in res.tap_places.iter().filter(|place| place.label == text && place.tap == Some(link)) {
+        line = Some(match line {
+            Some(before) if before.y < place.rect.bottom() && place.rect.y < before.bottom() => before.around(place.rect),
+            Some(before) => {
+                push(before);
+                place.rect
+            }
+            None => place.rect,
+        });
+    }
+    if let Some(line) = line {
+        push(line);
+    }
+}
+
 /// What a press at `at` on the words of `label`'s text presses, as drawn
 /// on the frame `f`, a finger's reach (`reach`) around the words: a link
 /// code wrote (`RichText::push_link`) or a task's words (`Tap::Task`);
@@ -2678,6 +2711,7 @@ pub struct DrawCache {
     bars: Vec<(NodeId, BarLook)>,
     scroll: Vec<PointEpx>,
     caret: Option<(NodeId, u32)>,
+    focused_link: Option<(NodeId, Tap)>,
     selection: Option<(NodeId, u32, u32)>,
     sel_handles: bool,
     variant: StrId,
@@ -2723,6 +2757,7 @@ impl Default for DrawCache {
             bars: Vec::new(),
             scroll: Vec::new(),
             caret: None,
+            focused_link: None,
             selection: None,
             sel_handles: false,
             variant: NO_STR,
@@ -2864,6 +2899,9 @@ impl DrawCache {
         crate::layout::diff_pairs(&self.bars, &res.bars, &mut changed);
         if self.caret != res.caret {
             changed.extend(self.caret.iter().chain(&res.caret).map(|(node, _)| *node));
+        }
+        if self.focused_link != res.focused_link {
+            changed.extend(self.focused_link.iter().chain(&res.focused_link).map(|(node, _)| *node));
         }
         if self.selection != res.selection || self.sel_handles != res.sel_handles {
             changed.extend(self.selection.iter().chain(&res.selection).map(|(node, _, _)| *node));
@@ -3017,6 +3055,7 @@ impl DrawCache {
         self.bars.clone_from(&res.bars);
         self.scroll.clone_from(&res.scroll);
         self.caret = res.caret;
+        self.focused_link = res.focused_link;
         self.selection = res.selection;
         self.sel_handles = res.sel_handles;
         self.variant = res.variant;
@@ -3043,6 +3082,7 @@ impl DrawCache {
         self.knob.clone_from(&res.knob);
         self.bars.clone_from(&res.bars);
         self.caret = res.caret;
+        self.focused_link = res.focused_link;
         self.selection = res.selection;
         self.sel_handles = res.sel_handles;
         self.look.follow(res, changes);

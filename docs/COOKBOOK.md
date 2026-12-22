@@ -337,8 +337,8 @@ and indicates on any focus — the caret is coming.
 ## How do I make my UI accessible?
 
 What gogo does today: buttons, checks, radios and toggles show a focus
-ring when focus arrives by key, Tab walks the page, the arrow keys step a
-focused Slider, and `when focused` / `when focus_within` restyle both
+ring when focus arrives by key, Tab walks the page and the links in its
+texts, Enter presses the link it is on, the arrow keys step a focused Slider, and `when focused` / `when focus_within` restyle both
 (previous recipe). On Windows and macOS a screen reader reads a TurboDot
 program's pages and uses them.
 
@@ -369,6 +369,12 @@ Column spacing=2 {
 ```
 
 Print `program.access_outline()` to see what a reader gets.
+
+A reader says what the keyboard is on. For what comes elsewhere on the page,
+such as an answer in a chat, have it said: `host.platform.announce(&words)`.
+`gogo_ui::markdown::markdown_words` takes the marks out of a Markdown text.
+Announce what is finished: a text that still arrives would be said again and
+again.
 
 Two more things are yours for now. Keep every control a finger must hit at
 least 44 epx on a side. And when you replace the focus default (`when

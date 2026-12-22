@@ -24,7 +24,7 @@ use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser
 use crate::blocks::{BlockKind, Blocks, SourceMap, TaskLook};
 use crate::css_color::css_color;
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
-use crate::rich::{LinkId, Tap, TaskMark, TextFormat};
+use crate::rich::{LINE_BOX_LETTER, LinkId, Tap, TaskMark, TextFormat};
 use crate::sentence::{BOXES_COUNTED, SentenceError, is_name};
 use crate::syntax::{CodeColors, LineState, Syntax};
 use crate::units::Epx;
@@ -103,6 +103,26 @@ const LISTS_KEPT: usize = 16;
 /// once it has had its most (the reader's own work allocates a little).
 pub fn read_markdown(source: &str, formats: &MarkdownFormats, out: &mut Blocks) {
     let _ = read(source, formats, None, out, None);
+}
+
+/// The words `source`, Markdown, shows: a line each heading, paragraph, item of
+/// a list and row of a table, with no mark and no address. A picture is the
+/// words written for it.
+///
+/// Needed where words are said and not drawn: a screen reader would say each
+/// star and each bracket.
+pub fn markdown_words(source: &str) -> String {
+    let mut blocks: Blocks = Blocks::default();
+    read_markdown(source, &MarkdownFormats::new(Epx(16.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF)), &mut blocks);
+    let mut words: String = String::with_capacity(source.len());
+    for block in 0..blocks.len() {
+        let line: String = blocks.letters()[blocks.letters_start(block)..blocks.letters_end(block)].replace(LINE_BOX_LETTER, "");
+        if !line.trim().is_empty() {
+            words.push_str(if words.is_empty() { "" } else { "\n" });
+            words.push_str(line.trim());
+        }
+    }
+    words
 }
 
 /// `read_markdown`, with where each piece of the words came from in

@@ -23,7 +23,9 @@ What changed in Storvald for the people who use it, newest first.
   message says which Claude answers, how full its memory of the chat is and
   how many agents work in the background, and turns **Remote Control** on.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
-  your files and Claude's replies, and presses what is on them.
+  your files and Claude's replies, and presses what is on them. It says each
+  reply and each question of Claude's as it comes. Tab goes to the links in a
+  text too, and Enter opens one.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets, the caret's line marked. Files save by themselves, and typing not saved yet survives a

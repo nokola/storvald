@@ -620,6 +620,13 @@ macro_rules! shapes_of {
                 }
             }
 
+            /// The smallest rectangle both are in.
+            #[inline]
+            pub fn around(self, other: $rect) -> $rect {
+                let (x, y): ($unit, $unit) = (self.x.min(other.x), self.y.min(other.y));
+                $rect { x, y, w: self.right().max(other.right()) - x, h: self.bottom().max(other.bottom()) - y }
+            }
+
             /// Part both rectangles cover; zero wide or zero high when
             /// they do not meet.
             #[inline]

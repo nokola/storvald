@@ -88,8 +88,10 @@ pub(crate) struct DeviceAsks {
 }
 
 /// What a page asks of the window, which the loop does and not the device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WindowAsk {
+    /// `PlatformAsk::Announce`: the window has the screen reader.
+    Announce(String),
     /// `PlatformAsk::CloseWindow`.
     Close,
     /// `PlatformAsk::AskToCloseWindow`.
@@ -165,6 +167,7 @@ impl DeviceAsks {
                 PlatformAsk::ShareImage { path, subject, body } => device.share_image(&path, mime_type_of(&path), &subject, &body),
                 PlatformAsk::MailLog { to, subject, body } => device.mail_log(&to, &subject, &body),
                 PlatformAsk::OpenUrl { url } => device.open_url(&url),
+                PlatformAsk::Announce { words } => self.window_asks.push(WindowAsk::Announce(words)),
                 PlatformAsk::CopyText { text } => device.clipboard_set(&text),
                 PlatformAsk::PasteText => {
                     program.text_pasted(device.clipboard_get());

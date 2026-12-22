@@ -1221,6 +1221,9 @@ pub struct Runtime {
     /// The focused Input's caret (node, chars) — written by the input
     /// machine, drawn by the renderer (GPAR112).
     pub caret: Option<(NodeId, u32)>,
+    /// The link the keyboard is on, and the text it is in
+    /// (`focused_link()`). Written by `Input`, drawn with a ring.
+    pub(crate) focused_link: Option<(NodeId, Tap)>,
     /// The focused Input's selected span (node, lo, hi in chars) — the
     /// drawer paints the highlight under the glyphs from it.
     pub selection: Option<(NodeId, u32, u32)>,
@@ -1629,6 +1632,7 @@ impl Runtime {
                 .collect(),
             vis_seen: Vec::new(),
             caret: None,
+            focused_link: None,
             selection: None,
             composed: None,
             sel_handles: false,
@@ -1919,6 +1923,7 @@ impl Runtime {
             // Reset — not carried (the D113 limits): the focused Input's
             // caret, selection and edit bar.
             caret: _,
+            focused_link: _,
             selection: _,
             composed: _,
             sel_handles: _,
@@ -7811,6 +7816,13 @@ impl Runtime {
         self.takes_keys_by_id(page, node.node())
     }
 
+    /// The link the keyboard is on, and the Label or the Document it is in,
+    /// which has the focus (`Input::focused`). Tab goes from link to link,
+    /// Enter presses the one it is on.
+    pub fn focused_link(&self) -> Option<(NodeId, Tap)> {
+        self.focused_link
+    }
+
     /// What `takes_keys` does, by the id of the node.
     fn takes_keys_by_id(&self, page: &Page, node: NodeId) -> bool {
         page.nodes[node].focusable && !self.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::KeyboardTarget && w.value.word(page, PropKey::KeyboardTarget) == Some("off"))
@@ -7951,6 +7963,7 @@ impl Runtime {
         self.focus_reset_pending = true;
         self.keyboard_node = None;
         self.caret = None;
+        self.focused_link = None;
         self.selection = None;
         self.sel_handles = false;
         self.edit_bar = None;
@@ -9824,6 +9837,8 @@ pub struct Resolved {
     pub(crate) bars: Vec<(NodeId, BarLook)>,
     /// The focused Input's caret (copied from the Runtime).
     pub caret: Option<(NodeId, u32)>,
+    /// The link the keyboard is on (copied from the Runtime).
+    pub(crate) focused_link: Option<(NodeId, Tap)>,
     /// The focused Input's selected span (copied from the Runtime).
     pub selection: Option<(NodeId, u32, u32)>,
     /// The letters of a field that an input method has not decided on yet, as
@@ -10188,6 +10203,7 @@ impl Clone for Resolved {
         self.bars.clone_from(&from.bars);
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
+        self.focused_link = from.focused_link;
         self.selection = from.selection;
         self.composed = from.composed;
         self.sel_handles = from.sel_handles;
@@ -10263,6 +10279,7 @@ impl Resolved {
         self.bars.clone_from(&from.bars);
         self.presence.clone_from(&from.presence);
         self.caret = from.caret;
+        self.focused_link = from.focused_link;
         self.selection = from.selection;
         self.composed = from.composed;
         self.sel_handles = from.sel_handles;
@@ -10319,6 +10336,7 @@ impl Resolved {
             && self.knob == from.knob
             && self.bars == from.bars
             && self.caret == from.caret
+            && self.focused_link == from.focused_link
             && self.selection == from.selection
             && self.sel_handles == from.sel_handles
             && self.zoom == from.zoom
@@ -11059,7 +11077,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -11849,6 +11867,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
     r.raised.clone_from(&rt.raised);
     r.locale.clone_from(&rt.locale);
     r.caret = rt.caret;
+    r.focused_link = rt.focused_link;
     r.selection = rt.selection;
     r.composed = rt.composed;
     r.sel_handles = rt.sel_handles;

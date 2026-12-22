@@ -40,8 +40,8 @@ sub-line.
 | AX5 | A window answers a reader on Windows and on a Mac | <span style='color:orange'>PENDING</span> - a person with Narrator or NVDA, and VoiceOver on a Mac; built 2026-12-22, build step 4; READER |
 | AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:orange'>PENDING</span> - the same person's ears; built 2026-12-22, build step 5; READER |
 | AX7 | Linux, Android, live announcements, layers that cover all | <span style='color:orange'>LATER</span> |
-| AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:red'>TODO</span>, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
-| AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:red'>TODO</span>, asked 2026-12-22 (the user, with AX8) |
+| AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
+| AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:orange'>PENDING</span> - the user's ears with Narrator; built 2026-12-22, asked 2026-12-22 (the user, with AX8) |
 
 ## Built
 
@@ -65,6 +65,19 @@ sub-line.
     no log.
   - On macOS it builds and its tests pass on GitHub (2026-12-22, `250da37`);
     nobody has listened to it there.
+- AX8 (2026-12-22): `crates/gogo-ui/src/input/links.rs`. The text has the
+  focus and `Runtime::focused_link` says which of its links; a ring of the
+  text's own color is around it. A Document is a stop itself, then each link
+  in view: Tab through all links of a long chat would never reach the box
+  under it. The arrows pass a sentence by. Checks:
+  `crates/gogo-ui/tests/link_focus.rs`, TurboDot
+  `a_reader_is_told_which_link_has_the_keyboard`.
+- AX9 (2026-12-22): `host.platform.announce(words)`, a node that comes with
+  Windows' and macOS' mark "say this". The chat announces each finished piece
+  of a reply, what Claude asks with its choices, and why it stopped; not what
+  tools did, nor a reply that still arrives. Nothing is built for it with no
+  reader on. Checks: TurboDot `what_a_page_announces_is_said`, Storvald
+  `what_claude_says_is_read_out`. Not heard yet by anyone.
 - AX6 (2026-12-22): `crates/gogo-ui/src/access/text.rs`. A field: its lines
   and its caret, moved and typed at by the reader. A Document: its blocks in
   view, a task as its Check, links with their address. A Label's links.

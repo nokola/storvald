@@ -2,7 +2,7 @@
 //! blocks written as one rich text a Label shows (`Blocks::write_rich`).
 #![cfg(feature = "markdown")]
 
-use gogo_ui::markdown::{MarkdownFormats, read_markdown};
+use gogo_ui::markdown::{MarkdownFormats, markdown_words, read_markdown};
 use gogo_ui::rich::{FormatId, LinkId, RichText, Tap, TextFormat};
 use gogo_ui::syntax::CodeWord;
 use gogo_ui::{BlockKind, Blocks, Color_Straight_Srgb_4xU8_RGBA, Epx, TextAlign};
@@ -298,6 +298,13 @@ fn an_item_of_a_list_with_empty_lines_is_one_block() {
     let kinds: Vec<BlockKind> = blocks.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(kinds, vec![BlockKind::ListItem { depth: 1, number: None }, BlockKind::ListItem { depth: 1, number: None }]);
     assert_eq!(blocks[0].1, vec![words("one", &TextFormat::PLAIN)]);
+}
+
+/// The words alone, as a screen reader says them.
+#[test]
+fn the_words_of_a_markdown_text() {
+    let source: &str = "# Trip\n\nBook a **train** or [a boat](https://example.com/boat).\n\n- [ ] Tickets\n- `Map`\n\n![a photo](photo.png)\n\n| Day | Town |\n|---|---|\n| 1 | Oslo |\n\n---\n\n```rust\nfn main() {}\n```\n";
+    assert_eq!(markdown_words(source), "Trip\nBook a train or a boat.\n☐ Tickets\nMap\na photo\nDay\tTown\n1\tOslo\nfn main() {}");
 }
 
 /// Each link gets an id, its place among the links from 0, and keeps its

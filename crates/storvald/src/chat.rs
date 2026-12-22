@@ -162,6 +162,9 @@ struct State {
     is_loaded: bool,
     /// Its last finished piece.
     newest: Option<Piece>,
+    /// What Claude said in this turn, and Storvald of it, that no page took yet
+    /// (`take_unheard`).
+    unheard: Vec<String>,
     /// All of it as Markdown, the words that still arrive too. Only ever
     /// grows: a page keeps how much of it it has.
     markdown: String,
@@ -224,11 +227,9 @@ impl State {
             }
             AgentEvent::Background(background) => self.background = background,
             AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
-            AgentEvent::RemoteControlFailed(why) => {
-                if self.remote_control == RemoteControl::Connecting {
-                    self.remote_control = RemoteControl::Off;
-                    self.remote_trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
-                }
+            AgentEvent::RemoteControlFailed(why) if self.remote_control == RemoteControl::Connecting => {
+                self.remote_control = RemoteControl::Off;
+                self.remote_trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
             }
             _ => {}
         }
@@ -450,6 +451,14 @@ impl Chat {
             remote_control: if runs { state.remote_control.clone() } else { RemoteControl::Off },
             remote_trouble: state.remote_trouble.clone(),
         }
+    }
+
+    /// What Claude said since the person said something, and why it stopped, in
+    /// Markdown: each piece once, when all of it is there.
+    ///
+    /// Needed by a screen reader, which says it as it comes.
+    pub fn take_unheard(&self) -> Vec<String> {
+        std::mem::take(&mut self.state().unheard)
     }
 
     /// Whether its agent's program runs.
@@ -795,6 +804,12 @@ impl Chat {
             return;
         }
         state.newest = Some(piece.clone());
+        match piece.by {
+            // What was said before is answered.
+            Author::You => state.unheard.clear(),
+            Author::Claude | Author::Storvald => state.unheard.push(piece.text.clone()),
+            Author::Tool => {}
+        }
         let write = || -> std::io::Result<()> {
             let mut file: std::fs::File = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&self.file)?;
             let line: String = serde_json::to_string(piece).map_err(std::io::Error::other)?;

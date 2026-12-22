@@ -90,6 +90,11 @@ pub enum PlatformAsk {
         /// The address.
         url: String,
     },
+    /// Have the screen reader say `words`, when one is on.
+    Announce {
+        /// The words, as they are said.
+        words: String,
+    },
     /// Put `text` on the device's clipboard.
     CopyText {
         /// The text, as it is pasted.
@@ -310,6 +315,16 @@ impl Platform<'_> {
     /// that calls it chose the address.
     pub fn open_url(&mut self, url: &str) {
         self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
+    }
+
+    /// Has the screen reader say `words`, after what it is saying. Nothing
+    /// happens when none is on.
+    ///
+    /// Needed for what comes while the person is somewhere else on the page,
+    /// such as the answer in a chat: a reader says what the keyboard is on, and
+    /// nothing of what changed elsewhere.
+    pub fn announce(&mut self, words: &str) {
+        self.asks.ask(PlatformAsk::Announce { words: words.to_string() });
     }
 
     /// Puts `text` on the device's clipboard, as a text field's Ctrl+C

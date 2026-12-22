@@ -242,6 +242,11 @@ impl AppPlatform<'_> {
         self.asks.ask(PlatformAsk::OpenUrl { url: url.to_string() });
     }
 
+    /// As `Platform::announce`.
+    pub fn announce(&mut self, words: &str) {
+        self.asks.ask(PlatformAsk::Announce { words: words.to_string() });
+    }
+
     /// As `Platform::copy_text`.
     pub fn copy_text(&mut self, text: &str) {
         self.asks.ask(PlatformAsk::CopyText { text: text.to_string() });

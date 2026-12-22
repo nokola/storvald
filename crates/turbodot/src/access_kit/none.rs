@@ -29,6 +29,10 @@ impl WindowReader {
         match *self {}
     }
 
+    pub(crate) fn announce(&mut self, _words: String) -> bool {
+        match *self {}
+    }
+
     pub(crate) fn tell<A: App>(&mut self, _program: &Program<A>, _title: &str) -> bool {
         match *self {}
     }

@@ -5,6 +5,7 @@
 mod place;
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use place::*;
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ use storvald::side_rows::{List, RowKey};
 use storvald::zoom_levels::ZoomPart;
 use storvald::ui::chat_page;
 use storvald::AppState;
-use turbodot::Program;
+use turbodot::{PlatformAsk, Program};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
@@ -866,6 +867,48 @@ fn a_line_says_who_answers_and_how_full_its_memory_is() {
     assert_eq!(place_of(&program, &session, CHAT.send), send, "the box stays where it is");
 }
 
+/// A screen reader is told of what Claude said, asks and why it stopped as it
+/// comes, in words with no marks: once, and none of it when a chat opens.
+///
+/// Red when a person who does not see the chat has to look for each answer.
+#[test]
+fn what_claude_says_is_read_out() {
+    let place: Place = Place::new("chat_read_out", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let hears = |program: &mut Program<AppState>, wanted: &str| {
+        let ends: Instant = Instant::now() + Duration::from_secs(10);
+        loop {
+            frame(program);
+            match program.take_platform_ask() {
+                Some(ask) => return assert_eq!(ask, PlatformAsk::Announce { words: wanted.to_string() }),
+                None => assert!(Instant::now() < ends, "nothing said {wanted:?}"),
+            }
+        }
+    };
+    say(&mut program, "Which color is it?");
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |_| claude.messages().len() == 1);
+    claude.say(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "I **look** at [main.rs](main.rs)." }] } }));
+    hears(&mut program, "I look at main.rs.");
+    claude.say(json!({ "type": "control_request", "request_id": "1", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "cargo test" }, "description": "Run the tests" } }));
+    hears(&mut program, "Claude asks to use Bash: Run the tests");
+    let choices = json!({ "questions": [{ "question": "Which one?", "options": [{ "label": "Red" }, { "label": "Blue" }], "multiSelect": false }] });
+    press(&mut program, &session, CHAT.allow);
+    claude.say(json!({ "type": "control_request", "request_id": "2", "request": { "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": choices } }));
+    hears(&mut program, "Claude asks: Which one? Red, Blue");
+    claude.end("no more room");
+    hears(&mut program, "Claude Code ended: no more room");
+
+    program.quitting();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    until(&mut again, |program| talk(program, &session).contains("I **look** at"));
+    for _ in 0..5 {
+        frame(&mut again);
+    }
+    assert_eq!(again.take_platform_ask(), None);
+}
+
 /// The line says how many agents and commands work beside Claude's turn. The
 /// turn Claude begins by itself when one is done shows as any other, and a chat
 /// whose tab is closed goes on until then.
@@ -1168,6 +1211,9 @@ fn a_chat_is_drawn() {
         frame(&mut program);
     }
     draw(&mut program, "chat_pictures.png");
+    // The keyboard on the last "Remove".
+    program.key(Key::TabBack, SHIFT);
+    draw(&mut program, "chat_link.png");
 }
 
 /// Ctrl and the wheel zoom the whole chat, the box one writes in too. What

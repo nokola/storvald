@@ -4,20 +4,27 @@
 use super::menu::is_in_open_menu;
 use super::{Cx, DeadZone, EventKind, EventList, Input, Key, KeyAction, Mods, Tool, b_value_of, change_value, changed, event_action, input_text, is_out_of_sight, live_behavior, snap_step, value_of};
 use crate::SourceByte;
-use crate::access::{AccessAsk, AccessCaret, AccessPoint};
+use crate::access::{AccessAsk, AccessCaret, AccessPoint, ReadAt};
 use crate::frame::Frame;
 use crate::layout::{RectEpx, TextMeasure};
 use crate::page::{Kind, NodeId, Page, Value};
 use crate::prop;
+use crate::rich::Tap;
 use crate::runtime::{LEAF, OPENED, Resolved, Runtime};
 
 impl Input {
     /// Where a screen reader is: the item of the open Menu that Enter takes,
-    /// else what has the keyboard.
+    /// else what has the keyboard, the link in a text included.
     ///
     /// Needed apart from `focused`: a Menu's keys leave the focus where it was.
-    pub fn read_at(&self, rt: &Runtime) -> Option<NodeId> {
-        rt.menu_current().or(self.focused())
+    pub fn read_at(&self, rt: &Runtime) -> Option<ReadAt> {
+        let at = |node: NodeId| ReadAt { node, link: None };
+        rt.menu_current().map(at).or_else(|| match rt.focused_link() {
+            // A `Run` is a node of its own.
+            Some((_, Tap::Run(run))) => Some(at(run)),
+            Some((text, Tap::Link(link))) => Some(ReadAt { node: text, link: Some(link) }),
+            _ => self.focused().map(at),
+        })
     }
 
     /// Does what a reader asks of `node`, by the frame `f`. One that is
@@ -53,7 +60,7 @@ impl Input {
             }
             // Words in a Label: no key presses them, so `activate_focused`
             // knows them not.
-            AccessAsk::Press if kind == Kind::Run => self.push_event(page, rt, &mut events, node, EventKind::Activate, event_action(page, node, "activate")),
+            AccessAsk::Press if kind == Kind::Run => self.press_link(page, rt, node, Tap::Run(node), &mut events),
             AccessAsk::Press => {
                 self.grant_by_ask(page, rt, res, rects, node, &mut events);
                 match behavior {
@@ -66,6 +73,7 @@ impl Input {
                     rt.set_menu_item(node);
                 }
             }
+            AccessAsk::Focus if kind == Kind::Run => self.focus_on_link(page, rt, res, rects, node, Tap::Run(node), &mut events),
             AccessAsk::Focus => self.grant_by_ask(page, rt, res, rects, node, &mut events),
             AccessAsk::StepUp | AccessAsk::StepDown => {
                 self.grant_by_ask(page, rt, res, rects, node, &mut events);
@@ -100,7 +108,8 @@ impl Input {
                 self.grant_by_ask(page, rt, res, rects, node, &mut events);
                 self.select_by_ask(page, rt, node, caret);
             }
-            AccessAsk::PressLink(link) => self.push_event(page, rt, &mut events, node, EventKind::RunActivate(*link), event_action(page, node, "run_activate")),
+            AccessAsk::PressLink(link) => self.press_link(page, rt, node, Tap::Link(*link), &mut events),
+            AccessAsk::FocusLink(link) => self.focus_on_link(page, rt, res, rects, node, Tap::Link(*link), &mut events),
             AccessAsk::Open | AccessAsk::Close => {
                 let is_open: bool = *ask == AccessAsk::Open;
                 if let Some(info) = page.drop_down(node).filter(|_| is_open) {

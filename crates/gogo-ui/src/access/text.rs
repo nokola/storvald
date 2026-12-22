@@ -142,13 +142,15 @@ impl Reader<'_> {
         let of: RectEpx = self.rects[node.index()];
         for (at, (tap, name)) in links.into_iter().enumerate() {
             let places = self.res.tap_places.iter().filter(|place| place.label == node && place.tap == Some(tap)).map(|place| RectEpx { x: of.x + place.rect.x, y: of.y + place.rect.y, ..place.rect }).filter(&is_there);
-            let rect: RectEpx = places.reduce(around).unwrap_or(RectEpx { w: Epx::ZERO, h: Epx::ZERO, ..of });
+            let place: Option<RectEpx> = places.reduce(RectEpx::around);
+            let rect: RectEpx = place.unwrap_or(RectEpx { w: Epx::ZERO, h: Epx::ZERO, ..of });
+            let takes_keys: bool = place.is_some();
             let link: AccessNode = match tap {
-                Tap::Run(run) => AccessNode { rect, name: self.own_name(run).unwrap_or(name), ..self.node_of(run, Some(parent), AccessRole::Link) },
+                Tap::Run(run) => AccessNode { rect, takes_keys, name: self.own_name(run).unwrap_or(name), ..self.node_of(run, Some(parent), AccessRole::Link) },
                 Tap::Link(link) => {
                     let id: AccessId = self.part_id(node, (block, at as u32, link.0));
                     let value: AccessValue = self.url_of(node, words, link).map_or(AccessValue::Nothing, |url| AccessValue::Words(url.to_string()));
-                    AccessNode { rect, value, link: Some(link), ..self.part(id, node, parent, AccessRole::Link, name) }
+                    AccessNode { rect, value, takes_keys, link: Some(link), ..self.part(id, node, parent, AccessRole::Link, name) }
                 }
                 Tap::Task(_) => continue,
             };
@@ -208,8 +210,3 @@ fn point_of(lines: &[AccessLine], letter: usize) -> Option<AccessPoint> {
     None
 }
 
-/// The smallest box around both.
-fn around(a: RectEpx, b: RectEpx) -> RectEpx {
-    let (x, y): (Epx, Epx) = (a.x.min(b.x), a.y.min(b.y));
-    RectEpx { x, y, w: a.right().max(b.right()) - x, h: a.bottom().max(b.bottom()) - y }
-}
