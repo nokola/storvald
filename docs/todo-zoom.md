@@ -86,6 +86,17 @@ sub-line.
   - Not chosen: a `font_size` for each kind of text. A row would keep its
     height and its icon, and each page would need a line of code for each
     text.
+  - BUILT 2026-12-22: `zoom=` and `on:zoom=` as above (`gogo-ui/src/zoom.rs`).
+    TurboDot sends Ctrl + wheel, Ctrl+0 and a Mac's pinch (`Program::zoom`), a
+    page in a `ChildPage` shows at its box's zoom, and
+    `host.ui.set_dock_strips` writes a property on every strip of tabs a
+    `Dock` makes. The check is `every_page_zooms`: 565 pages of the docs, the
+    examples and Storvald at `zoom=2` draw, and answer presses and drags, as
+    they do in half the window at twice the pixels. A page with no zoom counts
+    the same work as before (`perf/expected_counts.txt` did not change).
+    Not zoomed: how near a finger must be to a Splitter or a small button,
+    and an `AdBanner`'s banner. PENDING - how long a step of the glide takes
+    on a long file.
 - <span style='color:red'>TODO</span> **ZM2: What zooms in Storvald.**
   | Zoom | What it holds |
   |---|---|

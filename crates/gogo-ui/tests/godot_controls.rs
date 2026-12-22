@@ -153,6 +153,7 @@ fn trace(events: &[Event]) -> Vec<String> {
             EventKind::Reorder(place) => format!("reorder {place}"),
             EventKind::DoubleClick => "double_click".to_string(),
             EventKind::Reselect => "reselect".to_string(),
+            EventKind::Zoom { to, .. } => format!("zoom {to}"),
             EventKind::Select => "select".to_string(),
         })
         .collect()

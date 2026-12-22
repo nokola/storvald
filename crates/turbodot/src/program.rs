@@ -30,7 +30,7 @@ use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
 use crate::files::{Files, FilesAsk, FilesAsks};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
-use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx};
+use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
 
 mod open_inside;
 
@@ -2087,7 +2087,11 @@ impl<A: App> Program<A> {
         let parent_ui: &PageUi = self.stack.get(parent);
         let node_pose: Option<PagePose> = parent_ui.drawn_pose(node);
         let (size, class): (Option<SizeEpx>, Option<ScreenClass>) = if node == NO_NODE { (None, None) } else { (parent_ui.child_page_size(node), parent_ui.child_page_class(node)) };
+        // A page in a zoomed box is larger with it: laid out at the zoom, or,
+        // at a size of its own, drawn at it.
+        let zoom: f32 = if node == NO_NODE { 1.0 } else { parent_ui.runtime.resolved().zoom_of(node) };
         let page: &mut PageUi = self.stack.get_mut(id);
+        page.runtime.set_outer_zoom(if size.is_none() { zoom } else { 1.0 });
         let moves: bool = match size {
             None => {
                 page.viewport = Some(rect);
@@ -2098,7 +2102,7 @@ impl<A: App> Program<A> {
                 moves
             }
             Some(size) => {
-                let fit: PageFit = PageFit::of(size, rect);
+                let fit: PageFit = PageFit::of(size, rect, zoom);
                 page.viewport = Some(RectEpx { x: rect.x, y: rect.y, w: size.w, h: size.h });
                 page.fit = Some(fit);
                 // The screen moves with the box, not with the page's own
@@ -2798,6 +2802,11 @@ impl<A: App> Program<A> {
         if self.menu_key(key, mods) {
             return;
         }
+        // Before a shortcut and a Surface: what is under the mouse goes back to
+        // its size as written.
+        if key == Key::Char('0') && mods == Mods::CTRL && self.facts.mouse_at.is_some_and(|at| self.zoom(at, ZoomBy::Reset)) {
+            return;
+        }
         // A Surface with `on:key=` hears it, but for the way to another tab.
         let is_the_surfaces: bool = self.takes_every_key() && !gogo_ui::Input::is_walk_of_tabs(key, mods);
         let taken: Option<(PageId, EventList)> = if gogo_ui::Input::is_tabs_key(key, mods) && !is_the_surfaces { self.tabs_key(key, mods) } else { None };
@@ -2899,6 +2908,9 @@ impl<A: App> Program<A> {
     /// host with something of its own under the program's pages hands
     /// that the turn.
     ///
+    /// With Ctrl held it zooms what is under the mouse (`zoom`), and turns as
+    /// ever where nothing there does.
+    ///
     /// `mods`: keys held. A box with `on:wheel=` gets them with the turn.
     pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
@@ -2908,6 +2920,9 @@ impl<A: App> Program<A> {
         }
         if let Some(id) = self.page_with_menu() {
             self.stack.get_mut(id).wheel_in_menu(at, notches);
+            return true;
+        }
+        if mods == Mods::CTRL && self.zoom(at, ZoomBy::Notches(notches)) {
             return true;
         }
         for i in (0..self.stack.order.len()).rev() {
@@ -2924,6 +2939,33 @@ impl<A: App> Program<A> {
                 }
                 None if is_modal => return true,
                 None => {}
+            }
+        }
+        false
+    }
+
+    /// The person zooms with the mouse at `at`: the box there with an `on:zoom=`
+    /// line hears it, on the topmost page that has one. A page shown in a box of
+    /// another comes first, and then that one.
+    ///
+    /// Called by `wheel` with Ctrl held and by `key` for Ctrl+0; a host calls it
+    /// for two fingers on a touchpad (`gogo::zoom::notches_of`).
+    ///
+    /// Returns false where nothing zooms.
+    pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> bool {
+        for i in (0..self.stack.order.len()).rev() {
+            let id: PageId = self.stack.order[i];
+            if self.is_leaving(id) || !self.stack.get(id).covers(at) || (self.parent_of[id.index()].is_some() && self.is_child_covered_at(id, at, PageUi::hit_by_wheel)) {
+                continue;
+            }
+            let page_ui: &mut PageUi = self.stack.get_mut(id);
+            let is_modal: bool = page_ui.is_modal;
+            if let Some(events) = page_ui.zoom(at, by) {
+                self.hand_events(id, &events);
+                return true;
+            }
+            if is_modal {
+                return false;
             }
         }
         false

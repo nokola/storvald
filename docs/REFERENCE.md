@@ -1430,6 +1430,56 @@ Layers screen {
   control; `horizontal_alignment`/`vertical_alignment` place *text* inside a
   Label's own box.
 
+### Zoom — a box at another size
+
+`zoom=1.25` on any box shows it and all in it a quarter larger, and lays
+it out again: letters, icons, padding, gaps, row heights, corners. Lines
+wrap anew and what is beside it makes room.
+
+```gogo
+View notesPage {
+    Row width=fill, height=fill {
+        List notes width=200, height=fill, row_height=28,
+            on:zoom=NotesZoomed {
+            repeat titles as $title by $title {
+                ListItem width=fill {
+                    Label text=$title, font_size=13
+                }
+            }
+            empty { }
+        }
+        Column width=fill, height=fill, zoom=1.5, padding=8 {
+            Label text="Half as large again, its padding of 8 too"
+        }
+    }
+}
+```
+
+- 1 is the size as written, 0.1 the least, 10 the most. A zoomed box in a
+  zoomed box multiplies: 2 in 1.5 shows at 3.
+- **`on:zoom=<name>` lets the person zoom**: Ctrl and the wheel over the
+  box, two fingers on a touchpad, Ctrl+0 for the size as written. The box
+  hears the zoom to take, worked out: a notch is a tenth, 1 is hit on the
+  way past it, 0.5 and 3 are the ends. The code writes it
+  (`host.ui.runtime.set_prop(NAMES.notes, prop::ZOOM, to)`), on as many boxes as
+  are to share it. With no such line under the mouse, Ctrl and the wheel
+  scroll.
+- A zoom written from code glides there in a tenth of a second, its
+  letters sharp on the way. `set_prop_instant` is there at once. `when`
+  lines do not take it (`scale=` is for a look that answers a press).
+- What is under the mouse stays under the mouse in a box that scrolls.
+- A size that code writes on a box inside (`set_prop(…, prop::WIDTH, …)`)
+  is multiplied too, as if the file said it. A place that code reads
+  (`layout.rect(…)`) is the one on screen: divide by
+  `resolved().zoom_of(node)` before writing it back.
+- A `Surface draw=commands` draws letters of a size of its own at that
+  size times `out.zoom()`. A `ChildPage` shows its page at the zoom. The
+  reach of a finger around a small button, and an `AdBanner`'s banner, stay
+  as they are.
+- A `Dock` makes its strips of tabs itself:
+  `host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, to)` zooms them all.
+- `scale=` makes a picture of the box larger and moves nothing around it.
+
 ### View — the screen root
 
 The root keyword set is **{`View`, `Panel`}**: a file announces itself as a
@@ -4197,7 +4247,8 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node-level ov
   both. (A motion word on the node's own line is its resting transform:
   `scale=0.5` draws the node at half size about its center and the layout
   keeps the full box; a `when` overrides it. Size a look that never
-  changes with `width`/`height`.)
+  changes with `width`/`height`, or with `zoom=` when all in the box is to
+  be larger and have room.)
 - **Child targets**: a dotted key whose head is a NODE NAME drives that node
   instead of the styled control — `when held flash.visibility=visible` shows
   a named child while held (the WPF template-part pattern). Names resolve
@@ -4941,6 +4992,7 @@ View settings {
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
+| `zoom` | the person zooms over the box: Ctrl and the wheel, two fingers on a touchpad, or Ctrl+0 for the size as written. The innermost box with the line hears it. Nothing has changed yet: the handler writes the zoom, on this box or on more of them | the zoom to take (`to`), the notches (above 0: larger; 0: Ctrl+0), the place inside the box (`at`): `EventKind::Zoom { to, notches, at }` |
 | `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it is a web page's (`https://`, `http://`) or a mail's (`mailto:`), unless a handler called `event.prevent_default()`; any other address it leaves to a handler (`host.platform.open_url`) | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
 | `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). A tap on the task's words flips it too, as on a checkbox with its words beside it; a link among them keeps its own press, and a drag over them selects and flips nothing. The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check and its words take no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `select` | the selection of a Document changed: a click put it somewhere else (a click selects nothing, and still puts it), a drag or a key moved it, or code wrote one (`Runtime::select_places`); on the Document (G0072 on another kind). gogo raises it in the frame that changed it, after the layout found the letters, and what the code writes then is laid out in that frame. The same click again raises none | nothing: code reads where it is (`Runtime::selection_start`, `selected_places`) |
@@ -6259,6 +6311,9 @@ glide freezes mid-flight until the next input.
 | `gogo_ui::drawn_shift(&page, frame, node)` | How far anims moved a node together with the nodes it sits under, and how see-through they are together. For what a host draws in a node's rectangle: a picture, another page. |
 | `rt.is_root_posed_by_host = true`, `rt.root_pose()` | The host draws the root's `translate.x`, `translate.y` and `opacity` anim lanes itself: it reads them here and moves the page's finished picture. The page is then not laid out or drawn again while only they move (a page that slides in). While an anim has such a lane the look has it at rest, so the anim's value replaces what was written on the root, as on any node. A touch meanwhile lands where the page is laid out. |
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |
+| `input.zoom(&page, &mut rt, frame, at, by)` | The person zooms at a point (`ZoomBy::Notches(n)`, `ZoomBy::Reset`): the box there with an `on:zoom=` line hears it. No event: nothing there zooms, and a host scrolls. Two fingers on a touchpad come as a factor on some systems: `gogo_ui::zoom::notches_of(factor)`. TurboDot does it all. |
+| `rt.set_outer_zoom(zoom)` | The page is shown in a zoomed box of another page: all of it is as much larger. A host that shows pages in a `ChildPage` calls it. TurboDot does. |
+| `rt.set_dock_strips(&page, dock, key, value)` | Writes a property on every strip of tabs a `Dock` makes, later ones too. |
 | `Event::on(&page, node, kind)` | An event made in code (a test's tap, a host handing one on), with the action the file wires to it, as the input gives it: a widget's routing reads that action, so an event made with none raises none of the widget's signals. |
 | `input.register(behavior)`, `input.focused()`, `input.focus_on` | A host's own input behavior; who has keyboard focus; move it. |
 | `gogo_ui::hit(&page, frame, at, any)` | The node under a point of the last frame. `gogo_ui::hit_under_splitters(&page, frame, at, any, reach)`: the same with no place beside a `Splitter` counted, for the wheel over a scroll bar that runs along one. |
@@ -6268,7 +6323,7 @@ glide freezes mid-flight until the next input.
 | `gogo_ui::input_boxes(&page, frame, &mut out)` | Every box that a press or the wheel lands on, lowest first: a Button, a list, a Panel with `interactive=true`, a Label with a link. Not one that is hidden. In a page: `host.ui.input_boxes(&mut out)`. |
 | `gogo_ui::drawn_box(&page, frame, id)` | Where a box is drawn, as an anim moves it, and what the lists it is in leave of it (`DrawnBox { rect, clip }`); `None` for one that is gone or cut off whole. For a tool that draws over a box. |
 | `rt.set_picture(surface, key)` | Shows a picture of the host's picture table in a `Surface draw=picture`. `NO_IMAGE` shows nothing. |
-| `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.draw(..)`, `out.text(..)`. |
+| `rt.next_surface_to_draw()`, `page.write_surface(ask)` | After `frame_retained`, until the first returns `None`: takes a `Surface draw=commands` whose commands the code must write (it first shows, has a new size or zoom, or had `surface_changed`), and starts its commands anew to write: `out.width()`, `out.height()`, `out.zoom()`, `out.draw(..)`, `out.text(..)`. |
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |
 | `page.surface_commands(node)` | A Surface's commands as written last. A renderer reads them where it meets `Draw::Surface { rect, surface, alpha }` in a draw list, and draws each moved by the rect's corner and faded by `alpha` (`Draw::posed`). `gogo-wgpu` does. |
 | `PictureSurface::find(&page, name)`, `CommandSurface::find`, `GpuSurface::find` | A Surface of a page compiled while the program runs, by its name and its `draw=`. A built page has its Surfaces in `NAMES`. |

@@ -216,11 +216,14 @@ pub(crate) struct Measure {
     pub(crate) list_indent: Epx,
     /// The room around a table cell's words, inside its lines.
     pub(crate) table_pad: Epx,
+    /// How much larger than written the Document shows (`zoom=`). The lengths
+    /// above are at it; what the words' formats and the looks say is not.
+    pub(crate) zoom: f32,
 }
 
 impl Measure {
     /// Before the first frame: no height was laid out for it.
-    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0) };
+    const NONE: Measure = Measure { width: Epx(-1.0), font_size: Epx(0.0), font: NO_STR, spacing: Epx(0.0), code_pad: Epx(0.0), rule_height: Epx(0.0), list_indent: Epx(0.0), table_pad: Epx(0.0), zoom: 1.0 };
 
     /// The measures of the text of Document `node`, whose blocks look as
     /// `looks` says, laid out `width` wide: its font and size, the room
@@ -229,16 +232,18 @@ impl Measure {
     /// Needed so its view and a layout that asks how tall its words are
     /// (`hug_height`) lay its blocks out alike.
     pub(crate) fn of(page: &Page, res: &Resolved, node: NodeId, looks: &BlockLooks, width: Epx) -> Measure {
-        let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+        let font_size: Epx = res.text_size(page, node);
+        let zoom: f32 = res.zoom_of(node);
         Measure {
             width,
             font_size,
             font: res.font(page, node).unwrap_or(NO_STR),
-            spacing: looks.spacing.unwrap_or(font_size * SPACING_EM),
-            code_pad: looks.code_pad,
-            rule_height: looks.rule_height,
-            list_indent: looks.list_indent.unwrap_or(font_size * LIST_INDENT_EM),
-            table_pad: looks.table.padding.unwrap_or(font_size * TABLE_PAD_EM),
+            spacing: looks.spacing.map_or(font_size * SPACING_EM, |spacing| spacing * zoom),
+            code_pad: looks.code_pad * zoom,
+            rule_height: looks.rule_height * zoom,
+            list_indent: looks.list_indent.map_or(font_size * LIST_INDENT_EM, |indent| indent * zoom),
+            table_pad: looks.table.padding.map_or(font_size * TABLE_PAD_EM, |padding| padding * zoom),
+            zoom,
         }
     }
 
@@ -250,6 +255,11 @@ impl Measure {
             BlockKind::Code => self.code_pad,
             BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Rule | BlockKind::Line | BlockKind::Picture | BlockKind::TableRow { .. } => Epx::ZERO,
         }
+    }
+
+    /// How thick a table's lines are.
+    fn table_border(&self) -> Epx {
+        TABLE_BORDER * self.zoom
     }
 
     /// The width a block of `kind`'s words take.
@@ -360,6 +370,9 @@ pub(crate) struct ViewPlace<'a> {
     pub(crate) folder: Option<&'a Path>,
     /// The height of the Document's inside: how much of the text shows.
     pub(crate) view_height: Epx,
+    /// How far down the view what shows stays where it is when the text folds
+    /// anew: under the mouse while the Document zooms, else 0, its top.
+    pub(crate) keeps_at: Epx,
     /// How far the Document's content moved up.
     pub(crate) scroll: Epx,
     /// The text scrolls on past its end (`scroll_past_end=true`).
@@ -879,7 +892,7 @@ impl DocumentView {
         let is_measure_new: bool = at.measure != self.measure;
         // Read before the heights change. After an edit `moved` says what stays
         // where it was, and a new text has no place yet.
-        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll - self.text_top) } else { None };
+        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll - self.text_top + at.keeps_at) } else { None };
         if is_measure_new {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
@@ -911,15 +924,21 @@ impl DocumentView {
         let moved: Epx = self.moved.take().filter(|_| end_before > Epx::ZERO || at.scroll > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
         self.text_top = at.text_top;
         let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
-        let is_at_end: bool = is_at_end && at.caret.is_none();
+        let mut is_at_end: bool = is_at_end && at.caret.is_none();
         // In another width, or letters of another size, every block has other
         // rows: what was at the view's top stays there, as far into its block.
-        if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end) {
+        if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end || at.keeps_at > Epx::ZERO) {
             self.heights[block] = self.measure_block(block, at, text, scratch);
             self.is_laid_out[block] = true;
             self.tops_from = self.tops_from.min(block + 1);
             self.fix_tops();
-            view_top = self.tops[block] + self.heights[block] * over;
+            view_top = self.tops[block] + self.heights[block] * over - at.keeps_at;
+            if at.keeps_at > Epx::ZERO {
+                // Its start and its end stay where they are when nothing is past
+                // them.
+                is_at_end = false;
+                view_top = view_top.min(self.range_for(at) - at.text_top).max(-at.text_top);
+            }
         }
         if at.moves_by != Epx::ZERO {
             // No further than the last words, unless the view is past them.
@@ -1243,7 +1262,7 @@ impl DocumentView {
         self.link_taps = 0;
         self.taps_serial += 1;
         for shown in &self.shown {
-            let rich = rich_texts[shown.rich.index()].as_rich_str();
+            let rich = rich_texts[shown.rich.index()].as_rich_str().zoomed(at.measure.zoom);
             if !rich.formats().iter().any(|format| format.tap.is_some()) {
                 continue;
             }
@@ -1272,7 +1291,7 @@ impl DocumentView {
             if shown.rich == NO_RICH {
                 continue;
             }
-            let rich: RichStr<'_> = rich_texts[shown.rich.index()].as_rich_str();
+            let rich: RichStr<'_> = rich_texts[shown.rich.index()].as_rich_str().zoomed(at.measure.zoom);
             let count: u32 = rich.boxes().iter().filter(|line_box| line_box.task.is_some() && line_box.is_node()).count() as u32;
             if count == 0 {
                 continue;
@@ -1379,7 +1398,7 @@ impl DocumentView {
             && let Some(picture) = self.blocks.pictures_of(index).first()
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
-            let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size, is_centered: false, image: shown.image, corner: shown.corner, task: None };
+            let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size * at.measure.zoom, is_centered: false, image: shown.image, corner: shown.corner, task: None };
             return crate::rich::picture_box_size(&line_box, Some(at.measure.words_width(kind))).h;
         }
         if let BlockKind::TableRow { .. } = kind {
@@ -1421,7 +1440,7 @@ impl DocumentView {
             // An empty line is one line tall.
             text.measure(" ", at.measure.font_size, None, at.font).h
         } else {
-            text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(at.measure.words_width(kind)), at.font).h
+            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, Some(at.measure.words_width(kind)), at.font).h
         };
         if kind == BlockKind::Code { height + at.measure.code_pad * 2.0 } else { height }
     }
@@ -1501,7 +1520,7 @@ impl DocumentView {
                 continue;
             }
             self.write_cell_words(index, from, to, at, text, scratch);
-            tallest = tallest.max(text.measure_rich(scratch.as_rich_str(), at.measure.font_size, Some(self.column_places[first + column].1), at.font).h);
+            tallest = tallest.max(text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, Some(self.column_places[first + column].1), at.font).h);
         }
         tallest + self.row_frame(index, &at.measure)
     }
@@ -1510,7 +1529,7 @@ impl DocumentView {
     /// `measure`: the line above it, the room above and below its words,
     /// and the line below the table's last row.
     fn row_frame(&self, index: usize, measure: &Measure) -> Epx {
-        TABLE_BORDER + measure.table_pad * 2.0 + if self.is_table_end(index) { TABLE_BORDER } else { Epx::ZERO }
+        measure.table_border() + measure.table_pad * 2.0 + if self.is_table_end(index) { measure.table_border() } else { Epx::ZERO }
     }
 
     /// Whether table row `index` is its table's last: a line below it
@@ -1523,18 +1542,18 @@ impl DocumentView {
     /// text's top-left, in `row`, the row's rectangle: in its column,
     /// inside the lines and the room around them.
     fn cell_words(&self, index: usize, column: usize, row: RectEpx) -> RectEpx {
-        let pad: Epx = self.measure.table_pad;
+        let (pad, border): (Epx, Epx) = (self.measure.table_pad, self.measure.table_border());
         let kept: Option<(u32, u32)> = self.blocks.table_of(index).and_then(|table| self.columns.get(table).copied()).filter(|kept| *kept != NO_COLUMNS);
         let (x, w): (Epx, Epx) = match kept {
             Some((first, _)) => self.column_places[first as usize + column],
             // A row shown before its table was laid out (`table_columns`):
             // the columns share the width.
             None => {
-                let step: Epx = (self.measure.width - TABLE_BORDER) / self.blocks.table_columns(index).len().max(1) as f32;
-                (TABLE_BORDER + pad + step * column as f32, (step - TABLE_BORDER - pad * 2.0).max(Epx::ZERO))
+                let step: Epx = (self.measure.width - border) / self.blocks.table_columns(index).len().max(1) as f32;
+                (border + pad + step * column as f32, (step - border - pad * 2.0).max(Epx::ZERO))
             }
         };
-        RectEpx { x, y: row.y + TABLE_BORDER + pad, w, h: (row.h - self.row_frame(index, &self.measure)).max(Epx::ZERO) }
+        RectEpx { x, y: row.y + border + pad, w, h: (row.h - self.row_frame(index, &self.measure)).max(Epx::ZERO) }
     }
 
     /// Where table `table`'s columns sit (`column_places`), worked out
@@ -1569,8 +1588,8 @@ impl DocumentView {
                 place.1 = place.1.max(natural).max(place.0);
             }
         }
-        let pad: Epx = self.measure.table_pad;
-        let room: Epx = (self.measure.width - TABLE_BORDER * (count as f32 + 1.0) - pad * 2.0 * count as f32).max(Epx::ZERO);
+        let (pad, border): (Epx, Epx) = (self.measure.table_pad, self.measure.table_border());
+        let room: Epx = (self.measure.width - border * (count as f32 + 1.0) - pad * 2.0 * count as f32).max(Epx::ZERO);
         let (least, most): (Epx, Epx) = self.column_places[start..].iter().fold((Epx::ZERO, Epx::ZERO), |(least, most), place| (least + place.0, most + place.1));
         let share: f32 = if most <= room {
             1.0
@@ -1579,11 +1598,11 @@ impl DocumentView {
         } else {
             ((room - least) / (most - least)).clamp(0.0, 1.0)
         };
-        let mut x: Epx = TABLE_BORDER + pad;
+        let mut x: Epx = border + pad;
         for place in &mut self.column_places[start..] {
             let w: Epx = place.0 + (place.1 - place.0) * share;
             *place = (x, w);
-            x += w + pad * 2.0 + TABLE_BORDER;
+            x += w + pad * 2.0 + border;
         }
         self.columns[table] = (start as u32, (start + count) as u32);
         (start, start + count)
@@ -1609,7 +1628,7 @@ impl DocumentView {
     fn row_width(&self, index: usize) -> Epx {
         let last: Option<(Epx, Epx)> = self.blocks.table_of(index).and_then(|table| self.columns.get(table)).filter(|kept| **kept != NO_COLUMNS && kept.1 > kept.0).map(|kept| self.column_places[kept.1 as usize - 1]);
         match last {
-            Some((x, w)) => x + w + self.measure.table_pad + TABLE_BORDER,
+            Some((x, w)) => x + w + self.measure.table_pad + self.measure.table_border(),
             None => self.measure.width,
         }
     }
@@ -1779,7 +1798,7 @@ impl DocumentView {
             return Some((if unit == SelectUnit::Block { start } else { end }, end));
         }
         let written: &RichText = &rich_texts[shown.rich.index()];
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
         // Above the first block shown, the start of its first line.
         let point: PointEpx = if point.y < shown.words.y { PointEpx { x: shown.words.x, y: shown.words.y } } else { point };
         if unit == SelectUnit::Word {
@@ -1919,7 +1938,7 @@ impl DocumentView {
     /// order. The rectangles are from the words' top-left.
     fn range_rects(&self, shown: &ShownBlock, places: impl Iterator<Item = (usize, usize)>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
         let written: &RichText = &rich_texts[shown.rich.index()];
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
         let ranges: Vec<std::ops::Range<usize>> = places.map(|(from, to)| self.written_at(shown, from, written)..self.written_at(shown, to, written)).collect();
         if !ranges.is_empty() {
             text.rich_range_rects(rich, &ranges, out);
@@ -2030,7 +2049,7 @@ fn gap_between(before: BlockKind, kind: BlockKind, spacing: Epx) -> Epx {
 /// fold to, each picture in them 0 wide (a picture is made smaller to any
 /// width), and their width on one line.
 fn cell_widths(rich: &RichText, at: &ViewPlace<'_>, text: &dyn TextMeasure) -> (Epx, Epx) {
-    let words: RichStr<'_> = rich.as_rich_str();
+    let words: RichStr<'_> = rich.as_rich_str().zoomed(at.measure.zoom);
     let natural: Epx = text.measure_rich(words, at.measure.font_size, None, at.font).w;
     let narrowest: Epx = if words.boxes().iter().any(|line_box| line_box.is_picture()) { narrowest_with_pictures(words, at, text) } else { text.narrowest_wrap_rich(words, at.measure.font_size, at.font) };
     (narrowest, natural)
@@ -2095,7 +2114,7 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
     if view.blocks.is_empty() {
         return statics.min(cap);
     }
-    let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+    let font_size: Epx = res.text_size(page, node);
     let text_top: Epx = if statics > Epx::ZERO { statics + res.length(page, node, PropKey::Spacing).unwrap_or(font_size * SPACING_EM) } else { Epx::ZERO };
     let font_key: StrId = res.font(page, node).unwrap_or(NO_STR);
     let font: Option<&str> = (font_key != NO_STR).then(|| &*page.strings[font_key]);
@@ -2112,6 +2131,7 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
         moves_by: Epx::ZERO,
         folder: None,
         view_height: cap,
+        keeps_at: Epx::ZERO,
         scroll: Epx::ZERO,
         scrolls_past_end: false,
         text_top,
@@ -2425,6 +2445,8 @@ impl<'a> CodeFormats<'a> {
 /// of what it draws beside them.
 pub(crate) struct DocumentLook {
     pub(crate) font_size: Epx,
+    /// How much larger than written it shows; `font_size` is at it.
+    pub(crate) zoom: f32,
     pub(crate) font: StrId,
     /// The text's color, the node's opacity in it.
     pub(crate) color: Color_Straight_Srgb_4xU8_RGBA,
@@ -2451,18 +2473,19 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     let no_border: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT;
     let em: Epx = look.font_size;
     let list_indent: Epx = view.measure.list_indent;
+    let table_border: Epx = view.measure.table_border();
     for shown in &view.shown {
         let plate: RectEpx = moved(shown.plate);
         let words: RectEpx = moved(shown.words);
         match shown.kind {
             BlockKind::Code => {
                 if let Some(color) = looks.code_plate {
-                    crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: looks.code_corner, border: Epx::ZERO, border_color: no_border });
+                    crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: looks.code_corner * look.zoom, border: Epx::ZERO, border_color: no_border });
                 }
             }
             BlockKind::Quote(depth) => {
                 for level in 0..depth.max(1) {
-                    let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: looks.quote_bar_width, h: plate.h };
+                    let bar: RectEpx = RectEpx { x: plate.x + em * QUOTE_INDENT_EM * f32::from(level), y: plate.y, w: looks.quote_bar_width * look.zoom, h: plate.h };
                     crate::draw::push_shown(out, Draw::Line { rect: bar, color: quote_bar, side: Side::Left });
                 }
             }
@@ -2473,7 +2496,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
             BlockKind::ListItem { .. } if shown.marker != NO_RICH => {
                 let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
-                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             // A line's number, at the right of the room left of the text,
             // on the line's first row.
@@ -2481,7 +2504,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let room: Epx = (view.gutter - em * LINE_NUMBER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - view.gutter, y: words.y, w: room, h: words.h };
                 let dim: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
-                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: 1.0, color: dim, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: dim, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {
                 // Each line names the side of the row or cell it lies on,
@@ -2494,13 +2517,13 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                     if is_head && let Some(color) = looks.table.header_background {
                         crate::draw::push_shown(out, Draw::Quad { rect: plate, color: crate::draw::mul_alpha(color, look.opacity), corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
                     }
-                    crate::draw::push_shown(out, thin(RectEpx { h: TABLE_BORDER, ..plate }, Side::Top));
-                    crate::draw::push_shown(out, thin(RectEpx { w: TABLE_BORDER, ..plate }, Side::Left));
+                    crate::draw::push_shown(out, thin(RectEpx { h: table_border, ..plate }, Side::Top));
+                    crate::draw::push_shown(out, thin(RectEpx { w: table_border, ..plate }, Side::Left));
                     if view.is_table_end(shown.index as usize) {
-                        crate::draw::push_shown(out, thin(RectEpx { y: plate.bottom() - TABLE_BORDER, h: TABLE_BORDER, ..plate }, Side::Bottom));
+                        crate::draw::push_shown(out, thin(RectEpx { y: plate.bottom() - table_border, h: table_border, ..plate }, Side::Bottom));
                     }
                 }
-                crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: TABLE_BORDER, ..plate }, Side::Right));
+                crate::draw::push_shown(out, thin(RectEpx { x: words.right() + view.measure.table_pad, w: table_border, ..plate }, Side::Right));
             }
             // A task's item, with no bullet: its box is in its words.
             BlockKind::ListItem { .. } | BlockKind::Paragraph | BlockKind::Heading(_) | BlockKind::Line | BlockKind::Picture => {}
@@ -2516,18 +2539,19 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
         for (bar, color) in &view.bars[shown.bars.0 as usize..shown.bars.1 as usize] {
             crate::draw::push_shown(out, Draw::Line { rect: RectEpx { x: words.x + bar.x, y: words.y + bar.y, ..*bar }, color: crate::draw::mul_alpha(*color, look.opacity), side: Side::Bottom });
         }
-        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: 1.0, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
+        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: look.zoom, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
     }
     // Over the words: the line under the letters that are a link now, a frame
     // around each bracket of a pair a caret is at, the line under the letters
     // being composed, and the carets.
     for link in &view.taps[..view.link_taps] {
-        let under: RectEpx = RectEpx { y: link.rect.bottom() - link::UNDERLINE, h: link::UNDERLINE, ..link.rect };
+        let line: Epx = link::UNDERLINE * look.zoom;
+        let under: RectEpx = RectEpx { y: link.rect.bottom() - line, h: line, ..link.rect };
         crate::draw::push_shown(out, Draw::Line { rect: moved(under), color: look.color, side: Side::Bottom });
     }
     for bracket in &view.brackets {
         let frame: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
-        crate::draw::push_shown(out, Draw::Quad { rect: moved(*bracket), color: no_border, corner: Epx::ZERO, border: BRACKET_FRAME, border_color: frame });
+        crate::draw::push_shown(out, Draw::Quad { rect: moved(*bracket), color: no_border, corner: Epx::ZERO, border: BRACKET_FRAME * look.zoom, border_color: frame });
     }
     for bar in view.composed.iter().chain(&view.carets) {
         crate::draw::push_shown(out, Draw::Quad { rect: moved(*bar), color: look.color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
@@ -2584,13 +2608,14 @@ mod tests {
         let at: ViewPlace<'_> = ViewPlace {
             task_checks: &[],
             is_numbered: false,
-            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
+            measure: Measure { width: Epx(400.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
             font: None,
             bullet: BULLET,
             caret: None,
             moves_by: Epx::ZERO,
             folder: None,
             view_height: Epx(300.0),
+            keeps_at: Epx::ZERO,
             scroll: Epx::ZERO,
             scrolls_past_end: false,
             text_top: Epx::ZERO,
@@ -2630,13 +2655,14 @@ mod tests {
             ViewPlace {
                 task_checks: &[],
             is_numbered: false,
-                measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0) },
+                measure: Measure { width: Epx(self.width), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: CODE_PAD, rule_height: RULE_HEIGHT, list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
                 font: None,
                 bullet: BULLET,
                 caret: None,
                 moves_by: Epx::ZERO,
                 folder: None,
                 view_height: Epx(600.0),
+                keeps_at: Epx::ZERO,
                 scroll: Epx::ZERO,
                 scrolls_past_end: false,
                 text_top: Epx::ZERO,
@@ -2920,7 +2946,7 @@ mod tests {
         let (line, plate): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00));
         laid.view.set_looks(BlockLooks { table: TableLooks { border: Some(line), header_background: Some(plate), padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(10.0), y: Epx(20.0) }, &look, &mut draws);
         let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };
@@ -2951,7 +2977,7 @@ mod tests {
         let (line, rule): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF));
         laid.view.set_looks(BlockLooks { rule: Some(rule), table: TableLooks { border: Some(line), header_background: None, padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let lines_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<(RectEpx, Side)> { draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color: drawn, side } if *drawn == color => Some((*rect, *side)), _ => None }).collect() };
@@ -2986,7 +3012,7 @@ mod tests {
         let bar: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
         laid.view.set_looks(BlockLooks { quote_bar: Some(bar), ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let bars: Vec<RectEpx> = draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, side: Side::Left } if *color == bar => Some(*rect), _ => None }).collect();

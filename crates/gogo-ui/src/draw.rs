@@ -24,7 +24,7 @@
 use crate::anim::Motion;
 use crate::frame::Frame;
 use crate::drop_down::{ARROW_EPX, ARROW_GAP, ARROW_LINE, ROW_MARK_EPX, ROW_MARK_LINE};
-use crate::layout::{CHECK_BOX_EPX, DEFAULT_FONT_SIZE, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
+use crate::layout::{CHECK_BOX_EPX, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
 pub use crate::prop::ClipText;
@@ -847,7 +847,7 @@ fn is_stretched_label(page: &Page, res: &Resolved, id: NodeId) -> bool {
 /// 2.2 %.
 fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_stretched: impl FnOnce() -> bool, clip_text: impl FnOnce() -> ClipText) -> bool {
     let node = &page.nodes[id];
-    let pl = &res.placement[id];
+    let pl = res.placement_of(id);
     let written_x = pl.max_width.is_some() || pl.max_width_fill || matches!(pl.width, Len::Exact(_));
     let written_y = pl.max_height.is_some() || pl.max_height_fill || matches!(pl.height, Len::Exact(_));
     let written_overflow = (written_x || written_y)
@@ -858,7 +858,7 @@ fn clips_knowing(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, is_
             // whether it clips, seat moves included (B25).
             res.children(page, id).any(|c| {
                 let r = rects[c];
-                let pc = &res.placement[c];
+                let pc = res.placement_of(c);
                 if res.gone(page, c) || res.bool(page, c, PropKey::Overlay).unwrap_or(false) {
                     return false;
                 }
@@ -997,7 +997,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         return;
     }
     let node = &page.nodes[id];
-    let motion = res.motion.get(id.index()).copied().unwrap_or(crate::anim::Motion::IDENTITY);
+    let motion: crate::anim::Motion = res.motion_of(id);
+    // A length gogo has of its own in this node.
+    let own = |length: Epx| res.zoomed(id, length);
     let pivot = pivot_frac(page, res, id);
     let base: RectEpx = xf.apply(rects[id]);
     let rect = moved(base, &motion, pivot);
@@ -1046,7 +1048,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // at build (G2002), so no fallback reads it.
     let text_color = || res.font_color(page, id).map(|c| mul_alpha(c, opacity)).unwrap_or(mul_alpha(DEFAULT_TEXT_COLOR, opacity));
     // Text sits inside the node's padding and border (WPF Padding).
-    let pad = res.placement[id].padding;
+    let pad = res.placement_of(id).padding;
     let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(pad.map(|side| side + border)));
     // A templated Check/Radio/Toggle (a body of its own) is a blank toggle
     // surface: no chrome unless the file paints it.
@@ -1110,7 +1112,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // The node's words on one line, from the left of `rect`.
     let line_of_words = |out: &mut Vec<Draw>, rect: RectEpx, clip: ClipText| {
         if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
-            push_shown(out, Draw::Text { rect, text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip });
+            push_shown(out, Draw::Text { rect, text, key, font_size: res.text_size(page, id), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip });
         }
     };
     match node.kind {
@@ -1127,9 +1129,10 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         Kind::DropDown => {
             let plate: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(DEFAULT_BUTTON_BACKGROUND, opacity));
             plate_quad(out, rect, plate, border, border_color);
-            let arrow = RectEpx { x: text_rect.right() - ARROW_EPX, y: text_rect.y + (text_rect.h - ARROW_EPX) / 2.0, w: ARROW_EPX, h: ARROW_EPX };
-            push_shown(out, Draw::Mark { rect: arrow, mark: Mark::Arrow, color: text_color(), thickness: ARROW_LINE });
-            line_of_words(out, text_rect.inset(EdgesEpx { right: ARROW_EPX + ARROW_GAP, ..EdgesEpx::ZERO }), ClipText::End);
+            let side: Epx = own(ARROW_EPX);
+            let arrow = RectEpx { x: text_rect.right() - side, y: text_rect.y + (text_rect.h - side) / 2.0, w: side, h: side };
+            push_shown(out, Draw::Mark { rect: arrow, mark: Mark::Arrow, color: text_color(), thickness: own(ARROW_LINE) });
+            line_of_words(out, text_rect.inset(EdgesEpx { right: own(ARROW_EPX + ARROW_GAP), ..EdgesEpx::ZERO }), ClipText::End);
         }
         // A row of a DropDown's list: a check mark at the picked one.
         Kind::Radio if node.is_drop_row => {
@@ -1139,10 +1142,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border, border_color);
             }
             if state & SELECTED != 0 {
-                let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - ROW_MARK_EPX) / 2.0, w: ROW_MARK_EPX, h: ROW_MARK_EPX };
-                push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: text_color(), thickness: ROW_MARK_LINE });
+                let side: Epx = own(ROW_MARK_EPX);
+                let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - side) / 2.0, w: side, h: side };
+                push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: text_color(), thickness: own(ROW_MARK_LINE) });
             }
-            line_of_words(out, text_rect.inset(EdgesEpx { left: ROW_MARK_EPX + MARK_TEXT_GAP, ..EdgesEpx::ZERO }), ClipText::NoClip);
+            line_of_words(out, text_rect.inset(EdgesEpx { left: own(ROW_MARK_EPX + MARK_TEXT_GAP), ..EdgesEpx::ZERO }), ClipText::NoClip);
         }
         Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
             // Only a Button has a plate by default; a native mark draws its
@@ -1169,11 +1173,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 let accent = mul_alpha(res.color(page, id, PropKey::Color).or_else(|| palette_color("accent")).unwrap_or(DEFAULT_TEXT_COLOR), opacity);
                 // A Check smaller than its box draws a smaller box: a
                 // task's Check in a line of text is the line's size.
-                let check_side: Epx = CHECK_BOX_EPX.min(text_rect.w).min(text_rect.h).max(Epx::ZERO);
+                let check_side: Epx = own(CHECK_BOX_EPX).min(text_rect.w).min(text_rect.h).max(Epx::ZERO);
                 let (mw, mh): (Epx, Epx) = match node.kind {
-                    Kind::Toggle => (TOGGLE_PILL.w, TOGGLE_PILL.h),
+                    Kind::Toggle => (own(TOGGLE_PILL.w), own(TOGGLE_PILL.h)),
                     Kind::Check => (check_side, check_side),
-                    _ => (CHECK_BOX_EPX, CHECK_BOX_EPX),
+                    _ => (own(CHECK_BOX_EPX), own(CHECK_BOX_EPX)),
                 };
                 let mark = RectEpx { x: text_rect.x, y: text_rect.y + (text_rect.h - mh) / 2.0, w: mw, h: mh };
                 match node.kind {
@@ -1182,7 +1186,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         // shows on a light plate as on a dark one; checked,
                         // all accent with a white check mark in it.
                         let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
-                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: Epx(2.0), border: MARK_BORDER_EPX, border_color: edge });
+                        push_shown(out, Draw::Quad { rect: mark, color: if selected { accent } else { Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }, corner: own(Epx(2.0)), border: own(MARK_BORDER_EPX), border_color: edge });
                         if selected {
                             push_shown(out, Draw::Mark { rect: mark, mark: Mark::Check, color: white, thickness: Epx(mark.w.0 * CHECK_MARK_LINE_SHARE) });
                         }
@@ -1192,7 +1196,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         // box: it shows on a light plate as on a dark one;
                         // picked, the ring is accent, as its dot.
                         let edge: Color_Straight_Srgb_4xU8_RGBA = if selected { accent } else { text_color() };
-                        push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: MARK_BORDER_EPX, border_color: edge });
+                        push_shown(out, Draw::Circle { rect: mark, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, border: own(MARK_BORDER_EPX), border_color: edge });
                         if selected {
                             // The dot is a circle of the ring's own rect,
                             // its clear edge as wide as the room around
@@ -1201,24 +1205,25 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                             // itself: a circle of the dot's own rect lands
                             // up to a pixel off the ring's middle on a
                             // screen of 1.25 or 1.5 pixels an epx.
-                            let inset = (CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
+                            let inset = own(CHECK_BOX_EPX - RADIO_DOT_EPX) / 2.0;
                             push_shown(out, Draw::Circle { rect: mark, color: accent, border: inset, border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                         }
                     }
                     _ => {
                         let pill = if selected { accent } else { mul_alpha(TOGGLE_OFF, opacity) };
                         push_shown(out, Draw::Quad { rect: mark, color: pill, corner: mh / 2.0, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
-                        let inset = (mh - TOGGLE_KNOB_EPX) / 2.0;
+                        let knob: Epx = own(TOGGLE_KNOB_EPX);
+                        let inset = (mh - knob) / 2.0;
                         // A knob on its way to the other end shows where its
                         // glide is (`Resolved::knob`). Otherwise it sits at
                         // the Toggle's value (`value=` 0..1, written by a
                         // drag); with no value, at the selected end.
                         let fraction = res.knob.iter().find(|(n, _)| *n == id).map(|(_, f)| *f).unwrap_or_else(|| res.num(page, id, PropKey::Value).map(|v| v.clamp(0.0, 1.0)).unwrap_or(if selected { 1.0 } else { 0.0 }));
-                        let x = mark.x + inset + (mark.right() - inset - TOGGLE_KNOB_EPX - (mark.x + inset)) * fraction;
-                        push_shown(out, Draw::Circle { rect: RectEpx { x, y: mark.y + inset, w: TOGGLE_KNOB_EPX, h: TOGGLE_KNOB_EPX }, color: white, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
+                        let x = mark.x + inset + (mark.right() - inset - knob - (mark.x + inset)) * fraction;
+                        push_shown(out, Draw::Circle { rect: RectEpx { x, y: mark.y + inset, w: knob, h: knob }, color: white, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
                     }
                 }
-                text_rect = text_rect.inset(EdgesEpx { left: mw + MARK_TEXT_GAP, ..EdgesEpx::ZERO });
+                text_rect = text_rect.inset(EdgesEpx { left: mw + own(MARK_TEXT_GAP), ..EdgesEpx::ZERO });
                 halign_default = TextAlign::Start;
             }
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
@@ -1226,7 +1231,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     rect: text_rect,
                     text,
                     key,
-                    font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
+                    font_size: res.text_size(page, id),
                     color: text_color(),
                     halign: text_align(page, res, id, PropKey::TextHalign, halign_default),
                     valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Center),
@@ -1241,7 +1246,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let plate: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(MENU_BACKGROUND, opacity));
             let has_edge: bool = res.prop(page, id, PropKey::BorderThickness).is_some();
             let edge_color: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::BorderColor, opacity).unwrap_or(mul_alpha(MENU_EDGE, opacity));
-            plate_quad(out, rect, plate, if has_edge { border } else { Epx(1.0) }, edge_color);
+            plate_quad(out, rect, plate, if has_edge { border } else { own(Epx(1.0)) }, edge_color);
         }
         Kind::MenuItem => {
             if let Some(plate) = tinted(page, res, id, PropKey::Background, opacity) {
@@ -1254,7 +1259,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     rect: text_rect,
                     text,
                     key,
-                    font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
+                    font_size: res.text_size(page, id),
                     color,
                     halign,
                     valign: TextAlign::Center,
@@ -1312,7 +1317,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let c = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT);
             let from = res.num(page, id, PropKey::From).unwrap_or(0.0);
             let sweep = res.num(page, id, PropKey::Sweep).unwrap_or(360.0);
-            let thickness: Epx = res.length(page, id, PropKey::Thickness).unwrap_or(Epx(1.0));
+            let thickness: Epx = res.length(page, id, PropKey::Thickness).unwrap_or(own(Epx(1.0)));
             let arc_dash: Vec<f32> = res.prop(page, id, PropKey::Dash).map(|v| page.list(v).iter().filter_map(|x| if let Value::VNum(n) = x { Some(*n) } else { None }).collect()).unwrap_or_default();
             if arc_dash.is_empty() {
                 push_shown(out, Draw::Arc { rect, color: c, from, sweep, thickness, dash: SOLID });
@@ -1497,7 +1502,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                         rect: text_rect,
                         text,
                         key,
-                        font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
+                        font_size: res.text_size(page, id),
                         color: text_color(),
                         halign: text_align(page, res, id, PropKey::TextHalign, TextAlign::Start),
                         valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Start),
@@ -1514,8 +1519,8 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 push_shown(out, Draw::RichText {
                     rect: text_rect,
                     rich,
-                    font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE),
-                    scale: 1.0,
+                    font_size: res.text_size(page, id),
+                    scale: res.zoom_of(id),
                     color: text_color(),
                     halign: text_align(page, res, id, PropKey::TextHalign, TextAlign::Start),
                     valign: text_align(page, res, id, PropKey::TextValign, TextAlign::Start),
@@ -1540,7 +1545,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 let mut half: Color_Straight_Srgb_4xU8_RGBA = selection;
                 half.0[3] /= 2;
                 let highlight: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::HighlightColor, opacity).unwrap_or(half);
-                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight };
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight };
                 crate::document::push_draws(view, origin, &look, out);
             }
         }
@@ -1550,15 +1555,16 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             let max = res.num(page, id, PropKey::Max).unwrap_or(100.0);
             let value = res.slider_value(page, id);
             let t = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
-            let track = RectEpx { x: rect.x, y: rect.y + (rect.h - SLIDER_TRACK_EPX) / 2.0, w: rect.w, h: SLIDER_TRACK_EPX };
+            let thick: Epx = own(SLIDER_TRACK_EPX);
+            let track = RectEpx { x: rect.x, y: rect.y + (rect.h - thick) / 2.0, w: rect.w, h: thick };
             let track_color = tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(SLIDER_TRACK, opacity));
             let fill = tinted(page, res, id, PropKey::Color, opacity).unwrap_or(mul_alpha(SLIDER_FILL, opacity));
             // `slot.track.corner_radius=` (a for= style) lands on the
             // node's corner word; unset keeps the stadium end.
-            let track_corner = if corner > Epx(0.0) { corner } else { SLIDER_TRACK_EPX / 2.0 };
+            let track_corner = if corner > Epx(0.0) { corner } else { thick / 2.0 };
             push_shown(out, Draw::Quad { rect: track, color: track_color, corner: track_corner, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
             push_shown(out, Draw::Quad { rect: RectEpx { x: track.x, y: track.y, w: track.w * t, h: track.h }, color: fill, corner: track_corner, border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
-            let knob = SLIDER_KNOB_EPX;
+            let knob: Epx = own(SLIDER_KNOB_EPX);
             push_shown(out, Draw::Circle { rect: RectEpx { x: rect.x + (rect.w - knob) * t, y: rect.y + (rect.h - knob) / 2.0, w: knob, h: knob }, color: mul_alpha(DEFAULT_TEXT_COLOR, opacity), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT });
         }
         // Many lines: where its letters are was read by the last lay-out
@@ -1571,6 +1577,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         }
         Kind::Input => {
             plate_quad(out, rect, input_plate(page, res, id, opacity), border, border_color);
+            let words_rect: RectEpx = text_rect.inset(EdgesEpx { left: own(crate::field::FIELD_SIDE), right: own(crate::field::FIELD_SIDE), ..EdgesEpx::ZERO });
             // The selection highlight, under the glyphs
             // (`selection_color=`; unset = white at 25% over the dark
             // chrome).
@@ -1580,27 +1587,27 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     _ => (NO_STR, NO_KEY),
                 };
                 let sel_color = input_selection(page, res, id, opacity);
-                out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: false, color: sel_color });
+                out.push(Draw::Selection { rect: words_rect, text: stext, key: skey, font_size: res.text_size(page, id), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: false, color: sel_color });
                 // Touch-born selections get drag circles, in the
                 // highlight's color made opaque (a faint wash works
                 // under glyphs, not as a grabbable dot).
                 if res.sel_handles {
                     let mut hc = sel_color;
                     hc.0[3] = 0xFF;
-                    out.push(Draw::SelHandles { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: stext, key: skey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
+                    out.push(Draw::SelHandles { rect: words_rect, text: stext, key: skey, font_size: res.text_size(page, id), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, color: hc });
                 }
             }
             let mut field_is_empty = true;
             if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
                 field_is_empty = page.str(text).is_empty() && key == NO_KEY;
-                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
+                push_shown(out, Draw::Text { rect: words_rect, text, key, font_size: res.text_size(page, id), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
             }
             // `placeholder_text=` shows while the field is empty, at half
             // the ink's alpha (Godot's LineEdit look; GPAR112).
             if field_is_empty && let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
                 let mut dim = text_color();
                 dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
-                push_shown(out, Draw::Text { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text, key, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
+                push_shown(out, Draw::Text { rect: words_rect, text, key, font_size: res.text_size(page, id), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
             }
             // The caret, focused fields only (GPAR112); an empty field
             // carries the interned empty string (id 0).
@@ -1610,9 +1617,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     _ => (NO_STR, NO_KEY),
                 };
                 if let Some((_, lo, hi)) = res.composed.filter(|(field, _, _)| *field == id) {
-                    out.push(Draw::Selection { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: true, color: text_color() });
+                    out.push(Draw::Selection { rect: words_rect, text: ctext, key: ckey, font_size: res.text_size(page, id), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: true, color: text_color() });
                 }
-                out.push(Draw::Caret { rect: text_rect.inset(EdgesEpx::new(8.0, 0.0, 8.0, 0.0)), text: ctext, key: ckey, font_size: res.font_size(page, id).unwrap_or(DEFAULT_FONT_SIZE), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
+                out.push(Draw::Caret { rect: words_rect, text: ctext, key: ckey, font_size: res.text_size(page, id), font: res.font(page, id).unwrap_or(NO_STR), index, color: text_color() });
             }
         }
         _ => {}
@@ -1624,7 +1631,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             Some(Value::VColor(accent)) => accent,
             _ => palette_color("accent").unwrap_or(DEFAULT_TEXT_COLOR),
         };
-        plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, Epx(1.0), mul_alpha(accent, opacity));
+        plate_quad(out, rect, Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, own(Epx(1.0)), mul_alpha(accent, opacity));
     }
 
     // Children move with their parent: they inherit this walk's transform
@@ -1801,10 +1808,9 @@ pub fn drawn_shift(page: &Page, f: Frame<'_>, node: NodeId) -> DrawnShift {
     let mut shift: DrawnShift = DrawnShift::NONE;
     let mut at: NodeId = node;
     while at != NO_NODE && at.index() < page.nodes.len() {
-        if let Some(motion) = res.motion.get(at.index()) {
-            shift.offset_x += motion.translate.x;
-            shift.offset_y += motion.translate.y;
-        }
+        let motion: crate::anim::Motion = res.motion_of(at);
+        shift.offset_x += motion.translate.x;
+        shift.offset_y += motion.translate.y;
         shift.opacity *= own_opacity(page, res, at);
         at = res.placed_parent(page, at);
     }
@@ -1844,7 +1850,7 @@ pub(crate) fn moved_rects(page: &Page, res: &Resolved, rects: &[RectEpx]) -> Opt
         if i >= n {
             continue;
         }
-        let m = &res.motion[i];
+        let m: crate::anim::Motion = res.motion_of(mover);
         if m.swing != 0.0 {
             let (sin, cos) = m.swing.to_radians().sin_cos();
             let door = out[i];
@@ -2212,7 +2218,7 @@ fn drawn_rect(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId) -> R
     let mut motions: [SubtreeMotion; DRAWN_CHAIN_MAX] = [SubtreeMotion::NONE; DRAWN_CHAIN_MAX];
     for k in 0..len {
         let (mover, height) = chain[k];
-        let Some(m) = res.motion.get(mover.index()) else { continue };
+        let m: crate::anim::Motion = res.motion_of(mover);
         let mut own: SubtreeMotion = SubtreeMotion::NONE;
         let mut r: RectEpx = (0..k).filter(|j| chain[*j].1 > height).fold(rects[mover.index()], |r, j| motions[j].apply(r));
         if m.swing != 0.0 {
@@ -3065,7 +3071,7 @@ fn corner_set(page: &Page, res: &Resolved, id: NodeId, uniform: Epx) -> [Epx; 4]
             apply(&mut c, p.key, p.value);
         }
     }
-    c
+    c.map(|corner| res.zoomed(id, corner))
 }
 
 /// The text a `clip_text=path` Label shows when `path` is wider than

@@ -77,6 +77,7 @@ fn kinds(events: &EventList) -> Vec<String> {
             EventKind::Pointer(phase, _) => format!("pointer:{phase:?}"),
             EventKind::Hover(phase, _) => format!("hover:{phase:?}"),
             EventKind::Wheel { notches, .. } => format!("wheel:{notches}"),
+            EventKind::Zoom { to, .. } => format!("zoom:{to}"),
             EventKind::Key { .. } => "key".to_string(),
             EventKind::ArrangementSettled(_) => "arrangement_settled".to_string(),
             EventKind::RunActivate(link) => format!("run_activate:{}", link.0),

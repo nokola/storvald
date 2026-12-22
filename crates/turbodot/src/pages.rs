@@ -787,9 +787,10 @@ pub struct PageFit {
 
 impl PageFit {
     /// The fit of a page laid out at `size` in a box at `rect`: as large as
-    /// fits, never larger than it is, in the box's middle.
-    pub fn of(size: SizeEpx, rect: RectEpx) -> PageFit {
-        let scale: f32 = if size.w > Epx::ZERO && size.h > Epx::ZERO { (rect.w / size.w).min(rect.h / size.h).clamp(0.0, 1.0) } else { 1.0 };
+    /// fits, never larger than it is times `zoom`, the box's, in the box's
+    /// middle.
+    pub fn of(size: SizeEpx, rect: RectEpx, zoom: f32) -> PageFit {
+        let scale: f32 = if size.w > Epx::ZERO && size.h > Epx::ZERO { (rect.w / size.w).min(rect.h / size.h).clamp(0.0, zoom) } else { zoom };
         PageFit { origin: PointEpx { x: rect.x, y: rect.y }, scale, offset: PointEpx { x: (rect.w - size.w * scale) / 2.0, y: (rect.h - size.h * scale) / 2.0 } }
     }
 
@@ -2364,12 +2365,12 @@ mod tests {
     #[test]
     fn a_page_of_its_own_size_fits_its_box() {
         let phone: SizeEpx = SizeEpx::new(400.0, 800.0);
-        let fit: PageFit = PageFit::of(phone, RectEpx::new(100.0, 50.0, 600.0, 400.0));
+        let fit: PageFit = PageFit::of(phone, RectEpx::new(100.0, 50.0, 600.0, 400.0), 1.0);
         assert_eq!(fit, PageFit { origin: PointEpx::new(100.0, 50.0), scale: 0.5, offset: PointEpx::new(200.0, 0.0) });
         let corner: PointEpx = fit.to_window(PointEpx::new(100.0 + 400.0, 50.0 + 800.0));
         assert_eq!(corner, PointEpx::new(100.0 + 200.0 + 200.0, 50.0 + 400.0), "the page's far corner where the box shows it");
         assert_eq!(fit.to_page(corner), PointEpx::new(500.0, 850.0));
-        let small: PageFit = PageFit::of(SizeEpx::new(100.0, 100.0), RectEpx::new(0.0, 0.0, 300.0, 200.0));
+        let small: PageFit = PageFit::of(SizeEpx::new(100.0, 100.0), RectEpx::new(0.0, 0.0, 300.0, 200.0), 1.0);
         assert_eq!((small.scale, small.offset), (1.0, PointEpx::new(100.0, 50.0)), "never larger than it is");
     }
 

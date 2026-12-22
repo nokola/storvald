@@ -69,6 +69,7 @@ pub mod tree;
 pub mod units;
 pub mod widget;
 pub mod written;
+pub mod zoom;
 
 pub use choice::{Choice, PickName};
 pub use document::{ReadText, TextReader};
@@ -94,6 +95,7 @@ pub use repeat::{RepeatName, RepeatNames, RowNames};
 pub use tabs::{TabName, TabsName};
 pub use blocks::{BlockKind, Blocks, PictureBox, SourceByte, TaskLook};
 pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TaskMark, TaskToggle, TextFormat, TextRun, picture_box_size};
+pub use zoom::ZoomBy;
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
 pub use completion::{Completion, CompletionSort, Completions, FileSort};

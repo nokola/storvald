@@ -357,7 +357,7 @@ fn gogo_asks_for_commands_in_three_cases_and_keeps_them() {
     let mut fx = Fx::new("View v { Layers l width=fill, height=fill {\n Surface board draw=commands, width=fill, height=100, valign=top\n} }");
     let board: CommandSurface = CommandSurface::find(&fx.page, "board").unwrap();
     fx.frame(400.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(400.0), height: Epx(100.0) }], "it shows for the first time");
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(400.0), height: Epx(100.0), zoom: 1.0 }], "it shows for the first time");
     assert_eq!(fx.page.surface_commands(board), [Draw::Quad { rect: RectEpx::new(0.0, 0.0, 400.0, 100.0), color: RED, corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT }]);
 
     // An ask is taken once: a host that draws again with no layout in
@@ -369,14 +369,14 @@ fn gogo_asks_for_commands_in_three_cases_and_keeps_them() {
     }
 
     fx.frame(300.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0) }], "its size changed");
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0), zoom: 1.0 }], "its size changed");
     fx.frame(300.0, 800.0);
     assert_eq!(fx.rt.next_surface_to_draw(), None);
 
     fx.rt.surface_changed(&mut fx.page, board);
     assert!(fx.rt.dirty, "a host that draws only when something changed draws the next frame");
     fx.frame(300.0, 800.0);
-    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0) }], "code said its content changed");
+    assert_eq!(fx.answer_asks(), [SurfaceAsk { surface: board, width: Epx(300.0), height: Epx(100.0), zoom: 1.0 }], "code said its content changed");
     fx.frame(300.0, 800.0);
     assert_eq!(fx.rt.next_surface_to_draw(), None);
 }

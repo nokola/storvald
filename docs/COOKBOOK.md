@@ -3822,6 +3822,50 @@ Surface pad draw=commands, width=200, height=200, interactive=true,
 
 ---
 
+## How do I let people zoom a list or a text with Ctrl and the wheel?
+
+Someone with a large screen far away wants the letters of a list larger.
+Give the list an `on:zoom=` line:
+
+```gogo
+View filesPage {
+    Row width=fill, height=fill {
+        List files width=240, height=fill, row_height=24,
+            on:zoom=FilesZoomed {
+            repeat names as $name by $name {
+                ListItem width=fill, padding_left=8 {
+                    Label text=$name, font_size=13, valign=center
+                }
+            }
+            empty { }
+        }
+        Label text="A list beside it stays as it is", halign=center,
+            valign=center
+    }
+}
+```
+
+gogo says which zoom to take, and your code writes it:
+
+```rust
+fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+    if let (Handler::FilesZoomed, EventKind::Zoom { to, .. }) = (event.handler, event.kind) {
+        host.ui.runtime.set_prop(NAMES.files, prop::ZOOM, to);
+        host.app.files_zoom = Some(to);
+    }
+}
+```
+
+The rows get taller, the letters and the padding larger, and the row under
+the mouse stays there. Ctrl+0 brings back the size the file writes. Two
+lists that are to have one zoom name one handler, which writes both.
+
+- To start with the zoom of the last run, write it in `show` with
+  `host.ui.runtime.set_prop_instant(NAMES.files, prop::ZOOM, zoom)`: nothing glides.
+- `zoom=1.25` on a box's line makes it larger with no code.
+
+---
+
 ## How do I take two fingers at once (a pinch, a zoom)?
 
 A box with `on:pointer=` takes one finger at a time: a second finger on

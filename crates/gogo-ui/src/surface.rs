@@ -173,6 +173,10 @@ pub struct SurfaceAsk {
     /// (0, 0) to (`width`, `height`).
     pub width: Epx,
     pub height: Epx,
+    /// How much larger than written the Surface shows (`zoom=`): what code
+    /// draws at a size of its own, letters say, it draws at that size times
+    /// this.
+    pub zoom: f32,
 }
 
 /// The draw commands code wrote for one `Surface draw=commands`, kept by
@@ -184,6 +188,8 @@ pub struct SurfaceList {
     pub(crate) draws: Vec<Draw>,
     /// Size the commands were written for, in epx.
     pub(crate) size: SizeEpx,
+    /// The zoom they were written for.
+    pub(crate) zoom: f32,
     /// True once code wrote the commands at least once.
     pub(crate) is_written: bool,
     /// True from `Runtime::surface_changed` until the next write.
@@ -251,7 +257,7 @@ impl Page {
         match self.surface_lists.iter().position(|list| list.node == surface) {
             Some(at) => at,
             None => {
-                self.surface_lists.push(SurfaceList { node: surface, draws: Vec::new(), size: SizeEpx::ZERO, is_written: false, is_stale: false, texts: Vec::new() });
+                self.surface_lists.push(SurfaceList { node: surface, draws: Vec::new(), size: SizeEpx::ZERO, zoom: 1.0, is_written: false, is_stale: false, texts: Vec::new() });
                 self.surface_lists.len() - 1
             }
         }
@@ -278,6 +284,7 @@ impl<'p> SurfaceCommands<'p> {
         let list: &mut SurfaceList = &mut page.surface_lists[at];
         list.draws.clear();
         list.size = SizeEpx { w: ask.width, h: ask.height };
+        list.zoom = ask.zoom;
         list.is_written = true;
         list.is_stale = false;
         SurfaceCommands { page, at, texts_used: 0 }
@@ -291,6 +298,11 @@ impl<'p> SurfaceCommands<'p> {
     /// The Surface's height, in epx.
     pub fn height(&self) -> Epx {
         self.page.surface_lists[self.at].size.h
+    }
+
+    /// How much larger than written the Surface shows (`SurfaceAsk::zoom`).
+    pub fn zoom(&self) -> f32 {
+        self.page.surface_lists[self.at].zoom
     }
 
     /// Adds one draw command, above the ones added before it.

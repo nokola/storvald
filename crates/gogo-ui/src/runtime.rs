@@ -1292,6 +1292,8 @@ pub struct Runtime {
     /// last landed or snapped value; glides start from it).
     auto_rest: Vec<(NodeId, f32)>,
     auto_glides: Vec<AutoGlide>,
+    /// The boxes with a `zoom=`, and the zoom each shows (`crate::zoom`).
+    pub(crate) zooms: crate::zoom::ZoomGlides,
     /// Per node: a Radio's `choice` group (`NO_CHOICE` elsewhere) — a
     /// code write of `selected` clears the group like a tap (GP37).
     pub(crate) radio_choice: Vec<u16>,
@@ -1551,6 +1553,7 @@ impl Runtime {
             // baked value; drivers move it.
             auto_rest: page.drivers.iter().filter(|d| d.state == NO_STR).map(|d| (d.node, baked_frac(page, d.node))).collect(),
             auto_glides: Vec::new(),
+            zooms: Default::default(),
             are_drop_downs_due: !page.drop_downs.is_empty(),
             radio_choice: page.nodes.iter().map(|n| if n.kind == Kind::Radio { n.choice } else { NO_CHOICE }).collect(),
             toggle: page.nodes.iter().map(|n| n.kind == Kind::Toggle).collect(),
@@ -1910,6 +1913,8 @@ impl Runtime {
             drop_mark: _,
             focus_reset_pending: _,
             auto_glides: _,
+            // Reset: found in the new page, and each at its zoom at once.
+            zooms: _,
             raised: _,
             // Reset — not carried (the D113 limits): the focused Input's
             // caret, selection and edit bar.
@@ -2343,7 +2348,7 @@ impl Runtime {
         let mut plive: Vec<(NodeId, PropKey, Value)> = Vec::new();
         let lanes: Vec<(NodeId, PropKey, bool)> = page.anims.iter().filter(|t| t.anim == anim).filter_map(|t| { let w = page.str(t.channel); if Channel::parse(w).is_some() { None } else { prop_lane(w).map(|(k, a)| (t.node, k, a)) } }).collect();
         if !lanes.is_empty() {
-            let r = resolve(page, self);
+            let r = resolve_as_written(page, self);
             for (node, key, alpha) in lanes {
                 if plive.iter().any(|(n, k, _)| *n == node && *k == key) {
                     continue;
@@ -2359,8 +2364,8 @@ impl Runtime {
                     let laid_out: Option<&RectEpx> = self.last_rects.get(node.index());
                     placement_value(&r.placement[node.index()], key)
                         .or_else(|| match key {
-                            PropKey::Width => laid_out.map(|b| Value::VLen(b.w)),
-                            PropKey::Height => laid_out.map(|b| Value::VLen(b.h)),
+                            PropKey::Width => laid_out.map(|b| Value::VLen(b.w / self.resolved.zoom_of(node))),
+                            PropKey::Height => laid_out.map(|b| Value::VLen(b.h / self.resolved.zoom_of(node))),
                             _ => None,
                         })
                         .unwrap_or(Value::VNum(0.0).for_key(key))
@@ -3348,7 +3353,8 @@ impl Runtime {
         let Some(info) = page.repeats.iter().find(|r| r.node == repeat).copied() else { return false };
         let Some(holder) = row_holder_above(page, repeat) else { return false };
         let mut is_changed: bool = false;
-        let (first, end): (u32, u32) = window.places_in_view(self.scroll[holder].y);
+        // The window counts in lengths as the file writes them.
+        let (first, end): (u32, u32) = window.places_in_view(self.scroll[holder].y / self.resolved.zoom_of(repeat));
         if window.is_dirty || (first, end) != window.given {
             let mut given: Vec<(u32, u32)> = std::mem::take(&mut self.rows_given);
             given.clear();
@@ -3516,7 +3522,8 @@ impl Runtime {
                 continue;
             }
             let scrolled: Epx = resolved.scroll.get(holder.index()).map_or(Epx::ZERO, |offset| offset.y);
-            window.view = Some(WindowView { length: list.h, rows_start: rows.y + scrolled - list.y, spacing: crate::layout::rows_spacing(page, resolved, pool.repeat) });
+            let zoom: f32 = resolved.zoom_of(pool.repeat);
+            window.view = Some(WindowView { length: list.h / zoom, rows_start: (rows.y + scrolled - list.y) / zoom, spacing: crate::layout::rows_spacing(page, resolved, pool.repeat) / zoom });
         }
     }
 
@@ -3701,9 +3708,10 @@ impl Runtime {
                 if place == NONE {
                     return (Epx::ZERO, Epx::ZERO);
                 }
-                let (start, end): (Epx, Epx) = window.span(place, crate::layout::rows_spacing(page, &self.resolved, pool.repeat));
+                let zoom: f32 = self.resolved.zoom_of(pool.repeat);
+                let (start, end): (Epx, Epx) = window.span(place, crate::layout::rows_spacing(page, &self.resolved, pool.repeat) / zoom);
                 let top: Epx = rects[pool.repeat].y;
-                (top + start, top + end)
+                (top + start * zoom, top + end * zoom)
             }
         }
     }
@@ -3815,7 +3823,8 @@ impl Runtime {
     pub(crate) fn rows_growth(&self, page: &Page, list: NodeId, rects: &[RectEpx]) -> Epx {
         let Some(pool) = self.window_pool(page, list).map(|pi| &self.pools[pi]) else { return Epx::ZERO };
         let Some(window) = &pool.window else { return Epx::ZERO };
-        window.length(crate::layout::rows_spacing(page, &self.resolved, pool.repeat)) - rects[pool.repeat].h
+        let zoom: f32 = self.resolved.zoom_of(pool.repeat);
+        window.length(crate::layout::rows_spacing(page, &self.resolved, pool.repeat) / zoom) * zoom - rects[pool.repeat].h
     }
 
     /// The node of the row `row`. An item with no row gets one now: a row
@@ -5163,7 +5172,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -5211,6 +5220,7 @@ impl Runtime {
             t.3 += dt;
         }
         moving |= !self.rect_tweens.is_empty() || !self.auto_glides.is_empty();
+        moving |= self.zooms.tick(dt);
         let glides = std::mem::take(&mut self.auto_glides);
         for mut g in glides {
             g.elapsed += dt;
@@ -5388,6 +5398,7 @@ impl Runtime {
             }
             PropKey::Bold | PropKey::Italic => self.is_text_styled_by_code = true,
             PropKey::Level => self.is_tree_stale = true,
+            PropKey::Zoom => self.zooms.wrote(node),
             // A Dock's pane: whether it is hidden is the Dock's to keep.
             PropKey::Visibility if !self.docks.is_empty() && self.hide_dock_pane(node, value != crate::prop::PropValue::into_value(Visibility::Visible)) => return,
             PropKey::Text | PropKey::Visibility => self.note_radio(node),
@@ -6668,7 +6679,7 @@ impl Runtime {
                 continue;
             }
             let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
-            let pad: [Epx; 4] = res.placement[node].padding;
+            let pad: [Epx; 4] = res.placement_of(node).padding;
             let inner: RectEpx = RectEpx {
                 x: rect.x + pad[0] + border,
                 y: rect.y + pad[1] + border,
@@ -6676,12 +6687,13 @@ impl Runtime {
                 h: (rect.h - pad[1] - pad[3] - border * 2.0).max(Epx::ZERO),
             };
             let inner: RectEpx = crate::layout::document_view(page, res, node, inner);
-            let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+            let font_size: Epx = res.text_size(page, node);
             // The Document's `spacing=` is the room under its statics, as a
             // Column's is between its children; the room between blocks is
             // its text theme's.
             let spacing: Epx = res.length(page, node, PropKey::Spacing).unwrap_or(font_size * crate::document::SPACING_EM);
             let looks: crate::document::BlockLooks = view.looks;
+            let zoom: f32 = res.zoom_of(node);
             // The statics' bottom, from the top of the content: the layout
             // placed them moved up by the offset the resolve took.
             let placed_at: Epx = res.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
@@ -6718,7 +6730,7 @@ impl Runtime {
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
             if let Some(editing) = editing.as_deref_mut().filter(|editing| editing.is_reveal_owed) {
-                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).zoomed(zoom);
                 caret = Some(view.caret_row(&editing.text, &mut rows));
                 moves_by = rows.rows_height(editing.text.text(), std::mem::take(&mut editing.rows_to_move));
                 editing.is_reveal_owed = false;
@@ -6731,6 +6743,7 @@ impl Runtime {
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
                 folder: folder.as_deref(),
                 view_height: inner.h,
+                keeps_at: self.zooms.held_at().filter(|at| rect.contains(*at)).map_or(Epx::ZERO, |at| (at.y - inner.y).max(Epx::ZERO)),
                 scroll,
                 scrolls_past_end: res.bool(page, node, PropKey::ScrollPastEnd).unwrap_or(false),
                 text_top,
@@ -6754,7 +6767,7 @@ impl Runtime {
             // the blocks shown now, then the marks of its words.
             if let Some(editing) = editing.as_deref_mut() {
                 if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && !kept.asks.is_empty()) {
-                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h);
+                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).zoomed(zoom);
                     view.press_carets(&kept.asks, editing, &mut rows);
                     kept.asks.clear();
                 }
@@ -7117,7 +7130,9 @@ impl Runtime {
     /// (`text_theme Reader { h1 bold=false }`) in place of gogo's.
     #[cfg(feature = "markdown")]
     fn markdown_formats(&mut self, page: &Page, node: NodeId, theme: Option<&TextThemeDef>) -> crate::markdown::MarkdownFormats {
-        let font_size: Epx = self.resolved.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
+        // As written: its texts are multiplied when they are laid out
+        // (`RichStr::zoomed`), so a zoom writes none of them again.
+        let font_size: Epx = self.resolved.font_size_as_written(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
         let color: Color_Straight_Srgb_4xU8_RGBA = self.resolved.font_color(page, node).unwrap_or(crate::draw::DEFAULT_TEXT_COLOR);
         let mut formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(font_size, color);
         let Some(theme) = theme else { return formats };
@@ -8192,7 +8207,7 @@ impl Runtime {
                 Some(Value::VText { text, .. } | Value::VIdent(text)) => Some(text),
                 _ => None,
             };
-            let font_size: Option<Epx> = self.resolved.prop(page, run, PropKey::FontSize).and_then(|value| value.as_len());
+            let font_size: Option<Epx> = self.resolved.prop_as_written(page, run, PropKey::FontSize).and_then(|value| value.as_len());
             let is_on = |key: PropKey| self.resolved.prop(page, run, key) == Some(Value::VBool(true));
             let color_of = |key: PropKey| match self.resolved.prop(page, run, key) {
                 Some(Value::VColor(color)) => Some(color),
@@ -8281,21 +8296,24 @@ impl Runtime {
     /// A page with no box in a line reads each sentence's boxes, none.
     fn size_line_boxes(&self, page: &mut Page) {
         for index in 0..page.sentences.len() {
-            self.size_boxes(page, page.sentences[index].rich.index());
+            let sentence: &Sentence = &page.sentences[index];
+            self.size_boxes(page, sentence.rich.index(), self.resolved.zoom_of(sentence.label));
         }
         // Code's rich texts (`RichText::push_box`).
         for at in 0..page.box_labels.len() {
-            let owned: RichId = self.owned_rich.get(page.box_labels[at].index()).copied().unwrap_or(NO_RICH);
+            let label: NodeId = page.box_labels[at];
+            let owned: RichId = self.owned_rich.get(label.index()).copied().unwrap_or(NO_RICH);
             if owned != NO_RICH {
-                self.size_boxes(page, owned.index());
+                self.size_boxes(page, owned.index(), self.resolved.zoom_of(label));
             }
         }
     }
 
     /// Writes into the page's rich text `rich` the room each of its nodes'
     /// boxes took at the last layout (`size_line_boxes`). A picture's box
-    /// keeps its picture's size.
-    fn size_boxes(&self, page: &mut Page, rich: usize) {
+    /// keeps its picture's size. `zoom`: the Label's, which a text's boxes are
+    /// multiplied by (`RichStr::zoomed`).
+    fn size_boxes(&self, page: &mut Page, rich: usize, zoom: f32) {
         let count: usize = page.rich_texts.get(rich).map_or(0, |text| text.as_rich_str().boxes().len());
         for at in 0..count {
             let line_box: crate::rich::LineBox = page.rich_texts[rich].as_rich_str().boxes()[at];
@@ -8307,7 +8325,7 @@ impl Runtime {
             // left to place, which would keep the room it had.
             let room: crate::layout::BoxRoom = if self.resolved.gone(page, node) { crate::layout::BoxRoom::default() } else { self.retained_layout.box_room(node) };
             let line_box: &mut crate::rich::LineBox = &mut page.rich_texts[rich].boxes_mut()[at];
-            line_box.size = room.size;
+            line_box.size = room.size / zoom;
             line_box.is_centered = room.is_centered;
         }
     }
@@ -8399,11 +8417,11 @@ impl Runtime {
         let rect: RectEpx = *rects.get(label.index())?;
         let res: &Resolved = &self.resolved;
         let border: Epx = res.length(page, label, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
-        let pad: [Epx; 4] = res.placement[label].padding;
+        let pad: [Epx; 4] = res.placement_of(label).padding;
         let (halign, valign) = crate::draw::label_text_align(page, res, label);
         Some(ShownRich {
-            rich,
-            font_size: res.font_size(page, label).unwrap_or(crate::layout::DEFAULT_FONT_SIZE),
+            rich: rich.zoomed(res.zoom_of(label)),
+            font_size: res.text_size(page, label),
             rect: RectEpx::new(0.0, 0.0, rect.w.0, rect.h.0).inset(EdgesEpx::from_array(pad.map(|side| side + border))),
             halign,
             valign,
@@ -8852,6 +8870,10 @@ impl Runtime {
             are_rows_changed |= self.settle_windows(page);
         }
         self.resolve_retained(page);
+        let is_zoomed: bool = self.zooms.take_changed();
+        if is_zoomed {
+            crate::zoom::hold_places(self, page, rects);
+        }
         let pictures_serial: u64 = text.pictures_serial();
         if pictures_serial != self.pictures_serial {
             self.pictures_serial = pictures_serial;
@@ -8887,6 +8909,8 @@ impl Runtime {
         is_again |= self.menu.is_some() && self.scroll_to_menu_item(page, rects);
         is_again |= !self.row_reveals.is_empty() && self.reveal_rows(page, rects);
         is_again |= !self.rows_changed.is_empty() && self.bring_offsets_into_range(page, rects);
+        // What was under the mouse, in a box that zoomed.
+        is_again |= is_zoomed && crate::zoom::scroll_back(self, page, rects);
         if self.has_windows {
             self.read_window_views(page, rects);
             is_again |= self.settle_windows(page);
@@ -8934,6 +8958,7 @@ impl Runtime {
             None => self.retained_draw.run(page, &self.resolved, &self.resolve_changes, rects, draws),
         }
         self.find_surface_asks(page, rects);
+        self.zooms.rest();
         self.dirty = false;
     }
 
@@ -9007,9 +9032,10 @@ impl Runtime {
             if rect.w <= Epx(0.0) || rect.h <= Epx(0.0) || self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
                 continue;
             }
-            let is_current: bool = page.surface_list(node).is_some_and(|list| list.is_written && !list.is_stale && list.size == rect.size());
+            let zoom: f32 = self.resolved.zoom_of(node);
+            let is_current: bool = page.surface_list(node).is_some_and(|list| list.is_written && !list.is_stale && list.size == rect.size() && list.zoom == zoom);
             if !is_current && let Some(surface) = crate::surface::CommandSurface::of(page, node) {
-                self.surface_asks.push(crate::surface::SurfaceAsk { surface, width: rect.w, height: rect.h });
+                self.surface_asks.push(crate::surface::SurfaceAsk { surface, width: rect.w, height: rect.h, zoom });
             }
         }
     }
@@ -9679,6 +9705,7 @@ pub struct Resolved {
     /// Prop lanes an anim owns right now (GP40) — playing, or a held end
     /// pose. `when` writes and `transition` tweens yield to these.
     pub anim_owned_props: Vec<(NodeId, PropKey)>,
+    /// As the file and code write it: `placement_of` has it at its zoom.
     pub placement: Vec<Placement>,
     /// (node, prop) — later entries win.
     pub overrides: Vec<(NodeId, Prop)>,
@@ -9777,6 +9804,8 @@ pub struct Resolved {
     /// Where each `Run` that can be pressed sits, as the last frame laid
     /// its Label out (`TapPlace`). Empty on a page with none.
     pub tap_places: Vec<TapPlace>,
+    /// How much larger than its file writes it each node shows (`zoom=`).
+    pub(crate) zoom: crate::zoom::ZoomLook,
 }
 
 /// What a file's names stand for in a sentence Markdown's reader reads
@@ -10131,6 +10160,7 @@ impl Clone for Resolved {
         self.sel_handles = from.sel_handles;
         self.locale.clone_from(&from.locale);
         self.tap_places.clone_from(&from.tap_places);
+        self.zoom.clone_from(&from.zoom);
     }
 }
 
@@ -10204,6 +10234,7 @@ impl Resolved {
         self.composed = from.composed;
         self.sel_handles = from.sel_handles;
         self.tap_places.clone_from(&from.tap_places);
+        self.zoom.follow(&from.zoom, &changes.moved);
         let same_locale: bool = match (&self.locale, &from.locale) {
             (None, None) => true,
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -10257,6 +10288,7 @@ impl Resolved {
             && self.caret == from.caret
             && self.selection == from.selection
             && self.sel_handles == from.sel_handles
+            && self.zoom == from.zoom
     }
 
     /// How the scroll bars of `node` look now. `None`: it shows none, but
@@ -10347,6 +10379,12 @@ impl Resolved {
 
     /// What `prop` does, by the id of the node.
     pub(crate) fn prop_by_id(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
+        let shown: Value = self.prop_as_written(page, node, key)?;
+        Some(if self.zoom.is_none() { shown } else { self.zoom.value_at(node, key, shown) })
+    }
+
+    /// `prop`, a length as it is written, whatever zoom `node` shows at.
+    pub(crate) fn prop_as_written(&self, page: &Page, node: NodeId, key: PropKey) -> Option<Value> {
         #[cfg(test)]
         note_key_read(key);
         let raw = self
@@ -10626,9 +10664,19 @@ impl Resolved {
         page.kind_default(page.nodes[node].themed_kind(), key, self.variant).or_else(|| page.kind_default(Kind::Label, key, self.variant)).map(|v| shown_for_key(page, self.variant, v, key))
     }
 
-    /// `font_size=`: own, inherited, or the kind default.
+    /// `font_size=`: own, inherited, or the kind default, at `node`'s zoom.
     pub fn font_size(&self, page: &Page, node: NodeId) -> Option<Epx> {
+        Some(self.zoomed(node, self.font_size_as_written(page, node)?))
+    }
+
+    /// `font_size`, whatever zoom `node` shows at.
+    pub(crate) fn font_size_as_written(&self, page: &Page, node: NodeId) -> Option<Epx> {
         self.inherited(page, node, PropKey::FontSize)?.as_len()
+    }
+
+    /// `font_size`, or gogo's own size of a text where nothing writes one.
+    pub(crate) fn text_size(&self, page: &Page, node: NodeId) -> Epx {
+        self.font_size(page, node).unwrap_or_else(|| self.zoomed(node, crate::layout::DEFAULT_FONT_SIZE))
     }
 
     /// `font_color=`: own, inherited, or the kind default.
@@ -10805,6 +10853,16 @@ pub(crate) fn shown_for_key(page: &Page, variant: StrId, raw: Value, key: PropKe
 /// For code that holds `&Runtime` only (tests, `draw` self-checks); a
 /// frame takes `Runtime::resolve_retained`.
 pub fn resolve(page: &Page, rt: &Runtime) -> Resolved {
+    let mut r: Resolved = resolve_as_written(page, rt);
+    r.zoom = crate::zoom::fresh(page, &r, &rt.zooms, &rt.writes);
+    r
+}
+
+/// `resolve` with each length as it is written, whatever zoom it shows at.
+///
+/// Needed by a play, which writes the lengths it reads: read at a zoom, they
+/// would be multiplied twice.
+fn resolve_as_written(page: &Page, rt: &Runtime) -> Resolved {
     let mut r = resolve_ladder(page, rt);
     let mut touched: Vec<NodeId> = Vec::new();
     compose_anim(page, rt, &mut r, &mut touched);
@@ -10965,7 +11023,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -11607,6 +11665,10 @@ fn full_rebuild_needed(rt: &Runtime, r: &Resolved, n: usize) -> bool {
 /// 8. the tail's second half — the in-flight tweens and the anim layer;
 /// 9. `shown`, re-read for the reached and tail-touched nodes.
 fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
+    // Every length below is read, slid and kept as it is written: the zooms
+    // come back at the end, over what this resolve made.
+    let mut zoom: crate::zoom::ZoomLook = std::mem::take(&mut r.zoom);
+    let is_first: bool = !rt.retained.valid;
     // Before the changes are taken: a List's layout that changed flips a
     // state, and that flip is one of this resolve's changes.
     rt.follow_layouts(page);
@@ -12097,6 +12159,7 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         let easing = if pt.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(pt.easing)).unwrap_or(Easing::LINEAR) };
         rt.tweens.push(Tween { node: id, key: pt.key, from, to: target, elapsed: 0.0, duration: pt.duration, easing });
     }
+    let zooms_at_once: Vec<NodeId> = rt.instant_props.iter().filter(|(_, key, _)| *key == PropKey::Zoom).map(|(node, ..)| *node).collect();
     rt.instant_props.clear();
     rt.instant_rows.sort_unstable();
     // GP33: a driver target that moved re-arms the fraction glide by the
@@ -12232,6 +12295,11 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         moved.sort_unstable();
         moved.dedup();
     }
+    let frame = crate::zoom::ZoomFrame { is_rebuilt: full, is_tree_rebuilt: has_rebuilt_tree, is_first, shows: &rt.vis_seen, at_once: &zooms_at_once, moved: &rt.resolve_changes.moved };
+    if crate::zoom::settle(page, r, &mut rt.zooms, &mut zoom, frame) {
+        rt.resolve_changes.full = true;
+    }
+    r.zoom = zoom;
     // What the next resolve diffs against, and the scratch buffers back.
     rt.retained.valid = true;
     rt.retained.seen_arrangement = rt.arrangement;

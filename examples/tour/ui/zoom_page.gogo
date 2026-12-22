@@ -1,0 +1,17 @@
+// A list whose letters and rows get larger with Ctrl and the wheel. The page
+// writes the zoom (module `zoom` in `src/lib.rs`).
+uses "look.gogo"
+
+View zoomPage background=$back {
+    Row width=fill, height=fill {
+        List files width=240, height=fill, row_height=24, on:zoom=FilesZoomed {
+            repeat names as $name by $name {
+                ListItem row width=fill, padding_left=8 {
+                    Label text=$name, font_size=13, font_color=$ink, valign=center
+                }
+            }
+            empty { }
+        }
+        Label text="A list beside it stays as it is", font_color=$ink, halign=center, valign=center
+    }
+}

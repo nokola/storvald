@@ -1839,7 +1839,7 @@ impl EpxMeasure<'_> {
     /// Needed so a hit's places, a layout's boxes and a selection's letters
     /// all read the text where it is drawn.
     fn drawn<'s>(&'s self, e: &mut TextEngine, shown: ShownRich<'s>) -> DrawnRich<'s> {
-        let rich: RichInLabel<'s> = RichInLabel { rich: shown.rich, size: TextPx::from_epx(shown.font_size, self.px_per_epx), font: shown.font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let rich: RichInLabel<'s> = RichInLabel { rich: shown.rich, size: TextPx::from_epx(shown.font_size, self.px_per_epx), font: shown.font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: shown.rich.zoom() };
         let scale: f32 = self.px_per_epx.0;
         let (x, y, w, h): (f32, f32, f32, f32) = (shown.rect.x.0 * scale, shown.rect.y.0 * scale, shown.rect.w.0 * scale, shown.rect.h.0 * scale);
         let (max_w, box_w, halign): (Option<Px>, Px, u8) = text_shape_box(Px(w), shown.is_wrapped, shown.halign);
@@ -1886,13 +1886,13 @@ impl TextMeasure for EpxMeasure<'_> {
 
     fn first_baseline_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
-        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: rich.zoom() };
         e.first_baseline_rich(in_label, max_width.map(|w| w * self.px_per_epx)) / self.px_per_epx
     }
 
     fn measure_rich(&self, rich: RichStr<'_>, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx {
         let mut e = self.engine.borrow_mut();
-        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: rich.zoom() };
         e.measure_rich(in_label, max_width.map(|w| w * self.px_per_epx)) / self.px_per_epx
     }
 
@@ -1968,7 +1968,7 @@ impl TextMeasure for EpxMeasure<'_> {
 
     fn narrowest_wrap_rich(&self, rich: RichStr<'_>, font_size: Epx, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
-        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: 1.0 };
+        let in_label: RichInLabel<'_> = RichInLabel { rich, size: TextPx::from_epx(font_size, self.px_per_epx), font: font.or(self.font.as_deref()), px_per_epx: self.px_per_epx, scale: rich.zoom() };
         e.narrowest_wrap_rich(in_label) / self.px_per_epx
     }
 

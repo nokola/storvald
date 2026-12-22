@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 #[cfg(feature = "gpu")]
 use gogo_ui::page::{PropKey, Value};
+use gogo_ui::prop::{Key, PropValue, WriteAs};
 use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{RowAtTop, SavedLayout, CommandSurface, EventList, FontKey, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
 use crate::pages::{CodePicture, PageUi};
-use gogo_ui::{Epx, PointEpx, WholeSizePx};
+use gogo_ui::{Epx, PointEpx, WholeSizePx, ZoomBy};
 
 /// Distance one notch of a mouse wheel moves a scrolling box, in epx.
 const WHEEL_NOTCH_EPX: Epx = Epx(48.0);
@@ -68,6 +69,12 @@ impl PageUi {
     #[inline]
     pub fn set_font(&mut self, node: impl NodeName, key: &FontKey) {
         self.runtime.set_font(&mut self.page, node, key);
+    }
+
+    /// Writes a property on every strip of tabs that the Dock `dock` makes, the
+    /// ones made later too (`Runtime::set_dock_strips`).
+    pub fn set_dock_strips<T: PropValue>(&mut self, dock: impl NodeName, key: Key<T>, value: impl WriteAs<T>) {
+        self.runtime.set_dock_strips(&self.page, dock, key, value);
     }
 
     /// Takes `set_font` back: `node` shows its text in the font its
@@ -919,6 +926,19 @@ impl PageUi {
         }
         // A press here would be this page's: so is the turn.
         self.hit(at).map(|_| events)
+    }
+
+    /// The person zooms with the mouse at `at`: the box there with an `on:zoom=`
+    /// line hears it (`gogo_ui::Input::zoom`).
+    ///
+    /// Returns its events; `None` where no box of the page zooms.
+    pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> Option<EventList> {
+        if !self.kept.is_laid_out() || self.screen.is_some_and(|screen| !screen.contains(at)) {
+            return None;
+        }
+        let on_page: PointEpx = self.to_page(at);
+        let events: EventList = self.input.zoom(&self.page, &mut self.runtime, self.kept.frame(), on_page, by);
+        (!events.is_empty()).then_some(events)
     }
 
     /// The wheel while a `Menu` or the list of a `DropDown` is open on this

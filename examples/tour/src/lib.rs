@@ -52,6 +52,8 @@ pub struct AppState {
     /// open on it.
     pub desk_layout: turbodot::gogo::SavedLayout,
     pub desk_notes: Vec<String>,
+    /// How large the person made the list of the zoom page.
+    pub files_zoom: Option<f32>,
 }
 
 /// Shortest time between two saves of a drawing that keeps changing.
@@ -503,6 +505,37 @@ pub mod downloads {
                     self.song_percent = (self.song_percent + 25).min(100);
                     host.ui.set_item(NAMES.rows, &download("song.mp3", self.song_percent)).expect("a file and a percent");
                 }
+            }
+        }
+    }
+}
+
+/// Recipe "How do I let people zoom a list or a text with Ctrl and the
+/// wheel?": a list of files (`ui/zoom_page.gogo`).
+pub mod zoom {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::zoom_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct ZoomPage;
+
+    impl Page<AppState> for ZoomPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn show(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_items(NAMES.names, &(1..=100).map(|at| Item::Value(ItemValue::Str(format!("notes_{at}.md")))).collect::<Vec<Item>>()).expect("each name once");
+            if let Some(zoom) = host.app.files_zoom {
+                host.ui.runtime.set_prop_instant(NAMES.files, prop::ZOOM, zoom);
+            }
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            if let (Handler::FilesZoomed, EventKind::Zoom { to, .. }) = (event.handler, event.kind) {
+                host.ui.runtime.set_prop(NAMES.files, prop::ZOOM, to);
+                host.app.files_zoom = Some(to);
             }
         }
     }
@@ -2067,6 +2100,7 @@ mod tests {
     use crate::welcome::WelcomePage;
     use crate::ui::{LampAnim, LampNames, OptionSwitchArrangement, OptionSwitchNames};
     use crate::world::{TURN_RAD_PER_COUNT, WorldPage};
+    use crate::zoom::ZoomPage;
 
     const HOME: ui::home_page::Names = ui::home_page::NAMES;
     const WELCOME: ui::welcome_page::Names = ui::welcome_page::NAMES;
@@ -4393,5 +4427,41 @@ mod tests {
         let item: PointEpx = program.ui().layout().expect("laid out").rect(DESK.open_all).center();
         program.hover(item);
         assert!(program.ui().runtime.has(DESK.open_all, turbodot::gogo::runtime::FOCUSED));
+    }
+
+    /// Ctrl and the wheel over the list make it larger, its rows too, and
+    /// Ctrl+0 brings the size its file writes back. The page opens again as it
+    /// was left.
+    #[test]
+    fn a_list_zooms_with_the_wheel() {
+        const ZOOM: ui::zoom_page::Names = ui::zoom_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(ZoomPage);
+        let_the_slides_end(&mut program);
+        let row_height = |program: &mut Program<AppState>| -> f32 {
+            for _ in 0..20 {
+                frame(program, 0.016);
+            }
+            let mut height: f32 = 0.0;
+            program.with_page::<ZoomPage>(|_, host| {
+                let row = host.ui.rows(ZOOM.names)[0];
+                height = host.ui.layout().expect("laid out").rect(ZOOM.names.at(row).root).h.0;
+            });
+            height
+        };
+        assert_eq!(row_height(&mut program), 24.0);
+        let on_the_list: PointEpx = PointEpx::new(100.0, 200.0);
+        assert!(program.wheel(on_the_list, 1.0, Mods::CTRL));
+        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "a tenth higher");
+        program.wheel(PointEpx::new(400.0, 200.0), 1.0, Mods::CTRL);
+        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "beside the list nothing zooms");
+        program.back();
+        let_the_slides_end(&mut program);
+        program.go(ZoomPage);
+        let_the_slides_end(&mut program);
+        assert!((row_height(&mut program) - 26.4).abs() < 0.01, "as it was left");
+        program.hover(on_the_list);
+        program.key(Key::Char('0'), Mods::CTRL);
+        assert_eq!(row_height(&mut program), 24.0);
     }
 }

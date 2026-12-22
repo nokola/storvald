@@ -3232,6 +3232,27 @@ mod tests {
         assert!(program.ui().scroll_of(STACKED.list).y > Epx(0.0), "the list over the child page moved");
     }
 
+    /// A child page in a zoomed box is larger with it: laid out at the box's
+    /// zoom, and a press lands on its button where it shows.
+    ///
+    /// Needed because the page in the box has a layout of its own, which knows
+    /// nothing of the page around it.
+    #[test]
+    fn a_child_page_zooms_with_its_box() {
+        let mut program: Program<AppState> = stacked();
+        let button = |program: &Program<AppState>| program.child_page_ui(STACKED.child_box).expect("the child page").layout().expect("laid out").rect(dropped_page::NAMES.got_it);
+        let was: RectEpx = button(&program);
+        program.ui_mut().runtime.set_prop_instant(STACKED.child_box, prop::ZOOM, 2.0);
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let is: RectEpx = button(&program);
+        // A pixel: the engine measures letters in whole ones.
+        assert!((is.w - was.w * 2.0).abs() <= Epx(1.0) && (is.h - was.h * 2.0).abs() <= Epx(1.0), "{is:?}, {was:?}");
+        assert!(program.touch_finger(Phase::Down, is.center(), 2.0, 1));
+        assert!(program.touch_finger(Phase::Up, is.center(), 2.05, 1));
+        assert_eq!(program.app().page_log, ["part pressed"]);
+    }
+
     /// `Nav::remove_child_page` takes a child page out of its box and frees
     /// it: the page hears `left`, is no longer alive or drawn, and a
     /// press where it was is its parent page's. A box with no child page:

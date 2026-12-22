@@ -124,16 +124,18 @@ pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId
         offset.y = view.scroll;
     }
     let has_bar = |is_on: bool, range: Epx, length: Epx| is_on && length > Epx::ZERO && (range > LEAST_RANGE_EPX || is_always);
-    let thick = |across: Epx| if is_thin || across < THICK_BAR_FROM_EPX { THIN_BAR_EPX } else { SCROLL_BAR_EPX };
+    let zoom: f32 = res.zoom_of(id);
+    let is_low = |across: Epx| across < THICK_BAR_FROM_EPX * zoom;
+    let thick = |across: Epx| if is_thin || is_low(across) { THIN_BAR_EPX * zoom } else { SCROLL_BAR_EPX * zoom };
     let (has_sideways, has_down): (bool, bool) = (has_bar(scrolls.0, range[0], rect.w), has_bar(scrolls.1, range[1], rect.h));
     let (low, wide): (Epx, Epx) = (thick(rect.h), thick(rect.w));
-    let is_over_strip = |across: Epx| across < THICK_BAR_FROM_EPX && !crate::layout::holds_lane(res, page, id);
+    let is_over_strip = |across: Epx| is_low(across) && !crate::layout::holds_lane(res, page, id);
     let is_top: bool = has_sideways && is_at_top(page, res, id);
     let is_left: bool = has_down && is_at_left(page, res, id);
     // Along a track `length` long, of a box that shows `view` of its
     // content: where the grabber starts and how long it is.
     let grab = |length: Epx, view: Epx, range: Epx, offset: Epx| -> (Epx, Epx) {
-        let own: Epx = length.scaled_by(view, view + range).max(SHORTEST_GRABBER_EPX).min(length);
+        let own: Epx = length.scaled_by(view, view + range).max(SHORTEST_GRABBER_EPX * zoom).min(length);
         ((length - own) * if range > Epx::ZERO { (offset / range).clamp(0.0, 1.0) } else { 0.0 }, own)
     };
     let sideways: Option<Bar> = has_sideways.then(|| {
@@ -155,10 +157,10 @@ pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId
 /// Whether `at` is as near an edge of `rect` as a bar there is thick.
 ///
 /// Needed before `bars_of`, which asks every child of the box: the mouse
-/// is nearly always elsewhere.
-pub(crate) fn is_by_an_edge(rect: RectEpx, at: PointEpx) -> bool {
+/// is nearly always elsewhere. `zoom`: the box's (`Resolved::zoom_of`).
+pub(crate) fn is_by_an_edge(rect: RectEpx, zoom: f32, at: PointEpx) -> bool {
     let (x, y): (Epx, Epx) = ((at.x - rect.x).min(rect.right() - at.x), (at.y - rect.y).min(rect.bottom() - at.y));
-    rect.contains(at) && x.min(y) <= SCROLL_BAR_EPX
+    rect.contains(at) && x.min(y) <= SCROLL_BAR_EPX * zoom
 }
 
 /// The bar the mouse is on.

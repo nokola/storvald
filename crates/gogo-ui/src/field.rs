@@ -14,7 +14,7 @@
 //! from that list: none of them lays the text out again.
 
 use crate::draw::{Draw, TextAlign, push_shown};
-use crate::layout::{DEFAULT_FONT_SIZE, INPUT_HEIGHT, TextMeasure};
+use crate::layout::{INPUT_HEIGHT, TextMeasure};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, KeyId, Kind, NO_KEY, NO_STR, NodeId, Page, PropKey, StrId, Value};
 use crate::prop::ClipText;
 use crate::runtime::Resolved;
@@ -76,12 +76,12 @@ pub(crate) fn is_multiline(page: &Page, res: &Resolved, node: NodeId) -> bool {
 }
 
 /// The room above and below the words of an Input of many lines, whose
-/// lines are `line` tall.
+/// lines are `line` tall, at `zoom`.
 ///
 /// Needed so a field with one line is as tall as an Input of one line, and
 /// its words sit in the same place: a page can turn one into the other.
-pub(crate) fn field_pad(line: Epx) -> Epx {
-    ((INPUT_HEIGHT - line) / 2.0).max(FIELD_PAD_LEAST)
+pub(crate) fn field_pad(line: Epx, zoom: f32) -> Epx {
+    ((INPUT_HEIGHT * zoom - line) / 2.0).max(FIELD_PAD_LEAST * zoom)
 }
 
 /// The words of the Input `node` as it shows them.
@@ -98,6 +98,8 @@ pub(crate) struct FieldView {
     pub(crate) node: NodeId,
     /// The words the rest is of.
     text: String,
+    /// How much larger than its file writes it the field shows.
+    zoom: f32,
     font_size: Epx,
     font: StrId,
     /// `TextMeasure::identity` at the lay-out.
@@ -118,7 +120,7 @@ pub(crate) struct FieldView {
 
 impl FieldView {
     pub(crate) fn new(node: NodeId) -> FieldView {
-        FieldView { node, text: String::new(), font_size: Epx::ZERO, font: NO_STR, identity: 0, words: RectEpx::default(), laid: CaretPlaces::default(), scroll: Epx::ZERO, range: Epx::ZERO, caret: None, is_moved: false }
+        FieldView { node, text: String::new(), zoom: 1.0, font_size: Epx::ZERO, font: NO_STR, identity: 0, words: RectEpx::default(), laid: CaretPlaces::default(), scroll: Epx::ZERO, range: Epx::ZERO, caret: None, is_moved: false }
     }
 
     /// Reads where the letters of the field are, which is at `rect` now,
@@ -134,12 +136,14 @@ impl FieldView {
         let node: NodeId = self.node;
         let (text_id, key) = shown_text(page, res, node);
         let text: &str = crate::locale::display(page, res.locale.as_deref(), text_id, key);
-        let font_size: Epx = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
+        let font_size: Epx = res.text_size(page, node);
+        let zoom: f32 = res.zoom_of(node);
         let font: StrId = res.font(page, node).unwrap_or(NO_STR);
         let font_name: Option<&str> = (font != NO_STR).then(|| page.str(font));
         let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
-        let pad: Epx = field_pad(measure.measure("", font_size, None, font_name).h);
-        let inner: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: rect.w, h: rect.h }.inset(EdgesEpx::from_array(res.placement[node].padding.map(|side| side + border))).inset(EdgesEpx { left: FIELD_SIDE, top: pad, right: FIELD_SIDE, bottom: pad });
+        let pad: Epx = field_pad(measure.measure("", font_size, None, font_name).h, zoom);
+        let side: Epx = FIELD_SIDE * zoom;
+        let inner: RectEpx = RectEpx { x: Epx::ZERO, y: Epx::ZERO, w: rect.w, h: rect.h }.inset(EdgesEpx::from_array(res.placement_of(node).padding.map(|side| side + border))).inset(EdgesEpx { left: side, top: pad, right: side, bottom: pad });
         let words: RectEpx = RectEpx { w: inner.w.max(Epx::ZERO), h: inner.h.max(Epx::ZERO), ..inner };
         let identity: u64 = measure.identity();
         let is_text_new: bool = self.laid.places.is_empty() || self.text != text || self.font_size != font_size || self.font != font || self.identity != identity || self.words.w != words.w;
@@ -150,6 +154,9 @@ impl FieldView {
             self.laid.clear();
             measure.caret_places(text, font_size, words.w, font_name, &mut self.laid);
         }
+        // The same lines stay in view as the field is zoomed.
+        self.scroll *= zoom / self.zoom;
+        self.zoom = zoom;
         let is_room_new: bool = self.words != words;
         self.words = words;
         let tall: Epx = self.laid.pitch * (self.laid.line_count() - 1) as f32 + self.laid.line_height;
@@ -204,7 +211,7 @@ impl FieldView {
     pub(crate) fn caret_rect(&self, index: usize) -> RectEpx {
         let place: CaretPlace = self.place(index);
         let origin: PointEpx = self.origin();
-        RectEpx { x: origin.x + place.x.min(self.words.w), y: origin.y + self.laid.pitch * place.line as f32, w: CARET_WIDTH, h: self.laid.line_height }
+        RectEpx { x: origin.x + place.x.min(self.words.w), y: origin.y + self.laid.pitch * place.line as f32, w: CARET_WIDTH * self.zoom, h: self.laid.line_height }
     }
 
     /// The letter a press at `at`, from the field's top left, puts the
@@ -352,7 +359,8 @@ pub(crate) fn push_draws(page: &Page, res: &Resolved, view: &FieldView, rect: Re
     if let Some((_, index)) = res.caret.filter(|(field, _)| *field == node) {
         // Under the letters being composed, as in a Document.
         if let Some((_, lo, hi)) = res.composed.filter(|(field, _, _)| *field == node) {
-            view.marks(lo as usize, hi as usize, |mark| push_shown(out, Draw::Quad { rect: on_page(RectEpx { y: mark.bottom() - COMPOSED_LINE, h: COMPOSED_LINE, ..mark }), color: ink, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border }));
+            let line: Epx = COMPOSED_LINE * view.zoom;
+            view.marks(lo as usize, hi as usize, |mark| push_shown(out, Draw::Quad { rect: on_page(RectEpx { y: mark.bottom() - line, h: line, ..mark }), color: ink, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border }));
         }
         push_shown(out, Draw::Quad { rect: on_page(view.caret_rect(index as usize)), color: ink, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
     }

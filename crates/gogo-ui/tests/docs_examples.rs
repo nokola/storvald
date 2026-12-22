@@ -54,13 +54,15 @@
 // host program shows Markdown (`markdown`).
 #![cfg(feature = "markdown")]
 
-use gogo_ui::{Diagnostic, Severity, compile};
+use gogo_ui::{CompileOptions, Diagnostic, Page, Severity, compile, compile_file_with};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The host program the docs' Rust examples of gogo are cut from.
 #[path = "../../../docs/examples/host_tour.rs"]
 mod host_tour;
+
+mod zoom_kit;
 
 /// The two programs a `rust` example is cut from, from the repository's
 /// root: gogo with a host of one's own, and a TurboDot program.
@@ -280,6 +282,17 @@ fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The `.gogo` files in `dir` and the folders in it.
+fn gogo_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for path in fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            gogo_files(&path, out);
+        } else if path.extension().is_some_and(|x| x == "gogo") {
+            out.push(path);
+        }
+    }
+}
+
 /// The Markdown files whose examples are checked, each with its name for
 /// messages and whether a fence with no tag counts as gogo there.
 fn checked_files() -> Vec<(PathBuf, String)> {
@@ -404,15 +417,6 @@ fn the_host_tour_runs() {
 /// project, and the snippets above lean on the theme being right.
 #[test]
 fn the_example_project_compiles() {
-    fn gogo_files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for path in fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten().map(|e| e.path()) {
-            if path.is_dir() {
-                gogo_files(&path, out);
-            } else if path.extension().is_some_and(|x| x == "gogo") {
-                out.push(path);
-            }
-        }
-    }
     let dir: PathBuf = repo_root().join("docs/examples");
     let mut files: Vec<PathBuf> = Vec::new();
     gogo_files(&dir, &mut files);
@@ -426,6 +430,76 @@ fn the_example_project_compiles() {
         }
     }
     assert!(failures.is_empty(), "example files that do not compile:\n\n{}\n", failures.join("\n\n"));
+}
+
+/// Every page of the docs, the examples and Storvald at `zoom=2` draws what it
+/// draws as written in half the window, twice as large (`zoom_kit`).
+///
+/// Needed because a length read past `Resolved::prop` or
+/// `Resolved::placement_of` stays small in a zoomed box, and each kind of box
+/// has lengths of its own.
+///
+/// Not an `AdBanner`: its room is an ad's, whatever the page's zoom.
+#[test]
+fn every_page_zooms() {
+    let root: PathBuf = repo_root();
+    let mut pages: Vec<(String, Box<dyn Fn() -> Option<Page> + Send>)> = Vec::new();
+    for (path, rel) in checked_files() {
+        let text: String = fs::read_to_string(&path).expect("a docs file");
+        for fence in fences(&text) {
+            if fence.words.iter().map(String::as_str).eq(["gogo"]) {
+                let body: String = fence.body.clone();
+                pages.push((format!("{rel}:{}", fence.line), Box::new(move || Some(compile(&check_whole(&body).0, &load_example_file).page))));
+            }
+        }
+    }
+    for dir in ["docs/examples", "docs/design/examples", "examples", "perf/ui", "crates/storvald/ui"] {
+        let mut files: Vec<PathBuf> = Vec::new();
+        gogo_files(&root.join(dir), &mut files);
+        for path in files {
+            let name: String = path.strip_prefix(&root).expect("in the repository").display().to_string();
+            pages.push((
+                name,
+                Box::new(move || {
+                    let compiled = compile_file_with(&path, CompileOptions::default()).ok()?;
+                    (!gogo_ui::has_errors(&compiled.diags)).then_some(compiled.page)
+                }),
+            ));
+        }
+    }
+    let count: usize = pages.len();
+    // A thread a part: a thousand pages, each laid out sixty times.
+    let threads: usize = std::thread::available_parallelism().map_or(4, |count| count.get()).min(8);
+    let mut parts: Vec<Vec<(String, Box<dyn Fn() -> Option<Page> + Send>)>> = (0..threads).map(|_| Vec::new()).collect();
+    for (at, page) in pages.into_iter().enumerate() {
+        parts[at % threads].push(page);
+    }
+    let found: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+        let running: Vec<_> = parts
+            .into_iter()
+            .map(|part| {
+                scope.spawn(move || {
+                    let (mut compared, mut found): (usize, Vec<String>) = (0, Vec::new());
+                    for (name, make) in part {
+                        let (Some(page), Some(same)) = (make(), make()) else { continue };
+                        if page.nodes.is_empty() || page.nodes.iter().any(|node| node.kind == gogo_ui::Kind::AdBanner) {
+                            continue;
+                        }
+                        compared += 1;
+                        found.extend(zoom_kit::differences(page, same, 8, 3).into_iter().take(1).map(|line| format!("{name}, {line}")));
+                    }
+                    (compared, found)
+                })
+            })
+            .collect();
+        running.into_iter().map(|part| part.join().expect("a part of the pages")).collect()
+    });
+    let compared: usize = found.iter().map(|(compared, _)| compared).sum();
+    let mut found: Vec<String> = found.into_iter().flat_map(|(_, found)| found).collect();
+    found.sort();
+    println!("{compared} of {count} pages compared");
+    assert!(found.is_empty(), "{} of {compared} pages do not zoom:\n\n{}\n", found.len(), found.join("\n"));
+    assert!(compared >= 380, "only {compared} pages were compared: did a folder move?");
 }
 
 /// The helpers above are run on inputs with known answers.

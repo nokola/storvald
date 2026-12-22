@@ -218,10 +218,12 @@ impl Runtime {
         let picked: Option<NodeId> = self.picked_row(page, info.list);
         let (Some(whole), Some(own)) = (rects.first(), rects.get(info.node.index())) else { return };
         let bounds: RectEpx = whole.inset(self.resolved.safe);
-        let [_, over, _, under]: [Epx; 4] = self.resolved.placement[info.list].padding;
+        let [_, over, _, under]: [Epx; 4] = self.resolved.placement_of(info.list).padding;
         let room: Epx = (bounds.bottom() - own.bottom()).max(own.y - bounds.y) - over - under;
-        self.set_prop_raw(info.list, PropKey::MinWidth, own.w);
-        self.set_prop_raw(info.scroll, PropKey::MaxHeight, room.max(Epx::ZERO));
+        // Written as a file writes them: the list shows them at its zoom.
+        let (list_zoom, scroll_zoom): (f32, f32) = (self.resolved.zoom_of(info.list), self.resolved.zoom_of(info.scroll));
+        self.set_prop_raw(info.list, PropKey::MinWidth, own.w / list_zoom);
+        self.set_prop_raw(info.scroll, PropKey::MaxHeight, room.max(Epx::ZERO) / scroll_zoom);
         self.show_menu(OpenedMenu::of_drop_down(info));
         self.set_menu_item(picked.unwrap_or(NO_NODE));
         self.reveal_menu_item();

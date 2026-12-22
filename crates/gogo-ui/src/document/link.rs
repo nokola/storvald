@@ -52,7 +52,7 @@ impl DocumentView {
         let point: PointEpx = self.text_point(point);
         let shown = self.shown.iter().find(|shown| shown.words.contains(point))?;
         let written: &RichText = rich_texts.get(shown.rich.index())?;
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str(), font_size: self.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(self.measure.zoom), font_size: self.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font };
         // The nearer side of a letter: the point is on the letter after it, or
         // on the one before it.
         let side: usize = text.rich_index_at(rich, point);

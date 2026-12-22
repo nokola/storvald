@@ -44,7 +44,7 @@ use crate::screen::{EdgesEpx, Screen, ScreenReadings, ScreenService, SizeEpx};
 use crate::start_options::{DrawWith, Shot, StartOptions};
 use crate::title_bar;
 use crate::window_color;
-use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx};
+use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx, ZoomBy};
 
 /// How far a touchpad's scroll goes for one notch of a mouse wheel.
 ///
@@ -3564,6 +3564,16 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                         self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
                         self.after_program_input();
                     }
+                }
+            }
+            // Two fingers on a Mac's touchpad. Windows says it as Ctrl and the
+            // wheel.
+            WindowEvent::PinchGesture { delta, .. } if !consumed && delta.is_finite() => {
+                let at: PointEpx = self.cursor / self.px_per_epx();
+                let by: ZoomBy = ZoomBy::Notches(gogo_ui::zoom::notches_of(1.0 + delta as f32));
+                if !self.ui.program.is_mouse_captured() && self.ui.program.zoom(at, by) {
+                    self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+                    self.after_program_input();
                 }
             }
             WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right | MouseButton::Middle), .. } => {

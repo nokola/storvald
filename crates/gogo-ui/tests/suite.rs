@@ -152,6 +152,7 @@ mod widget_code;
 mod widget_keys;
 mod widget_screen_pose;
 mod written_names;
+mod zoom;
 
 /// Every `.rs` file in `tests/` is a module of this program or a test
 /// program of its own in `Cargo.toml`.

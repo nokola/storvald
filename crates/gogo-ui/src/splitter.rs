@@ -102,15 +102,15 @@ fn length_of(placement: &Placement, is_sideways: bool) -> Len {
 
 /// The least and the most size of `pane`, a pane beside a Splitter.
 pub(crate) fn limits_of(page: &Page, res: &Resolved, pane: NodeId, is_sideways: bool) -> (Epx, Option<Epx>) {
-    let placement: &Placement = &res.placement[pane];
+    let placement: &Placement = res.placement_of(pane);
     let (least, most): (Epx, Option<Epx>) = if is_sideways { (placement.min_width, placement.max_width) } else { (placement.min_height, placement.max_height) };
     if least > Epx::ZERO {
         return (least, most);
     }
     // A pane the file itself makes smaller may be that small.
     match length_of(&page.nodes[pane].placement, is_sideways) {
-        Len::Exact(written) => (LEAST_PANE_EPX.min(written), most),
-        _ => (LEAST_PANE_EPX, most),
+        Len::Exact(written) => (res.zoomed(pane, LEAST_PANE_EPX.min(written)), most),
+        _ => (res.zoomed(pane, LEAST_PANE_EPX), most),
     }
 }
 
@@ -159,6 +159,8 @@ pub(crate) struct Panes {
     share_of_epx: f32,
     /// The stack holds a `fill` box beside these two.
     has_other_share: bool,
+    /// What each pane's size as written is multiplied by (`zoom=`).
+    zooms: [f32; 2],
 }
 
 impl Panes {
@@ -173,7 +175,7 @@ impl Panes {
         let mut weight: f32 = 0.0;
         let mut shared: Epx = Epx::ZERO;
         for (side, pane) in both.into_iter().enumerate() {
-            match length_of(&res.placement[pane], is_sideways) {
+            match length_of(res.placement_of(pane), is_sideways) {
                 Len::Exact(_) => is_number[side] = true,
                 Len::Fill(share) => {
                     weight += share;
@@ -189,7 +191,7 @@ impl Panes {
                 continue;
             }
             let node = &page.nodes[other];
-            let share: f32 = match length_of(&res.placement[other], is_sideways) {
+            let share: f32 = match length_of(res.placement_of(other), is_sideways) {
                 _ if node.kind == Kind::Gap => if node.gap_fill { node.gap } else { 0.0 },
                 Len::Fill(share) | Len::Hug(share) => share,
                 _ => 0.0,
@@ -218,6 +220,7 @@ impl Panes {
             is_number,
             share_of_epx: if shared > Epx::ZERO { weight / shared.0 } else { 1.0 },
             has_other_share,
+            zooms: both.map(|pane| res.zoom_of(pane)),
         })
     }
 
@@ -260,9 +263,10 @@ impl Panes {
 
     /// What `on:edit=` and `on:change=` carry with the first pane at
     /// `before`: the size of the pane whose size is a number, or of the
-    /// first one between two `fill` panes.
+    /// first one between two `fill` panes. As the file writes it, whatever
+    /// zoom the pane shows at.
     pub fn reported(&self, before: Epx) -> Epx {
-        if !self.is_number[0] && self.is_number[1] { self.sizes[0] + self.sizes[1] - before } else { before }
+        if !self.is_number[0] && self.is_number[1] { (self.sizes[0] + self.sizes[1] - before) / self.zooms[1] } else { before / self.zooms[0] }
     }
 
     /// Whether a step of the bar writes the pane at `side` (0 before, 1
@@ -277,7 +281,7 @@ impl Panes {
         let sizes: [Epx; 2] = [before, self.sizes[0] + self.sizes[1] - before];
         for (side, pane) in [self.split.before, self.split.after].into_iter().enumerate() {
             if self.is_written(side) {
-                let size: Sizing = if self.is_number[side] { Sizing::Exact(sizes[side]) } else { Sizing::Fill(sizes[side].0 * self.share_of_epx) };
+                let size: Sizing = if self.is_number[side] { Sizing::Exact(sizes[side] / self.zooms[side]) } else { Sizing::Fill(sizes[side].0 * self.share_of_epx) };
                 rt.write_pane_size(pane, size_key(self.is_sideways), size.into_value());
             }
         }

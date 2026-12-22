@@ -891,6 +891,22 @@ fn a_pane_splits_a_group() {
     assert_eq!(fx.rect_of(b).h.0 - fx.rect("files").h.0, 100.0);
 }
 
+/// What code writes on a Dock's strips, a zoom, is on each: on one made by a
+/// drop too, from its first frame.
+#[test]
+fn every_strip_has_what_code_wrote_on_them() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    let dock: NodeId = fx.id("work");
+    fx.rt.set_dock_strips(&fx.page, dock, gogo_ui::prop::ZOOM, 2.0);
+    (0..12).for_each(|_| fx.frame());
+    assert_eq!((fx.rect_of(a).y.0, fx.rect("files").y.0, fx.rect("outline").y.0), (60.0, 60.0, 60.0), "every strip is 30 high, twice");
+    fx.drag(tab_center(&fx, b), (680.0, 200.0));
+    fx.frame();
+    assert_eq!(fx.rect_of(b).y.0, 60.0, "a group made by the drop");
+    assert!(fx.rect_of(b).x > fx.rect_of(a).x);
+}
+
 /// A pane dropped at the Dock's own edge lies beside everything, a third of
 /// it wide.
 #[test]

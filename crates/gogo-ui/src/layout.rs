@@ -258,7 +258,7 @@ pub trait TextMeasure {
 /// Needed by a host that shows the banner: it sits where layout measured
 /// it (`TextMeasure::ad_banner_size` is the size of this rectangle).
 pub fn ad_banner_rect(page: &Page, res: &Resolved, node: NodeId, rect: RectEpx) -> RectEpx {
-    let placement: &Placement = &res.placement[node];
+    let placement: &Placement = res.placement_of(node);
     let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
     let safe: [Epx; 4] = res.safe.to_array();
     let mut inset: [Epx; 4] = placement.padding;
@@ -347,6 +347,7 @@ impl FixedAdvance {
         let advance: Epx = font_size * 0.55;
         let line_h: Epx = font_size * 1.25;
         let line_boxes: &[LineBox] = rich.boxes();
+        let picture_size = |line_box: &LineBox| crate::rich::picture_box_size(&LineBox { size: line_box.size * rich.zoom(), ..*line_box }, max_width);
         // Each box's number, line and left; each line's height.
         let mut placed: Vec<(usize, usize, Epx)> = Vec::new();
         let mut heights: Vec<Epx> = vec![line_h];
@@ -360,7 +361,7 @@ impl FixedAdvance {
                 match found {
                     Some(index) => {
                         word_boxes.push((index, w));
-                        w += crate::rich::picture_box_size(&line_boxes[index], max_width).w;
+                        w += picture_size(&line_boxes[index]).w;
                     }
                     None => w += advance,
                 }
@@ -373,7 +374,7 @@ impl FixedAdvance {
                 left = Epx::ZERO;
             }
             for (index, x) in word_boxes {
-                heights[line] = heights[line].max(crate::rich::picture_box_size(&line_boxes[index], max_width).h);
+                heights[line] = heights[line].max(picture_size(&line_boxes[index]).h);
                 placed.push((index, line, left + x));
             }
             line_w = left + w;
@@ -382,7 +383,7 @@ impl FixedAdvance {
         widest = widest.max(line_w);
         if let Some(boxes) = boxes {
             for (index, on_line, x) in placed {
-                let line_box: LineBox = line_boxes[index];
+                let line_box: LineBox = LineBox { size: line_boxes[index].size * rich.zoom(), ..line_boxes[index] };
                 // A picture's box and a task's hold no node to place.
                 if !line_box.is_node() {
                     continue;
@@ -417,7 +418,7 @@ impl TextMeasure for FixedAdvance {
             let w: Epx = word
                 .char_indices()
                 .map(|(offset, letter)| match (letter == '\u{FFFC}').then(|| rich.boxes().iter().find(|line_box| line_box.at as usize == word_start + offset)).flatten() {
-                    Some(line_box) => line_box.size.w,
+                    Some(line_box) => line_box.size.w * rich.zoom(),
                     None => font_size * 0.55,
                 })
                 .fold(Epx::ZERO, |sum, w| sum + w);
@@ -881,6 +882,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::Layout
                 | PropKey::Level
                 | PropKey::Indent
+                | PropKey::Zoom
         )
 }
 
@@ -1117,8 +1119,15 @@ impl<'a> Lay<'a> {
         laying_kind(self.page, self.res, id)
     }
 
+    #[inline]
     fn placement(&self, id: NodeId) -> &Placement {
-        &self.res.placement[id]
+        self.res.placement_of(id)
+    }
+
+    /// `Resolved::zoomed`: a length gogo has of its own in `id`.
+    #[inline]
+    fn own(&self, id: NodeId, length: Epx) -> Epx {
+        self.res.zoomed(id, length)
     }
 
     fn gone(&self, id: NodeId) -> bool {
@@ -1183,7 +1192,7 @@ impl<'a> Lay<'a> {
     }
 
     fn font_size(&self, id: NodeId) -> Epx {
-        self.res.font_size(self.page, id).unwrap_or(DEFAULT_FONT_SIZE)
+        self.res.text_size(self.page, id)
     }
 
     /// The string the node shows — in the runtime's language, so a keyed
@@ -1723,13 +1732,14 @@ impl<'a> Lay<'a> {
         };
         // A task's Check keeps its box's own size and middle
         // (`RichText::push_task`): the text theme's, not the Check's.
+        let zoom: f32 = rich.zoom();
         for line_box in filled.iter_mut().filter(|line_box| line_box.is_node() && line_box.task.is_none()) {
             line_box.is_centered = self.placement(line_box.node).valign == Align::Center;
             line_box.size = if self.gone(line_box.node) {
                 SizeEpx::ZERO
             } else {
                 let (w, h) = self.child_extent(line_box.node, None);
-                SizeEpx { w, h }
+                SizeEpx { w: w / zoom, h: h / zoom }
             };
         }
         filled
@@ -1742,6 +1752,7 @@ impl<'a> Lay<'a> {
     /// carry the rich text's code.
     #[inline(never)]
     fn measure_rich(&self, id: NodeId, rich: RichStr<'_>, bound: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        let rich: RichStr<'_> = rich.zoomed(self.res.zoom_of(id));
         if rich.boxes().is_empty() {
             return self.text.measure_rich(rich, self.font_size(id), bound, font);
         }
@@ -1757,6 +1768,7 @@ impl<'a> Lay<'a> {
     /// to that, and never runs past the view at a picture's whole width.
     #[inline(never)]
     fn narrowest_wrap_rich(&self, id: NodeId, rich: RichStr<'_>, font: Option<&str>) -> Epx {
+        let rich: RichStr<'_> = rich.zoomed(self.res.zoom_of(id));
         if rich.boxes().is_empty() {
             return self.text.narrowest_wrap_rich(rich, self.font_size(id), font);
         }
@@ -1793,7 +1805,8 @@ impl<'a> Lay<'a> {
     fn place_line_boxes(&mut self, id: NodeId, inner: RectEpx, only: Option<NodeId>) -> bool {
         // A rich text, read as it is: a box's place needs no language.
         let Some(Value::VRich(rich)) = self.res.prop(self.page, id, PropKey::Text) else { return false };
-        let rich: RichStr<'a> = self.page.rich(rich);
+        let zoom: f32 = self.res.zoom_of(id);
+        let rich: RichStr<'a> = self.page.rich(rich).zoomed(zoom);
         if rich.boxes().is_empty() {
             return false;
         }
@@ -1811,7 +1824,7 @@ impl<'a> Lay<'a> {
             self.box_room.resize(self.page.nodes.len(), BoxRoom::default());
         }
         for line_box in filled.iter().filter(|line_box| line_box.is_node()) {
-            self.box_room[line_box.node] = BoxRoom { size: line_box.size, is_centered: line_box.is_centered };
+            self.box_room[line_box.node] = BoxRoom { size: line_box.size * zoom, is_centered: line_box.is_centered };
         }
         for &(node, room) in &places {
             if only.is_some_and(|child| child != node) || self.gone(node) {
@@ -1851,7 +1864,7 @@ impl<'a> Lay<'a> {
                 (w, h) = (w.max(row_w), h.max(row_h));
             }
         }
-        (w + ARROW_GAP + ARROW_EPX, h.max(ARROW_EPX))
+        (w + self.own(id, ARROW_GAP + ARROW_EPX), h.max(self.own(id, ARROW_EPX)))
     }
 
     fn content_min(&self, id: NodeId, avail_w: Option<Epx>) -> (Epx, Epx) {
@@ -1899,7 +1912,7 @@ impl<'a> Lay<'a> {
                     Some(keys) => self.text_extent(id, ShownText::Plain(self.page.str(keys)), None, Epx::ZERO),
                     None => (Epx::ZERO, Epx::ZERO),
                 };
-                let gap: Epx = if keys_w > Epx::ZERO { crate::menu::MENU_KEYS_GAP } else { Epx::ZERO };
+                let gap: Epx = if keys_w > Epx::ZERO { self.own(id, crate::menu::MENU_KEYS_GAP) } else { Epx::ZERO };
                 (w + gap + keys_w, h.max(keys_h))
             }
             Kind::DropDown => self.drop_down_min(id),
@@ -1907,7 +1920,7 @@ impl<'a> Lay<'a> {
             // one line down the list.
             Kind::Radio if node.is_drop_row => {
                 let (w, h): (Epx, Epx) = self.text_extent(id, self.shown_text(id), None, Epx::ZERO);
-                (ROW_MARK_EPX + MARK_TEXT_GAP + w, h.max(ROW_MARK_EPX))
+                (self.own(id, ROW_MARK_EPX + MARK_TEXT_GAP) + w, h.max(self.own(id, ROW_MARK_EPX)))
             }
             Kind::Button | Kind::Check | Kind::Toggle | Kind::Radio => {
                 // The native mark (spec "Default look"); a templated one (a
@@ -1916,13 +1929,13 @@ impl<'a> Lay<'a> {
                 let (mark_w, mark_h): (Epx, Epx) = if !marked {
                     (Epx::ZERO, Epx::ZERO)
                 } else if node.kind == Kind::Toggle {
-                    (TOGGLE_PILL.w, TOGGLE_TOUCH_EPX)
+                    (self.own(id, TOGGLE_PILL.w), self.own(id, TOGGLE_TOUCH_EPX))
                 } else {
-                    (CHECK_BOX_EPX, CHECK_BOX_EPX)
+                    (self.own(id, CHECK_BOX_EPX), self.own(id, CHECK_BOX_EPX))
                 };
                 let text: Option<&str> = self.text_of(id);
                 // The width the mark and its gap take beside the text.
-                let beside: Epx = if marked { mark_w + if text.is_some() { MARK_TEXT_GAP } else { Epx(0.0) } } else { Epx(0.0) };
+                let beside: Epx = if marked { mark_w + if text.is_some() { self.own(id, MARK_TEXT_GAP) } else { Epx(0.0) } } else { Epx(0.0) };
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 if let Some(text) = text {
                     let (tw, th) = self.text_extent(id, ShownText::Plain(text), avail_w, inset[0] + inset[2] + beside);
@@ -1995,7 +2008,7 @@ impl<'a> Lay<'a> {
             Kind::Tiles => self.tiles_min(id, inner_w),
             // All its rows, made or not. They give the List no width: the
             // ones out of view have none that is known.
-            Kind::Repeat if let Some(window) = self.res.row_window(id) => (Epx::ZERO, crate::row_window::rows_length(window.heights, window.count, rows_spacing(self.page, self.res, id))),
+            Kind::Repeat if let Some(window) = self.res.row_window(id) => (Epx::ZERO, crate::row_window::rows_length(self.own(id, window.heights), window.count, rows_spacing(self.page, self.res, id))),
             Kind::View | Kind::Layers | Kind::Panel | Kind::ListItem | Kind::Tab | Kind::TreeItem | Kind::Repeat | Kind::Custom | Kind::Slot | Kind::Empty | Kind::Popup | Kind::Menu | Kind::ChildPage => {
                 let (mut w, mut h) = (Epx::ZERO, Epx::ZERO);
                 for c in self.sizing_children(id) {
@@ -2049,19 +2062,19 @@ impl<'a> Lay<'a> {
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
             Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Gradient | Kind::Surface => (Epx::ZERO, Epx::ZERO),
-            Kind::Slider => (Epx::ZERO, SLIDER_HEIGHT),
+            Kind::Slider => (Epx::ZERO, self.own(id, SLIDER_HEIGHT)),
             // As thick as its line along the stack, and no size across:
             // the stack stretches it.
             Kind::Splitter => {
-                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::splitter::SPLITTER_EPX);
+                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(self.own(id, crate::splitter::SPLITTER_EPX));
                 if crate::splitter::is_sideways(self.page, self.res, id) { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
             }
             Kind::Input if crate::field::is_multiline(self.page, self.res, id) => (Epx::ZERO, self.field_height(id, inner_w)),
-            Kind::Input => (Epx::ZERO, INPUT_HEIGHT),
+            Kind::Input => (Epx::ZERO, self.own(id, INPUT_HEIGHT)),
             // As thick as its line across its stack, and no size along: the
             // stack stretches it.
             Kind::Divider => {
-                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(crate::divider::DIVIDER_EPX);
+                let thick: Epx = self.res.length(self.page, id, PropKey::Thickness).unwrap_or(self.own(id, crate::divider::DIVIDER_EPX));
                 if crate::divider::line_side(self.page, self.res, id) == crate::draw::Side::Left { (thick, Epx::ZERO) } else { (Epx::ZERO, thick) }
             }
         };
@@ -2082,9 +2095,9 @@ impl<'a> Lay<'a> {
         if text.is_empty() {
             text = shown(PropKey::PlaceholderText);
         }
-        let width: Option<Epx> = width.map(|width| (width - crate::field::FIELD_SIDE * 2.0).max(Epx::ZERO));
+        let width: Option<Epx> = width.map(|width| (width - self.own(id, crate::field::FIELD_SIDE) * 2.0).max(Epx::ZERO));
         let line: Epx = self.text.measure("", font_size, None, font).h;
-        self.text.measure(text, font_size, width, font).h + crate::field::field_pad(line) * 2.0
+        self.text.measure(text, font_size, width, font).h + crate::field::field_pad(line, self.res.zoom_of(id)) * 2.0
     }
 
     /// The ratio (width / height) an `aspect=` asks for: the number
@@ -2212,7 +2225,7 @@ impl<'a> Lay<'a> {
             // must not pick up the picture's size. Any other side answers
             // 0 and takes what its parent gives it.
             // A picture hugs at one epx per picture pixel.
-            let (pw, ph): (Epx, Epx) = self.picture_size(id).map_or((Epx::ZERO, Epx::ZERO), |size| (Epx(size.w.0), Epx(size.h.0)));
+            let (pw, ph): (Epx, Epx) = self.picture_size(id).map_or((Epx::ZERO, Epx::ZERO), |size| (self.own(id, Epx(size.w.0)), self.own(id, Epx(size.h.0))));
             return (if matches!(p.width, Len::Hug(_)) { pw } else { Epx(0.0) }, if matches!(p.height, Len::Hug(_)) { ph } else { Epx(0.0) });
         };
         match (p.width, p.height) {
@@ -2258,7 +2271,7 @@ impl<'a> Lay<'a> {
             // that was told its size splits it in `place_stack`.)
             let (m, x): (Epx, Epx) = if node.kind == Kind::Gap {
                 // `gap` is a length for a Gap that does not fill.
-                (if node.gap_fill { Epx::ZERO } else { Epx(node.gap) }, Epx::ZERO)
+                (if node.gap_fill { Epx::ZERO } else { self.own(c, Epx(node.gap)) }, Epx::ZERO)
             } else if let Some((least, _)) = self.pane_limits(c, axis) {
                 // A pane asks for its least size: the stack gives the rest
                 // of its room out itself, and it is never pushed wider than
@@ -2330,7 +2343,7 @@ impl<'a> Lay<'a> {
         for c in &lists.children {
             let node = self.node(*c);
             let slot: (Epx, f32) = if node.kind == Kind::Gap {
-                if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
+                if node.gap_fill { (Epx::ZERO, node.gap) } else { (self.own(*c, Epx(node.gap)), 0.0) }
             } else if let Some(slot) = self.pane_slot(*c, Axis::X) {
                 slot
             } else {
@@ -2375,8 +2388,8 @@ impl<'a> Lay<'a> {
         let (default_align, mark_w): (TextAlign, Epx) = match kind {
             Kind::Label => (TextAlign::Start, Epx::ZERO),
             Kind::Button | Kind::Input | Kind::DropDown => (TextAlign::Center, Epx::ZERO),
-            Kind::Check | Kind::Radio => (TextAlign::Center, CHECK_BOX_EPX + MARK_TEXT_GAP),
-            Kind::Toggle => (TextAlign::Center, TOGGLE_PILL.w + MARK_TEXT_GAP),
+            Kind::Check | Kind::Radio => (TextAlign::Center, self.own(id, CHECK_BOX_EPX + MARK_TEXT_GAP)),
+            Kind::Toggle => (TextAlign::Center, self.own(id, TOGGLE_PILL.w + MARK_TEXT_GAP)),
             _ => return h,
         };
         let inner: RectEpx = self.inner_of(id, RectEpx { x: Epx::ZERO, y: Epx::ZERO, w, h });
@@ -2395,7 +2408,7 @@ impl<'a> Lay<'a> {
             ShownText::Rich(rich) => self.with_line_boxes(rich, |rich| (self.text.measure_rich(rich, font_size, bound, font).h, self.text.first_baseline_rich(rich, font_size, bound, font))),
         };
         if crate::field::is_multiline(self.page, self.res, id) {
-            return inner.y + crate::field::field_pad(self.text.measure("", font_size, None, font).h) + baseline;
+            return inner.y + crate::field::field_pad(self.text.measure("", font_size, None, font).h, self.res.zoom_of(id)) + baseline;
         }
         let top: Epx = match crate::draw::text_align(self.page, self.res, id, PropKey::TextValign, default_align) {
             TextAlign::Start => inner.y,
@@ -2713,7 +2726,7 @@ impl<'a> Lay<'a> {
             let node = self.node(*c);
             let slot: (Epx, f32) = if node.kind == Kind::Gap {
                 // `gap` is a weight for a Gap that fills, else its length.
-                if node.gap_fill { (Epx::ZERO, node.gap) } else { (Epx(node.gap), 0.0) }
+                if node.gap_fill { (Epx::ZERO, node.gap) } else { (self.own(*c, Epx(node.gap)), 0.0) }
             } else if let Some(slot) = self.pane_slot(*c, axis) {
                 slot
             } else {
@@ -2826,7 +2839,8 @@ impl<'a> Lay<'a> {
         // is.
         let min_w: Epx = if matches!(p.width, Len::Unset | Len::Fill(_)) && p.halign == Align::AlignUnset { Epx::ZERO } else { self.size_at(row.node, Some(rect.w)).0 };
         let (x, w): (Epx, Epx) = free_axis(rect.x, rect.w, p.width, p.halign, None, None, min_w, p.min_width, p.max_width, p.max_width_fill, self.written[repeat][0]);
-        let placed: RectEpx = self.put_fitted(row.node, RectEpx { x, y: rect.y + row.before + spacing * row.place as f32, w, h: row.height });
+        let (before, height): (Epx, Epx) = (self.own(repeat, row.before), self.own(repeat, row.height));
+        let placed: RectEpx = self.put_fitted(row.node, RectEpx { x, y: rect.y + before + spacing * row.place as f32, w, h: height });
         self.place_children(row.node, placed);
     }
 
@@ -2947,8 +2961,8 @@ impl<'a> Lay<'a> {
             let span = if full { cols } else { (self.res.num(self.page, c, PropKey::Span).unwrap_or(1.0).max(1.0) as usize).min(cols) };
             let w = if full {
                 inner_w
-            } else if let Len::Exact(fw) = self.res.placement[c].width {
-                fw.max(self.res.placement[c].min_width)
+            } else if let Len::Exact(fw) = self.placement(c).width {
+                fw.max(self.placement(c).min_width)
             } else if natural {
                 self.size_at(c, None).0.min(inner_w)
             } else {
@@ -3015,7 +3029,8 @@ impl<'a> Lay<'a> {
             return (Epx::ZERO, Epx::ZERO);
         }
         let (sx, sy) = self.scroll_axes(id);
-        (if sx { SCROLL_BAR_EPX } else { Epx::ZERO }, if sy { SCROLL_BAR_EPX } else { Epx::ZERO })
+        let thick: Epx = self.own(id, SCROLL_BAR_EPX);
+        (if sx { thick } else { Epx::ZERO }, if sy { thick } else { Epx::ZERO })
     }
 
     fn place_scroll(&mut self, id: NodeId, inner: RectEpx) {
@@ -3051,7 +3066,7 @@ impl<'a> Lay<'a> {
         debug_assert!(rows_box(self.page, id).is_some() || Layout::read(self.res, self.page, id, PropKey::Layout).is_none(), "code wrote `layout` on a List with no `layout` block: the List has no box to lay out another way, so the write shows nothing. Write the block in the file: `layout Column {{ repeat … }}`");
         let horizontal = list_is_row(self.page, self.res, id);
         // bars= (D138): the words a Scroll takes.
-        let lane: Epx = if holds_lane(self.res, self.page, id) { SCROLL_BAR_EPX } else { Epx::ZERO };
+        let lane: Epx = if holds_lane(self.res, self.page, id) { self.own(id, SCROLL_BAR_EPX) } else { Epx::ZERO };
         let inner: RectEpx = if horizontal { beside_lanes(self.page, self.res, id, inner, lane, Epx::ZERO) } else { beside_lanes(self.page, self.res, id, inner, Epx::ZERO, lane) };
         let frame = if horizontal {
             let w = self.stack_min(id, Axis::Y, None).0;
@@ -3115,7 +3130,7 @@ impl<'a> Lay<'a> {
             // A `$ref` entry (`cols=[80, $w]`) is a theme number: deref
             // here or the track silently lays out as `fill` (GPAR114).
             .map(|v| match crate::runtime::deref(self.page, self.res.variant, *v).for_key(PropKey::Width) {
-                Value::VLen(length) => Len::Exact(length),
+                Value::VLen(length) => Len::Exact(self.own(id, length)),
                 Value::VIdent(w) if self.page.str(w) == "hug" => Len::Hug(0.0),
                 Value::VIdent(_) => Len::Fill(1.0),
                 Value::VCall { name, args } => {
@@ -3475,7 +3490,7 @@ pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
         // written (`allow=horizontal`). Down, a hug height is
         // content-sized, nothing left to scroll; a capped hug scrolls past
         // its cap; every other height scrolls (GP36).
-        let p = &res.placement[id];
+        let p = res.placement_of(id);
         let sy = !matches!(p.height, Len::Hug(_)) || p.max_height.is_some();
         (false, sy)
 }
@@ -3517,12 +3532,13 @@ fn places_each_child_alone(kind: Kind) -> bool {
 /// that scrolls one way loses no room that way.
 pub(crate) fn lanes_of_both_ways(page: &Page, res: &Resolved, id: NodeId) -> (Epx, Epx) {
     let has_both: bool = page.nodes[id].kind == Kind::Scroll && Allow::read(res, page, id, PropKey::Allow) == Some(Allow::Both) && holds_lane(res, page, id);
-    if has_both { (SCROLL_BAR_EPX, SCROLL_BAR_EPX) } else { (Epx::ZERO, Epx::ZERO) }
+    let thick: Epx = if has_both { res.zoomed(id, SCROLL_BAR_EPX) } else { Epx::ZERO };
+    (thick, thick)
 }
 
 /// The room a Document holds beside its text for its scroll bar.
 fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
-    if holds_lane(res, page, id) { SCROLL_BAR_EPX } else { Epx::ZERO }
+    if holds_lane(res, page, id) { res.zoomed(id, SCROLL_BAR_EPX) } else { Epx::ZERO }
 }
 
 /// `inner`, a Document's box inside its border and padding, less the room its
@@ -3578,7 +3594,7 @@ fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {
     if parent != NO_NODE && parent.index() < page.nodes.len() && page.nodes[parent].kind == Kind::GridRow {
         return false;
     }
-    let p = &res.placement[id];
+    let p = res.placement_of(id);
     let (sx, sy) = if node.kind == Kind::Scroll { scroll_axes_of(page, res, id) } else { (false, false) };
     let free_w = matches!(p.width, Len::Exact(_)) || (sx && p.max_width.is_none());
     let free_h = matches!(p.height, Len::Exact(_)) || (sy && p.max_height.is_none());
@@ -4522,7 +4538,7 @@ fn tree_row_indent(page: &Page, res: &Resolved, row: NodeId) -> Epx {
     while tree != NO_NODE && page.nodes[tree].kind != Kind::Tree {
         tree = page.declared_parent(tree);
     }
-    let indent: Epx = if tree == NO_NODE { DEFAULT_TREE_INDENT } else { res.length(page, tree, PropKey::Indent).unwrap_or(DEFAULT_TREE_INDENT) };
+    let indent: Epx = (if tree == NO_NODE { None } else { res.length(page, tree, PropKey::Indent) }).unwrap_or_else(|| res.zoomed(row, DEFAULT_TREE_INDENT));
     indent * level
 }
 
@@ -4648,7 +4664,7 @@ fn offscreen_walk(page: &Page, res: &Resolved, rects: &[RectEpx], vp: RectEpx, i
     }
     let r = rects[id];
     if r.w > Epx(0.0) && r.h > Epx(0.0) {
-        let m = res.placement[id].margin;
+        let m = res.placement_of(id).margin;
         let neg = |m: Option<Epx>| m.is_some_and(|v| v < Epx::ZERO);
         let left = r.x + r.w <= vp.x;
         let right = r.x >= vp.x + vp.w;

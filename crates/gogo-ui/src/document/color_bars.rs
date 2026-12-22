@@ -128,7 +128,8 @@ impl DocumentView {
                     rects.clear();
                     self.range_rects(&shown, std::iter::once((said.bytes.start, said.bytes.end)), at, rich_texts, text, &mut rects);
                     // The letters are a pixel taller than their line at some sizes.
-                    bars.extend(rects.iter().map(|letters| (RectEpx { y: letters.bottom().min(shown.words.h) - THICKNESS, h: THICKNESS, ..*letters }, said.color)));
+                    let thickness: Epx = THICKNESS * at.measure.zoom;
+                    bars.extend(rects.iter().map(|letters| (RectEpx { y: letters.bottom().min(shown.words.h) - thickness, h: thickness, ..*letters }, said.color)));
                 }
             }
             self.shown[place].bars = (first as u32, bars.len() as u32);

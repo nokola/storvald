@@ -114,6 +114,9 @@ pub(crate) struct Dock {
     /// A person moved, sized or picked something, or a saved layout was put
     /// back: it is worth saving.
     pub(crate) is_changed: bool,
+    /// What code wrote on the strip of every group (`set_dock_strips`): a
+    /// group made later gets it too.
+    on_strips: Vec<(PropKey, Value)>,
 }
 
 /// One box of a layout: a split or a group.
@@ -395,7 +398,7 @@ pub(crate) fn is_strip(page: &Page, node: NodeId) -> bool {
 impl Dock {
     /// The Dock at `plan` of `Page::docks`, as its file writes it.
     pub(crate) fn from_file(page: &Page, plan: usize) -> Dock {
-        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false };
+        let mut dock = Dock { plan, root: Part { id: 0, size: Len::Fill(1.0), node: NO_NODE, holds: Holds::Group(Group { home: NO_PART, tabs: Vec::new(), picked: 0 }) }, next_id: 1, active: 0, used: Vec::new(), wanted: None, is_stale: true, is_changed: false, on_strips: Vec::new() };
         dock.root = dock.part_from_file(page, page.docks[plan].parts.0);
         dock.active = dock.first_group(page);
         dock
@@ -965,9 +968,32 @@ impl Runtime {
                 self.docks[at] = was.clone();
                 self.docks[at].is_stale = true;
             } else {
+                self.docks[at].on_strips = was.on_strips.clone();
                 self.take_rows_of_dock(page, at, false);
             }
         }
+    }
+
+    /// Writes `key` on the strip of tabs of every group of the Dock `dock`, the
+    /// ones a person makes later too: `prop::ZOOM` makes all its tabs larger.
+    ///
+    /// Needed because a strip has no name in the page's file: a Dock makes one
+    /// for each group of panes, as the person moves them.
+    pub fn set_dock_strips<T: crate::prop::PropValue>(&mut self, page: &Page, dock: impl NodeName, key: crate::prop::Key<T>, value: impl crate::prop::WriteAs<T>) {
+        let Some(at) = self.dock_at(page, dock.node()) else { return };
+        let (key, value): (PropKey, Value) = (key.key(), value.write_as().into_value());
+        let written: &mut Vec<(PropKey, Value)> = &mut self.docks[at].on_strips;
+        written.retain(|(written, _)| *written != key);
+        written.push((key, value));
+        for strip in self.strips_of(page, at) {
+            self.set_prop_raw(strip, key, value);
+        }
+    }
+
+    /// The strips of the groups made so far for `self.docks[at]`.
+    fn strips_of(&self, page: &Page, at: usize) -> Vec<NodeId> {
+        let groups: NodeId = page.docks[self.docks[at].plan].groups;
+        self.row_slots(groups).iter().map(|group| strip_in(page, *group)).filter(|strip| *strip != NO_NODE).collect()
     }
 
     /// Hands a Dock the rows every `repeat` of it has now.
@@ -1028,6 +1054,15 @@ impl Runtime {
             dock.list_seats(page, &own, &mut seats, &mut bars);
         }
         (self.docks, self.dock_seats, self.dock_bars) = (docks, seats, bars);
+        for at in 0..self.docks.len() {
+            if !self.docks[at].on_strips.is_empty() {
+                for strip in self.strips_of(page, at) {
+                    for (key, value) in self.docks[at].on_strips.clone() {
+                        write(self, strip, key, value);
+                    }
+                }
+            }
+        }
         self.dirty = true;
         true
     }

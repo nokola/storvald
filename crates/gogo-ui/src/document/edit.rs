@@ -217,6 +217,8 @@ pub(crate) struct DocumentRows<'a> {
     /// The width the text folds at.
     width: Epx,
     view_height: Epx,
+    /// How wide a caret is.
+    caret_width: Epx,
     /// The line that `places` is of, as bytes of the text, with no line end:
     /// of a very long one the piece, as the view cuts it (`pieces`).
     line: Option<(usize, usize)>,
@@ -237,7 +239,14 @@ pub(crate) struct DocumentRows<'a> {
 
 impl<'a> DocumentRows<'a> {
     pub(crate) fn new(measure: &'a dyn TextMeasure, font: Option<&'a str>, font_size: Epx, width: Epx, view_height: Epx) -> DocumentRows<'a> {
-        DocumentRows { measure, font, font_size, width, view_height, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
+        DocumentRows { measure, font, font_size, width, view_height, caret_width: CARET_WIDTH, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
+    }
+
+    /// These rows in a Document at `zoom`: their carets are as much wider. The
+    /// size of the letters is at the zoom already.
+    pub(crate) fn zoomed(mut self, zoom: f32) -> DocumentRows<'a> {
+        self.caret_width = CARET_WIDTH * zoom;
+        self
     }
 
     /// Whether the line read is a piece that another one follows, and one that
@@ -373,7 +382,7 @@ impl<'a> DocumentRows<'a> {
     fn caret_rect(&mut self, text: &str, place: RowPlace) -> RectEpx {
         let x: f32 = self.x_of(text, place);
         let row: u32 = self.row(place);
-        RectEpx { x: Epx(x).min((self.width - CARET_WIDTH).max(Epx::ZERO)), y: self.places.pitch * row as f32, w: CARET_WIDTH, h: self.places.line_height }
+        RectEpx { x: Epx(x).min((self.width - self.caret_width).max(Epx::ZERO)), y: self.places.pitch * row as f32, w: self.caret_width, h: self.places.line_height }
     }
 
     /// The row of a caret at `place`: how far below its line's top it is,
@@ -716,7 +725,7 @@ impl DocumentView {
         let place: RowPlace = RowPlace::new(place);
         let line: usize = self.block_of(place);
         let words: RectEpx = self.shown.iter().find(|shown| shown.index as usize == line)?.words;
-        let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line), Epx::ZERO);
+        let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line), Epx::ZERO).zoomed(self.measure.zoom);
         let rect: RectEpx = rows.caret_rect(text, place);
         Some(RectEpx { x: self.text_origin.x + words.x + rect.x, y: self.text_origin.y - self.scroll + words.y + rect.y, ..rect })
     }
@@ -748,7 +757,7 @@ impl DocumentView {
         let selected: Vec<(usize, usize)> = breaks.iter().map(|(start, end)| (self.sources.words_at(*start), self.sources.words_at(*end))).filter(|(start, end)| start < end).collect();
         self.mark(&selected, &breaks, editing.has_handles, at, rich_texts, text);
         if are_carets_shown {
-            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height);
+            let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height).zoomed(at.measure.zoom);
             let newest: Caret = edit.newest_caret();
             for caret in carets {
                 let line: usize = self.block_of(caret.row_place());
@@ -777,8 +786,9 @@ impl DocumentView {
         if let Some(composed) = edit.composed() {
             let mut rects: Vec<RectEpx> = std::mem::take(&mut self.composed);
             self.letter_rects(composed, at, rich_texts, text, &mut rects);
+            let line: Epx = COMPOSED_LINE * at.measure.zoom;
             for rect in &mut rects {
-                *rect = RectEpx { y: rect.bottom() - COMPOSED_LINE, h: COMPOSED_LINE, ..*rect };
+                *rect = RectEpx { y: rect.bottom() - line, h: line, ..*rect };
             }
             self.composed = rects;
         }
@@ -881,7 +891,7 @@ mod tests {
 
         fn at(scroll: Epx) -> ViewPlace<'static> {
             ViewPlace {
-                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0) },
+                measure: Measure { width: Epx(200.0), font_size: Epx(20.0), font: NO_STR, spacing: Epx(15.0), code_pad: Epx(8.0), rule_height: Epx(1.0), list_indent: Epx(32.0), table_pad: Epx(7.0), zoom: 1.0 },
                 task_checks: &[],
                 font: None,
                 bullet: "•",
@@ -889,6 +899,7 @@ mod tests {
                 moves_by: Epx::ZERO,
                 folder: None,
                 view_height: Epx(120.0),
+                keeps_at: Epx::ZERO,
                 scroll,
                 scrolls_past_end: false,
                 text_top: Epx::ZERO,

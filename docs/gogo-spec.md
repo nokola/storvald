@@ -537,7 +537,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **`uses "path.gogo"`** — import (relative to the current file).
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
   set of bare stems (D181): `activate`, `double_click`, `press`, `release`, `autorepeat`, `change`,
-  `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel`,
+  `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel`, `zoom`,
   `run_activate`, `task_toggle`, `select` (see Input vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
   `go(name)`, `toggle(name)`, and inside a widget `emit(<signal>)` (on
@@ -1120,7 +1120,9 @@ Button dangerRow .GalleryItem { when held background=#B00020 }  // node override
   (epx), `rotate=` (degrees); `translate=` without an axis is an error.
   `scale=` scales the whole picture: the glyphs, corner radii and border
   widths inside the box shrink with it, and nothing around the box moves —
-  a picture zoom (WPF's RenderTransform), never a layout resize. The
+  a picture zoom (WPF's RenderTransform), never a layout resize (that is
+  `zoom=`: every length in the box is multiplied where it is read, zooms of
+  nested boxes multiply, and the page is laid out again). The
   runtime arms the offset transform while a state holds it off identity
   and releases it on landing back (the anim player's disarm rule). ONE
   WRITER per property: a transition `anim=` in the same scope driving a
@@ -1422,6 +1424,7 @@ pair already conformed):
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
 | `wheel` | the mouse wheel turned over such a box. Needs `interactive=true` (G0073). The box takes the turn before a Scroll around it | the place inside the box, the notches (above 0: away from the user), the keys held |
+| `zoom` | the person zooms over the box: Ctrl and the wheel, two fingers on a touchpad, or Ctrl+0 for the size as written. The innermost box with the line hears it. Nothing has changed yet: the handler writes the zoom, on this box or on more of them | the zoom to take (`to`), the notches (above 0: larger; 0: Ctrl+0), the place inside the box (`at`): `EventKind::Zoom { to, notches, at }` |
 | `run_activate` | a press lifted on the words of a link in the text of a Label or a Document (`RichText::push_link`, a Markdown link), on the Label or the Document (G0072 on another kind). Pressed as a `Run` is: a finger's reach around the words, a lift on other words takes nothing. After the page's handlers TurboDot opens the link's address, if it is a web page's (`https://`, `http://`) or a mail's (`mailto:`), unless a handler called `event.prevent_default()`; any other address it leaves to a handler (`host.platform.open_url`) | the link's id (`LinkId`): the handler is `Handler::Retry(LinkId)` |
 | `task_toggle` | a tap or a key flipped the `Check` of a task in the Markdown on a Label or a Document (`- [ ] buy milk`), on the Label or the Document (G0072 on another kind). A tap on the task's words flips it too, as on a checkbox with its words beside it; a link among them keeps its own press, and a drag over them selects and flips nothing. The Check flips at once and sends no `change` of its own. With no `on:task_toggle=` on the Label or the Document, a task's Check and its words take no tap | the task (`TaskToggle`): its place among the text's tasks (`index`), its new side (`is_done`), the byte of its `[` in the Markdown (`at`); `write_into` writes the new side into the text. The handler is `Handler::Ticked(TaskToggle)` |
 | `select` | the selection of a Document changed: a click put it somewhere else (a click selects nothing, and still puts it), a drag or a key moved it, or code wrote one (`Runtime::select_places`); on the Document (G0072 on another kind). gogo raises it in the frame that changed it, after the layout found the letters, and what the code writes then is laid out in that frame. The same click again raises none | nothing: code reads where it is (`Runtime::selection_start`, `selected_places`) |

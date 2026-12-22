@@ -1443,6 +1443,9 @@ pub enum PropKey {
     /// scroll bar lies at. `top` and `bottom` place the bar that goes
     /// sideways, `left` and `right` the one that goes down.
     ScrollbarSide,
+    /// `zoom=1.25`: the box and all in it that much larger, laid out again
+    /// (`crate::zoom`).
+    Zoom,
     /// The place in `Page::menus` of the Menu a node opens, and on the Menu
     /// itself its own. The build writes it: no file can, so it has no word.
     ///
@@ -1597,6 +1600,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("commit_on_enter", PropKey::CommitOnEnter),
     ("keys", PropKey::Keys),
     ("scrollbar_side", PropKey::ScrollbarSide),
+    ("zoom", PropKey::Zoom),
 ];
 
 impl PropKey {
@@ -1729,6 +1733,7 @@ impl PropKey {
                 | PropKey::TouchMarginTop
                 | PropKey::TouchMarginRight
                 | PropKey::TouchMarginBottom
+                | PropKey::Zoom
         )
     }
 
@@ -1876,6 +1881,7 @@ const BOX: &[PropKey] = &[
     PropKey::TouchMarginTop,
     PropKey::TouchMarginRight,
     PropKey::TouchMarginBottom,
+    PropKey::Zoom,
 ];
 /// The plate behind a box's content. Any box has one (E8): a Label with
 /// `background=` gets a plate under its text, padding included, the same

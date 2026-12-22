@@ -14,6 +14,7 @@ use turbodot_example_tour::card::CardPage;
 use turbodot_example_tour::collage::CollagePage;
 use turbodot_example_tour::counter::CounterPage;
 use turbodot_example_tour::downloads::DownloadsPage;
+use turbodot_example_tour::zoom::ZoomPage;
 use turbodot_example_tour::drawer::DrawerPage;
 use turbodot_example_tour::edit::EditPage;
 use turbodot_example_tour::fit::FitPage;
@@ -63,6 +64,7 @@ impl Page<AppState> for TourListPage {
             Handler::Benches => host.nav.go(BenchesPage::default()),
             Handler::TreeCounts => host.nav.go(TreeCountsPage::default()),
             Handler::Downloads => host.nav.go(DownloadsPage::default()),
+            Handler::Zoom => host.nav.go(ZoomPage),
         }
     }
 

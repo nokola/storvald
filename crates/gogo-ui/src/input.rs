@@ -28,7 +28,7 @@ use crate::prop;
 
 use crate::draw::{DrawnShift, hit};
 use crate::frame::Frame;
-use crate::layout::{DEFAULT_FONT_SIZE, RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
+use crate::layout::{RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::edit::{EditKey, caret_of, edit_key};
 use gogo_edit::{Caret, EditCommand, Indent, MonospaceRows, Move, SourceByte, TextEdit, letter_start, word_around};
@@ -557,6 +557,14 @@ pub enum EventKind {
     /// Mouse wheel turned over an `on:wheel=` node. Place in node's own
     /// space, epx. `notches` above 0: away from user.
     Wheel { at: PointEpx, notches: f32, mods: Mods },
+    /// The person zooms over an `on:zoom=` node: Ctrl and the wheel, two
+    /// fingers on a touchpad, or Ctrl+0. `to`: the zoom to give its `zoom=`,
+    /// worked out (`crate::zoom::stepped`); nothing is zoomed yet.
+    ///
+    /// For code that zooms in its own way (a picture, by its own steps):
+    /// `notches` of the wheel, above 0 for larger and 0 for Ctrl+0, and where
+    /// the mouse is in the node's own space, epx.
+    Zoom { to: f32, notches: f32, at: PointEpx },
     /// A key the root of a focused widget with a `keys` line claimed
     /// (`on:key=`): its code steps its model — traversal never saw the
     /// key.
@@ -648,6 +656,7 @@ impl Event {
             EventKind::Pointer(..) => event_action(page, node, "pointer").or_else(|| event_action(page, node, "pointer_multi")),
             EventKind::Hover(..) => event_action(page, node, "hover"),
             EventKind::Wheel { .. } => event_action(page, node, "wheel"),
+            EventKind::Zoom { .. } => event_action(page, node, "zoom"),
             EventKind::Close => event_action(page, node, "close"),
             EventKind::Open(_) => event_action(page, node, "open"),
             EventKind::Reorder(_) => event_action(page, node, "reorder"),
@@ -774,7 +783,7 @@ impl Page {
     /// node's own few `on:` lines, where `event_action` looks the word up
     /// among all the page's strings first.
     #[inline]
-    fn hears(&self, node: NodeId, event: &str) -> bool {
+    pub(crate) fn hears(&self, node: NodeId, event: &str) -> bool {
         let (first, count) = self.nodes[node].handlers;
         self.handlers[first as usize..(first + count) as usize].iter().any(|handler| self.str(handler.event) == event)
     }
@@ -1207,8 +1216,8 @@ enum RowPick {
 /// layout used (the drawn text starts 8 epx into the plate — draw.rs's
 /// inset).
 fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, x: Epx) -> usize {
-    let local: Epx = x - (rects[node].x + Epx(8.0));
-    let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
+    let local: Epx = x - (rects[node].x + res.zoomed(node, crate::field::FIELD_SIDE));
+    let font_size: Epx = res.text_size(page, node);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
     let text: &str = input_text(page, rt, node);
@@ -1233,12 +1242,12 @@ fn index_from_x(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], me
 /// through the same shaping, so a drag handle sits exactly where the
 /// selection edge draws.
 fn x_from_index(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx], measure: &dyn TextMeasure, node: NodeId, index: usize) -> Epx {
-    let font_size = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE);
+    let font_size: Epx = res.text_size(page, node);
     let font_id = res.font(page, node).unwrap_or(crate::page::NO_STR);
     let font = if font_id == crate::page::NO_STR { None } else { Some(page.str(font_id)) };
     let text: &str = input_text(page, rt, node);
     let w: Epx = measure.measure(&text[..byte_of(text, index)], font_size, None, font).w;
-    rects[node].x + Epx(8.0) + w
+    rects[node].x + res.zoomed(node, crate::field::FIELD_SIDE) + w
 }
 
 /// The letter a press at `at` puts the caret of the Input `node` before:
@@ -1537,7 +1546,7 @@ fn bar_at(page: &Page, rt: &Runtime, f: Frame<'_>, over: Option<NodeId>, at: Poi
         // Where the box is drawn, which an anim may have moved.
         let shift: DrawnShift = crate::draw::drawn_shift(page, f, node);
         let at: PointEpx = PointEpx { x: at.x - shift.offset_x, y: at.y - shift.offset_y };
-        if !is_by_an_edge(rects[node], at) {
+        if !is_by_an_edge(rects[node], res.zoom_of(node), at) {
             continue;
         }
         if let Some(bar) = bars_of(page, res, rects, node, rt.scroll_bars.is_thin, mode == Some(Bars::Always)).into_iter().flatten().find(|bar| bar.track.contains(at)) {
@@ -1989,8 +1998,9 @@ fn slider_value(page: &Page, res: &Resolved, rects: &[RectEpx], node: NodeId, x:
     let r = rects[node];
     // Fraction 0 and 1 park the knob's EDGES at the track's ends, so the
     // value tracks the knob's center.
-    let span = r.w - SLIDER_KNOB_EPX;
-    let t = if span > Epx(0.0) { ((x - r.x - SLIDER_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) } else { 0.0 };
+    let knob: Epx = res.zoomed(node, SLIDER_KNOB_EPX);
+    let span = r.w - knob;
+    let t = if span > Epx(0.0) { ((x - r.x - knob / 2.0) / span).clamp(0.0, 1.0) } else { 0.0 };
     snap_step(page, res, node, min + (max - min) * t)
 }
 
@@ -2426,10 +2436,11 @@ fn value_of(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> f32 {
 /// padded left, the knob's edges park at the pill's ends.
 fn toggle_fraction(res: &Resolved, rects: &[RectEpx], node: NodeId, x: Epx) -> f32 {
     let r = rects[node];
-    let pad = res.placement[node].padding[0];
+    let pad = res.placement_of(node).padding[0];
     let pill_x = r.x + pad;
-    let span: Epx = TOGGLE_PILL.w - TOGGLE_KNOB_EPX;
-    if span <= Epx::ZERO { 0.0 } else { ((x - pill_x - TOGGLE_KNOB_EPX / 2.0) / span).clamp(0.0, 1.0) }
+    let (pill, knob): (Epx, Epx) = (res.zoomed(node, TOGGLE_PILL.w), res.zoomed(node, TOGGLE_KNOB_EPX));
+    let span: Epx = pill - knob;
+    if span <= Epx::ZERO { 0.0 } else { ((x - pill_x - knob / 2.0) / span).clamp(0.0, 1.0) }
 }
 
 impl Input {
@@ -2618,7 +2629,7 @@ impl Input {
         self.push_event(page, rt, events, check, EventKind::Activate, event_action(page, check, "activate"));
     }
 
-    fn push_event(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, node: NodeId, kind: EventKind, action: Option<Action>) {
+    pub(crate) fn push_event(&self, page: &Page, rt: &mut Runtime, events: &mut EventList, node: NodeId, kind: EventKind, action: Option<Action>) {
         if let Some(action) = action {
             rt.carry_out(page, node, action);
         }
@@ -3258,8 +3269,8 @@ impl Input {
                 RectEpx { x: rect.x + caret.x, y: rect.y + caret.y, ..caret }
             }
             None => {
-                let h: Epx = res.font_size(page, node).unwrap_or(DEFAULT_FONT_SIZE) * 1.2;
-                RectEpx { x: x_from_index(page, rt, res, rects, measure, node, self.caret), y: rect.y + (rect.h - h) / 2.0, w: crate::field::CARET_WIDTH, h }
+                let h: Epx = res.text_size(page, node) * 1.2;
+                RectEpx { x: x_from_index(page, rt, res, rects, measure, node, self.caret), y: rect.y + (rect.h - h) / 2.0, w: res.zoomed(node, crate::field::CARET_WIDTH), h }
             }
         };
         (caret.bottom() > rect.y && caret.y < rect.bottom()).then_some(caret)

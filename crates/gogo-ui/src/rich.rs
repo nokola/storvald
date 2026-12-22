@@ -371,6 +371,7 @@ pub struct RichStr<'a> {
     boxes: &'a [LineBox],
     links: &'a [LinkUrl],
     urls: &'a str,
+    zoom: f32,
 }
 
 impl<'a> RichStr<'a> {
@@ -394,7 +395,21 @@ impl<'a> RichStr<'a> {
                 return None;
             }
         }
-        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" })
+        (end == text.len()).then_some(RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0 })
+    }
+
+    /// This rich text in a box at `zoom` (`zoom=`): the sizes its formats and
+    /// its boxes have of their own show that much larger.
+    ///
+    /// Needed so a zoom writes no text again: its formats keep the sizes the
+    /// file and code gave them.
+    pub fn zoomed(self, zoom: f32) -> RichStr<'a> {
+        RichStr { zoom, ..self }
+    }
+
+    /// What a text engine multiplies the sizes in `formats` and `boxes` by.
+    pub fn zoom(self) -> f32 {
+        self.zoom
     }
 
     /// This rich text with `boxes` in its lines: the same boxes, sizes
@@ -416,7 +431,7 @@ impl<'a> RichStr<'a> {
     /// (`Blocks::block`): checked in a debug build alone.
     pub(crate) fn from_parts(text: &'a str, runs: &'a [TextRun], formats: &'a [TextFormat]) -> RichStr<'a> {
         debug_assert!(RichStr::new(text, runs, formats).is_some(), "runs that cover the text, each naming a format it has");
-        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "" }
+        RichStr { text, runs, formats, boxes: &[], links: &[], urls: "", zoom: 1.0 }
     }
 
     /// The letters, with no format: what a screen reader reads and a copy
@@ -712,7 +727,7 @@ impl RichText {
     }
 
     pub fn as_rich_str(&self) -> RichStr<'_> {
-        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls }
+        RichStr { text: &self.text, runs: &self.runs, formats: &self.formats, boxes: &self.boxes, links: &self.links, urls: &self.urls, zoom: 1.0 }
     }
 
     /// The letters, with no format.

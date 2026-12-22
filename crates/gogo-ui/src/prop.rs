@@ -598,6 +598,7 @@ keys! {
     SCALE_X: f32 = ScaleX;
     SCALE_Y: f32 = ScaleY;
     ROTATE: f32 = Rotate;
+    ZOOM: f32 = Zoom;
     ANGLE: f32 = Angle;
     SWEEP: f32 = Sweep;
     REVEAL_X: f32 = RevealX;
