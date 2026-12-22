@@ -118,6 +118,7 @@ impl FilePage {
             Some(line) => {
                 let start: SourceByte = line_places(host.ui.source_of(NAMES.code).unwrap_or_default(), line).start;
                 host.ui.runtime.select_places(NAMES.code, start..start);
+                self.note_jump(host, Some(before.selected.start));
             }
             None => {
                 host.ui.runtime.select_places(NAMES.code, before.selected);

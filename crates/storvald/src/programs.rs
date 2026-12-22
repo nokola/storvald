@@ -289,7 +289,7 @@ impl Programs for OsPrograms {
     }
 
     fn has_started_any(&self, pid: u32) -> bool {
-        RunningPrograms::now().has_started_any(pid)
+        RunningPrograms::now().has_started_any(pid, started_at)
     }
 
     fn show_window(&self, pid: u32, folder: &Path) -> bool {
@@ -352,8 +352,19 @@ impl RunningPrograms {
 
     /// Whether a program `pid` started still runs. Windows' own helper of a
     /// console counts for none.
-    fn has_started_any(&self, pid: u32) -> bool {
-        self.0.values().any(|(parent, file)| *parent == pid && !matches!(file.to_lowercase().as_str(), "conhost.exe" | "openconsole.exe"))
+    ///
+    /// `started_at`: when a program started, `None` when the OS does not say.
+    /// Needed because Windows gives the id of a program that has ended to
+    /// another, while those it started keep that id as their parent's: a
+    /// program older than `pid` is none it started.
+    ///
+    /// Gotcha: one whose start Windows does not say (another account's, one
+    /// run as administrator) counts for none.
+    fn has_started_any(&self, pid: u32, started_at: impl Fn(u32) -> Option<StartedAt>) -> bool {
+        self.0
+            .iter()
+            .filter(|(_, (parent, file))| *parent == pid && !matches!(file.to_lowercase().as_str(), "conhost.exe" | "openconsole.exe"))
+            .any(|(child, _)| started_at(*child).zip(started_at(pid)).is_some_and(|(child, parent)| child >= parent))
     }
 
     /// What `pid` runs in: Storvald when one of `storvalds`, the window and
@@ -365,6 +376,39 @@ impl RunningPrograms {
             self.editor_of(pid, storvalds).map_or(RunsIn::Terminal, |(_, name)| RunsIn::Editor(name.to_string()))
         }
     }
+}
+
+/// When a program started, to compare with another's: the greater, the later.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct StartedAt(u64);
+
+/// When the program with the id `pid` started. `None` when Windows does not
+/// say: it has ended, or is another account's.
+#[cfg(windows)]
+fn started_at(pid: u32) -> Option<StartedAt> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let nothing: FILETIME = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut start, mut end, mut in_kernel, mut in_program): (FILETIME, FILETIME, FILETIME, FILETIME) = (nothing, nothing, nothing, nothing);
+    // SAFETY: the handle is this function's own, not zero where it is used,
+    // and closed at once. The four times are written during the call alone.
+    let is_told: bool = unsafe {
+        let program = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if program == 0 {
+            return None;
+        }
+        let is_told: bool = GetProcessTimes(program, &raw mut start, &raw mut end, &raw mut in_kernel, &raw mut in_program) != 0;
+        CloseHandle(program);
+        is_told
+    };
+    is_told.then_some(StartedAt(u64::from(start.dwHighDateTime) << 32 | u64::from(start.dwLowDateTime)))
+}
+
+/// The same for every program: here one whose parent has ended is given
+/// another parent, so no id stands for a program that is gone.
+#[cfg(not(windows))]
+fn started_at(_pid: u32) -> Option<StartedAt> {
+    Some(StartedAt(0))
 }
 
 /// Every program that runs, by its id: the id of the one that started it, and
@@ -734,9 +778,33 @@ mod tests {
         assert_eq!(running.editor_of(22, storvalds), Some((20, "VS Code")), "its topmost program has the window");
         assert_eq!([22, 31, 41, 51, 99, 61].map(|pid| running.runs_in(pid, storvalds)), [RunsIn::Editor("VS Code".to_string()), RunsIn::Terminal, RunsIn::Storvald, RunsIn::Terminal, RunsIn::Terminal, RunsIn::Storvald]);
         assert_eq!(running.editor_of(41, storvalds), None, "Storvald itself was started in VS Code");
-        assert!(running.has_started_any(30) && !running.has_started_any(31));
+        let one_after_another = |pid: u32| Some(StartedAt(u64::from(pid)));
+        assert!(running.has_started_any(30, one_after_another) && !running.has_started_any(31, one_after_another));
         let helper = RunningPrograms(HashMap::from([(8, (7, "conhost.exe".to_string()))]));
-        assert!(!helper.has_started_any(7), "Windows' own helper is no work");
+        assert!(!helper.has_started_any(7, one_after_another), "Windows' own helper is no work");
+    }
+
+    /// A shell with the id of a program that ended long ago has started none
+    /// of what that program left behind.
+    ///
+    /// Red when a parent's id is all that is asked: a terminal at rest then
+    /// says "A command is still running" as the window closes.
+    #[test]
+    fn a_program_older_than_the_shell_is_none_it_started() {
+        let shell: u32 = 7;
+        let running = RunningPrograms(HashMap::from([(shell, (1, "pwsh.exe".to_string())), (8, (shell, "left behind.exe".to_string()))]));
+        let started = |left_behind: Option<u64>| running.has_started_any(shell, |pid| if pid == shell { Some(StartedAt(100)) } else { left_behind.map(StartedAt) });
+        assert_eq!([Some(99), Some(100), Some(101), None].map(started), [false, true, true, false]);
+    }
+
+    /// The OS is asked: a program this one starts is younger than it.
+    #[test]
+    fn the_os_says_when_a_program_started() {
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd.exe" } else { "cat" }).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().expect("it starts");
+        assert!(started_at(child.id()).expect("the child") >= started_at(std::process::id()).expect("this one"));
+        assert!(RunningPrograms::now().has_started_any(std::process::id(), started_at));
+        drop(child.stdin.take());
+        child.wait().expect("it ends");
     }
 
     /// The OS is asked: this test's own program is among those that run.

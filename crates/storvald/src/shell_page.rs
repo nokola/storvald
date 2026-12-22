@@ -244,7 +244,7 @@ impl ShellPage {
         let Some((file, line)) = self.page_with_error().map(|(file, line)| (file.to_string(), line)) else { return self.open_own_build(host) };
         let Some(folder) = host.app.own_build.as_ref().map(|build| build.folder.clone()) else { return };
         self.show_project(host, &folder);
-        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at_line(host, format!("{PAGE_FILES}/{file}"), line));
+        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at(host, format!("{PAGE_FILES}/{file}"), line));
     }
 
     /// Puts the new program in this one's place, and has it start once the

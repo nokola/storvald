@@ -2655,7 +2655,7 @@ fn a_click_again_reaches_the_line_that_places_a_widget() {
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "colorize").0, None);
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 8));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 8));
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("colorize".to_string(), true)], "the line that places the widget outlines it");
     let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
@@ -2691,7 +2691,7 @@ fn a_line_and_its_boxes_point_at_each_other() {
     read_to_the_end(&mut program);
     double_tap_file(&mut program, "ui/menu.gogo", 1.6);
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 4));
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("hello".to_string(), true)], "line 4's box, in the frame that selected it");
     // Pick: the box under the mouse, then a click on it.
@@ -2728,7 +2728,7 @@ fn a_line_and_its_boxes_point_at_each_other() {
     tap_at(&mut program, pick, 6.5);
     assert!(!is_picking(&mut program), "turned off by hand");
     assert_eq!(marked(&mut program, "ui/menu.gogo"), Vec::new(), "the page as it is");
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 4));
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("hello".to_string(), true)], "the line's again, and no box picked");
     std::fs::write(folder.join("ui/menu.gogo"), "uses \"card.gogo\"\nView menu {\n    Labl hello\n}\n").expect("written");
@@ -2837,7 +2837,7 @@ fn ctrl_over_the_page_is_pick() {
     let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
     let heading: PointEpx = shown_at(&mut program, "ui/menu.gogo", "heading");
     let sculpt: PointEpx = shown_at(&mut program, "ui/menu.gogo", "sculpt");
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 15));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 15));
     frame(&mut program, 1.0 / 60.0);
     let of_line = || vec![("heading".to_string(), true)];
     assert_eq!(marked(&mut program, "ui/menu.gogo"), of_line());
@@ -3132,7 +3132,7 @@ fn a_lines_box_is_marked_on_the_screen() {
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Hello".to_string())));
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 2));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 2));
     frame(&mut program, 1.0 / 60.0);
     let hello: RectEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
         let mut at: Option<RectEpx> = None;
@@ -3148,7 +3148,7 @@ fn a_lines_box_is_marked_on_the_screen() {
     assert!(red > 220 && green > 100 && green < 160 && blue < 60, "orange at the box's left edge: ({red}, {green}, {blue})");
     let [red, green, blue, _] = at(hello.x + hello.w - Epx(8.0), hello.y + hello.h - Epx(8.0));
     assert!(red > 25 && red < 60 && green < 40 && blue < 20, "the page's black with a tint inside it: ({red}, {green}, {blue})");
-    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_line(host, 4));
+    in_file(&mut program, "ui/menu.gogo", |file, host| file.show_at(host, 4));
     frame(&mut program, 1.0 / 60.0);
     let list: RectEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| {
         let mut at: Option<RectEpx> = None;
@@ -3177,7 +3177,7 @@ fn marks_are_drawn() {
         let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("marks_{name}.png"));
         gpu.draw_program(program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     };
-    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 17));
+    in_file(&mut program, FILE_AT, |file, host| file.show_at(host, 17));
     let (pick, input): (PointEpx, PointEpx) = (tool_at(&mut program, FILE_AT, PREVIEW.pick), tool_at(&mut program, FILE_AT, PREVIEW.input));
     tap_at(&mut program, pick, 2.0);
     let heading: PointEpx = shown_at(&mut program, FILE_AT, "heading");
@@ -3204,13 +3204,13 @@ fn reveal_turns_the_marks_of_the_line_off() {
     let mut program: Program<AppState> = pointed_at("reveal");
     const FILE_AT: &str = "ui/menu.gogo";
     let (reveal, pick): (PointEpx, PointEpx) = (tool_at(&mut program, FILE_AT, PREVIEW.reveal), tool_at(&mut program, FILE_AT, PREVIEW.pick));
-    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 15));
+    in_file(&mut program, FILE_AT, |file, host| file.show_at(host, 15));
     frame(&mut program, 1.0 / 60.0);
     assert_eq!(marked(&mut program, FILE_AT), [("heading".to_string(), true)], "on at first");
     tap_at(&mut program, reveal, 2.0);
     frame(&mut program, 1.0 / 60.0);
     assert!(marked(&mut program, FILE_AT).is_empty());
-    in_file(&mut program, FILE_AT, |file, host| file.show_line(host, 16));
+    in_file(&mut program, FILE_AT, |file, host| file.show_at(host, 16));
     frame(&mut program, 1.0 / 60.0);
     assert!(marked(&mut program, FILE_AT).is_empty(), "the caret moved");
     tap_at(&mut program, pick, 3.0);

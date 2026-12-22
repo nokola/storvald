@@ -13,7 +13,7 @@ use std::sync::Arc;
 use turbodot::gogo::{ColorNames, FileSort, LeadsTo, NameInText, SourceByte, WrittenNames};
 
 use crate::ai_files::path_text;
-use crate::file_page::LineToShow;
+use crate::file_page::PlaceToShow;
 use crate::project_files::{folder_of, is_in, key_of};
 
 /// The names of one `.gogo` file, as its last compile found them.
@@ -38,7 +38,7 @@ pub struct NamePlace {
     /// The file, from the project's folder. `None`: the one that says the name.
     pub file: Option<String>,
     /// The name on the line that writes it. `None` for a name that is a file's.
-    pub line: Option<LineToShow>,
+    pub line: Option<PlaceToShow>,
 }
 
 impl GogoNames {
@@ -51,9 +51,9 @@ impl GogoNames {
     /// WARNING: looks on the disk for a picture: not for each frame.
     pub fn at(&self, text: &str, at: SourceByte) -> Option<(Range<SourceByte>, NamePlace)> {
         let NameInText { bytes, leads_to } = self.written.at(text, at.0)?;
-        let (file, line): (String, Option<LineToShow>) = match leads_to {
-            LeadsTo::Line { file: "", line, name } => (self.path.clone(), Some(LineToShow::name_on(line, name))),
-            LeadsTo::Line { file, line, name } => (self.found(file)?, Some(LineToShow::name_on(line, name))),
+        let (file, line): (String, Option<PlaceToShow>) = match leads_to {
+            LeadsTo::Line { file: "", line, name } => (self.path.clone(), Some(PlaceToShow::Name { line, name })),
+            LeadsTo::Line { file, line, name } => (self.found(file)?, Some(PlaceToShow::Name { line, name })),
             LeadsTo::File(file) => (self.found(&file)?, None),
             LeadsTo::Asset(key) => (self.asset(&key)?, None),
         };

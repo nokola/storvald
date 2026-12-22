@@ -1202,6 +1202,67 @@ fn a_name_leads_to_where_it_is_written() {
     assert!(open.rect("look.gogo", FILE.code).h > Epx::ZERO);
 }
 
+/// Alt+Left goes back to the caret as it was before a jump: to a name's line in
+/// this file, to another file by a name in it, by its tab. Alt+Right goes
+/// forward again. The keyboard is where it goes.
+///
+/// Red when a jump is passed over, or a file comes back with its caret
+/// elsewhere.
+#[test]
+fn alt_left_goes_back_to_before_a_jump() {
+    let mut open: Open = Open::with("typing_jumps", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE)]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let caret = |open: &mut Open, file: &str| open.in_file(file, |_, host| host.ui.runtime.selection_start(FILE.code)).map(|at| at.0);
+    let shows = |open: &mut Open, file: &str| open.in_file(file, |_, host| host.ui.input.focused()) == Some(FILE.code.node());
+    let own: PointEpx = open.point_of("menu.gogo", ".Own");
+    open.click(own, Mods::NONE);
+    let first: Option<usize> = caret(&mut open, "menu.gogo");
+    open.click(own, Mods::CTRL);
+    assert_eq!(open.selected("menu.gogo"), "Own");
+    let accent: PointEpx = open.point_of("menu.gogo", "$accent");
+    open.click(accent, Mods::NONE);
+    let second: Option<usize> = caret(&mut open, "menu.gogo");
+    open.click(accent, Mods::CTRL);
+    open.read("look.gogo");
+    frames_asked_for(&mut open.program);
+    let in_look: Option<usize> = caret(&mut open, "look.gogo");
+    assert_eq!(open.selected("look.gogo"), "$accent");
+
+    let step = |open: &mut Open, key: Key| {
+        open.key(key, Mods::ALT);
+        frames_asked_for(&mut open.program);
+    };
+    step(&mut open, Key::Left);
+    assert!(shows(&mut open, "menu.gogo"));
+    assert_eq!(caret(&mut open, "menu.gogo"), second);
+    open.type_words("x");
+    assert!(open.text("menu.gogo").contains("x"), "the keyboard is there");
+    open.key(Key::Char('z'), Mods::CTRL);
+    step(&mut open, Key::Left);
+    assert_eq!(caret(&mut open, "menu.gogo"), first);
+    step(&mut open, Key::Left);
+    assert_eq!(caret(&mut open, "menu.gogo"), first, "there is no place before it");
+    step(&mut open, Key::Right);
+    assert_eq!(caret(&mut open, "menu.gogo"), second);
+    step(&mut open, Key::Right);
+    assert!(shows(&mut open, "look.gogo"));
+    assert_eq!(caret(&mut open, "look.gogo"), in_look);
+    // By a tab, and Ctrl+G.
+    open.show("menu.gogo");
+    step(&mut open, Key::Left);
+    assert!(shows(&mut open, "look.gogo"), "the tab picked was a jump");
+    step(&mut open, Key::Right);
+    open.press("menu.gogo", FILE.code);
+    let before: Option<usize> = caret(&mut open, "menu.gogo");
+    open.key(Key::Char('g'), Mods::CTRL);
+    open.type_words("1");
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!(caret(&mut open, "menu.gogo"), Some(0));
+    step(&mut open, Key::Left);
+    assert_eq!(caret(&mut open, "menu.gogo"), before, "Ctrl+G");
+}
+
 /// The name of a picture leads to the picture, and one that no file has leads
 /// nowhere. F12 in a file with no names is left to others.
 ///

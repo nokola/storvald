@@ -30,7 +30,7 @@ What changed in Storvald for the people who use it, newest first.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
-  to where a name is written.
+  to where a name is written. Alt+Left goes back to where you were.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
   as you left it. A row of file tabs has its scroll bar at the top.
 - **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the

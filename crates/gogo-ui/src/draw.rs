@@ -891,7 +891,7 @@ fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[RectEpx], own: Rect
         let m = &res.motion[c.index()];
         let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.swing != 0.0;
         let past: bool = r.x < own.x - Epx(0.01) || r.y < own.y - Epx(0.01) || r.x + r.w > own.x + own.w + Epx(0.01) || r.y + r.h > own.y + own.h + Epx(0.01);
-        moves || past || res.prop(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
+        moves || past || res.prop_as_written(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
     })
 }
 
@@ -906,7 +906,7 @@ fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[RectEpx], own: Rect
 /// all of itself: neither is cut.
 fn shows_a_part(page: &Page, res: &Resolved, id: NodeId) -> bool {
     let part = |key: PropKey| res.num(page, id, key).is_some_and(|f| f < 1.0);
-    (part(PropKey::RevealX) || part(PropKey::RevealY)) && (res.children(page, id).next().is_some() || res.prop(page, id, PropKey::Text).is_some())
+    (part(PropKey::RevealX) || part(PropKey::RevealY)) && (res.children(page, id).next().is_some() || res.prop_as_written(page, id, PropKey::Text).is_some())
 }
 
 /// The retained draw's bookkeeping for one walk (B36-DES stage 3,
@@ -1111,7 +1111,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
 
     // The node's words on one line, from the left of `rect`.
     let line_of_words = |out: &mut Vec<Draw>, rect: RectEpx, clip: ClipText| {
-        if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+        if let Some(Value::VText { text, key }) = res.prop_as_written(page, id, PropKey::Text) {
             push_shown(out, Draw::Text { rect, text, key, font_size: res.text_size(page, id), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip });
         }
     };
@@ -1226,7 +1226,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 text_rect = text_rect.inset(EdgesEpx { left: mw + own(MARK_TEXT_GAP), ..EdgesEpx::ZERO });
                 halign_default = TextAlign::Start;
             }
-            if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+            if let Some(Value::VText { text, key }) = res.prop_as_written(page, id, PropKey::Text) {
                 push_shown(out, Draw::Text {
                     rect: text_rect,
                     text,
@@ -1268,7 +1268,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     clip: ClipText::NoClip,
                 });
             };
-            if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+            if let Some(Value::VText { text, key }) = res.prop_as_written(page, id, PropKey::Text) {
                 words(text, key, TextAlign::Start, text_color());
             }
             if let Some(keys) = crate::menu::keys_text(page, res, id) {
@@ -1464,7 +1464,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         // A `draw=picture` Surface shows the picture code handed it
         // (`Runtime::set_picture`) as an Image shows its file.
         Kind::Image | Kind::Surface => {
-            let src: ImageKey = match res.prop(page, id, PropKey::Source) {
+            let src: ImageKey = match res.prop_as_written(page, id, PropKey::Source) {
                 Some(Value::VImage(key)) => key,
                 _ => NO_IMAGE,
             };
@@ -1487,7 +1487,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         Kind::Label => {
             // `text=` read once: a plain text and a rich one are one
             // word's two values.
-            let shown: Option<Value> = res.prop(page, id, PropKey::Text);
+            let shown: Option<Value> = res.prop_as_written(page, id, PropKey::Text);
+            // A cut text ends where its padding starts, not at the box's
+            // edge: a long one would fill the room its file asked for. Its
+            // sides alone: a letter may hang over the line's top and bottom.
+            let is_cut_at_padding: bool = clip_text != ClipText::NoClip && text_rect.w < rect.w;
+            if is_cut_at_padding {
+                out.push(Draw::ClipPush(RectEpx { x: text_rect.x, w: text_rect.w, ..rect }));
+            }
             if let Some(Value::VText { text, key }) = shown {
                 if is_stretched {
                     let flip = match TextFlip::read(res, page, id, PropKey::TextFlip) {
@@ -1527,6 +1534,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     wrap: res.bool(page, id, PropKey::Wrap).unwrap_or(false),
                     font: res.font(page, id).unwrap_or(NO_STR),
                 });
+            }
+            if is_cut_at_padding {
+                out.push(Draw::ClipPop);
             }
         }
         // The blocks of its text in view, as its lay-out listed them
@@ -1582,7 +1592,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // (`selection_color=`; unset = white at 25% over the dark
             // chrome).
             if let Some((sn, lo, hi)) = res.selection && sn == id {
-                let (stext, skey) = match res.prop(page, id, PropKey::Text) {
+                let (stext, skey) = match res.prop_as_written(page, id, PropKey::Text) {
                     Some(Value::VText { text, key }) => (text, key),
                     _ => (NO_STR, NO_KEY),
                 };
@@ -1598,13 +1608,13 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 }
             }
             let mut field_is_empty = true;
-            if let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::Text) {
+            if let Some(Value::VText { text, key }) = res.prop_as_written(page, id, PropKey::Text) {
                 field_is_empty = page.str(text).is_empty() && key == NO_KEY;
                 push_shown(out, Draw::Text { rect: words_rect, text, key, font_size: res.text_size(page, id), color: text_color(), halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
             }
             // `placeholder_text=` shows while the field is empty, at half
             // the ink's alpha (Godot's LineEdit look; GPAR112).
-            if field_is_empty && let Some(Value::VText { text, key }) = res.prop(page, id, PropKey::PlaceholderText) {
+            if field_is_empty && let Some(Value::VText { text, key }) = res.prop_as_written(page, id, PropKey::PlaceholderText) {
                 let mut dim = text_color();
                 dim.0[3] = (dim.0[3] as f32 * 0.5) as u8;
                 push_shown(out, Draw::Text { rect: words_rect, text, key, font_size: res.text_size(page, id), color: dim, halign: TextAlign::Start, valign: TextAlign::Center, wrap: false, font: res.font(page, id).unwrap_or(NO_STR), clip: ClipText::NoClip });
@@ -1612,7 +1622,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             // The caret, focused fields only (GPAR112); an empty field
             // carries the interned empty string (id 0).
             if let Some((cn, index)) = res.caret && cn == id {
-                let (ctext, ckey) = match res.prop(page, id, PropKey::Text) {
+                let (ctext, ckey) = match res.prop_as_written(page, id, PropKey::Text) {
                     Some(Value::VText { text, key }) => (text, key),
                     _ => (NO_STR, NO_KEY),
                 };

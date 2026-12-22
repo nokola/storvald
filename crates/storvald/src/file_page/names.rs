@@ -129,10 +129,11 @@ impl FilePage {
     /// to.
     fn go_to_name(&mut self, host: &mut Host<AppState>, place: NamePlace) {
         self.forget_link(host);
+        self.note_jump(host, self.caret(host));
         match place {
             NamePlace { file: None, line } => {
                 if let Some(line) = line {
-                    self.show_line(host, line);
+                    self.show_at(host, line);
                 }
                 host.focus(NAMES.code);
             }
@@ -143,7 +144,7 @@ impl FilePage {
                 let from: &str = &self.path;
                 host.with_parent_page(|project: &mut ProjectPage, host| {
                     project.keep_file(host, from);
-                    project.go_to_line(host, path, line);
+                    project.go_to(host, path, line);
                 });
             }
         }

@@ -1198,7 +1198,7 @@ impl<'a> Lay<'a> {
     /// The string the node shows — in the runtime's language, so a keyed
     /// label is measured at the width of the translation it will draw.
     fn text_of(&self, id: NodeId) -> Option<&'a str> {
-        match self.res.prop(self.page, id, PropKey::Text)? {
+        match self.res.prop_as_written(self.page, id, PropKey::Text)? {
             Value::VText { text, key } => Some(crate::locale::display(self.page, self.res.locale.as_deref(), text, key)),
             _ => None,
         }
@@ -1210,7 +1210,7 @@ impl<'a> Lay<'a> {
     /// Needed as one read of `text=`: a Label is measured often, and a
     /// read for each of the two values was a cost every plain label paid.
     fn shown_text(&self, id: NodeId) -> ShownText<'a> {
-        match self.res.prop(self.page, id, PropKey::Text) {
+        match self.res.prop_as_written(self.page, id, PropKey::Text) {
             Some(Value::VText { text, key }) => ShownText::Plain(crate::locale::display(self.page, self.res.locale.as_deref(), text, key)),
             Some(Value::VRich(rich)) => ShownText::Rich(self.page.rich(rich)),
             _ => ShownText::Plain(""),
@@ -1804,7 +1804,7 @@ impl<'a> Lay<'a> {
     /// Returns false for a Label with no box in its lines.
     fn place_line_boxes(&mut self, id: NodeId, inner: RectEpx, only: Option<NodeId>) -> bool {
         // A rich text, read as it is: a box's place needs no language.
-        let Some(Value::VRich(rich)) = self.res.prop(self.page, id, PropKey::Text) else { return false };
+        let Some(Value::VRich(rich)) = self.res.prop_as_written(self.page, id, PropKey::Text) else { return false };
         let zoom: f32 = self.res.zoom_of(id);
         let rich: RichStr<'a> = self.page.rich(rich).zoomed(zoom);
         if rich.boxes().is_empty() {
@@ -2057,7 +2057,7 @@ impl<'a> Lay<'a> {
             // A `Surface draw=picture` with `aspect=natural` takes the
             // shape of the picture code handed it, as an Image takes its
             // file's (the compiler allows the word there alone).
-            Kind::Surface if matches!(self.res.prop(self.page, id, PropKey::Aspect), Some(Value::VIdent(_))) => self.image_min(id, avail_w),
+            Kind::Surface if matches!(self.res.prop_as_written(self.page, id, PropKey::Aspect), Some(Value::VIdent(_))) => self.image_min(id, avail_w),
             Kind::AdBanner => self.ad_banner_min(id, inner_w),
             // A Surface has no size of its own: gogo does not know what
             // code draws, so the file's words size it.
@@ -2108,7 +2108,7 @@ impl<'a> Lay<'a> {
     /// accessor for the measure road (`image_min`) and the place road
     /// (`aspect_drive`), so both read the same picture (B26-DES).
     fn aspect_ratio(&self, id: NodeId) -> Option<f32> {
-        match self.res.prop(self.page, id, PropKey::Aspect) {
+        match self.res.prop_as_written(self.page, id, PropKey::Aspect) {
             Some(Value::VNum(r)) if r > 0.0 => Some(r),
             Some(Value::VIdent(word)) if self.page.str(word) == "natural" => self.picture_ratio(id),
             _ => None,
@@ -2121,7 +2121,7 @@ impl<'a> Lay<'a> {
     /// measured (a `loading=lazy` bitmap still decoding, a runtime key not
     /// uploaded) and no `window=`.
     fn picture_size(&self, id: NodeId) -> Option<SizePx> {
-        let key: Option<ImageKey> = match self.res.prop(self.page, id, PropKey::Source) {
+        let key: Option<ImageKey> = match self.res.prop_as_written(self.page, id, PropKey::Source) {
             Some(Value::VImage(key)) if key != NO_IMAGE => Some(key),
             _ => None,
         };
@@ -2154,7 +2154,7 @@ impl<'a> Lay<'a> {
     /// taller than the window. `None` = not a bare Image, no width
     /// offered, or no picture measured yet.
     fn bare_image_in_column(&self, id: NodeId, inner_w: Option<Epx>) -> Option<(Epx, Epx)> {
-        if self.node(id).kind != Kind::Image || self.res.prop(self.page, id, PropKey::Aspect).is_some() {
+        if self.node(id).kind != Kind::Image || self.res.prop_as_written(self.page, id, PropKey::Aspect).is_some() {
             return None;
         }
         let p = self.placement(id);
@@ -2185,7 +2185,7 @@ impl<'a> Lay<'a> {
         let ratio = self.aspect_ratio(id)?;
         let p = self.placement(id);
         let spelled = |len: Len| matches!(len, Len::Exact(_) | Len::Fill(_));
-        let natural = !matches!(self.res.prop(self.page, id, PropKey::Aspect), Some(Value::VNum(_)));
+        let natural = !matches!(self.res.prop_as_written(self.page, id, PropKey::Aspect), Some(Value::VNum(_)));
         if natural {
             return match (spelled(p.width), spelled(p.height)) {
                 (false, true) => Some((ratio, AspectDrive::Height)),
@@ -2399,7 +2399,7 @@ impl<'a> Lay<'a> {
         let mut shown: ShownText<'_> = self.shown_text(id);
         if kind == Kind::Input
             && matches!(shown, ShownText::Plain(""))
-            && let Some(Value::VText { text, key }) = self.res.prop(self.page, id, PropKey::PlaceholderText)
+            && let Some(Value::VText { text, key }) = self.res.prop_as_written(self.page, id, PropKey::PlaceholderText)
         {
             shown = ShownText::Plain(crate::locale::display(self.page, self.res.locale.as_deref(), text, key));
         }

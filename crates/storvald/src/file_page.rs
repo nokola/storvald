@@ -32,6 +32,7 @@ use crate::ai_files::path_text;
 use crate::kept_typing::Kept;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
+use crate::project_page::jumps::Place;
 use crate::sessions::stamp_now;
 use crate::system_set::{SETS, UPDATES_PATH, carried_text, copy_to_own, is_carried, own_version, write_rules_again};
 use crate::text_file::{Stamp, TextFile, in_words};
@@ -411,34 +412,42 @@ pub struct PlaceLeft {
     top: Option<SourceByte>,
 }
 
-/// What of a file's text to select and bring into view: a line, or a name on
-/// it.
+/// What of a file's text to select and bring into view.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LineToShow {
-    /// From 1.
-    line: u32,
-    name: Option<String>,
+pub enum PlaceToShow {
+    /// A line, from 1.
+    Line(u32),
+    /// A name on a line.
+    Name { line: u32, name: String },
+    /// The caret, with nothing selected.
+    Caret(SourceByte),
 }
 
-impl From<u32> for LineToShow {
-    fn from(line: u32) -> LineToShow {
-        LineToShow { line, name: None }
+impl From<u32> for PlaceToShow {
+    fn from(line: u32) -> PlaceToShow {
+        PlaceToShow::Line(line)
     }
 }
 
-impl LineToShow {
-    /// The name `name` on line `line`.
-    pub fn name_on(line: u32, name: String) -> LineToShow {
-        LineToShow { line, name: Some(name) }
-    }
-
+impl PlaceToShow {
     /// Its place in `text`: the whole line when the name is not on it, as after
-    /// an edit the preview has not seen yet.
+    /// an edit the preview has not seen yet, and the text's end for a caret past
+    /// it.
     fn places(&self, text: &str) -> std::ops::Range<SourceByte> {
-        let line: std::ops::Range<SourceByte> = line_places(text, self.line as usize);
-        let start: usize = line.start.0;
-        let name = self.name.as_ref().and_then(|name| turbodot::gogo::name_in_line(&text[start..line.end.0], name));
-        name.map_or(line, |name| SourceByte(start + name.start)..SourceByte(start + name.end))
+        let line_at = |line: u32| line_places(text, line as usize);
+        match self {
+            PlaceToShow::Line(line) => line_at(*line),
+            PlaceToShow::Name { line, name } => {
+                let line: std::ops::Range<SourceByte> = line_at(*line);
+                let start: usize = line.start.0;
+                let name = turbodot::gogo::name_in_line(&text[start..line.end.0], name);
+                name.map_or(line, |name| SourceByte(start + name.start)..SourceByte(start + name.end))
+            }
+            PlaceToShow::Caret(at) => {
+                let at: SourceByte = SourceByte(text.floor_char_boundary(at.0));
+                at..at
+            }
+        }
     }
 }
 
@@ -499,8 +508,8 @@ pub struct FilePage {
     /// The find bar's state while it shows (Ctrl+F); `None` while it does
     /// not.
     find: Option<Find>,
-    /// A line to select once the text shows (`show_line`).
-    line_due: Option<LineToShow>,
+    /// What to select once the text shows (`show_at`).
+    shown_due: Option<PlaceToShow>,
     /// The names in a `.gogo` file.
     names: Names,
     /// The list of words that fit at its caret.
@@ -529,7 +538,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, line_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, shown_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -609,28 +618,41 @@ impl FilePage {
         host.focus(node);
     }
 
-    /// The page of the file, with `line` of its text selected and in view once
-    /// it shows (`show_line`).
-    pub fn at_line(mut self, line: Option<LineToShow>) -> FilePage {
-        self.line_due = line;
+    /// The page of the file, with `place` in its text selected and in view once
+    /// it shows (`show_at`).
+    pub fn showing(mut self, place: Option<PlaceToShow>) -> FilePage {
+        self.shown_due = place;
         self
     }
 
-    /// Selects a line of the file's text, or a name on it, and scrolls it into
-    /// view: now when the text shows, else once it does.
+    /// Selects a place in the file's text and scrolls it into view: now when the
+    /// text shows, else once it does.
     ///
     /// Needed so a box picked in a `.gogo` file's page lands on the line
     /// that wrote it, in this file or in the widget's file it `uses`, and a
     /// name on the one that writes it.
-    pub fn show_line(&mut self, host: &mut Host<AppState>, line: impl Into<LineToShow>) {
-        let line: LineToShow = line.into();
+    pub fn show_at(&mut self, host: &mut Host<AppState>, place: impl Into<PlaceToShow>) {
+        let place: PlaceToShow = place.into();
         if self.is_reading() {
-            self.line_due = Some(line);
+            self.shown_due = Some(place);
             return;
         }
         let Some(text) = host.ui.runtime.source_of(NAMES.code) else { return };
-        let places: std::ops::Range<SourceByte> = line.places(text);
+        let places: std::ops::Range<SourceByte> = place.places(text);
         host.ui.runtime.select_places(NAMES.code, places);
+    }
+
+    /// Where the caret is in the text. `None`: nobody put it there yet, or no
+    /// text shows.
+    pub fn caret(&self, host: &Host<AppState>) -> Option<SourceByte> {
+        host.ui.runtime.selection_start(NAMES.code).filter(|_| self.shows_text)
+    }
+
+    /// The person leaves `caret` in this file by a jump: Alt+Left comes back to
+    /// it.
+    fn note_jump(&self, host: &mut Host<AppState>, caret: Option<SourceByte>) {
+        let place: Place = Place { path: self.path.clone(), caret };
+        host.with_parent_page(|project: &mut ProjectPage, _| project.note_jump(place));
     }
 
     /// The line of the file's text its selection starts on, from 1.
@@ -689,7 +711,7 @@ impl FilePage {
         let kept: Option<PathBuf> = if has_source { None } else { host.app.kept_typing.place_of(&self.unsaved_file()) };
         self.waits_for_typing = kept.is_some();
         // A place further down, and what shows already, wait for all of it.
-        let is_start_shown: bool = self.disk.is_none() && self.line_due.is_none() && self.place_due.is_none();
+        let is_start_shown: bool = self.disk.is_none() && self.shown_due.is_none() && self.place_due.is_none();
         // An error: the OS has no thread to give. The page then hears that
         // the read ended with nothing.
         let _ = std::thread::Builder::new().name("storvald-file".to_string()).spawn(move || {
@@ -1095,8 +1117,8 @@ impl FilePage {
                     self.show_colors(host);
                 }
                 self.is_text_focus_due |= std::mem::take(&mut self.is_typing_due);
-                if let Some(line) = self.line_due.take() {
-                    self.show_line(host, line);
+                if let Some(place) = self.shown_due.take() {
+                    self.show_at(host, place);
                 }
             }
             FileContent::Picture(size, rgba, settings) => {
@@ -1278,6 +1300,7 @@ impl Page<AppState> for FilePage {
                     return;
                 }
                 if let Some(path) = linked_file(&self.path, &address) {
+                    self.note_jump(host, self.caret(host));
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
                 }
             }
@@ -1355,12 +1378,13 @@ impl Page<AppState> for FilePage {
             Handler::BoxPicked => {
                 let mut pick: Option<BoxLine> = None;
                 host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, _| pick = preview.take_pick());
-                match pick {
-                    Some(BoxLine { file: None, line }) => self.show_line(host, line),
-                    Some(BoxLine { file: Some(path), line }) => {
-                        host.with_parent_page(|project: &mut ProjectPage, host| project.open_at_line(host, path, line));
+                let Some(BoxLine { file, line }) = pick else { return };
+                self.note_jump(host, self.caret(host));
+                match file {
+                    None => self.show_at(host, line),
+                    Some(path) => {
+                        host.with_parent_page(|project: &mut ProjectPage, host| project.open_at(host, path, line));
                     }
-                    None => {}
                 }
             }
         }

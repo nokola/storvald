@@ -442,7 +442,7 @@ impl Page<AppState> for ChatPage {
                 let line: Option<u32> = address.rsplit_once("#L").and_then(|(_, line)| line.parse().ok());
                 if let Some(path) = linked_file("", &address) {
                     host.with_parent_page(|project: &mut ProjectPage, host| match line {
-                        Some(line) => project.open_at_line(host, path, line),
+                        Some(line) => project.open_at(host, path, line),
                         None => project.open_link(host, path),
                     });
                 }

@@ -29,6 +29,7 @@
 //! typing that an earlier run could not save is open too (`kept_typing`).
 
 mod file_menu;
+pub mod jumps;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -45,7 +46,7 @@ use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_se
 use crate::conversations::Kept;
 use crate::file_icons::icon_of;
 use crate::file_names::Made;
-use crate::file_page::{FilePage, LineToShow, PlaceLeft};
+use crate::file_page::{FilePage, PlaceLeft, PlaceToShow};
 use crate::home_page::project_name;
 use crate::kept_terminals::OpenTerminal;
 use crate::needed::{self, Needed};
@@ -67,6 +68,7 @@ use crate::ui::project_page::{Handler, NAMES, PAGE, Pane};
 use crate::zoom_levels::{ZoomFollower, ZoomPart};
 use crate::{AppState, ShownIn, UnsavedFile};
 use file_menu::{DeleteQuestion, Deleting, Naming};
+use jumps::Jumps;
 
 /// How long one frame may count todo files that were saved: the rest
 /// waits for the next frame, so a checkout that writes hundreds of them
@@ -370,9 +372,11 @@ pub struct ProjectPage {
     /// Needed so a press in the tree, then one in the pane of the same
     /// file, leaves the tree where the person put it.
     file_in_use: Option<String>,
+    /// Where Alt+Left and Alt+Right go.
+    jumps: Jumps,
     /// A file whose page is to be made with this line of its text selected
-    /// (`open_at_line`), until its pane shows.
-    line_due: Option<(String, LineToShow)>,
+    /// (`open_at`), until its pane shows.
+    line_due: Option<(String, PlaceToShow)>,
     /// A file whose pane was picked before its page was made: the page
     /// takes the keyboard (`FilePage::take_keyboard`).
     keyboard_due: Option<String>,
@@ -441,6 +445,7 @@ impl ProjectPage {
             unsaved_shown: Vec::new(),
             typing_due: None,
             file_in_use: None,
+            jumps: Jumps::default(),
             line_due: None,
             keyboard_due: None,
             opened_last: Vec::new(),
@@ -1241,7 +1246,7 @@ impl ProjectPage {
             }
             if let Some(content) = ProjectPage::box_of(host, path).filter(|(pane, _)| host.ui.is_pane_shown(*pane)).map(|(_, content)| content) {
                 let (folder, file): (PathBuf, String) = (self.folder.clone(), path.clone());
-                let line: Option<LineToShow> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
+                let line: Option<PlaceToShow> = self.line_due.take_if(|(due, _)| due == path).map(|(_, line)| line);
                 let is_keyboard_due: bool = self.keyboard_due.take_if(|due| due == path).is_some();
                 let is_typing_due: bool = self.typing_due.take_if(|due| due == path).is_some();
                 if let Some(id) = terminal_of_path(path) {
@@ -1252,7 +1257,7 @@ impl ProjectPage {
                     host.nav.show_child_page(content, path.clone(), move || ChatPage::new(folder, session, is_keyboard_due));
                 } else {
                     let place: Option<PlaceLeft> = self.places_due.iter().position(|(due, _)| due == path).map(|at| self.places_due.swap_remove(at).1);
-                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).at_line(line).at_place(place).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
+                    host.nav.show_child_page(content, path.clone(), move || FilePage::new(folder, file).showing(line).at_place(place).with_keyboard(is_keyboard_due).to_type_in(is_typing_due).with_others(is_start));
                 }
                 self.files_with_page.insert(path.clone());
             }
@@ -1429,6 +1434,8 @@ impl ProjectPage {
     /// out of a text with no word to its page (`Host::focus`).
     fn open_file(&mut self, host: &mut Host<AppState>, path: String) {
         self.save_files(host);
+        // Before the pane of the one in use can go.
+        self.use_file(host, path.clone());
         if terminal_of_path(&path).is_none() {
             self.opened_last.retain(|opened| *opened != path);
             self.opened_last.insert(0, path.clone());
@@ -1446,7 +1453,6 @@ impl ProjectPage {
             self.show_open_files(host);
         }
         host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(path.clone())));
-        self.file_in_use = Some(path);
     }
 
     /// Opens the file at `path`, when the project has it, with `line` of its
@@ -1454,15 +1460,15 @@ impl ProjectPage {
     ///
     /// Needed for a box picked in a `.gogo` file's page that a widget of
     /// another file brings: its line is in that file.
-    pub fn open_at_line(&mut self, host: &mut Host<AppState>, path: String, line: impl Into<LineToShow>) {
-        let line: LineToShow = line.into();
+    pub fn open_at(&mut self, host: &mut Host<AppState>, path: String, line: impl Into<PlaceToShow>) {
+        let line: PlaceToShow = line.into();
         if !self.folder.join(&path).is_file() {
             return;
         }
         self.open_file(host, path.clone());
         match ProjectPage::box_of(host, &path).filter(|_| self.files_with_page.contains(&path)) {
             Some((_, content)) => {
-                host.with_child_page(content, |file: &mut FilePage, host| file.show_line(host, line));
+                host.with_child_page(content, |file: &mut FilePage, host| file.show_at(host, line));
             }
             None => self.line_due = Some((path, line)),
         }
@@ -1471,15 +1477,15 @@ impl ProjectPage {
 
     /// Opens the file at `path`, at `line` when there is one, and gives it the
     /// keyboard: where a name in another file leads.
-    pub fn go_to_line(&mut self, host: &mut Host<AppState>, path: String, line: Option<LineToShow>) {
-        if !self.can_open(&path) {
+    pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: Option<PlaceToShow>) {
+        if !self.open_files.contains(&path) && !self.can_open(&path) {
             return;
         }
         let has_page: bool = self.files_with_page.contains(&path);
         // A page made now takes it as it is made.
         self.keyboard_due = (!has_page).then(|| path.clone());
         match line {
-            Some(line) => self.open_at_line(host, path.clone(), line),
+            Some(line) => self.open_at(host, path.clone(), line),
             None => self.open_file(host, path.clone()),
         }
         if has_page {
@@ -1531,7 +1537,7 @@ impl ProjectPage {
     /// "Skills & rules", the first of them that is open and has it. A list
     /// the person closed stays closed: with none, no row is picked.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
-        self.file_in_use = Some(path.to_string());
+        self.use_file(host, path.to_string());
         let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| self.terminals.iter().find(|terminal| terminal.id == id));
         if let Some(session) = session_of_chat(path).or_else(|| terminal?.session.as_deref()) {
             self.show_session_in_tree(host, session);
@@ -1927,8 +1933,13 @@ impl Page<AppState> for ProjectPage {
         self.is_reading() || self.are_dots_stale(app)
     }
 
-    /// Ctrl+P: a file of the project by letters of its name.
+    /// Ctrl+P: a file of the project by letters of its name. Alt+Left goes back
+    /// to where the person was before a jump, Alt+Right forward again.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+        if mods == Mods::ALT && matches!(key, Key::Left | Key::Right) {
+            self.walk_jumps(host, key == Key::Left);
+            return true;
+        }
         if key != Key::Char('p') || !mods.ctrl || mods.alt {
             return false;
         }

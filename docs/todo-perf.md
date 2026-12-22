@@ -2012,6 +2012,14 @@ What stands out:
       half is left. A scroll step +0.35 % (3,364,575), a dock drag +0.09 %, a
       list page's second first frame +0.57 %, a splitter's drag +0.72 %, the
       most of all but a page that opens (+1.17 %, 2,112 instructions).
+    - What was left, read from the lists by function of `ad356db`, the same as
+      `5f68ec1`: a text and a picture were still read through the zoom
+      (`prop_by_id`, 5,858 of a scroll step's 11,800), and each length a box
+      is drawn with asks whether there is a zoom, a few instructions each
+      (`draw::walk` +4,682). The first is taken away 2026-12-22 (Claude): a
+      text, a picture and an `aspect=` are read as they are written. The
+      second stays: it is the price of `zoom=`, 0.14 % of a scroll step. To
+      compare with the next push's run.
 
 ## Verified clean
 

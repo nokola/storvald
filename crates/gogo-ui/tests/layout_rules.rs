@@ -176,6 +176,28 @@ fn a_cut_label_asks_no_width_of_a_column() {
     assert_eq!(fx.rect("c").w, Epx(40.0), "as wide as the box, not the caption");
 }
 
+/// A cut label's text ends where its padding starts, a wide margin of its
+/// plate stays empty; one with no padding is cut at its box alone.
+///
+/// Red when a long name fills its own padding and touches the word after it.
+#[test]
+fn a_cut_label_keeps_its_padding_free() {
+    let cuts = |words: &str| -> (RectEpx, Vec<RectEpx>) {
+        let mut fx = Fx::new(&format!("View v {{\n    Label name text=\"{}\", width=100, height=20{words}\n}}", "a".repeat(40)));
+        let own: RectEpx = fx.rect("name");
+        let kept = fx.kept();
+        (own, draw(&fx.page, kept.frame()).iter().filter_map(|d| if let Draw::ClipPush(cut) = d { Some(*cut) } else { None }).collect())
+    };
+    for how in ["end", "path"] {
+        let (own, cut) = cuts(&format!(", clip_text={how}, padding_left=4, padding_right=6, padding_top=2"));
+        assert_eq!(cut, [own, RectEpx { x: own.x + Epx(4.0), w: own.w - Epx(10.0), ..own }], "{how}");
+        let (own, cut) = cuts(&format!(", clip_text={how}, padding_top=2"));
+        assert_eq!(cut, [own], "{how}, nothing to keep free at its sides");
+    }
+    let (own, cut) = cuts(", padding_right=6");
+    assert_eq!(cut, [own], "a text that is not cut");
+}
+
 /// `fit` is no size word; a cap that reads a Row's room on its own axis
 /// has nothing to read there (G1002); `clip_text=` takes `none`, `end`
 /// and `path`, and no longer `true`.

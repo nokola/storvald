@@ -114,7 +114,7 @@ sub-line.
 | CL59 | A todo file is "Done" by its name, not by how much of it is done | <span style='color:lightgreen'>DONE</span> 2026-12-19 |
 | CL60 | A terminal's text moves up as its pane is resized | <span style='color:orange'>PENDING</span> - the user's eyes on it |
 | CL61 | Terminals come back at the next start | <span style='color:orange'>PENDING</span> - the user's eyes on it |
-| CL62 | A shell at rest can count as at work | <span style='color:red'>TODO</span>, small |
+| CL62 | A shell at rest can count as at work | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
 | CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
@@ -1595,7 +1595,7 @@ user's PC:
     `no_line_is_lost_as_a_pane_is_dragged` over a real shell; 22 red checks
     went red.
 
-- <span style='color:red'>TODO</span> **CL62: A shell at rest can count as at work.**
+- <span style='color:lightgreen'>DONE</span> **CL62: A shell at rest can count as at work.**
   FOUND 2026-12-20: `a_shell_of_this_pc_runs_on_a_console` said so once in
   about fifty runs. READ, not proved: Windows gives the number of a program
   that has ended to a new one, and a program whose parent ended keeps that
@@ -1606,6 +1606,12 @@ user's PC:
   window closes, with none running.
   Fix: count a program only when it started after the shell
   (`GetProcessTimes`).
+  - SHIPPED (2026-12-22): so built, asked only of a program that has the
+    shell's number as its parent's, so a shell at rest costs nothing more. One
+    whose start Windows does not say (run as administrator, another account's)
+    counts for none: closing the window does not end it either. Checks:
+    `a_program_older_than_the_shell_is_none_it_started`,
+    `the_os_says_when_a_program_started`.
 
 - <span style='color:orange'>PENDING</span> **CL63: "Earlier" is gone while no session has ended.**
   The user, 2026-12-20: "in Working on - always show the "earlier" session
@@ -1668,6 +1674,40 @@ user's PC:
     had it, and typed before the chat had read its file: they wait now.
     Under load, four at a time, 14 of 60 runs of `tests/chat.rs` failed
     before.
+
+- <span style='color:red'>TODO</span> **CL66: A picture pasted into the message goes to Claude with it.**
+  The user, 2026-12-22: "Copy-paste image in claude message", "I'd like these
+  if practical".
+  USER SEES: Ctrl+V with a screenshot on the clipboard does nothing.
+  DESIGN 2026-12-22 (Claude), measured with one real run of 2.1.354: it takes a
+  picture as a part of the message (`{"type":"image","source":{"type":"base64",
+  "media_type":"image/png","data":…}}`), before the words.
+  - TurboDot: Ctrl+V with no text on the clipboard asks for a picture
+    (`Device::clipboard_picture`), and the page with the field hears
+    `Page::picture_pasted`. For every program.
+  - The picture is made 2,000 pixels long at most (the API refuses larger ones
+    in a long chat), written as a PNG into the session's folder
+    (`pictures/`), on a thread. Git ignores that folder.
+  - It shows small above the box, with "Remove". It goes with the next message;
+    a message may be pictures alone. In the talk it stands under the person's
+    words, and is there again at the next start (`Piece::pictures`).
+
+- <span style='color:red'>TODO</span> **CL67: Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is.**
+  The user, 2026-12-22: "show context %, and AI e.g. Opus 5.6 Extra High on
+  bottom of message window for AI".
+  DESIGN 2026-12-22 (Claude), measured with real runs of 2.1.354: Claude Code
+  says all three when asked, with no message sent and at no cost: the control
+  requests `get_settings` (`applied.model`, `applied.effort`) in 0.3 s and
+  `get_context_usage` (`totalTokens`, `maxTokens`, its own `percentage`) in
+  0.8 s.
+  - A line under the box: "Opus 5.6 · Extra High" at the left, "Context 6%" at
+    the right. The room of the line is always there, so the box does not jump.
+    From 80 % on the percentage has the warning's color.
+  - Asked when the chat's `claude` starts, and after each turn: `/model` and
+    `/effort` typed in the chat show at once. During a turn the percentage
+    follows the tokens each reply says it read (`message.usage`).
+  - A chat whose `claude` does not run says nothing there: no `claude` starts
+    because a chat shows (CL29).
 
 ## Questions for the user
 

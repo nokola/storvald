@@ -345,7 +345,7 @@ impl ProjectPage {
             }
             self.free_page(host, path);
         }
-        for path in self.open_files.iter_mut().chain(&mut self.opened_last).chain(&mut self.temporary_files).chain(&mut self.file_in_use) {
+        for path in self.open_files.iter_mut().chain(&mut self.opened_last).chain(&mut self.temporary_files).chain(&mut self.file_in_use).chain(self.jumps.paths_mut()) {
             if let Some(now) = renamed(path, from, to) {
                 *path = now;
             }
