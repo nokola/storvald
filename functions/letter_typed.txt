@@ -1,7 +1,7 @@
-# `letter_typed` at commit 393a7ddde7f353f78cfc3940aafcbcb3c976e8ed: instructions by function, 824520 in all.
+# `letter_typed` at commit 69b26c300bb13a1e30684a29eb49c6b6c0cc4a09: instructions by function, 824532 in all.
 # A function's own code only: what it calls is counted at the called function.
 129927 <gogo_ui::document::DocumentView>::put_lines
-107745 __memcpy_avx_unaligned_erms
+107757 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 27980 parley::shape::shape_text::<()>
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
