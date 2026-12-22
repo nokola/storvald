@@ -1,0 +1,24 @@
+// A find bar over a Document: a field for the words, how many places there
+// are, and the ways to the next one. It draws and tells; `turbodot::FindBar`
+// looks and goes: `FindBar find visibility=gone, on:asked=Find`.
+//
+// `field` and `room`: how wide the field is, and what says how many places
+// there are. One of them fills the bar.
+// `more`: where else the words are, for a page that knows such a place.
+widget FindBar $placeholder="Find", $field=260, $room=fill {
+    signal asked
+    style FindButton background=border, font_size=12, font_color=text, padding=4, padding_left=10, padding_right=10, corner_radius=4 {
+        when hovered background=text/0.2
+        when held background=accent/0.6
+    }
+
+    Row width=fill, padding=6, padding_left=16, spacing=6, background=panel {
+        Input text width=$field, placeholder_text=$placeholder, font_size=13, font_color=text, background=surface, corner_radius=4,
+            border_thickness=1, border_color=border, on:edit=emit(asked), on:key=emit(asked)
+        Label count text="", width=$room, clip_text=end, font_size=12, font_color=text_muted, valign=center
+        Button more .FindButton, text="", visibility=gone, valign=center, on:activate=emit(asked)
+        Button back .FindButton, text="Up"/findUp, valign=center, on:activate=emit(asked)
+        Button next .FindButton, text="Down"/findDown, valign=center, on:activate=emit(asked)
+        Button close .FindButton, background=transparent, text="x"/_, accessibility_name="Close"/findClose, valign=center, on:activate=emit(asked)
+    }
+}

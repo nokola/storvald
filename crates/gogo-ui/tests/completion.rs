@@ -130,6 +130,19 @@ fn only_what_the_kind_takes_is_offered() {
     assert!(!words(&of_label).contains(&"col_span"));
 }
 
+/// gogo's own widgets are offered as its kinds are, with what their lines take.
+/// One that the file has a widget of its own for takes what that one does.
+#[test]
+fn gogos_own_widgets_are_words_of_the_language() {
+    assert_eq!(words(&offered("OnOf|")), ["OnOffSwitch"]);
+    assert_eq!(picked("OnOffSwitch music on:cha|"), "OnOffSwitch music on:changed=");
+    assert_eq!(picked("FindBar find placeh|"), "FindBar find placeholder=");
+    assert!(!words(&offered("ProgressBar bar on:|")).contains(&"on:changed"));
+    let own = "widget ProgressBar $percent=0 {\n    signal full\n    Panel { }\n}\nView v {\n    ProgressBar bar |\n}";
+    let list = offered_in(own).0.expect("a list");
+    assert!(list.rows.iter().any(|row| row.word == "percent") && list.rows.iter().all(|row| row.word != "min"), "{:?}", list.rows.iter().map(|row| &row.word).collect::<Vec<_>>());
+}
+
 #[test]
 fn a_property_s_words_and_the_values_that_fit_it() {
     assert_eq!(words(&offered("Label a halign=|")), ["left", "center", "right"]);

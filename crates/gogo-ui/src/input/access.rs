@@ -170,7 +170,7 @@ impl Input {
             Some(at) => {
                 let behavior = live_behavior(page, res, at);
                 let was: f32 = b_value_of(rt, res, page, &behavior);
-                let mut cx: Cx = Cx::new(rects, &behavior, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
+                let mut cx: Cx = Cx::new(page, rects, &behavior, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
                 cx.set_value(number);
                 let now: f32 = self.land_behavior_write(page, rt, events, &behavior, was, &cx, false);
                 (was, if changed(&behavior, was, now) { now } else { was }, change_value(&behavior, now))

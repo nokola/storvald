@@ -44,6 +44,7 @@ mod longer_texts;
 pub mod markdown;
 pub mod menu;
 pub mod outlines;
+pub mod own_widgets;
 pub mod page;
 pub mod parser;
 pub mod popup;
@@ -453,6 +454,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
                 None => widgets.push(info.clone()),
                 // Two files declaring one name differently: one enum per
                 // widget could not stand for both.
+                Some(have) if have.is_own != info.is_own => errors.push_str(&format!("{}: `{}` is a widget of your own here, and gogo's own on another page, which does not read your file — write `uses` there too, or rename yours\n", path.display(), info.name)),
                 Some(have) if have != info => errors.push_str(&format!("{}: widget `{}` is declared here unlike another file's `{}` (its `code` or `signal` line) — one name, one widget: rename one\n", path.display(), info.name, info.name)),
                 Some(_) => {}
             }
@@ -496,7 +498,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // One `<Widget>Names` struct per widget the build instances.
     {
         let pages: Vec<(&str, &Page)> = compiled_pages.iter().map(|(m, p)| (m.as_str(), p)).collect();
-        match emit::emit_widget_names(&pages) {
+        let own: Vec<&str> = widgets.iter().filter(|widget| widget.is_own).map(|widget| widget.name.as_str()).collect();
+        match emit::emit_widget_names(&pages, &own) {
             Ok(code) => source.push_str(&code),
             Err(e) => errors.push_str(&e),
         }

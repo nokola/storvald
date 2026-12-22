@@ -470,7 +470,8 @@ View page { Panel badge width=20, height=20 }
 ## G0067 — `a..b` only after `in` on a slot line
 
 Ranges couple a driven slot to its value:
-`slot thumb automatic=position by $value in $min..$max`.
+`slot thumb automatic=position by $value in $min..$max`. From the right to
+the left, for `position` alone: `in $max..$min`.
 
 ## G0068 — `choice` rules
 

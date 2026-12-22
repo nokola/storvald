@@ -2931,7 +2931,8 @@ impl<A: App> Program<A> {
     /// Offers a key held with Ctrl or Alt, or a function key (F12), to the
     /// pages as a shortcut (`Page::shortcut`): the page that has the keyboard
     /// first, then each page that holds it, out to the first one. With the
-    /// keyboard on no page, the topmost page drawn starts.
+    /// keyboard on no page, the topmost page drawn starts; when that is a
+    /// layer (a toast), the next one under it, down to the page on screen.
     ///
     /// Needed before the control that has the keyboard hears the key: a
     /// press in a text gives the text the keyboard, and Ctrl+F there is
@@ -2949,15 +2950,37 @@ impl<A: App> Program<A> {
         if !(mods.ctrl || mods.alt || matches!(key, Key::F(_))) {
             return false;
         }
-        let mut at: Option<PageId> = self.stack.focused().or_else(|| self.stack.order.iter().rev().copied().find(|id| !is_set(&self.is_asleep, *id) && self.stack.get(*id).kept.is_laid_out()));
-        while let Some(id) = at {
-            if self.call(id, |page, host| page.shortcut(host, key, mods)) {
-                self.carry_out_requests();
-                return true;
+        if let Some(focused) = self.stack.focused() {
+            return self.shortcut_from(focused, key, mods).is_none();
+        }
+        for place in (0..self.stack.order.len()).rev() {
+            let id: PageId = self.stack.order[place];
+            if is_set(&self.is_asleep, id) || !self.stack.get(id).kept.is_laid_out() {
+                continue;
             }
-            at = self.parent_of[id.index()].map(|(parent, _)| parent);
+            match self.shortcut_from(id, key, mods) {
+                None => return true,
+                Some(outermost) if outermost == self.top() => return false,
+                Some(_) => {}
+            }
         }
         false
+    }
+
+    /// Offers a shortcut to page `id`, then to each page that holds it.
+    ///
+    /// Returns the outermost one when none took it, or `None`: one did.
+    fn shortcut_from(&mut self, mut id: PageId, key: Key, mods: Mods) -> Option<PageId> {
+        loop {
+            if self.call(id, |page, host| page.shortcut(host, key, mods)) {
+                self.carry_out_requests();
+                return None;
+            }
+            match self.parent_of[id.index()] {
+                Some((parent, _)) => id = parent,
+                None => return Some(id),
+            }
+        }
     }
 
     /// Hands a `Tabs`' key (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W:

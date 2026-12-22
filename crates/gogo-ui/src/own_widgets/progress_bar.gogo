@@ -1,0 +1,10 @@
+// How much of something is done, as a thin bar: `ProgressBar value=57` is
+// full to 57 of 100. A new value glides there.
+widget ProgressBar $value=0, $min=0, $max=100 {
+    transition duration=0.3, easing=cubic_out
+    Layers height=4 {
+        slot track width=fill, height=fill, background=border, corner_radius=2 {
+            slot done automatic=length by $value in $min..$max, background=accent, corner_radius=2
+        }
+    }
+}

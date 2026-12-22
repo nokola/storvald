@@ -1203,7 +1203,7 @@ fn remote_control_is_turned_on_and_off() {
     let (mut program, session) = with_chat(&place);
     let claude: ChatProgram = place.programs.chat(0);
     until(&mut program, |program| is_there(program, &session, CHAT.remote));
-    let is_on = |program: &Program<AppState>| storvald::on_off_switch::is_on(chat_ui(program, &session), &CHAT.remote_control);
+    let is_on = |program: &Program<AppState>| chat_ui(program, &session).is_checked(CHAT.remote_control.root);
     let asked = |at: usize| claude.sent.lock().unwrap().get(at).map(|line| (line["request_id"].clone(), line["request"].clone()));
     assert!(!is_on(&program) && is_there(&program, &session, CHAT.remote_name));
 

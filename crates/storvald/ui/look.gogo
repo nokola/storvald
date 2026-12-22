@@ -1,21 +1,30 @@
 // What every page of Storvald shares: its font and its colors.
 theme {
     font = "res://assets/Roboto Regular.ttf"
+    // gogo's own colors, which its widgets are in too: a `ProgressBar`, a
+    // `FindBar`, the mark of a picked Radio.
+    accent = #5B8CFF
+    on_accent = #E8E8EC
+    surface = #17181C
+    panel = #1F2127
+    border = #2C2F38
+    text = #E8E8EC
+    text_muted = #9A9CA8
     Menu .MenuLook
     MenuItem .MenuItemLook
 }
 
-$back = #17181C
-$side = #1F2127
-$ink = #E8E8EC
-$dim = #9A9CA8
-$rule = #2C2F38
+$back = surface
+$side = panel
+$ink = text
+$dim = text_muted
+$rule = border
 $hover = #272A33
 // A tab of the window's strip under the mouse: between one that lies there
 // ($back) and the picked one ($side), so none looks picked but the picked one.
 $tabHover = #1B1D22
 $pick = #2F4C7A
-$accent = #5B8CFF
+$accent = accent
 $space = #05060B
 // The line of a file the caret is on.
 $caretLine = #FFFFFF0D

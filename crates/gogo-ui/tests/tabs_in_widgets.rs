@@ -148,7 +148,7 @@ fn a_page_hears_the_pane_through_the_widgets_signal() {
     }
     assert!(page.contains("\"TopClosed\" => <super::FrameWorkPane as gogo_ui::TabName>::from_tab(tab_place, tab_key).map(Handler::TopClosed),"), "{page}");
     assert!(page.contains("const TAKES_TAB: &'static [&'static str] = &[\"TopClosed\", \"BottomClosed\"];"), "{page}");
-    let names: String = emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("    pub work: gogo_ui::TabsName<FrameWorkPane>,\n"), "{names}");
     assert!(names.contains("            work: gogo_ui::TabsName::bind(page, &format!(\"{instance}/work\"))?,\n"), "{names}");
     assert_eq!(names.matches("pub enum FrameWorkPane {\n    Files,\n    File(gogo_ui::ItemKey),\n}").count(), 1, "{names}");
@@ -176,7 +176,7 @@ View v { Bench bench width=fill, height=fill, on:count_changed=Counted }
 ";
     let c: Compiled = compiled(src);
     let code = WidgetCode { widgets: &c.widgets };
-    let names: String = emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("pub struct BenchNames {\n    pub root: NodeId,\n    pub panes: gogo_ui::TabsName<BenchPane>,\n"), "{names}");
     assert!(names.contains("            panes: gogo_ui::TabsName::bind(page, instance)?,\n"), "{names}");
     assert!(names.contains("            panes: self.panes.rebase(from, to),\n"), "{names}");
@@ -212,7 +212,7 @@ fn a_tabs_in_a_widget_has_its_enum() {
 View v { Column width=fill { Sections one width=fill, on:picked=SectionPicked
     Sections two width=fill, on:picked=SectionPicked } }
 ");
-    let names: String = emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert_eq!(names.matches("pub enum SectionsTab {\n    Work,\n    Home,\n}").count(), 1, "{names}");
     assert!(names.contains("    pub tabs: gogo_ui::TabsName<SectionsTab>,\n"), "{names}");
     let page: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap();
@@ -254,7 +254,7 @@ fn a_dock_in_a_copy_nothing_can_name_is_refused() {
 fn two_enums_of_one_name_are_refused() {
     let dock = |name: &str| -> String { format!("Dock {name} width=fill, height=100 {{ template Tab {{ Label text=\"x\" }} layout Row {{ Pane in_{name} {{ }} }} }}") };
     let c: Compiled = compiled(&format!("widget Frame {{ Column width=fill {{ {}\n {} }} }}\nView v {{ Frame frame width=fill }}", dock("panes"), dock("pane")));
-    let why: String = emit_widget_names(&[("m", &c.page)]).unwrap_err();
+    let why: String = emit_widget_names(&[("m", &c.page)], &[]).unwrap_err();
     assert!(why.contains("both make the enum `FramePane`"), "{why}");
 }
 
@@ -281,7 +281,7 @@ widget Dots { Column { repeat dots { Dot one } } }
 View v { Column width=fill { Dots
     Dock work width=fill, height=100 { template Tab { Label text=\"x\" } layout Row { Pane a { } Pane b { } } } } }
 ");
-    let names: String = emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("pub struct DotNames {"), "{names}");
     let page: String = emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap();
     assert!(!page.contains("One row of `repeat work"), "{page}");

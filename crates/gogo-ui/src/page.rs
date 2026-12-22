@@ -730,7 +730,19 @@ pub struct AutoDriver {
     pub root: NodeId,
     pub min: f32,
     pub max: f32,
+    /// The slot stands at the left at `max`, not at `min` (`in
+    /// $max..$min`): of a switch with its "On" at the left.
+    pub is_reversed: bool,
     pub state: StrId,
+}
+
+impl AutoDriver {
+    /// Where the slot stands at `value` between `min` and `max`: 0 at the
+    /// left, 1 at the right.
+    pub(crate) fn fraction_of(&self, value: f32, min: f32, max: f32) -> f32 {
+        let fraction: f32 = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
+        if self.is_reversed { 1.0 - fraction } else { fraction }
+    }
 }
 
 /// How many slots a control's input behavior may read by rect
@@ -4572,6 +4584,19 @@ impl Page {
     pub(crate) fn node_and_around(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         let is_some = |node: NodeId| (node != NO_NODE).then_some(node);
         std::iter::successors(is_some(node), move |at| is_some(self.declared_parent_by_id(*at)))
+    }
+
+    /// The `behavior toggle` line of the widget whose outermost box is
+    /// `root`; `None` for any other box.
+    pub(crate) fn switch(&self, root: NodeId) -> Option<&Behavior> {
+        self.behaviors.iter().find(|behavior| behavior.root == root && behavior.payload == Payload::Bool)
+    }
+
+    /// Whether the thumb of the widget whose outermost box is `root` stands
+    /// at the left at the widget's largest value
+    /// (`AutoDriver::is_reversed`).
+    pub(crate) fn is_reversed(&self, root: NodeId) -> bool {
+        self.drivers.iter().any(|driver| driver.root == root && driver.is_reversed)
     }
 
     /// Whether `node` is `root` or sits anywhere under it in the DECLARED

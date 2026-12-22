@@ -562,7 +562,7 @@ fn a_build_names_the_box_and_its_rows_at_once() {
     let code = |src: &str| -> String {
         let c = compile(src, &|_| None);
         assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
-        emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap() + &emit_widget_names(&[("m", &c.page)]).unwrap()
+        emit_rust_with(&c.page, "m", &WidgetCode { widgets: &c.widgets }).unwrap() + &emit_widget_names(&[("m", &c.page)], &[]).unwrap()
     };
     let rust: String = code(SIZES);
     for part in ["pub size: gogo_ui::DropDown<Size, 5>", "size: gogo_ui::DropDown::from_build(", "pub enum Size {", "SizePicked(Size)", "Large = 2,"] {

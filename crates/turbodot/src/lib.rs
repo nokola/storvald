@@ -331,6 +331,8 @@ mod plain_start;
 mod platform;
 #[cfg(feature = "ui")]
 mod files;
+#[cfg(feature = "ui")]
+mod find_bar;
 #[cfg(all(feature = "file_watch", not(target_os = "android")))]
 mod file_watcher;
 #[cfg(feature = "ui")]
@@ -438,6 +440,8 @@ pub use page_ui::Layout;
 pub use platform::{is_web_or_mail, mime_type_of, ClipboardAct, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
 pub use files::{Files, FilesAsk};
+#[cfg(feature = "ui")]
+pub use find_bar::{FindBar, FindCount, FindHeard};
 #[cfg(feature = "ui")]
 pub use new_version::{NewVersion, Release, Updates, UpdatesAsk};
 #[cfg(feature = "ui")]

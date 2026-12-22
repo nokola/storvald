@@ -2152,12 +2152,14 @@ pub struct Cx {
     /// follows it (`DeadZone::Drag`): a mouse's is shorter than a
     /// finger's. A key's or a wheel's call reads a finger's.
     pub drag_dead_zone: Epx,
+    /// The thumb stands at the left at `max` (`in $max..$min`).
+    pub is_reversed: bool,
     slots: [RectEpx; BEHAVIOR_SLOTS],
     out: Option<f32>,
 }
 
 impl Cx {
-    fn new(rects: &[RectEpx], b: &Behavior_, value: f32, drag_dead_zone: Epx) -> Cx {
+    fn new(page: &Page, rects: &[RectEpx], b: &Behavior_, value: f32, drag_dead_zone: Epx) -> Cx {
         let r = rects[b.root];
         let mut slots = [RectEpx::ZERO; BEHAVIOR_SLOTS];
         for (i, s) in b.slots.iter().enumerate() {
@@ -2166,7 +2168,7 @@ impl Cx {
                 slots[i] = RectEpx { x: sr.x - r.x, y: sr.y - r.y, w: sr.w, h: sr.h };
             }
         }
-        Cx { value, min: b.min, max: b.max, step: b.step, key_unit: b.key_unit, width: r.w, height: r.h, drag_dead_zone, slots, out: None }
+        Cx { value, min: b.min, max: b.max, step: b.step, key_unit: b.key_unit, width: r.w, height: r.h, drag_dead_zone, is_reversed: page.is_reversed(b.root), slots, out: None }
     }
 
     /// The value now — a write earlier in the same call shows.
@@ -2200,10 +2202,16 @@ impl Cx {
         self.out = Some(v);
     }
 
-    /// `set_value` from a 0..1 fraction — the usual last line of
-    /// pointer math (`(x - track.x) / track.w`).
+    /// `set_value` from a 0..1 fraction.
     pub fn set_fraction(&mut self, f: f32) {
         self.set_value(self.min + f.clamp(0.0, 1.0) * (self.max - self.min));
+    }
+
+    /// `set_value` from a place between the left end, 0, and the right
+    /// one, 1: the usual last line of pointer math (`(x - track.x) /
+    /// track.w`).
+    pub fn set_place(&mut self, place: f32) {
+        self.set_fraction(if self.is_reversed { 1.0 - place } else { place });
     }
 
     /// The stock key unit: `step=` when stepped, else `key_unit=`,
@@ -2236,7 +2244,7 @@ impl SliderBehavior {
     fn apply(cx: &mut Cx, x: Epx) {
         let track = cx.slot(TRACK);
         if track.w > Epx::ZERO {
-            cx.set_fraction((x - track.x) / track.w);
+            cx.set_place((x - track.x) / track.w);
         }
     }
 }
@@ -2284,7 +2292,7 @@ impl ToggleBehavior {
         let thumb_w = cx.slot(THUMB).w;
         let span = track.w - thumb_w;
         if span > Epx(0.0) {
-            cx.set_fraction((x - track.x - thumb_w / 2.0) / span);
+            cx.set_place((x - track.x - thumb_w / 2.0) / span);
         }
     }
 
@@ -2374,9 +2382,14 @@ impl std::fmt::Debug for Registry {
 
 /// The key action `k` means to a behavior owning the `KEYS_*` groups in
 /// `owned` — `None` when the group is not the behavior's (the key goes
-/// on to a `keys` claim or traversal).
-fn key_action(k: Key, owned: u8) -> Option<KeyAction> {
+/// on to a `keys` claim or traversal). With `is_reversed` the thumb stands
+/// at the left at the largest value: Left and Home go there.
+fn key_action(k: Key, owned: u8, is_reversed: bool) -> Option<KeyAction> {
     match k {
+        Key::Left if is_reversed && owned & KEYS_ARROWS != 0 => Some(KeyAction::Increment),
+        Key::Right if is_reversed && owned & KEYS_ARROWS != 0 => Some(KeyAction::Decrement),
+        Key::Home if is_reversed && owned & KEYS_HOME_END != 0 => Some(KeyAction::ToMax),
+        Key::End if is_reversed && owned & KEYS_HOME_END != 0 => Some(KeyAction::ToMin),
         Key::Right | Key::Up if owned & KEYS_ARROWS != 0 => Some(KeyAction::Increment),
         Key::Left | Key::Down if owned & KEYS_ARROWS != 0 => Some(KeyAction::Decrement),
         Key::Home if owned & KEYS_HOME_END != 0 => Some(KeyAction::ToMin),
@@ -2634,7 +2647,7 @@ impl Input {
     #[allow(clippy::too_many_arguments)]
     fn run_key_action(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], b: &Behavior_, mi: u16, action: KeyAction, events: &mut EventList) -> bool {
         let was = b_value_of(rt, res, page, b);
-        let mut cx = Cx::new(rects, b, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
+        let mut cx = Cx::new(page, rects, b, was, rt.dead_zone(DeadZone::Drag, Tool::Finger));
         if !self.registry.get(mi).key(&mut cx, action) {
             return false;
         }
@@ -2915,7 +2928,7 @@ impl Input {
             let b = live_behavior(page, res, bi as u32);
             if let Some(mi) = self.registry.find(page.str(b.name)) {
                 let owned = self.registry.get(mi).spec().keys;
-                if let Some(action) = key_action(k, owned) && self.run_key_action(page, rt, res, rects, &b, mi, action, &mut events) {
+                if let Some(action) = key_action(k, owned, page.is_reversed(f)) && self.run_key_action(page, rt, res, rects, &b, mi, action, &mut events) {
                     return events;
                 }
             }
@@ -4991,7 +5004,7 @@ impl Input {
                     match self.registry.find(page.str(b.name)) {
                         Some(mi) if !caught => {
                             value_from = b_value_of(rt, res, page, &b);
-                            let mut cx = Cx::new(rects, &b, value_from, rt.dead_zone(DeadZone::Drag, t.tool));
+                            let mut cx = Cx::new(page, rects, &b, value_from, rt.dead_zone(DeadZone::Drag, t.tool));
                             let r = rects[b.root];
                             if self.registry.get(mi).began(&mut cx, t.at - r.origin()) == Claim::Take {
                                 registered = mi;
@@ -5212,7 +5225,7 @@ impl Input {
                     // sample (GPAR6, same as the built-in below).
                     let b = live_behavior(page, res, bi);
                     let shown = b_value_of(rt, res, page, &b);
-                    let mut cx = Cx::new(rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
+                    let mut cx = Cx::new(page, rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
                     let r = rects[b.root];
                     self.registry.get(p.registered).moved(&mut cx, t.at - r.origin());
                     self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, true);
@@ -5388,7 +5401,7 @@ impl Input {
                 if let Some(bi) = p.behavior {
                     let b = live_behavior(page, res, bi);
                     let shown = b_value_of(rt, res, page, &b);
-                    let mut cx = Cx::new(rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
+                    let mut cx = Cx::new(page, rects, &b, shown, rt.dead_zone(DeadZone::Drag, t.tool));
                     let r = rects[b.root];
                     self.registry.get(p.registered).ended(&mut cx, t.at - r.origin());
                     let v = self.land_behavior_write(page, rt, &mut events, &b, shown, &cx, false);

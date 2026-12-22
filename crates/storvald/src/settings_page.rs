@@ -10,7 +10,6 @@ use crate::AppState;
 use crate::about_page::AboutPage;
 use crate::home_page::project_name;
 use crate::needed::{self, Needed};
-use crate::on_off_switch;
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
 use crate::zoom_parts;
@@ -114,7 +113,7 @@ impl Page<AppState> for SettingsPage {
     /// be open in two tabs, and a setting picked in one is kept for both.
     fn show(&mut self, host: &mut Host<AppState>) {
         let shows_folder_names: bool = host.app.settings.shows_folder_names_in_tabs;
-        on_off_switch::turn(host.ui, &NAMES.folder_names, shows_folder_names);
+        host.ui.set_checked(NAMES.folder_names.root, shows_folder_names);
         let picked: Updates = match host.app.updates_from() {
             UpdatesFrom::Stable => Updates::Stable,
             UpdatesFrom::PreRelease => Updates::PreRelease,
@@ -135,8 +134,8 @@ impl Page<AppState> for SettingsPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::FolderNamesTurnedOff(is_off) => {
-                let kept: Result<(), String> = host.app.set_folder_names_in_tabs(!is_off);
+            Handler::FolderNamesChanged(is_on) => {
+                let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
                 SettingsPage::say(host, kept);
             }
             Handler::UpdatesPicked(picked) => {

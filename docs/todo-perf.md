@@ -1949,6 +1949,12 @@ ideas, and what the code says:
     which `393a7dd` had inside `Lay::pane_slot`. The push changed neither.
     PENDING - in PF17's pass: two plain loops there in place of the chain, so
     it does not go by chance, measured.
+  - RED 2026-12-22, GitHub's run of `6dd59f16` (`host.updates`), against
+    `1063d49c`: a still frame +0.26 %, 6 instructions of 2,277, and a page that
+    leaves and comes back +0.25 %, 280 of 110,375. A page's `Host` has one more
+    part to fill in at each call, `updates`: `Program::frame` +4,
+    `carry_out_requests` +2, and `memcmp` by where things lie. Its cost, nothing
+    to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

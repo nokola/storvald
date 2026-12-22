@@ -31,7 +31,6 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
 use crate::home_page::{HomePage, MUSIC, project_name};
-use crate::on_off_switch;
 use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
@@ -208,7 +207,7 @@ impl ShellPage {
         host.ui.set_visible(NAMES.local_build, local.is_some());
         host.ui.set_text(NAMES.local_build, local.as_deref().unwrap_or_default());
         host.ui.set_visible(NAMES.auto_build_row, local.is_some());
-        on_off_switch::turn(host.ui, &NAMES.auto_build, is_auto);
+        host.ui.set_checked(NAMES.auto_build.root, is_auto);
     }
 
     /// The page file of Storvald's own with a mistake in it, with its line.
@@ -435,8 +434,8 @@ impl Page<AppState> for ShellPage {
                     build.build_now();
                 }
             }
-            Handler::AutoBuildTurnedOff(is_off) => {
-                if let Err(why) = host.app.set_auto_build(!is_off) {
+            Handler::AutoBuildChanged(is_on) => {
+                if let Err(why) = host.app.set_auto_build(is_on) {
                     log::warn!("STORVALD_SETTINGS not written: {why}");
                 }
                 self.show_updates(host);

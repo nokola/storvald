@@ -6,7 +6,6 @@
 // tab (`file_page.gogo`). The person sizes the panes; the page opens with
 // them as they were left (`src/project_page.rs`).
 uses "look.gogo"
-uses "progress_bar.gogo"
 uses "file_menu.gogo"
 uses "needed_line.gogo"
 
@@ -200,7 +199,7 @@ View projectPage background=$back {
                                         Label percentText text=$percent_text, font_size=12, font_color=$ink, valign=baseline
                                     }
                                     Label left text=$left, width=fill, clip_text=end, font_size=11, font_color=$dim
-                                    ProgressBar bar value=$percent, width=fill
+                                    ProgressBar bar value=$percent, height=3, width=fill
                                 }
                             }
                             FileMenu can_change=$can_change, has_path=$has_path, on:new_file=NewFile, on:new_folder=NewFolder, on:rename=RenameFile, on:delete=DeleteFile, on:copy_path=CopyPath

@@ -624,7 +624,7 @@ fn the_build_refuses_what_could_mean_two_things() {
 fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     let c = compile(&two_switches(), &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("pub enum SwitchArrangement {\n    On = 0,\n    Wide = 1,\n    Base = 4294967295,\n}"), "{names}");
     assert!(names.contains("impl gogo_ui::WidgetArrangementName for SwitchArrangement {"), "{names}");
     assert!(names.contains("            1 => SwitchArrangement::Wide,\n            _ => SwitchArrangement::Base,"), "{names}");
@@ -637,7 +637,7 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     let clash = |lines: &str| {
         let c = compile(&format!("widget Card {{\n{lines}    Panel box width=10, height=10\n}}\nView page {{ Card card }}\n"), &|_| None);
         assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-        gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap_err()
+        gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap_err()
     };
     assert!(clash("    arrangement fadeIn\n    arrangement fade_in\n").contains("both become `CardArrangement::FadeIn`"));
     assert!(clash("    arrangement Base\n").contains("`CardArrangement::Base`"));

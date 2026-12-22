@@ -17,6 +17,7 @@ use turbodot_example_tour::downloads::DownloadsPage;
 use turbodot_example_tour::zoom::ZoomPage;
 use turbodot_example_tour::drawer::DrawerPage;
 use turbodot_example_tour::edit::EditPage;
+use turbodot_example_tour::find::FindPage;
 use turbodot_example_tour::fit::FitPage;
 use turbodot_example_tour::gallery::GalleryPage;
 use turbodot_example_tour::help::HelpPage;
@@ -57,6 +58,7 @@ impl Page<AppState> for TourListPage {
             Handler::Drawer => host.nav.go(DrawerPage::default()),
             Handler::Counter => host.nav.go(CounterPage::default()),
             Handler::Text => host.nav.go(TextPage::default()),
+            Handler::Find => host.nav.go(FindPage::default()),
             Handler::Tabs => host.nav.go(TabsPage::new(&["Shopping", "Ideas", "Trip"])),
             Handler::Tree => host.nav.go(TreePage::default()),
             Handler::Panes => host.nav.go(PanesPage),
@@ -147,6 +149,7 @@ mod tests {
         assert_opens::<DrawerPage>(&mut program, LIST.drawer, 12.0);
         assert_opens::<CounterPage>(&mut program, LIST.counter, 13.0);
         assert_opens::<TextPage>(&mut program, LIST.text, 14.0);
+        assert_opens::<FindPage>(&mut program, LIST.find, 15.0);
     }
 
     #[test]

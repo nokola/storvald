@@ -35,7 +35,7 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 | EA2: A crash or an error leaves a note, on a PC too | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | The window is gone, and nothing says why. Storvald's too |
 | EA3: Settings on the disk, whole or not at all | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small, then medium | A power cut leaves a half-written file, or each app writes this again |
 | EA4: A second start brings the open window to the front | P2 | <span style='color:red'>TODO</span> | medium | Two windows write one settings file, and the last one closed wins. Storvald's too |
-| EA5: Widgets that come with gogo: find bar, On/Off switch, progress bar | P2 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-22, to build | medium, then small each | Each app copies the files, and a fix reaches none of them |
+| EA5: Widgets that come with gogo: find bar, On/Off switch, progress bar | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | medium, then small each | Each app copies the files, and a fix reaches none of them |
 | EA6: Arrows and signs show as signs | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | "→" is an empty box |
 | EA7: `cargo turbodot check-pages` and `draw-page` | P2 | <span style='color:red'>TODO</span> | medium | Claude sees an app's pages only on a PC that has Storvald |
 | EA8: The app builds itself while it is changed | P3 | <span style='color:red'>TODO</span> UP15 | medium, after EA1 | Its maker builds and starts it by hand |
@@ -95,7 +95,7 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
   open window to the front.** Nothing looks for a running copy. An option of
   TurboDot's start, off for a program that wants two windows. A debug build
   beside the installed Storvald must stay possible.
-- P2 · <span style='color:red'>TODO</span> · **EA5: Widgets that come with
+- P2 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **EA5: Widgets that come with
   TurboDot.** `uses` takes a path from the file, so a widget cannot come from a
   crate: the tour example and the cookbook each have a copy of `ProgressBar`.
   A change of the language: `uses "turbodot:find_bar.gogo"`, and what colors
@@ -107,6 +107,30 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
     reads one's text the first time a page writes its name; a widget of the same
     name in the app's own files is used instead. `uses "<crate>:<file>"` waits
     for the first widget of another crate, TurboDot's too.
+  - DESIGN 2026-12-22 (Claude), in three steps:
+    - **EA5.1, `ProgressBar` and `OnOffSwitch`**: `gogo-ui/src/own_widgets/`,
+      a `.gogo` file each, compiled into gogo. Colors are the palette's words
+      (`accent`, `text`, `border`, `panel`), so a program's `theme { accent = … }`
+      reaches them, and `theme { ProgressBar .ThinBar }` restyles all of them.
+      A switch's `value=1` is On, as a `Toggle`'s: Storvald's own counted Off as
+      1, since "On" stands at the left. For that a slot may run from the right to
+      the left, `automatic=position by $value in $max..$min`. `on:changed=`
+      carries the side; code turns it with `ui.set_checked`.
+      Their `<Widget>Names` are types of gogo's, the same in every program.
+    - **EA5.2, `FindBar`**: one signal, `on:asked=Find`, and `turbodot::FindBar`
+      does the work: `find.handle(host, NAMES.notes, &event)`, and a line each in
+      `shortcut`, `back` and `after_layout`. Storvald's own bar becomes it.
+    - **EA5.3, the tools**: the editor's list offers them, F1 and Home have
+      their cards, and the three copies in Storvald, the tour and the cookbook go.
+  - DONE 2026-12-22, all three. A screen reader and the arrow keys follow a
+    switch with "On" at the left. A switch written `value=1` is `selected` from
+    its first frame, and `set_value` keeps `selected` in step (each was the
+    page's work). `Program::shortcut` passes a layer that takes no shortcut: in
+    the tour a toast over the page kept Ctrl+F from it.
+    Checks: `own_widgets.rs` in gogo's tests, `a_switch_may_have_its_on_at_the_left`,
+    `an_on_off_switch_says_its_word`, `gogos_own_widgets_are_words_of_the_language`,
+    the tour's `ctrl_f_finds_words_in_a_text`; Storvald's own as before.
+    "Close anyway?" stays Storvald's: a `Popup` with two buttons is three lines.
 - P2 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **EA6: Arrows and signs show as
   signs.** `symbol_font_files` in Storvald's `lib.rs` knows where Windows, macOS
   and Linux keep a font with them. TurboDot has the call that takes one

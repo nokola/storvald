@@ -7615,8 +7615,14 @@ impl Runtime {
     ///
     /// The automatic slots' fractions follow on the next
     /// `resolve_animated`, gliding by the control's default feel.
+    ///
+    /// Of a switch (a widget with `behavior toggle`) `selected` follows, as
+    /// after a tap.
     pub fn set_value(&mut self, page: &mut Page, root: NodeId, v: f32) {
         self.set_prop(root, prop::VALUE, v);
+        if let Some(switch) = page.switch(root).filter(|switch| switch.selected) {
+            self.set_state(root, SELECTED, v >= (switch.min + switch.max) / 2.0);
+        }
         self.follow_value(page, root, v);
         // Followed here, so the `tick` owes this control nothing.
         self.value_follow.retain(|n| *n != root);
@@ -7662,6 +7668,19 @@ impl Runtime {
                 // (`width`) is that many epx.
                 _ => self.set_prop_raw(f.node, f.key, Value::VNum(shown).for_key(f.key)),
             }
+        }
+    }
+
+    /// Turns a Check, a Toggle, a Radio or a switch (a widget with
+    /// `behavior toggle`) on or off, as a tap would leave it. Raises no
+    /// event.
+    ///
+    /// Needed because a switch shows its value and the others their state:
+    /// code asks for "on" alone.
+    pub fn set_checked(&mut self, page: &mut Page, control: NodeId, is_checked: bool) {
+        match page.switch(control).copied() {
+            Some(switch) => self.set_value(page, control, if is_checked { switch.max } else { switch.min }),
+            None => self.set_state(control, SELECTED, is_checked),
         }
     }
 
@@ -11609,7 +11628,7 @@ fn steer_glide(rt: &mut Runtime, node: NodeId, target: f32, held: bool, first: f
 fn driver_fraction(page: &Page, r: &Resolved, d: &crate::page::AutoDriver, v: f32) -> f32 {
     let min = r.num(page, d.root, PropKey::Min).unwrap_or(d.min);
     let max = r.num(page, d.root, PropKey::Max).unwrap_or(d.max);
-    if max > min { ((v - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 }
+    d.fraction_of(v, min, max)
 }
 
 fn baked_frac(page: &Page, node: NodeId) -> f32 {

@@ -1201,18 +1201,9 @@ Tree files width=fill, height=fill, row_height=24, on:activate=FilePressed {
 
 ## How do I show a progress bar in each row?
 
-Make the bar a widget with a `$value`, and give it the item's number:
+Give gogo's own `ProgressBar` the item's number:
 
 ```gogo
-widget ProgressBar $value=0, $min=0, $max=100 {
-    transition duration=0.3, easing=cubic_out
-    Layers height=4 {
-        slot track width=fill, height=4, background=#2C2F38, corner_radius=2 {
-            slot done automatic=length by $value in $min..$max { Rectangle color=#E8E8EC, corner_radius=2 }
-        }
-    }
-}
-
 View downloadsPage {
     List downloads width=fill, height=fill, select=off {
         empty { Label none text="No downloads" }
@@ -1304,7 +1295,9 @@ slot dot   automatic=angle(from=-135, sweep=270) by $value in $min..$max
 
 A switch is the other stock behavior — `behavior toggle by $value in
 $min..$max` over a `slot track` holding a `slot thumb`: a tap glides to
-the other end, a drag settles nearest, Enter/Space flip.
+the other end, a drag settles nearest, Enter/Space flip. Its thumb stands
+at the right when it is on; with `automatic=position by $value in
+$max..$min` at the left, as in gogo's own `OnOffSwitch`.
 
 A shape neither fits (a knob, a vertical fader) is a behavior of your own:
 a Rust type implementing `gogo_ui::Behavior` that only ever sees values —
@@ -2214,15 +2207,59 @@ asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`
 when it closed something.
 
-For the words themselves, `host.ui.find_words(NAMES.readme, words)` gives
-every place where the text shows them: hand the list to
-`highlight_places`, and one of them to `select_places`, which scrolls to
-it. In a Markdown text it finds only what the reader sees, not the
-address of a link.
+For Ctrl+F itself, gogo has a bar: the next recipe. Storvald's project page
+does all of this for Ctrl+P (`src/project_page.rs`).
 
-Storvald's find bar does all of this over a file's text and over its docs
-(`src/find_bar.rs`, `ui/find_bar.gogo`), its project page for Ctrl+P
-(`src/project_page.rs`).
+---
+
+## How does a person find words in a text?
+
+They press Ctrl+F, and gogo's own `FindBar` opens over your `Document`:
+
+```gogo
+Column width=fill, height=fill {
+    FindBar find visibility=gone, on:asked=Find
+    Document notes width=fill, height=fill, padding=16
+}
+```
+
+Keep a `turbodot::FindBar` in your page, and hand it what the page hears:
+
+```rust
+Handler::Find => _ = self.find.handle(host, NAMES.notes, &event),
+```
+
+```rust
+fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+    self.find.shortcut(host, NAMES.notes, key, mods)
+}
+```
+
+```rust
+fn back(&mut self, host: &mut Host<AppState>) -> Back {
+    self.find.back(host, NAMES.notes)
+}
+```
+
+```rust
+fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+    self.find.after_layout(host, NAMES.notes);
+}
+```
+
+It is made with `FindBar::new(NAMES.find)`.
+
+- **When the text changes** under an open bar, say `self.find.text_changed()`:
+  its places are found again, and the selection stays.
+- **In another language**, `FindBar::new(NAMES.find).saying(count_in_french)`
+  writes "2 of 5", from a `FindCount`. The buttons' words are the keys
+  `findUp`, `findDown` and `findClose`.
+- **Words that are elsewhere too**: `find.say_more(host, "3 other pages")` shows
+  a button, and `handle` returns `FindHeard::MorePressed`.
+- **A bar of your own** asks `host.ui.find_words(NAMES.notes, words)` for the
+  places, hands them to `highlight_places`, and one of them to
+  `select_places`, which scrolls to it. In a Markdown text it finds only what
+  the reader sees, not the address of a link.
 
 ---
 
@@ -2265,9 +2302,9 @@ Down and presses Enter, with nothing typed, would open nothing. With
 `unused_keys_to=` on the field, Enter is the only key `on:key=` hears.
 
 A field without `unused_keys_to=` hears Up, Down, Page Up and Page
-Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
-steps through the matches it found that way: Enter and Down go to the
-next, Shift+Enter and Up to the one before (`src/find_bar.rs`).
+Down at `on:key=` too, and keeps the keyboard. A `FindBar` steps through
+the places it found that way: Enter and Down go to the next, Shift+Enter
+and Up to the one before.
 
 A name that is no List or Tree does not build. With `results` a Label
 in the page above, saved as `page.gogo`:

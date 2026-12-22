@@ -12,7 +12,6 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::needed::{self, Needed};
-use crate::on_off_switch;
 use crate::shell_page::ShellPage;
 use crate::settings_page::SettingsPage;
 use crate::ui::home_page::{Handler, NAMES, PAGE};
@@ -182,7 +181,7 @@ impl Page<AppState> for HomePage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.show_recent_projects(host);
         self.is_music_on = host.app.settings.is_music_on;
-        on_off_switch::turn(host.ui, &NAMES.music, self.is_music_on);
+        host.ui.set_checked(NAMES.music.root, self.is_music_on);
         if self.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -202,8 +201,7 @@ impl Page<AppState> for HomePage {
             Handler::Settings => host.nav.go(SettingsPage::default()),
             Handler::NeededGot => needed::get(host, &[Needed::Git]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
-            Handler::MusicTurnedOff(is_off) => {
-                let is_on: bool = !is_off;
+            Handler::MusicChanged(is_on) => {
                 self.is_music_on = is_on;
                 if is_on {
                     host.sound.play_music(MUSIC);

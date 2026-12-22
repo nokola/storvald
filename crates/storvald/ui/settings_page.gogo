@@ -2,7 +2,6 @@
 // opened from. A switch takes effect at once and is kept.
 uses "look.gogo"
 uses "needed_line.gogo"
-uses "on_off_switch.gogo"
 uses "sliding_page.gogo"
 
 // A button of a part's zoom, or of the wheel's step: smaller, its percent (a
@@ -25,7 +24,7 @@ View settingsPage .SlidingPage background=$back {
                     Label folderNamesTitle text="Folder names in tabs", font_size=15, font_color=$ink
                     Label folderNamesAbout text="Show the folder beside each file's name", width=fill, wrap=true, font_size=13, font_color=$dim
                 }
-                OnOffSwitch folderNames value=1, valign=center, on:turned_off=FolderNamesTurnedOff
+                OnOffSwitch folderNames valign=center, on:changed=FolderNamesChanged
             }
             // Where new versions of Storvald come from. What the picked one does
             // stands under the title (`src/settings_page.rs`).

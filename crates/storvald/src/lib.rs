@@ -46,7 +46,6 @@
 //! - [`at_work`]: what ends when the window closes now.
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
-//! - [`on_off_switch`]: the switch every page has for on and off.
 //! - [`zoom_parts`]: the parts with a zoom of their own: text, the tree, tabs.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
 //!   project; [`update`]: a new version, from GitHub or from that build,
@@ -82,7 +81,6 @@ pub mod claude_code;
 pub mod conversations;
 pub mod file_names;
 pub mod file_page;
-pub mod find_bar;
 pub mod docs_search;
 pub mod gogo_docs;
 pub mod gogo_names;
@@ -96,7 +94,6 @@ pub mod merge;
 pub mod needed;
 pub mod offer;
 pub mod open_tabs;
-pub mod on_off_switch;
 pub mod own_build;
 pub mod file_icons;
 pub mod page_commands;

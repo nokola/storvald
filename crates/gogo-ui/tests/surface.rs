@@ -342,7 +342,7 @@ fn the_build_writes_a_surface_s_name_with_its_type() {
     assert!(code.contains("pub struct RowsSlot {\n        pub root: NodeId,\n        pub thumb: gogo_ui::PictureSurface,\n    }"), "{code}");
     // A Surface inside a widget: the widget's names, and its `bind`
     // finds it by name and by `draw=`.
-    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("pub struct CardNames {\n    pub root: NodeId,\n    pub face: gogo_ui::PictureSurface,\n}"), "{names}");
     assert!(names.contains("face: gogo_ui::PictureSurface::find(page, &format!(\"{instance}/face\"))?,"), "{names}");
 }

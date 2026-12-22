@@ -113,6 +113,7 @@ mod repeat_rows_ride_their_parents_motion;
 mod retained_change_lists;
 mod retained_layout_pan_and_text;
 mod retained_layout_reach;
+mod own_widgets;
 mod rich_sentences;
 mod rich_text;
 mod row_handlers;

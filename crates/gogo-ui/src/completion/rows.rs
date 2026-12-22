@@ -8,6 +8,7 @@ use super::place::{Place, Spot, Word, value_of};
 use super::{Completion, CompletionSort, RES};
 use crate::anim::EASING_PARAM_KEYS;
 use crate::compile::RAW_POINTER_EVENTS;
+use crate::own_widgets::OWN_WIDGETS;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, GRID_CELL, KIND_WORDS, Kind, PropKey, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TILES_CELL, TextPart, WORDS, kind_words, legal};
 use crate::popup::{PopupAlign, PopupSide};
 use crate::written::{Name, NameKind, WidgetWords, WrittenNames};
@@ -312,7 +313,8 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The file's widgets, then gogo's kinds that may be where the line is.
+    /// The file's widgets, then gogo's kinds that may be where the line is and
+    /// gogo's own widgets.
     fn push_kinds(&mut self) {
         let is_in_rows: bool = self.spot.items().next().is_some();
         let is_in_choice: bool = self.heads().any(|head| head == "choice");
@@ -320,6 +322,8 @@ impl<'a> Rows<'a> {
         // A row holds no list of its own, a `choice` no other one.
         let is_out = |word: &str| (is_in_rows && matches!(word, "List" | "Tree" | "Tabs" | "Dock")) || (is_in_choice && matches!(word, "Check" | "choice"));
         self.push_lines(&kinds_anywhere().filter(|word| !is_out(word)).collect::<Vec<&str>>());
+        // One that the file has a widget of its own for is that one.
+        self.push_lines(&OWN_WIDGETS.iter().map(|own| own.name).collect::<Vec<&str>>());
     }
 
     /// The first words of the blocks the line is in, the innermost first.

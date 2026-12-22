@@ -213,7 +213,7 @@ fn step(program: &Program<AppState>) -> String {
 
 /// The side the "Auto-build" switch stands on, or slides to.
 fn is_auto(program: &Program<AppState>) -> bool {
-    storvald::on_off_switch::is_on(program.ui(), &SHELL.auto_build)
+    program.ui().is_checked(SHELL.auto_build.root)
 }
 
 /// Changes `names` in the crate's `src` folder, and has the window hear it.

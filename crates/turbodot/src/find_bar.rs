@@ -1,23 +1,49 @@
-//! The find bar (Ctrl+F) over a Document: a file's text, the docs under a page.
-//! `ui/find_bar.gogo` draws it; the page that places it hands on what its
-//! signals say.
+//! What gogo's own `FindBar` does: it looks for words in a Document, lights
+//! every place of them and goes from one to the next.
 //!
-//! The Document is named at each call, for a file's bar looks in one of two:
-//! the file as it reads, or as it is written.
+//! The page writes `FindBar find visibility=gone, on:asked=Find`, keeps a
+//! `FindBar`, and hands it what it hears.
+//!
+//! The Document is named at each call: a page's one bar may look in the text
+//! that shows, of two.
 
 use std::ops::Range;
 
-use turbodot::gogo::{Key, Mods, SourceByte};
-use turbodot::prelude::*;
+use gogo_ui::input::{EventKind, Key, Mods};
+use gogo_ui::own_widgets::FindBarNames;
+use gogo_ui::{NodeId, SourceByte};
 
-use crate::AppState;
-use crate::ui::FindBarNames;
+use crate::{Back, Host, PageEvent};
 
 /// A find bar, closed until `open`.
 #[derive(Debug)]
 pub struct FindBar {
     names: FindBarNames,
+    says: fn(FindCount) -> String,
     search: Option<Search>,
+}
+
+/// How many places have the words, for the bar to say (`FindBar::saying`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FindCount {
+    /// The one that is selected, from 1. `None`: none of them is.
+    pub at: Option<usize>,
+    pub places: usize,
+}
+
+/// What a press or a key in the bar did (`FindBar::handle`), for a page that
+/// has something to add.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindHeard {
+    /// Other words were typed, and looked for.
+    Typed,
+    /// It went to another place.
+    Went,
+    /// The button for more was pressed (`FindBar::say_more`). The bar did
+    /// nothing.
+    MorePressed,
+    /// It closed.
+    Closed,
 }
 
 /// What an open find bar looks for, and where that is.
@@ -48,7 +74,63 @@ enum Look {
 
 impl FindBar {
     pub fn new(names: FindBarNames) -> FindBar {
-        FindBar { names, search: None }
+        FindBar { names, says: count_in_english, search: None }
+    }
+
+    /// The same bar, which says how many places there are as `says` does: in
+    /// the language of the program. Unless given, "2 of 5" and "No results".
+    pub fn saying(self, says: fn(FindCount) -> String) -> FindBar {
+        FindBar { says, ..self }
+    }
+
+    /// What a page's `on:asked=` handler of the bar hands on: words typed, a
+    /// key in the field, a press on a button. A press on the cross closes the
+    /// bar and gives `doc` the keyboard.
+    ///
+    /// Returns what it was.
+    pub fn handle<A: 'static, H>(&mut self, host: &mut Host<'_, A>, doc: NodeId, event: &PageEvent<'_, H>) -> FindHeard {
+        match event.kind {
+            EventKind::Key { key, mods } => self.key(host, doc, key, mods),
+            EventKind::Activate if event.node == self.names.more => return FindHeard::MorePressed,
+            EventKind::Activate if event.node == self.names.close => {
+                self.leave(host, doc);
+                return FindHeard::Closed;
+            }
+            EventKind::Activate => self.step(host, doc, event.node == self.names.back),
+            _ => {
+                self.typed(host, doc);
+                return FindHeard::Typed;
+            }
+        }
+        FindHeard::Went
+    }
+
+    /// Ctrl+F opens the bar over `doc`. F3 goes to the next place while it is
+    /// open, Shift+F3 to the one before. For `Page::shortcut`.
+    ///
+    /// Returns whether the key was one of these.
+    pub fn shortcut<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, key: Key, mods: Mods) -> bool {
+        match key {
+            Key::Char('f' | 'F') if mods == Mods::CTRL => self.open(host, doc),
+            Key::F(3) if self.is_open() && matches!(mods, Mods::NONE | Mods::SHIFT) => self.step(host, doc, mods.shift),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Esc closes an open bar and gives `doc` the keyboard. For `Page::back`.
+    pub fn back<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) -> Back {
+        if self.leave(host, doc) { Back::Stay } else { Back::Leave }
+    }
+
+    /// Closes the bar and gives `doc` the keyboard. Returns whether it was
+    /// open.
+    pub fn leave<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) -> bool {
+        let was_open: bool = self.close(host, doc);
+        if was_open {
+            host.focus(doc);
+        }
+        was_open
     }
 
     pub fn is_open(&self) -> bool {
@@ -57,7 +139,7 @@ impl FindBar {
 
     /// Shows the bar, with the words selected in `doc` in its field when they
     /// are on one line, and looks for its words.
-    pub fn open(&mut self, host: &mut Host<AppState>, doc: NodeId) {
+    pub fn open<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
         if let Some(words) = host.ui.selected_words(doc).filter(|words| !words.is_empty() && !words.contains('\n')) {
             host.ui.set_text(self.names.text, &words);
         }
@@ -68,7 +150,7 @@ impl FindBar {
 
     /// Hides the bar and the places it lit in `doc`. Returns whether it was
     /// open.
-    pub fn close(&mut self, host: &mut Host<AppState>, doc: NodeId) -> bool {
+    pub fn close<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) -> bool {
         if self.search.take().is_none() {
             return false;
         }
@@ -79,14 +161,15 @@ impl FindBar {
     }
 
     /// Looks for the words the field holds now, and goes to the first place.
-    pub fn typed(&mut self, host: &mut Host<AppState>, doc: NodeId) {
+    fn typed<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
         let Some(search) = &mut self.search else { return };
         search.words = host.ui.text_of(self.names.text).unwrap_or_default().to_string();
         self.look(host, doc, Look::Goes);
     }
 
-    /// A key in the field.
-    pub fn key(&mut self, host: &mut Host<AppState>, doc: NodeId, key: Key, mods: Mods) {
+    /// A key in the field: Enter and Down go to the next place, Shift+Enter
+    /// and Up to the one before.
+    fn key<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, key: Key, mods: Mods) {
         match key {
             Key::Enter => self.step(host, doc, mods.shift),
             Key::Down => self.step(host, doc, false),
@@ -105,12 +188,12 @@ impl FindBar {
 
     /// Looks for the words in `doc`, whose text is another one now, and goes to
     /// the first place.
-    pub fn look_in(&mut self, host: &mut Host<AppState>, doc: NodeId) {
+    pub fn look_in<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
         self.look(host, doc, Look::Goes);
     }
 
     /// Looks for the words again, when the text changed since.
-    pub fn look_again(&mut self, host: &mut Host<AppState>, doc: NodeId) {
+    pub fn look_again<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
         if let Some(look) = self.search.as_ref().and_then(|search| search.due) {
             self.look(host, doc, look);
         }
@@ -118,8 +201,8 @@ impl FindBar {
 
     /// What is left for after a layout: the field takes the keyboard, its words
     /// selected, so a key typed takes their place; and a text that showed for
-    /// the first time is looked in.
-    pub fn after_layout(&mut self, host: &mut Host<AppState>, doc: NodeId) {
+    /// the first time is looked in. For `Page::after_layout`.
+    pub fn after_layout<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) {
         self.look_again(host, doc);
         if self.search.as_mut().is_some_and(|search| std::mem::take(&mut search.is_focus_due)) {
             host.focus(self.names.text);
@@ -130,7 +213,7 @@ impl FindBar {
     /// Goes to the next place of the words, or the one before (`is_back`), round
     /// at the ends. With none of them selected (the person typed, or pressed
     /// elsewhere), it goes from where they are.
-    pub fn step(&mut self, host: &mut Host<AppState>, doc: NodeId, is_back: bool) {
+    pub fn step<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, is_back: bool) {
         self.look_again(host, doc);
         let from: SourceByte = place_in_use(host, doc);
         let Some(search) = self.search.as_mut() else { return };
@@ -150,7 +233,7 @@ impl FindBar {
 
     /// Goes to the first place from `from` on, else the first of all, in the
     /// text as it is now.
-    pub fn go_from(&mut self, host: &mut Host<AppState>, doc: NodeId, from: SourceByte) {
+    pub fn go_from<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, from: SourceByte) {
         if self.light(host, doc) {
             self.go_to_first_from(host, doc, from);
         }
@@ -173,7 +256,7 @@ impl FindBar {
     }
 
     /// Shows the button that says where else the words are; hides it for "".
-    pub fn say_more(&self, host: &mut Host<AppState>, words: &str) {
+    pub fn say_more<A: 'static>(&self, host: &mut Host<'_, A>, words: &str) {
         if !words.is_empty() {
             host.ui.set_text(self.names.more, words);
         }
@@ -181,11 +264,11 @@ impl FindBar {
     }
 
     /// Says `words` where the bar says how many places there are.
-    pub fn say(&self, host: &mut Host<AppState>, words: &str) {
+    pub fn say<A: 'static>(&self, host: &mut Host<'_, A>, words: &str) {
         host.ui.set_text(self.names.count, words);
     }
 
-    fn look(&mut self, host: &mut Host<AppState>, doc: NodeId, look: Look) {
+    fn look<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, look: Look) {
         let Some(search) = &mut self.search else { return };
         search.due = Some(look);
         // A text that did not show yet: after its layout (`after_layout`).
@@ -203,7 +286,7 @@ impl FindBar {
         self.show_count(host);
     }
 
-    fn go_to_first_from(&mut self, host: &mut Host<AppState>, doc: NodeId, from: SourceByte) {
+    fn go_to_first_from<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId, from: SourceByte) {
         let Some(search) = &mut self.search else { return };
         search.at = (!search.places.is_empty()).then(|| search.places.iter().position(|place| place.start >= from).unwrap_or(0));
         self.show_found(host, doc);
@@ -212,7 +295,7 @@ impl FindBar {
     /// Finds every place of the words in the text as it is now, and lights them.
     ///
     /// Returns false for a text that did not show yet.
-    fn light(&mut self, host: &mut Host<AppState>, doc: NodeId) -> bool {
+    fn light<A: 'static>(&mut self, host: &mut Host<'_, A>, doc: NodeId) -> bool {
         let Some(search) = &mut self.search else { return false };
         let Some(places) = host.ui.find_words(doc, &search.words) else { return false };
         host.ui.runtime.highlight_places(doc, &places);
@@ -222,30 +305,33 @@ impl FindBar {
     }
 
     /// Selects the place found and says which of how many it is.
-    fn show_found(&self, host: &mut Host<AppState>, doc: NodeId) {
+    fn show_found<A: 'static>(&self, host: &mut Host<'_, A>, doc: NodeId) {
         self.show_count(host);
         if let Some(found) = self.found() {
             host.ui.runtime.select_places(doc, found);
         }
     }
 
-    /// Says which of how many places is selected: "2 of 5", "5 results" when
-    /// none is, "No results".
-    fn show_count(&self, host: &mut Host<AppState>) {
+    /// Says which of how many places is selected.
+    fn show_count<A: 'static>(&self, host: &mut Host<'_, A>) {
         let Some(search) = &self.search else { return };
-        let count: String = match (search.at, search.places.len()) {
-            _ if search.words.is_empty() => String::new(),
-            (_, 0) => "No results".to_string(),
-            (Some(at), count) => format!("{} of {count}", at + 1),
-            (None, 1) => "1 result".to_string(),
-            (None, count) => format!("{count} results"),
-        };
+        let count: String = if search.words.is_empty() { String::new() } else { (self.says)(FindCount { at: search.at.map(|at| at + 1), places: search.places.len() }) };
         self.say(host, &count);
+    }
+}
+
+/// "2 of 5", "5 results" when none is selected, "No results".
+fn count_in_english(count: FindCount) -> String {
+    match (count.at, count.places) {
+        (_, 0) => "No results".to_string(),
+        (Some(at), places) => format!("{at} of {places}"),
+        (None, 1) => "1 result".to_string(),
+        (None, places) => format!("{places} results"),
     }
 }
 
 /// Where the person is in the text of `doc`: where the selection starts, else
 /// what shows at the top of the view.
-fn place_in_use(host: &Host<AppState>, doc: NodeId) -> SourceByte {
+fn place_in_use<A: 'static>(host: &Host<'_, A>, doc: NodeId) -> SourceByte {
     host.ui.runtime.selection_start(doc).or_else(|| host.ui.place_at_top(doc)).unwrap_or_default()
 }

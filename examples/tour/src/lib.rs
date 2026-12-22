@@ -559,6 +559,55 @@ pub mod delete {
     }
 }
 
+/// Recipe "How does a person find words in a text?": Ctrl+F over a text
+/// (`ui/find_page.gogo`).
+pub mod find {
+    use turbodot::gogo::{Key, Mods};
+    use turbodot::prelude::*;
+    use turbodot::{Back, FindBar, Layout};
+
+    use crate::AppState;
+    use crate::text::SAMPLE;
+    use crate::ui::find_page::{Handler, NAMES, PAGE};
+
+    pub struct FindPage {
+        find: FindBar,
+    }
+
+    impl Default for FindPage {
+        fn default() -> FindPage {
+            FindPage { find: FindBar::new(NAMES.find) }
+        }
+    }
+
+    impl Page<AppState> for FindPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn loaded(&mut self, host: &mut Host<AppState>) {
+            host.ui.set_markdown(NAMES.notes, SAMPLE);
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Find => _ = self.find.handle(host, NAMES.notes, &event),
+            }
+        }
+
+        fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+            self.find.shortcut(host, NAMES.notes, key, mods)
+        }
+
+        fn back(&mut self, host: &mut Host<AppState>) -> Back {
+            self.find.back(host, NAMES.notes)
+        }
+
+        fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+            self.find.after_layout(host, NAMES.notes);
+        }
+    }
+}
+
 /// Recipe "How does my program update itself?": where its new versions are.
 pub fn updates_from() -> Option<Release> {
     /// `cargo turbodot release-key` made it, and its other half.
@@ -3905,6 +3954,44 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
             frame(&mut program, 0.016);
         }
+    }
+
+    /// Ctrl+F opens the bar with its field ready to type in; the words typed
+    /// are found, the keys and the buttons go from one place to the next, and
+    /// Esc gives the text the keyboard back.
+    #[test]
+    fn ctrl_f_finds_words_in_a_text() {
+        const FIND: ui::find_page::Names = ui::find_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(crate::find::FindPage::default());
+        let_the_slides_end(&mut program);
+        let count = |program: &mut Program<AppState>| -> String {
+            frame(program, 0.016);
+            frame(program, 0.016);
+            program.ui().text_of(FIND.find.count).unwrap_or_default().to_string()
+        };
+        assert_eq!(program.ui().layout().expect("laid out").rect(FIND.find.root).h, Epx::ZERO);
+        program.key(Key::Char('f'), Mods::CTRL);
+        assert_eq!(count(&mut program), "");
+        "the".chars().for_each(|letter| program.key(Key::Char(letter), Mods::NONE));
+        let first: String = count(&mut program);
+        let all: usize = first.strip_prefix("1 of ").unwrap_or_else(|| panic!("{first:?} {:?}", program.ui().text_of(FIND.find.text))).parse().expect("a count");
+        assert!(all > 2, "{first}");
+        program.key(Key::Enter, Mods::NONE);
+        assert_eq!(count(&mut program), format!("2 of {all}"));
+        program.key(Key::F(3), Mods::SHIFT);
+        program.tap(FIND.find.back, 1.0);
+        assert_eq!(count(&mut program), format!("{all} of {all}"), "round at the first");
+        program.tap(FIND.find.next, 2.0);
+        assert_eq!(count(&mut program), first);
+        assert!(program.with_page::<crate::find::FindPage>(|_, host| assert!(host.ui.selected_words(FIND.notes).is_some_and(|words| words.eq_ignore_ascii_case("the")))));
+        program.back();
+        assert_eq!(count(&mut program), "");
+        assert_eq!(program.ui().layout().expect("laid out").rect(FIND.find.root).h, Epx::ZERO, "Esc closes the bar, not the page");
+        program.key(Key::Char('f'), Mods::CTRL);
+        assert_eq!(count(&mut program), first, "the selected words are looked for");
+        program.tap(FIND.find.close, 3.0);
+        assert_eq!(count(&mut program), "");
     }
 
     /// The page offers a version once it waits, says what changed, and asks for

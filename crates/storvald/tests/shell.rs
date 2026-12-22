@@ -414,7 +414,7 @@ fn settings_open_in_two_tabs_agree() {
     open(&mut program, &lander, 5.0);
     assert!(program.with_child_page(SHELL.content, |_: &mut ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program, 1.0 / 60.0);
-    let is_on = |program: &Program<AppState>| storvald::on_off_switch::is_on(content(program), &SETTINGS.folder_names);
+    let is_on = |program: &Program<AppState>| content(program).is_checked(SETTINGS.folder_names.root);
     let before: bool = is_on(&program);
     tap_tab(&mut program, SHELL.home, 7.0);
     press_in_page(&mut program, HOME.settings, 8.0);

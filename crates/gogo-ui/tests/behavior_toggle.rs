@@ -184,6 +184,33 @@ fn keys_and_wheel_pick_sides() {
     assert!(signals(&fx.page, &ev).is_empty(), "the edges belong to the finger");
 }
 
+/// A switch with its "On" at the left (`in $max..$min`): the thumb stands
+/// there at 1, a drag and the arrows go where they point, and code turns it on
+/// with no thought of the side.
+///
+/// Red when "on" is 0 for a switch that says On first, or a drag runs away
+/// from the finger.
+#[test]
+fn a_switch_may_have_its_on_at_the_left() {
+    let mut fx = Fx::new(&format!("{}View v {{ Switch s value=1 }}", SWITCH.replace("position by $value in $min..$max", "position by $value in $max..$min")));
+    let s = fx.page.find("s").unwrap();
+    assert_eq!((fx.thumb_shown(), fx.rt.has(s, SELECTED)), (0.0, true), "on, at the left");
+    fx.touch(Phase::Down, 30.0, 30.0, 0.0);
+    let ev = fx.touch(Phase::Move, 75.0, 30.0, 0.1);
+    assert_eq!((edits(&ev), fx.thumb_shown()), (vec![0.25], 0.75), "under the finger");
+    let ev = fx.touch(Phase::Up, 75.0, 30.0, 0.2);
+    assert_eq!((changes(&ev), fx.value(s)), (vec![false], 0.0));
+    fx.key(Key::Tab);
+    for (key, value) in [(Key::Left, 1.0), (Key::Right, 0.0), (Key::Home, 1.0), (Key::End, 0.0), (Key::Enter, 1.0), (Key::Down, 0.0), (Key::Up, 1.0)] {
+        fx.key(key);
+        assert_eq!(fx.value(s), value, "{key:?}");
+    }
+    fx.rt.set_checked(&mut fx.page, s, false);
+    assert_eq!((fx.value(s), fx.rt.has(s, SELECTED)), (0.0, false));
+    fx.rt.set_value(&mut fx.page, s, 1.0);
+    assert!(fx.rt.has(s, SELECTED), "`selected` follows a value code writes");
+}
+
 /// The feel: a write while the finger HOLDS the control lands direct
 /// (the thumb stays under the finger), the release's settle glides by
 /// the control's `transition` — the shipped 0.3 s CubicOut slide.

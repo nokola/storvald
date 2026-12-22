@@ -229,7 +229,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 
 - **It scrolls itself**: never put it in a `Scroll`. With `height=hug` and `max_height=` it is as high as its words up to there, then scrolls. Boxes written in it stand above its text and scroll with it.
 - **Its text** comes from code: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
-- **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link goes to `on:run_activate=`, then a web address opens in the browser. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
+- **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link of its own text goes to `on:run_activate=`, then a web address opens in the browser. A link in a Label that stands in it is the Label's: its `Run` hears the press, `on:activate=`. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
@@ -271,6 +271,23 @@ View page {
     }
 }
 ```
+
+<!-- line FindBar -->
+A find bar over a `Document`: a field for the words, how many places have them, and buttons to the next one. TurboDot's `FindBar` does the work.
+
+```gogo
+Column width=fill, height=fill {
+    FindBar find visibility=gone, on:asked=Find
+    Document notes width=fill, height=fill
+}
+```
+
+- **Ctrl+F opens it**, F3 and Enter go to the next place, Shift with them to the one before, Esc closes it. The page hands four calls on: see [How does a person find words in a text?](docs:questions).
+- `placeholder=` is what the empty field says.
+- `field=` is how wide the field is. `field=fill, room=hug` for a narrow page.
+- `background=` is the bar's. Its other colors are the page's `surface`, `border`, `text` and `text_muted`.
+
+It is written in gogo, and needs no `uses`. A widget of your own called `FindBar` is used in its place.
 
 <!-- line Flow -->
 Puts boxes side by side, and goes on in the next row when one is full, as words do. `spacing=` is the room between them, both ways.
@@ -551,6 +568,26 @@ Button sort text="Sort", on:activate=SortPressed {
 
 A strip of tools or pictures beside a control is a `Popup`.
 
+<!-- line OnOffSwitch -->
+A switch with its two words in it, for a page of settings: the page's `accent` color stands under "On" only, so a glance tells which are on.
+
+```gogo
+Row spacing=12 {
+    Label text="Music", valign=center
+    OnOffSwitch music value=1, on:changed=MusicChanged
+}
+// in code: Handler::MusicChanged(true)
+```
+
+- **`value=1`** starts it on.
+- **`on:changed=`** comes once it rests on its other side.
+- **Code** turns it with `host.ui.set_checked(NAMES.music.root, true)`, and reads it with `is_checked`.
+- A tap flips it, a drag settles on the nearer side. Enter and Space flip it too.
+- `slot.thumb.background=` and `slot.track.background=` are its colors, `when selected` how it looks on.
+- In another language "On" and "Off" are the keys `switchOn` and `switchOff`.
+
+For a plain switch with your own words beside it: `Toggle`. OnOffSwitch is written in gogo, and needs no `uses`. A widget of your own called `OnOffSwitch` is used in its place.
+
 <!-- line Panel -->
 A box with a look: `background=`, `corner_radius=`, and `border_color=` with `border_thickness=`. `padding=` keeps what is in it away from its edges. With none of these it draws nothing.
 
@@ -595,6 +632,26 @@ View page {
 
 A dialog is a page, not a Popup: any page can open it, and it blocks
 what is under it.
+
+<!-- line ProgressBar -->
+How much of something is done, as a thin bar. A new `value=` glides there.
+
+```gogo
+ProgressBar download value=57, width=200
+// in code: host.ui.set_value(NAMES.download.root, 80.0)
+```
+
+- `min=` and `max=` are its ends, 0 and 100 unless written. In a row of a List: `value=$item.percent`.
+- `height=8` makes it thicker.
+- **Its colors** are the page's `accent` on `border`. For one bar, write `slot.done.background=green` or `slot.track.background=black`. For every bar:
+
+```gogo
+style ThinBar for=ProgressBar, height=2, slot.done.background=green
+theme { ProgressBar .ThinBar }
+ProgressBar download value=57, width=200
+```
+
+It is written in gogo, and needs no `uses`. A widget of your own called `ProgressBar` is used in its place.
 
 <!-- line Radio -->
 One of the answers in a `choice` or a `DropDown`. To pick one lets go of the others.
@@ -1255,6 +1312,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Arc`
 - `Gradient`
 - `Divider`
+- `ProgressBar`
 - `Surface`
 
 ## Press, type and pick
@@ -1263,6 +1321,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Input`
 - `Check`
 - `Toggle`
+- `OnOffSwitch`
 - `Slider`
 - `choice`
 - `Radio`
@@ -1283,6 +1342,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 ## Over the page and beside it
 
 - `Popup`
+- `FindBar`
 - `Menu`
 - `MenuItem`
 - `Toolbar`
@@ -5983,18 +6043,9 @@ Tree files width=fill, height=fill, row_height=24, on:activate=FilePressed {
   them.
 
 <!-- question How do I show a progress bar in each row? -->
-Make the bar a widget with a `$value`, and give it the item's number:
+Give gogo's own `ProgressBar` the item's number:
 
 ```gogo
-widget ProgressBar $value=0, $min=0, $max=100 {
-    transition duration=0.3, easing=cubic_out
-    Layers height=4 {
-        slot track width=fill, height=4, background=#2C2F38, corner_radius=2 {
-            slot done automatic=length by $value in $min..$max { Rectangle color=#E8E8EC, corner_radius=2 }
-        }
-    }
-}
-
 View downloadsPage {
     List downloads width=fill, height=fill, select=off {
         empty { Label none text="No downloads" }
@@ -6083,7 +6134,9 @@ slot dot   automatic=angle(from=-135, sweep=270) by $value in $min..$max
 
 A switch is the other stock behavior — `behavior toggle by $value in
 $min..$max` over a `slot track` holding a `slot thumb`: a tap glides to
-the other end, a drag settles nearest, Enter/Space flip.
+the other end, a drag settles nearest, Enter/Space flip. Its thumb stands
+at the right when it is on; with `automatic=position by $value in
+$max..$min` at the left, as in gogo's own `OnOffSwitch`.
 
 A shape neither fits (a knob, a vertical fader) is a behavior of your own:
 a Rust type implementing `gogo_ui::Behavior` that only ever sees values —
@@ -6935,15 +6988,56 @@ asked `Page::back` while it, or a page it holds, has the keyboard, before
 the page on top and before a selection is dropped. Return `Back::Stay`
 when it closed something.
 
-For the words themselves, `host.ui.find_words(NAMES.readme, words)` gives
-every place where the text shows them: hand the list to
-`highlight_places`, and one of them to `select_places`, which scrolls to
-it. In a Markdown text it finds only what the reader sees, not the
-address of a link.
+For Ctrl+F itself, gogo has a bar: the next recipe. Storvald's project page
+does all of this for Ctrl+P (`src/project_page.rs`).
 
-Storvald's find bar does all of this over a file's text and over its docs
-(`src/find_bar.rs`, `ui/find_bar.gogo`), its project page for Ctrl+P
-(`src/project_page.rs`).
+<!-- question How does a person find words in a text? -->
+They press Ctrl+F, and gogo's own `FindBar` opens over your `Document`:
+
+```gogo
+Column width=fill, height=fill {
+    FindBar find visibility=gone, on:asked=Find
+    Document notes width=fill, height=fill, padding=16
+}
+```
+
+Keep a `turbodot::FindBar` in your page, and hand it what the page hears:
+
+```rust
+Handler::Find => _ = self.find.handle(host, NAMES.notes, &event),
+```
+
+```rust
+fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
+    self.find.shortcut(host, NAMES.notes, key, mods)
+}
+```
+
+```rust
+fn back(&mut self, host: &mut Host<AppState>) -> Back {
+    self.find.back(host, NAMES.notes)
+}
+```
+
+```rust
+fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+    self.find.after_layout(host, NAMES.notes);
+}
+```
+
+It is made with `FindBar::new(NAMES.find)`.
+
+- **When the text changes** under an open bar, say `self.find.text_changed()`:
+  its places are found again, and the selection stays.
+- **In another language**, `FindBar::new(NAMES.find).saying(count_in_french)`
+  writes "2 of 5", from a `FindCount`. The buttons' words are the keys
+  `findUp`, `findDown` and `findClose`.
+- **Words that are elsewhere too**: `find.say_more(host, "3 other pages")` shows
+  a button, and `handle` returns `FindHeard::MorePressed`.
+- **A bar of your own** asks `host.ui.find_words(NAMES.notes, words)` for the
+  places, hands them to `highlight_places`, and one of them to
+  `select_places`, which scrolls to it. In a Markdown text it finds only what
+  the reader sees, not the address of a link.
 
 <!-- question How do I let a search field pick in the list it sorts out? -->
 Someone types "pln" in your program's search field, and the list under
@@ -6983,9 +7077,9 @@ Down and presses Enter, with nothing typed, would open nothing. With
 `unused_keys_to=` on the field, Enter is the only key `on:key=` hears.
 
 A field without `unused_keys_to=` hears Up, Down, Page Up and Page
-Down at `on:key=` too, and keeps the keyboard. Storvald's Ctrl+F bar
-steps through the matches it found that way: Enter and Down go to the
-next, Shift+Enter and Up to the one before (`src/find_bar.rs`).
+Down at `on:key=` too, and keeps the keyboard. A `FindBar` steps through
+the places it found that way: Enter and Down go to the next, Shift+Enter
+and Up to the one before.
 
 A name that is no List or Tree does not build. With `results` a Label
 in the page above, saved as `page.gogo`:

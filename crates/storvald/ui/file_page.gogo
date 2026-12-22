@@ -2,7 +2,6 @@
 // the four boxes shows, by what the file is; a `.gogo` file's text has the
 // page it makes beside it (`src/file_page.rs`).
 uses "look.gogo"
-uses "find_bar.gogo"
 
 // Code in letters all one width, in a Markdown file too.
 text_theme FileText {
@@ -66,8 +65,7 @@ View filePage background=$back {
             Row text width=fill, height=fill, visibility=gone {
                 Column textSide width=fill, height=fill, min_width=200 {
                     // Ctrl+F, over the text alone.
-                    FindBar find placeholder="Find in the file", visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey,
-                        on:back_pressed=FindBack, on:next_pressed=FindNext, on:closed=FindClosed
+                    FindBar find placeholder="Find in the file", visibility=gone, on:asked=Find
                     // Ctrl+H, under the words looked for: Enter or "Replace"
                     // puts these in the place of the one selected and goes to
                     // the next.
@@ -166,8 +164,7 @@ View filePage background=$back {
                         // Ctrl+F while the keyboard is in the docs: after a
                         // press in them. It looks in the page that shows, and
                         // says how many others have the words.
-                        FindBar docsFind placeholder="Find in the docs", field=fill, room=hug, visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey, on:more_pressed=DocsFoundElsewhere,
-                            on:back_pressed=FindBack, on:next_pressed=FindNext, on:closed=FindClosed
+                        FindBar docsFind placeholder="Find in the docs", field=fill, room=hug, visibility=gone, on:asked=Find
                         Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
                             text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed
                     }

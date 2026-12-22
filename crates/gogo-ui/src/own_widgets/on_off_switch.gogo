@@ -1,0 +1,23 @@
+// A switch with its two words in it, "On" and "Off", and a plate that slides
+// under the one it stands on: in the accent color under "On" only, so a page
+// of switches shows at a glance which are on. A tap flips it; a drag settles
+// on the nearer side; Enter and Space flip it too.
+widget OnOffSwitch $value=0, $min=0, $max=1 {
+    behavior toggle by $value in $min..$max
+    state_builtin hovered, focused, disabled, selected, held
+    signal changed(bool)
+    transition duration=0.25, easing=cubic_out
+
+    Layers width=72, height=22, on:change=emit(changed) {
+        slot track width=fill, height=fill, background=text/0.08, corner_radius=11 {
+            // "On" is at the left.
+            slot thumb automatic=position by $value in $max..$min, width=36, height=fill, background=text/0.17, corner_radius=11
+        }
+        Row width=fill, height=fill {
+            Label onWord text="On"/switchOn, width=fill, valign=center, horizontal_alignment=center, font_size=12, font_color=text
+            Label offWord text="Off"/switchOff, width=fill, valign=center, horizontal_alignment=center, font_size=12, font_color=text
+        }
+    }
+
+    when selected thumb.background=accent, onWord.font_color=on_accent
+}

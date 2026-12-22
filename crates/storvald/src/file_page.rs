@@ -23,7 +23,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
-use turbodot::ClipboardAct;
+use turbodot::{ClipboardAct, FindBar, FindHeard};
 use turbodot::prelude::*;
 
 use crate::{AppState, UnsavedFile};
@@ -31,7 +31,6 @@ use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
 use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
 use crate::ai_files::path_text;
-use crate::find_bar::FindBar;
 use crate::kept_typing::Kept;
 use crate::project_files::{folder_of, is_in};
 use crate::project_page::ProjectPage;
@@ -1209,21 +1208,16 @@ impl Page<AppState> for FilePage {
                     host.with_parent_page(|project: &mut ProjectPage, host| project.open_link(host, path));
                 }
             }
-            Handler::FindTyped | Handler::FindKey | Handler::FindNext | Handler::FindBack => {
+            Handler::Find => {
                 let is_in_docs: bool = FilePage::is_docs(host, event.node);
-                let is_typed: bool = event.handler == Handler::FindTyped;
                 let (bar, doc) = self.find_bar(is_in_docs);
-                match (event.handler, event.kind) {
-                    (Handler::FindTyped, _) => bar.typed(host, doc),
-                    (_, EventKind::Key { key, mods }) => bar.key(host, doc, key, mods),
-                    (which, _) => bar.step(host, doc, which == Handler::FindBack),
-                }
-                if is_in_docs && is_typed {
-                    self.count_docs_elsewhere(host);
+                match bar.handle(host, doc, &event) {
+                    FindHeard::Typed if is_in_docs => self.count_docs_elsewhere(host),
+                    FindHeard::MorePressed => self.list_docs_found(host),
+                    FindHeard::Closed if !is_in_docs => host.ui.set_visible(NAMES.replace_bar, false),
+                    _ => {}
                 }
             }
-            Handler::DocsFoundElsewhere => self.list_docs_found(host),
-            Handler::FindClosed => _ = self.leave_find(host, FilePage::is_docs(host, event.node)),
             Handler::ReplaceKey => {
                 if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {
                     self.replace_one(host);

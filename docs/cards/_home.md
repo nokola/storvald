@@ -30,6 +30,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Arc`
 - `Gradient`
 - `Divider`
+- `ProgressBar`
 - `Surface`
 
 ## Press, type and pick
@@ -38,6 +39,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `Input`
 - `Check`
 - `Toggle`
+- `OnOffSwitch`
 - `Slider`
 - `choice`
 - `Radio`
@@ -58,6 +60,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 ## Over the page and beside it
 
 - `Popup`
+- `FindBar`
 - `Menu`
 - `MenuItem`
 - `Toolbar`

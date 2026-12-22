@@ -131,6 +131,8 @@ words! {
     "MenuItem" => "One line of a Menu.",
     "Splitter" => "The bar between two boxes: a drag gives one of them more room.",
     "Divider" => "A line between two boxes.",
+    "ProgressBar" => "How much of something is done, as a thin bar.",
+    "FindBar" => "A field that finds words in a Document, for Ctrl+F.",
     "Dock" => "Panes that the person moves, resizes and stacks as tabs.",
     "Pane" => "One pane of a Dock, with its tab.",
     "Toolbar" => "A row of tools: buttons, switches, choices.",
@@ -140,6 +142,7 @@ words! {
     "Input" => "A field to type in.",
     "Check" => "A box to tick: on or off.",
     "Toggle" => "A switch: on or off.",
+    "OnOffSwitch" => "A switch with \"On\" and \"Off\" in it.",
     "Radio" => "One of the answers in a `choice` or a DropDown.",
     "choice" => "Radios of which one is picked.",
     "DropDown" => "Shows the Radio that is picked. A press opens the list of all.",
@@ -424,13 +427,14 @@ words! {
 #[cfg(test)]
 mod tests {
     use super::{WordSort, explained};
+    use crate::own_widgets::OWN_WIDGETS;
     use crate::page::{KIND_WORDS, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TextPart, WORDS};
 
     /// Red when a new kind, property or part of a text has no sentence, or one
     /// too long to read in passing.
     #[test]
     fn every_word_has_one_short_sentence() {
-        let kinds = KIND_WORDS.iter().map(|(word, _)| (WordSort::Line, word.to_string()));
+        let kinds = KIND_WORDS.iter().map(|(word, _)| *word).chain(OWN_WIDGETS.iter().map(|own| own.name)).map(|word| (WordSort::Line, word.to_string()));
         let properties = WORDS.iter().map(|(word, _)| (WordSort::Property, word.to_string()));
         let screens = SCREEN_CLASSES.iter().chain(SCREEN_ORIENTATIONS).map(|word| (WordSort::State, format!("screen.{word}")));
         let parts = TextPart::ALL.iter().filter(|part| **part != TextPart::Text).map(|part| (WordSort::Part, part.word().to_string()));

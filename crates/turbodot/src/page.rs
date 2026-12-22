@@ -1044,7 +1044,8 @@ pub trait Page<A = ()>: Sized + 'static {
     /// A key held with Ctrl or Alt (Ctrl+F, Alt+Left), or a function key
     /// (F12), offered before the control that has the keyboard: first to the
     /// page that has it, then to each page that holds that page, out to the
-    /// first one; with the keyboard on no page, from the topmost page drawn.
+    /// first one; with the keyboard on no page, from the topmost page drawn,
+    /// and from each layer (a toast) to the next under it.
     ///
     /// Needed so a page has shortcuts of its own while one of its controls
     /// or a page it holds has the keyboard: a press in a text gives the

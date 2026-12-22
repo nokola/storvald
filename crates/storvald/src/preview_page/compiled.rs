@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn an_error_names_the_widget_that_cannot_show() {
         let text: &str = "widget Fine {\n    Panel p width=10, height=10\n}\nwidget Odd {\n    Run part\n}\n";
-        let widget = |name: &str| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root: Some(Kind::Panel), host: None };
+        let widget = |name: &str| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root: Some(Kind::Panel), host: None, is_own: false };
         let (fine, odd): (WidgetInfo, WidgetInfo) = (widget("Fine"), widget("Odd"));
         let (_, parts): (String, Vec<(RangeInclusive<u32>, String)>) = widgets_page("odd.gogo", &[&fine, &odd]);
         let asked: [(String, String); 1] = [("look.gogo".to_string(), "ui/look.gogo".to_string())];
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn each_widget_shown_has_its_line() {
-        let widget = |name: &str, root: Option<Kind>, host: Option<Kind>| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root, host };
+        let widget = |name: &str, root: Option<Kind>, host: Option<Kind>| WidgetInfo { name: name.to_string(), code: None, signals: Vec::new(), root, host, is_own: false };
         let widgets: [WidgetInfo; 7] = [
             widget("Chip", Some(Kind::Panel), None),
             widget("FileRow", Some(Kind::ListItem), None),

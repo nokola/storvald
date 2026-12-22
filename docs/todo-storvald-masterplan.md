@@ -1896,4 +1896,7 @@ Then, the same day, from the user:
     - PENDING - the user's hands on it. Built 2026-12-22.
 31. gogo's own widgets with no `uses`, as `Tree` ("yes, no uses like Tree"):
     EA5.
-    - TODO
+    - DONE 2026-12-22.
+32. "I think this gogo should compile but does not": a `Run` in a widget's text:
+    todo-gogo-tools.md GT90.
+    - DONE 2026-12-22.

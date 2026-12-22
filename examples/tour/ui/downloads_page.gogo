@@ -3,15 +3,9 @@
 // when its download moves on.
 uses "look.gogo"
 
-// A bar that is full to its value: `ProgressBar value=40` to 40 of 100.
-widget ProgressBar $value=0, $min=0, $max=100 {
-    transition duration=0.3, easing=cubic_out
-    Layers height=4 {
-        slot track width=fill, height=4, background=$plate, corner_radius=2 {
-            slot done automatic=length by $value in $min..$max { Rectangle color=$ink, corner_radius=2 }
-        }
-    }
-}
+// Every bar of the page, in its colors.
+style InkBar for=ProgressBar, slot.track.background=$plate, slot.done.background=$ink
+theme { ProgressBar .InkBar }
 
 View downloadsPage background=$back {
     Column width=fill, height=fill, padding=16, spacing=12 {

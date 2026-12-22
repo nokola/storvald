@@ -34,7 +34,7 @@ fn page_code(c: &Compiled) -> Result<String, String> {
 
 /// The build-wide names of every widget the page places.
 fn widget_names(c: &Compiled) -> Result<String, String> {
-    emit_widget_names(&[("m", &c.page)])
+    emit_widget_names(&[("m", &c.page)], &[])
 }
 
 /// The events of a tap at the middle of `node`.

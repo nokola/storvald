@@ -12,12 +12,14 @@
 //! moves them until the next compile.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::ast::{AstItem, AstNode, AstValue, Document};
 use crate::compile::spell;
 use crate::emit::pascal_case;
+use crate::own_widgets::{OWN_WIDGETS, OwnWidget};
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, PropKey};
+use crate::parser::parse;
 use crate::syntax::{CodeWord, ColorInLine, ColorsInLine, LineState, gogo_words};
 
 /// What a name stands for. Names of two kinds may be the same word.
@@ -269,8 +271,13 @@ impl WrittenNames {
         usize::from(name.file).checked_sub(1).and_then(|at| self.files.get(at)).map_or("", String::as_str)
     }
 
-    /// The widget `name`: of two of one name, the later.
+    /// The widget `name`: of two of one name, the later; else gogo's own.
     pub(crate) fn widget(&self, name: &str) -> Option<&WidgetWords> {
+        self.files_widget(name).or_else(|| own_widgets().iter().find(|widget| widget.name == name))
+    }
+
+    /// The widget `name` that a file declares.
+    fn files_widget(&self, name: &str) -> Option<&WidgetWords> {
         self.widgets.iter().rev().find(|widget| widget.name == name)
     }
 
@@ -348,7 +355,7 @@ impl WrittenNames {
             };
             all.names.push(Name { file, ..name.clone() });
         }
-        all.widgets.extend(before.widgets.iter().filter(|widget| self.widget(&widget.name).is_none()).cloned());
+        all.widgets.extend(before.widgets.iter().filter(|widget| self.files_widget(&widget.name).is_none()).cloned());
         all.colors = Arc::new(self.colors.filled_from(&before.colors));
         all
     }
@@ -374,6 +381,16 @@ pub fn name_in_line(line: &str, name: &str) -> Option<Range<usize>> {
     let is_word = |byte: Option<&u8>| byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
     let bytes: &[u8] = line.as_bytes();
     line.match_indices(name).map(|(at, _)| at..at + name.len()).find(|found| !is_word(bytes.get(found.end)) && !found.start.checked_sub(1).is_some_and(|before| is_word(bytes.get(before))))
+}
+
+/// What the lines that place gogo's own widgets take. Read at the first ask:
+/// a program with no editor in it never does.
+fn own_widgets() -> &'static [WidgetWords] {
+    static WORDS: OnceLock<Vec<WidgetWords>> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        let words = |own: &OwnWidget| parse(own.text, &mut Vec::new()).items.iter().find_map(|item| if let AstItem::Node(line) = item { Some(widget_words(own.name, line)) } else { None });
+        OWN_WIDGETS.iter().filter_map(words).collect()
+    })
 }
 
 /// What a widget's line and its block say to the line that places it.

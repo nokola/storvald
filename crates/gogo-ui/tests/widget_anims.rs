@@ -201,7 +201,7 @@ fn a_node_that_is_no_such_instance_plays_nothing() {
 fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     let c = compile(&two_lamps(), &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(names.contains("pub enum LampAnim {\n    Dim = 0,\n    Glow = 1,\n}"), "{names}");
     assert!(names.contains("impl gogo_ui::WidgetAnimName for LampAnim {\n    fn place(self) -> u32 {\n        self as u32\n    }\n}"), "{names}");
     assert!(names.contains("impl gogo_ui::HasAnims for LampNames {\n    type Anim = LampAnim;\n\n    fn root(&self) -> NodeId {\n        self.root\n    }\n}"), "{names}");
@@ -217,7 +217,7 @@ fn the_build_writes_one_enum_per_widget_and_ties_it_to_the_widgets_names() {
     // Two names that spell one variant.
     let c = compile("widget Card {\n    anim fadeIn { box.opacity from=0, to=1, duration=0.1 }\n    anim fade_in { box.opacity from=0, to=1, duration=0.1 }\n    Panel box width=10, height=10\n}\nView page { Card card }\n", &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
-    let clash: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap_err();
+    let clash: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap_err();
     assert!(clash.contains("anims `fadeIn` and `fade_in` both become `CardAnim::FadeIn`"), "{clash}");
 }
 
@@ -226,6 +226,6 @@ fn a_page_with_no_such_widget_keeps_no_table() {
     let c = compile("widget Plain { Panel box width=10, height=10 }\nanim appear { p.opacity from=0, to=1, duration=0.1 }\nView page { Plain p }\n", &|_| None);
     assert!(!has_errors(&c.diags), "{:#?}", c.diags);
     assert!(c.page.widget_anims.is_empty() && c.page.widget_anim_names.is_empty(), "the page's own anim is no widget's");
-    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)]).unwrap();
+    let names: String = gogo_ui::emit::emit_widget_names(&[("m", &c.page)], &[]).unwrap();
     assert!(!names.contains("Anim"), "{names}");
 }

@@ -1731,7 +1731,11 @@ fn collect_entry_shapes(page: &Page, e: &NameEntry, shapes: &mut Shapes, where_:
 /// a test's host page) and `rebase` (a repeat slot's copy). Beside them,
 /// one `<Widget><Repeat>Slot` per repeat in a widget's body whose row is
 /// no widget: the row type of its `RepeatNames`.
-pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
+///
+/// `own`: the widgets among them that are gogo's own. Their structs are
+/// gogo's too (`own_widgets`), so code that works in any program can take
+/// one.
+pub fn emit_widget_names(pages: &[(&str, &Page)], own: &[&str]) -> Result<String, String> {
     let mut shapes: Shapes = Shapes::default();
     for (module, page) in pages {
         let entries = name_entries(page, "").map_err(|e| format!("{module}: {e}"))?;
@@ -1746,6 +1750,10 @@ pub fn emit_widget_names(pages: &[(&str, &Page)]) -> Result<String, String> {
     }
     let mut out = String::new();
     for (widget, rows) in &shapes.widgets {
+        if own.contains(&widget.as_str()) {
+            out.push_str(&format!("pub use gogo_ui::own_widgets::{};\n\n", widget_struct(widget)));
+            continue;
+        }
         out.push_str(&format!("/// The body of one `{widget}` instance, by node id (`root` = the instance itself).\n"));
         out.push_str(&format!("#[allow(dead_code)]\n#[derive(Clone, Copy, Debug)]\npub struct {} {{\n", widget_struct(widget)));
         for r in rows {
@@ -3158,7 +3166,7 @@ mod tests {
         assert!(code.contains("pub struct RowsSlot {\n        pub root: NodeId,\n        pub vol: super::BarNames,\n        pub note: NodeId,\n    }"), "{code}");
         assert!(code.contains("impl gogo_ui::RowNames for RowsSlot {\n        fn row_root(&self) -> NodeId {\n            self.root\n        }"), "{code}");
         assert!(!code.contains("TEMPLATE") && !code.contains("fn at("), "the repeat's names hold the template: {code}");
-        let structs = emit_widget_names(&[("t", &c.page)]).unwrap();
+        let structs = emit_widget_names(&[("t", &c.page)], &[]).unwrap();
         assert!(structs.contains("pub struct BarNames"), "a template-only widget still gets its struct: {structs}");
         assert!(structs.contains("impl gogo_ui::RowNames for BarNames"), "{structs}");
         // The rebase arithmetic `RepeatNames::at` runs: a cloned row's
@@ -3185,7 +3193,7 @@ mod tests {
         const SRC: &str = "widget Mark {\n    Layers {\n        Rectangle knob width=4, height=4\n    }\n}\nwidget Strip {\n    Column {\n        repeat marks capacity=2 {\n            Mark\n        }\n        repeat tags {\n            Layers tag {\n                Label word text=\"w\"\n            }\n        }\n        repeat thumbs {\n            Surface thumb draw=picture, width=4, height=4\n        }\n    }\n}\nView v {\n    Column c {\n        Strip strip\n        repeat cards {\n            Mark\n        }\n    }\n}\n";
         let c = compile(SRC, &|_| None);
         assert!(!crate::has_errors(&c.diags), "{:#?}", c.diags);
-        let structs = emit_widget_names(&[("t", &c.page)]).unwrap();
+        let structs = emit_widget_names(&[("t", &c.page)], &[]).unwrap();
         assert!(structs.contains("pub struct StripNames {\n    pub root: NodeId,\n    pub marks: gogo_ui::RepeatNames<MarkNames>,\n    pub tags: gogo_ui::RepeatNames<StripTagsSlot>,\n    pub thumbs: gogo_ui::RepeatNames<StripThumbsSlot>,\n}"), "{structs}");
         // A row that is a Surface: found by its `draw=`, its node through
         // `RowNames::row_root`.
@@ -3227,7 +3235,7 @@ mod tests {
         let vol = a.page.find("vol").unwrap();
         let track = a.page.find("vol/track").unwrap();
         assert!(src.contains(&format!("vol: super::BarNames {{\n            root: {vol:?},\n            caption: {:?},\n            track: {track:?},\n        }}", a.page.find("vol/caption").unwrap())), "{src}");
-        let structs = emit_widget_names(&[("a", &a.page), ("b", &b.page)]).unwrap();
+        let structs = emit_widget_names(&[("a", &a.page), ("b", &b.page)], &[]).unwrap();
         assert_eq!(structs.matches("pub struct BarNames").count(), 1, "one struct for the build: {structs}");
         assert!(structs.contains("pub struct BarNames {\n    pub root: NodeId,\n    pub caption: NodeId,\n    pub track: NodeId,\n}"), "{structs}");
         // A body node named `root` cannot share the struct with the instance field.

@@ -16,7 +16,6 @@
 // Ctrl and the wheel over the tabs zooms these and those of every project's
 // panes (`src/zoom_parts.rs`).
 uses "look.gogo"
-uses "on_off_switch.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
@@ -83,7 +82,7 @@ View shellPage background=$space {
                 Label localBuild text="", font_size=12, font_color=$ink, valign=center, visibility=gone
                 Row autoBuildRow spacing=6, padding_left=8, valign=center, visibility=gone {
                     Label text="Auto-build:", font_size=12, font_color=$ink, valign=center
-                    OnOffSwitch autoBuild valign=center, on:turned_off=AutoBuildTurnedOff
+                    OnOffSwitch autoBuild value=1, valign=center, on:changed=AutoBuildChanged
                 }
             }
             Row windowButtons height=fill {

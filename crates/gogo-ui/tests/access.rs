@@ -481,6 +481,16 @@ fn a_switch_with_two_words_says_where_it_stands() {
     assert_eq!(fx.lines()[1], "Switch \"Auto-build:\" \"Off\"");
 }
 
+/// A reader hears the word gogo's own switch stands on, whose "On" is at the
+/// left and counts 1; and turns it.
+#[test]
+fn an_on_off_switch_says_its_word() {
+    let mut fx: Fx = Fx::new("View v { Row r { Label l text=\"Music\"; OnOffSwitch music value=1; OnOffSwitch sound } }");
+    assert_eq!(fx.lines()[1..], ["Switch \"Music\" \"On\"", "Switch \"Off\""]);
+    let heard = fx.ask("music", AccessAsk::Press);
+    assert_eq!((heard, fx.lines()[1].as_str()), (vec![(fx.id("music"), EventKind::Change(Value::VBool(false)))], "Switch \"Music\" \"Off\""));
+}
+
 /// A Label right after a switch names it, when none is before it, and not what
 /// comes next.
 ///

@@ -2,7 +2,6 @@
 // one Document that grows; under it what Claude does now, what it asks, and
 // the box the person writes in (`src/chat_page.rs`).
 uses "look.gogo"
-uses "on_off_switch.gogo"
 
 // The person's words are a quote with the accent's bar beside it, Claude's
 // are plain.
@@ -174,7 +173,7 @@ View chatPage background=$back {
                         Label remoteLink text=rich"[Remote Control](openRemote)", valign=center, font_size=12, font_color=$dim, visibility=gone {
                             Run openRemote font_color=$accent, underline=true, on:activate=RemoteOpened
                         }
-                        OnOffSwitch remoteControl value=1, valign=center, accessibility_name="Remote Control", on:turned_off=RemoteTurnedOff
+                        OnOffSwitch remoteControl valign=center, accessibility_name="Remote Control", on:changed=RemoteChanged
                         Label remoteState text="", valign=center, font_size=12, font_color=$dim, visibility=gone
                     }
                     // Lit while one works.

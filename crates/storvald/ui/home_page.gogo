@@ -6,7 +6,6 @@
 // once, a node added or taken away too.
 uses "look.gogo"
 uses "needed_line.gogo"
-uses "on_off_switch.gogo"
 
 style RecentRow padding=10, corner_radius=6 {
     when hovered background=#FFFFFF14
@@ -40,7 +39,7 @@ View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(men
                 gap 18
                 Row spacing=12 {
                     Label musicWord text="Music", font_size=14, font_color=$dim, valign=center
-                    OnOffSwitch music value=1, valign=center, on:turned_off=MusicTurnedOff
+                    OnOffSwitch music valign=center, on:changed=MusicChanged
                 }
                 Label note text="", wrap=true, width=fill, font_size=13, font_color=$dim
                 // Under the menu, so that no button moves as it comes.

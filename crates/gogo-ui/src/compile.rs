@@ -13,6 +13,7 @@ use crate::anim::{Channel, prop_lane, EASING_PARAM_KEYS, Easing, PARAMS_FOR_CURV
 use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
 use crate::diag::Diagnostic;
 use crate::locale::Keys;
+use crate::own_widgets::{OWN_WIDGETS, is_own_file};
 use crate::page::*;
 use crate::runtime::{DISABLED, LEAF, SELECTED};
 use crate::parser::parse;
@@ -248,6 +249,8 @@ struct WidgetDef {
     /// shows. `None` for a widget a file declares.
     template: Option<TemplateShow>,
     line: u32,
+    /// `WidgetInfo::is_own`.
+    is_own: bool,
 }
 
 /// When the body of a row's `template` shows, by the layout its List has
@@ -417,7 +420,7 @@ struct TmpNode {
     /// An `automatic=` coupling's driver half (GP33): the control root's
     /// PATH plus min/max (value couplings) or the state word (presence),
     /// resolved to `Page::drivers` once the arena ids exist.
-    driver: Option<(String, f32, f32, String)>,
+    driver: Option<PendingDriver>,
     /// The properties of this node that read a control's `$value`: (the
     /// property, the control root's path, the rounding step) — resolved
     /// to `Page::value_follows` once the arena ids exist.
@@ -645,6 +648,8 @@ pub struct WidgetInfo {
     /// Needed so a tool can place a `for=` widget in its control: placed
     /// anywhere else it does not build.
     pub host: Option<Kind>,
+    /// One of gogo's own (`own_widgets`): no file of the program declares it.
+    pub is_own: bool,
 }
 
 /// The kind of box the body of widget `def` is, and the control it must
@@ -1350,7 +1355,7 @@ pub struct Compiler<'a> {
     widget_stack: Vec<String>,
     /// Set by `automatic()` for the slot being compiled; `node()` moves it
     /// onto the TmpNode (GP33).
-    pending_driver: Option<(String, f32, f32, String)>,
+    pending_driver: Option<PendingDriver>,
     /// A List by its line and name, and whether its own line and style
     /// left `width=` and `height=` unwritten: read before the List takes
     /// the room of its scroll axis by default.
@@ -1375,8 +1380,8 @@ pub struct Compiler<'a> {
     /// A List by its line and name, and what its templates cover: for
     /// the check of a `when` that writes its `layout`.
     list_covers: Vec<(u32, StrId, TemplateCover)>,
-    /// (node, root path, min, max, state) rows awaiting arena lookups.
-    pending_drivers: Vec<(NodeId, String, f32, f32, String)>,
+    /// Each with its slot, awaiting arena lookups.
+    pending_drivers: Vec<(NodeId, PendingDriver)>,
     /// GP52 `behavior slider` rows awaiting arena ids.
     pending_behaviors: Vec<PendingBehavior>,
     /// (node, property, control root path, rounding step) rows awaiting
@@ -1512,6 +1517,16 @@ fn key_group_words(mask: u8) -> String {
         }
     }
     words.join(", ")
+}
+
+/// What drives an `automatic=` slot, read at its line: an `AutoDriver`
+/// whose widget is a path until the arena's ids exist.
+#[derive(Clone, Debug)]
+struct PendingDriver {
+    /// The widget instance whose `$value` or state it is ("a/b").
+    root: String,
+    /// `node` and `root` are filled in once they have ids.
+    driver: AutoDriver,
 }
 
 /// A Label's sentence read at its line (`Compiler::sentence`), kept
@@ -1938,7 +1953,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         .iter()
         .map(|(name, def)| {
             let (root, host): (Option<Kind>, Option<Kind>) = root_and_host(&c.widgets, def);
-            WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone(), root, host }
+            WidgetInfo { name: name.clone(), code: def.code.clone(), signals: def.signals.clone(), root, host, is_own: def.is_own }
         })
         .collect();
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1948,7 +1963,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         let colors: ColorNames = c.color_names();
         c.written_names.set_colors(colors);
     }
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read, widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -2710,6 +2725,7 @@ impl<'a> Compiler<'a> {
         let whole: &Document = doc;
         let without_page_block: Option<Document> = self.page_block_taken_out(doc, is_main);
         let doc: &Document = without_page_block.as_ref().unwrap_or(doc);
+        self.own_widgets(doc);
         collect_posed_sizes(&doc.items, None, &mut self.posed_sizes);
         // Pass 0: arrangements, so a `transition a -> b` may sit above its
         // `arrangement` lines (files written that way exist). The file's
@@ -2805,7 +2821,8 @@ impl<'a> Compiler<'a> {
         }
         self.declared_here = declared_outside;
         // After the files it uses, which are read at their lines above.
-        if self.options.keeps_word_lines {
+        // gogo's own widgets have no file a person could go to.
+        if self.options.keeps_word_lines && !is_own_file(&self.origin_file()) {
             self.written_names.read(whole, self.origin);
         }
         if !is_main {
@@ -3164,6 +3181,20 @@ impl<'a> Compiler<'a> {
         self.page.backdrop_page = self.intern(file);
     }
 
+    /// Reads each of gogo's own widgets that `doc` names (`own_widgets`), and
+    /// that no file before it declares.
+    ///
+    /// Needed before anything of `doc` is compiled: its widgets, its styles and
+    /// its theme may be about one. A widget of the same name that `doc` declares
+    /// or uses comes after it and takes its place.
+    fn own_widgets(&mut self, doc: &Document) {
+        for own in OWN_WIDGETS {
+            if !self.widgets.contains_key(own.name) && own.is_named_in(&doc.items) {
+                self.used_text(own.file, own.text);
+            }
+        }
+    }
+
     fn uses(&mut self, n: &AstNode) {
         let Some(path) = n.args.first().and_then(|a| a.as_str()) else {
             self.error_in(n.origin, "G0023", n.line, "`uses` needs a quoted path");
@@ -3186,18 +3217,24 @@ impl<'a> Compiler<'a> {
         if !self.used.insert(full.clone()) {
             return;
         }
-        self.uses_read.push(full.clone());
-        let origin: u16 = self.uses_read.len() as u16;
         let Some(text) = (self.loader)(&full) else {
+            self.uses_read.push(full.clone());
             let looked = if full == path { String::new() } else { format!(" (looked for `{full}`, from the including file's directory)") };
             self.error_in(n.origin, "G0024", n.line, format!("`uses \"{path}\"`: file not found{looked}"));
             return;
         };
+        self.used_text(&full, &text);
+    }
+
+    /// Takes what `text`, the file `full`, declares.
+    fn used_text(&mut self, full: &str, text: &str) {
+        self.uses_read.push(full.to_string());
+        let origin: u16 = self.uses_read.len() as u16;
         let mut diags = Vec::new();
-        let mut doc = parse(&text, &mut diags);
+        let mut doc = parse(text, &mut diags);
         doc.stamp_origin(origin);
         for d in diags {
-            self.diags.push(d.in_file(&full));
+            self.diags.push(d.in_file(full));
         }
         let outer: u16 = std::mem::replace(&mut self.origin, origin);
         self.untranslated_check(&doc);
@@ -4758,7 +4795,7 @@ impl<'a> Compiler<'a> {
             self.error_in(n.origin, "G0082", n.line, format!("the `{}` behavior already owns {} — drop them from `keys`", spec.name, key_group_words(keys_mask & spec.keys)));
             keys_mask &= !spec.keys;
         }
-        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, menus: Vec::new(), transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line });
+        self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, menus: Vec::new(), transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line, is_own: is_own_file(&self.origin_file()) });
     }
 
     /// `easing=name` plus its parameter words on the same line
@@ -7903,7 +7940,7 @@ impl<'a> Compiler<'a> {
                 Kind::Custom
             }
             None => {
-                let mut pool: Vec<String> = KIND_WORDS.iter().map(|(w, _)| w.to_string()).collect();
+                let mut pool: Vec<String> = KIND_WORDS.iter().map(|(w, _)| *w).chain(OWN_WIDGETS.iter().map(|own| own.name)).map(str::to_string).collect();
                 pool.extend(self.widgets.keys().cloned());
                 let hint = suggest(&n.type_word, &pool);
                 let tail = if hint.is_empty() { String::new() } else { format!(" — {hint}") };
@@ -9308,23 +9345,28 @@ impl<'a> Compiler<'a> {
                     self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` needs its range — `in $min..$max`"));
                     return Auto::NoAuto;
                 };
-                match (&*lo, &*hi) {
-                    (AstValue::Ref { name: l, .. }, AstValue::Ref { name: h, .. }) if l == "min" && h == "max" => {}
+                let is_reversed: bool = match (&*lo, &*hi) {
+                    (AstValue::Ref { name: l, .. }, AstValue::Ref { name: h, .. }) if l == "min" && h == "max" => false,
+                    // From the right to the left. A length grows from the
+                    // left alone, and a dial has its `sweep=` for it.
+                    (AstValue::Ref { name: l, .. }, AstValue::Ref { name: h, .. }) if l == "max" && h == "min" && kind == "position" => true,
                     (AstValue::Ref { .. }, AstValue::Ref { .. }) => {
-                        self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` normalizes over `$min..$max` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
+                        let or: &str = if kind == "position" { ", or `in $max..$min` from the right to the left" } else { "" };
+                        self.error_in(n.origin, "G5107", n.line, format!("`automatic={kind}` normalizes over `$min..$max` — `in $min..$max`{or} (got `in {}..{}`)", spell(&lo), spell(&hi)));
                         return Auto::NoAuto;
                     }
                     _ => {
                         self.error_in(n.origin, "G5107", n.line, format!("`in` spells the driver's range as two `$params` — `in $min..$max` (got `in {}..{}`)", spell(&lo), spell(&hi)));
                         return Auto::NoAuto;
                     }
-                }
+                };
                 let v = num(self, &by);
-                let lo = num(self, &lo);
-                let hi = num(self, &hi);
-                let f = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+                let ends: [f32; 2] = [num(self, &lo), num(self, &hi)];
+                let [min, max]: [f32; 2] = if is_reversed { [ends[1], ends[0]] } else { ends };
+                let driver = AutoDriver { node: NO_NODE, root: NO_NODE, min, max, is_reversed, state: NO_STR };
+                let f = driver.fraction_of(v, min, max);
                 if let Some(root) = self.widget_root_path() {
-                    self.pending_driver = Some((root, lo, hi, String::new()));
+                    self.pending_driver = Some(PendingDriver { root, driver });
                 }
                 match kind.as_str() {
                     "length" => Auto::Length(f),
@@ -9340,7 +9382,8 @@ impl<'a> Compiler<'a> {
                 match &by {
                     Some(AstValue::Ident { word, .. }) => {
                         if let Some(root) = self.widget_root_path() {
-                            self.pending_driver = Some((root, 0.0, 0.0, word.clone()));
+                            let state: StrId = self.intern(word);
+                            self.pending_driver = Some(PendingDriver { root, driver: AutoDriver { node: NO_NODE, root: NO_NODE, min: 0.0, max: 0.0, is_reversed: false, state } });
                         }
                     }
                     Some(other) => self.error_in(n.origin, "G5107", n.line, format!("a presence driver is a state word — `by` names one (no `$`): `by selected` (got `{}`)", spell(other))),
@@ -9806,7 +9849,7 @@ impl<'a> Compiler<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<(Transition, u16)>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<(String, f32, f32, String)>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), placings: (u32, u32), parent: NodeId) -> NodeId {
+    fn push_slot(&mut self, mut node: Node, props: Vec<Prop>, handlers: Vec<OnHandler>, whens: Vec<WhenTmp>, transitions: Vec<(Transition, u16)>, custom_states: Vec<StrId>, arrangements: (u32, u32, ArrangementId), anims: (u32, u32), key_claim: u8, wearing: Vec<String>, driver: Option<PendingDriver>, follows: Vec<(PropKey, String, f32)>, words: (u32, u32), placings: (u32, u32), parent: NodeId) -> NodeId {
         // Keyboard reach bakes here (GP26): the kinds that answer a tap
         // answer the keyboard — plus a control root whose contract said
         // so (above); `keyboard_target=off` is the deliberate opt-out
@@ -9819,8 +9862,8 @@ impl<'a> Compiler<'a> {
         node.focusable = (node.focusable || hears_keys || is_reached)
             && !props.iter().any(|p| p.key == PropKey::KeyboardTarget && p.value.word(&self.page, PropKey::KeyboardTarget) == Some("off"));
         let id = NodeId::from_index(self.page.nodes.len());
-        if let Some((root, min, max, state)) = driver {
-            self.pending_drivers.push((id, root, min, max, state));
+        if let Some(driver) = driver {
+            self.pending_drivers.push((id, driver));
         }
         for (key, root, step) in follows {
             self.pending_follows.push((id, key, root, step));
@@ -12228,10 +12271,9 @@ impl<'a> Compiler<'a> {
         }
         // GP33: the automatic couplings' driver rows — the control roots
         // exist now, so the recorded paths resolve to arena ids.
-        for (node, root, min, max, state) in std::mem::take(&mut self.pending_drivers) {
-            if let Some(rid) = self.page.find(&root) {
-                let sid = if state.is_empty() { NO_STR } else { self.intern(&state) };
-                self.page.drivers.push(AutoDriver { node, root: rid, min, max, state: sid });
+        for (node, PendingDriver { root, driver }) in std::mem::take(&mut self.pending_drivers) {
+            if let Some(root) = self.page.find(&root) {
+                self.page.drivers.push(AutoDriver { node, root, ..driver });
             }
         }
         self.place_sentences();
@@ -12271,6 +12313,10 @@ impl<'a> Compiler<'a> {
             }
             if missing {
                 continue;
+            }
+            // A switch that starts on is `selected` from its first frame.
+            if pb.selected && pb.spec.payload == Payload::Bool && pb.rest >= (pb.min + pb.max) / 2.0 {
+                self.page.nodes[rid].initial_states |= SELECTED;
             }
             self.page.behaviors.push(Behavior { root: rid, name: pb.name, slots, payload: pb.spec.payload, selected: pb.selected, min: pb.min, max: pb.max, step: pb.step, key_unit: pb.key_unit, rest: pb.rest });
         }

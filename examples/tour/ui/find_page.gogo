@@ -1,0 +1,9 @@
+// A text with a find bar over it, for Ctrl+F (module `find` in `src/lib.rs`).
+uses "look.gogo"
+
+View findPage background=surface {
+    Column width=fill, height=fill {
+        FindBar find visibility=gone, on:asked=Find
+        Document notes width=fill, height=fill, padding=16, font_color=text
+    }
+}

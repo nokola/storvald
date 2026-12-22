@@ -514,7 +514,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   the kind's parens: `arc(from=-135, sweep=270)`, degrees on the compass as
   an `Arc`'s: 0° up, clockwise positive), `presence` (existence). The
   fraction kinds drive `by $value in $min..$max` (v1: exactly those params
-  — the fraction `(value-min)/(max-min)`); presence drives `by <state>` (a
+  — the fraction `(value-min)/(max-min)`); a `position` may run from the
+  right to the left, `in $max..$min`, and a drag, the arrows, Home and End
+  then go where they point; presence drives `by <state>` (a
   bool has no range). The runtime driver alone writes the driven geometry;
   mid-drag writes land directly, discrete changes glide. The boundary: if
   the geometry displays DATA, it's `automatic=`; if it's presentational

@@ -25,7 +25,6 @@ use crate::chat::{Chat, Look, Message};
 use crate::chat_pictures::{self, Pasted};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, what_it_would_do};
 use crate::file_page::linked_file;
-use crate::on_off_switch;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
 use crate::ui::chat_page::{Handler, NAMES, PAGE};
@@ -410,7 +409,7 @@ impl ChatPage {
         host.ui.set_visible(NAMES.remote_name, !is_on);
         host.ui.set_visible(NAMES.remote_link, is_on);
         ChatPage::say(host, NAMES.remote_state, state);
-        on_off_switch::turn(host.ui, &NAMES.remote_control, !remote_control.is_off());
+        host.ui.set_checked(NAMES.remote_control.root, !remote_control.is_off());
     }
 
     /// Writes `words` on the Label `label`, which takes no room with none.
@@ -702,14 +701,14 @@ impl Page<AppState> for ChatPage {
                 }
                 host.focus(NAMES.prompt);
             }
-            Handler::RemoteTurnedOff(is_off) => {
+            Handler::RemoteChanged(is_on) => {
                 let Some(chat) = self.chat.clone() else { return };
                 // A chat at rest starts its program first: that is what the
                 // person reaches from elsewhere.
-                if is_off || self.start(host, &chat) {
-                    chat.set_remote_control(!is_off);
+                if !is_on || self.start(host, &chat) {
+                    chat.set_remote_control(is_on);
                 } else {
-                    on_off_switch::turn(host.ui, &NAMES.remote_control, false);
+                    host.ui.set_checked(NAMES.remote_control.root, false);
                 }
             }
             Handler::RemoteOpened => {

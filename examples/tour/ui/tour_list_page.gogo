@@ -51,6 +51,9 @@ View tourListPage background=$back, padding=16 {
                 Button benches .Plain text="Dock: one in a widget with code"
                 Button zoom .Plain text="Zoom: a list with Ctrl and the wheel"
             }
+            row {
+                Button find .Plain text="Find: Ctrl+F over a text"
+            }
         }
     }
 }

@@ -462,9 +462,11 @@ impl Reader<'_> {
         let at: usize = self.page.behaviors.iter().position(|behavior| behavior.root == node && behavior.payload == Payload::Bool)?;
         let mut words: Vec<String> = Vec::new();
         self.add_words_in(node, &mut words);
-        let [low, high]: [String; 2] = words.try_into().ok()?;
+        let [left, right]: [String; 2] = words.try_into().ok()?;
         let behavior = live_behavior(self.page, self.res, at as u32);
-        Some(if b_value_of(self.rt, self.res, self.page, &behavior) >= (behavior.min + behavior.max) / 2.0 { high } else { low })
+        let is_on: bool = b_value_of(self.rt, self.res, self.page, &behavior) >= (behavior.min + behavior.max) / 2.0;
+        // The words are read from the left, where the knob may stand for on.
+        Some(if is_on != self.page.is_reversed(node) { right } else { left })
     }
 
     /// The words of the Labels in `node`, which is a `role`, and the names of

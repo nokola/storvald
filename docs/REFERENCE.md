@@ -509,6 +509,27 @@ LabeledSlider sizeSlider label="Size", min=1, max=300, min_width=240,
   `$text` is the outer value (D112 — before, the build overflowed its stack
   with no message).
 
+#### gogo's own widgets
+
+`ProgressBar`, `OnOffSwitch` and `FindBar` are written in gogo and are words
+of the language: a page writes one with no `uses`.
+
+```gogo
+Row spacing=12 {
+    OnOffSwitch music value=1, on:changed=MusicChanged
+    ProgressBar download value=57, width=200
+}
+```
+
+- Their colors are the palette's words: `accent`, `on_accent`, `surface`,
+  `panel`, `border`, `text`, `text_muted`. `theme { accent = #00CC44 }`
+  changes them, and a theme entry (`theme { ProgressBar .ThinBar }`) the look
+  of every one that declares `$value`.
+- A widget of the same name in your own files is used in its place. When only
+  some pages read that file, the build says so.
+- Their `<Widget>Names` are gogo's types (`gogo_ui::own_widgets`), so code of
+  a crate can take one from any program: TurboDot's `FindBar` does.
+
 #### Signals: what a widget tells the page
 
 A widget tells the page that places it what the user did through its
@@ -903,7 +924,8 @@ Slider claims its arrows unconditionally) extended to widgets.
   `Decrement`, `ToMin`, `ToMax`, `Activate`) — reading the value triad and
   the slots as widget-local rects from `Cx` (`cx.value()`,
   `cx.fraction()`, `cx.slot(0)`, `cx.key_step()`) and writing ONLY through
-  `cx.set_value(v)` / `cx.set_fraction(f)` (snapped to `step=`, clamped).
+  `cx.set_value(v)` / `cx.set_fraction(f)` / `cx.set_place(p)`, from the
+  left end to the right one (snapped to `step=`, clamped).
   It never sees nodes — that is what keeps every checked style safe under
   every behavior. Its `BehaviorSpec` (the name, the slots it reads in
   `cx.slot(i)` order, the key groups it owns, the `change` payload) goes
@@ -925,7 +947,9 @@ Slider claims its arrows unconditionally) extended to widgets.
   ```
 
   `length` = main-axis extent follows the fraction
-  `(value-min)/(max-min)`, `position` = main-axis seat, `presence` =
+  `(value-min)/(max-min)`, `position` = main-axis seat (`in $max..$min`
+  runs from the right to the left: a switch with "On" at the left),
+  `presence` =
   content exists iff the named state holds (a bool — no `in` range). v1
   drives from exactly `$value in $min..$max`; other params/ranges arrive
   with their first consumer (range slider). The boundary: geometry that
