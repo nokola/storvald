@@ -113,7 +113,9 @@ By the `publish` job of `.github/workflows/test.yml`, not a workflow of its
 own: after a push to `main` passes every test and builds the three programs,
 it runs `scripts/publish-release.sh`, which makes the release again with:
 
-- each program alone in a zip: `storvald.exe` in `storvald-windows-x64.zip`;
+- each program alone in a zip: `storvald.exe` in `storvald-windows-x64.zip`.
+  The one for macOS is missing when GitHub has no Mac free, and `stable`
+  refuses such a release;
 - `latest.jsonl`: each zip's SHA-256, Storvald's rules and skills, and a
   signature over both, made with the `STORVALD_UPDATE_KEY` secret (Settings,
   Secrets and variables, Actions, **Repository secrets**). With no such

@@ -144,6 +144,7 @@ no folder dialog, no sound, no setting it saves.
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 | MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:lightgreen'>DONE</span> 2026-12-22: [todo-zoom.md](todo-zoom.md) |
 | MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:lightgreen'>DONE</span> 2026-12-22: `scrollbar_side=` |
+| MP34 | A screen reader reads Storvald, and every program made with gogo | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "build accessibility with accessKit https://github.com/AccessKit/accesskit in gogo"): [todo-accessibility.md](todo-accessibility.md) |
 
 ## The points
 
@@ -1777,3 +1778,28 @@ no folder dialog, no sound, no setting it saves.
 5. MP13, MP12: rules files and skills that update.
 6. The rest as their own designs: a shader node (MP3's way C), sound
    (MP4), MP14, MP15, MP17.
+
+## The night of 2026-12-22, in this order
+
+The user's answers before they went to bed: "do 1", "4. small bugs - fix",
+"5. do it", "yes pre-release can go without mac", "yes" to FanRust on the
+OnePlus, "rebuild the release at the end. going to bed now. If I'm not back,
+also build accessibility". What they hold everything to: "performance, easy to
+use/read/maintain/write/understand, rust-y ergonomics".
+
+1. `pre-release` publishes without a Mac:
+   [todo-updates.md](todo-updates.md) UP2.
+2. Alt+Left and Alt+Right: [todo-gogo-tools.md](todo-gogo-tools.md) GT67.
+3. Small bugs: GT57 (a cut text runs into its padding), CL62 (a shell at rest
+   counts as at work), PF17 (what is left of the zoom's cost).
+4. The chat: CL67 (which Claude, how full its memory is), CL66 (a picture
+   pasted into a message).
+5. The docs of the word you are on, GT18: the design alone, for the user to
+   read.
+6. Accessibility with AccessKit:
+   [todo-accessibility.md](todo-accessibility.md).
+7. FanRust moves to this Storvald and goes on the OnePlus.
+8. The release build of Storvald (the user closed theirs).
+
+Not asked for: GT68 and GT69 (more Ctrl+click), and the fix of GT76 (the user
+asked for the explanation).

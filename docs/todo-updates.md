@@ -212,6 +212,13 @@ started again.
     changelog's sum. PENDING - the old `edge` release deleted.
   - `stable` published for the first time: build 437, run by the user at 03:44
     UTC on 2026-12-21, green.
+  - DECIDED 2026-12-22 (the user: "yes pre-release can go without mac"), and
+    BUILT: GitHub cancelled the Mac jobs of three pushes in a row, for want of
+    a Mac, and published nothing. The Mac's tests and build are jobs of their
+    own now (`test-mac`, `build-mac`): cancelled, `publish` goes on without a
+    program for macOS; failed, it does not. A Storvald on a Mac says nothing
+    and waits for the next one. `stable` refuses a release that has not all
+    three. The user deleted the old `edge` release.
   - Build 438 (`7280856e`) deleted `pre-release` and could not make it again
     ("Resource not accessible by integration"): GitHub refuses a workflow a
     release at a commit whose workflow files are not main's, and the next push

@@ -118,6 +118,8 @@ sub-line.
 | CL63 | "Earlier" is gone while no session has ended | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL64 | "Working on" fills in a moment after the window | <span style='color:orange'>PENDING</span> - the user's eyes on it; built 2026-12-20 |
 | CL65 | A chat can open at its start, not its end | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
+| CL66 | A picture pasted into the message goes to Claude with it | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "Copy-paste image in claude message") |
+| CL67 | Under the message box: which Claude answers, how hard it thinks, and how full its memory of the chat is | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "show context %, and AI e.g. Opus 5.6 Extra High on bottom of message window for AI") |
 
 ## How Storvald runs Claude Code
 
