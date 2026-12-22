@@ -82,6 +82,7 @@ pub mod claude_code;
 pub mod conversations;
 pub mod file_names;
 pub mod file_page;
+pub mod gogo_docs;
 pub mod gogo_names;
 pub mod home_page;
 pub mod keeper;
@@ -122,7 +123,6 @@ mod unzip;
 pub mod update;
 pub mod update_check;
 pub mod what_changed_page;
-pub mod word_docs;
 pub mod zoom_levels;
 
 turbodot::built_pages!();

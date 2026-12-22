@@ -2703,7 +2703,7 @@ View home {
 - **Where a name is written.** The same switch keeps
   `Compiled::written_names`, also for a file with a mistake:
   `written_names.at(text, byte)` says what the name at that place of the
-  file's text leads to, as `LeadsTo::Line { file, line, name }` (a `$value`,
+  file's text leads to, as `LeadsTo::Line { file, line, name, sort }` (a `$value`,
   a `.Style`, a widget, an `anim`, an arrangement, a signal, a box), a
   `.gogo` file (`uses`, `page=`) or a picture or font file. `file` is `""`
   for the file itself, else the name its `uses` line has. Of two of one name

@@ -75,7 +75,7 @@ fn leads(names: &WrittenNames, source: &str, place: &str, name: &str) -> Option<
     let NameInText { bytes, leads_to } = names.at(source, at)?;
     let said: &str = &source[bytes];
     Some(match leads_to {
-        LeadsTo::Line { file, line, name } => format!("{said} -> {file}:{line} {name}"),
+        LeadsTo::Line { file, line, name, .. } => format!("{said} -> {file}:{line} {name}"),
         LeadsTo::File(file) => format!("{said} -> file {file}"),
         LeadsTo::Asset(asset) => format!("{said} -> asset {asset}"),
     })
@@ -118,6 +118,31 @@ fn each_kind_of_name_leads_to_its_line() {
     ];
     for (place, name, wanted) in cases {
         assert_eq!(leads(&names, PAGE, place, name).as_deref(), Some(*wanted), "`{name}` of `{place}`");
+    }
+}
+
+/// A name says what it is, in words to show beside it.
+///
+/// Red when one kind is taken for another, or a color is a mere value.
+#[test]
+fn a_name_says_what_it_is() {
+    let (names, _) = names_of(PAGE);
+    let cases: &[(&str, &str, &str)] = &[
+        ("Badge title", "Badge", "widget"),
+        (", .Card", ".Card", "style"),
+        ("text_theme=Body", "Body", "text theme"),
+        ("font_color=$accent", "$accent", "color"),
+        ("width=$space", "$space", "value"),
+        ("text=$label", "$label", "parameter"),
+        ("text=$task.title", "$task", "item"),
+        ("play(fade)", "fade", "anim"),
+        ("go(open)", "open", "arrangement"),
+        ("title.opacity", "title", "Label"),
+    ];
+    for (place, name, wanted) in cases {
+        let at: usize = PAGE.find(place).expect("a place") + place.find(name).expect("in the place") + 1;
+        let Some(NameInText { leads_to: LeadsTo::Line { sort, .. }, .. }) = names.at(PAGE, at) else { panic!("`{name}` of `{place}` leads nowhere") };
+        assert_eq!(sort, *wanted, "`{name}` of `{place}`");
     }
 }
 

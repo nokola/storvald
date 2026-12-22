@@ -110,6 +110,9 @@ pub enum LeadsTo<'a> {
         line: u32,
         /// The name as that line says it, with a value's `$`.
         name: String,
+        /// What it is, in words to show beside it: `widget`, `style`, `color`.
+        /// Of a box its kind or its widget: `Column`.
+        sort: &'a str,
     },
     /// A `.gogo` file: of `uses "look.gogo"`, and of a ChildPage's `page=`.
     File(String),
@@ -284,10 +287,28 @@ impl WrittenNames {
                 }
                 let name: &Name = self.find(kind, word.name, number)?;
                 let sign: &str = if kind == NameKind::Value { "$" } else { "" };
-                LeadsTo::Line { file: if name.file == 0 { "" } else { self.files.get(usize::from(name.file) - 1)? }, line: name.line, name: format!("{sign}{}", name.name) }
+                LeadsTo::Line { file: if name.file == 0 { "" } else { self.files.get(usize::from(name.file) - 1)? }, line: name.line, name: format!("{sign}{}", name.name), sort: self.sort_of(name) }
             }
         };
         Some(NameInText { bytes: start + word.bytes.start..start + word.bytes.end, leads_to })
+    }
+
+    /// What `name` is, as `LeadsTo::Line` says it.
+    fn sort_of<'a>(&'a self, name: &'a Name) -> &'a str {
+        match name.kind {
+            NameKind::Value if name.is_item => "item",
+            NameKind::Value if name.is_of_lines() => "parameter",
+            NameKind::Value if self.colors.value(&name.name).is_some() => "color",
+            NameKind::Value => "value",
+            NameKind::Style => "style",
+            NameKind::Widget => "widget",
+            NameKind::TextTheme => "text theme",
+            NameKind::Anim => "anim",
+            NameKind::Arrangement => "arrangement",
+            NameKind::Signal => "signal",
+            NameKind::Atlas => "atlas",
+            NameKind::Box => &name.says,
+        }
     }
 
     /// The name `name` of `kind` that line `line` of the file compiled says:

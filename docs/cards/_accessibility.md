@@ -33,7 +33,8 @@ what it does not do yet, and the two things an author adds.
 - **A long text is read as far as it shows.** Of a Document and a List a
   reader gets what is in view and a little around it; it reads on after a
   scroll.
-- **What comes by itself is not said**: a toast, a reply that grows.
+- **What comes by itself is not said** unless your code says it: a toast, a
+  reply that grows. In a program on TurboDot, `host.platform.announce("Saved")`.
 - **No reduce-motion switch** and no speed setting for animations.
 - **No lint for small touch targets.** `touch_target=off` is accepted and
   nothing warns. A small control gets a finger's room with

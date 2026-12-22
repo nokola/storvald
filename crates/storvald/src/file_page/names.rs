@@ -145,13 +145,13 @@ impl FilePage {
         self.forget_link(host);
         self.note_jump(host, self.caret(host));
         match place {
-            NamePlace { file: None, line } => {
+            NamePlace { file: None, line, .. } => {
                 if let Some(line) = line {
                     self.show_at(host, line);
                 }
                 host.focus(NAMES.code);
             }
-            NamePlace { file: Some(path), line } => {
+            NamePlace { file: Some(path), line, .. } => {
                 // The project's page saves the others as it opens one, and
                 // does not reach this one now.
                 self.save(host);

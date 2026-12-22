@@ -119,7 +119,8 @@ sub-line.
 | GT81 | NEW **The line you come to is lit, not selected**. The user, 2026-12-22, with a picture of `max_height` selected in a text: "bug - if I click on max_height, it selects it but not the line. I expect the line to be selected. and another issue - I expect the line to be highlighted actually, not selected." | <span style='color:lightgreen'>DONE</span> 2026-12-22: Ctrl+click, a search result, Ctrl+G and F12 put the caret at the line's start and the caret's line is lit, also with a selection in it. A name you go to stays selected - READ AS 2026-12-22 (Claude): the caret's line is lit also while a word on it is selected (GT78 left it out then, as VS Code does); a box picked on the page, or a line of "Why this size?", puts the caret on its line and lights it, where it selected the whole line before |
 | GT82 | NEW **No "starts a line" beside the word in the docs**. The user, 2026-12-22: "in docs: remove the "starts a line" e.g. "Button starts a line" -> not necessary" | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
 | GT83 | NEW **A button opens a `Menu`, and an item can be marked**: `host.ui.open_menu(node)` opens the Menu written in a button, under or over it; `selected=` on a `MenuItem` is a check mark before its words; a `Label` in a Menu is a heading. Found 2026-12-22 (Claude, for the lists of the chat's toolbar: CL72) | <span style='color:lightgreen'>DONE</span> 2026-12-22: `a_button_opens_its_menu_and_the_picked_items_are_marked` |
-| GT84 | NEW **A home page for the docs, and pinning**. The user, 2026-12-22: "add support for docs homepage - see Godot's gogo addin code. There's a generic home page and ability to pin if I remember correctly" | <span style='color:red'>TODO</span> |
+| GT84 | NEW **A home page for the docs, and pinning**. The user, 2026-12-22: "add support for docs homepage - see Godot's gogo addin code. There's a generic home page and ability to pin if I remember correctly" | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22, see [the home page](#a-home-page-and-a-pin-gt84) |
+| GT85 | NEW **The docs' head says what a name is.** The user, 2026-12-22: "For widgets, show e.g. "Pill widget" instead of "Pill of this project"". Every sort of name the same way: "Card style", "$accent color", a box by its kind ("menu Column"). | <span style='color:lightgreen'>DONE</span> 2026-12-22: gogo says the sort with the place (`LeadsTo::Line`'s `sort`); checks `a_name_says_what_it_is`, `the_docs_follow_the_caret` |
 
 ## 4. Once a file can be edited
 
@@ -515,6 +516,30 @@ the page shows and the caret rests.
 - Checks: `the_docs_follow_the_caret`, `docs_are_turned_on_and_off`,
   `each_word_has_a_page`, gogo `word_at`'s own; pictures
   `target/pictures/docs_*.png`.
+
+### A home page and a pin (GT84)
+
+As the Godot addon had them (`gogo_editor_panel.gd`: `_vocab_card` on an empty
+line, `_pin` for a word that was pressed). Built 2026-12-22:
+
+- **Home** (`docs/cards/_home.md`): every word of gogo's in groups, each control
+  and keyword with its sentence, then whole pages to copy, the pages on values,
+  events, names, looks and screen readers, and "How do I…?", the questions of
+  `COOKBOOK.md` with their answers. It shows on an empty line, before the caret
+  is anywhere, and at the button "Home".
+- **Pin**: the page stays while the caret moves. A link that is followed, and
+  "Home", pin by themselves. "Pin" off, or F1: the word at the caret again.
+- **Back** goes to the page before, scrolled as it was left. From the first page
+  on they follow the caret again, unless "Pin" was pressed.
+- The program carries the cards and the cookbook as one file,
+  `assets/gogo-docs.md` (450 KB; 220 KB before), made and checked by
+  `tests/gogo_docs_copy.rs`. `gogo_docs::DocsPage` is a page of it.
+- A new word of gogo's must be on Home: `every_page_is_reached_from_home` is red
+  until it is, and when a link of the docs leads nowhere.
+- Not taken over from the addon: the widgets of the file on its start page (the
+  list while typing has them) and a word chosen by a click in another pane.
+- Checks: `a_page_of_the_docs_can_be_pinned`, `the_docs_follow_the_caret`;
+  pictures `docs_home.png`, `docs_questions.png`, `docs_answer.png`.
 
 ## Left out
 

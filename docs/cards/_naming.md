@@ -1,3 +1,5 @@
+# Names of boxes
+
 The bare word after the type is the node's NAME — the handle everything
 else targets: anim lines and top-level `when` responses (`bar.height`),
 Grid `areas=` binding, and the handler its events name (a tap on

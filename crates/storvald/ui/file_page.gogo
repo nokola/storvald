@@ -159,14 +159,18 @@ View filePage background=$back {
                     // The height is kept between runs, for every file.
                     Splitter docsSplit color=$rule, on:change=DocsSized
                     // What the word at the caret does, with an example; of a
-                    // name of the project, where it is written. F1 or "Docs"
-                    // in the page's toolbar shows it (`src/file_page/docs.rs`).
+                    // name of the project, where it is written; on an empty
+                    // line, every word there is. F1 or "Docs" in the page's
+                    // toolbar shows it (`src/file_page/docs.rs`).
                     Column docsPane width=fill, height=240, min_height=48, background=$side, visibility=gone {
                         Row docsHead width=fill, padding=6, padding_left=16, padding_right=16, spacing=8, visibility=gone {
+                            Button docsHome .ToolPick, text="Home", font_size=12, font_color=$ink, valign=center, on:activate=DocsHome
                             // Shown after a link in the docs was pressed.
                             Button docsBack .ToolPick, text="Back", font_size=12, font_color=$ink, valign=center, visibility=gone, on:activate=DocsBack
-                            Label docsWord text="", bold=true, font_size=13, font_color=$ink, valign=center
+                            Label docsWord text="", bold=true, clip_text=end, font_size=13, font_color=$ink, valign=center
                             Label docsSort text="", width=fill, clip_text=end, font_size=12, font_color=$dim, valign=center
+                            // On: the page stays while the caret moves.
+                            Button docsPin .ToolPick, text="Pin", font_size=12, font_color=$ink, toggle=true, valign=center, on:change=DocsPinned
                         }
                         Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
                             text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed

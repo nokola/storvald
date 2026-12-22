@@ -39,6 +39,9 @@ pub struct NamePlace {
     pub file: Option<String>,
     /// The name on the line that writes it. `None` for a name that is a file's.
     pub line: Option<PlaceToShow>,
+    /// What the name is, in words to show beside it: `widget`, `color`. Empty
+    /// for a file's.
+    pub sort: String,
 }
 
 impl GogoNames {
@@ -51,14 +54,13 @@ impl GogoNames {
     /// WARNING: looks on the disk for a picture: not for each frame.
     pub fn at(&self, text: &str, at: SourceByte) -> Option<(Range<SourceByte>, NamePlace)> {
         let NameInText { bytes, leads_to } = self.written.at(text, at.0)?;
-        let (file, line): (String, Option<PlaceToShow>) = match leads_to {
-            LeadsTo::Line { file: "", line, name } => (self.path.clone(), Some(PlaceToShow::Name { line, name })),
-            LeadsTo::Line { file, line, name } => (self.found(file)?, Some(PlaceToShow::Name { line, name })),
-            LeadsTo::File(file) => (self.found(&file)?, None),
-            LeadsTo::Asset(key) => (self.asset(&key)?, None),
+        let (file, line, sort): (String, Option<PlaceToShow>, &str) = match leads_to {
+            LeadsTo::Line { file, line, name, sort } => (if file.is_empty() { self.path.clone() } else { self.found(file)? }, Some(PlaceToShow::Name { line, name }), sort),
+            LeadsTo::File(file) => (self.found(&file)?, None, ""),
+            LeadsTo::Asset(key) => (self.asset(&key)?, None, ""),
         };
         // Two files may use each other: this one is found by its name too.
-        let place: NamePlace = NamePlace { file: (file != self.path).then_some(file), line };
+        let place: NamePlace = NamePlace { file: (file != self.path).then_some(file), line, sort: sort.to_string() };
         Some((SourceByte(bytes.start)..SourceByte(bytes.end), place))
     }
 

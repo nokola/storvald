@@ -1847,3 +1847,8 @@ Then, the same day, from the user:
     UP2's switch, in the title bar, Home, Settings and the chat.
     - DONE 2026-12-22: on "Off" its plate is gray.
 15. A home page for the docs, and pinning, as the Godot addon had them: GT84.
+    - PENDING - the user's hands on it. Built 2026-12-22.
+16. The docs' head says what a name is: "Pill widget", not "Pill of this
+    project" ("For widgets, show e.g. "Pill widget" instead of "Pill of this
+    project""): GT85.
+    - DONE 2026-12-22.

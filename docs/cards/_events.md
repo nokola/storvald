@@ -1,9 +1,9 @@
 ## States and events
 
-Two slots, two axes: `when <state>` styles a CONDITION while it holds and
-restores when it ends; `on:<event>=` answers a MOMENT. States are past
-participles (`held`, `selected`), events are bare verbs (`activate`,
-`change`) — the spelling tells you the axis from across the room.
+`when <state>` changes how a box looks while something is so, and changes it
+back when that ends. `on:<event>=` says what is done at the moment something
+happens. A state is named as what is so (`held`, `selected`), an event as what
+happens (`activate`, `change`).
 
 **States (`when`)**
 

@@ -38,8 +38,9 @@ What changed in Storvald for the people who use it, newest first.
   go to its line, try the page on a phone or a tablet. A file of menus shows
   them open.
 - **Docs under a `.gogo` page**: what the word at the caret does, with an
-  example to copy, or the lines that write a name of yours. Press **F1** or
-  **Docs** to turn them on and off.
+  example to copy, or the lines that write a name of yours. **Home** has every
+  word, whole pages to copy and answers to "How do I…?". **Pin** keeps a page
+  while you type. Press **F1** or **Docs** to turn them on and off.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click or

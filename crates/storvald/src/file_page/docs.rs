@@ -1,23 +1,24 @@
 //! The docs under a `.gogo` file's page: what the word at the text's caret
-//! does (`word_docs`), or for a name of the project the lines that write it.
-//! They follow the caret once it rests; a link in them is followed until
-//! "Back". "Docs" in the page's toolbar and F1 turn them on
-//! (docs/todo-gogo-tools.md/GT18).
+//! does (`gogo_docs`), for a name of the project the lines that write it, on an
+//! empty line every word there is. They follow the caret once it rests, but
+//! while a page is pinned: by "Pin", or by a link in them that was followed,
+//! until "Back". "Docs" in the page's toolbar and F1 turn them on
+//! (docs/todo-gogo-tools.md/GT18, GT84).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use turbodot::gogo::prop::Sizing;
-use turbodot::gogo::{GogoWord, LinkId, SourceByte, WordSort};
+use turbodot::gogo::{GogoWord, LinkId, SourceByte};
 use turbodot::prelude::*;
 
 use super::{FilePage, NAMES, PlaceToShow};
 use crate::AppState;
+use crate::gogo_docs::{DocsPage, sort_in_words};
 use crate::gogo_names::NamePlace;
 use crate::preview_page::PreviewPage;
 use crate::settings::PreviewLook;
-use crate::word_docs::{page_of, sort_in_words, word_of_address};
 
 /// How long the caret rests before the docs follow it: a person who types or
 /// goes through a line with the arrows sees no page flash by.
@@ -26,13 +27,10 @@ const REST_SECS: f32 = 0.3;
 /// The most lines shown of what writes a name.
 const MOST_LINES: usize = 14;
 
-/// What the docs say while the caret was on no word yet.
-const NO_WORD_YET: &str = "Put the caret on a word to read what it does.";
-
-/// What a page of the docs is of.
+/// What the docs show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DocsOf {
-    Word(GogoWord),
+    Page(DocsPage),
     /// A name of the project, and where it is written.
     Name(NamePlace),
 }
@@ -48,9 +46,13 @@ pub(super) struct Docs {
     /// Until they look where it is now.
     looks_in_secs: Option<f32>,
     shown: Option<DocsOf>,
-    /// The pages that links led to, the one that shows last. Empty: they follow
-    /// the caret.
-    visited: Vec<DocsOf>,
+    /// "Pin" was pressed: the page that shows stays while the caret moves.
+    is_pinned: bool,
+    /// The pages that were left by a link, and how far each was scrolled. While
+    /// there is one, the page that shows is pinned too.
+    left: Vec<(DocsOf, PointEpx)>,
+    /// How far the next page that shows is scrolled.
+    scroll_to: PointEpx,
     /// The Markdown of the page that shows, and its examples as "Copy" copies
     /// them.
     page: String,
@@ -68,9 +70,14 @@ impl Docs {
     /// What the caret is at may read differently now: the names of the file were
     /// just found, or its lines changed.
     pub(super) fn look_again(&mut self) {
-        if self.is_shown && self.visited.is_empty() {
+        if self.is_shown && !self.holds() {
             self.looks_in_secs.get_or_insert(REST_SECS);
         }
+    }
+
+    /// Whether the page that shows stays while the caret moves.
+    fn holds(&self) -> bool {
+        self.is_pinned || !self.left.is_empty()
     }
 }
 
@@ -109,7 +116,7 @@ impl FilePage {
             }
         }
         let caret: Option<SourceByte> = host.ui.runtime.selection_start(NAMES.code);
-        if caret != self.docs.caret && self.docs.visited.is_empty() {
+        if caret != self.docs.caret && !self.docs.holds() {
             self.docs.caret = caret;
             self.docs.looks_in_secs = Some(REST_SECS);
         }
@@ -131,13 +138,30 @@ impl FilePage {
             let _ = host.app.set_preview_look(look);
             self.follow_docs(host, 0.0);
         }
-        self.leave_visited(host);
+        self.unpin_docs(host);
+    }
+
+    /// "Pin": the page that shows stays, or they follow the caret again.
+    pub(super) fn pin_docs(&mut self, host: &mut Host<AppState>, is_pinned: bool) {
+        if is_pinned {
+            self.docs.is_pinned = true;
+        } else {
+            self.unpin_docs(host);
+        }
+    }
+
+    /// Shows on the head over the page whether it is pinned, and whether there
+    /// is a page to go back to.
+    fn show_pinned(&self, host: &mut Host<AppState>) {
+        host.ui.set_checked(NAMES.docs_pin, self.docs.holds());
+        host.ui.set_visible(NAMES.docs_back, !self.docs.left.is_empty());
     }
 
     /// The docs follow the caret again, from now on.
-    fn leave_visited(&mut self, host: &mut Host<AppState>) {
-        self.docs.visited.clear();
-        host.ui.set_visible(NAMES.docs_back, false);
+    fn unpin_docs(&mut self, host: &mut Host<AppState>) {
+        self.docs.is_pinned = false;
+        self.docs.left.clear();
+        self.show_pinned(host);
         self.docs.caret = host.ui.runtime.selection_start(NAMES.code);
         self.docs.looks_in_secs = None;
         self.show_docs_at_caret(host);
@@ -147,22 +171,25 @@ impl FilePage {
     fn show_docs_at_caret(&mut self, host: &mut Host<AppState>) {
         match self.docs_at_caret(host) {
             Some(of) => self.show_docs(host, of),
-            None if self.docs.shown.is_none() => host.ui.set_markdown(NAMES.docs, NO_WORD_YET),
+            None if self.docs.shown.is_none() => self.show_docs(host, DocsOf::Page(DocsPage::Home)),
             None => {}
         }
     }
 
     /// The name the caret is at, else the word of gogo's it is at, else the
-    /// widget of its line.
+    /// widget of its line. Every word on an empty line: what can stand there.
     fn docs_at_caret(&self, host: &Host<AppState>) -> Option<DocsOf> {
         let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
         let text: &str = host.ui.source_of(NAMES.code)?;
         // A file has no line that writes it: `uses` says more.
         let written = |place: NamePlace| place.line.is_some().then_some(DocsOf::Name(place));
         let start: usize = text.get(..caret.0)?.rfind('\n').map_or(0, |end| end + 1);
+        if text[start..].lines().next().is_none_or(|line| line.trim().is_empty()) {
+            return Some(DocsOf::Page(DocsPage::Home));
+        }
         let first: usize = start + text[start..].find(|letter: char| !matches!(letter, ' ' | '\t')).unwrap_or(0);
         let widget = || self.name_at(host, SourceByte(first)).and_then(|(_, place)| written(place));
-        self.name_at_caret(host).and_then(written).or_else(|| GogoWord::at(text, caret.0).map(DocsOf::Word)).or_else(widget)
+        self.name_at_caret(host).and_then(written).or_else(|| GogoWord::at(text, caret.0).map(|word| DocsOf::Page(DocsPage::Word(word)))).or_else(widget)
     }
 
     fn show_docs(&mut self, host: &mut Host<AppState>, of: DocsOf) {
@@ -170,11 +197,11 @@ impl FilePage {
         let is_shown: bool = self.docs.shown.as_ref() == Some(&of);
         self.docs.shown = Some(of.clone());
         match of {
-            DocsOf::Word(_) if is_shown => {}
-            DocsOf::Word(word) => {
-                let name: String = if word.sort == WordSort::Event { format!("on:{}", word.word) } else { word.word.to_string() };
-                if let Some(page) = page_of(word) {
-                    self.show_page(host, &name, sort_in_words(word.sort), page);
+            DocsOf::Page(_) if is_shown => {}
+            DocsOf::Page(page) => {
+                let about: &str = if let DocsPage::Word(word) = page { sort_in_words(word.sort) } else { "" };
+                if let Some(text) = page.text() {
+                    self.show_page(host, &page.title(), about, text);
                 }
             }
             // Another file is read on a thread: a drive may sleep.
@@ -203,17 +230,18 @@ impl FilePage {
     /// Shows the lines that write the name the docs are of, from `text`, what
     /// its file says. `None`: the file cannot be read, and what shows stays.
     fn show_name(&mut self, host: &mut Host<AppState>, text: Option<&str>) {
-        let Some(DocsOf::Name(NamePlace { file, line: Some(PlaceToShow::Name { line, name }) })) = self.docs.shown.clone() else { return };
+        let Some(DocsOf::Name(NamePlace { file, line: Some(PlaceToShow::Name { line, name }), sort })) = self.docs.shown.clone() else { return };
         let Some((comment, lines)) = text.and_then(|text| written_at(text, line as usize)) else { return };
         let file: &str = file.as_deref().unwrap_or(&self.path);
         let mut page: String = if comment.is_empty() { String::new() } else { format!("{comment}\n\n") };
         page.push_str(&format!("```gogo\n{lines}\n```\n\n[{file}, line {line}](place:)"));
-        self.show_page(host, &name, "of this project", page);
+        self.show_page(host, &name, &sort, page);
     }
 
-    /// Shows `text` under the word `name`, with "Copy" under each of its
-    /// examples.
+    /// Shows `text` under `name` and `about`, what that is ("Pill", "widget"),
+    /// with "Copy" under each of its examples.
     fn show_page(&mut self, host: &mut Host<AppState>, name: &str, about: &str, text: String) {
+        let scroll: PointEpx = std::mem::replace(&mut self.docs.scroll_to, PointEpx::ZERO);
         // As it shows already: what was scrolled to and copied stays.
         if self.docs.page == text {
             return;
@@ -225,7 +253,22 @@ impl FilePage {
         host.ui.set_text(NAMES.docs_sort, about);
         host.ui.set_visible(NAMES.docs_head, true);
         host.ui.set_markdown(NAMES.docs, &page);
-        host.ui.set_scroll(NAMES.docs, PointEpx::ZERO);
+        host.ui.set_scroll(NAMES.docs, scroll);
+    }
+
+    /// Shows `page` in place of the one that shows, which "Back" goes back to.
+    fn go_to_page(&mut self, host: &mut Host<AppState>, page: DocsPage) {
+        let page: DocsOf = DocsOf::Page(page);
+        if let Some(shown) = self.docs.shown.clone().filter(|shown| *shown != page) {
+            self.docs.left.push((shown, host.ui.scroll_of(NAMES.docs)));
+            self.show_pinned(host);
+            self.show_docs(host, page);
+        }
+    }
+
+    /// "Home": every word there is.
+    pub(super) fn docs_home(&mut self, host: &mut Host<AppState>) {
+        self.go_to_page(host, DocsPage::Home);
     }
 
     /// A link in the docs: a word's page, "Copy", or the line that writes a
@@ -235,10 +278,8 @@ impl FilePage {
         if let Some(at) = address.strip_prefix("copy:").and_then(|at| at.parse::<usize>().ok()).filter(|at| *at < self.docs.examples.len()) {
             host.platform.copy_text(&self.docs.examples[at]);
             host.ui.set_markdown(NAMES.docs, &with_copy(&self.docs.page, Some(at)).0);
-        } else if let Some(word) = word_of_address(&address) {
-            self.docs.visited.push(DocsOf::Word(word));
-            host.ui.set_visible(NAMES.docs_back, true);
-            self.show_docs(host, DocsOf::Word(word));
+        } else if let Some(page) = DocsPage::at(&address) {
+            self.go_to_page(host, page);
         } else if address == "place:"
             && let Some(DocsOf::Name(place)) = self.docs.shown.clone()
         {
@@ -246,13 +287,15 @@ impl FilePage {
         }
     }
 
-    /// "Back": to the page the link was in, the caret's at the last.
+    /// "Back": to the page the link was in, where it was read. From the first
+    /// one on they follow the caret again, unless it is pinned.
     pub(super) fn docs_back(&mut self, host: &mut Host<AppState>) {
-        self.docs.visited.pop();
-        match self.docs.visited.last().cloned() {
-            Some(of) => self.show_docs(host, of),
-            None => self.leave_visited(host),
-        }
+        let Some((page, scroll)) = self.docs.left.pop() else { return };
+        self.docs.scroll_to = scroll;
+        self.show_docs(host, page);
+        self.show_pinned(host);
+        // The caret may have moved since: the docs look once it moves again.
+        self.docs.caret = host.ui.runtime.selection_start(NAMES.code);
     }
 
     /// The bar over the docs was let go: their height, for every file and the

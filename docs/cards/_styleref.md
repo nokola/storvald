@@ -1,3 +1,5 @@
+# Looks with a name
+
 `.Style` after the type (and optional name) dresses the node in that
 style's property bag. Local properties win over the style's; several
 (`.A .B`) apply left to right. A style carries `when` responses and

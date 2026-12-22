@@ -1396,6 +1396,8 @@ impl Page<AppState> for FilePage {
             }
             Handler::NamesFound => self.take_names(host),
             Handler::DocsLinkPressed(link) => self.docs_link_pressed(host, link),
+            Handler::DocsHome => self.docs_home(host),
+            Handler::DocsPinned(is_pinned) => self.pin_docs(host, is_pinned),
             Handler::DocsBack => self.docs_back(host),
             // An error: the settings cannot be written; the height holds for
             // this run.

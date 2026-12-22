@@ -1,4 +1,4 @@
-## Values in Gogo
+## Values in gogo
 
 | shape | meaning |
 |---|---|

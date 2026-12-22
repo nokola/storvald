@@ -1863,19 +1863,18 @@ fn press_docs_link(open: &mut Open, path: &str, address: &str) {
 
 /// Under a `.gogo` file's page, the docs of the word at the caret: a word of
 /// gogo's own with its example, a name of the project with the lines that write
-/// it, also those of another file. On a line's end they are of its widget, and
-/// in a comment they stay. A link leads to another word's page, which stays
-/// until "Back"; "Copy" copies an example.
+/// it, also those of another file. On a line's end they are of its widget, on
+/// an empty line every word there is, and in a comment they stay. "Copy" copies
+/// an example.
 ///
-/// Red when the docs stay behind the caret, show another word's page, or a page
-/// that a link opened goes away by itself.
+/// Red when the docs stay behind the caret, or show another word's page.
 #[test]
 fn the_docs_follow_the_caret() {
     const FILE_PATH: &str = "menu.gogo";
     let mut open: Open = Open::with("typing_docs", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
     open.show(FILE_PATH);
     frames_asked_for(&mut open.program);
-    assert_eq!(docs(&mut open, FILE_PATH), ["", "", "Put the caret on a word to read what it does."], "on at the first run, with no caret yet");
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "gogo", "on at the first run, with no caret yet: the home page");
     let at = |open: &mut Open, words: &str| -> [String; 3] {
         open.caret_after(FILE_PATH, words);
         docs(open, FILE_PATH)
@@ -1890,9 +1889,10 @@ fn the_docs_follow_the_caret() {
     assert_eq!(at(&mut open, "What a")[0], "Column");
     // The project's names, here and in the file it uses.
     let [word, sort, page] = at(&mut open, "        Pil");
-    assert_eq!((word.as_str(), sort.as_str()), ("Pill", "of this project"));
+    assert_eq!((word.as_str(), sort.as_str()), ("Pill", "widget"));
     assert_eq!(page, "What a card has.\n\n```gogo\nwidget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n```\n\n[Copy](copy:0)\n\n[menu.gogo, line 3](place:)");
-    assert_eq!(at(&mut open, "$acc")[2], "```gogo\n$accent = #5B8CFF\n```\n\n[Copy](copy:0)\n\n[look.gogo, line 2](place:)");
+    assert_eq!(at(&mut open, "$acc")[1], "color");
+    assert_eq!(docs(&mut open, FILE_PATH)[2], "```gogo\n$accent = #5B8CFF\n```\n\n[Copy](copy:0)\n\n[look.gogo, line 2](place:)");
     // An example is copied, and the link says so.
     while open.program.take_platform_ask().is_some() {}
     press_docs_link(&mut open, FILE_PATH, "copy:0");
@@ -1904,16 +1904,70 @@ fn the_docs_follow_the_caret() {
     open.read("look.gogo");
     assert_eq!(open.selected("look.gogo"), "$accent");
     open.show(FILE_PATH);
+    // An empty line: all that can stand there.
+    let [word, sort, page] = at(&mut open, "color=$accent\n    }\n}\n");
+    assert_eq!((word.as_str(), sort.as_str()), ("gogo", ""));
+    assert!(page.contains("- [`Label`](word:line/Label) Words to read.\n"), "{page}");
+}
+
+/// A page of the docs stays while the caret moves once a link led to it, or
+/// "Pin" was pressed. "Back" goes to the page the link was in, where it was
+/// read, and they follow the caret again; with "Pin" on they stay. F1 is the
+/// word at the caret, pinned or not.
+///
+/// Red when a pinned page goes away by itself, when "Pin" says otherwise than
+/// they do, or when "Back" starts the page it goes to at its top.
+#[test]
+fn a_page_of_the_docs_can_be_pinned() {
+    const FILE_PATH: &str = "menu.gogo";
+    let mut open: Open = Open::with("typing_docs_pinned", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
+    open.show(FILE_PATH);
+    let at = |open: &mut Open, words: &str| -> String {
+        open.caret_after(FILE_PATH, words);
+        docs(open, FILE_PATH)[0].clone()
+    };
+    let press = |open: &mut Open, button: NodeId| {
+        open.press(FILE_PATH, button);
+        frames_asked_for(&mut open.program);
+    };
+    // Whether "Pin" is on, and whether "Back" shows.
+    let head = |open: &mut Open| -> (bool, bool) { (open.in_file(FILE_PATH, |_, host| host.ui.is_checked(FILE.docs_pin)), open.rect(FILE_PATH, FILE.docs_back).h > Epx::ZERO) };
+    let scroll = |open: &mut Open| -> Epx { open.in_file(FILE_PATH, |_, host| host.ui.scroll_of(FILE.docs.node()).y) };
+    assert_eq!((at(&mut open, "paddi").as_str(), head(&mut open)), ("padding", (false, false)));
     // From page to page, and back: the caret moves meanwhile.
-    assert_eq!(at(&mut open, "paddi")[0], "padding");
-    assert_eq!(open.rect(FILE_PATH, FILE.docs_back).h, Epx::ZERO);
     press_docs_link(&mut open, FILE_PATH, "word:property/margin");
-    assert_eq!(docs(&mut open, FILE_PATH)[0], "margin");
-    assert_eq!(at(&mut open, "    Col")[0], "margin", "it stays");
-    open.press(FILE_PATH, FILE.docs_back);
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open)), ("margin", (true, true)));
+    assert_eq!(at(&mut open, "    Col"), "margin", "it stays");
+    press(&mut open, FILE.docs_back);
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open)), ("padding", (false, false)));
+    assert_eq!(at(&mut open, "        Pil"), "Pill", "the caret's again");
+    // Home, a page far down on it, and back to that place.
+    press(&mut open, FILE.docs_home);
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open), scroll(&mut open)), ("gogo", (true, true), Epx::ZERO));
+    press_docs_link(&mut open, FILE_PATH, "word:line/Popup");
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), scroll(&mut open)), ("Popup", Epx::ZERO));
+    press(&mut open, FILE.docs_back);
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "gogo");
+    assert!(scroll(&mut open) > Epx(300.0), "{:?}", scroll(&mut open));
+    // A question of the cookbook, and a whole page to copy.
+    press(&mut open, FILE.docs_back);
+    press(&mut open, FILE.docs_home);
+    press_docs_link(&mut open, FILE_PATH, "docs:questions");
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "How do I…?");
+    press_docs_link(&mut open, FILE_PATH, "docs:question/0");
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "How do I create a button?");
+    // "Pin" off, in the middle of it: the caret's at once.
+    press(&mut open, FILE.docs_pin);
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open)), ("Pill", (false, false)));
+    // On: it stays, also after a link and "Back".
+    press(&mut open, FILE.docs_pin);
+    assert_eq!((at(&mut open, "    Col").as_str(), head(&mut open)), ("Pill", (true, false)));
+    press(&mut open, FILE.docs_home);
+    press(&mut open, FILE.docs_back);
+    assert_eq!((at(&mut open, "paddi").as_str(), head(&mut open)), ("Pill", (true, false)));
+    open.key(Key::F(1), Mods::NONE);
     frames_asked_for(&mut open.program);
-    assert_eq!(docs(&mut open, FILE_PATH)[0], "Column", "the caret's again");
-    assert_eq!(open.rect(FILE_PATH, FILE.docs_back).h, Epx::ZERO);
+    assert_eq!((docs(&mut open, FILE_PATH)[0].as_str(), head(&mut open)), ("padding", (false, false)));
 }
 
 /// "Docs" in the page's toolbar turns the docs off in every open file and in the
@@ -1997,6 +2051,17 @@ fn docs_are_drawn() {
     press_docs_link(&mut open, "menu.gogo", "copy:0");
     let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_copied.png"));
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    // The home page and what it leads to, higher than the pane is at first.
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.set_prop(FILE.docs_pane, turbodot::gogo::prop::HEIGHT, turbodot::gogo::prop::Sizing::Exact(Epx(560.0))));
+    open.press("menu.gogo", FILE.docs_home);
+    frames_asked_for(&mut open.program);
+    for (name, link) in [("home", "docs:questions"), ("questions", "docs:question/0"), ("answer", "")] {
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("docs_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+        if !link.is_empty() {
+            press_docs_link(&mut open, "menu.gogo", link);
+        }
+    }
     // The text's own menu.
     let word: PointEpx = open.point_of("menu.gogo", "$accent");
     open.program.mouse_button(Buttons::SECONDARY, true, word, 30.0, Mods::NONE);
