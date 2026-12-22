@@ -1535,7 +1535,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     font: res.font(page, id).unwrap_or(NO_STR),
                 });
             }
-            push_link_ring(res, id, rect, text_color(), out);
+            push_link_ring(res, id, rect, text_color, out);
             if is_cut_at_padding {
                 out.push(Draw::ClipPop);
             }
@@ -1559,7 +1559,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = tinted(page, res, id, PropKey::CaretLineColor, opacity).filter(|_| res.bool(page, id, PropKey::Editable).unwrap_or(false));
                 let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight, caret_line, right: rect.right() - border };
                 crate::document::push_draws(view, origin, &look, out);
-                push_link_ring(res, id, rect, text_color(), out);
+                push_link_ring(res, id, rect, text_color, out);
             }
         }
         Kind::Slider => {
@@ -2589,9 +2589,13 @@ const LINK_RING_GAP_ABOVE: Epx = Epx(2.0);
 
 /// Draws a ring around the link of `text` that the keyboard is on
 /// (`Runtime::focused_link`), one on each line it is folded onto. `rect`: the
-/// text's box.
-fn push_link_ring(res: &Resolved, text: NodeId, rect: RectEpx, color: Color_Straight_Srgb_4xU8_RGBA, out: &mut Vec<Draw>) {
+/// text's box. `color`: its words'.
+///
+/// The color is asked for here: every text of a page comes by, and the one with
+/// a ring is the only one that needs it.
+fn push_link_ring(res: &Resolved, text: NodeId, rect: RectEpx, color: impl FnOnce() -> Color_Straight_Srgb_4xU8_RGBA, out: &mut Vec<Draw>) {
     let Some((_, link)) = res.focused_link.filter(|(of, _)| *of == text) else { return };
+    let color: Color_Straight_Srgb_4xU8_RGBA = color();
     let mut push = |line: RectEpx| {
         let ring: RectEpx = RectEpx { x: rect.x + line.x - LINK_RING_GAP, y: rect.y + line.y - LINK_RING_GAP_ABOVE, w: line.w + LINK_RING_GAP * 2.0, h: line.h + LINK_RING_GAP_ABOVE * 2.0 };
         push_shown(out, Draw::Quad { rect: ring, color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT, corner: LINK_RING_GAP, border: crate::page::BUTTON_FOCUS_RING_EPX, border_color: color });
