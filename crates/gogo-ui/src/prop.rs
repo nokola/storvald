@@ -473,6 +473,11 @@ word_enum! {
 }
 
 word_enum! {
+    /// Which side of its box a scroll bar lies at (`scrollbar_side=`).
+    ScrollbarSide: Top = "top", Bottom = "bottom", Left = "left", Right = "right"
+}
+
+word_enum! {
     /// How a Tiles box sizes its cells (`cells=`).
     Cells: Lattice = "lattice", Natural = "natural"
 }
@@ -658,6 +663,7 @@ keys! {
     OVERFLOW: Overflow = Overflow;
     ALLOW: Allow = Allow;
     BARS: Bars = Bars;
+    SCROLLBAR_SIDE: ScrollbarSide = ScrollbarSide;
     CELLS: Cells = Cells;
     ORIENTATION: Axis = Orientation;
     SELECT: Select = Select;
@@ -705,7 +711,7 @@ mod tests {
     /// enum's own order must be that set's for each key it is written to.
     #[test]
     fn every_word_enum_has_its_keys_words_in_order() {
-        let cases: [(PropKey, &[&str]); 21] = [
+        let cases: [(PropKey, &[&str]); 22] = [
             (PropKey::Halign, Halign::WORDS),
             (PropKey::TextHalign, Halign::WORDS),
             (PropKey::Valign, Valign::WORDS),
@@ -727,6 +733,7 @@ mod tests {
             (PropKey::Loading, Loading::WORDS),
             (PropKey::Sampling, Sampling::WORDS),
             (PropKey::MouseButtons, MouseButtons::WORDS),
+            (PropKey::ScrollbarSide, ScrollbarSide::WORDS),
         ];
         for (key, words) in cases {
             assert_eq!(key.closed_words(), Some(words), "{key:?}");
@@ -735,7 +742,7 @@ mod tests {
         assert_eq!((Halign::Right as u8, Valign::Baseline as u8, Visibility::Gone as u8, Fit::Distort as u8), (2, 3, 2, 2));
         assert_eq!((TextFit::Stretch as u8, TextFlip::Both as u8, Allow::Both as u8, Bars::Reserve as u8, Cells::Natural as u8), (1, 3, 2, 3, 1));
         assert_eq!((Axis::Vertical as u8, Select::Off as u8, GradientKind::Conic as u8, GradientRepeat::Mirror as u8), (1, 2, 2, 2));
-        assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8, ClipText::Path as u8), (1, 1, 1, 2));
+        assert_eq!((Loading::Eager as u8, Sampling::Pixel as u8, MouseButtons::Any as u8, ClipText::Path as u8, ScrollbarSide::Right as u8), (1, 1, 1, 2, 3));
     }
 
     /// Every key with a closed set of more than one word has a typed

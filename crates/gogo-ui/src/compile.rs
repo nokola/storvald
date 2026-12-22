@@ -1111,6 +1111,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Allow if kind == Kind::List => "a List picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow if kind == Kind::Tabs => "a Tabs picks its pan axis with `layout`, not `allow=` — `layout Row` pans sideways, anything else pans down".to_string(),
         PropKey::Allow | PropKey::Bars => format!("`{word}=` picks a Scroll's pan axes — a {name} does not scroll"),
+        PropKey::ScrollbarSide => format!("`scrollbar_side=` places the scroll bar of a Scroll, a List, a Tree, a Tabs or a Document — a {name} does not scroll"),
         PropKey::RowHeight => format!("`row_height=` is how tall the rows of a Grid, a List or a Tree are — a {name} has no such rows"),
         PropKey::RowType => format!("`type=` is a word of a List's or a Tree's row (`ListItem`, `TreeItem`): it picks the template for that type of row — a {name} is no such row"),
         PropKey::Cols => format!("`{word}=` lays out a Grid or Tiles — a {name} has no tracks"),
@@ -8423,6 +8424,9 @@ impl<'a> Compiler<'a> {
         }
         tmp.driver = self.pending_driver.take();
         self.container_child_guard(n, &tmp.node.placement, parent_kind, kind);
+        if kind.is_scroller() {
+            self.scrollbar_side_guard(n, kind);
+        }
         if kind == Kind::Scroll {
             self.scroll_guard(n, &tmp.node.placement);
         }
@@ -9322,6 +9326,36 @@ impl<'a> Compiler<'a> {
             }
         }
         None
+    }
+
+    /// A `scrollbar_side=` that names the side of a bar the box never has:
+    /// `top` on a Tree, which scrolls down only.
+    ///
+    /// Needed because the word would do nothing, with nothing on screen to
+    /// say why.
+    ///
+    /// Gotcha: a List and a Tabs lay their rows out one way or the other by
+    /// their `layout`, which a `when` may change: any side is taken there.
+    fn scrollbar_side_guard(&mut self, n: &AstNode, kind: Kind) {
+        let Some(written) = n.props.iter().find(|q| q.key == "scrollbar_side") else { return };
+        let Some(side) = written.value.as_ident() else { return };
+        let goes_sideways: bool = matches!(side.to_ascii_lowercase().as_str(), "top" | "bottom");
+        let (pans_sideways, pans_down): (bool, bool) = match kind {
+            Kind::Tree | Kind::Document => (false, true),
+            Kind::Scroll => match n.props.iter().find(|q| q.key == "allow").and_then(|q| q.value.as_ident()) {
+                Some("horizontal") => (true, false),
+                Some("both") => (true, true),
+                _ => (false, true),
+            },
+            _ => return,
+        };
+        let name: &str = kind_name(kind);
+        if goes_sideways && !pans_sideways {
+            let how: &str = if kind == Kind::Scroll { ", or `allow=horizontal` for one that scrolls sideways" } else { "" };
+            self.error_in(written.origin, "G1023", written.line, format!("`scrollbar_side={side}` is for a bar that goes sideways, and this {name} scrolls down only — its bar takes `left` or `right`{how}"));
+        } else if !goes_sideways && !pans_down {
+            self.error_in(written.origin, "G1023", written.line, format!("`scrollbar_side={side}` is for a bar that goes down, and this {name} scrolls sideways only — its bar takes `top` or `bottom`"));
+        }
     }
 
     /// A Scroll whose size words and `allow=` cannot work together.

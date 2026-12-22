@@ -1439,6 +1439,10 @@ pub enum PropKey {
     /// `keys=F2` on a MenuItem: the keys that do what the item does, with
     /// the menu closed too (`crate::menu::MenuKeys`).
     Keys,
+    /// `scrollbar_side=top` on a box that scrolls: which of its sides a
+    /// scroll bar lies at. `top` and `bottom` place the bar that goes
+    /// sideways, `left` and `right` the one that goes down.
+    ScrollbarSide,
     /// The place in `Page::menus` of the Menu a node opens, and on the Menu
     /// itself its own. The build writes it: no file can, so it has no word.
     ///
@@ -1592,6 +1596,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("multiline", PropKey::Multiline),
     ("commit_on_enter", PropKey::CommitOnEnter),
     ("keys", PropKey::Keys),
+    ("scrollbar_side", PropKey::ScrollbarSide),
 ];
 
 impl PropKey {
@@ -1662,6 +1667,7 @@ impl PropKey {
             PropKey::Sampling => Some(&["smooth", "pixel"]),
             PropKey::Draw => Some(&["picture", "commands", "gpu"]),
             PropKey::MouseButtons => Some(&["primary", "any"]),
+            PropKey::ScrollbarSide => Some(&["top", "bottom", "left", "right"]),
             _ => None,
         }
     }
@@ -1898,7 +1904,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Column | Kind::Row => &[BOX, PLATE, PADDING, &[PropKey::Spacing]],
         Kind::Toolbar => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Overflow]],
         Kind::Flow => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Orientation]],
-        Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars]],
+        Kind::Scroll => &[BOX, PLATE, PADDING, &[PropKey::Allow, PropKey::Bars, PropKey::ScrollbarSide]],
         Kind::Grid => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Areas, PropKey::RowHeight, PropKey::Spacing]],
         Kind::Tiles => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Cells, PropKey::Spacing]],
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
@@ -1926,17 +1932,17 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Check | Kind::Radio => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp]],
         Kind::Toggle => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::SelectedProp, PropKey::Value]],
         Kind::Choice => &[BOX, &[PropKey::Value, PropKey::Spacing]],
-        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Layout, PropKey::RowHeight]],
+        Kind::List => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout, PropKey::RowHeight]],
         // Its words' size and color, and the room between its blocks; its
         // font is a box's word.
-        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor]],
+        Kind::Document => &[BOX, PLATE, PADDING, &[PropKey::FontSize, PropKey::FontColor, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::SelectionColor, PropKey::TextTheme, PropKey::LineNumbers, PropKey::Editable, PropKey::ScrollPastEnd, PropKey::HighlightColor]],
         Kind::ListItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::RowType]],
         // One tab is always picked: a Tabs takes no `select=`.
-        Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::Layout]],
+        Kind::Tabs => &[BOX, PLATE, PADDING, &[PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Layout]],
         Kind::Tab => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp]],
         // A List's words, and how far a level moves a row's content in.
         // Its rows lie top to bottom: no `layout`.
-        Kind::Tree => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::Indent, PropKey::RowHeight]],
+        Kind::Tree => &[BOX, PLATE, PADDING, &[PropKey::Select, PropKey::Spacing, PropKey::Bars, PropKey::ScrollbarSide, PropKey::Indent, PropKey::RowHeight]],
         Kind::TreeItem => &[BOX, PLATE, PADDING, PRESS, &[PropKey::SelectedProp, PropKey::Level, PropKey::LeafProp, PropKey::RowType]],
         Kind::Slot => &[BOX, PLATE, PADDING, &[PropKey::Automatic]],
         Kind::Seat | Kind::GridRow => &[BOX],

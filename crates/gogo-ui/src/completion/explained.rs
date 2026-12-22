@@ -160,6 +160,7 @@ fn property(word: &str) -> &'static str {
         "wrap" => "`true`: a long text goes on in the next line.",
         "allow" => "Which ways it scrolls.",
         "bars" => "When its scroll bars show.",
+        "scrollbar_side" => "The side its scroll bar is at.",
         "toggle" => "`true`: a press turns it on, the next one off.",
         "selected" => "`true`: it starts on, or picked.",
         "fill" => "How its colors run: along a line, from the middle out, around.",

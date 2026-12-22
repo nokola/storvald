@@ -6669,13 +6669,13 @@ impl Runtime {
             }
             let border: Epx = res.length(page, node, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
             let pad: [Epx; 4] = res.placement[node].padding;
-            let lane: Epx = crate::layout::document_lane(page, res, node);
             let inner: RectEpx = RectEpx {
                 x: rect.x + pad[0] + border,
                 y: rect.y + pad[1] + border,
-                w: (rect.w - pad[0] - pad[2] - border * 2.0 - lane).max(Epx::ZERO),
+                w: rect.w - pad[0] - pad[2] - border * 2.0,
                 h: (rect.h - pad[1] - pad[3] - border * 2.0).max(Epx::ZERO),
             };
+            let inner: RectEpx = crate::layout::document_view(page, res, node, inner);
             let font_size: Epx = res.font_size(page, node).unwrap_or(crate::layout::DEFAULT_FONT_SIZE);
             // The Document's `spacing=` is the room under its statics, as a
             // Column's is between its children; the room between blocks is

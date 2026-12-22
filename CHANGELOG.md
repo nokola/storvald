@@ -31,6 +31,6 @@ What changed in Storvald for the people who use it, newest first.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
   to where a name is written.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
-  as you left it.
+  as you left it. A row of file tabs has its scroll bar at the top.
 - **Settings** opens in its tab, with the other tabs and the window's buttons
   in reach. Press the tab again to leave it.

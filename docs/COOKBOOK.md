@@ -3114,7 +3114,8 @@ the edge on its own), and `bars=never`
 hides the scroll bar while the axis keeps panning — the handheld look.
 Without it the bar lies over the content while the mouse is there, so
 nothing moves when it comes or goes; `bars=reserve` puts it beside the
-content, in room of its own.
+content, in room of its own. `scrollbar_side=top` puts a strip's bar over it
+in place of under it (a `Tabs` has it there with no word).
 
 ---
 

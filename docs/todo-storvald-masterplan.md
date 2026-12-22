@@ -142,8 +142,8 @@ no folder dialog, no sound, no setting it saves.
 | MP29 | A program Storvald needs and can't find: it says so where it's needed, with a way to get it | <span style='color:lightgreen'>DONE</span> 2026-12-20: a line in place with "Get" and "Check again" |
 | MP30 | A page opened from under the title bar stays under it: Settings hides the tabs and the window's buttons today | <span style='color:lightgreen'>DONE</span> 2026-12-20, way A: `open_pages_inside=true` on a `ChildPage` box; an `on:reselect=` for Tabs PROPOSED (MP31) |
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
-| MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, for the user's word: [todo-zoom.md](todo-zoom.md) |
-| MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:red'>TODO</span> PROPOSED 2026-12-21: `bar_side=`, for the user's word |
+| MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:red'>TODO</span> DECIDED 2026-12-22, being built: [todo-zoom.md](todo-zoom.md) |
+| MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:lightgreen'>DONE</span> 2026-12-22: `scrollbar_side=` |
 
 ## The points
 
@@ -1640,8 +1640,9 @@ no folder dialog, no sound, no setting it saves.
 - <span style='color:red'>TODO</span> **MP32: Ctrl + wheel zooms what is under the mouse.**
   Asked by the user 2026-12-21. The design, its order and what it needs of
   gogo: [todo-zoom.md](todo-zoom.md).
+  - DECIDED 2026-12-22 (the user): "build both".
 
-- <span style='color:red'>TODO</span> **MP33: The scroll bar of a strip of tabs lies at its top.**
+- <span style='color:lightgreen'>DONE</span> **MP33: The scroll bar of a strip of tabs lies at its top.**
   The user, 2026-12-21: "I'd like scrollbar on top for the tab bar by
   default. new gogo property? what's the ideal ergo way?" Today it lies at
   the bottom, between a tab and its page. PROPOSED:
@@ -1660,6 +1661,17 @@ no folder dialog, no sound, no setting it saves.
     bar lies over the tab, 4 high.
   - Check: the bar's box in both strips; a press without a drag picks the
     tab; a drag scrolls.
+  - DECIDED 2026-12-22 (the user): "build both, scrollbar_side=top|...". The
+    word is `scrollbar_side=`, not `bar_side=`.
+  - SHIPPED 2026-12-22 (Claude): `scrollbar_side=top|bottom|left|right` on a
+    `Scroll`, `List`, `Tree`, `Tabs` and `Document`; the room `bars=reserve`
+    holds is on the bar's side. A side the box never has a bar at does not
+    build (G1023). The bar of a strip with no room of its own drags after 3
+    epx; let go before that, it was a press on the tab. Found on the way and
+    fixed: a `Scroll` with `allow=both` and room held for its bars stopped
+    before the end of its content. Checks: five in
+    `crates/gogo-ui/tests/scroll_bars.rs`, from `scrollbar_side_places_a_bar`
+    on.
 
 ## Questions for the user
 

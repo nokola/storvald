@@ -1408,6 +1408,9 @@ pub struct Input {
     is_hover_late: bool,
     /// The scroll bar the mouse drags.
     bar_drag: Option<BarDrag>,
+    /// The press now fed goes to what is under a strip's bar
+    /// (`wait_on_strip_bar`): the bar does not take it again.
+    is_pressing_under_bar: bool,
     /// The Splitter a pointer holds.
     split_drag: Option<SplitDrag>,
     /// The last step a key made on a Splitter.
@@ -1492,7 +1495,13 @@ struct BarDrag {
     is_sideways: bool,
     /// How far from the grabber's start the mouse took it.
     held_at: Epx,
+    /// The press on a bar over a strip that has not moved yet: let go now, it
+    /// is a press on what is under the bar (`Bar::is_over_strip`).
+    still: Option<Touch>,
 }
+
+/// How far the mouse moves with a strip's bar pressed before it drags the bar.
+const STRIP_BAR_SLOP_EPX: Epx = Epx(3.0);
 
 /// The panes of the Splitter `bar`, as the frame `f` has them.
 fn panes_of(page: &Page, f: Frame<'_>, bar: NodeId) -> Option<Panes> {
@@ -1930,7 +1939,8 @@ fn scroll_range_grown(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: No
     if !any {
         return [Epx::ZERO; 2];
     }
-    [(hi[0] - lo[0] - viewport.w).max(Epx::ZERO), (hi[1] - lo[1] + growth - viewport.h).max(Epx::ZERO)]
+    let (lane_across, lane_beside): (Epx, Epx) = crate::layout::lanes_of_both_ways(page, res, scroll);
+    [(hi[0] - lo[0] - (viewport.w - lane_beside)).max(Epx::ZERO), (hi[1] - lo[1] + growth - (viewport.h - lane_across)).max(Epx::ZERO)]
 }
 
 /// Which axes a Scroll pans: `allow=` when present, else the triad reading
@@ -4175,20 +4185,23 @@ impl Input {
     /// box whose scroll bar is there. Notes which bar that is.
     ///
     /// Needed so the row under a bar is not lit while the mouse is on the
-    /// bar: a press there takes the bar.
+    /// bar: a press there takes the bar. A strip's stays lit: a press there is
+    /// for the tab.
     fn hit_or_bar(&self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx) -> Option<NodeId> {
         let over: Option<NodeId> = self.over_with_menu(page, rt, hit(page, f, at, false));
-        let bar: Option<BarUnderMouse> = bar_at(page, rt, f, over, at).map(|(node, bar, _)| BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: false });
+        let found: Option<(NodeId, Bar, PointEpx)> = bar_at(page, rt, f, over, at);
+        let bar: Option<BarUnderMouse> = found.map(|(node, bar, _)| BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: false });
         if rt.scroll_bars.under_mouse != bar {
             rt.scroll_bars.under_mouse = bar;
             rt.dirty = true;
         }
-        bar.map(|bar| bar.node).or(over)
+        found.filter(|(_, bar, _)| !bar.is_over_strip).map(|(node, ..)| node).or(over)
     }
 
     /// A press of the mouse on a scroll bar holds the bar. On its grabber,
     /// where it was pressed; beside it, the grabber's middle comes under
-    /// the mouse.
+    /// the mouse. A strip's bar waits for the mouse to move first
+    /// (`BarDrag::still`).
     ///
     /// Moves no keyboard cursor and presses no node: a field being typed in
     /// keeps the keyboard while the page is scrolled.
@@ -4201,13 +4214,40 @@ impl Input {
         }
         self.flings.take(|fling| fling.scroll == node);
         let held_at: Epx = if bar.grabber.contains(at) { bar.along(at) - bar.grabber_start() } else { bar.grabber_length() / 2.0 };
-        let drag = BarDrag { id: t.id, node, is_sideways: bar.is_sideways, held_at };
+        let drag = BarDrag { id: t.id, node, is_sideways: bar.is_sideways, held_at, still: bar.is_over_strip.then_some(*t) };
         self.bar_drag = Some(drag);
         rt.scroll_bars.under_mouse = Some(BarUnderMouse { node, is_sideways: bar.is_sideways, is_held: true });
         rt.dirty = true;
-        self.drag_bar(page, rt, f, drag, t);
+        if drag.still.is_none() {
+            self.drag_bar(page, rt, f, drag, t);
+        }
         self.tell_kept(rt);
         true
+    }
+
+    /// One sample of the mouse that pressed a strip's bar and has not dragged
+    /// it yet. Once it moved it drags the bar; let go where it was pressed, it
+    /// pressed what is under the bar.
+    ///
+    /// Returns what that press did.
+    #[cold]
+    #[inline(never)]
+    fn wait_on_strip_bar(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, measure: &dyn TextMeasure, drag: BarDrag, t: Touch) -> EventList {
+        let Some(down) = drag.still else { return EventList::new() };
+        if t.phase == Phase::Up {
+            self.drop_bar(rt);
+            self.is_pressing_under_bar = true;
+            let mut events: EventList = self.touch(page, rt, f, measure, down);
+            self.is_pressing_under_bar = false;
+            events.extend(self.touch(page, rt, f, measure, t));
+            return events;
+        }
+        if t.phase == Phase::Cancel || (t.at - down.at).length() > STRIP_BAR_SLOP_EPX {
+            let drag = BarDrag { still: None, ..drag };
+            self.bar_drag = Some(drag);
+            self.drag_bar(page, rt, f, drag, &t);
+        }
+        EventList::new()
     }
 
     /// The bar follows the mouse that holds it, until the button is up.
@@ -4604,6 +4644,9 @@ impl Input {
             return if self.presses.iter().any(|p| p.id == t.id) { self.cancel_press(page, rt) } else { EventList::new() };
         }
         if let Some(drag) = self.bar_drag.filter(|drag| drag.id == t.id) {
+            if drag.still.is_some() {
+                return self.wait_on_strip_bar(page, rt, f, measure, drag, t);
+            }
             self.drag_bar(page, rt, f, drag, &t);
             return EventList::new();
         }
@@ -4630,7 +4673,7 @@ impl Input {
             if crate::splitter::has_bars(page, f.look()) && t.buttons.has(Buttons::PRIMARY) && !self.presses.iter().any(|p| p.id == t.id) && self.take_splitter(page, rt, f, &t) {
                 return EventList::new();
             }
-            if t.id == MOUSE_ID && t.buttons.has(Buttons::PRIMARY) && !self.is_pressed() && self.take_bar(page, rt, f, &t) {
+            if t.id == MOUSE_ID && t.buttons.has(Buttons::PRIMARY) && !self.is_pressed() && !self.is_pressing_under_bar && self.take_bar(page, rt, f, &t) {
                 return EventList::new();
             }
         }

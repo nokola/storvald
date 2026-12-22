@@ -6,11 +6,16 @@
 //! `always` keeps it there, `never` draws none, and `always` and `reserve`
 //! hold its room beside the content (`layout::holds_lane`).
 //!
+//! `scrollbar_side=` says at which side of the box a bar lies. With no word
+//! the one that goes down is at the right, and the one that goes sideways at
+//! the bottom, on a Tabs at the top.
+//!
 //! The mouse drags a bar (`Input::touch`); a finger drags the content, and
 //! sees a thin bar that only shows where the box is.
 
 use crate::layout::{RectEpx, SCROLL_BAR_EPX, scroll_axes_of};
-use crate::page::{Kind, NodeId, Page};
+use crate::page::{Kind, NodeId, Page, PropKey};
+use crate::prop::{PropValue, ScrollbarSide};
 use crate::runtime::Resolved;
 use crate::units::{Epx, PointEpx};
 
@@ -42,8 +47,15 @@ const FADE_OUT_SEC: f32 = 0.8;
 /// One bar of a box, in the box's own place on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Bar {
-    /// It lies along the bottom and scrolls sideways.
+    /// It scrolls sideways, and lies along the top or the bottom.
     pub is_sideways: bool,
+    /// It lies over a strip: a box too low for a thick bar, with no room held
+    /// for this one. A press on it is for what is under it, a drag is for the
+    /// bar.
+    ///
+    /// Needed because the bar covers part of each tab, and a mouse thrown to
+    /// a tab's edge means the tab.
+    pub is_over_strip: bool,
     /// All of the bar's room, end to end.
     pub track: RectEpx,
     /// The part that says where the view is, and that the mouse drags.
@@ -77,6 +89,21 @@ impl Bar {
     }
 }
 
+/// Whether the bar of `id` that goes sideways lies at its top: written, or
+/// on a Tabs with no word, where the bottom is where a tab meets its page.
+pub(crate) fn is_at_top(page: &Page, res: &Resolved, id: NodeId) -> bool {
+    match ScrollbarSide::read(res, page, id, PropKey::ScrollbarSide) {
+        Some(ScrollbarSide::Top) => true,
+        Some(ScrollbarSide::Bottom) => false,
+        _ => page.nodes[id].kind == Kind::Tabs,
+    }
+}
+
+/// Whether the bar of `id` that goes down lies at its left.
+pub(crate) fn is_at_left(page: &Page, res: &Resolved, id: NodeId) -> bool {
+    ScrollbarSide::read(res, page, id, PropKey::ScrollbarSide) == Some(ScrollbarSide::Left)
+}
+
 /// The bars the box `id` has now: the sideways one, then the other.
 ///
 /// `is_always`: a bar on each way the box scrolls, with nothing to scroll
@@ -100,6 +127,9 @@ pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId
     let thick = |across: Epx| if is_thin || across < THICK_BAR_FROM_EPX { THIN_BAR_EPX } else { SCROLL_BAR_EPX };
     let (has_sideways, has_down): (bool, bool) = (has_bar(scrolls.0, range[0], rect.w), has_bar(scrolls.1, range[1], rect.h));
     let (low, wide): (Epx, Epx) = (thick(rect.h), thick(rect.w));
+    let is_over_strip = |across: Epx| across < THICK_BAR_FROM_EPX && !crate::layout::holds_lane(res, page, id);
+    let is_top: bool = has_sideways && is_at_top(page, res, id);
+    let is_left: bool = has_down && is_at_left(page, res, id);
     // Along a track `length` long, of a box that shows `view` of its
     // content: where the grabber starts and how long it is.
     let grab = |length: Epx, view: Epx, range: Epx, offset: Epx| -> (Epx, Epx) {
@@ -108,25 +138,27 @@ pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId
     };
     let sideways: Option<Bar> = has_sideways.then(|| {
         // Where both are, neither lies over the other's end.
-        let track = RectEpx { x: rect.x, y: rect.bottom() - low, w: (rect.w - if has_down { wide } else { Epx::ZERO }).max(Epx::ZERO), h: low };
+        let beside: Epx = if has_down { wide } else { Epx::ZERO };
+        let track = RectEpx { x: if is_left { rect.x + beside } else { rect.x }, y: if is_top { rect.y } else { rect.bottom() - low }, w: (rect.w - beside).max(Epx::ZERO), h: low };
         let (start, length): (Epx, Epx) = grab(track.w, rect.w, range[0], offset.x);
-        Bar { is_sideways: true, track, grabber: RectEpx { x: track.x + start, w: length, ..track }, range: range[0] }
+        Bar { is_sideways: true, is_over_strip: is_over_strip(rect.h), track, grabber: RectEpx { x: track.x + start, w: length, ..track }, range: range[0] }
     });
     let down: Option<Bar> = has_down.then(|| {
-        let track = RectEpx { x: rect.right() - wide, y: rect.y, w: wide, h: (rect.h - if has_sideways { low } else { Epx::ZERO }).max(Epx::ZERO) };
+        let across: Epx = if has_sideways { low } else { Epx::ZERO };
+        let track = RectEpx { x: if is_left { rect.x } else { rect.right() - wide }, y: if is_top { rect.y + across } else { rect.y }, w: wide, h: (rect.h - across).max(Epx::ZERO) };
         let (start, length): (Epx, Epx) = grab(track.h, rect.h, range[1], offset.y);
-        Bar { is_sideways: false, track, grabber: RectEpx { y: track.y + start, h: length, ..track }, range: range[1] }
+        Bar { is_sideways: false, is_over_strip: is_over_strip(rect.w), track, grabber: RectEpx { y: track.y + start, h: length, ..track }, range: range[1] }
     });
     [sideways, down]
 }
 
-/// Whether `at` is as near the right or the bottom edge of `rect` as a bar
-/// there is thick.
+/// Whether `at` is as near an edge of `rect` as a bar there is thick.
 ///
 /// Needed before `bars_of`, which asks every child of the box: the mouse
 /// is nearly always elsewhere.
 pub(crate) fn is_by_an_edge(rect: RectEpx, at: PointEpx) -> bool {
-    rect.contains(at) && (at.x >= rect.right() - SCROLL_BAR_EPX || at.y >= rect.bottom() - SCROLL_BAR_EPX)
+    let (x, y): (Epx, Epx) = ((at.x - rect.x).min(rect.right() - at.x), (at.y - rect.y).min(rect.bottom() - at.y));
+    rect.contains(at) && x.min(y) <= SCROLL_BAR_EPX
 }
 
 /// The bar the mouse is on.
@@ -134,7 +166,7 @@ pub(crate) fn is_by_an_edge(rect: RectEpx, at: PointEpx) -> bool {
 pub(crate) struct BarUnderMouse {
     /// The box the bar is of.
     pub node: NodeId,
-    /// The bar along the bottom.
+    /// The bar that goes sideways.
     pub is_sideways: bool,
     /// The mouse drags it.
     pub is_held: bool,

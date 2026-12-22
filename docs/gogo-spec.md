@@ -795,7 +795,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
       when the scrolling axes' bars show (`auto` = over the content, coming
       and going; `never` = hidden but panning, the handheld look; `reserve`
       = as auto, with the bar's space always held; `always` = always there,
-      its space held).
+      its space held). `scrollbar_side=top|bottom|left|right` says where
+      a bar lies: at the bottom and at the right with no word, at the top
+      of a `Tabs`.
       A capped hug axis scrolls PAST its cap (D124 generalized): `height=
       hug, max_height=300` follows content to 300, then scrolls
       (`fill` already scrolls past the frame).
@@ -2234,7 +2236,8 @@ Sizes are epx. `accent` and `gray` are the palette's words.
   a box less than 80 across it. It fades in over 0.1 s, stays while the
   mouse is over the box and 0.5 s after that or after a scroll, and fades
   out over 0.8 s. `bars=always` and `bars=reserve` hold 10 for it beside
-  the content; `bars=never` draws none.
+  the content; `bars=never` draws none. It lies at the bottom or at the
+  right, at the top of a Tabs, or where `scrollbar_side=` says.
 - **Rectangle** — colorless is WHITE; a
   colorless Circle draws nothing.
 - **Disabled** — a disabled control draws its whole subtree at

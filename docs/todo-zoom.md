@@ -7,8 +7,9 @@ the turn it is said.
 
 How it was produced: from a read of the code (`gogo-ui`'s lay-out, draw,
 input and scroll bars; TurboDot's `PageFit` and `Program::wheel`; Storvald's
-pages). Nothing was run or measured for it. Every design here is PROPOSED by
-Claude, unless a line says the user decided it.
+pages). Nothing was run or measured for it. Every design here is Claude's, and
+the user said yes to it on 2026-12-22: "build both" (zoom and the scroll bar of
+a strip of tabs, MP33).
 
 Sources of truth it sums up: [REFERENCE.md](REFERENCE.md) (`scale=`,
 `on:wheel=`), [todo-storvald-masterplan.md](todo-storvald-masterplan.md) MP32
@@ -39,11 +40,11 @@ sub-line.
 
 | id | What the person gets | Status |
 |---|---|---|
-| ZM1 | gogo: `zoom=` on a box, and `on:zoom=` for Ctrl + wheel over it | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, for the user's word |
-| ZM2 | Text, Markdown Preview, Project Tree, Tabs and AI Sessions zoom, each kind everywhere at once, kept between runs | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, after ZM1 |
-| ZM3 | Terminal zooms, and its program gets the new number of columns once | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, after ZM1 |
-| ZM4 | UI Preview zooms as a picture does: the page keeps its layout, and pans when it is larger than its pane | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, for the user's word |
-| ZM5 | Settings: a "Zoom" part with the seven levels | <span style='color:red'>TODO</span> PROPOSED 2026-12-21, after ZM1 |
+| ZM1 | gogo: `zoom=` on a box, and `on:zoom=` for Ctrl + wheel over it | <span style='color:red'>TODO</span> DECIDED 2026-12-22 |
+| ZM2 | Text, Markdown Preview, Project Tree, Tabs and AI Sessions zoom, each kind everywhere at once, kept between runs | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
+| ZM3 | Terminal zooms, and its program gets the new number of columns once | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
+| ZM4 | UI Preview zooms as a picture does: the page keeps its layout, and pans when it is larger than its pane | <span style='color:red'>TODO</span> DECIDED 2026-12-22 |
+| ZM5 | Settings: a "Zoom" part with the seven levels | <span style='color:red'>TODO</span> DECIDED 2026-12-22, after ZM1 |
 
 ## What exists today
 
@@ -94,7 +95,7 @@ sub-line.
   | Tabs | the tabs in the title bar and the tabs of files, their strips as high as they need |
   | AI Sessions | the whole chat: what was said, what Claude asks, the box one writes in |
 
-  Over anything else, Ctrl + wheel does nothing.
+  Over anything else, Ctrl + wheel scrolls, as it does today.
 - <span style='color:red'>TODO</span> **ZM3: Terminal.**
   Its letters are drawn by code at one size (`FONT_SIZE` in
   `terminal_draw.rs`). The letters follow the zoom at once; the program in it
@@ -115,7 +116,7 @@ sub-line.
   on the percent gives 100 %. A change shows at once in every open page. The
   page scrolls: it is as high as the window today.
 
-## Order proposed
+## Order
 
 1. ZM1 with its check, then ZM2 with ZM5: five of the seven.
 2. ZM3.

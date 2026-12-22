@@ -1889,11 +1889,18 @@ with **no input tuning**:
   and the bar there at all times, with nothing to scroll too. Inert on a
   non-scrolling axis. A `List`, a `Tree`, a `Tabs` and a `Document` read
   the word the same way.
+- **`scrollbar_side=top|bottom|left|right` says where a bar lies**: `top`
+  and `bottom` place the bar that goes sideways, `left` and `right` the one
+  that goes down. With no word they are at the bottom and at the right. A
+  `Tabs` has its bar at the top: the bottom is where a tab meets its page.
+  Room that `bars=always` or `bars=reserve` holds is on the bar's side. A
+  side the box never has a bar at is a build error (G1023).
 - **The mouse drags a bar**: by its grabber, or a press beside the grabber
   brings it there. Such a press moves no keyboard cursor and picks no row.
   A bar is 10 epx thick. After a finger, and on a box less than 80 epx
   across the bar (a strip of tabs), it is 4; a finger drags the content,
-  never the bar.
+  never the bar. On such a strip a press on the bar is for the tab under
+  it, and a drag moves the bar.
 - **A capped hug axis scrolls PAST its cap** (D138 — the List D124
   doctrine on Scroll): `height=hug, max_height=300` follows the content up
   to 300 epx, then the axis scrolls. The contradictions are build errors

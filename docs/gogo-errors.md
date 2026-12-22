@@ -1089,6 +1089,32 @@ View page {
 }
 ```
 
+## G1023 — `scrollbar_side=` names the side of a scroll bar the box never has
+
+`top` and `bottom` place the bar that goes sideways, `left` and `right` the
+one that goes down. A Tree and a Document scroll down only, and so does a
+Scroll with no `allow=`: a bar at their top would never show.
+
+Wrong:
+
+```gogo error=G1023
+View page {
+    Scroll strip height=60, scrollbar_side=top {
+        Row { Label text="wider than its box" }
+    }
+}
+```
+
+Fix: say that it scrolls sideways.
+
+```gogo
+View page {
+    Scroll strip height=60, allow=horizontal, scrollbar_side=top {
+        Row { Label text="wider than its box" }
+    }
+}
+```
+
 ## G2001 — unknown property
 
 No kind takes this word. The message suggests the nearest real one, or

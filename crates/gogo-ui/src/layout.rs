@@ -865,6 +865,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
                 | PropKey::Span
                 | PropKey::FullRow
                 | PropKey::Bars
+                | PropKey::ScrollbarSide
                 | PropKey::Allow
                 | PropKey::Orientation
                 | PropKey::Aspect
@@ -3007,8 +3008,8 @@ impl<'a> Lay<'a> {
         }
     }
 
-    /// The room a Scroll holds for its bars: (under the content, right of
-    /// it).
+    /// The room a Scroll holds for its bars: (under the content or over it,
+    /// at a side of it).
     fn scroll_bars(&self, id: NodeId) -> (Epx, Epx) {
         if !holds_lane(self.res, self.page, id) {
             return (Epx::ZERO, Epx::ZERO);
@@ -3019,8 +3020,8 @@ impl<'a> Lay<'a> {
 
     fn place_scroll(&mut self, id: NodeId, inner: RectEpx) {
         let (sx, sy) = self.scroll_axes(id);
-        let (bar_bottom, bar_right) = self.scroll_bars(id);
-        let inner = RectEpx { x: inner.x, y: inner.y, w: (inner.w - bar_right).max(Epx(0.0)), h: (inner.h - bar_bottom).max(Epx(0.0)) };
+        let (lane_across, lane_beside) = self.scroll_bars(id);
+        let inner: RectEpx = beside_lanes(self.page, self.res, id, inner, lane_across, lane_beside);
         for c in self.visible_children(id) {
             let (min_w, min_h) = self.size_at(c, if sx { None } else { Some(inner.w) });
             // Content takes the viewport and scrolls past it when larger.
@@ -3051,11 +3052,7 @@ impl<'a> Lay<'a> {
         let horizontal = list_is_row(self.page, self.res, id);
         // bars= (D138): the words a Scroll takes.
         let lane: Epx = if holds_lane(self.res, self.page, id) { SCROLL_BAR_EPX } else { Epx::ZERO };
-        let inner = if horizontal {
-            RectEpx { x: inner.x, y: inner.y, w: inner.w, h: (inner.h - lane).max(Epx(0.0)) }
-        } else {
-            RectEpx { x: inner.x, y: inner.y, w: (inner.w - lane).max(Epx(0.0)), h: inner.h }
-        };
+        let inner: RectEpx = if horizontal { beside_lanes(self.page, self.res, id, inner, lane, Epx::ZERO) } else { beside_lanes(self.page, self.res, id, inner, Epx::ZERO, lane) };
         let frame = if horizontal {
             let w = self.stack_min(id, Axis::Y, None).0;
             RectEpx { x: inner.x, y: inner.y, w: w.max(inner.w), h: inner.h }
@@ -3071,9 +3068,9 @@ impl<'a> Lay<'a> {
     /// Its text is no node: its blocks are laid out after the layout, under
     /// the statics (`Runtime::lay_out_documents`).
     fn place_document(&mut self, id: NodeId, inner: RectEpx) {
-        let w: Epx = (inner.w - document_lane(self.page, self.res, id)).max(Epx(0.0));
-        let h: Epx = self.stack_min(id, Axis::Y, Some(w)).1;
-        self.place_stack(id, RectEpx { x: inner.x, y: inner.y, w, h }, Axis::Y);
+        let inner: RectEpx = document_view(self.page, self.res, id, inner);
+        let h: Epx = self.stack_min(id, Axis::Y, Some(inner.w)).1;
+        self.place_stack(id, RectEpx { h, ..inner }, Axis::Y);
     }
 
     /// Minimum of a List's non-repeating content: visible non-row
@@ -3512,11 +3509,42 @@ fn places_each_child_alone(kind: Kind) -> bool {
     !matches!(kind, Kind::Column | Kind::Choice | Kind::List | Kind::Tabs | Kind::Tree | Kind::Row | Kind::Toolbar | Kind::Flow | Kind::Tiles | Kind::Grid | Kind::Scroll | Kind::Document)
 }
 
-/// The room a Document holds on its right for its scroll bar.
+/// The room a Scroll that scrolls both ways holds for its bars, as
+/// `Lay::scroll_bars` has it; none for any other box.
+///
+/// Needed by how far such a Scroll goes: each bar takes room from the way the
+/// other one goes, and the last of the content would stay behind it. A box
+/// that scrolls one way loses no room that way.
+pub(crate) fn lanes_of_both_ways(page: &Page, res: &Resolved, id: NodeId) -> (Epx, Epx) {
+    let has_both: bool = page.nodes[id].kind == Kind::Scroll && Allow::read(res, page, id, PropKey::Allow) == Some(Allow::Both) && holds_lane(res, page, id);
+    if has_both { (SCROLL_BAR_EPX, SCROLL_BAR_EPX) } else { (Epx::ZERO, Epx::ZERO) }
+}
+
+/// The room a Document holds beside its text for its scroll bar.
+fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
+    if holds_lane(res, page, id) { SCROLL_BAR_EPX } else { Epx::ZERO }
+}
+
+/// `inner`, a Document's box inside its border and padding, less the room its
+/// scroll bar holds.
 ///
 /// Needed the same in the layout and in the Document's lay-out.
-pub(crate) fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
-    if holds_lane(res, page, id) { SCROLL_BAR_EPX } else { Epx::ZERO }
+pub(crate) fn document_view(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx) -> RectEpx {
+    beside_lanes(page, res, id, inner, Epx::ZERO, document_lane(page, res, id))
+}
+
+/// `inner` less the room its box `id` holds for its bars: `across` high for
+/// the one that goes sideways, `beside` wide for the one that goes down, each
+/// at the side its bar is at.
+fn beside_lanes(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx, across: Epx, beside: Epx) -> RectEpx {
+    let (mut x, mut y): (Epx, Epx) = (inner.x, inner.y);
+    if across > Epx::ZERO && crate::scroll_bar::is_at_top(page, res, id) {
+        y += across;
+    }
+    if beside > Epx::ZERO && crate::scroll_bar::is_at_left(page, res, id) {
+        x += beside;
+    }
+    RectEpx { x, y, w: (inner.w - beside).max(Epx::ZERO), h: (inner.h - across).max(Epx::ZERO) }
 }
 
 /// How far a Scroll, a List or a Document moves what it holds, left and up: its
@@ -4473,7 +4501,7 @@ impl LayoutCache {
 /// nothing to scroll too (GP36). Any other bar lies over the content.
 ///
 /// Needed so a Scroll, a List and a Document read the word the same way.
-fn holds_lane(res: &Resolved, page: &Page, id: NodeId) -> bool {
+pub(crate) fn holds_lane(res: &Resolved, page: &Page, id: NodeId) -> bool {
     matches!(Bars::read(res, page, id, PropKey::Bars), Some(Bars::Always | Bars::Reserve))
 }
 
