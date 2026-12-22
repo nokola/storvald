@@ -7,6 +7,7 @@ View terminalPage background=$back {
         // It has the keyboard after a press on it, and hears every key: Tab
         // and Esc mean something to the programs in it.
         Surface grid draw=commands, width=fill, height=fill, clip_contents=true, interactive=true, mouse_buttons=any,
+            accessibility_name="Terminal",
             on:pointer=GridPressed, on:hover=GridHovered, on:wheel=GridWheel, on:key=GridKey
         // Why the program ended, when that was no plain end, or never
         // started. One that ends plainly takes its pane with it.

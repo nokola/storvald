@@ -20,6 +20,8 @@ What changed in Storvald for the people who use it, newest first.
   **Working on**, Claude's questions as buttons. In a chat, Ctrl+V pastes a
   picture into your message, and the line under it says which Claude answers
   and how full its memory of the chat is.
+- **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
+  your files and Claude's replies, and presses what is on them.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets. Files save by themselves, and typing not saved yet survives a

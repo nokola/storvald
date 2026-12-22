@@ -58,18 +58,18 @@ View settingsPage .SlidingPage background=$back {
                 repeat zooms by $item.at {
                     Row zoomRow width=fill, spacing=4 {
                         Label partTitle text=$item.title, width=fill, font_size=13, font_color=$ink, valign=center
-                        Button smaller .ZoomStep, text="−", disabled=$item.is_smallest, on:activate=ZoomedOut
+                        Button smaller .ZoomStep, text="−", accessibility_name="Smaller", disabled=$item.is_smallest, on:activate=ZoomedOut
                         Button percent .ZoomStep, text=$item.percent, width=64, font_size=13, on:activate=ZoomReset
-                        Button larger .ZoomStep, text="+", disabled=$item.is_largest, on:activate=ZoomedIn
+                        Button larger .ZoomStep, text="+", accessibility_name="Larger", disabled=$item.is_largest, on:activate=ZoomedIn
                     }
                 }
                 gap 4
                 // How much one notch of the wheel zooms.
                 Row width=fill, spacing=4 {
                     Label wheelStepTitle text="Wheel step", width=fill, font_size=13, font_color=$ink, valign=center
-                    Button smallerStep .ZoomStep, text="−", on:activate=WheelStepLowered
+                    Button smallerStep .ZoomStep, text="−", accessibility_name="Smaller", on:activate=WheelStepLowered
                     Button wheelStep .ZoomStep, text="", width=64, font_size=13, on:activate=WheelStepReset
-                    Button largerStep .ZoomStep, text="+", on:activate=WheelStepRaised
+                    Button largerStep .ZoomStep, text="+", accessibility_name="Larger", on:activate=WheelStepRaised
                 }
             }
             // Why a setting could not be kept.

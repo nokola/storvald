@@ -14,6 +14,7 @@
 // next item that has to go: a new use fails to build, never warns.
 #![deny(deprecated)]
 
+pub mod access;
 pub mod anim;
 pub mod ast;
 pub mod atlas;
@@ -71,6 +72,7 @@ pub mod widget;
 pub mod written;
 pub mod zoom;
 
+pub use access::{AccessAsk, AccessCaret, AccessId, AccessLine, AccessNode, AccessPoint, AccessNumber, AccessPlace, AccessRole, AccessValue};
 pub use choice::{Choice, PickName};
 pub use document::{ReadText, TextReader};
 pub use syntax::{CodeColors, CodeWord, ColorInLine, ColorsInLine, LineState, Syntax};

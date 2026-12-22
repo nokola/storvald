@@ -144,7 +144,7 @@ no folder dialog, no sound, no setting it saves.
 | MP31 | A `Tabs` says when the picked tab is pressed again (`on:reselect=`) | <span style='color:lightgreen'>DONE</span> 2026-12-20 |
 | MP32 | Ctrl + wheel zooms what is under the mouse: text, the project tree, tabs, previews, terminals, chats, each kind at its own level | <span style='color:lightgreen'>DONE</span> 2026-12-22: [todo-zoom.md](todo-zoom.md) |
 | MP33 | The scroll bar of a strip of tabs lies at its top | <span style='color:lightgreen'>DONE</span> 2026-12-22: `scrollbar_side=` |
-| MP34 | A screen reader reads Storvald, and every program made with gogo | <span style='color:red'>TODO</span> asked 2026-12-22 (the user: "build accessibility with accessKit https://github.com/AccessKit/accesskit in gogo"): [todo-accessibility.md](todo-accessibility.md) |
+| MP34 | A screen reader reads Storvald, and every program made with gogo | <span style='color:orange'>PENDING</span> - a person with a screen reader (Narrator or NVDA; VoiceOver on a Mac). Built 2026-12-22 for Windows and macOS; asked 2026-12-22 (the user: "build accessibility with accessKit https://github.com/AccessKit/accesskit in gogo"): [todo-accessibility.md](todo-accessibility.md) |
 
 ## The points
 
@@ -1789,15 +1789,21 @@ use/read/maintain/write/understand, rust-y ergonomics".
 
 1. `pre-release` publishes without a Mac:
    [todo-updates.md](todo-updates.md) UP2.
+   - DONE 2026-12-22.
 2. Alt+Left and Alt+Right: [todo-gogo-tools.md](todo-gogo-tools.md) GT67.
+   - DONE 2026-12-22.
 3. Small bugs: GT57 (a cut text runs into its padding), CL62 (a shell at rest
    counts as at work), PF17 (what is left of the zoom's cost).
+   - DONE 2026-12-22.
 4. The chat: CL67 (which Claude, how full its memory is), CL66 (a picture
    pasted into a message).
+   - PENDING - the user's eyes. Built 2026-12-22.
 5. The docs of the word you are on, GT18: the design alone, for the user to
    read.
+   - PENDING - the user's answers to GQ1 to GQ4. Written 2026-12-22.
 6. Accessibility with AccessKit:
    [todo-accessibility.md](todo-accessibility.md).
+   - PENDING - a person with a screen reader. Built 2026-12-22.
 7. FanRust moves to this Storvald and goes on the OnePlus.
 8. The release build of Storvald (the user closed theirs).
 

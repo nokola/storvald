@@ -2803,6 +2803,31 @@ impl Runtime {
         None
     }
 
+    /// A number for the thing `node` shows, the same for as long as this
+    /// Runtime runs: in a `repeat`'s row, the row's key and where the node is
+    /// in the row, whichever of the pool's boxes the row has now.
+    pub(crate) fn lasting_id(&self, page: &Page, node: NodeId) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut id = std::hash::DefaultHasher::new();
+        let mut from: NodeId = node;
+        let mut at: NodeId = node;
+        while at != NO_NODE {
+            let parent: NodeId = page.declared_parent(at);
+            if let Some((_, slot)) = self.row_made_at(at) {
+                // A row's nodes are a copy of its template's, in its order.
+                (from.index() - at.index()).hash(&mut id);
+                match self.item_key_by_id(page, at) {
+                    Some(key) => key.hash(&mut id),
+                    None => slot.hash(&mut id),
+                }
+                from = parent;
+            }
+            at = parent;
+        }
+        from.index().hash(&mut id);
+        id.finish()
+    }
+
     /// The pool and the place in it of the row whose root is `node`.
     fn row_made_at(&self, node: NodeId) -> Option<(usize, u32)> {
         // A row's root is copied onto the end of the arena: each pool's
@@ -4577,7 +4602,7 @@ impl Runtime {
 
     /// A List's `select` mode: the word code wrote last, else the file's,
     /// else `one`.
-    fn select_mode<'p>(&self, page: &'p Page, list: NodeId) -> &'p str {
+    pub(crate) fn select_mode<'p>(&self, page: &'p Page, list: NodeId) -> &'p str {
         let written: Option<Value> = self.writes.iter().rev().find(|(n, p)| *n == list && p.key == PropKey::Select).map(|(_, p)| p.value);
         written.or_else(|| page.prop(list, PropKey::Select)).and_then(|v| v.word(page, PropKey::Select)).unwrap_or("one")
     }
@@ -6011,6 +6036,14 @@ impl Runtime {
         let editing: &crate::document::edit::Editing = self.document_sources.iter().find(|kept| kept.node == node)?.edit.as_deref()?;
         let [caret] = editing.text.carets() else { return None };
         (!editing.has_selection()).then(|| caret.head())
+    }
+
+    /// Where the caret added last to the Document `node`, which is typed in,
+    /// selects from, and where it is. `None` while it has not the keyboard.
+    pub(crate) fn newest_caret(&self, node: NodeId) -> Option<(SourceByte, SourceByte)> {
+        let editing: &crate::document::edit::Editing = self.document_sources.iter().find(|kept| kept.node == node)?.edit.as_deref()?;
+        let caret: gogo_edit::Caret = editing.text.newest_caret();
+        self.has(node, FOCUSED).then(|| (caret.anchor(), caret.head()))
     }
 
     /// Selects the text between `places` in the Document `node` and

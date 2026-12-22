@@ -68,7 +68,7 @@ View textPage background=surface, padding=16 {
             Toggle darkLook on:change=darkChanged
             Label text="Dark", font_color=text, valign=center
             // One of three in the room of one: the sample's letters.
-            DropDown textSize .Plain value=normal, valign=center, on:change=TextSizePicked {
+            DropDown textSize .Plain value=normal, accessibility_name="Text size", valign=center, on:change=TextSizePicked {
                 Radio small text="Small letters"
                 Radio normal text="Normal letters"
                 Radio large text="Large letters"

@@ -23,6 +23,18 @@ pub(crate) fn next_letter(text: &str, at: usize) -> usize {
     }
 }
 
+/// The letters of `text`, one after the other, as a caret goes over them.
+pub fn letters(text: &str) -> impl Iterator<Item = &str> {
+    let mut at: usize = 0;
+    std::iter::from_fn(move || {
+        let start: usize = at;
+        (start < text.len()).then(|| {
+            at = next_letter(text, start);
+            &text[start..at]
+        })
+    })
+}
+
 /// The start of the letter that ends at `at` (`next_letter`).
 pub(crate) fn letter_before(text: &str, at: usize) -> usize {
     let bytes: &[u8] = text.as_bytes();

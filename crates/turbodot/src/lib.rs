@@ -260,6 +260,13 @@
 // `turbodot::gogo`.
 extern crate self as turbodot;
 
+#[cfg(feature = "ui")]
+mod access;
+#[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos")))]
+mod access_kit;
+#[cfg(all(feature = "window", not(all(feature = "accessibility", any(target_os = "windows", target_os = "macos")))))]
+#[path = "access_kit/none.rs"]
+mod access_kit;
 #[cfg(feature = "ads")]
 mod ads;
 pub mod alloc_count;

@@ -15,6 +15,7 @@
 //!
 //! One file's tests: `cargo test -p gogo-ui --test suite touch_margin::`.
 
+mod access;
 mod actions_and_anims;
 mod ad_banner;
 mod anim_lanes;

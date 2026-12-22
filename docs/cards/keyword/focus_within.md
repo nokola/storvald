@@ -7,9 +7,7 @@ focus lights it, a tap into a descendant parks silently.
 
 ```gogo
 // controller settings menu: D-pad up/down moves between rows, left/right
-// drives the slider INSIDE the row — the whole row highlights. The
-// accessibility_name gives a screen reader what the visual label gives
-// your eyes (see the Accessibility card).
+// drives the slider INSIDE the row — the whole row highlights.
 style SettingsRow padding=8, corner_radius=4 {
     transition duration=0.08
     when focus_within background=#FFFFFF1E
@@ -18,13 +16,13 @@ Column spacing=2 {
     Panel musicRow .SettingsRow {
         Row spacing=12 {
             Label text="Music volume", width=fill
-            Slider music value=40, min=0, max=100, width=160, valign=center, accessibility_name="Music volume"
+            Slider music value=40, min=0, max=100, width=160, valign=center
         }
     }
     Panel sfxRow .SettingsRow {
         Row spacing=12 {
             Label text="Effects volume", width=fill
-            Slider sfx value=70, min=0, max=100, width=160, valign=center, accessibility_name="Effects volume"
+            Slider sfx value=70, min=0, max=100, width=160, valign=center
         }
     }
 }

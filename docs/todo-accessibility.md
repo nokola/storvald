@@ -34,12 +34,53 @@ sub-line.
 | id | What the person gets | Status |
 |---|---|---|
 | AX1 | The design: roles, names, ids, what sends an update and when | <span style='color:lightgreen'>DONE</span> 2026-12-22 (Claude), below |
-| AX2 | gogo says what a page holds: a tree of named controls with their states (`gogo_ui::access`) | <span style='color:red'>TODO</span>, build step 1 |
-| AX3 | What a reader asks is done as a key or a click does it | <span style='color:red'>TODO</span>, build step 2 |
-| AX4 | TurboDot joins the pages of a window, and says only what changed | <span style='color:red'>TODO</span>, build step 3 |
-| AX5 | A window answers a reader on Windows and on a Mac | <span style='color:red'>TODO</span>, build step 4; READER |
-| AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:red'>TODO</span>, build step 5 |
+| AX2 | gogo says what a page holds: a tree of named controls with their states (`gogo_ui::access`) | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 1 |
+| AX3 | What a reader asks is done as a key or a click does it | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 2 |
+| AX4 | TurboDot joins the pages of a window, and says only what changed | <span style='color:lightgreen'>DONE</span> 2026-12-22, build step 3 |
+| AX5 | A window answers a reader on Windows and on a Mac | <span style='color:orange'>PENDING</span> - a person with Narrator or NVDA, and VoiceOver on a Mac; built 2026-12-22, build step 4; READER |
+| AX6 | Text: a field's caret and lines, a Document's headings and links; the docs | <span style='color:orange'>PENDING</span> - the same person's ears; built 2026-12-22, build step 5; READER |
 | AX7 | Linux, Android, live announcements, layers that cover all | <span style='color:orange'>LATER</span> |
+| AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:red'>TODO</span>, found 2026-12-22 |
+
+## Built
+
+- AX2 and AX3 (2026-12-22): `crates/gogo-ui/src/access.rs` (`read_page`),
+  `crates/gogo-ui/src/input/access.rs` (`Input::carry_out_ask`), checks in
+  `crates/gogo-ui/tests/access.rs`. An id is a hash of the row's key and the
+  place in the row (`Runtime::lasting_id`), not the bits of part 4 below.
+- AX4 (2026-12-22): `crates/turbodot/src/access.rs` (`pages_to_read`,
+  `Program::access_outline`, `Program::carry_out_ask`). A page in any box is
+  read, not only one in a `ChildPage`: Storvald's panes hold theirs in a
+  `Layers`.
+- AX5 (2026-12-22): `crates/turbodot/src/access_kit.rs` behind the cargo
+  feature `accessibility`; where AccessKit does not reach,
+  `access_kit/none.rs`. AccessKit's own `accesskit_consumer` checks each tree in
+  the tests. `scripts/access-check.ps1` reads a running example through
+  Windows' UI Automation and presses, slides and picks: all well on
+  2026-12-22, its tree there 10 to 24 ms after the first question.
+  - Cost with nobody reading: 0.05 ms of a start, since a thread of its own
+    loads Windows' part (3 ms before). No count of `perf/` changed.
+  - Nothing asked by itself on this PC in the starts looked at: `asked` was in
+    no log.
+- AX6 (2026-12-22): `crates/gogo-ui/src/access/text.rs`. A field: its lines
+  and its caret, moved and typed at by the reader. A Document: its blocks in
+  view, a task as its Check, links with their address. A Label's links.
+  - Differs from part 7 below: a `Run` is told as a link too, and a reader
+    presses it.
+- A widget that is switched with a word on each side (`On | Off`) is told by
+  the word it stands on: Storvald's stands at 0 for On, and a reader said
+  "off".
+- Rows are told in the order they show: their boxes are in the order they were
+  made (found with Storvald's own tree).
+- Storvald's controls each have a name; the check is
+  `every_control_has_a_name` (`crates/storvald/tests/chat.rs`).
+
+Not built, to say when somebody needs it:
+
+- Where each letter is: a magnifier that follows the caret needs it.
+- A terminal's text: it is one box named "Terminal".
+- The rows and lines out of view, before a scroll.
+- Closing a tab by the reader's own command; its "Close" button is there.
 
 ## The design (AX1)
 

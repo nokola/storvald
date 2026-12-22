@@ -17,7 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gogo_ui::page::{NO_STR, PropKey, Value};
-use gogo_ui::ImageKey;
+use gogo_ui::access::AccessAsk;
+use gogo_ui::{ImageKey, NodeId};
 use gogo_ui::{Buttons, Draw, Event, EventKind, EventList, MOUSE_ID, Mods, Page, Phase, PointPx, RectEpx, Tool, Touch};
 use gogo_wgpu::UiRenderer;
 use winit::application::ApplicationHandler;
@@ -26,6 +27,7 @@ use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScroll
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+use crate::access_kit::WindowReader;
 // The pages' platform bundle (insets, screen, locale).
 use crate::app::App;
 use crate::pages::PagePlatform;
@@ -848,6 +850,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// another thread (`Cx::waker`) ends an idle wait, and so does the
     /// GPU's thread when it is done (`spawn_gpu_thread`).
     wake: Waker,
+    /// The window's screen reader. `None`: the system has none TurboDot
+    /// reaches, or the run is a scripted one.
+    reader: Option<WindowReader>,
     /// The four-finger tap, one door of the developer's switch
     /// (`Hooks::debug_switch`).
     four_finger: four_finger::FourFingerTap,
@@ -953,6 +958,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             idle_piece_at: None,
             redrawn_at: Instant::now(),
             wake: Waker::default(),
+            reader: None,
             four_finger: four_finger::FourFingerTap::default(),
             device_asks: DeviceAsks::default(),
             #[cfg(all(feature = "sound", not(target_os = "android")))]
@@ -1001,6 +1007,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // First of the work: the driver's slow start runs while the
         // window is made.
         self.start_gpu_before_window();
+        if self.options.shot.is_none() {
+            WindowReader::warm_up();
+        }
         let waker: Waker = self.wake.clone();
         self.ui.program.on_page_file_saved(move || waker.wake());
         let waker: Waker = self.wake.clone();
@@ -2356,7 +2365,30 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.ui.sync_edit_bar(screen, px_per_epx);
         let pages_frame: FramePart = part_since(pages_frame_start, pages_frame_allocs_at);
         title_bar::note_place(&self.ui.program);
+        self.tell_reader();
         UiFrame { px_per_epx, is_animating, app, pages_frame, ui_start, ui_allocs_at }
+    }
+
+    /// Tells the window's screen reader what this frame changed.
+    fn tell_reader(&mut self) {
+        let Some(reader) = &mut self.reader else { return };
+        if reader.tell(&self.ui.program, &self.options.title) {
+            self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+        }
+    }
+
+    /// Does what the window's screen reader asked since the last frame.
+    fn carry_out_readers_asks(&mut self) {
+        let Some(reader) = &mut self.reader else { return };
+        let asks: Vec<(PageId, NodeId, AccessAsk)> = reader.take_asks(&self.ui.program);
+        if asks.is_empty() {
+            return;
+        }
+        for (id, node, ask) in &asks {
+            self.ui.program.carry_out_ask(*id, *node, ask);
+        }
+        self.after_program_input();
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
     }
 
     /// One frame drawn on the CPU and copied into the window, while the
@@ -2725,6 +2757,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.carry_out_asks();
             }
         }
+        self.carry_out_readers_asks();
         // The device's answers to the pages that asked.
         self.device_asks.hand_answers(&*self.device, &mut self.ui.program, &platform_events);
         // The second frame: the GPU's, or the CPU's on a PC whose GPU
@@ -3303,6 +3336,10 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             if !(self.ui.program.has_title_bar() && title_bar::take_title_bar_off(&window)) {
                 self.ui.program.keep_systems_title_bar();
             }
+            // Before `window_color::fill` (`WindowReader::new` says why).
+            if self.options.shot.is_none() {
+                self.reader = WindowReader::new(event_loop, &window, self.wake.clone());
+            }
             #[cfg(target_os = "windows")]
             {
                 self.opens_maximized = self.window_place.as_ref().is_some_and(|place| place.is_maximized());
@@ -3442,6 +3479,9 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            reader.window_event(window, &event);
+        }
         // An input of this event carries this moment's time.
         self.stamp_clock();
         // Nothing sits between winit and the pages; every event reaches

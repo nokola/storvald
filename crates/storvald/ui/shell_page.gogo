@@ -32,7 +32,7 @@ View shellPage background=$space {
                 template Tab $title="" {
                     Row spacing=8, padding=10, padding_left=14 {
                         Label title text=$title, font_size=13, font_color=$ink, valign=center
-                        Button close .TabClose visibility=space_only, valign=center, on:activate=TabClosed {
+                        Button close .TabClose visibility=space_only, valign=center, accessibility_name="Close", on:activate=TabClosed {
                             Image cross source="res://assets/icons/close.svg", width=16, height=16
                         }
                     }
@@ -87,15 +87,15 @@ View shellPage background=$space {
                 }
             }
             Row windowButtons height=fill {
-                Button minimize .WindowButton, on:activate=Minimized {
+                Button minimize .WindowButton, accessibility_name="Minimize", on:activate=Minimized {
                     Image source="res://assets/icons/window-minimize.svg", width=16, height=16, halign=center, valign=center
                 }
-                Button maximize .WindowButton, on:activate=MaximizedOrRestored {
+                Button maximize .WindowButton, accessibility_name="Maximize", on:activate=MaximizedOrRestored {
                     Image maximizeSign source="res://assets/icons/window-maximize.svg", width=16, height=16, halign=center, valign=center
                     // While the window is as large as its screen.
                     Image restoreSign source="res://assets/icons/window-restore.svg", width=16, height=16, halign=center, valign=center, visibility=gone
                 }
-                Button closeWindow .WindowClose, on:activate=WindowClosed {
+                Button closeWindow .WindowClose, accessibility_name="Close the window", on:activate=WindowClosed {
                     Image source="res://assets/icons/window-close.svg", width=16, height=16, halign=center, valign=center
                 }
             }

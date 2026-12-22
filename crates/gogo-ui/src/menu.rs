@@ -244,6 +244,12 @@ impl Runtime {
         self.menu.as_ref().filter(|menu| menu.is_shown).map(|menu| (menu.menu, menu.at))
     }
 
+    /// The item of the open Menu that Enter takes, or the Menu itself while
+    /// Enter takes none. `None` with no Menu open.
+    pub(crate) fn menu_current(&self) -> Option<NodeId> {
+        self.menu.as_ref().filter(|menu| menu.is_shown).map(|menu| if menu.current == NO_NODE { menu.menu } else { menu.current })
+    }
+
     /// The node `node`'s line is written in, as `Page::written_in` says, in
     /// the row the Menu was opened on.
     pub fn written_in(&self, page: &Page, node: impl NodeName) -> NodeId {

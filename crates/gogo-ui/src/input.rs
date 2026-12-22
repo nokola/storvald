@@ -22,6 +22,7 @@
 //! hovers): the box under the cursor and EVERY ancestor light, and a
 //! press holds the hovered look until release. Coordinates are epx.
 
+mod access;
 mod menu;
 
 use crate::prop;
@@ -1301,7 +1302,7 @@ fn word_at(text: &str, index: usize) -> (usize, usize) {
 }
 
 /// The field's text as shown: the last code write, else the file's word.
-fn input_text<'a>(page: &'a Page, rt: &Runtime, node: NodeId) -> &'a str {
+pub(crate) fn input_text<'a>(page: &'a Page, rt: &Runtime, node: NodeId) -> &'a str {
     match text_value(page, rt, node) {
         Value::VText { text, .. } => page.str(text),
         _ => "",
@@ -1873,7 +1874,7 @@ fn is_closable(page: &Page, tab: NodeId) -> bool {
 /// The List a row belongs to — the selection owner a tap reports to.
 /// Declared on purpose: the List that WROTE the row owns its selection,
 /// wherever a seat moves the row. A pane's tab belongs to its Dock.
-fn list_ancestor(page: &Page, node: NodeId) -> Option<NodeId> {
+pub(crate) fn list_ancestor(page: &Page, node: NodeId) -> Option<NodeId> {
     let mut n = page.declared_parent(node);
     while n != NO_NODE {
         if page.nodes[n].kind.holds_rows() || page.nodes[n].kind == Kind::Dock {
@@ -2395,7 +2396,7 @@ fn behavior_at(page: &Page, node: NodeId) -> Option<u32> {
 /// overrides the contract's baked numbers, as the addon's slider_behavior
 /// read the live params. Needed because the rows are pooled slots: one
 /// declared widget serves every filter's range.
-fn live_behavior(page: &Page, res: &Resolved, bi: u32) -> Behavior_ {
+pub(crate) fn live_behavior(page: &Page, res: &Resolved, bi: u32) -> Behavior_ {
     let mut b = page.behaviors[bi as usize];
     if let Some(v) = res.num(page, b.root, PropKey::Min) {
         b.min = v;
@@ -2419,7 +2420,7 @@ fn b_snap(b: &Behavior_, v: f32) -> f32 {
 
 /// A behavior slider's value as shown: a this-frame write, the resolved
 /// prop, or the baked build-time value before any write lands.
-fn b_value_of(rt: &Runtime, res: &Resolved, page: &Page, b: &Behavior_) -> f32 {
+pub(crate) fn b_value_of(rt: &Runtime, res: &Resolved, page: &Page, b: &Behavior_) -> f32 {
     let raw = rt.writes.iter().find(|(n, w)| *n == b.root && w.key == PropKey::Value).and_then(|(_, w)| if let Value::VNum(v) = w.value { Some(v) } else { None }).or_else(|| res.num(page, b.root, PropKey::Value)).unwrap_or(b.rest);
     b_snap(b, raw)
 }
@@ -2427,7 +2428,7 @@ fn b_value_of(rt: &Runtime, res: &Resolved, page: &Page, b: &Behavior_) -> f32 {
 /// A Toggle's current side, a this-frame write included (the tap
 /// path's derivation): the value when one was ever written, else the
 /// `selected` bit.
-fn toggle_on(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> bool {
+pub(crate) fn toggle_on(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> bool {
     if rt.writes.iter().any(|(n, w)| *n == node && w.key == PropKey::Value) {
         value_of(rt, res, page, node) >= 0.5
     } else {
@@ -2437,7 +2438,7 @@ fn toggle_on(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> bool {
 
 /// The value as shown: a write this frame (not yet resolved) or the
 /// resolved one, quantized either way.
-fn value_of(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> f32 {
+pub(crate) fn value_of(rt: &Runtime, res: &Resolved, page: &Page, node: NodeId) -> f32 {
     let raw = rt.writes.iter().find(|(n, w)| *n == node && w.key == PropKey::Value).and_then(|(_, w)| if let Value::VNum(v) = w.value { Some(v) } else { None }).or_else(|| res.num(page, node, PropKey::Value)).unwrap_or(0.0);
     res.snap_slider(page, node, raw)
 }

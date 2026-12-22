@@ -28,13 +28,13 @@ View projectPage background=$back {
                 }
                 Layers closeRoom visibility=$close_button, valign=center {
                     Layers savedRoom visibility=$saved {
-                        Button close .TabClose visibility=space_only, on:activate=PaneClosed {
+                        Button close .TabClose visibility=space_only, accessibility_name="Close", on:activate=PaneClosed {
                             Image cross source="res://assets/icons/close.svg", width=16, height=16
                         }
                     }
                     Layers notSavedRoom visibility=$not_saved {
                         Image dot source="res://assets/icons/not-saved.svg", width=16, height=16, halign=center, valign=center
-                        Button closeNotSaved .TabClose visibility=space_only, on:activate=PaneClosed {
+                        Button closeNotSaved .TabClose visibility=space_only, accessibility_name="Close, not saved", on:activate=PaneClosed {
                             Image notSavedCross source="res://assets/icons/close.svg", width=16, height=16
                         }
                     }

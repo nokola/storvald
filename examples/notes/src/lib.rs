@@ -880,6 +880,31 @@ mod tests {
         assert_eq!(program.ui().rows(HOME.notes).len(), 0, "home page wrote its list again");
     }
 
+    /// A screen reader reads what a person sees: the page with its child page
+    /// in place, and under a dialog the dialog alone. What it presses, the
+    /// page hears as a tap.
+    ///
+    /// Red when a reader goes on reading the page a dialog covers.
+    #[test]
+    fn a_reader_reads_and_presses_what_shows() {
+        use turbodot::gogo::access::AccessAsk;
+        let press = |program: &mut Program<AppState>, words: &str| {
+            let (page, node) = program.access_nodes().into_iter().find(|(_, node)| node.name == words).unwrap_or_else(|| panic!("{words:?} in\n{}", program.access_outline()));
+            program.carry_out_ask(page, node.node, &AccessAsk::Press);
+            let_the_slides_end(program);
+        };
+        let mut program: Program<AppState> = started(AppState { notes: vec!["Buy milk".to_string()], ..AppState::default() });
+        // The last page is the toast's layer, which says nothing now.
+        let home: &str = "Page\n  Text \"Notes\"\n  PickList\n    PickRow \"Buy milk\" 1 of 1\n  Button \"Add note\"\n  Button \"Settings\"\n  Button \"Drop all\"\n  Button \"Paper\"\n  Check \"More\" off\n  ChildPage\n    Page\n      Text \"1 notes\"\n      Button \"Add sample\"\nPage\n";
+        assert_eq!(program.access_outline(), home);
+        press(&mut program, "Drop all");
+        assert_eq!(program.access_outline(), "Page\n  Text \"Drop every note?\"\n  Button \"Drop all\"\n  Button \"Keep\"\nPage\n");
+        press(&mut program, "Keep");
+        assert_eq!(program.access_outline(), home);
+        press(&mut program, "Add sample");
+        assert_eq!(program.app().notes.len(), 2);
+    }
+
     /// Page opened in place of another: that one leaves unasked, and
     /// back from the new page shows the page under both.
     ///

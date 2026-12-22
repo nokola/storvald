@@ -2020,6 +2020,10 @@ What stands out:
       text, a picture and an `aspect=` are read as they are written. The
       second stays: it is the price of `zoom=`, 0.14 % of a scroll step. To
       compare with the next push's run.
+    - GitHub's run of `5d53d29` (2026-12-22): a scroll step 3,360,526, a
+      splitter's drag 7,692,716, a list page's second first frame 8,294,447. A
+      third of what was left is gone, and no count went up. Against `4199972`:
+      +0.23 %, +0.57 %, +0.43 %. Nothing more to repair.
 
 ## Verified clean
 

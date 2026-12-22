@@ -1703,7 +1703,7 @@ impl<A: App> Program<A> {
     }
 
     /// The drawn page a `Menu` is open on.
-    fn page_with_menu(&self) -> Option<PageId> {
+    pub(crate) fn page_with_menu(&self) -> Option<PageId> {
         self.stack.order.iter().copied().find(|id| self.stack.get(*id).runtime.is_menu_open())
     }
 
@@ -1952,7 +1952,7 @@ impl<A: App> Program<A> {
     /// button that opened the dialog once that is gone.
     #[cold]
     #[inline(never)]
-    fn take_focus_from_the_rest(&mut self, id: PageId) {
+    pub(crate) fn take_focus_from_the_rest(&mut self, id: PageId) {
         let outermost = |program: &Program<A>, page: PageId| std::iter::successors(Some(page), |page| program.parent_of[page.index()].map(|(parent, _)| parent)).last();
         let of_press: Option<PageId> = outermost(self, id);
         for place in 0..self.stack.order.len() {
@@ -2066,7 +2066,7 @@ impl<A: App> Program<A> {
     }
 
     /// True for page on its way out, and for a child page of one.
-    fn is_leaving(&self, id: PageId) -> bool {
+    pub(crate) fn is_leaving(&self, id: PageId) -> bool {
         let mut page: PageId = id;
         loop {
             if self.on_their_way.iter().any(|moving| moving.page == page && moving.way == Way::Leaves) {
@@ -2208,7 +2208,7 @@ impl<A: App> Program<A> {
 
     /// True for a child page whose box is not drawn, and for a child
     /// page of one, however deep: nobody sees it.
-    fn is_in_hidden_box(&self, id: PageId) -> bool {
+    pub(crate) fn is_in_hidden_box(&self, id: PageId) -> bool {
         let mut page: PageId = id;
         loop {
             if is_set(&self.is_box_hidden, page) {
@@ -2589,7 +2589,7 @@ impl<A: App> Program<A> {
 
     /// Child page shown in box `node` of page `parent`: not one the box
     /// keeps asleep, nor one another page was opened over.
-    fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
+    pub(crate) fn child_at(&self, parent: PageId, node: NodeId) -> Option<PageId> {
         self.child_order.iter().copied().find(|id| self.parent_of[id.index()] == Some((parent, node)) && !is_set(&self.is_asleep, *id) && !is_set(&self.is_passed, *id))
     }
 
@@ -4160,7 +4160,7 @@ impl<A: App> Program<A> {
     }
 
     /// Hands a page its events, then does what page asked for.
-    fn hand_events(&mut self, id: PageId, events: &[Event]) {
+    pub(crate) fn hand_events(&mut self, id: PageId, events: &[Event]) {
         for event in events {
             self.call(id, |page, host| page.handle(host, event));
         }

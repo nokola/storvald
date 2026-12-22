@@ -3098,7 +3098,6 @@ pub const UNREAD_BY_DESIGN: &[(PropKey, &str)] = &[
     (PropKey::Loading, "host-read: `loading=lazy` asks the host to decode that image off the frame, starting at its first draw; it draws empty until the pixels land"),
     (PropKey::Release, "read at compile into the build's `RELEASE_UNUSED` list (`Images::release_lines`); the host frees those pictures when no live page names them"),
     (PropKey::TouchTarget, "accepted: `touch_target=off` silences the 44-epx finger-target lint; the lint is not built here yet (GP41), and hit testing always uses the node's own rect"),
-    (PropKey::AccessibilityName, "host-read: no screen-reader bridge here yet"),
     (PropKey::Automatic, "read at compile into `Node.auto`, not as a prop"),
     (PropKey::SeatOf, "read at resolve through `Resolved.seat`, not as a prop"),
     (PropKey::Areas, "read at compile: `Compiler::grid_areas` expands it into `row { }` structure before the node builds"),
@@ -4670,7 +4669,7 @@ mod tests {
     /// drop.
     #[test]
     fn every_prop_key_is_read() {
-        let readers = [include_str!("layout.rs"), include_str!("draw.rs"), include_str!("runtime.rs"), include_str!("input.rs"), include_str!("anim.rs"), include_str!("compile.rs"), include_str!("placement.rs")];
+        let readers = [include_str!("layout.rs"), include_str!("draw.rs"), include_str!("runtime.rs"), include_str!("input.rs"), include_str!("anim.rs"), include_str!("compile.rs"), include_str!("placement.rs"), include_str!("access.rs")];
         let mut unread: Vec<&str> = Vec::new();
         let mut homeless: Vec<&str> = Vec::new();
         for (word, key) in WORDS {

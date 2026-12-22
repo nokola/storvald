@@ -1043,3 +1043,43 @@ fn a_chat_zooms_whole() {
     let larger: RectEpx = place_of(&program, &session, CHAT.send);
     assert!((larger.h.0 - send.h.0 * level).abs() < 0.01 && larger.w > send.w, "{larger:?} for {send:?}");
 }
+
+/// Every control of the pages has words a screen reader can say: the window's
+/// own buttons, a tab's, a terminal, a chat, an open file, Home and settings.
+///
+/// Red when a button with a picture alone has no `accessibility_name=`: a
+/// reader says "button", and nobody knows which.
+#[test]
+fn every_control_has_a_name() {
+    use turbodot::gogo::AccessRole;
+    let named = |program: &Program<AppState>, page: &str| {
+        // A switch with no words before it says "On" alone.
+        let nameless: Vec<AccessRole> = program.access_nodes().into_iter().filter(|(_, node)| node.name.is_empty() && matches!(node.role, AccessRole::Button | AccessRole::Check | AccessRole::Switch | AccessRole::Radio | AccessRole::Slider | AccessRole::Field | AccessRole::DropDown | AccessRole::Tab | AccessRole::MenuItem | AccessRole::TreeRow | AccessRole::PickRow | AccessRole::Drawing)).map(|(_, node)| node.role).collect();
+        assert_eq!(nameless, [], "{page}\n{}", program.access_outline());
+    };
+    let place: Place = Place::new("access", &["main.rs", "README.md"]);
+    std::fs::write(place.folder.join("look.gogo"), "View look {\n    Label text=\"Hi\"\n}\n").expect("the file can be written");
+    let mut program: Program<AppState> = place.start_and_look();
+    named(&program, "a project");
+    start_session(&mut program, "Terminal work");
+    named(&program, "a terminal");
+    let rows: Vec<String> = program.access_nodes().into_iter().filter(|(_, node)| node.role == AccessRole::TreeRow).map(|(_, node)| node.name).collect();
+    let at = |start: &str| rows.iter().position(|row| row.starts_with(start)).unwrap_or_else(|| panic!("{start}: {rows:?}"));
+    assert_eq!(at("Terminal work") + 1, at("Earlier"), "in the order they show: {rows:?}");
+    start_session_by(&mut program, &RowKey::NewSession, "Chat work");
+    named(&program, "a chat");
+    for file in ["main.rs", "README.md", "look.gogo"] {
+        tap(&mut program, &RowKey::File(file.to_string()));
+        until(&mut program, |program| program.access_outline().contains(&format!("Pane \"{file}\"")));
+        named(&program, file);
+    }
+    let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    tap_at(&mut program, home);
+    named(&program, "Home");
+    let settings: NodeId = storvald::ui::home_page::NAMES.settings;
+    let rect: RectEpx = content(&program).layout().expect("laid out").rect(settings);
+    tap_at(&mut program, rect.center());
+    until(&mut program, |program| program.access_outline().contains("\"Updates\""));
+    named(&program, "Settings");
+    assert!(program.access_outline().contains("Switch \""), "{}", program.access_outline());
+}

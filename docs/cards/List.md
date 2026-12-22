@@ -105,9 +105,8 @@ List bag select=one {
   present item are **inert** — they render nothing, error nothing, and read
   back until the item arrives (select-then-load) or you reassign. Invalid
   writes are refused whole (G9104); the last good selection stays.
-- **Screen readers hear nothing yet**: gogo hands nothing to the
-  platform's accessibility tree, so a reader gets no list, no item count
-  and no row selection. See the Accessibility card.
+- **A screen reader** hears each row's words, its place among all the rows
+  ("3 of 40"), and whether it is selected. See the Accessibility card.
 
 Items arrive through the repeat's node, as always:
 `rt.set_items(&mut page, tasks, &items)` — reconcile keeps selection by key

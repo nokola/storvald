@@ -339,13 +339,12 @@ and indicates on any focus — the caret is coming.
 What gogo does today: buttons, checks, radios and toggles show a focus
 ring when focus arrives by key, Tab walks the page, the arrow keys step a
 focused Slider, and `when focused` / `when focus_within` restyle both
-(previous recipe). What it does not do yet: gogo hands nothing to a screen
-reader.
+(previous recipe). On Windows and macOS a screen reader reads a TurboDot
+program's pages and uses them.
 
-Write `accessibility_name` now wherever a control has no text of its own —
-an icon-only button, or a slider whose caption is a separate `Label`. The
-compiler accepts the word and keeps it on the node, where a host program
-can read it for a screen-reader bridge of its own:
+A control is named by its words, or by the Label right before it: the slider
+below is "Music volume". Write `accessibility_name=` where there are none, on
+a button with a picture alone:
 
 ```gogo
 style SettingsRow padding=8, corner_radius=4 {
@@ -356,17 +355,20 @@ Column spacing=2 {
     Panel musicRow .SettingsRow {
         Row spacing=12 {
             Label text="Music volume", width=fill
-            Slider music value=40, min=0, max=100, width=160, valign=center, accessibility_name="Music volume"
+            Slider music value=40, min=0, max=100, width=160, valign=center
         }
     }
     Panel muteRow .SettingsRow {
         Row spacing=12 {
             Label text="Mute effects", width=fill
-            Toggle muteToggle accessibility_name="Mute effects"
+            Toggle muteToggle
         }
     }
+    Button undo 44x44, text="↶", accessibility_name="Undo"
 }
 ```
+
+Print `program.access_outline()` to see what a reader gets.
 
 Two more things are yours for now. Keep every control a finger must hit at
 least 44 epx on a side. And when you replace the focus default (`when

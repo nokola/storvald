@@ -67,7 +67,7 @@ View filePage background=$back {
                         Label findCount text="", width=fill, font_size=12, font_color=$dim, valign=center
                         Button findBack .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=FindBack
                         Button findNext .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=FindNext
-                        Button findClose .TabClose, text="x", valign=center, on:activate=FindClosed
+                        Button findClose .TabClose, text="x", accessibility_name="Close", valign=center, on:activate=FindClosed
                     }
                     // Ctrl+H, under the words looked for: Enter or "Replace"
                     // puts these in the place of the one selected and goes to
@@ -96,6 +96,7 @@ View filePage background=$back {
                         // held (`src/file_page/names.rs`).
                         Document code width=fill, height=fill, padding=16, font="res://assets/Roboto Mono Regular.ttf",
                             font_size=13, font_color=$ink, line_numbers=true, editable=true, scroll_past_end=true,
+                            accessibility_name="Text of the file",
                             visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft,
                             on:run_activate=NamePressed, on:zoom=TextZoomed
                         // Over a Markdown file, at its right: "Edit" shows it as

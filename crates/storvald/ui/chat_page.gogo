@@ -23,6 +23,7 @@ View chatPage background=$back {
     Column chat width=fill, height=fill, on:zoom=ChatZoomed {
         Layers width=fill, height=fill {
             Document talk width=fill, height=fill, padding=16, font_size=14, font_color=$ink, text_theme=ChatText,
+                accessibility_name="Chat",
                 on:run_activate=LinkPressed
             Label nothingSaid text="What do you want to make or change?",
                 halign=center, valign=center, font_size=14, font_color=$dim, visibility=gone

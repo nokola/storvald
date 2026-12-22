@@ -369,8 +369,9 @@ impl Input { pub fn touch(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>
   (`Key::PickColorHint`); `Runtime::set_key` takes it and nothing else, so a
   key no page declares does not compile. `set_text` is the other write — a
   literal, never translated.
-- No accessibility tree (G10 LATER). The arena has everything one needs
-  (kinds, names, rects, text) — it is a walk, not a redesign.
+- The accessibility tree is a walk over the arena, made when a host asks
+  (`access::read_page`): kinds, names, rects and text are all there. TurboDot
+  hands it to Windows and macOS (`accessibility`, a cargo feature).
 
 ## 6. Diagnostics
 

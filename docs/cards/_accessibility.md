@@ -1,7 +1,7 @@
 # Accessibility
 
-What gogo does today for a keyboard user, what it does not do yet, and the
-two things an author adds.
+What gogo does today for a person who uses the keyboard or a screen reader,
+what it does not do yet, and the two things an author adds.
 
 ## What works today
 
@@ -22,14 +22,18 @@ two things an author adds.
 - **Lists have a keyboard cursor** — the arrows walk the rows, Enter
   selects and activates, and a List scrolls just enough to keep the
   focused row in view.
+- **A screen reader reads the page and uses it**, on Windows and macOS, in a
+  program on TurboDot: each control with its name, its state and its value,
+  each row with its place in the list, a Document's headings and links, a
+  field's lines and caret. What it presses, your handlers hear as a tap.
 
 ## What is not there yet
 
-- **No screen-reader bridge.** gogo hands nothing to the platform's
-  accessibility tree: a reader does not hear roles, values or names. The
-  page holds everything such a bridge needs (kinds, names, rects, text),
-  and `accessibility_name=` is kept on the node for the host program to
-  read.
+- **No screen reader on Linux and Android.**
+- **A long text is read as far as it shows.** Of a Document and a List a
+  reader gets what is in view and a little around it; it reads on after a
+  scroll.
+- **What comes by itself is not said**: a toast, a reply that grows.
 - **No reduce-motion switch** and no speed setting for animations.
 - **No lint for small touch targets.** `touch_target=off` is accepted and
   nothing warns. A small control gets a finger's room with
@@ -38,8 +42,23 @@ two things an author adds.
 
 ## What you add
 
-**1. A name where there is no text.** An icon-only control is a mystery
-to a reader — name it now, so the name is there when a bridge is:
+**1. A name where there are no words.** A reader calls a control by the first
+of these it finds:
+
+1. its `accessibility_name=`;
+2. its `text=`;
+3. the words of the Labels in it: a row of a list, a button with a picture
+   and a Label;
+4. for a Slider, a Toggle, a Check, a DropDown and an Input, the words right
+   before it in its Row or Column; for a Toggle and a Check with none there,
+   the Label right after it;
+5. an Input's `placeholder_text=`.
+
+For a widget with a `behavior`, 4 comes before 3: the words in it say where it
+stands. One with two words in it, `On | Off`, is read by the word it stands
+on.
+
+So a button with a picture alone needs a name:
 
 ```gogo
 Row spacing=8 {
@@ -48,10 +67,12 @@ Row spacing=8 {
 }
 ```
 
-A control whose visual label is a SEPARATE node needs the same — the
-caption names it for eyes, `accessibility_name` names it for readers.
 The name takes a translation key like any displayed string
-(`accessibility_name="Undo"/undoKey`).
+(`accessibility_name="Undo"/undoKey`). A picture is read only when it has a
+name.
+
+To see what a reader gets, print `program.access_outline()`: a button
+without a name is a line `Button`.
 
 **2. Keep an indicator when you restyle focus.** Replacing the default
 ring is fine — replacing it with nothing strands keyboard users. Make
@@ -69,8 +90,9 @@ Button startButton .MenuEntry text="Start"
 
 ## Worked example — a game settings menu
 
-Rows highlight while a control inside them has key focus (`focus_within`),
-and the sliders and the toggle carry names for a reader:
+Rows highlight while a control inside them has key focus (`focus_within`). A
+reader calls the slider "Music volume" and the toggle "Mute effects", by the
+Labels before them:
 
 ```gogo
 style SettingsRow padding=8, corner_radius=4 {
@@ -81,13 +103,13 @@ Column spacing=2 {
     Panel musicRow .SettingsRow {
         Row spacing=12 {
             Label text="Music volume", width=fill
-            Slider music value=40, min=0, max=100, width=160, valign=center, accessibility_name="Music volume"
+            Slider music value=40, min=0, max=100, width=160, valign=center
         }
     }
     Panel muteRow .SettingsRow {
         Row spacing=12 {
             Label text="Mute effects", width=fill
-            Toggle muteToggle accessibility_name="Mute effects"
+            Toggle muteToggle
         }
     }
 }
