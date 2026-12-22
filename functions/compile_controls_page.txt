@@ -1,4 +1,4 @@
-# `compile_controls_page` at commit e000682514c055a29646f8d0d45e27b6c8c73ea2: instructions by function, 3255983 in all.
+# `compile_controls_page` at commit 149191e8bf2f968f8ccf2169b1b3df191ca2844b: instructions by function, 3255983 in all.
 # A function's own code only: what it calls is counted at the called function.
 286359 _int_malloc
 269089 __memcpy_avx_unaligned_erms
