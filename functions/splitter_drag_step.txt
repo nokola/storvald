@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 5f68ec1a7a2e8c93e7f3a7dd25b0f969bd159a91: instructions by function, 7704106 in all.
+# `splitter_drag_step` at commit a2b01ba2cf184c279b416a570a5a17ccfe80c097: instructions by function, 7704065 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -91,10 +91,10 @@
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
 340 __memcmp_avx2_movbe
+329 <gogo_ui::input::Input>::drag_splitter
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 300 gogo_ui::splitter::limits_of
 298 <turbodot::program::Program<storvald_perf::AppState>>::frame
-297 <gogo_ui::input::Input>::drag_splitter
 296 <gogo_ui::runtime::Runtime>::tick
 280 gogo_ui::input::panes_of
 280 parley::layout::alignment::align::<u16>
@@ -130,11 +130,10 @@
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 90 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 89 <turbodot::pages::PageStack>::pointer_to
+86 <gogo_ui::input::Input>::touch
 86 __memset_avx2_unaligned_erms
-83 <gogo_ui::input::Input>::touch
 83 gogo_ui::runtime::ladder_node::<false>
 80 parley::layout::line_break::hangs::<()>
-76 <gogo_ui::input::Input>::push_event
 76 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 75 <gogo_text::TextEngine>::narrowest_wrap
 74 <gogo_ui::draw::DrawCache>::run

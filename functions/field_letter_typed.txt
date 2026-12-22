@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 5f68ec1a7a2e8c93e7f3a7dd25b0f969bd159a91: instructions by function, 7229099 in all.
+# `field_letter_typed` at commit a2b01ba2cf184c279b416a570a5a17ccfe80c097: instructions by function, 7229049 in all.
 # A function's own code only: what it calls is counted at the called function.
 632198 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -96,7 +96,7 @@
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3606 __memcmp_avx2_movbe
+3599 __memcmp_avx2_movbe
 3444 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
 3362 <gogo_ui::runtime::Resolved>::override_of_by_id
 3360 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
@@ -220,10 +220,11 @@
 298 <turbodot::program::Program<storvald_perf::AppState>>::frame
 296 <gogo_ui::runtime::Runtime>::tick
 285 _int_realloc
-270 <gogo_ui::input::Input>::key
+267 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+242 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 240 roundf
 236 <gogo_edit::edit::TextEdit>::change
 234 <gogo_edit::changes::Changes>::push
@@ -234,7 +235,6 @@
 206 gogo_ui::field::push_draws
 206 gogo_ui::runtime::shown_for_key
 204 <gogo_ui::input::Input>::tick
-200 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 194 <gogo_ui::layout::Lay>::content_min
 192 <gogo_ui::layout::LookCopy>::follow
 190 <turbodot::program::Program<storvald_perf::AppState>>::key
@@ -289,7 +289,6 @@
 84 floorf
 83 gogo_ui::draw::clips
 83 gogo_ui::runtime::settle_seats
-82 <gogo_ui::input::Input>::push_event
 82 core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 78 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 77 <gogo_ui::runtime::Runtime>::set_text
@@ -390,7 +389,7 @@
 5 alloc_perturb
 4 gogo_edit::letters::snap
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
-2 0x00000000051e5680
+2 0x00000000051e8680
 2 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 2 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity
 1 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

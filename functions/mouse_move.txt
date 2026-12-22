@@ -1,4 +1,4 @@
-# `mouse_move` at commit 5f68ec1a7a2e8c93e7f3a7dd25b0f969bd159a91: instructions by function, 118579 in all.
+# `mouse_move` at commit a2b01ba2cf184c279b416a570a5a17ccfe80c097: instructions by function, 118579 in all.
 # A function's own code only: what it calls is counted at the called function.
 16742 gogo_ui::runtime::resolve_into
 15600 gogo_ui::draw::walk'2
@@ -20,7 +20,7 @@
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
 680 gogo_ui::draw::walk
-636 <gogo_ui::input::Input>::apply_hover
+641 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 453 gogo_ui::runtime::settle_seats
 438 <gogo_ui::runtime::Runtime>::end_state_anims
@@ -62,8 +62,8 @@
 115 gogo_ui::input::event_action
 112 <gogo_ui::runtime::Runtime>::resolve_retained
 108 <gogo_ui::layout::LookCopy>::follow
-107 <gogo_ui::input::Input>::hover_sample
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+102 <gogo_ui::input::Input>::hover_sample
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 93 <gogo_ui::runtime::Runtime>::root_pose
