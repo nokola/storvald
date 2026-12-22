@@ -1859,7 +1859,8 @@ Then, the same day, from the user:
     not always on to potentially save tokens": todo-ai-dev.md AD8, AD9.
     - PENDING - the user's eyes on it. Built 2026-12-22.
 19. "Move fanrust to today's turbodot and install on oneplus": SV172.
-    - TODO
+    - DONE 2026-12-22: FanRust builds Storvald `5b4d556` (its D355); on the
+      OnePlus frames, start and library size as before.
 20. Ctrl+click on a handler goes to its Rust line ("3. Yes"): GT68.
     - PENDING - the user's hands on it. Built 2026-12-22.
 21. "Narrator - tried sounds good": AX5, AX6, AX9, MP34 on Windows.
