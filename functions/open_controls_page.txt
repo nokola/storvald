@@ -1,6 +1,6 @@
-# `open_controls_page` at commit 5b4d556b76f9369e5c8c1829265cd1d1cf103c44: instructions by function, 184103 in all.
+# `open_controls_page` at commit e000682514c055a29646f8d0d45e27b6c8c73ea2: instructions by function, 184039 in all.
 # A function's own code only: what it calls is counted at the called function.
-67965 __memcpy_avx_unaligned_erms
+67901 __memcpy_avx_unaligned_erms
 10484 <gogo_ui::tree::PlacedTree>::build
 8701 gogo_ui::runtime::ladder_node::<false>
 7840 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>

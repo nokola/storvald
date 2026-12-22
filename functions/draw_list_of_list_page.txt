@@ -1,4 +1,4 @@
-# `draw_list_of_list_page` at commit 5b4d556b76f9369e5c8c1829265cd1d1cf103c44: instructions by function, 2711117 in all.
+# `draw_list_of_list_page` at commit e000682514c055a29646f8d0d45e27b6c8c73ea2: instructions by function, 2711117 in all.
 # A function's own code only: what it calls is counted at the called function.
 685017 gogo_ui::draw::walk'2
 557093 <gogo_ui::page::Page>::kind_default::{closure#0}
