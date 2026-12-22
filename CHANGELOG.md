@@ -36,6 +36,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets, the caret's line marked, Cut, Copy and Paste on a right click. Files
   save by themselves, and typing not saved yet survives a restart.
+- **Select a column**: hold Alt and drag down over the lines. In one line it
+  adds a word to what is selected.
 - **gogo** has a progress bar, an On/Off switch and a find bar of its own:
   write `ProgressBar`, `OnOffSwitch` or `FindBar`, with no `uses`.
 - **Storvald's own pages** change at each save while its sources are open,

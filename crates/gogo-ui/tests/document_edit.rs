@@ -542,6 +542,57 @@ fn the_mouse_selects_as_in_a_code_editor() {
     assert_eq!(fx.source(), "a-ha beta\ngaa delta\ne-ilon", "two letters of each row");
 }
 
+/// Alt and a drag add a selection in the row of the press. In another row they
+/// make a box from the press, with no caret beside it, and back in the first
+/// row the selection and the other carets are there again. With Ctrl too it is
+/// running text over many rows.
+///
+/// Red when a column takes a click first, a letter typed in a box goes to a
+/// caret elsewhere, or a word more loses the first one.
+#[test]
+fn alt_and_a_drag_add_a_word_or_make_a_box() {
+    let mut fx: Fx = Fx::new("alpha beta\ngamma delta\nepsilon\nab");
+    let selected = |fx: &Fx| fx.rt.selected_source(fx.doc()).map(str::to_string);
+    // Two words of one row, both changed at once.
+    fx.drag((0, 0), (0, 2), Mods::NONE);
+    fx.drag((0, 6), (0, 8), ALT);
+    assert_eq!((fx.caret_cells(), fx.marks().len()), (vec![(0, 2), (0, 8)], 2));
+    fx.type_text("-");
+    assert_eq!(fx.source(), "-pha -ta\ngamma delta\nepsilon\nab");
+    // A column, from the press and not from the caret there was.
+    fx.click(3, 1, Mods::NONE);
+    fx.mouse(Phase::Down, Fx::point(0, 2), 1.0, ALT);
+    fx.mouse(Phase::Move, Fx::point(0, 4), 0.1, ALT);
+    assert_eq!(fx.caret_cells(), [(0, 4), (3, 1)], "one row: beside the caret there was");
+    fx.mouse(Phase::Move, Fx::point(2, 4), 0.1, ALT);
+    assert_eq!((fx.caret_cells(), fx.marks().len()), (vec![(0, 4), (1, 4), (2, 4)], 3), "another row: a box, alone");
+    fx.mouse(Phase::Move, Fx::point(0, 3), 0.1, ALT);
+    assert_eq!(fx.caret_cells(), [(0, 3), (3, 1)], "back: the caret there was too");
+    fx.mouse(Phase::Move, Fx::point(2, 4), 0.1, ALT);
+    fx.mouse(Phase::Up, Fx::point(2, 4), 0.1, ALT);
+    fx.key(Key::Delete, Mods::NONE);
+    assert_eq!(fx.source(), "-p -ta\ngaa delta\neplon\nab");
+    // A column up, straight: a caret a row, and in a row too short its end.
+    fx.drag((3, 3), (1, 3), ALT);
+    assert_eq!(fx.caret_cells(), [(1, 3), (2, 3), (3, 2)]);
+    // With Ctrl running text, as a drag with no key selects.
+    fx.click(3, 0, Mods::NONE);
+    fx.drag((0, 1), (1, 2), CTRL_ALT);
+    assert_eq!(fx.caret_cells(), [(1, 2), (3, 0)]);
+    fx.key(Key::Escape, Mods::NONE);
+    // A press on a caret takes it away, though the hand shakes.
+    fx.click(0, 1, Mods::NONE);
+    fx.click(1, 1, ALT);
+    fx.mouse(Phase::Down, Fx::point(1, 1), 1.0, ALT);
+    fx.mouse(Phase::Move, Fx::point(1, 1) + PointEpx::new(1.0, 1.0), 0.1, ALT);
+    fx.mouse(Phase::Up, Fx::point(1, 1) + PointEpx::new(1.0, 1.0), 0.1, ALT);
+    assert_eq!(fx.caret_cells(), [(0, 1)]);
+    // Words are added by words, over rows too.
+    fx.clicks(0, 5, ALT, 2);
+    assert_eq!(selected(&fx), None, "the first caret selects nothing");
+    assert_eq!((fx.caret_cells(), fx.marks().len()), (vec![(0, 1), (0, 6)], 1));
+}
+
 /// Up and Down go by the rows a long line folds into, keep to where they
 /// started across, and Home and End go to the row's ends; the caret at a
 /// fold shows at the end of the upper row after End.

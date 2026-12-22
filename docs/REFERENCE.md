@@ -6206,7 +6206,9 @@ View filePage {
 | copy, cut, paste | Ctrl+C, Ctrl+X, Ctrl+V; with nothing selected the whole line |
 | move lines, copy lines | Alt+Up, Alt+Down; Shift+Alt+Up, Shift+Alt+Down |
 | more carets: where you click, above or below, at the next same word, at all of them | Alt and a click; Ctrl+Alt+Up, Ctrl+Alt+Down; Ctrl+D; Ctrl+Shift+L |
-| a box of carets | Shift+Alt and a click or a drag, from the caret there is |
+| a selection more in one row; dragged to another row, a box of carets from where you press | Alt and a drag |
+| a selection more over many rows | Ctrl+Alt and a drag |
+| a box of carets from the caret there is | Shift+Alt and a click or a drag |
 | one caret again, then nothing selected | Esc |
 | the whole line, the whole text | Ctrl+L, Ctrl+A |
 | comment lines in and out; the matching bracket | Ctrl+/; Ctrl+Shift+\\ |

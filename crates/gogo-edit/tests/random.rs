@@ -105,7 +105,7 @@ fn assert_carets(edit: &TextEdit) {
 /// One random thing a person does; returns what it was, for the message.
 fn press(random: &mut Random, edit: &mut TextEdit, rows: &mut MonospaceRows, copied: &mut Copied) -> String {
     let at = |random: &mut Random, edit: &TextEdit| RowPlace { at: place(random, edit.text()), is_row_end: random.below(8) == 0 };
-    match random.below(20) {
+    match random.below(21) {
         0..6 => {
             let typed: String = text(random, 3);
             edit.type_text(&typed);
@@ -146,6 +146,15 @@ fn press(random: &mut Random, edit: &mut TextEdit, rows: &mut MonospaceRows, cop
             let (from, to) = (snapped(edit, from), snapped(edit, to));
             edit.select_box(from, random.below(9) as f32, to, random.below(9) as f32, rows);
             format!("box {from:?} {to:?}")
+        }
+        20 => {
+            let (from, to, back) = (at(random, edit), at(random, edit), at(random, edit));
+            let press = edit.press_added(from, random.below(9) as f32);
+            edit.drag_added(&press, to, random.below(9) as f32, rows);
+            if random.below(2) == 0 {
+                edit.drag_added(&press, back, random.below(9) as f32, rows);
+            }
+            format!("Alt from {from:?} to {to:?}, {back:?}")
         }
         17 => {
             *copied = if random.below(2) == 0 { edit.cut() } else { edit.copied() };

@@ -64,6 +64,18 @@ pub(crate) fn word_right(text: &str, at: usize) -> usize {
     word.range.end
 }
 
+/// A press with Alt while its button is down (`TextEdit::press_added`).
+#[derive(Clone, Debug)]
+pub struct AddedPress {
+    from: RowPlace,
+    from_x: f32,
+    /// The carets a drag adds a selection to: those before the press, but for
+    /// the one it was on.
+    others: Carets,
+    /// The carets the press alone leaves.
+    pressed: Carets,
+}
+
 impl TextEdit {
     /// Moves each caret by `to`, and with `is_selecting` selects the letters
     /// on the way.
@@ -144,6 +156,43 @@ impl TextEdit {
             None => self.put_carets(self.carets.with(caret)),
         }
         self.pressed_by = by;
+    }
+
+    /// A press with Alt at `place`, which is `x` across its row: a caret more,
+    /// or one less, as `press` with `is_adding`.
+    ///
+    /// Returns what its drag goes on from (`drag_added`).
+    pub fn press_added(&mut self, place: RowPlace, x: f32) -> AddedPress {
+        let before: Carets = self.carets.clone();
+        let place: RowPlace = self.at_a_letter(place);
+        self.press(place, SelectBy::Letter, true);
+        let is_one_less: bool = self.carets.len() < before.len();
+        AddedPress { from: place, from_x: x, others: if is_one_less { self.carets.clone() } else { before }, pressed: self.carets.clone() }
+    }
+
+    /// The drag of `press` is at `to`, `to_x` across its row. In the row of the
+    /// press it selects from there, beside the carets there were; in another
+    /// row it is a box from the press, alone.
+    ///
+    /// Needed as one drag for both: people add a word from a row, or take a
+    /// column from many.
+    ///
+    /// Gotcha: the box drops the other carets, so what is typed in it goes to
+    /// no caret out of view. Back in the row of the press they are there again.
+    pub fn drag_added(&mut self, press: &AddedPress, to: RowPlace, to_x: f32, rows: &mut dyn TextRows) {
+        let to: RowPlace = self.at_a_letter(to);
+        if rows.row_of(&self.text, press.from).0 != rows.row_of(&self.text, to).0 {
+            self.select_box(press.from, press.from_x, to, to_x, rows);
+            return;
+        }
+        // A hand that shakes over one letter is a click still.
+        let carets: Carets = if press.from.at == to.at { press.pressed.clone() } else { press.others.with(Caret::selecting(press.from.at, to.at).at_row_end(to.is_row_end)) };
+        self.put_carets(carets);
+    }
+
+    /// `place`, moved out of a letter of many bytes (an emoji) to its start.
+    fn at_a_letter(&self, place: RowPlace) -> RowPlace {
+        RowPlace { at: SourceByte(letters::snap(&self.text, place.at.0)), ..place }
     }
 
     /// The caret pressed last goes on to `place`: a drag, or a click with

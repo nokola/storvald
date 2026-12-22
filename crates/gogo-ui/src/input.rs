@@ -5734,7 +5734,9 @@ impl Input {
     /// for a letter's place, a word or a block by how many presses came
     /// in a row, and a shift click moves the selection's end; a finger's
     /// starts the count to a long press (`tick_document_press`). In one that
-    /// is typed in, Alt adds a caret, and Shift and Alt make a box of them.
+    /// is typed in, Alt adds a caret, and a box of them when it is dragged to
+    /// another row; Ctrl and Alt add running text over many rows; Shift and Alt
+    /// make a box from the caret there is.
     fn press_document(&mut self, rt: &mut Runtime, rects: &[RectEpx], node: NodeId, t: &Touch, is_selecting: bool) {
         self.hold = 0.0;
         // A press this pointer started before and lost (a cancel that
@@ -5752,10 +5754,11 @@ impl Input {
             2 => SelectUnit::Word,
             _ => SelectUnit::Block,
         };
-        let carets: PressCarets = match (t.mods.alt, t.mods.shift) {
-            (true, true) => PressCarets::Box,
-            (true, false) => PressCarets::Another,
-            (false, _) => PressCarets::One,
+        let carets: PressCarets = match t.mods {
+            Mods { alt: false, .. } => PressCarets::One,
+            Mods { shift: true, .. } => PressCarets::Box,
+            Mods { ctrl: true, .. } => PressCarets::Another,
+            _ => PressCarets::AnotherOrBox,
         };
         rt.ask_select(node, SelectAsk::Press { at: t.at - rects[node].origin(), unit, is_extending: t.mods.shift && self.clicks == 1, has_handles: false, carets });
     }

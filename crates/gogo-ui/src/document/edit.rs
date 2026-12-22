@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::iter;
 use std::ops::Range;
 
-use gogo_edit::{Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
+use gogo_edit::{AddedPress, Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
 
 use super::pieces::{MOST_WHOLE, piece_end};
 use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line, read_plain_line};
@@ -59,9 +59,8 @@ pub(crate) struct Editing {
     pub(crate) is_stale: bool,
     /// A finger selected: two handles show at the selection's ends.
     pub(crate) has_handles: bool,
-    /// Where a box of carets started, and how far across its row, while its
-    /// press goes on.
-    box_from: Option<(RowPlace, f32)>,
+    /// What the drag of the last press does.
+    drag: CaretDrag,
     /// The text's `TextEdit::version` when the Document took the keyboard: at
     /// another one the keyboard leaves a text that changed
     /// (`Runtime::keyboard_left`).
@@ -74,6 +73,17 @@ pub(crate) struct Editing {
     pub(crate) are_carets_shown: bool,
 }
 
+/// What a drag does with the carets of a text that is typed in.
+#[derive(Clone, Debug)]
+enum CaretDrag {
+    /// The caret pressed last goes on.
+    OfOne,
+    /// A box of carets from this place, which is so far across its row.
+    OfBox(RowPlace, f32),
+    /// A selection more in the row of this press, a box in another.
+    OfAdded(AddedPress),
+}
+
 impl Editing {
     /// `text` to type in, `selected` in it, or its caret at its start.
     pub(crate) fn new(text: String, selected: Option<(SourceByte, SourceByte)>) -> Editing {
@@ -82,7 +92,7 @@ impl Editing {
             text.set_carets([caret_of(start, end)]);
         }
         let was_selected: (SourceByte, SourceByte) = selected.unwrap_or_default();
-        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, box_from: None, version_at_focus: 0, was_selected, are_carets_shown: false }
+        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, drag: CaretDrag::OfOne, version_at_focus: 0, was_selected, are_carets_shown: false }
     }
 
     /// Does `command`. Page Up and Page Down move the view as far as the
@@ -660,24 +670,28 @@ impl DocumentView {
                         SelectUnit::Block => SelectBy::Line,
                     };
                     editing.has_handles = has_handles;
-                    editing.box_from = None;
+                    editing.drag = CaretDrag::OfOne;
                     match carets {
                         PressCarets::Box => {
                             let from: RowPlace = RowPlace::new(edit.newest_caret().anchor());
                             let from_x: f32 = rows.x_of(edit.text(), from);
-                            editing.box_from = Some((from, from_x));
+                            editing.drag = CaretDrag::OfBox(from, from_x);
                             edit.select_box(from, from_x, place, x, rows);
                         }
-                        PressCarets::Another => edit.press(place, by, true),
+                        PressCarets::AnotherOrBox if unit == SelectUnit::Letter => editing.drag = CaretDrag::OfAdded(edit.press_added(place, x)),
+                        // A double click's drag goes by words, a box by
+                        // letters: words are added over every row.
+                        PressCarets::AnotherOrBox | PressCarets::Another => edit.press(place, by, true),
                         PressCarets::One if is_extending => edit.drag_to(place),
                         PressCarets::One => edit.press(place, by, false),
                     }
                 }
                 SelectAsk::Drag { at } => {
                     let (place, x): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
-                    match editing.box_from {
-                        Some((from, from_x)) => edit.select_box(from, from_x, place, x, rows),
-                        None => edit.drag_to(place),
+                    match &editing.drag {
+                        CaretDrag::OfOne => edit.drag_to(place),
+                        CaretDrag::OfBox(from, from_x) => edit.select_box(*from, *from_x, place, x, rows),
+                        CaretDrag::OfAdded(press) => edit.drag_added(press, place, x, rows),
                     }
                 }
                 SelectAsk::Grab { is_end } => {
@@ -690,7 +704,7 @@ impl DocumentView {
                     let (place, _): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
                     let is_selected: bool = edit.carets().iter().map(Caret::range).any(|range| range.start < range.end && range.start <= place.at && place.at <= range.end);
                     if !is_selected {
-                        editing.box_from = None;
+                        editing.drag = CaretDrag::OfOne;
                         edit.press(place, SelectBy::Letter, false);
                     }
                 }

@@ -171,7 +171,11 @@ pub(crate) enum PressCarets {
     /// One caret, where the press is.
     #[default]
     One,
-    /// A caret more there, or one less on one there is (Alt).
+    /// A caret more there, or one less on one there is. Its drag selects from
+    /// there in the row of the press, and makes a box in another row (Alt).
+    AnotherOrBox,
+    /// A caret more there, or one less on one there is. Its drag selects from
+    /// there, over as many rows as it goes (Ctrl and Alt).
     Another,
     /// A box of carets, a row each, from the caret there is to the press
     /// and to wherever its drag goes (Shift and Alt).
