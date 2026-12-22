@@ -164,8 +164,9 @@ View filePage background=$back {
                             Button docsPin .ToolPick, text="Pin", font_size=12, font_color=$ink, toggle=true, valign=center, on:change=DocsPinned
                         }
                         // Ctrl+F while the keyboard is in the docs: after a
-                        // press in them. It looks in the page that shows.
-                        FindBar docsFind placeholder="Find on this page", field=fill, room=hug, visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey,
+                        // press in them. It looks in the page that shows, and
+                        // says how many others have the words.
+                        FindBar docsFind placeholder="Find in the docs", field=fill, room=hug, visibility=gone, on:typed=FindTyped, on:key_pressed=FindKey, on:more_pressed=DocsFoundElsewhere,
                             on:back_pressed=FindBack, on:next_pressed=FindNext, on:closed=FindClosed
                         Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
                             text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed

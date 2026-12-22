@@ -762,6 +762,9 @@ impl FilePage {
     fn open_find(&mut self, host: &mut Host<AppState>, is_in_docs: bool) {
         let (bar, doc) = self.find_bar(is_in_docs);
         bar.open(host, doc);
+        if is_in_docs {
+            self.count_docs_elsewhere(host);
+        }
     }
 
     /// The find bar of the docs, or of the text, and the Document it looks in.
@@ -1207,13 +1210,19 @@ impl Page<AppState> for FilePage {
                 }
             }
             Handler::FindTyped | Handler::FindKey | Handler::FindNext | Handler::FindBack => {
-                let (bar, doc) = self.find_bar(FilePage::is_docs(host, event.node));
+                let is_in_docs: bool = FilePage::is_docs(host, event.node);
+                let is_typed: bool = event.handler == Handler::FindTyped;
+                let (bar, doc) = self.find_bar(is_in_docs);
                 match (event.handler, event.kind) {
                     (Handler::FindTyped, _) => bar.typed(host, doc),
                     (_, EventKind::Key { key, mods }) => bar.key(host, doc, key, mods),
                     (which, _) => bar.step(host, doc, which == Handler::FindBack),
                 }
+                if is_in_docs && is_typed {
+                    self.count_docs_elsewhere(host);
+                }
             }
+            Handler::DocsFoundElsewhere => self.list_docs_found(host),
             Handler::FindClosed => _ = self.leave_find(host, FilePage::is_docs(host, event.node)),
             Handler::ReplaceKey => {
                 if matches!(event.kind, EventKind::Key { key: Key::Enter, .. }) {

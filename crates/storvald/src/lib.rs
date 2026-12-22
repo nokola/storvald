@@ -83,6 +83,7 @@ pub mod conversations;
 pub mod file_names;
 pub mod file_page;
 pub mod find_bar;
+pub mod docs_search;
 pub mod gogo_docs;
 pub mod gogo_names;
 pub mod home_page;

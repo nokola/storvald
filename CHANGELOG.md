@@ -44,8 +44,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Docs under a `.gogo` page**: what the word at the caret does, with an
   example to copy, or the lines that write a name of yours. **Home** has every
   word, whole pages to copy and answers to "How do I…?". **Back** goes to
-  where you were, **Pin** keeps a page while you type, and Ctrl+F finds in the
-  page after a click in it. Press **F1** or **Docs** to turn them on and off.
+  where you were, **Pin** keeps a page while you type, and Ctrl+F after a
+  click in them finds in the page and lists the others that have the words.
+  Press **F1** or **Docs** to turn them on and off.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it (F3 for the next

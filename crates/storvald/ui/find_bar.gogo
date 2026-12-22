@@ -7,13 +7,15 @@ uses "look.gogo"
 
 // `field` and `room`: how wide the field is, and what says how many places there
 // are. One of them fills the bar.
+// `more`: where else the words are. The page that has such a place shows it.
 widget FindBar $placeholder="Find", $field=260, $room=fill {
-    signal typed, key_pressed, back_pressed, next_pressed, closed
+    signal typed, key_pressed, more_pressed, back_pressed, next_pressed, closed
 
     Row width=fill, padding=6, padding_left=16, spacing=6, background=$side {
         Input text width=$field, placeholder_text=$placeholder, font_size=13,
             on:edit=emit(typed), on:key=emit(key_pressed)
         Label count text="", width=$room, clip_text=end, font_size=12, font_color=$dim, valign=center
+        Button more .ToolPick, text="", font_size=12, font_color=$ink, valign=center, visibility=gone, on:activate=emit(more_pressed)
         Button back .ToolPick, text="Up", font_size=12, font_color=$ink, valign=center, on:activate=emit(back_pressed)
         Button next .ToolPick, text="Down", font_size=12, font_color=$ink, valign=center, on:activate=emit(next_pressed)
         Button close .TabClose, text="x", accessibility_name="Close", valign=center, on:activate=emit(closed)

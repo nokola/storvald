@@ -1893,7 +1893,7 @@ Then, the same day, from the user:
     EA1, UP15.
     - TODO
 30. Ctrl+F in the docs looks in every page ("2. yes"): GT89.
-    - TODO
+    - PENDING - the user's hands on it. Built 2026-12-22.
 31. gogo's own widgets with no `uses`, as `Tree` ("yes, no uses like Tree"):
     EA5.
     - TODO

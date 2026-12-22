@@ -15,6 +15,7 @@ use turbodot::prelude::*;
 
 use super::{FilePage, NAMES, PlaceToShow};
 use crate::AppState;
+use crate::docs_search::{self, Found};
 use crate::gogo_docs::{DocsPage, sort_in_words};
 use crate::gogo_names::{LeadsTo, NamePlace};
 use crate::preview_page::PreviewPage;
@@ -33,6 +34,8 @@ enum DocsOf {
     Page(DocsPage),
     /// A name of the project, and where it is written.
     Name(NamePlace),
+    /// The pages that say these words (`docs_search`).
+    Found(String),
 }
 
 /// The docs under the page of one file.
@@ -217,6 +220,11 @@ impl FilePage {
                     self.show_page(host, &page.title(), about, text);
                 }
             }
+            DocsOf::Found(words) => {
+                let found: Vec<Found> = docs_search::find(&words, None);
+                let title: String = if found.len() == 1 { "1 page".to_string() } else { format!("{} pages", found.len()) };
+                self.show_page(host, &title, &format!("with \u{201C}{words}\u{201D}"), docs_search::list_of(&found));
+            }
             // Another file is read on a thread: a drive may sleep.
             DocsOf::Name(NamePlace { file: Some(file), .. }) => {
                 let path: PathBuf = self.folder.join(file);
@@ -268,23 +276,61 @@ impl FilePage {
         // in view, and a distance shows others until then.
         host.ui.runtime.set_place_at_top(NAMES.docs, top);
         self.docs_find.text_changed();
+        self.count_docs_elsewhere(host);
+    }
+
+    /// Says in the find bar how many other pages have its words: "12 other
+    /// pages", a button that lists them.
+    pub(super) fn count_docs_elsewhere(&mut self, host: &mut Host<AppState>) {
+        let words: &str = self.docs_find.words();
+        let shown: Option<DocsPage> = match &self.docs.shown {
+            Some(DocsOf::Found(listed)) if listed == words => return self.docs_find.say_more(host, ""),
+            Some(DocsOf::Page(page)) => Some(*page),
+            _ => None,
+        };
+        let count: usize = docs_search::find(words, shown).len();
+        let is_list: bool = matches!(self.docs.shown, Some(DocsOf::Found(_)));
+        let says: String = match (count, is_list) {
+            (0, _) => String::new(),
+            (1, false) => "1 other page".to_string(),
+            (_, false) => format!("{count} other pages"),
+            (1, true) => "1 page".to_string(),
+            (_, true) => format!("{count} pages"),
+        };
+        self.docs_find.say_more(host, &says);
+    }
+
+    /// "12 other pages": lists them all, this one too. "Back" on one of them
+    /// goes to the list. A list of other words gives way to it.
+    pub(super) fn list_docs_found(&mut self, host: &mut Host<AppState>) {
+        let list: DocsOf = DocsOf::Found(self.docs_find.words().to_string());
+        if matches!(self.docs.shown, Some(DocsOf::Found(_))) {
+            self.show_docs(host, list);
+        } else {
+            self.go_to_docs(host, list);
+        }
     }
 
     /// Shows `page` in place of the one that shows, which "Back" goes back to.
     /// The docs take the keyboard.
-    fn go_to_page(&mut self, host: &mut Host<AppState>, page: DocsPage) {
-        let page: DocsOf = DocsOf::Page(page);
+    ///
+    /// One of the pages with the words looked for opens at the first of them.
+    fn go_to_docs(&mut self, host: &mut Host<AppState>, page: DocsOf) {
         if let Some(shown) = self.docs.shown.clone().filter(|shown| *shown != page) {
+            let is_found: bool = matches!(shown, DocsOf::Found(_));
             self.docs.left.push((shown, host.ui.place_at_top(NAMES.docs).unwrap_or_default()));
             self.show_pinned(host);
             self.show_docs(host, page);
+            if is_found {
+                self.docs_find.look_in(host, NAMES.docs);
+            }
             host.focus(NAMES.docs);
         }
     }
 
     /// "Home": every word there is.
     pub(super) fn docs_home(&mut self, host: &mut Host<AppState>) {
-        self.go_to_page(host, DocsPage::Home);
+        self.go_to_docs(host, DocsOf::Page(DocsPage::Home));
     }
 
     /// A link in the docs: a word's page, "Copy", or the line that writes a
@@ -296,7 +342,7 @@ impl FilePage {
             host.ui.set_markdown(NAMES.docs, &with_copy(&self.docs.page, Some(at)).0);
             self.docs_find.text_changed();
         } else if let Some(page) = DocsPage::at(&address) {
-            self.go_to_page(host, page);
+            self.go_to_docs(host, DocsOf::Page(page));
         } else if address == "place:"
             && let Some(DocsOf::Name(place)) = self.docs.shown.clone()
         {

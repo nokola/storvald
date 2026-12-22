@@ -167,6 +167,19 @@ impl FindBar {
         self.search.as_ref().map_or(&[], |search| &search.places)
     }
 
+    /// The words looked for; "" with none, and in a closed bar.
+    pub fn words(&self) -> &str {
+        self.search.as_ref().map_or("", |search| &search.words)
+    }
+
+    /// Shows the button that says where else the words are; hides it for "".
+    pub fn say_more(&self, host: &mut Host<AppState>, words: &str) {
+        if !words.is_empty() {
+            host.ui.set_text(self.names.more, words);
+        }
+        host.ui.set_visible(self.names.more, !words.is_empty());
+    }
+
     /// Says `words` where the bar says how many places there are.
     pub fn say(&self, host: &mut Host<AppState>, words: &str) {
         host.ui.set_text(self.names.count, words);

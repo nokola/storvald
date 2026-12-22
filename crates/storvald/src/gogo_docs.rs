@@ -26,7 +26,7 @@ const HOME: &str = "_home";
 /// Found once, at the first page that shows: the book is 450 KB.
 static PAGES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| BOOK.split(HEAD).skip(1).filter_map(|page| page.split_once(" -->\n")).collect());
 
-fn pages() -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn pages() -> impl Iterator<Item = (&'static str, &'static str)> {
     PAGES.iter().copied()
 }
 
@@ -190,6 +190,17 @@ fn with_links(text: &str, own: Option<GogoWord>) -> String {
         }
     }
     out
+}
+
+/// The address of a link to `page` (`DocsPage::at`).
+pub(crate) fn address(page: DocsPage) -> String {
+    match page {
+        DocsPage::Home => "docs:home".to_string(),
+        DocsPage::Word(word) => address_of(word),
+        DocsPage::Questions => "docs:questions".to_string(),
+        DocsPage::Answer(at) => format!("docs:question/{at}"),
+        DocsPage::Chapter(name) => format!("docs:{name}"),
+    }
 }
 
 /// The address of a link to the page of `word`.

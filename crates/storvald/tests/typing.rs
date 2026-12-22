@@ -2120,6 +2120,59 @@ fn ctrl_f_finds_in_the_docs() {
     assert_eq!((look(&mut open).0, look(&mut open).1), (false, false));
 }
 
+/// The find bar of the docs says how many other pages have its words. A press on
+/// that lists them all, each with its line; one of them opens at the words, and
+/// "Back" goes to the list, where it was.
+///
+/// Red when a page with the words is not counted, when the list's links lead
+/// nowhere, or when "Back" loses the list.
+#[test]
+fn ctrl_f_finds_in_every_page_of_the_docs() {
+    const FILE_PATH: &str = "menu.gogo";
+    let mut open: Open = Open::with("typing_docs_find_all", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
+    open.show(FILE_PATH);
+    frames_asked_for(&mut open.program);
+    open.press(FILE_PATH, FILE.docs_home);
+    let more = |open: &mut Open| -> String {
+        frames_asked_for(&mut open.program);
+        if open.rect(FILE_PATH, FILE.docs_find.more).h > Epx::ZERO { open.words(FILE_PATH, FILE.docs_find.more) } else { String::new() }
+    };
+    let head = |open: &mut Open| -> String { format!("{} {}", open.words(FILE_PATH, FILE.docs_word), open.words(FILE_PATH, FILE.docs_sort)) };
+    let selected = |open: &mut Open| -> String { open.in_file(FILE_PATH, |_, host| host.ui.selected_words(FILE.docs).unwrap_or_default()) };
+    open.key(Key::Char('f'), Mods::CTRL);
+    assert_eq!(more(&mut open), "", "no words");
+    open.type_words("clip_te");
+    let count: usize = more(&mut open).strip_suffix(" other pages").expect("some have it").parse().expect("a number");
+    assert!(count > 3, "{count}");
+    open.key(Key::Char('a'), Mods::CTRL);
+    open.type_words("zzqzz");
+    assert_eq!((more(&mut open).as_str(), open.words(FILE_PATH, FILE.docs_find.count).as_str()), ("", "No results"));
+    open.key(Key::Char('a'), Mods::CTRL);
+    open.type_words("clip_te");
+    frames_asked_for(&mut open.program);
+    open.press(FILE_PATH, FILE.docs_find.more);
+    assert_eq!(more(&mut open), "", "all are listed");
+    // Home has no text of its own: the list is as long as was said.
+    assert_eq!(head(&mut open), format!("{count} pages with \u{201C}clip_te\u{201D}"));
+    // A page of the list: at the first of its words, with the others said.
+    press_docs_link(&mut open, FILE_PATH, "word:property/clip_text");
+    assert_eq!(more(&mut open), format!("{} other pages", count - 1));
+    assert_eq!((head(&mut open).as_str(), selected(&mut open).as_str()), ("clip_text property", "clip_te"));
+    open.press(FILE_PATH, FILE.docs_back);
+    assert_eq!((more(&mut open).as_str(), head(&mut open)), ("", format!("{count} pages with \u{201C}clip_te\u{201D}")));
+    // Other words: the list of them takes its place.
+    open.key(Key::Char('f'), Mods::CTRL);
+    open.key(Key::Char('a'), Mods::CTRL);
+    open.type_words("scrollbar_side");
+    let says: String = more(&mut open);
+    open.press(FILE_PATH, FILE.docs_find.more);
+    frames_asked_for(&mut open.program);
+    assert!(says.ends_with(" pages") && head(&mut open).starts_with(&says), "{says}");
+    open.press(FILE_PATH, FILE.docs_back);
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.words(FILE_PATH, FILE.docs_word), "gogo", "home, from before the first list");
+}
+
 /// "Docs" in the page's toolbar turns the docs off in every open file and in the
 /// next runs, and F1 turns them on again at the word at the caret. The height
 /// they are dragged to is kept too.
@@ -2217,8 +2270,14 @@ fn docs_are_drawn() {
     open.key(Key::Char('f'), Mods::CTRL);
     open.type_words("scroll");
     frames_asked_for(&mut open.program);
-    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_find.png"));
-    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    for name in ["find", "found"] {
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("docs_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+        if name == "find" {
+            open.press("menu.gogo", FILE.docs_find.more);
+            frames_asked_for(&mut open.program);
+        }
+    }
     // The text's own menu.
     let word: PointEpx = open.point_of("menu.gogo", "$accent");
     open.program.mouse_button(Buttons::SECONDARY, true, word, 30.0, Mods::NONE);
