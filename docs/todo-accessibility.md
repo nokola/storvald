@@ -62,6 +62,8 @@ sub-line.
     loads Windows' part (3 ms before). No count of `perf/` changed.
   - Nothing asked by itself on this PC in the starts looked at: `asked` was in
     no log.
+  - On macOS it builds and its tests pass on GitHub (2026-12-22, `250da37`);
+    nobody has listened to it there.
 - AX6 (2026-12-22): `crates/gogo-ui/src/access/text.rs`. A field: its lines
   and its caret, moved and typed at by the reader. A Document: its blocks in
   view, a task as its Check, links with their address. A Label's links.
@@ -219,6 +221,11 @@ Do not use `Program::tap`: it hits whatever lies on top at that point.
 - the map to AccessKit types, the comparison and the adapter, under a new default feature `accessibility = ["window", "dep:accesskit", "dep:accesskit_winit"]`.
 
 **Size:** my estimate is 0.3 to 0.6 MB on a 37.5 MB `storvald.exe`. Measure it.
+- Measured 2026-12-22: 38.1 MB, against 37.5 MB for a build two hours older
+  that also lacks pasted pictures and Alt+Left.
+- A start on a project, release, in turns, 16 each: the window with its page at
+  56 ms (54 to 59) at `250da37`, 57 ms (53 to 61) at `03f3add`, before the
+  zoom, the pictures and this.
 
 **No window needed:** `Program::access_outline() -> String`, one line per node (`Button "Undo" disabled [press focus]`), beside `PageUi::outline` (page_ui.rs:888). Agents can use it too.
 

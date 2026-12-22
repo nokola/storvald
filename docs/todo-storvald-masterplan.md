@@ -1805,7 +1805,9 @@ use/read/maintain/write/understand, rust-y ergonomics".
    [todo-accessibility.md](todo-accessibility.md).
    - PENDING - a person with a screen reader. Built 2026-12-22.
 7. FanRust moves to this Storvald and goes on the OnePlus.
+   - DONE 2026-12-22: at `597a43d` (FanRust's D354).
 8. The release build of Storvald (the user closed theirs).
+   - DONE 2026-12-22.
 
 Not asked for: GT68 and GT69 (more Ctrl+click), and the fix of GT76 (the user
 asked for the explanation).

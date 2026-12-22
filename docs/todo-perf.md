@@ -2031,8 +2031,19 @@ What stands out:
     - Cause: the new code walks a box's children too (`Children::next`), and
       the compiler went back to one shared copy of that step, which the draw
       then calls. `#[inline]` there only asked.
-    - It says `#[inline(always)]` from the next push on. To compare with that
-      push's run.
+    - It says `#[inline(always)]` from the next push on.
+    - GitHub's run of `250da37` (2026-12-22), against `e003d4a`, before the
+      screen reader: what changes in a frame is cheaper than it was, a slider's
+      drag -2.0 %, a new text -1.8 %, a mouse move -1.1 %, a scroll step -0.3 %.
+      But red again: laying out a long list +0.7 to +0.8 % (a splitter's drag
+      7,692,709 to 7,752,154, a list page's second first frame +57,272).
+    - Cause of that: `VisibleChildren::next` (`crates/gogo-ui/src/layout.rs`)
+      holds the step twice now, once for the children as written and once for a
+      `repeat`'s rows, and is too large to be built in where it is used:
+      182,726 instructions, where it and the shared copy had 116,109. To try in
+      the next pass: the common child answered in a small `next`, the
+      `repeat`'s rows and the rest in a function of their own; or a call of the
+      shared copy from there alone.
 
 ## Verified clean
 
