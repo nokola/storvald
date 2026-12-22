@@ -1936,6 +1936,11 @@ ideas, and what the code says:
     with `sym_diff_nodes` (about +100 a frame that draws), out of
     `DrawCache::patch`. The push changed none of them. PENDING - `#[inline]`
     on `follow_table`, measured, in PF17's pass.
+  - RED 2026-12-22, GitHub's run of `393a7dd` (the docs' home page), against
+    `d58f12d`: coloring a megabyte of code +0.61 % (91,892,375 to 92,453,760),
+    a frame of a page that slides +0.24 %, 7 instructions: all of both in
+    `memcmp`. The run before had won the first by the same chance. Nothing to
+    repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
