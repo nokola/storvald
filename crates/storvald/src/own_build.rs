@@ -619,6 +619,8 @@ impl OwnBuild {
 
 #[cfg(test)]
 mod tests {
+    use turbodot::updates::ProgramFile;
+
     use super::*;
     use std::time::Instant;
 
@@ -704,7 +706,9 @@ mod tests {
         fn built_at(&self) -> Option<SystemTime> {
             Some(SystemTime::now() - Duration::from_secs(1))
         }
+    }
 
+    impl ProgramFile for StandIn {
         fn prepare(&self, _program: &Path) -> Result<(), String> {
             *self.prepared.lock().unwrap() += 1;
             Ok(())

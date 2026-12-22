@@ -13,6 +13,7 @@ use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
 use crate::files::FilesAsks;
+use crate::new_version::Updates;
 use crate::sound::Sound;
 use crate::Waker;
 
@@ -177,6 +178,9 @@ pub struct AppHost<'a, A = ()> {
     pub sound: Sound<'a>,
     /// What the pages asked of the disk, for a call into one.
     pub(crate) files: &'a mut FilesAsks,
+    /// The new version of the program that waits, as a page's
+    /// `Host::updates`.
+    pub updates: Updates<'a>,
     /// Loads a load group of pictures, and frees it. No page hears
     /// `Page::group_loaded` of a group state asks for: state reads
     /// `group_progress`.
@@ -219,7 +223,7 @@ impl<'a, A: 'static> AppHost<'a, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, &mut self.assets, self.device, &mut self.language, &mut self.others, id, None, call)
+        call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, &mut *self.updates.state, &mut self.assets, self.device, &mut self.language, &mut self.others, id, None, call)
     }
 }
 

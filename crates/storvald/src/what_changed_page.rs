@@ -1,5 +1,5 @@
 //! Page that says what is new in the version that waits: the changelog of its
-//! release, from that version on (`update_check::Ready`). Picture:
+//! release, from that version on (`turbodot::updates::NewVersion`). Picture:
 //! `ui/what_changed_page.gogo`.
 
 use turbodot::prelude::*;

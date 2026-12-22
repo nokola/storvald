@@ -153,7 +153,7 @@ impl Page<AppState> for SettingsPage {
             // The window opens again as it was, with the version before.
             Handler::WentBack => match host.app.own_program.as_ref().ok_or_else(String::new).and_then(|own| own.go_back()) {
                 Ok(()) => {
-                    crate::update::restart_when_closed();
+                    turbodot::updates::restart_when_closed();
                     host.platform.close_window();
                 }
                 Err(why) => host.ui.set_text(NAMES.note, &format!("Storvald could not go back: {why}")),

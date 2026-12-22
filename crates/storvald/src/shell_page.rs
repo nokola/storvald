@@ -38,7 +38,6 @@ use crate::project_page::ProjectPage;
 use crate::settings_page::SettingsPage;
 use crate::system_set::{SETS, write_rules_again};
 use crate::ui::shell_page::{Handler, NAMES, PAGE, Tab};
-use crate::update_check::Ready;
 use crate::what_changed_page::WhatChangedPage;
 use crate::zoom_parts;
 
@@ -188,12 +187,12 @@ impl ShellPage {
 
 impl ShellPage {
     /// Shows in the title bar one thing at a time (`BuildStep`) of Storvald's
-    /// own build, or that a new version from GitHub waits (`update_check`)
+    /// own build, or that a new version from GitHub waits (`update`)
     /// and that it says what changed. With its own build: the project it is
     /// of, and whether it starts by itself.
     fn show_updates(&self, host: &mut Host<AppState>) {
         let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
-        let from_github: Option<Ready> = host.app.update_check.as_ref().and_then(|check| check.ready());
+        let from_github: Option<turbodot::updates::NewVersion> = host.app.update_check.as_ref().and_then(|check| check.ready());
         let is_auto: bool = host.app.settings.is_auto_build_on;
         let step: BuildStep = if from_github.is_some() { BuildStep::Update } else { BuildStep::of(&look, is_auto, self.page_with_error().is_some()) };
         host.ui.set_visible(NAMES.building, step == BuildStep::Building);
@@ -257,7 +256,7 @@ impl ShellPage {
         let Some(own) = host.app.own_program.clone() else { return false };
         match own.swap_in() {
             Ok(()) => {
-                crate::update::restart_when_closed();
+                turbodot::updates::restart_when_closed();
                 true
             }
             Err(why) => {

@@ -2423,6 +2423,95 @@ impl Settings {
 
 ---
 
+## How does my program update itself?
+
+It downloads a new version while the person works, offers it, and starts again
+as the new one. For a program on a web server or on GitHub; a store updates its
+own.
+
+Turn on TurboDot's feature, and say where the new versions are:
+
+```toml
+turbodot = { version = "0.6", features = ["updates"] }
+```
+
+```rust
+/// `cargo turbodot release-key` made it, and its other half.
+const PUBLIC_KEY: [u8; 32] = [0x3d, 0x40, 0x17, 0xc3, 0xe8, 0x43, 0x89, 0x5a, 0x92, 0xb7, 0x0a, 0xa7, 0x4d, 0x1b, 0x7e, 0xbc, 0x9c, 0x98, 0x2c, 0xcf, 0x2e, 0xc4, 0x96, 0x8c, 0xc0, 0xcd, 0x55, 0xf1, 0x2a, 0xf4, 0x66, 0x0c];
+Release::of_build(option_env!("MOON_LANDER_BUILD"), "https://example.com/moon-lander", PUBLIC_KEY)
+```
+
+That goes into `StartOptions::updates_from`. A build with no number, such as
+your own `cargo run`, looks nowhere.
+
+A page offers what came:
+
+```rust
+fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    let new_version = host.updates.ready();
+    host.ui.set_visible(NAMES.update, new_version.is_some());
+    host.ui.set_visible(NAMES.what_changed, new_version.is_some_and(|new| new.changes.is_some()));
+    host.ui.set_visible(NAMES.go_back, host.updates.has_version_before());
+    host.ui.set_text(NAMES.problem, host.updates.problem().unwrap_or_default());
+}
+```
+
+```rust
+Handler::Update => host.updates.install(),
+Handler::GoBack => host.updates.go_back(),
+Handler::WhatChanged(is_open) => {
+    let changes = host.updates.ready().and_then(|new| new.changes.as_deref()).unwrap_or_default();
+    host.ui.set_markdown(NAMES.changes, changes);
+    host.ui.set_visible(NAMES.changes, is_open);
+}
+```
+
+- **`install` closes the window and opens it again**, with no page asked: save
+  in `quitting`. `StartOptions::remembers_window` brings it back where it was.
+- **When it looks**: once the window shows, and every six hours. While nothing
+  is new that is one file of 30 bytes. `host.updates.look_now()` looks at once.
+  A version the person did not take is offered again at the next start.
+- **"Stable" or "Beta" in your settings**: a release is a folder, so each has
+  its own, and `host.updates.look_in(Some(address))` changes to it. `None` turns
+  updates off.
+- **What cannot happen**: a download that somebody changed is thrown away, by
+  its signature. A new version that does not start never takes the place of
+  yours: it is started once, with no window, before it is offered.
+- **`moon-lander self-check`** is that start, and TurboDot answers it. A program
+  that reads its own command line lets it through to `turbodot::start`.
+- **The program's folder** must be one the person can write in: not `Program
+  Files`.
+
+### How do I make a release?
+
+Once, make the key:
+
+```sh
+cargo turbodot release-key moon-lander-key.pem
+```
+
+Paste what it prints into your program. Keep the file out of the repository,
+with a copy somewhere safe: without it no program out there takes your next
+version.
+
+For each release, build with the next number, then make the folder:
+
+```sh
+MOON_LANDER_BUILD=12 cargo build --release
+cargo turbodot release --key moon-lander-key.pem --build 12 --out dist target/release/moon-lander
+```
+
+Upload what is in `dist` to the address in your program, or make it the files of
+a release on GitHub:
+`https://github.com/<you>/moon-lander/releases/download/stable`.
+
+- **What changed** is your `CHANGELOG.md` from `## <version>` on, the version of
+  your `Cargo.toml`.
+- **More systems**: build on each, then name each program with its system:
+  `windows-x64=moon-lander.exe linux-x64=moon-lander macos-arm64=moon-lander-mac`.
+
+---
+
 ## What does my program leave when it crashes?
 
 On a PC two files in your program's folder (`%LOCALAPPDATA%\<title>` on

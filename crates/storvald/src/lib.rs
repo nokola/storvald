@@ -49,9 +49,9 @@
 //! - [`on_off_switch`]: the switch every page has for on and off.
 //! - [`zoom_parts`]: the parts with a zoom of their own: text, the tree, tabs.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
-//!   project; [`update_check`]: it looks for a new version on GitHub;
-//!   [`what_changed_page`] says what is new in one;
-//!   [`update`]: a new program takes the running one's place.
+//!   project; [`update`]: a new version, from GitHub or from that build,
+//!   takes the running program's place; [`what_changed_page`] says what is new
+//!   in one.
 //! - [`session_watch`]: follows the sessions that run, on a thread.
 //! - [`sessions`]: the sessions Storvald started, kept in the project.
 //! - [`offer`]: a rule, a fact or a skill of the person's own, offered to
@@ -123,9 +123,7 @@ mod terminal_signs;
 pub mod text_file;
 pub mod tracker;
 pub mod typed_gogo;
-mod unzip;
 pub mod update;
-pub mod update_check;
 pub mod what_changed_page;
 pub mod zoom_parts;
 
@@ -147,8 +145,8 @@ use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::TypedGogo;
-use update::OwnProgram;
-use update_check::UpdateCheck;
+use turbodot::updates::{self, Release, ReleasePart, UpdateCheck};
+use update::{OwnProgram, RulesAndSkills};
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -288,7 +286,7 @@ impl turbodot::App for AppState {
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
         if let Some(programs) = &host.app.programs {
-            programs.leave(!update::is_restart_asked());
+            programs.leave(!updates::is_restart_asked());
         }
     }
 }
@@ -630,7 +628,7 @@ impl AppState {
     /// released versions for a program GitHub built, and a local build for one
     /// a person built, whose changes a release would throw away.
     pub fn updates_from(&self) -> UpdatesFrom {
-        self.settings.updates.unwrap_or(if update_check::own_build().is_some() { UpdatesFrom::Stable } else { UpdatesFrom::LocalBuild })
+        self.settings.updates.unwrap_or(if update::own_build().is_some() { UpdatesFrom::Stable } else { UpdatesFrom::LocalBuild })
     }
 
     /// Looks for Storvald's own sources among the open projects, on a thread,
@@ -740,22 +738,27 @@ impl AppState {
     /// updates come from there, and stops a look in the release picked before.
     /// `is_now`: whenever the last look was.
     pub fn look_for_updates(&mut self, is_now: bool) {
-        let release: Option<&'static str> = self.updates_from().release();
-        if let Some(check) = self.update_check.take_if(|check| Some(check.release) != release) {
+        let release: Option<Release> = self.releases.as_deref().zip(self.updates_from().release()).map(|(repository, name)| update::release(repository, name));
+        if let Some(check) = self.update_check.take_if(|check| Some(check.release()) != release.as_ref()) {
             check.stop();
             self.is_update_look_stale = true;
         }
-        let (Some(own), Some(data), Some(releases)) = (&self.own_program, &self.data_folder, &self.releases) else { return };
+        let (Some(own), Some(data)) = (&self.own_program, &self.data_folder) else { return };
+        let rules: RulesAndSkills = RulesAndSkills { sets: &system_set::SETS, data: data.clone() };
         match release {
-            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(own.clone(), data, releases, release, is_now, self.waker.clone())),
+            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(release, data, vec![Arc::new(rules)], own.clone(), is_now, self.waker.clone())),
             Some(_) => {}
             // Rules and skills taken from GitHub before stay in use. One a
             // person built has its own: those of its sources.
-            None if update_check::own_build().is_some() => {
-                let (data, waker): (PathBuf, Waker) = (data.clone(), self.waker.clone());
+            None if update::own_build().is_some() => {
+                let waker: Waker = self.waker.clone();
                 // An error: the OS has no thread to give, and Storvald uses
                 // the ones it carries.
-                let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || update_check::read_kept_set(&system_set::SETS, &data, &waker));
+                let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || {
+                    if rules.read_kept() {
+                        waker.wake();
+                    }
+                });
             }
             None => {}
         }
@@ -849,7 +852,7 @@ fn session_in(project: &Path, session: &str) -> Result<Session, String> {
 /// What Storvald's window does beside its pages: goes on with the programs a
 /// keeper ran while Storvald restarted (`AppState::go_on_with_kept_programs`),
 /// looks for updates and for the programs it needs, and deletes programs of
-/// earlier updates (`update::delete_old_programs`).
+/// earlier updates (`updates::delete_old_programs`).
 pub struct WindowHooks;
 
 impl turbodot::hooks::Hooks<AppState> for WindowHooks {
@@ -869,7 +872,7 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
         if app.own_program.is_some() {
             // An error: the OS has no thread to give, and they go at a later
             // start.
-            let _ = std::thread::Builder::new().name("storvald-old-programs".to_string()).spawn(update::delete_old_programs);
+            let _ = std::thread::Builder::new().name("storvald-old-programs".to_string()).spawn(updates::delete_old_programs);
         }
     }
 }
@@ -907,11 +910,11 @@ pub struct Start {
     /// other tests a read takes longer than a person would wait.
     pub longest_wait: Option<Duration>,
     /// What builds Storvald and puts a new program in its place
-    /// (`update::RunningProgram`). `None`: this program never builds itself,
+    /// (`turbodot::updates::RunningProgram`). `None`: this program never builds itself,
     /// so a test runs no build.
     pub own_program: Option<Arc<dyn OwnProgram>>,
     /// The address of the repository whose releases are new versions
-    /// (`update_check::REPOSITORY`). `None`: updates never come from there, so
+    /// (`update::REPOSITORY`). `None`: updates never come from there, so
     /// a test asks nothing of GitHub.
     pub releases: Option<String>,
 }
@@ -955,5 +958,5 @@ pub fn self_check() -> Result<String, String> {
     for _ in 0..2 {
         program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
     }
-    Ok(update::starts_line())
+    Ok(updates::starts_line(concat!("storvald ", env!("CARGO_PKG_VERSION"))))
 }

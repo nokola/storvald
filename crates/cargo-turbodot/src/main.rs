@@ -1,5 +1,6 @@
 //! `cargo turbodot`: builds a TurboDot app for Android, installs it on a
-//! device, and draws an app's icons.
+//! device, draws an app's icons, and makes the release a program on a PC
+//! updates itself from.
 //!
 //! Reads the app's facts in its `Cargo.toml`
 //! (`[package.metadata.turbodot.android]`), writes the Android project
@@ -17,6 +18,8 @@
 //! cargo turbodot android install --variant dev [--apk <file>] [--serial <id>] [--no-start]
 //! cargo turbodot icons [-p <package>] [--manifest-path <path>]
 //! cargo turbodot assets why <file>
+//! cargo turbodot release-key <file>
+//! cargo turbodot release --key <file> --build <n> --out <folder> <program>...
 //! ```
 //!
 //! `icons` draws the app's icon (`[package.metadata.turbodot.icon]`, see
@@ -25,20 +28,25 @@
 //!
 //! `assets why` prints each import setting of a file of a program's
 //! `assets/` folder, with the `assets.toml` line it comes from.
+//!
+//! `release` makes the folder to upload (`release.rs`), signed with the key
+//! that `release-key` made.
 
 mod facts;
 mod icons;
 mod project;
+mod release;
 mod steps;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use facts::{App, AppIcon};
+use release::ReleaseOptions;
 
 const USAGE: &str = "\
-cargo turbodot: builds a TurboDot app for Android, installs it, and draws
-its icons
+cargo turbodot: builds a TurboDot app for Android, installs it, draws its
+icons, and makes the release a program on a PC updates itself from
 
 Usage:
   cargo turbodot android apk --variant <name>... [options] [-- <cargo build args>]
@@ -47,6 +55,8 @@ Usage:
   cargo turbodot android install --variant <name> [install options]
   cargo turbodot icons [-p <name>] [--manifest-path <path>]
   cargo turbodot assets why <file>
+  cargo turbodot release-key <file>
+  cargo turbodot release --key <file> --build <n> --out <folder> <program>...
 
   apk       builds an APK per variant: target/turbodot/<package>/out/<variant>.apk
   bundle    builds an app bundle per variant (for the store): out/<variant>.aab
@@ -60,6 +70,15 @@ Usage:
   assets why
             prints each import setting of a file of a program's assets/
             folder, with the assets.toml line it comes from
+  release-key
+            makes the key a program's releases are signed with, and prints
+            its public half for the program
+  release   makes the folder a program updates itself from
+            (StartOptions::updates_from), to upload to any web server: a zip
+            of each program, its number, its changelog and the signed list.
+            <program> is target/release/<name>, or <system>=<file> for
+            another system (windows-x64, linux-x64, macos-arm64). The key may
+            be in TURBODOT_RELEASE_KEY in place of --key
 
 Options:
   --variant <name>         a variant of the app's facts (repeat for more)
@@ -130,6 +149,9 @@ enum Parsed {
     Icons { package: Option<String>, manifest_path: Option<PathBuf> },
     /// `assets why`: the file whose import settings it prints.
     AssetsWhy(PathBuf),
+    /// `release-key`: the file the key goes into.
+    ReleaseKey(PathBuf),
+    Release(ReleaseOptions),
     Help,
 }
 
@@ -159,13 +181,20 @@ fn parse_args(args: &[String]) -> Result<Parsed, String> {
     match words.next().map(String::as_str) {
         Some("android") => {}
         Some("icons") => return parse_icons(words, cargo_args),
+        Some("release") => return ReleaseOptions::parse(words).map(Parsed::Release),
+        Some("release-key") => {
+            return match (words.next(), words.next()) {
+                (Some(file), None) => Ok(Parsed::ReleaseKey(PathBuf::from(file))),
+                _ => Err("`cargo turbodot release-key <file>`: the file the key goes into".to_string()),
+            };
+        }
         Some("assets") => {
             return match (words.next().map(String::as_str), words.next(), words.next()) {
                 (Some("why"), Some(file), None) => Ok(Parsed::AssetsWhy(PathBuf::from(file))),
                 _ => Err("`cargo turbodot assets why <file>`: one file of a program's assets/ folder".to_string()),
             };
         }
-        Some(other) => return Err(format!("unknown platform `{other}`: TurboDot builds `android`, and draws `icons`")),
+        Some(other) => return Err(format!("unknown command `{other}`: android, icons, assets, release or release-key")),
         None => return Err("no platform: `cargo turbodot android ...`".to_string()),
     }
     let command: Command = match words.next().map(String::as_str) {
@@ -262,6 +291,8 @@ fn main() -> ExitCode {
         Ok(Parsed::Run(options)) => options,
         Ok(Parsed::Icons { package, manifest_path }) => return finish(draw_icons(package.as_deref(), manifest_path.as_deref())),
         Ok(Parsed::AssetsWhy(file)) => return finish(assets_why(&file)),
+        Ok(Parsed::ReleaseKey(file)) => return finish(make_release_key(&file)),
+        Ok(Parsed::Release(options)) => return finish(make_release(&options)),
         Ok(Parsed::Help) => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -272,6 +303,26 @@ fn main() -> ExitCode {
         }
     };
     finish(run(&options))
+}
+
+/// Makes the key of a program's releases and prints what to do with it.
+fn make_release_key(file: &std::path::Path) -> Result<(), String> {
+    let public_key: String = release::make_key(file)?;
+    println!("const PUBLIC_KEY: [u8; 32] = {public_key};\n");
+    println!("Put this line in your program, for StartOptions::updates_from.");
+    println!("Keep {} out of the repository, with a copy somewhere safe: only a release", file.display());
+    println!("signed with it reaches the programs that carry this line.");
+    Ok(())
+}
+
+/// Makes a release's folder, and prints each file: `== TURBODOT RELEASE
+/// <path>`.
+fn make_release(options: &ReleaseOptions) -> Result<(), String> {
+    let metadata: serde_json::Value = steps::workspace_metadata(options.manifest_path.as_deref())?;
+    for path in release::make(options, &metadata)? {
+        println!("== TURBODOT RELEASE {}", path.display());
+    }
+    Ok(())
 }
 
 /// Prints each import setting of `file` with where it was decided: a line

@@ -8,7 +8,7 @@ of its own (`storvald-windows-x64.zip`), while a person who downloads one
 wants `storvald.exe`. The program keeps its right to run on Linux and macOS,
 which a browser drops from a file it downloads.
 
-Storvald's update reads the same zip (crates/storvald/src/unzip.rs), and
+Storvald's update reads the same zip (crates/turbodot/src/updates/unzip.rs), and
 reads only what this writes: one file, deflated.
 """
 import sys

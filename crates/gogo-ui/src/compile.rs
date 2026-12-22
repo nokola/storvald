@@ -1531,6 +1531,8 @@ struct PendingSentence {
     /// Read by Markdown's reader (`Sentence::is_markdown`).
     is_markdown: bool,
     line: u32,
+    /// The file the line is in (`AstNode::origin`).
+    origin: u16,
 }
 
 pub(crate) fn spell(v: &AstValue) -> String {
@@ -6508,7 +6510,7 @@ impl<'a> Compiler<'a> {
             Some(term) => self.key(term, english, line),
         };
         let index: usize = self.pending_sentences.len();
-        self.pending_sentences.push(PendingSentence { english: english_id, key, runs, values: compiled, children, is_markdown, line });
+        self.pending_sentences.push(PendingSentence { english: english_id, key, runs, values: compiled, children, is_markdown, line, origin: self.origin });
         Value::VRich(RichId::from_index(index))
     }
 
@@ -6747,7 +6749,9 @@ impl<'a> Compiler<'a> {
                 *label = id;
             }
         }
+        let outer: u16 = self.origin;
         for (index, sentence) in pending.into_iter().enumerate() {
+            self.origin = sentence.origin;
             let label: NodeId = labels[index];
             let mut above: NodeId = label;
             while above != NO_NODE {
@@ -6759,7 +6763,7 @@ impl<'a> Compiler<'a> {
             }
             let first_run: u32 = self.page.sentence_runs.len() as u32;
             for name in &sentence.runs {
-                let found: Option<NodeId> = if label == NO_NODE { None } else { self.page.children(label).find(|child| self.page.nodes[*child].kind == Kind::Run && self.page.str(self.page.nodes[*child].name) == name) };
+                let found: Option<NodeId> = if label == NO_NODE { None } else { self.page.children(label).find(|child| self.page.nodes[*child].kind == Kind::Run && self.name_in_file(*child) == name) };
                 match found {
                     Some(run) => {
                         let name: StrId = self.intern(name);
@@ -6789,6 +6793,7 @@ impl<'a> Compiler<'a> {
                 is_markdown: sentence.is_markdown,
             });
         }
+        self.origin = outer;
         // A Run its Label's sentence does not name gives no words a format.
         for index in 0..self.page.nodes.len() {
             let id: NodeId = NodeId::from_index(index);
@@ -6800,7 +6805,7 @@ impl<'a> Compiler<'a> {
             // A Run outside a Label, or with no name, was refused where
             // it is written.
             if !is_named && self.page.nodes[id].name != NO_STR && parent != NO_NODE && self.page.nodes[parent].kind == Kind::Label {
-                let name: String = self.page.str(self.page.nodes[id].name).to_string();
+                let name: String = self.name_in_file(id).to_string();
                 // A `Run h2` gave every heading its look before text themes.
                 let hint: String = match TextPart::from_word(&name) {
                     Some(part) if part.words().contains(&PropKey::Font) => {
@@ -6809,10 +6814,15 @@ impl<'a> Compiler<'a> {
                     }
                     _ => String::new(),
                 };
-                self.error("G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a format — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks{hint}"));
+                self.error_at(id.index(), "G2028", self.page.nodes[id].line, format!("`Run {name}` gives no words a format — its Label's `text=rich\"…\"` writes `[words]({name})` for the words it marks{hint}"));
             }
         }
         self.page.rich_texts = self.page.sentences.iter().map(|_| crate::rich::RichText::new()).collect();
+    }
+
+    /// `node`'s name as its file writes it (`sentence::name_in_file`).
+    fn name_in_file(&self, node: NodeId) -> &str {
+        crate::sentence::name_in_file(self.page.str(self.page.nodes[node].name))
     }
 
     /// Checks the boxes a sentence lays into its line: each `{name}` of
@@ -6832,7 +6842,7 @@ impl<'a> Compiler<'a> {
             if names[..index].contains(name) {
                 continue;
             }
-            let Some(&child) = children.iter().find(|child| self.page.str(self.page.nodes[**child].name) == name) else {
+            let Some(&child) = children.iter().find(|child| self.name_in_file(**child) == name) else {
                 self.error("G2029", line, format!("`{{{name}}}` names no child of this Label — write the box inside the Label (`Image {name} source=…`); `{{$name}}` shows a value's text"));
                 continue;
             };
@@ -6842,12 +6852,12 @@ impl<'a> Compiler<'a> {
             }
         }
         for child in children {
-            let name: &str = self.page.str(self.page.nodes[child].name);
+            let name: &str = self.name_in_file(child);
             // A copy for a second place (`save#2`) is the compiler's.
             let written: &str = name.split_once('#').map_or(name, |(base, _)| base);
             if !names.iter().any(|named| named == written) {
                 let name: String = if name.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { name.to_string() };
-                self.error("G2036", self.page.nodes[child].line, format!("`{name}` is inside a Label whose text is a sentence, and the sentence does not name it — write `{{{name}}}` where it sits in the line, or move it beside the Label"));
+                self.error_at(child.index(), "G2036", self.page.nodes[child].line, format!("`{name}` is inside a Label whose text is a sentence, and the sentence does not name it — write `{{{name}}}` where it sits in the line, or move it beside the Label"));
             }
         }
     }
@@ -6861,10 +6871,10 @@ impl<'a> Compiler<'a> {
         let placement: Placement = self.page.nodes[child].placement;
         let child_line: u32 = self.page.nodes[child].line;
         if matches!(placement.width, Len::Fill(_)) || matches!(placement.height, Len::Fill(_)) {
-            self.error("G2033", child_line, format!("`{name}` sits in a line, and `fill` takes the room a line has — a line has none to share before its words are laid out; give it a size (`24x24`) or let it hug"));
+            self.error_at(child.index(), "G2033", child_line, format!("`{name}` sits in a line, and `fill` takes the room a line has — a line has none to share before its words are laid out; give it a size (`24x24`) or let it hug"));
         }
         if matches!(placement.valign, Align::Start | Align::End) {
-            self.error("G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
+            self.error_at(child.index(), "G2034", child_line, format!("`{name}` sits in a line: on the baseline as a letter does, or with `valign=center` in the middle of the letters — a line has no top or bottom for it until its words are laid out"));
         }
     }
 
@@ -6882,7 +6892,7 @@ impl<'a> Compiler<'a> {
             }
             let boxes: Vec<NodeId> = self.page.children(label).filter(|child| self.page.nodes[*child].kind != Kind::Run).collect();
             for child in boxes {
-                let written: &str = self.page.str(self.page.nodes[child].name);
+                let written: &str = self.name_in_file(child);
                 let name: String = if written.is_empty() { self.page.str(self.page.nodes[child].type_name).to_string() } else { written.to_string() };
                 self.check_box_place(child, &name);
             }

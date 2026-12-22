@@ -1,5 +1,5 @@
 """Writes what a Storvald reads of a release to find its updates
-(crates/storvald/src/update_check.rs, docs/todo-updates.md/UP9), into the
+(crates/turbodot/src/updates/release.rs, docs/todo-updates.md/UP9), into the
 folder `<dist>` with the release's files:
 
     latest.version.txt    program: 428

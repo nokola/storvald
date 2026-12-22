@@ -454,6 +454,9 @@ dependencies = [
 name = "cargo-turbodot"
 version = "0.6.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "flate2",
  "resvg",
  "roxmltree",
  "serde_json",
@@ -3363,9 +3366,7 @@ name = "storvald"
 version = "0.6.0"
 dependencies = [
  "alacritty_terminal",
- "aws-lc-rs",
  "base64 0.23.1",
- "flate2",
  "ignore",
  "jiff",
  "log",
@@ -3374,7 +3375,6 @@ dependencies = [
  "serde_json",
  "similar",
  "turbodot",
- "ureq",
  "windows-sys 0.52.0",
 ]
 
@@ -3804,6 +3804,8 @@ dependencies = [
  "accesskit_winit",
  "android_logger",
  "arboard",
+ "aws-lc-rs",
+ "flate2",
  "globset",
  "gogo-text",
  "gogo-ui",

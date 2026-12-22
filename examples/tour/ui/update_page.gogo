@@ -1,0 +1,15 @@
+// A new version of the program, and the way back from it (module `update` in
+// `src/lib.rs`).
+uses "look.gogo"
+
+View updatePage background=$back, padding=16 {
+    Column width=fill, spacing=10 {
+        Row spacing=10 {
+            Button update .Plain text="Update", visibility=gone, on:activate=Update
+            Button whatChanged .Plain text="What changed", toggle=true, visibility=gone, on:change=WhatChanged
+            Button goBack .Plain text="Go back to the version before", visibility=gone, on:activate=GoBack
+        }
+        Label problem text="", width=fill, wrap=true, font_color=$ink
+        Document changes width=fill, height=fill, font_color=$ink, visibility=gone
+    }
+}

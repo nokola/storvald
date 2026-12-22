@@ -69,6 +69,12 @@ recycle_bin = ["window", "dep:trash"]
 # on Windows and macOS (AccessKit, through its `accesskit_winit` crate).
 # Without it a reader finds an empty window. Takes `window` with it.
 accessibility = ["window", "dep:accesskit", "dep:accesskit_winit"]
+# The program finds its new versions on a web server and puts them in its own
+# place (`updates`), on Windows, macOS and Linux: a web client, as
+# `web_pictures` has, the check of a signature, and a zip's reader. Off by
+# default: a program from a store is updated by the store. Takes `window`
+# with it.
+updates = ["window", "dep:ureq", "dep:aws-lc-rs", "dep:flate2"]
 # The import (`turbodot::import`): an SVG read at the build, or while
 # Storvald runs, into the outlines a program draws (`usvg`, and `roxmltree`
 # for the line of what it refuses), and drawn into pixels for an SVG the
@@ -143,6 +149,12 @@ name = "gpu_wait"
 path = "tests/gpu_wait.rs"
 
 [dependencies]
+# `updates`: checks a release's signature and the SHA-256 of its files.
+# Version and features: those `rustls` is built with, so nothing more is
+# compiled.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"], optional = true }
+# `updates`: takes the program out of its zip. The one `png` and `ureq` build.
+flate2 = { version = "1.1.11", optional = true }
 # `import`: the file patterns of `assets.toml`'s rules (`levels/**`). The
 # version Storvald's file walk (`ignore`) uses, so one copy is built.
 globset = { version = "0.4.22", optional = true }

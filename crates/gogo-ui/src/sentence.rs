@@ -467,12 +467,22 @@ fn read_file_markdown<'a>(_: &'a str, _: &mut FileNamesFound<'a>) -> Result<(), 
 /// place's copy.
 pub(crate) const BOXES_COUNTED: usize = 16;
 
-/// Whether `written`, a child's name, is the child for the `place`-th
+/// A node's name as its file writes it: `guide` for `card/guide`, the
+/// `guide` in a widget placed as `card`.
+///
+/// Needed because a sentence is written beside its Label's children: it
+/// names them as they are written there, wherever its widget is placed.
+pub(crate) fn name_in_file(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// Whether `node_name`, a child's name, is the child for the `place`-th
 /// `{name}` of a sentence: `name` for the first, `name#2` for the second.
 ///
 /// Needed to find the copies the compiler made for a box written more
 /// than once, with no name made for the search.
-pub(crate) fn is_box_place(written: &str, name: &str, place: usize) -> bool {
+pub(crate) fn is_box_place(node_name: &str, name: &str, place: usize) -> bool {
+    let written: &str = name_in_file(node_name);
     if place == 1 {
         return written == name;
     }

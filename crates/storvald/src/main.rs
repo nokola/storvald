@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use storvald::call::Call;
 use storvald::keeper_link::{KeeperStart, KeptPrograms};
-use storvald::update::RunningProgram;
 use storvald::{Start, WindowHooks};
 use turbodot::StartOptions;
+use turbodot::updates::RunningProgram;
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nstorvald check-pages [<file or folder>…] lists the mistakes of .gogo pages\nstorvald draw-page <file.gogo> draws one into a picture\nhttps://github.com/nokola/storvald");
@@ -39,7 +39,7 @@ fn window() -> Result<(), String> {
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
     let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update_check::REPOSITORY.to_string()) };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update::REPOSITORY.to_string()) };
     let options: StartOptions = StartOptions { remembers_window: true, data_folder: Some(data_folder), ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, WindowHooks)
 }
@@ -107,17 +107,9 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
         Call::Window => match window() {
-            // A press on Update put a new program in this one's place.
-            Ok(()) if storvald::update::is_restart_asked() => match storvald::update::start_again(&args) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(why) => {
-                    eprintln!("storvald: the new version did not start: {why}");
-                    ExitCode::FAILURE
-                }
-            },
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
-                eprintln!("storvald: the window cannot be shown: {why}");
+                eprintln!("storvald: {why}");
                 ExitCode::FAILURE
             }
         },

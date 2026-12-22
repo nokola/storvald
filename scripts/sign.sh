@@ -1,7 +1,7 @@
 #!/bin/sh
 # Signs the list `$1` with Storvald's update key: adds its last line,
 # `{"signature":"<hex>"}`, over every byte above it. Every Storvald checks it
-# before it takes anything from the list (crates/storvald/src/update_check.rs).
+# before it takes anything from the list (crates/turbodot/src/updates/release.rs).
 #
 # To change the key, a list carries a second such line, signed with the new
 # key over the same bytes: a Storvald takes a list when any of its

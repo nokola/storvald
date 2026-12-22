@@ -75,6 +75,14 @@ pub struct StartOptions {
     /// same every time, and must not take an answer meant for the user's
     /// own run.
     pub hears_earlier_runs: bool,
+    /// Where the program's new versions come from (`Release::of_build`): it
+    /// looks there once its window shows and every six hours, and a page offers
+    /// what it found (`Host::updates`). `None`: nowhere.
+    ///
+    /// Needs the cargo feature `updates`, on Windows, macOS and Linux; a build
+    /// without it looks nowhere. A run that hears no earlier run
+    /// (`hears_earlier_runs`) does not look either.
+    pub updates_from: Option<crate::Release>,
     /// Who draws the window's frames (`--draw-with gpu|cpu-then-gpu`).
     pub draw_with: DrawWith,
     /// The checks a dev run turns on.
@@ -174,8 +182,8 @@ impl Default for StartOptions {
     /// remembered, its files in the OS's folder for its title, an epx
     /// at the screen's density, the engine's backends with GL's debug
     /// calls on and no features of the app's, the CPU drawing until the
-    /// GPU's first frame on Windows, no shot, earlier runs heard and no
-    /// checks.
+    /// GPU's first frame on Windows, no shot, earlier runs heard, updates from
+    /// nowhere and no checks.
     fn default() -> StartOptions {
         StartOptions {
             title: "TurboDot".to_string(),
@@ -189,6 +197,7 @@ impl Default for StartOptions {
             gpu_features: wgpu::Features::empty(),
             shot: None,
             hears_earlier_runs: true,
+            updates_from: None,
             draw_with: DrawWith::default(),
             tests: StartTests::default(),
         }

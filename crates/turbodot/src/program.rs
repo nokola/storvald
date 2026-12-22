@@ -32,6 +32,7 @@ use crate::restore::{Restorable, Restorer, SaveHost, SavedFile, SavedPage, Saved
 use crate::screen::{EdgesEpx, Screen, SizeEpx};
 use crate::script_fonts::ScriptFont;
 use crate::files::{Files, FilesAsk, FilesAsks};
+use crate::new_version::{NewVersion, Updates, UpdatesAsk, UpdatesState};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
 use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
 
@@ -409,6 +410,8 @@ pub struct Program<A = ()> {
     sound_asks: SoundAsks,
     /// What pages asked about the disk (`Host::files`).
     files_asks: FilesAsks,
+    /// The program's versions (`Host::updates`).
+    updates: UpdatesState,
     /// What pages asked of load groups (`Host::assets`).
     group_asks: GroupAsks,
     /// Device, screen and clock, as every call into a page and into
@@ -521,6 +524,7 @@ impl<A: App> Program<A> {
             platform_asks: PlatformAsks::default(),
             sound_asks: SoundAsks::default(),
             files_asks: FilesAsks::default(),
+            updates: UpdatesState::default(),
             group_asks: GroupAsks::default(),
             facts: ProgramFacts::new(),
             is_clock_from_host: false,
@@ -3243,6 +3247,36 @@ impl<A: App> Program<A> {
         !hearers.is_empty()
     }
 
+    /// The oldest thing a page asked about the program's versions that the
+    /// host has not taken yet (`Host::updates`). `None`: no ask is left.
+    ///
+    /// Needed by the host that runs the program: a page replaces no file. A
+    /// test reads the asks in the same way.
+    pub fn take_updates_ask(&mut self) -> Option<UpdatesAsk> {
+        if self.updates.to_take.is_empty() {
+            return None;
+        }
+        Some(self.updates.to_take.remove(0))
+    }
+
+    /// Says which new version waits for the person (`Updates::ready`), `None`
+    /// for none: the pages see it from the next frame on.
+    pub fn set_new_version(&mut self, new_version: Option<NewVersion>) {
+        self.updates.ready = new_version;
+    }
+
+    /// Says whether the version before this one is still there
+    /// (`Updates::has_version_before`).
+    pub fn set_has_version_before(&mut self, has_it: bool) {
+        self.updates.has_version_before = has_it;
+    }
+
+    /// Says why another version did not take this one's place
+    /// (`Updates::problem`).
+    pub fn set_update_problem(&mut self, why: String) {
+        self.updates.problem = Some(why);
+    }
+
     /// The music that plays: the last one a page asked for
     /// (`Sound::play_music`) and none stopped.
     ///
@@ -3753,7 +3787,7 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 object.before_draw(&mut host, &mut page_gpu);
             }
@@ -4099,6 +4133,7 @@ impl<A: App> Program<A> {
             platform: AppPlatform { asks: &mut self.platform_asks },
             sound: Sound { asks: &mut self.sound_asks },
             files: &mut self.files_asks,
+            updates: Updates { state: &mut self.updates },
             assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: None },
             device: DeviceRef { facts: &self.facts },
             language: Language { pick: &mut self.languages.pick },
@@ -4148,7 +4183,7 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
         let result: R = f(object.as_mut(), &mut host);
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);

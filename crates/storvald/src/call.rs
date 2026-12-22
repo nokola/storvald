@@ -13,7 +13,7 @@ pub enum Call {
     /// A bare `storvald`: open the window.
     Window,
     /// `self-check`: make the pages with no window, lay them out, and say
-    /// that this program starts (`update::SELF_CHECK`).
+    /// that this program starts (`turbodot::updates::SELF_CHECK`).
     SelfCheck,
     /// `keeper <data folder>`: run the programs of the window whose data is
     /// in that folder, so they outlive it (`keeper`).
@@ -51,7 +51,7 @@ impl Call {
             [name, places @ ..] if name == CHECK_PAGES => return Call::CheckPages(places.iter().map(PathBuf::from).collect()),
             [name, words @ ..] if name == DRAW_PAGE => return DrawPage::parse(words).map_or_else(|why| Call::Misused(format!("{why}\n{DRAW_USAGE}")), Call::DrawPage),
             [name, folder] if name == SESSION_NOTES => return Call::SessionNotes(PathBuf::from(folder)),
-            [name] if name == crate::update::SELF_CHECK => return Call::SelfCheck,
+            [name] if name == turbodot::updates::SELF_CHECK => return Call::SelfCheck,
             [name, folder] if name == crate::keeper::KEEPER => return Call::Keeper(PathBuf::from(folder)),
             _ => {}
         }

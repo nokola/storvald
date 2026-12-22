@@ -3,7 +3,7 @@
 # build number `$2`: each in a zip of its own under its plain name, `storvald.exe`
 # in `storvald-windows-x64.zip` (scripts/zip-program.py), with the two files
 # every Storvald finds its updates by (scripts/release-list.py,
-# crates/storvald/src/update_check.rs, docs/todo-updates.md/UP2, UP9):
+# crates/turbodot/src/updates/check.rs, docs/todo-updates.md/UP2, UP9):
 # `latest.version.txt`, the newest numbers, and `latest.jsonl`, the signed
 # list of the zips, with the rules and skills. `CHANGELOG.md` goes in too,
 # and its section for this version is the release's text on GitHub.

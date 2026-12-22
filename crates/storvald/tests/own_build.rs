@@ -18,6 +18,7 @@ use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{file_page, settings_page, what_changed_page};
 use storvald::update::OwnProgram;
+use turbodot::updates::ProgramFile;
 use storvald::what_changed_page::WhatChangedPage;
 use storvald::{AppState, Start};
 use turbodot::gogo::input::{Key, Mods};
@@ -79,7 +80,9 @@ impl OwnProgram for StandInBuild {
     fn built_at(&self) -> Option<SystemTime> {
         Some(SystemTime::now() - Duration::from_secs(60))
     }
+}
 
+impl ProgramFile for StandInBuild {
     fn prepare(&self, _program: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -198,7 +201,7 @@ fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
     assert_eq!(asks(&mut program), [PlatformAsk::AskToCloseWindow]);
     assert!(program.may_close(), "nothing is at work");
     assert_eq!(build.swapped.load(Ordering::Relaxed), 1, "the new program is in place before the window closes");
-    assert!(storvald::update::is_restart_asked(), "and starts once it has closed");
+    assert!(turbodot::updates::is_restart_asked(), "and starts once it has closed");
 }
 
 /// What the title bar shows of a new version: one thing, or nothing (`""`).
@@ -629,5 +632,5 @@ fn settings_go_back_to_the_version_before() {
     tap_at(&mut program, at);
     assert_eq!(build.went_back.load(Ordering::Relaxed), 1);
     assert_eq!(asks(&mut program), [PlatformAsk::CloseWindow]);
-    assert!(storvald::update::is_restart_asked());
+    assert!(turbodot::updates::is_restart_asked());
 }

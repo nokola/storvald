@@ -44,8 +44,12 @@ impl StartOptions {
 /// before the window is closed. A PC with no GPU the engine can draw with
 /// keeps the window on `options.background`.
 ///
-/// Returns why no event loop could be had; on Android, at once, that an
-/// app starts from `android_main` there.
+/// With the cargo feature `updates` it also answers the check of a new version
+/// (`updates::SELF_CHECK`) with no window, and starts the program again once
+/// an update is in place.
+///
+/// Returns why no event loop could be had, or why the new version did not
+/// start; on Android, at once, that an app starts from `android_main` there.
 pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
     start_with_hooks(options, program, NoHooks)
 }
@@ -65,14 +69,28 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
     }
     #[cfg(not(target_os = "android"))]
     {
+        let mut program: Program<A> = program;
+        #[cfg(feature = "updates")]
+        if std::env::args_os().skip(1).eq([crate::updates::SELF_CHECK]) {
+            let size: SizeEpx = options.window_size.unwrap_or(SizeEpx::new(960.0, 640.0));
+            for _ in 0..2 {
+                program.frame(size, 1.0 / 60.0);
+            }
+            println!("{}", crate::updates::starts_line(&options.title));
+            return Ok(());
+        }
         let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
         let data_dir: PathBuf = options.data_folder.clone().unwrap_or_else(|| app_data_dir(&options.title));
         let _ = std::fs::create_dir_all(&data_dir);
         crate::panic::note_panics(data_dir.join(crate::notes_on_disk::CRASH_FILE));
         crate::notes_on_disk::log_to_folder(&data_dir);
-        let mut program: Program<A> = program;
         program.add_symbol_font();
         Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, hooks).run(event_loop);
+        // An update put a new program in this one's place.
+        #[cfg(feature = "updates")]
+        if crate::updates::is_restart_asked() {
+            return crate::updates::start_again();
+        }
     }
     Ok(())
 }

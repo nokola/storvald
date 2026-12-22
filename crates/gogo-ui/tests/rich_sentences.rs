@@ -62,6 +62,75 @@ fn words(rich: RichStr<'_>) -> Vec<(String, TextFormat)> {
     rich.spans().map(|(bytes, format)| (rich.text()[bytes].to_string(), rich.format(format).clone())).collect()
 }
 
+/// A sentence in a widget names what is written beside it, wherever the
+/// widget is placed: in a widget of a widget, twice on a page, with the Label
+/// as the widget's own root. Its values are the widget's parameters.
+///
+/// Red when it names nothing once the widget is placed, or one placement's
+/// words take the other's box.
+#[test]
+fn a_sentence_in_a_widget_names_what_is_beside_it() {
+    let mut page: Page = built(
+        r##"
+widget Tip $title="" {
+    signal linkPressed
+    Document notes width=fill, height=80, on:run_activate=emit(linkPressed) {
+        Label tip wrap=true, width=fill, text=rich"**{$title}**: the [guide](guide) at {pin} or {pin}." {
+            Run guide font_color=#2060FF, underline=true, url="https://example.com/guide", on:activate=emit(linkPressed) {
+                when hovered { font_color=#4080FF }
+            }
+            Rectangle pin 8x8, color=#FF0000
+        }
+    }
+}
+widget Line $title="" {
+    Label text=rich"See {$title} in [the docs](guide)" {
+        Run guide font_color=#2060FF, underline=true
+    }
+}
+widget Both {
+    Column inner width=fill {
+        Tip tip title="Inner", width=fill
+    }
+}
+View v {
+    Column col width=fill {
+        Tip one title="One", width=fill, on:linkPressed=pressed
+        Tip two title="Two", width=fill
+        Both both width=fill
+        Line line title="Line"
+    }
+}
+"##,
+    );
+    let mut rt: Runtime = Runtime::new(&page);
+    let mut kept: KeptFrame = KeptFrame::default();
+    let _ = frame(&mut kept, &mut rt, &mut page);
+    for (label, title) in [("one/tip", "One"), ("two/tip", "Two"), ("both/tip/tip", "Inner")] {
+        let rich = rt.rich_of(&page, id(&page, label)).expect("a rich text");
+        let shown: Vec<(String, TextFormat)> = words(rich);
+        assert!(shown[0].0.contains(title) && shown[0].1.is_bold, "{shown:?}");
+        assert!(shown.iter().any(|(words, format)| words == "guide" && format.color == Some(BLUE)), "{shown:?}");
+        let of_this: String = label.trim_end_matches("tip").to_string();
+        let boxes: Vec<NodeId> = rich.boxes().iter().map(|in_line| in_line.node).collect();
+        assert_eq!(boxes, [id(&page, &format!("{of_this}pin")), id(&page, &format!("{of_this}pin#2"))], "{label}");
+    }
+    let line: Vec<(String, TextFormat)> = words(rt.rich_of(&page, id(&page, "line")).expect("a rich text"));
+    assert_eq!(line.last(), Some(&("the docs".to_string(), link())));
+}
+
+/// A mistake in a widget's sentence is told once with the widget's file, and
+/// the names as they are written there.
+#[test]
+fn a_mistake_in_a_widgets_sentence_names_its_file() {
+    let widget = "widget Tip {\n    Column c {\n        Label tip text=rich\"The [guide](gide) at {pan}\" {\n            Run guide bold=true\n            Rectangle pin 8x8\n        }\n    }\n}\n";
+    let compiled = compile("uses \"tip.gogo\"\nView v { Tip it }", &|file: &str| (file == "tip.gogo").then(|| widget.to_string()));
+    let mistakes: Vec<(String, u32, String)> = compiled.diags.iter().map(|d| (d.code.to_string(), d.line, d.file.clone())).collect();
+    let of_tip = |code: &str, line: u32| (code.to_string(), line, "tip.gogo".to_string());
+    assert_eq!(mistakes, [of_tip("G2027", 3), of_tip("G2029", 3), of_tip("G2036", 5), of_tip("G2028", 4)], "{:#?}", compiled.diags);
+    assert!(compiled.diags.iter().all(|d| !d.message.contains("it/")), "{:#?}", compiled.diags);
+}
+
 /// The format of `[your docs](docs)`.
 fn link() -> TextFormat {
     TextFormat { color: Some(BLUE), is_underlined: true, ..TextFormat::PLAIN }

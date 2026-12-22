@@ -167,6 +167,9 @@
 //! its key exchange post-quantum (`aws-lc-rs`, a C library built with
 //! the program); without it they show their words. `recycle_bin` (on by
 //! default) is the PC's bin for what a person deletes ([`recycle_bin`]).
+//! `updates` has a program on a PC find its new versions on a web server and
+//! start again as the new one (`StartOptions::updates_from`,
+//! `host.updates`).
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
@@ -303,6 +306,8 @@ mod language;
 mod notes_on_disk;
 pub mod orientation;
 #[cfg(feature = "ui")]
+mod new_version;
+#[cfg(feature = "ui")]
 mod page;
 #[cfg(all(feature = "recycle_bin", not(target_os = "android")))]
 pub mod recycle_bin;
@@ -347,6 +352,8 @@ mod text_pictures;
 pub mod start_options;
 #[cfg(feature = "ui")]
 mod title_bar;
+#[cfg(all(feature = "updates", not(target_os = "android")))]
+pub mod updates;
 #[cfg(feature = "ui")]
 mod waker;
 #[cfg(feature = "ui")]
@@ -431,6 +438,8 @@ pub use page_ui::Layout;
 pub use platform::{is_web_or_mail, mime_type_of, ClipboardAct, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
 pub use files::{Files, FilesAsk};
+#[cfg(feature = "ui")]
+pub use new_version::{NewVersion, Release, Updates, UpdatesAsk};
 #[cfg(feature = "ui")]
 pub use sound::{Music, Sound, SoundAsk};
 #[cfg(feature = "ui")]

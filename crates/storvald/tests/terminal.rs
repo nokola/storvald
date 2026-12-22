@@ -878,15 +878,18 @@ fn a_console_gets_one_size_at_a_time() {
         }
         started.elapsed()
     };
-    takes(&mut program, 1);
-    let (started, first): (std::time::Instant, (u16, u16)) = (std::time::Instant::now(), *sizes().last().expect("a size"));
-    frame_at(&mut program, lower_by(2));
-    // A PC that is busy may take longer for the frame than the wait is.
-    let has_waited: bool = sizes().last() == Some(&first);
-    assert!(has_waited || started.elapsed() > Duration::from_millis(80), "it waits for the answer to the one before");
-    takes(&mut program, 4);
-    let last: Vec<(u16, u16)> = sizes().into_iter().skip_while(|size| *size != first).skip(1).collect();
-    assert!(last.last() == Some(&(first.0, first.1 - 3)) && (!has_waited || last.len() == 1), "the one between is passed over: {last:?}");
+    // It waits for the answer to the one before, and the one between is passed
+    // over. Tried again on a PC that is busy: its frames take longer than the
+    // wait is.
+    assert!((0..20).any(|_| {
+        takes(&mut program, 1);
+        let (first, count): ((u16, u16), usize) = (*sizes().last().expect("a size"), sizes().len());
+        frame_at(&mut program, lower_by(2));
+        let has_waited: bool = sizes().len() == count;
+        takes(&mut program, 4);
+        assert_eq!(sizes().last(), Some(&(first.0, first.1 - 3)), "the last one always");
+        has_waited && sizes().len() == count + 1
+    }), "{:?}", sizes());
     // An answer ends the wait. Tried again on a PC that is busy.
     assert!((0..20).any(|at| {
         shell.write("\x1b[Hready> ");

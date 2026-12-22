@@ -441,7 +441,7 @@ impl Sets {
     /// and than the one the person took back, kept in `data_folder`.
     ///
     /// Needed so a look for updates downloads a set only when it would take
-    /// it (`update_check`).
+    /// it (`update`).
     pub fn would_take(&self, data_folder: &Path, version: u64) -> bool {
         version > self.version() && version > refused(&data_folder.join(KEPT))
     }

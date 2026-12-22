@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use crate::picture::Picture;
 use crate::platform::{PickedImage, Platform, PlatformAsks, SaveFailure, SavedImage};
 use crate::files::{Files, FilesAsks};
+use crate::new_version::{Updates, UpdatesState};
 use crate::sound::{Sound, SoundAsks};
 use crate::title_bar::TitleBar;
 use crate::Waker;
@@ -143,6 +144,9 @@ pub struct Host<'a, A = ()> {
     /// Asks to hear when something in a folder changes
     /// (`Page::files_changed`).
     pub files: Files<'a>,
+    /// The new version of the program that waits, and what a press on
+    /// "Update" does.
+    pub updates: Updates<'a>,
     /// Loads a load group of pictures, and frees it
     /// (`Page::group_loaded`).
     pub assets: Assets<'a>,
@@ -431,7 +435,7 @@ impl<'a, A: 'static> Host<'a, A> {
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
         let own: PageId = self.others.own;
         let was_keyboard_taken: bool = std::mem::take(&mut self.nav.is_keyboard_taken);
-        let did_run: bool = call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call);
+        let did_run: bool = call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut *self.updates.state, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call);
         if self.nav.is_keyboard_taken && self.ui.input.focused().is_some() {
             let _ = self.ui.input.focus_on(&self.ui.page, &mut self.ui.runtime, self.ui.kept.frame(), None);
         }
@@ -459,6 +463,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     asks: &mut PlatformAsks,
     sound_asks: &mut SoundAsks,
     files_asks: &mut FilesAsks,
+    updates: &mut UpdatesState,
     assets: &mut Assets<'_>,
     device: DeviceRef<'_>,
     language: &mut Language<'_>,
@@ -483,6 +488,7 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
                 platform: Platform { asks: &mut *asks, caller: id },
                 sound: Sound { asks: &mut *sound_asks },
                 files: Files { asks: &mut *files_asks, caller: id },
+                updates: Updates { state: &mut *updates },
                 assets: Assets { images: assets.images, asks: &mut *assets.asks, asker: Some(id) },
                 device,
                 language: Language { pick: &mut *language.pick },

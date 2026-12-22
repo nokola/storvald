@@ -1891,7 +1891,7 @@ Then, the same day, from the user:
       [todo-for-every-app.md](todo-for-every-app.md).
 29. "do this too: Auto-update, with restart, "What changed" and going back":
     EA1, UP15.
-    - TODO
+    - DONE 2026-12-22.
 30. Ctrl+F in the docs looks in every page ("2. yes"): GT89.
     - PENDING - the user's hands on it. Built 2026-12-22.
 31. gogo's own widgets with no `uses`, as `Tree` ("yes, no uses like Tree"):

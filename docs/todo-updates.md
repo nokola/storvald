@@ -70,7 +70,7 @@ started again.
 | UP12: Questions for the user | P1 | <span style='color:red'>TODO</span> open | DESIGN | — |
 | UP13: The user's two flows: Storvald changes itself live, others press "Update" | P1 | <span style='color:red'>TODO</span> asked 2026-12-20, answered PROPOSED | DESIGN | — |
 | UP14: Where updates come from: one choice in Settings, and the title bar says "Local build" | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | opening Storvald's sources to read them starts a 3-minute, 2.5 GB build |
-| UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:red'>TODO</span> PROPOSED 2026-12-20, after UP14 and UP8; DECIDED: any web server, not only GitHub | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
+| UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 | UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
 | UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
 
@@ -933,7 +933,7 @@ started again.
     `a_newer_build_is_downloaded_checked_and_waits`; 13 red checks. The
     pages were looked at as pictures.
 
-- P3 · <span style='color:red'>TODO</span> · **UP15: Any TurboDot program updates itself as Storvald does.**
+- P3 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **UP15: Any TurboDot program updates itself as Storvald does.**
   The user, 2026-12-20: "generalizing updates so that any turbodot app can
   use the cool/fast auto-update method".
   What is Storvald's own today, and where it could go:
@@ -985,6 +985,44 @@ started again.
     - Git gives what GitHub gives today: the build's number (`git rev-list
       --count HEAD` for the run's number), the commit, and the version of
       the other signed parts (the commit's time).
+  - DECIDED 2026-12-22 (the user): "do this too: Auto-update, with restart,
+    "What changed" and going back". IN PROGRESS, in three steps:
+    - **UP15.1, the parts, in `turbodot::updates`** (cargo feature `updates`,
+      off by default): the look (`UpdateCheck`), the signed list, the zip, the
+      swap, the restart, Go back. The program gives the folder's address, the
+      public key and its build's number (`Release`). What else a release
+      carries (Storvald's rules and skills) is a `ReleasePart` of the
+      program's. Storvald uses these parts, its files and formats as they are:
+      a Storvald out there must be able to take the next one.
+    - **UP15.2, `host.updates`, for any program**: `StartOptions::updates_from`
+      and the loop does the rest. A page asks `host.updates.ready()` for the
+      new version and its changes, and says `install()` or `go_back()`; the
+      window closes and opens again. As with files and music a test sees the
+      ask, and swaps nothing. The program answers the check of a new version by
+      itself (`self-check`). A page of the tour, and the recipe.
+    - **UP15.3, `cargo turbodot release`**: makes the folder to upload (zips,
+      numbers, signed list, changelog) and the key. No GitHub, no Python and no
+      `openssl` needed.
+    - Storvald stays on the parts under `host.updates`: its new versions come
+      from its own build too, and one road for both is EA8's
+      ([todo-for-every-app.md](todo-for-every-app.md)).
+  - DONE 2026-12-22: all three. Recipe: COOKBOOK "How does my program update
+    itself?", page `update_page` of the tour. The program answers `self-check`
+    itself, and the release tool runs that check before it packs a program.
+    Tried whole with a small program built twice and a web server on the PC:
+    build 1 offered build 2 with its changes, started again as it, went back,
+    and was offered it again. That run found two mistakes, repaired in
+    Storvald's updates too:
+    - What a page said in its first frame ("beta", "off", "look now") was undone
+      by the look at the start (`a_pages_first_word_stays`).
+    - A new version nobody took was offered again only six hours after the next
+      start; now at the next start
+      (`a_program_looks_a_few_times_a_day_and_when_asked`).
+    Tests besides: `a_program_takes_the_release_that_is_made`,
+    `a_mistake_makes_no_release`, `an_update_closes_the_window_once_it_is_in_place`,
+    `a_page_picks_where_versions_come_from`, `a_new_version_is_offered`.
+    What is not in it: the local build (EA8), and a workflow for GitHub that
+    another repository calls. Both for when a program asks.
   USER SEES: a TurboDot game or app is updated by hand, or needs an
   updater of its own.
   DESIGN, confidence medium.

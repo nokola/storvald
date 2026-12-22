@@ -20,7 +20,7 @@ turbodot::built_pages!();
 
 use turbodot::gogo::{KeyId, Locale};
 use turbodot::screen::SizeEpx;
-use turbodot::{AppHost, Program, StartOptions};
+use turbodot::{AppHost, Program, Release, StartOptions};
 
 use edit::EditPage;
 use home::HomePage;
@@ -554,6 +554,50 @@ pub mod delete {
                 let problem = if let Err(NotPut::Refused(why)) = put { why } else { String::new() };
                 host.ui.set_text(NAMES.problem, &problem);
                 self.put = None;
+            }
+        }
+    }
+}
+
+/// Recipe "How does my program update itself?": where its new versions are.
+pub fn updates_from() -> Option<Release> {
+    /// `cargo turbodot release-key` made it, and its other half.
+    const PUBLIC_KEY: [u8; 32] = [0x3d, 0x40, 0x17, 0xc3, 0xe8, 0x43, 0x89, 0x5a, 0x92, 0xb7, 0x0a, 0xa7, 0x4d, 0x1b, 0x7e, 0xbc, 0x9c, 0x98, 0x2c, 0xcf, 0x2e, 0xc4, 0x96, 0x8c, 0xc0, 0xcd, 0x55, 0xf1, 0x2a, 0xf4, 0x66, 0x0c];
+    Release::of_build(option_env!("MOON_LANDER_BUILD"), "https://example.com/moon-lander", PUBLIC_KEY)
+}
+
+/// Recipe "How does my program update itself?": the page that offers a new
+/// version (`ui/update_page.gogo`).
+pub mod update {
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::update_page::{Handler, NAMES, PAGE};
+
+    #[derive(Default)]
+    pub struct UpdatePage;
+
+    impl Page<AppState> for UpdatePage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            let new_version = host.updates.ready();
+            host.ui.set_visible(NAMES.update, new_version.is_some());
+            host.ui.set_visible(NAMES.what_changed, new_version.is_some_and(|new| new.changes.is_some()));
+            host.ui.set_visible(NAMES.go_back, host.updates.has_version_before());
+            host.ui.set_text(NAMES.problem, host.updates.problem().unwrap_or_default());
+        }
+
+        fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::Update => host.updates.install(),
+                Handler::GoBack => host.updates.go_back(),
+                Handler::WhatChanged(is_open) => {
+                    let changes = host.updates.ready().and_then(|new| new.changes.as_deref()).unwrap_or_default();
+                    host.ui.set_markdown(NAMES.changes, changes);
+                    host.ui.set_visible(NAMES.changes, is_open);
+                }
             }
         }
     }
@@ -3861,6 +3905,35 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
             frame(&mut program, 0.016);
         }
+    }
+
+    /// The page offers a version once it waits, says what changed, and asks for
+    /// the swap; a test sees the ask, and nothing is swapped.
+    #[test]
+    fn a_new_version_is_offered() {
+        use turbodot::{NewVersion, UpdatesAsk};
+        const UPDATE: ui::update_page::Names = ui::update_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(crate::update::UpdatePage);
+        let_the_slides_end(&mut program);
+        let shows = |program: &mut Program<AppState>, node: turbodot::gogo::NodeId| -> bool {
+            frame(program, 0.016);
+            frame(program, 0.016);
+            program.ui().layout().expect("laid out").rect(node).h > Epx::ZERO
+        };
+        assert!(!shows(&mut program, UPDATE.update) && !shows(&mut program, UPDATE.go_back));
+        program.set_new_version(Some(NewVersion { version: "0.7.0".to_string(), build: 7, changes: Some("## 0.7.0\n\n- A moon.".to_string()) }));
+        program.set_has_version_before(true);
+        assert!(shows(&mut program, UPDATE.update) && shows(&mut program, UPDATE.what_changed) && shows(&mut program, UPDATE.go_back));
+        program.tap(UPDATE.what_changed, 1.0);
+        assert!(shows(&mut program, UPDATE.changes));
+        program.tap(UPDATE.update, 2.0);
+        assert_eq!((program.take_updates_ask(), program.take_updates_ask()), (Some(UpdatesAsk::Install), None));
+        program.set_update_problem("the disk is full".to_string());
+        frame(&mut program, 0.016);
+        assert_eq!(program.ui().text_of(UPDATE.problem), Some("the disk is full"));
+        program.tap(UPDATE.go_back, 3.0);
+        assert_eq!(program.take_updates_ask(), Some(UpdatesAsk::GoBack));
     }
 
     /// The question says whether the file can be got back. The test goes no

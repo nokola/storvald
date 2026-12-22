@@ -2,7 +2,7 @@
 
 Builds a TurboDot app for Android. You write a few facts about the app in its `Cargo.toml`: its launcher activity's name, its icon, its ids. The tool writes the Android project from them, builds the Rust with cargo-ndk, then runs Gradle. The app's repository holds no Android project and no Java.
 
-It also draws the app's icons from one picture and one color: Android's at every build, a Windows program's `.ico` and a homepage's pictures with `cargo turbodot icons` (see [The app's icon](#the-apps-icon)).
+It also draws the app's icons from one picture and one color: Android's at every build, a Windows program's `.ico` and a homepage's pictures with `cargo turbodot icons` (see [The app's icon](#the-apps-icon)). For a program on a PC it makes the release that the program updates itself from.
 
 ## Install it at your TurboDot's version
 
@@ -74,6 +74,8 @@ cargo-turbodot: error: .../notes/Cargo.toml: [package.metadata.turbodot.android]
 - `cargo turbodot android project` writes the Android project only, to look at.
 - `cargo turbodot android install --variant <name>` installs the variant's APK on the connected device and starts it. It builds nothing: run `apk` first.
 - `cargo turbodot icons` draws the app's icon into the files an app checks in: the Windows `.ico` beside the picture, and a homepage's pictures when the icon names a `web` folder. It takes `-p` and `--manifest-path`, and needs neither the Android SDK nor Android facts.
+- `cargo turbodot release-key <file>` makes the key your releases are signed with, and prints its public half for your program.
+- `cargo turbodot release --key <file> --build <n> --out <folder> <program>...` makes the folder a program on a PC updates itself from, to upload to any web server. See "How does my program update itself?" in TurboDot's docs.
 
 The build commands' options:
 

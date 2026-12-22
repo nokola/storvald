@@ -31,7 +31,7 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 
 | Title | Pri | Status | Size | If left as-is (what another app's user hits) |
 |---|---|---|---|---|
-| EA1: The app updates itself, restarts, says what changed, can go back | P1 | <span style='color:deepskyblue'>DECIDED</span> 2026-12-22, to build UP15 | medium | They look for a new version by hand |
+| EA1: The app updates itself, restarts, says what changed, can go back | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | medium | They look for a new version by hand |
 | EA2: A crash or an error leaves a note, on a PC too | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | The window is gone, and nothing says why. Storvald's too |
 | EA3: Settings on the disk, whole or not at all | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small, then medium | A power cut leaves a half-written file, or each app writes this again |
 | EA4: A second start brings the open window to the front | P2 | <span style='color:red'>TODO</span> | medium | Two windows write one settings file, and the last one closed wins. Storvald's too |
@@ -50,12 +50,16 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 
 ## P1 — first
 
-- P1 · <span style='color:red'>TODO</span> · **EA1: The app updates itself,
+- P1 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **EA1: The app updates itself,
   restarts, says what changed, can go back.** `update.rs` (326 lines),
   `update_check.rs` (719), `unzip.rs` (78), `what_changed_page.rs` (34). Tied to
   Storvald by values: the build's number, the public key, the program's name,
   the repository, the rules and skills in the list. TurboDot has nothing of it;
   its web client is there (`web_pictures`). Designed in UP15: any web server.
+  - DONE 2026-12-22: `host.updates`, `StartOptions::updates_from` and
+    `cargo turbodot release`, the cargo feature `updates`; Storvald runs on the
+    same parts. What was built and tried: UP15 in
+    [todo-updates.md](todo-updates.md).
 - P1 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **EA2: A crash or an error leaves a
   note, on a PC too.** TurboDot's `panic::install_panic_hook` writes
   `crash.txt`, and only `plain_start` on Android calls it. No PC program sets a

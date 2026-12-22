@@ -869,6 +869,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// Watches the folders the pages asked for.
     #[cfg(all(feature = "file_watch", not(target_os = "android")))]
     file_watcher: crate::file_watcher::FileWatcher,
+    /// Finds the program's new versions and puts them in place.
+    #[cfg(all(feature = "updates", not(target_os = "android")))]
+    updates: crate::updates::LoopUpdates,
     /// Where the window is, for the next start
     /// (`StartOptions::remembers_window`). `None`: not remembered.
     #[cfg(not(target_os = "android"))]
@@ -877,7 +880,8 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// (Windows): its first picture is drawn at that size.
     opens_maximized: bool,
     /// Until the second frame is drawn: an answer an earlier run left and
-    /// a shared photo wait for it (`StartOptions::hears_earlier_runs`).
+    /// a shared photo wait for it (`StartOptions::hears_earlier_runs`), and
+    /// the look for a new version.
     ///
     /// Needed so the first layout settles before an answer opens a page,
     /// and so the loop does not park before it hands them.
@@ -921,6 +925,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             screen_service.set_notch_simulation(None, edges, &readings);
         }
         let wake: Waker = ui.program.waker();
+        #[cfg(all(feature = "updates", not(target_os = "android")))]
+        let updates = crate::updates::LoopUpdates::new(Arc::new(crate::updates::RunningProgram), options.updates_from.clone(), &device.data_dir(), wake.clone());
+        #[cfg(not(any(feature = "updates", target_os = "android")))]
+        if options.updates_from.is_some() {
+            log::warn!("TURBODOT_UPDATE no new version is looked for: build turbodot with its cargo feature `updates`");
+        }
         let mut app = Loop {
             hooks,
             device,
@@ -971,6 +981,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             sound_player: crate::sound_player::SoundPlayer::default(),
             #[cfg(all(feature = "file_watch", not(target_os = "android")))]
             file_watcher: crate::file_watcher::FileWatcher::default(),
+            #[cfg(all(feature = "updates", not(target_os = "android")))]
+            updates,
             #[cfg(not(target_os = "android"))]
             window_place: None,
             opens_maximized: false,
@@ -1804,7 +1816,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// (`turbodot::FilesAsk`). A loop with no sound player (a build
     /// without the cargo feature `sound`, Android) takes the sound asks
     /// and plays nothing; one with no file watcher (`file_watch`) takes
-    /// those asks and watches nothing.
+    /// those asks and watches nothing. The same with the program's versions
+    /// (`turbodot::UpdatesAsk`, `updates`).
     fn carry_out_asks(&mut self) {
         while let Some(ask) = self.ui.program.take_sound_ask() {
             #[cfg(all(feature = "sound", not(target_os = "android")))]
@@ -1817,6 +1830,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.file_watcher.carry_out(ask);
             #[cfg(not(all(feature = "file_watch", not(target_os = "android"))))]
             log::info!("TURBODOT_FILES {ask:?}: this build watches no folder");
+        }
+        while let Some(ask) = self.ui.program.take_updates_ask() {
+            #[cfg(all(feature = "updates", not(target_os = "android")))]
+            match self.updates.carry_out(ask) {
+                Ok(true) => self.carry_out_window_ask(WindowAsk::Close),
+                Ok(false) => {}
+                Err(why) => {
+                    log::warn!("TURBODOT_UPDATE the other version is not in place: {why}");
+                    self.ui.program.set_update_problem(why);
+                    self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+                }
+            }
+            #[cfg(not(all(feature = "updates", not(target_os = "android"))))]
+            log::info!("TURBODOT_UPDATE {ask:?}: this build updates nothing");
         }
         let dialog: DialogHost<'_> = DialogHost { window: self.window.as_deref(), wake: self.wake.has_a_loop().then_some(&self.wake) };
         self.device_asks.carry_out(&*self.device, &mut self.ui.program, &dialog);
@@ -2779,6 +2806,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.with_hooks(|h, cx| h.purchase_event(cx, &event));
             }
         }
+        #[cfg(all(feature = "updates", not(target_os = "android")))]
+        if let Some(new_version) = self.updates.take_new_version() {
+            self.ui.program.set_new_version(Some(new_version));
+        }
         // What changed on the disk, to the pages that asked.
         #[cfg(all(feature = "file_watch", not(target_os = "android")))]
         {
@@ -2796,6 +2827,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.is_earlier_run_pending = false;
             self.device_asks.hand_kept_answer(&*self.device, &mut self.ui.program);
             self.hand_shared_image();
+            #[cfg(all(feature = "updates", not(target_os = "android")))]
+            self.updates.start(&mut self.ui.program);
         }
         // The IME pump: every IME edit arrives as a whole text
         // state (TurboDotActivity's stateChanged forward), Done commits like
@@ -4853,6 +4886,33 @@ pub(crate) mod tests {
             app.carry_out_asks();
             assert!(app.exit_requested);
         }
+        assert_eq!(*heard.lock().unwrap(), ["quitting"]);
+    }
+
+    /// A press on Update closes the window with no page asked, and everyone
+    /// hears the end; when the OS refuses, the window stays and the page says
+    /// why.
+    ///
+    /// Red when the window closes over a version that is not in place.
+    #[cfg(feature = "updates")]
+    #[test]
+    fn an_update_closes_the_window_once_it_is_in_place() {
+        use crate::updates::{LoopUpdates, in_loop::tests::StandIn};
+        let heard: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+        let press = |refuses: &str| -> Loop<(), NoHooks> {
+            let program = Program::new(&ui::BUILT, (), KeepsTheWindow(heard.clone())).expect("the test page can be shown");
+            let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), StartOptions { hears_earlier_runs: false, ..StartOptions::default() }, program, NoHooks);
+            app.updates = LoopUpdates::new(Arc::new(StandIn { refuses: refuses.to_string(), ..StandIn::default() }), None, std::path::Path::new("."), Waker::default());
+            app.ui.program.with_page::<KeepsTheWindow>(|_, host| host.updates.install());
+            app.carry_out_asks();
+            app
+        };
+        let mut refused: Loop<(), NoHooks> = press("it is in use");
+        assert!(!refused.exit_requested && heard.lock().unwrap().is_empty());
+        let mut said: Option<String> = None;
+        refused.ui.program.with_page::<KeepsTheWindow>(|_, host| said = host.updates.problem().map(str::to_string));
+        assert_eq!(said.as_deref(), Some("it is in use"));
+        assert!(press("").exit_requested);
         assert_eq!(*heard.lock().unwrap(), ["quitting"]);
     }
 

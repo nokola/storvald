@@ -1,6 +1,6 @@
 [package]
 name = "cargo-turbodot"
-description = "Builds a TurboDot app for Android: makes its Android project from the facts in its Cargo.toml, builds its Rust with cargo-ndk, then runs Gradle. Draws an app's icons from one picture and one color."
+description = "Builds a TurboDot app for Android: makes its Android project from the facts in its Cargo.toml, builds its Rust with cargo-ndk, then runs Gradle. Draws an app's icons from one picture and one color. Makes the signed release a program on a PC updates itself from."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -24,3 +24,12 @@ roxmltree = "0.21.3"
 # `assets why`: the import settings of a program's asset file
 # (`turbodot::import::settings`). gogo's language and the import alone.
 turbodot = { version = "0.6.0", path = "../turbodot", default-features = false, features = ["import"] }
+# `release`: signs the list of a program's new versions, zips the program, and
+# writes the key's file. The versions TurboDot reads them with.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+base64 = "0.23.1"
+flate2 = "1.1.11"
+
+# Reads a release as a program out there does.
+[dev-dependencies]
+turbodot = { version = "0.6.0", path = "../turbodot", features = ["updates"] }
