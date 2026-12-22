@@ -70,6 +70,10 @@ page {
                 // On: every box that takes the mouse is green, as the page
                 // has them at each moment.
                 Button input .ToolPick, text="Input", font_size=12, font_color=$ink, toggle=true, on:change=InputToggled
+                // On, as it is at first: under the page, what the word at the
+                // text's caret does. F1 in the text turns it on too. Kept
+                // between runs.
+                Button docs .ToolPick, text="Docs", font_size=12, font_color=$ink, toggle=true, on:change=DocsToggled
                 // The box picked with Pick, shown in a state with no mouse
                 // on it. Shown while a box is picked, before the tools of the
                 // whole page: in a narrow pane those wait behind "…".

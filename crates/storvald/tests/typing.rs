@@ -15,9 +15,9 @@ use storvald::text_file::Encoding;
 use storvald::zoom_levels::ZoomPart;
 use storvald::ui::{file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
-use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SourceByte};
+use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx, SourceByte, Tap};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
-use turbodot::{FileOnlyPage, Program};
+use turbodot::{FileOnlyPage, PlatformAsk, Program};
 
 /// Nodes of an open file's page.
 const FILE: file_page::Names = file_page::NAMES;
@@ -1763,4 +1763,177 @@ fn colors_are_drawn() {
         let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("colors_{name}.png"));
         gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
     }
+}
+
+const DOCS_FILE: &str = "uses \"look.gogo\"\n// What a card has.\nwidget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\nView menu {\n    Column main spacing=4 {\n        Pill first label=\"Hello\"\n        Divider one .Card, color=$accent\n    }\n}\n";
+
+/// What the docs under the page of `path` say: the word, what it is, and their
+/// Markdown. Empty: no docs show.
+fn docs(open: &mut Open, path: &str) -> [String; 3] {
+    if open.rect(path, FILE.docs_pane).h == Epx::ZERO {
+        return Default::default();
+    }
+    [open.words(path, FILE.docs_word), open.words(path, FILE.docs_sort), open.words(path, FILE.docs)]
+}
+
+/// Tab to the link of the docs that leads to `address`, then Enter. Tab goes to
+/// the links in view: Page Down shows the next ones.
+fn press_docs_link(open: &mut Open, path: &str, address: &str) {
+    open.in_file(path, |_, host| host.focus(FILE.docs));
+    for _ in 0..80 {
+        open.key(Key::Tab, Mods::NONE);
+        let at: Option<String> = open.in_file(path, |_, host| match host.ui.runtime.focused_link() {
+            Some((node, Tap::Link(link))) if node == FILE.docs.node() => host.ui.link_url(FILE.docs, link).map(str::to_string),
+            _ => None,
+        });
+        if at.as_deref() == Some(address) {
+            open.key(Key::Enter, Mods::NONE);
+            frames_asked_for(&mut open.program);
+            return;
+        }
+        if at.is_none() {
+            open.in_file(path, |_, host| host.focus(FILE.docs));
+            open.key(Key::PageDown, Mods::NONE);
+            frames_asked_for(&mut open.program);
+        }
+    }
+    panic!("no link to `{address}` in {}", open.words(path, FILE.docs));
+}
+
+/// Under a `.gogo` file's page, the docs of the word at the caret: a word of
+/// gogo's own with its example, a name of the project with the lines that write
+/// it, also those of another file. On a line's end they are of its widget, and
+/// in a comment they stay. A link leads to another word's page, which stays
+/// until "Back"; "Copy" copies an example.
+///
+/// Red when the docs stay behind the caret, show another word's page, or a page
+/// that a link opened goes away by itself.
+#[test]
+fn the_docs_follow_the_caret() {
+    const FILE_PATH: &str = "menu.gogo";
+    let mut open: Open = Open::with("typing_docs", &[("look.gogo", LOOK_FILE), (FILE_PATH, DOCS_FILE)]);
+    open.show(FILE_PATH);
+    frames_asked_for(&mut open.program);
+    assert_eq!(docs(&mut open, FILE_PATH), ["", "", "Put the caret on a word to read what it does."], "on at the first run, with no caret yet");
+    let at = |open: &mut Open, words: &str| -> [String; 3] {
+        open.caret_after(FILE_PATH, words);
+        docs(open, FILE_PATH)
+    };
+    let [word, sort, page] = at(&mut open, "paddi");
+    assert_eq!((word.as_str(), sort.as_str()), ("padding", "property"));
+    assert!(page.starts_with("The room between its edge and what is in it.\n\n```gogo\nPanel plate") && page.contains("[Copy](copy:0)"), "{page}");
+    // Its value, still that property.
+    assert_eq!(at(&mut open, "padding=8")[0], "padding");
+    assert_eq!(at(&mut open, "    Col")[0], "Column");
+    // In a comment: as before.
+    assert_eq!(at(&mut open, "What a")[0], "Column");
+    // The project's names, here and in the file it uses.
+    let [word, sort, page] = at(&mut open, "        Pil");
+    assert_eq!((word.as_str(), sort.as_str()), ("Pill", "of this project"));
+    assert_eq!(page, "What a card has.\n\n```gogo\nwidget Pill $label=\"\" {\n    Label text=$label, padding=8\n}\n```\n\n[Copy](copy:0)\n\n[menu.gogo, line 3](place:)");
+    assert_eq!(at(&mut open, "$acc")[2], "```gogo\n$accent = #5B8CFF\n```\n\n[Copy](copy:0)\n\n[look.gogo, line 2](place:)");
+    // An example is copied, and the link says so.
+    while open.program.take_platform_ask().is_some() {}
+    press_docs_link(&mut open, FILE_PATH, "copy:0");
+    let Some(PlatformAsk::CopyText { text }) = open.program.take_platform_ask() else { panic!("nothing was copied") };
+    assert_eq!(text, "$accent = #5B8CFF\n");
+    assert!(docs(&mut open, FILE_PATH)[2].contains("[Copied](copy:0)"));
+    // The line that writes it, in the other file.
+    press_docs_link(&mut open, FILE_PATH, "place:");
+    open.read("look.gogo");
+    assert_eq!(open.selected("look.gogo"), "$accent");
+    open.show(FILE_PATH);
+    // From page to page, and back: the caret moves meanwhile.
+    assert_eq!(at(&mut open, "paddi")[0], "padding");
+    assert_eq!(open.rect(FILE_PATH, FILE.docs_back).h, Epx::ZERO);
+    press_docs_link(&mut open, FILE_PATH, "word:property/margin");
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "margin");
+    assert_eq!(at(&mut open, "    Col")[0], "margin", "it stays");
+    open.press(FILE_PATH, FILE.docs_back);
+    frames_asked_for(&mut open.program);
+    assert_eq!(docs(&mut open, FILE_PATH)[0], "Column", "the caret's again");
+    assert_eq!(open.rect(FILE_PATH, FILE.docs_back).h, Epx::ZERO);
+}
+
+/// "Docs" in the page's toolbar turns the docs off in every open file and in the
+/// next runs, and F1 turns them on again at the word at the caret. The height
+/// they are dragged to is kept too.
+///
+/// Red when F1 does nothing, when another file or the next run has them as they
+/// were, or when the button says otherwise than what shows.
+#[test]
+fn docs_are_turned_on_and_off() {
+    let mut open: Open = Open::with("typing_docs_off", &[("look.gogo", LOOK_FILE), ("menu.gogo", DOCS_FILE)]);
+    let button = |open: &mut Open, path: &str| -> (PointEpx, bool) {
+        open.in_file(path, |_, host| {
+            let mut found: Option<(PointEpx, bool)> = None;
+            host.with_child_page(FILE.preview, |_: &mut PreviewPage, host| {
+                let docs = preview_page::NAMES.docs;
+                found = Some((host.ui.layout().expect("laid out").rect(docs).center(), host.ui.is_checked(docs)));
+            });
+            found.expect("a `.gogo` file")
+        })
+    };
+    let is_on = |open: &mut Open, path: &str| -> bool {
+        let is_shown: bool = open.rect(path, FILE.docs_pane).h > Epx::ZERO;
+        assert_eq!(button(open, path).1, is_shown, "the button of {path}");
+        is_shown
+    };
+    open.show("look.gogo");
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    assert!(is_on(&mut open, "menu.gogo"));
+    // A frame of a wide window: every tool is in the toolbar.
+    let wide: SizeEpx = SizeEpx::new(2800.0, WINDOW_SIZE_EPX.h.0);
+    open.program.frame(wide, 1.0 / 60.0);
+    open.program.frame(wide, 1.0 / 60.0);
+    let at: PointEpx = button(&mut open, "menu.gogo").0;
+    assert!(at.x > Epx::ZERO);
+    tap_at(&mut open.program, at);
+    open.program.frame(wide, 1.0 / 60.0);
+    frames_asked_for(&mut open.program);
+    assert!(!is_on(&mut open, "menu.gogo"));
+    open.show("look.gogo");
+    assert!(!is_on(&mut open, "look.gogo"), "in the other file too");
+    open.show("menu.gogo");
+    open.caret_after("menu.gogo", "paddi");
+    open.key(Key::F(1), Mods::NONE);
+    assert!(is_on(&mut open, "menu.gogo"));
+    assert_eq!(docs(&mut open, "menu.gogo")[0], "padding", "at once");
+    // The bar over them, 60 up.
+    let height: Epx = open.rect("menu.gogo", FILE.docs_pane).h;
+    let bar: PointEpx = open.rect("menu.gogo", FILE.docs_split).center();
+    let up: PointEpx = PointEpx { x: bar.x, y: bar.y - Epx(60.0) };
+    open.hover(bar, Mods::NONE);
+    open.program.mouse_button(Buttons::PRIMARY, true, bar, 30.0, Mods::NONE);
+    frame(&mut open.program);
+    open.program.mouse_moved(up, 30.1, Mods::NONE);
+    frame(&mut open.program);
+    open.program.mouse_button(Buttons::PRIMARY, false, up, 30.2, Mods::NONE);
+    frames_asked_for(&mut open.program);
+    let taller: Epx = open.rect("menu.gogo", FILE.docs_pane).h;
+    assert!((taller - height - Epx(60.0)).0.abs() < 1.0, "{height:?} to {taller:?}");
+    let look = open.program.app().settings.preview.clone();
+    assert_eq!((look.shows_docs, look.docs_height), (true, Some(taller.0.round() as u32)));
+    open.show("look.gogo");
+    frames_asked_for(&mut open.program);
+    assert!((open.rect("look.gogo", FILE.docs_pane).h - taller).0.abs() < 1.0, "in the other file too");
+}
+
+/// Draws the docs under a page, for a person to look at
+/// (`target/pictures/docs_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn docs_are_drawn() {
+    let mut open: Open = Open::with("typing_docs_drawn", &[("look.gogo", LOOK_FILE), ("menu.gogo", DOCS_FILE)]);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    open.show("menu.gogo");
+    for (name, words) in [("property", "paddi"), ("widget", "    Col"), ("project", "        Pil")] {
+        open.caret_after("menu.gogo", words);
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("docs_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    }
+    press_docs_link(&mut open, "menu.gogo", "copy:0");
+    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_copied.png"));
+    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
 }

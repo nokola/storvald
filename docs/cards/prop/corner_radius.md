@@ -1,3 +1,4 @@
+<!-- also: property corner_radius_top_left, property corner_radius_top_right, property corner_radius_bottom_right, property corner_radius_bottom_left -->
 Rounds the box's corners (epx) — one knob of the box family (`background` / `corner_radius` / `padding` / `border_*`), each changing exactly its one thing. A `Circle` has no box to round — its error names what a Circle has instead: `color=` and a ring (`border_thickness=`, `border_color=`).
 
 ```gogo

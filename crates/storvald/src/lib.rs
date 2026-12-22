@@ -121,6 +121,7 @@ mod unzip;
 pub mod update;
 pub mod update_check;
 pub mod what_changed_page;
+pub mod word_docs;
 pub mod zoom_levels;
 
 turbodot::built_pages!();

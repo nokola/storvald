@@ -10,6 +10,7 @@
 mod explained;
 mod place;
 mod rows;
+mod word_at;
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -17,6 +18,7 @@ use std::ops::Range;
 use crate::compile::{ATLAS_PICTURE_EXTS, FONT_EXTS, IMAGE_EXTS};
 use crate::page::Color_Straight_Srgb_4xU8_RGBA;
 use crate::written::WrittenNames;
+pub use explained::{GogoWord, WordSort};
 use place::{Place, Spot};
 use rows::Rows;
 

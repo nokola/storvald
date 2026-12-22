@@ -57,6 +57,7 @@ impl FilePage {
         self.take_completion_names(&found);
         self.names.found = Some(found);
         self.forget_link(host);
+        self.docs.look_again();
     }
 
     /// The name under the mouse is looked for again: the text or the names
@@ -84,8 +85,17 @@ impl FilePage {
         host.ui.link_place(NAMES.code, letters);
     }
 
-    fn name_at(&self, host: &Host<AppState>, at: SourceByte) -> Option<(std::ops::Range<SourceByte>, NamePlace)> {
+    /// The name `at` is in: its letters, and where it is written.
+    pub(super) fn name_at(&self, host: &Host<AppState>, at: SourceByte) -> Option<(std::ops::Range<SourceByte>, NamePlace)> {
         self.names.found.as_ref()?.at(host.ui.source_of(NAMES.code)?, at)
+    }
+
+    /// Where the name the caret is at is written. A caret right after a name is
+    /// at it too.
+    pub(super) fn name_at_caret(&self, host: &Host<AppState>) -> Option<NamePlace> {
+        let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
+        let name = self.name_at(host, caret).or_else(|| self.name_at(host, SourceByte(caret.0.checked_sub(1)?)));
+        name.map(|(_, place)| place)
     }
 
     /// The link was pressed: goes to where the name is written.
@@ -95,8 +105,7 @@ impl FilePage {
         }
     }
 
-    /// F12: goes to where the name at the caret is written. A caret right after
-    /// a name is at it too.
+    /// F12: goes to where the name at the caret is written.
     ///
     /// Returns whether the file has names at all: F12 is another's in a file
     /// with none.
@@ -104,9 +113,7 @@ impl FilePage {
         if self.names.found.is_none() {
             return false;
         }
-        let Some(caret) = host.ui.runtime.selection_start(NAMES.code) else { return true };
-        let name = self.name_at(host, caret).or_else(|| self.name_at(host, SourceByte(caret.0.checked_sub(1)?)));
-        if let Some((_, place)) = name {
+        if let Some(place) = self.name_at_caret(host) {
             self.go_to_name(host, place);
         }
         true
@@ -127,7 +134,7 @@ impl FilePage {
     /// Selects the name on the line that writes it, or opens the file it names,
     /// ready to type in. This file stays open: it is what the person goes back
     /// to.
-    fn go_to_name(&mut self, host: &mut Host<AppState>, place: NamePlace) {
+    pub(super) fn go_to_name(&mut self, host: &mut Host<AppState>, place: NamePlace) {
         self.forget_link(host);
         self.note_jump(host, self.caret(host));
         match place {

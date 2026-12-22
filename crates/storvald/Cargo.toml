@@ -8,7 +8,7 @@ readme = "../../README.md"
 # repository, which a crates.io package does not carry, so they stay out
 # of the package (`scripts/test-packages.sh` checks that `cargo test`
 # passes on it).
-exclude = ["tests/agent_copies.rs", "tests/changelog.rs", "tests/error_catalog_copy.rs"]
+exclude = ["tests/agent_copies.rs", "tests/changelog.rs", "tests/error_catalog_copy.rs", "tests/word_docs_copy.rs"]
 version.workspace = true
 edition.workspace = true
 # The workspace's license, and the SIL Open Font License of Roboto Mono,

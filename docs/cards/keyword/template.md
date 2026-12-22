@@ -1,0 +1,20 @@
+What each row looks like, written once: `template ListItem` in a List, `template TreeItem` in a Tree, `template Tab` in a Tabs or a Dock. The row's own line gives what differs, by the template's `$` names.
+
+```gogo
+List people width=240, height=120 {
+    template ListItem $name="", $note="" {
+        Column padding=6 {
+            Label title text=$name, bold=true
+            Label more text=$note, font_size=12
+        }
+    }
+    empty { Label text="Nobody yet" }
+    repeat rows by $item.id {
+        ListItem name=$item.name, note=$item.note
+    }
+}
+```
+
+- `for_type=folder`, first on the line, makes it the template of the rows with `type=folder`: one template for each sort of row.
+- `for_layout=Column` makes it the one while the rows lie that way.
+- `template More` in a Toolbar is the "…" button for the tools that don't fit.

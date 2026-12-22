@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::explained::{About, explained};
+use super::explained::{WordSort, explained};
 use super::place::{Place, Spot, Word, value_of};
 use super::{Completion, CompletionSort, RES};
 use crate::anim::EASING_PARAM_KEYS;
@@ -245,21 +245,21 @@ impl<'a> Rows<'a> {
     /// Words that start a line.
     fn push_lines(&mut self, words: &[&str]) {
         for word in words {
-            self.push_word(word, "", explained(About::Line, word), sort_of_line(word));
+            self.push_word(word, "", explained(WordSort::Line, word), sort_of_line(word));
         }
     }
 
     /// Properties, each written with its `=`; none that the line has.
     fn push_properties<'w>(&mut self, words: impl IntoIterator<Item = &'w str>) {
         for word in words {
-            self.push_property(word, note_of(word), explained(About::Property, word));
+            self.push_property(word, note_of(word), explained(WordSort::Property, word));
         }
     }
 
     /// What a step of an anim, a `transition` or a `key` says, as properties.
     fn push_steps<'w>(&mut self, words: impl IntoIterator<Item = &'w str>) {
         for word in words {
-            self.push_property(word, note_of(word), explained(About::Step, word));
+            self.push_property(word, note_of(word), explained(WordSort::Step, word));
         }
     }
 
@@ -268,7 +268,7 @@ impl<'a> Rows<'a> {
         let is_interactive: bool = self.spot.has_key("interactive");
         for event in events_of(kind) {
             let note: &str = if RAW_POINTER_EVENTS.contains(&event) && !is_interactive { "with interactive=true" } else { "" };
-            self.push_property(&format!("on:{event}"), note.to_string(), explained(About::Event, event));
+            self.push_property(&format!("on:{event}"), note.to_string(), explained(WordSort::Event, event));
         }
     }
 
@@ -352,7 +352,7 @@ impl<'a> Rows<'a> {
             "page" => self.push_lines(&["signal", "backdrop", "View"]),
             "text_theme" => {
                 for part in TextPart::ALL.iter().filter(|part| **part != TextPart::Text) {
-                    self.push_word(part.word(), "", explained(About::TextPart, part.word()), CompletionSort::Keyword);
+                    self.push_word(part.word(), "", explained(WordSort::Part, part.word()), CompletionSort::Keyword);
                 }
             }
             "atlas" => self.push_lines(&["slice"]),
@@ -516,9 +516,9 @@ impl<'a> Rows<'a> {
         // `menu.visibility`, in a `when` at the top of a file.
         let own: &str = if PropKey::from_word(key).is_some() { key } else { key.split_once('.').map_or(key, |(_, own)| own) };
         // What the property does: its words are said by it.
-        let about: About = if key == own && matches!(own, "easing" | "autoreverse" | "jump") { About::Step } else { About::Property };
+        let sort: WordSort = if key == own && matches!(own, "easing" | "autoreverse" | "jump") { WordSort::Step } else { WordSort::Property };
         for word in words_of(own) {
-            self.push_word(&word, "", explained(about, own), CompletionSort::Word);
+            self.push_word(&word, "", explained(sort, own), CompletionSort::Word);
         }
         match names_of(own, self.spot.head()) {
             Some(NameKind::Box) => return self.seats(own),
@@ -567,7 +567,7 @@ impl<'a> Rows<'a> {
             self.push(Completion { word: name.name.clone(), text: closed(&name.name), note: self.names.file_of(name).to_string(), explained: Cow::Borrowed(""), sort: CompletionSort::Name, leads_on: false });
         }
         if call == "go" {
-            self.push(Completion { word: "base".to_string(), text: closed("base"), note: String::new(), explained: Cow::Borrowed(explained(About::State, "base")), sort: CompletionSort::Word, leads_on: false });
+            self.push(Completion { word: "base".to_string(), text: closed("base"), note: String::new(), explained: Cow::Borrowed(explained(WordSort::State, "base")), sort: CompletionSort::Word, leads_on: false });
         }
     }
 
@@ -616,7 +616,7 @@ impl<'a> Rows<'a> {
     }
 
     fn push_state(&mut self, word: &str) {
-        self.push_word(word, "", explained(About::State, word), CompletionSort::Word);
+        self.push_word(word, "", explained(WordSort::State, word), CompletionSort::Word);
     }
 
     /// What a `when` and a `transition` go by; then what they say on one line.

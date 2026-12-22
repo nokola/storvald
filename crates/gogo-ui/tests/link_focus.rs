@@ -201,3 +201,37 @@ fn a_reader_puts_the_keyboard_on_a_link() {
     fx.input.carry_out_ask(&mut fx.page, &mut fx.rt, fx.kept.frame(), &FixedAdvance, help, &AccessAsk::Focus);
     assert_eq!((fx.input.focused(), fx.rt.focused_link()), (Some(note), Some((note, Tap::Run(help)))));
 }
+
+/// The arrows, the page keys, Home and End scroll a Document that has the
+/// keyboard, and a link further down is reached after them. One that shows whole
+/// leaves the arrows to go to the next box, and one that is typed in keeps them
+/// for its caret.
+///
+/// Red when a person with the keyboard alone reads the first lines only.
+#[test]
+fn keys_scroll_a_document_that_is_read() {
+    let mut fx = Fx::new("View v {\n Column {\n  Document doc width=fill, height=200, on:run_activate=Open\n  Document typed width=fill, height=200, editable=true\n  Input message width=300\n }\n}");
+    let (doc, typed): (NodeId, NodeId) = (fx.id("doc"), fx.id("typed"));
+    let text: String = (0..60).map(|at| format!("Line {at} has [a link](https://example.com/{at}) in it.\n\n")).collect();
+    fx.rt.set_markdown(&mut fx.page, doc, &text);
+    fx.rt.set_text(&mut fx.page, typed, &text);
+    fx.frame();
+    fx.frame();
+    assert_eq!(fx.after(Key::Tab).0, "doc");
+    let at = |fx: &mut Fx, key: Key| -> f32 {
+        assert_eq!(fx.after(key).0, "doc");
+        fx.rt.scroll_of(doc).y.0
+    };
+    assert_eq!([Key::Up, Key::Down, Key::Down, Key::Up, Key::PageDown, Key::PageDown, Key::PageUp, Key::Home].map(|key| at(&mut fx, key)), [0.0, 48.0, 96.0, 48.0, 200.0, 352.0, 200.0, 0.0]);
+    let end: f32 = at(&mut fx, Key::End);
+    assert!(end > 1000.0 && end == at(&mut fx, Key::Down), "{end}: it stays in the text at its end");
+    let Some(Tap::Link(LinkId(link))) = fx.after(Key::Tab).1 else { panic!("a link") };
+    assert!(link > 45, "{link}");
+
+    fx.rt.set_markdown(&mut fx.page, doc, "One line.");
+    fx.frame();
+    fx.frame();
+    assert_eq!(fx.after(Key::Down).0, "typed", "it shows whole");
+    fx.key(Key::Down);
+    assert_eq!((fx.input.focused(), fx.rt.scroll_of(typed)), (Some(typed), PointEpx::ZERO), "its caret has the key");
+}

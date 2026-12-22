@@ -1,3 +1,4 @@
+<!-- also: property reveal_x, property reveal_y -->
 The node's LAYOUT SPACE as a fraction, 0..1 — the smooth-slide primitive.
 `reveal_y=0` conceals (no height earned, still alive);
 a pose reveals it and the `transition` rule tweens the slide, parent

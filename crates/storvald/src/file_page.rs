@@ -12,6 +12,7 @@
 //! (`editing`).
 
 mod completing;
+mod docs;
 mod editing;
 mod names;
 mod replace;
@@ -39,6 +40,7 @@ use crate::text_file::{Stamp, TextFile, in_words};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 use crate::zoom_levels::{ZoomFollower, ZoomPart};
 use completing::Completing;
+use docs::Docs;
 use editing::Trouble;
 use names::Names;
 use replace::{GoToLine, line_places};
@@ -457,6 +459,11 @@ fn text_boxes() -> [NodeId; 2] {
     [NAMES.code, NAMES.word_box]
 }
 
+/// The boxes that zoom as Markdown does.
+fn markdown_boxes() -> [NodeId; 2] {
+    [NAMES.markdown, NAMES.docs]
+}
+
 /// The page of one open file.
 pub struct FilePage {
     /// The project's folder.
@@ -514,6 +521,8 @@ pub struct FilePage {
     names: Names,
     /// The list of words that fit at its caret.
     completing: Completing,
+    /// What the word at its caret does, under its page.
+    docs: Docs,
     /// The file's pane was picked while its text did not show yet: the
     /// text takes the keyboard once it does (`take_keyboard`).
     is_keyboard_due: bool,
@@ -538,7 +547,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, shown_due: None, names: Names::default(), completing: Completing::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1071,7 +1080,7 @@ impl FilePage {
     fn show_content(&mut self, host: &mut Host<AppState>, content: FileContent) {
         let is_preview: bool = matches!(content, FileContent::Text(..)) && is_gogo(&self.path);
         host.ui.set_visible(NAMES.split, is_preview);
-        host.ui.set_visible(NAMES.preview, is_preview);
+        host.ui.set_visible(NAMES.page_side, is_preview);
         if is_preview {
             self.make_preview(host, false);
         }
@@ -1178,12 +1187,13 @@ impl Page<AppState> for FilePage {
         self.follow_ctrl(host);
         self.keep_in_time(host, dt_sec);
         self.text_zoom.follow(host, &text_boxes());
-        self.markdown_zoom.follow(host, &[NAMES.markdown]);
+        self.markdown_zoom.follow(host, &markdown_boxes());
+        self.follow_docs(host, dt_sec);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
         self.text_zoom.follow_at_once(host, &text_boxes());
-        self.markdown_zoom.follow_at_once(host, &[NAMES.markdown]);
+        self.markdown_zoom.follow_at_once(host, &markdown_boxes());
     }
 
     /// Another tab or another page shows in its place.
@@ -1214,20 +1224,24 @@ impl Page<AppState> for FilePage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || self.keep_in_secs.is_some()
+        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due()
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
     /// goes to a line, Ctrl+S saves, Ctrl+Shift+V turns a Markdown file to its
     /// text as it is written and back. In a `.gogo` file F12 goes to where the
-    /// name at the caret is written, and Ctrl+Space shows what fits there; the
-    /// list that shows hears its keys here.
+    /// name at the caret is written, F1 shows what the word there does, and
+    /// Ctrl+Space what fits there; the list that shows hears its keys here.
     fn shortcut(&mut self, host: &mut Host<AppState>, key: Key, mods: Mods) -> bool {
         if mods == Mods::NONE && self.key_in_words(host, key) {
             return true;
         }
         if key == Key::F(12) && mods == Mods::NONE && self.shows_text {
             return self.go_to_name_at_caret(host);
+        }
+        if key == Key::F(1) && mods == Mods::NONE && self.has_preview {
+            self.ask_for_docs(host);
+            return true;
         }
         let Key::Char(letter) = key else { return false };
         if !mods.ctrl || mods.alt || !self.shows_text {
@@ -1370,6 +1384,11 @@ impl Page<AppState> for FilePage {
                 }
             }
             Handler::NamesFound => self.take_names(host),
+            Handler::DocsLinkPressed(link) => self.docs_link_pressed(host, link),
+            Handler::DocsBack => self.docs_back(host),
+            // An error: the settings cannot be written; the height holds for
+            // this run.
+            Handler::DocsSized(height) => self.docs_sized(host, height),
             Handler::NamePressed(_) => self.go_to_name_under_mouse(host),
             Handler::TextZoomed => host.app.take_zoom(ZoomPart::Text, event.kind),
             Handler::MarkdownZoomed => host.app.take_zoom(ZoomPart::MarkdownPreview, event.kind),

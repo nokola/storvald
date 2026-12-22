@@ -25,6 +25,7 @@
 mod access;
 mod links;
 mod menu;
+mod reading;
 
 use crate::prop;
 
@@ -2835,8 +2836,9 @@ impl Input {
     /// use (Up, Down, PageUp, PageDown). A Surface with it hears every key
     /// (`takes_every_key`).
     ///
-    /// A Document that is typed in (`editable=true`) uses every key but the
-    /// ones of a Tabs, Tab too, which indents: the keyboard leaves it by the
+    /// The arrows, the page keys, Home and End scroll a Document that is read
+    /// (`scroll_text_by_key`). One that is typed in (`editable=true`) uses every
+    /// key but the ones of a Tabs, Tab too, which indents: the keyboard leaves it by the
     /// mouse, or by code (`focus_on`).
     ///
     /// `measure`: as `touch` takes it. Up and Down in such a Document go by
@@ -2951,6 +2953,9 @@ impl Input {
             if hears_keys(page, rt, f) {
                 self.push_event(page, rt, &mut events, f, EventKind::Key { key: k, mods }, Some(action));
             }
+            return events;
+        }
+        if self.scroll_text_by_key(page, rt, res, rects, k, mods) {
             return events;
         }
         match k {

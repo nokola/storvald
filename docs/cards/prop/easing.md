@@ -1,3 +1,4 @@
+<!-- also: step exponent, step power, step amplitude, step bounces, step bounciness, step oscillations, step springiness -->
 The motion curve — WPF-compatible easing math. Set it on a `group` (shared by its chain), per property
 line, per `key` (eases INTO that key), or on a `transition` rule.
 

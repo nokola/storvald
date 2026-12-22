@@ -115,13 +115,19 @@ pub struct PreviewLook {
     /// Side of the "Reveal" button: whether the boxes that the caret's line
     /// makes are marked on the page.
     pub reveals_line: bool,
+    /// Side of the "Docs" button: whether the docs of the word at the caret
+    /// show under the page.
+    pub shows_docs: bool,
+    /// How high they are, in epx, as the person dragged them last. `None`: as
+    /// designed.
+    pub docs_height: Option<u32>,
 }
 
 /// The pane's own size, upright, 3 rows, the texts as written, the page's
-/// own theme, the caret's line shown on the page.
+/// own theme, the caret's line shown on the page, the docs under it.
 impl Default for PreviewLook {
     fn default() -> PreviewLook {
-        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, screen_class: None, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true }
+        PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, screen_class: None, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true, shows_docs: true, docs_height: None }
     }
 }
 
@@ -227,7 +233,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(ZoomPart::Text, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

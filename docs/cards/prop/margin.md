@@ -1,3 +1,4 @@
+<!-- also: property margin_left, property margin_top, property margin_right, property margin_bottom -->
 Margins CARVE the box the other keys produce, on a free (`Layers`)
 child — SIGNED distances from the parent's matching edge:
 positive sits inside, negative hangs past it. On a filled axis they inset;

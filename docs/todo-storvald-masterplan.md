@@ -1825,3 +1825,5 @@ fix the dropdown list bug", then five more.
 6. Tab reaches a link in a sentence, a new reply is read out:
    [todo-accessibility.md](todo-accessibility.md) AX8, AX9.
 7. The docs of the word you are on: GT18.
+   - PENDING - the user's eyes. Built 2026-12-22, with a "Docs" button that is
+     on at first. A text that is only read scrolls with the keyboard now (AX10).

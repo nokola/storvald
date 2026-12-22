@@ -9,6 +9,14 @@ text_theme FileText {
     link font_color=$accent
 }
 
+// The docs of a word: its examples on a plate, a word that leads to its own
+// page in the accent.
+text_theme DocsText spacing=8 {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+    code_block background=$back, corner_radius=6, padding=10
+}
+
 // A word of the list at the caret: the lit one is the one Tab writes.
 style WordRow for=ListItem, padding_left=8, padding_right=8, corner_radius=4 {
     when hovered background=$hover
@@ -132,8 +140,26 @@ View filePage background=$back {
                     }
                 }
                 Splitter split color=$rule, visibility=gone
-                ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_width=200, visibility=gone,
-                    on:picked=BoxPicked, on:names_found=NamesFound
+                Column pageSide width=fill, height=fill, min_width=200, visibility=gone {
+                    ChildPage preview page="preview_page.gogo", width=fill, height=fill, min_height=120,
+                        on:picked=BoxPicked, on:names_found=NamesFound
+                    // The bar over the docs gives them or the page more room.
+                    // The height is kept between runs, for every file.
+                    Splitter docsSplit color=$rule, on:change=DocsSized
+                    // What the word at the caret does, with an example; of a
+                    // name of the project, where it is written. F1 or "Docs"
+                    // in the page's toolbar shows it (`src/file_page/docs.rs`).
+                    Column docsPane width=fill, height=240, min_height=48, background=$side, visibility=gone {
+                        Row docsHead width=fill, padding=6, padding_left=16, padding_right=16, spacing=8, visibility=gone {
+                            // Shown after a link in the docs was pressed.
+                            Button docsBack .ToolPick, text="Back", font_size=12, font_color=$ink, valign=center, visibility=gone, on:activate=DocsBack
+                            Label docsWord text="", bold=true, font_size=13, font_color=$ink, valign=center
+                            Label docsSort text="", width=fill, clip_text=end, font_size=12, font_color=$dim, valign=center
+                        }
+                        Document docs width=fill, height=fill, padding=16, padding_top=4, font_size=13, font_color=$ink,
+                            text_theme=DocsText, accessibility_name="Docs", on:run_activate=DocsLinkPressed, on:zoom=MarkdownZoomed
+                    }
+                }
             }
             // A picture, or what a file is that shows as no text and no
             // picture. Over it, just under the file's tab, for a file of a

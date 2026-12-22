@@ -1,3 +1,4 @@
+<!-- also: state screen.portrait, state screen.landscape, state screen.portraitSmall, state screen.portraitMedium, state screen.portraitLarge, state screen.landscapeSmall, state screen.lotsOfSpace -->
 Poses the view for the screen — two independent axes, one keyword:
 
 - **Size class** — `when screen.<class> { ... }`: how much room there is.

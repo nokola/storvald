@@ -56,6 +56,11 @@ impl TypedGogo {
         self.files.iter().filter(move |(_, typed)| typed.change > changes).map(|(file, _)| file.as_path())
     }
 
+    /// What `file` says, when that is not on the disk.
+    pub fn text_of(&self, file: &Path) -> Option<Arc<str>> {
+        self.files.get(file)?.text.clone()
+    }
+
     /// The texts that are not on the disk.
     pub fn texts(&self) -> Texts {
         self.files.iter().filter_map(|(file, typed)| Some((file.clone(), typed.text.clone()?))).collect()

@@ -9,6 +9,7 @@ use storvald::file_page::FilePage;
 use storvald::preview_page::PreviewPage;
 use storvald::project_files::{FileRow, project_rows};
 use storvald::project_page::ProjectPage;
+use storvald::settings::PreviewLook;
 use storvald::side_rows::{List, RowKey};
 use storvald::skills::Skill;
 use storvald::ui::{file_page, home_page, preview_page, project_page, shell_page};
@@ -2782,6 +2783,11 @@ fn pointed_at(name: &str) -> Program<AppState> {
     std::fs::write(folder.join("ui/menu.gogo"), POINTED_AT).expect("written");
     let mut program: Program<AppState> = opened(&folder);
     open(&mut program, "ui/menu.gogo");
+    // The page is as high as the window: no docs under it.
+    in_file(&mut program, "ui/menu.gogo", |_, host| {
+        let look: PreviewLook = PreviewLook { shows_docs: false, ..host.app.settings.preview.clone() };
+        let _ = host.app.set_preview_look(look);
+    });
     assert_eq!(previewed(&mut program, "ui/menu.gogo", "heading"), (None, Some("Heading".to_string())));
     program
 }

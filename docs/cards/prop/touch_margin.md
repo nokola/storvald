@@ -1,3 +1,4 @@
+<!-- also: property touch_margin_left, property touch_margin_top, property touch_margin_right, property touch_margin_bottom -->
 Lets a box that takes input take the mouse and a finger past its rectangle. Two buttons with room between them then leave no place where a mouse that crosses them is over neither.
 
 ```gogo

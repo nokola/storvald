@@ -1,3 +1,4 @@
+<!-- also: line MenuItem -->
 What a right click opens, at the mouse. Written inside what it belongs
 to, so each kind of row has its own.
 

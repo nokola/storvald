@@ -1,3 +1,4 @@
+<!-- also: property color.a -->
 The fill of nodes that OWN a plain color — `Rectangle` and `Circle`,
 whose fill IS their color; also an `Arc`'s stroke and the filled part of
 a `Slider`. On anything else it errors and points to the

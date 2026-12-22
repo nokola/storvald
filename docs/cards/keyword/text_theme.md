@@ -1,3 +1,4 @@
+<!-- also: property text_theme, part h1, part h2, part h3, part h4, part h5, part h6, part code, part link, part quote, part code_block, part quote_bar, part rule, part list, part picture, part table, part task -->
 The looks of a rich text's parts, written once: its headings (`h1` to `h6`), `code`, `link`, `quote`, list bullets and tasks' boxes (`task`), and on a Document its blocks of code (`code_block`), quote bars, rules, list indents, pictures and tables. A part it writes nothing for keeps gogo's look, made from the text's own size and color. A page picks one with `theme { text_theme = Reader }`, a box with `theme text_theme=Reader`, a Label or a Document with `text_theme=Reader`; the nearest pick wins.
 
 ```gogo

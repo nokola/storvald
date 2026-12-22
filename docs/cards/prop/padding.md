@@ -1,3 +1,4 @@
+<!-- also: property padding_left, property padding_top, property padding_right, property padding_bottom -->
 Air between a node's box and its CONTENT — children or text. Inside the
 border, part of the box family: content sits `border_thickness +
 padding` from the edge (WPF/CSS stacking), and padding counts into a

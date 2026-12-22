@@ -1,3 +1,4 @@
+<!-- also: line Pane -->
 Panes a person arranges: they drag a pane by its tab to another place,
 move the bars between panes and pick their tabs. The file says where the
 panes are at the start.

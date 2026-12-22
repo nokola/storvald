@@ -1,0 +1,342 @@
+//! The docs under a `.gogo` file's page: what the word at the text's caret
+//! does (`word_docs`), or for a name of the project the lines that write it.
+//! They follow the caret once it rests; a link in them is followed until
+//! "Back". "Docs" in the page's toolbar and F1 turn them on
+//! (docs/todo-gogo-tools.md/GT18).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use turbodot::gogo::prop::Sizing;
+use turbodot::gogo::{GogoWord, LinkId, SourceByte, WordSort};
+use turbodot::prelude::*;
+
+use super::{FilePage, NAMES, PlaceToShow};
+use crate::AppState;
+use crate::gogo_names::NamePlace;
+use crate::preview_page::PreviewPage;
+use crate::settings::PreviewLook;
+use crate::word_docs::{page_of, sort_in_words, word_of_address};
+
+/// How long the caret rests before the docs follow it: a person who types or
+/// goes through a line with the arrows sees no page flash by.
+const REST_SECS: f32 = 0.3;
+
+/// The most lines shown of what writes a name.
+const MOST_LINES: usize = 14;
+
+/// What the docs say while the caret was on no word yet.
+const NO_WORD_YET: &str = "Put the caret on a word to read what it does.";
+
+/// What a page of the docs is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DocsOf {
+    Word(GogoWord),
+    /// A name of the project, and where it is written.
+    Name(NamePlace),
+}
+
+/// The docs under the page of one file.
+#[derive(Debug, Default)]
+pub(super) struct Docs {
+    is_shown: bool,
+    /// How high they are, as `PreviewLook::docs_height` had it last.
+    height: Option<u32>,
+    /// Where the caret was when they looked last.
+    caret: Option<SourceByte>,
+    /// Until they look where it is now.
+    looks_in_secs: Option<f32>,
+    shown: Option<DocsOf>,
+    /// The pages that links led to, the one that shows last. Empty: they follow
+    /// the caret.
+    visited: Vec<DocsOf>,
+    /// The Markdown of the page that shows, and its examples as "Copy" copies
+    /// them.
+    page: String,
+    examples: Vec<String>,
+    /// The file that writes the name that shows is read, on a thread.
+    reading: Option<Receiver<Option<String>>>,
+}
+
+impl Docs {
+    /// A later frame has something to do.
+    pub(super) fn is_due(&self) -> bool {
+        self.is_shown && (self.looks_in_secs.is_some() || self.reading.is_some())
+    }
+
+    /// What the caret is at may read differently now: the names of the file were
+    /// just found, or its lines changed.
+    pub(super) fn look_again(&mut self) {
+        if self.is_shown && self.visited.is_empty() {
+            self.looks_in_secs.get_or_insert(REST_SECS);
+        }
+    }
+}
+
+impl FilePage {
+    /// Keeps the docs with the settings and with the caret. Asked in each frame:
+    /// "Docs" pressed in one file is on in every open one.
+    pub(super) fn follow_docs(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        if !self.has_preview {
+            return;
+        }
+        let PreviewLook { shows_docs, docs_height, .. } = host.app.settings.preview;
+        if self.docs.is_shown != shows_docs {
+            self.docs.is_shown = shows_docs;
+            // At the start of Storvald the page shows first, its docs after it.
+            self.docs.looks_in_secs = shows_docs.then_some(REST_SECS);
+            host.ui.set_visible(NAMES.docs_pane, shows_docs);
+            host.with_child_page(NAMES.preview, |preview: &mut PreviewPage, host| preview.show_docs_picked(host, shows_docs));
+        }
+        if !shows_docs {
+            return;
+        }
+        if self.docs.height != docs_height {
+            self.docs.height = docs_height;
+            if let Some(height) = docs_height {
+                host.ui.runtime.set_prop(NAMES.docs_pane, prop::HEIGHT, Sizing::Exact(Epx(height as f32)));
+            }
+        }
+        if let Some(reading) = &self.docs.reading {
+            match reading.try_recv() {
+                Ok(text) => {
+                    self.docs.reading = None;
+                    self.show_name(host, text.as_deref());
+                }
+                Err(TryRecvError::Disconnected) => self.docs.reading = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        let caret: Option<SourceByte> = host.ui.runtime.selection_start(NAMES.code);
+        if caret != self.docs.caret && self.docs.visited.is_empty() {
+            self.docs.caret = caret;
+            self.docs.looks_in_secs = Some(REST_SECS);
+        }
+        if let Some(left) = &mut self.docs.looks_in_secs {
+            *left -= dt_sec;
+            if *left <= 0.0 {
+                self.docs.looks_in_secs = None;
+                self.show_docs_at_caret(host);
+            }
+        }
+    }
+
+    /// F1: shows the docs of the word at the caret, turned on when they are
+    /// not, whatever a link led to.
+    pub(super) fn ask_for_docs(&mut self, host: &mut Host<AppState>) {
+        if !host.app.settings.preview.shows_docs {
+            let look: PreviewLook = PreviewLook { shows_docs: true, ..host.app.settings.preview.clone() };
+            // An error: the settings cannot be written; on for this run.
+            let _ = host.app.set_preview_look(look);
+            self.follow_docs(host, 0.0);
+        }
+        self.leave_visited(host);
+    }
+
+    /// The docs follow the caret again, from now on.
+    fn leave_visited(&mut self, host: &mut Host<AppState>) {
+        self.docs.visited.clear();
+        host.ui.set_visible(NAMES.docs_back, false);
+        self.docs.caret = host.ui.runtime.selection_start(NAMES.code);
+        self.docs.looks_in_secs = None;
+        self.show_docs_at_caret(host);
+    }
+
+    /// Shows what the caret is at. Where that is nothing, what shows stays.
+    fn show_docs_at_caret(&mut self, host: &mut Host<AppState>) {
+        match self.docs_at_caret(host) {
+            Some(of) => self.show_docs(host, of),
+            None if self.docs.shown.is_none() => host.ui.set_markdown(NAMES.docs, NO_WORD_YET),
+            None => {}
+        }
+    }
+
+    /// The name the caret is at, else the word of gogo's it is at, else the
+    /// widget of its line.
+    fn docs_at_caret(&self, host: &Host<AppState>) -> Option<DocsOf> {
+        let caret: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
+        let text: &str = host.ui.source_of(NAMES.code)?;
+        // A file has no line that writes it: `uses` says more.
+        let written = |place: NamePlace| place.line.is_some().then_some(DocsOf::Name(place));
+        let start: usize = text.get(..caret.0)?.rfind('\n').map_or(0, |end| end + 1);
+        let first: usize = start + text[start..].find(|letter: char| !matches!(letter, ' ' | '\t')).unwrap_or(0);
+        let widget = || self.name_at(host, SourceByte(first)).and_then(|(_, place)| written(place));
+        self.name_at_caret(host).and_then(written).or_else(|| GogoWord::at(text, caret.0).map(DocsOf::Word)).or_else(widget)
+    }
+
+    fn show_docs(&mut self, host: &mut Host<AppState>, of: DocsOf) {
+        self.docs.reading = None;
+        let is_shown: bool = self.docs.shown.as_ref() == Some(&of);
+        self.docs.shown = Some(of.clone());
+        match of {
+            DocsOf::Word(_) if is_shown => {}
+            DocsOf::Word(word) => {
+                let name: String = if word.sort == WordSort::Event { format!("on:{}", word.word) } else { word.word.to_string() };
+                if let Some(page) = page_of(word) {
+                    self.show_page(host, &name, sort_in_words(word.sort), page);
+                }
+            }
+            // Another file is read on a thread: a drive may sleep.
+            DocsOf::Name(NamePlace { file: Some(file), .. }) => {
+                let path: PathBuf = self.folder.join(file);
+                if let Some(text) = host.app.typed_gogo.text_of(&path) {
+                    return self.show_name(host, Some(&text));
+                }
+                let (found, reading) = mpsc::channel();
+                let wake = host.app.wake.clone();
+                let is_started: bool = std::thread::Builder::new().name("storvald-docs".to_string()).spawn(move || {
+                    let _ = found.send(std::fs::read_to_string(path).ok());
+                    if let Some(wake) = wake {
+                        wake();
+                    }
+                }).is_ok();
+                self.docs.reading = is_started.then_some(reading);
+            }
+            DocsOf::Name(NamePlace { file: None, .. }) => {
+                let text: Option<Arc<str>> = host.ui.source_of(NAMES.code).map(Arc::from);
+                self.show_name(host, text.as_deref());
+            }
+        }
+    }
+
+    /// Shows the lines that write the name the docs are of, from `text`, what
+    /// its file says. `None`: the file cannot be read, and what shows stays.
+    fn show_name(&mut self, host: &mut Host<AppState>, text: Option<&str>) {
+        let Some(DocsOf::Name(NamePlace { file, line: Some(PlaceToShow::Name { line, name }) })) = self.docs.shown.clone() else { return };
+        let Some((comment, lines)) = text.and_then(|text| written_at(text, line as usize)) else { return };
+        let file: &str = file.as_deref().unwrap_or(&self.path);
+        let mut page: String = if comment.is_empty() { String::new() } else { format!("{comment}\n\n") };
+        page.push_str(&format!("```gogo\n{lines}\n```\n\n[{file}, line {line}](place:)"));
+        self.show_page(host, &name, "of this project", page);
+    }
+
+    /// Shows `text` under the word `name`, with "Copy" under each of its
+    /// examples.
+    fn show_page(&mut self, host: &mut Host<AppState>, name: &str, about: &str, text: String) {
+        // As it shows already: what was scrolled to and copied stays.
+        if self.docs.page == text {
+            return;
+        }
+        let (page, examples) = with_copy(&text, None);
+        self.docs.page = text;
+        self.docs.examples = examples;
+        host.ui.set_text(NAMES.docs_word, name);
+        host.ui.set_text(NAMES.docs_sort, about);
+        host.ui.set_visible(NAMES.docs_head, true);
+        host.ui.set_markdown(NAMES.docs, &page);
+        host.ui.set_scroll(NAMES.docs, PointEpx::ZERO);
+    }
+
+    /// A link in the docs: a word's page, "Copy", or the line that writes a
+    /// name. A web page's opens in the browser by itself.
+    pub(super) fn docs_link_pressed(&mut self, host: &mut Host<AppState>, link: LinkId) {
+        let Some(address) = host.ui.link_url(NAMES.docs, link).map(str::to_string) else { return };
+        if let Some(at) = address.strip_prefix("copy:").and_then(|at| at.parse::<usize>().ok()).filter(|at| *at < self.docs.examples.len()) {
+            host.platform.copy_text(&self.docs.examples[at]);
+            host.ui.set_markdown(NAMES.docs, &with_copy(&self.docs.page, Some(at)).0);
+        } else if let Some(word) = word_of_address(&address) {
+            self.docs.visited.push(DocsOf::Word(word));
+            host.ui.set_visible(NAMES.docs_back, true);
+            self.show_docs(host, DocsOf::Word(word));
+        } else if address == "place:"
+            && let Some(DocsOf::Name(place)) = self.docs.shown.clone()
+        {
+            self.go_to_name(host, place);
+        }
+    }
+
+    /// "Back": to the page the link was in, the caret's at the last.
+    pub(super) fn docs_back(&mut self, host: &mut Host<AppState>) {
+        self.docs.visited.pop();
+        match self.docs.visited.last().cloned() {
+            Some(of) => self.show_docs(host, of),
+            None => self.leave_visited(host),
+        }
+    }
+
+    /// The bar over the docs was let go: their height, for every file and the
+    /// next runs.
+    pub(super) fn docs_sized(&mut self, host: &mut Host<AppState>, height: f32) {
+        let height: Option<u32> = Some(height.round().max(0.0) as u32);
+        self.docs.height = height;
+        let look: PreviewLook = PreviewLook { docs_height: height, ..host.app.settings.preview.clone() };
+        let _ = host.app.set_preview_look(look);
+    }
+}
+
+/// What writes a name on line `line` of `text`, from 1: the comment over it,
+/// with no `//`, and its lines to the end of its block.
+fn written_at(text: &str, line: usize) -> Option<(String, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let first: usize = line.checked_sub(1).filter(|first| *first < lines.len())?;
+    let comment_starts: usize = (0..first).rev().take_while(|at| lines[*at].trim_start().starts_with("//")).last().unwrap_or(first);
+    let comment: Vec<&str> = lines[comment_starts..first].iter().map(|line| line.trim_start().trim_start_matches('/').trim()).collect();
+    let indent: usize = lines[first].len() - lines[first].trim_start().len();
+    let mut depth: i32 = 0;
+    let mut own: Vec<&str> = Vec::new();
+    for line in &lines[first..] {
+        own.push(line.get(indent..).unwrap_or(line.trim_start()));
+        depth += line.matches(['{', '[']).count() as i32 - line.matches(['}', ']']).count() as i32;
+        if depth <= 0 && !line.trim_end().ends_with(',') {
+            break;
+        }
+        if own.len() == MOST_LINES {
+            own.push("…");
+            break;
+        }
+    }
+    Some((comment.join(" "), own.join("\n")))
+}
+
+/// `text`, a page, with "Copy" under each block of gogo code, "Copied" under
+/// the one that was. Returns the blocks too, in their order.
+fn with_copy(text: &str, copied: Option<usize>) -> (String, Vec<String>) {
+    let mut out: String = String::with_capacity(text.len() + 64);
+    let mut examples: Vec<String> = Vec::new();
+    let mut open: Option<String> = None;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        match &mut open {
+            None if line.starts_with("```gogo") => open = Some(String::new()),
+            Some(example) if line.starts_with("```") => {
+                if !line.ends_with('\n') {
+                    out.push('\n');
+                }
+                let word: &str = if copied == Some(examples.len()) { "Copied" } else { "Copy" };
+                out.push_str(&format!("\n[{word}](copy:{})\n", examples.len()));
+                examples.push(std::mem::take(example));
+                open = None;
+            }
+            Some(example) => example.push_str(line),
+            None => {}
+        }
+    }
+    (out, examples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lines_of_a_name_are_its_block_and_the_comment_over_it() {
+        let text: &str = "$back = #17181C\n// A tab under the mouse:\n// lighter.\n$hover = #1B1D22\n\nstyle Card for=Panel, padding=8,\n    corner_radius=6 {\n    when hovered background=$hover\n}\nwidget Pill $label=\"\" { Label text=$label }";
+        assert_eq!(written_at(text, 4), Some(("A tab under the mouse: lighter.".to_string(), "$hover = #1B1D22".to_string())));
+        assert_eq!(written_at(text, 1), Some((String::new(), "$back = #17181C".to_string())));
+        assert_eq!(written_at(text, 6).unwrap().1, "style Card for=Panel, padding=8,\n    corner_radius=6 {\n    when hovered background=$hover\n}");
+        assert_eq!(written_at(text, 10).unwrap().1, "widget Pill $label=\"\" { Label text=$label }");
+        assert_eq!(written_at(text, 11), None, "the file is shorter now");
+        let long: String = format!("Column {{\n{}}}", "    Label text=\"a\"\n".repeat(40));
+        assert_eq!(written_at(&long, 1).unwrap().1.lines().count(), MOST_LINES + 1);
+    }
+
+    #[test]
+    fn each_example_can_be_copied() {
+        let text: &str = "Words.\n\n```gogo\nLabel a\n```\n\n```text\nno\n```\n\n```gogo\nLabel b\n    c\n```";
+        let (page, examples) = with_copy(text, None);
+        assert_eq!(examples, ["Label a\n", "Label b\n    c\n"]);
+        assert_eq!(page, "Words.\n\n```gogo\nLabel a\n```\n\n[Copy](copy:0)\n\n```text\nno\n```\n\n```gogo\nLabel b\n    c\n```\n\n[Copy](copy:1)\n");
+        assert_eq!(with_copy(text, Some(1)).0, page.replace("[Copy](copy:1)", "[Copied](copy:1)"));
+    }
+}

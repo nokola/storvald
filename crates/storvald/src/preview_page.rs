@@ -970,6 +970,12 @@ impl PreviewPage {
         let _ = host.app.set_preview_look(look);
     }
 
+    /// Shows whether the docs under the page are on, as the "Docs" button of
+    /// another file or F1 turned them.
+    pub fn show_docs_picked(&self, host: &mut Host<AppState>, is_on: bool) {
+        host.ui.set_checked(NAMES.docs, is_on);
+    }
+
     /// Where the box picked with Pick was written, once: the file's page
     /// takes it when the preview says `picked`.
     pub fn take_pick(&mut self) -> Option<BoxLine> {
@@ -1436,6 +1442,7 @@ impl Page<AppState> for PreviewPage {
         self.variant = look.variant;
         self.reveals_line = look.reveals_line;
         host.ui.set_checked(NAMES.reveal, self.reveals_line);
+        self.show_docs_picked(host, look.shows_docs);
         host.ui.runtime.pick(NAMES.size, self.size);
         host.ui.runtime.pick(NAMES.laid_out_as, self.class_tried.map_or(LaidOutAs::ItsSize, |tried| tried.row));
         host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
@@ -1516,6 +1523,9 @@ impl Page<AppState> for PreviewPage {
                 self.mark_boxes(host);
                 Self::keep_look(host, |look| look.reveals_line = is_on);
             }
+            // The file's page shows them, in every open file: it looks at the
+            // settings in each frame (`file_page::docs`).
+            Handler::DocsToggled(is_on) => Self::keep_look(host, |look| look.shows_docs = is_on),
             Handler::InputToggled(is_on) => {
                 self.shows_input = is_on;
                 host.ui.hear_layouts_of(NAMES.page, is_on);

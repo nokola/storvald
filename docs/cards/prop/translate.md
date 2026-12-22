@@ -1,3 +1,4 @@
+<!-- also: property translate.x, property translate.y -->
 Visual offset on the motion channel — moves the node's RENDERING in epx;
 layout never sees it, so nothing reflows. One axis per line:
 `translate.x` / `translate.y` (positive x right, positive y down). In an

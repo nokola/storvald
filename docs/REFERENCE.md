@@ -2704,6 +2704,13 @@ View home {
   be half a line, as a person types it. The names are those of the last
   compile: `filled_from(before)` keeps the ones that a mistake hides. `None`
   in a comment, a number and the words of a `text=`.
+- **Which word a place is in.** `GogoWord::at(text, byte)` is the word of
+  gogo's own there, and as what it stands: `selected` is a property on a
+  line and a state after `when`. A property's value is that property, the
+  rest of a line the word that starts it. `None` in a comment and in a name
+  of the file's own. `explained()` is what the word does, in one sentence;
+  its long page is its card in `docs/cards`. Storvald's docs under a page
+  read them.
 
 ### Surface
 
@@ -5998,7 +6005,10 @@ host.frame(0.0);
   stars and no bullets, a line break between two items of a list, two
   lines of plain text or two rows of a table, a tab between a row's
   cells (a spreadsheet takes a table pasted as one), an empty line
-  between other blocks.
+  between other blocks. Up and Down scroll it a little, Page Up and Page
+  Down a view, Home and End to its ends; one that shows whole leaves the
+  arrows to go to the next box. A text that is typed in has them for its
+  caret.
 - **`selection_color=`** paints the highlight; unwritten, the text's
   color at a quarter, which shows on a light page and on a dark one.
 - **`line_numbers=true`** shows each line of a plain text (`set_text`,

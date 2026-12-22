@@ -100,7 +100,7 @@ pub use rich::{FormatId, LineBox, LinkId, RichStr, RichText, Tap, TaskMark, Task
 pub use zoom::ZoomBy;
 pub use surface::{CommandSurface, GpuSurface, PictureSurface, SurfaceAsk, SurfaceCommands, SurfaceDraw};
 pub use units::{Dp, EdgesEpx, EdgesPx, Epx, EpxPerDp, FINGER_MPX_PER_DP, Mpx, MpxPerPx, PointEpx, PointPx, Px, PxPerDp, PxPerEpx, RectEpx, RectPx, SizeDp, SizeEpx, SizePx, WholeSizePx};
-pub use completion::{Completion, CompletionSort, Completions, FileSort};
+pub use completion::{Completion, CompletionSort, Completions, FileSort, GogoWord, WordSort};
 pub use written::{ColorNames, LeadsTo, NameInText, WrittenNames, name_in_line};
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 

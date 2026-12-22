@@ -42,6 +42,7 @@ sub-line.
 | AX7 | Linux, Android, live announcements, layers that cover all | <span style='color:orange'>LATER</span> |
 | AX8 | A link in a sentence (a `Run`) is reached by Tab and pressed by Enter: today only by a press or a reader | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22, asked 2026-12-22 (the user: "build all these") |
 | AX9 | A new reply in the chat is read out by itself, and so is any text a page marks as live | <span style='color:orange'>PENDING</span> - the user's ears with Narrator; built 2026-12-22, asked 2026-12-22 (the user, with AX8) |
+| AX10 | A text that is only read (the chat, a Markdown file, the docs) scrolls with the arrows, Page Up, Page Down, Home and End; before, a person with the keyboard alone read its first lines only, and Tab never reached a link further down | <span style='color:lightgreen'>DONE</span> 2026-12-22, found 2026-12-22 (Claude, in a test of GT18) |
 
 ## Built
 

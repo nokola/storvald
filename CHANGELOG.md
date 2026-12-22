@@ -25,7 +25,7 @@ What changed in Storvald for the people who use it, newest first.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
   your files and Claude's replies, and presses what is on them. It says each
   reply and each question of Claude's as it comes. Tab goes to the links in a
-  text too, and Enter opens one.
+  text too, and Enter opens one; the arrows and Page Down scroll it.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets, the caret's line marked. Files save by themselves, and typing not saved yet survives a
@@ -35,6 +35,9 @@ What changed in Storvald for the people who use it, newest first.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
   go to its line, try the page on a phone or a tablet. A file of menus shows
   them open.
+- **Docs under a `.gogo` page**: what the word at the caret does, with an
+  example to copy, or the lines that write a name of yours. Press **F1** or
+  **Docs** to turn them on and off.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
