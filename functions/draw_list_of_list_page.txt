@@ -1,6 +1,6 @@
-# `draw_list_of_list_page` at commit c2ec857a161b54c0fc688a27f0d31c2d300f599f: instructions by function, 2704012 in all.
+# `draw_list_of_list_page` at commit d58f12d9dd01e40d7749710afd2d6ac3a9317851: instructions by function, 2711530 in all.
 # A function's own code only: what it calls is counted at the called function.
-678329 gogo_ui::draw::walk'2
+685423 gogo_ui::draw::walk'2
 557093 <gogo_ui::page::Page>::kind_default::{closure#0}
 478056 <gogo_ui::runtime::Resolved>::override_of_by_id
 373573 <gogo_ui::page::Page>::prop_by_id
@@ -15,19 +15,19 @@
 10302 gogo_ui::draw::walk::{closure#3}
 9799 <gogo_ui::runtime::Resolved>::color_by_id
 9792 gogo_ui::runtime::shown_for_key
-8080 gogo_ui::draw::text_align
+8484 gogo_ui::draw::text_align
 6664 <gogo_ui::runtime::Resolved>::text_size
-6287 gogo_ui::draw::push_shown
+6292 gogo_ui::draw::push_shown
 4080 roundf
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
-1654 gogo_ui::draw::walk
+1668 gogo_ui::draw::walk
 438 realloc
 324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 162 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 122 _int_malloc
-105 gogo_ui::draw::walk::{closure#2}
+106 gogo_ui::draw::walk::{closure#2}
 54 _int_free_merge_chunk
 54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
 34 _int_free_maybe_trim

@@ -1,7 +1,7 @@
-# `mouse_move` at commit c2ec857a161b54c0fc688a27f0d31c2d300f599f: instructions by function, 117262 in all.
+# `mouse_move` at commit d58f12d9dd01e40d7749710afd2d6ac3a9317851: instructions by function, 117451 in all.
 # A function's own code only: what it calls is counted at the called function.
 16746 gogo_ui::runtime::resolve_into
-15832 gogo_ui::draw::walk'2
+15930 gogo_ui::draw::walk'2
 15133 <gogo_ui::page::Page>::kind_default::{closure#0}
 11504 <gogo_ui::runtime::Resolved>::prop_as_written
 9515 <gogo_ui::page::Page>::prop_by_id
@@ -9,19 +9,20 @@
 5354 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
-3100 <gogo_ui::draw::DrawCache>::patch
-3000 __memcpy_avx_unaligned_erms
-1748 gogo_ui::draw::hit_under_splitters
+2998 __memcpy_avx_unaligned_erms
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1738 gogo_ui::draw::hit_under_splitters
+1340 <gogo_ui::draw::DrawCache>::patch
 972 gogo_ui::draw::clips
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
 738 gogo_ui::draw::is_drawn_at
-704 gogo_ui::draw::walk
+718 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 453 gogo_ui::runtime::settle_seats
-445 <gogo_ui::input::Input>::apply_hover
+446 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 402 gogo_ui::runtime::find_rule
 374 gogo_ui::draw::own_opacity
@@ -38,11 +39,10 @@
 230 <gogo_ui::runtime::Runtime>::frame_retained
 227 <gogo_ui::input::Input>::tick
 219 gogo_ui::scroll_bar::bars_of
-213 <gogo_ui::input::Input>::tell_kept
+211 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
 199 <gogo_ui::layout::LayoutCache>::patch
 192 gogo_ui::draw::push_shown
-187 <gogo_ui::draw::DrawCache>::emit
 171 <turbodot::pages::PageUi>::relayout
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
@@ -53,6 +53,7 @@
 153 <gogo_ui::layout::LayoutCache>::run
 153 gogo_ui::input::cursor_over
 150 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
+149 <gogo_ui::draw::DrawCache>::emit
 136 gogo_ui::input::scroll_range_grown
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
@@ -62,8 +63,8 @@
 115 gogo_ui::input::event_action
 113 <gogo_ui::runtime::Runtime>::resolve_retained
 108 <gogo_ui::layout::LookCopy>::follow
-107 <gogo_ui::input::Input>::hover_sample
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+102 <gogo_ui::input::Input>::hover_sample
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 93 <gogo_ui::runtime::Runtime>::root_pose
@@ -77,10 +78,11 @@
 70 <turbodot::program::Program<storvald_perf::AppState>>::topmost_at::<<turbodot::program::Program<storvald_perf::AppState>>::page_that_takes::{closure#0}>
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
-66 gogo_ui::draw::hit_reaching
+64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 64 <gogo_ui::runtime::Resolved>::num_by_id
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
+62 gogo_ui::draw::hit_reaching
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
@@ -89,6 +91,7 @@
 55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
 52 <gogo_ui::runtime::Runtime>::glide_in_place
+52 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 49 gogo_ui::draw::walk::{closure#2}
@@ -96,9 +99,9 @@
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
-43 <gogo_ui::input::Input>::hit_or_bar
 43 <turbodot::pages::PageStack>::next_selects
 43 gogo_ui::layout::scroll_axes_of
+42 <gogo_ui::input::Input>::hit_or_bar
 42 gogo_ui::layout::diff_pairs::<bool>
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 38 <gogo_ui::scroll_bar::ScrollBars>::tick::<<gogo_ui::input::Input>::tick::{closure#0}>::{closure#0}
@@ -109,6 +112,7 @@
 33 gogo_ui::layout::lanes_of_both_ways
 25 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <gogo_ui::scroll_bar::ScrollBars>::is_moving
+24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 22 <turbodot::pages::PageStack>::get_mut
 20 <gogo_ui::runtime::Runtime>::build_sentences
